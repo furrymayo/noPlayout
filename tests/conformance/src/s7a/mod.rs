@@ -336,8 +336,38 @@ pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
     let rows = ps_rows();
     let tree = tree(&rows, pid);
     let flag = format!("--type={ty}");
-    rows.iter()
+    let direct: Vec<u32> = rows
+        .iter()
         .filter(|(c, _, cmd)| *c != pid && tree.contains(c) && cmd.contains(&flag))
+        .map(|(c, _, _)| *c)
+        .collect();
+    if !direct.is_empty() || !cfg!(target_os = "linux") {
+        return direct;
+    }
+    zygote_children(&rows, pid, ty)
+}
+
+/// Linux: Chromium forks renderer and GPU processes from its zygotes, so their command line
+/// stays the zygote's (`--type=zygote`; CI linux, 2026-11-28). The browser starts two
+/// zygotes: the sandboxed one forks the renderers, the `--no-zygote-sandbox` one forks the
+/// GPU process. A child of a zygote that is itself a zygote is therefore a renderer or the
+/// GPU process by which zygote it came from. The injection checks itself: SIGSTOP of the
+/// wrong process would not raise the expected K2g/K2 record and the case fails.
+fn zygote_children(rows: &[(u32, u32, String)], pid: u32, ty: &str) -> Vec<u32> {
+    let zygote = |cmd: &str| cmd.contains("--type=zygote");
+    let unsandboxed = |cmd: &str| cmd.contains("--no-zygote-sandbox");
+    let want_unsandboxed = match ty {
+        "renderer" => false,
+        "gpu-process" => true,
+        _ => return Vec::new(),
+    };
+    let roots: Vec<u32> = rows
+        .iter()
+        .filter(|(_, pp, cmd)| *pp == pid && zygote(cmd) && unsandboxed(cmd) == want_unsandboxed)
+        .map(|(c, _, _)| *c)
+        .collect();
+    rows.iter()
+        .filter(|(_, pp, cmd)| roots.contains(pp) && zygote(cmd))
         .map(|(c, _, _)| *c)
         .collect()
 }

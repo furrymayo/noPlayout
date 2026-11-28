@@ -109,9 +109,12 @@ load_on_air_set() { # <index>
   done
 }
 
-stop_channel() { # <index> <pid>
+stop_channel() { # <index> <pid> <channels>; keeps the engine log (a recovery in the memory
+  # phase, like the M2 mini's 504 "renderer lost before result" on 2026-11-28, needs it)
   curl -s -X POST -H "x-noplayout-token: mem$1" "http://127.0.0.1:$((18700 + $1))/api/v1/internal/shutdown" >/dev/null
   wait "$2" 2>/dev/null
+  cp "$TMPDIR/mem-$1/engine.log" "$OUT/memory-$3ch-engine-$1.log" 2>/dev/null
+  rm -rf "$TMPDIR/mem-$1"
 }
 
 pressure() { sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 0; }
@@ -139,7 +142,7 @@ if [ "${SKIP_MEMORY:-0}" != 1 ]; then
       { pid[NR]=$1; ppid[NR]=$2 } END { n=split(roots,r," "); for(i=1;i<=n;i++) k[r[i]]=1
       do { a=0; for(i=1;i<=NR;i++) if(!(pid[i] in k) && (ppid[i] in k)) { k[pid[i]]=1; a=1 } } while(a)
       c=0; for (x in k) c++; print c }')
-    for i in $(seq 1 "$channels"); do stop_channel "$i" "${pids[$((i - 1))]}"; done
+    for i in $(seq 1 "$channels"); do stop_channel "$i" "${pids[$((i - 1))]}" "$channels"; done
     rows+=("{\"channels\":$channels,\"processes\":$procs,\"rssMaxMiB\":$((max / 1024)),\"rssMeanMiB\":$((sum / (n > 0 ? n : 1) / 1024)),\"swapUsedMiBBefore\":${swap0:-0},\"swapUsedMiBAfter\":${swap1:-0},\"pressureLevelMax\":$pmax}")
     echo "memory: ${rows[${#rows[@]}-1]}"
   done

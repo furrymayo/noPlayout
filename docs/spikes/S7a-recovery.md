@@ -1,8 +1,9 @@
 # S7a — recovery at paint level (M1 task 8)
 
-**Status: supervisor, failure kinds and the paint-level harness are built. Mac Studio numbers are
-provisional. The binding run on the M2 mini is pending (D-020/D-021). Windows/Linux timing is
-pending (D-019).** No number here counts as a pass.
+**Status: supervisor, failure kinds and the paint-level harness are built. The binding run on
+the reference M2 mini (D-020/D-021, 2026-11-28, Aqua) passes every S7a fail line: 20/20 runs per
+kind, all warm, K1 max 19 ms, K3a max 594 ms, K4 max 780 ms. Mac Studio numbers are provisional.
+Windows/Linux timing is pending (D-019).**
 
 ## What exists
 
@@ -36,6 +37,33 @@ held slots and arrival gaps over 100 ms.
 
 Receiver checks (ADR 0068) crop the score and clock regions and compare them with a never-killed
 reference engine on the same machine.
+
+## Reference numbers: M2 Mac mini (D-020/D-021), binding
+
+Kit `m0-48-gdb47698`, 2026-11-28 19:15 UTC, `REFERENCE=1`, started by Caleb in his logged-in
+session (`session: Aqua`), nothing else running. Mac14,3, Apple M2, 8 GB, macOS 27.2.1.
+Results: `docs/spikes/results/m1-timing-m2mini-20261128T191521Z.json` and `.log`.
+
+| Kind | Runs | Restored | Path | Detect p50 / max (ms) | t0→t1 p50 / p95 / max (ms) | Held slots max | Gaps > 100 ms | Fail line | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| K1 | 20/20 | 20 | warm ×20 | 7 / 13 | 13 / 19 / 19 | 0 | 0 | 500 | **pass** |
+| K2 | 20/20 | 20 | warm ×20 | 12 / 16 | 17 / 28 / 28 | 0 | 0 | — | recorded |
+| K2g (rAF advancing) | 20/20 | 20 | warm ×20 | 360 / 369 | 373 / 381 / 381 | 22 | 0 | — | recorded |
+| K2g (rAF stopped) | 20/20 | n/a | warm ×20 | 309 / 351 | n/a (static picture) | 0 | 0 | — | recorded |
+| K3a | 20/20 | 20 | warm ×20 | 513 / 599 | 517 / 575 / 594 | 33 | 0 | 1,000 | **pass** |
+| K4 | 20/20 | 20 | warm ×20 | 616 / 768 | 637 / 735 / 780 | 45 | 0 | 1,000 | **pass** |
+| cold (`NOPLAYOUT_STANDBY=0`) | 20/20 | 20 | cold ×20 | 8 / 11 | 314 / 343 / 351 | 19 | 0 | — (best effort) | recorded |
+
+All 16 functional cases passed on the reference run (K2/K2g injection, probe declaration cases
+and the false-declaration negative control, Basketball cases 1–3 and 5–7, `addPoints` ×257 and
+`startClock` warm and cold). The 600 s static-scene control had no recovery and no failure
+(9–10 paints a second). The `K2g-static` rows are the *injected* rAF-stopped K2g kind (SIGSTOP
+of the GPU child on a static scene), not the static-scene control. Their "outage" is n/a
+because a frozen static picture is still the correct picture.
+
+Held slots per run are within one detection window: the output repeats the last good frame
+while the failure is detected (K2g ≈ 360 ms ≈ 22 slots, K3a ≈ 33, K4 ≈ 45), as PLAN §2.13.1
+intends. No run had an arrival gap over 100 ms.
 
 ## Provisional numbers: Mac Studio (M4 Max, macOS 26.3, Aqua session from Terminal)
 
@@ -80,7 +108,7 @@ contradiction between the loop guard and case 6's "warm", raised on PR #2).
 
 | OS | Warm fail lines | Cold times | Functional cases |
 |---|---|---|---|
-| macOS arm64, M2 mini (reference, D-020) | pending (binding run) | pending | CI macos-arm64 |
+| macOS arm64, M2 mini (reference, D-020) | **pass** (K1 max 19 ms; K3a 594; K4 780) | 314 p50 / 351 max | pass (16/16, reference run) |
 | macOS arm64, Mac Studio | provisional (above) | provisional (above) | pass (kit run) |
 | Windows 11 | pending (D-019) | pending (D-019) | injection pending (D-019) |
 | Linux | pending (D-019) | pending (D-019) | CI linux |

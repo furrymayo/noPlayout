@@ -46,6 +46,12 @@ measured. Each one produced wrong results until it was decided:
    tests the flagged warm path rather than §2.13.1's 10 s loop guard. A standby counts as ready
    only when it is a replacement: newer than every promoted or restored copy, with the last
    recovery record settled.
+5. **A host stall is not a paint stall.** The judge runs once per output slot. When two checks
+   are ≥ 100 ms (`HOST_STALL_NS`) apart, the output process itself did not run, so the host
+   stalled rather than the GPU. The open probe's 250 ms window then restarts, with no
+   `PaintStall`. CI macos-arm64 showed the case: a K2g judged 209 ms after it was due, with
+   the pacer late by 112 ms. Failing over to a second renderer on the same stalled host
+   gains nothing and adds a rebuild's load. The output logs how many windows were restarted.
 
 ## Consequences
 
@@ -53,7 +59,10 @@ measured. Each one produced wrong results until it was decided:
   can now call a standby that has not yet applied that action Exact. The barrier delivers the
   action before promotion completes, so the presented state is still exact.
 - K2g detection on a real stall stays between 250 and 350 ms (unit test), and a slow host's
-  paint lag no longer reads as a stall.
+  paint lag no longer reads as a stall. A GPU stall that coincides with output stalls of
+  ≥ 100 ms is detected 250 ms after the last of them. Whether the reference M2 mini's output
+  ever stalls that long is not yet measured; the S1a rows now log the output's 1 Hz counters
+  (late max) so the next reference run shows it.
 - Receiver judgments depend on a reference engine on the same machine. A machine that cannot
   run two engines cannot run them. The kit's machines can.
 - The PLAN contradiction in case 6 (second K1 ≤ 100 ms after `Synced` should be warm, but

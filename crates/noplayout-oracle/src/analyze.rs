@@ -74,8 +74,34 @@ pub struct Report {
     pub lag_band_limit_ms: f64,
     /// Skip indices (frame numbers after warm-up), for the B row's spacing rule.
     pub skip_at: Vec<usize>,
+    /// Diagnostics for the lag band (not judged): every jump of `tc − s` between consecutive
+    /// judged frames by more than a quarter source period (first 64), how many there were,
+    /// and the largest band *between* two jumps. A band made of discrete jumps (held or
+    /// skipped slots that never catch up) has a small residual; a drift has a large one.
+    pub lag_steps: Vec<LagStep>,
+    pub lag_steps_total: usize,
+    pub lag_band_between_steps_ms: f64,
+    /// Slope of the lag against timecode in ppm, and the band once that slope is removed.
+    pub lag_drift_ppm: f64,
+    pub lag_band_detrended_ms: f64,
+    /// The 1st–99th percentile spread of the lag, and the eight frames furthest from the
+    /// median lag as (frame after warm-up, ms from the median).
+    pub lag_band_p01_p99_ms: f64,
+    pub lag_worst: Vec<(usize, f64)>,
     pub failures: Vec<String>,
     pub pass: bool,
+}
+
+/// One jump of the lag (`tc − s`), at frame `at` (after warm-up).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LagStep {
+    pub at: usize,
+    pub delta_ms: f64,
+    /// Δn of the page's paint counter and the timecode step in output periods, from the
+    /// previous judged frame.
+    pub dn: i64,
+    pub tc_periods: f64,
 }
 
 /// Analyse FILL frames in arrival order plus the KEY plane's timecodes in arrival order.
@@ -169,6 +195,74 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
         _ => 0.0,
     };
     r.lag_band_ms = band / 1000.0;
+    // Where the band comes from (diagnostic): jumps between consecutive judged frames.
+    let mut prev: Option<(usize, f64)> = None;
+    let (mut seg_lo, mut seg_hi, mut seg_band) = (f64::MAX, f64::MIN, 0.0f64);
+    for j in (0..rows.len()).filter(|&j| !bad_tc[j]) {
+        let Some((n, s)) = ns[j] else { continue };
+        let lag = rows[j].tc_100ns as f64 / 10.0 - s;
+        if let Some((jp, lp)) = prev
+            && (lag - lp).abs() > p_hat / 4.0
+        {
+            r.lag_steps_total += 1;
+            if r.lag_steps.len() < 64 {
+                r.lag_steps.push(LagStep {
+                    at: j,
+                    delta_ms: (lag - lp) / 1000.0,
+                    dn: n - ns[jp].map_or(n, |(n0, _)| n0),
+                    tc_periods: (rows[j].tc_100ns - rows[jp].tc_100ns) as f64 / p100,
+                });
+            }
+            seg_band = seg_band.max(seg_hi - seg_lo);
+            (seg_lo, seg_hi) = (f64::MAX, f64::MIN);
+        }
+        (seg_lo, seg_hi) = (seg_lo.min(lag), seg_hi.max(lag));
+        prev = Some((j, lag));
+    }
+    if seg_hi >= seg_lo {
+        seg_band = seg_band.max(seg_hi - seg_lo);
+    }
+    r.lag_band_between_steps_ms = seg_band / 1000.0;
+    // Linear fit of the lag against timecode (diagnostic): a slope is a rate mismatch
+    // between the page's frame time and the output clock; the residual band is the jitter.
+    let pts: Vec<(f64, f64)> = (0..rows.len())
+        .filter(|&j| !bad_tc[j])
+        .filter_map(|j| {
+            let t = rows[j].tc_100ns as f64 / 10.0;
+            ns[j].map(|(_, s)| (t, t - s))
+        })
+        .collect();
+    if pts.len() >= 2 {
+        let k = pts.len() as f64;
+        let (mt, ml) = pts
+            .iter()
+            .fold((0.0, 0.0), |(a, b), (t, l)| (a + t / k, b + l / k));
+        let (sxy, sxx) = pts.iter().fold((0.0, 0.0), |(a, b), (t, l)| {
+            (a + (t - mt) * (l - ml), b + (t - mt) * (t - mt))
+        });
+        let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+        r.lag_drift_ppm = slope * 1e6;
+        let res = pts.iter().map(|(t, l)| l - ml - slope * (t - mt));
+        let (lo, hi) = res.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        r.lag_band_detrended_ms = (hi - lo) / 1000.0;
+        // Spread without the tails, and the worst frames: a band set by a few outliers (a
+        // stall) looks different from one set by a wide distribution (jitter).
+        let mut ls: Vec<f64> = pts.iter().map(|(_, l)| *l).collect();
+        ls.sort_by(f64::total_cmp);
+        let q = |p: f64| ls[((ls.len() - 1) as f64 * p).round() as usize];
+        let med = q(0.5);
+        r.lag_band_p01_p99_ms = (q(0.99) - q(0.01)) / 1000.0;
+        let mut worst: Vec<(usize, f64)> = (0..rows.len())
+            .filter(|&j| !bad_tc[j])
+            .filter_map(|j| ns[j].map(|(_, s)| (j, rows[j].tc_100ns as f64 / 10.0 - s - med)))
+            .collect();
+        worst.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+        r.lag_worst = worst
+            .iter()
+            .take(8)
+            .map(|&(j, d)| (j, (d / 100.0).round() / 10.0))
+            .collect();
+    }
     let limit_us = match spec.mode {
         Mode::A => spec.period_us() / 4.0,
         Mode::B => 1.25 * p_hat,

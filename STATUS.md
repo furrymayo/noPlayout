@@ -101,14 +101,24 @@ runtime, the fixtures and one entry point, `m1-timing.command`, for a Mac with n
 results survive a kit rebuild. Engine and output take `NOPLAYOUT_RATE`. Reports:
 `docs/spikes/S1a-paint-pacing.md`, `docs/spikes/S2-paint-path-and-memory.md`; ADR draft
 `docs/adr/0061-provisional-drive-mode.md` (provisional macOS mode A; Windows/Linux pending,
-D-019). **All S1a/S2 numbers are from the Mac Studio, Terminal session, 1 minute per row:
-provisional, not reference hardware.** No S1a row passes there (one late pacer wake a minute in
+D-019). **Binding numbers on the reference M2 mini (2026-11-28, Caleb's Aqua session,
+`REFERENCE=1`, `docs/spikes/results/m1-timing-m2mini-20261128T191521Z.json`): S1a FAILS in all
+four rows** (lag band 205–240 ms against 4.2–25 ms limits; A: 15–16 held slots, 5–9 tc errors
+per ~5 min; B: 214–425 repeat/skip pairs). Lag-band diagnosis in the S1a report: not clock
+drift (≤ 40 ppm) and not the oracle; the band is the paint-to-air pipeline depth ratcheting
+by whole periods at unpaired holds/skips. **This is the M2 (S1b) gate risk.** Fix proposal for
+Caleb/Rayleigh there (pin mode A's pipeline depth per slot, time-constraint threads, B selector);
+no threshold was widened. The rows ran ~5 of 10 minutes (a 300 s wait cap, now fixed). S2 on
+the mini: 1080p paint path ≈ 2 ms per slot; memory with the warm standby 1,554 MiB (1 ch) /
+2,701 MiB (2 ch) summed RSS, over the proposed budget pending `footprint`, no swap growth,
+pressure normal. TODO(M1): a memory-phase `load` returned 504 (renderer replaced mid-load,
+cause unknown; the kit now keeps those logs). Earlier Mac Studio S1a/S2 numbers (Terminal
+session, 1 minute per row) stay provisional. No S1a row passes there (one late pacer wake a minute in
 every row; mode A a few held slots; mode B 59.94 flaps at the rate crossing). S2: 1080p
 copy + convert ≈ 1.2 ms per slot; memory 857 MiB (1 channel) / 1,679 MiB (2 channels, upper
-bound), no swap, pressure normal; budget proposed for Caleb in the S2 report. The M2-mini run
-is pending an off-show window. Found and fixed on the way: ring names took the UUIDv7 run id's
+bound), no swap, pressure normal; budget proposed for Caleb in the S2 report. Found and fixed on the way: ring names took the UUIDv7 run id's
 time prefix, so two engines started within a minute opened each other's ring. Open
-(`TODO(M1)`): pacer time-constraint policy if the M2 shows the late wake; B's crossing
+(`TODO(M1)`): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row); B's crossing
 hysteresis before S1b; `footprint` instead of summed RSS; a command sent before the program
 page registers is lost (`"result": null`), gated by the supervisor in task 8.
 
@@ -167,13 +177,17 @@ the kit's `m1-timing.command`) times K1, K2, K2g (rAF advancing and stopped), K3
 cold path from injection to the first correct, 2 s-stable output slot; its functional cases
 (K2/K2g injection, kill → rebuild → second kill N1 cases 1–3 and 5–8, `addPoints` ×257 and
 `startClock` against Basketball reference crops, the probe declaration cases and negative
-control, the static-scene control) run in CI with no timing asserted. Mac Studio numbers are
-provisional. TODO(M1): the binding S7a run on the M2 mini (done-when (d) **pending**, D-020)
-and what a second *rendering* page shows in case 8 (M1 has no capture for it). Windows
+control, the static-scene control) run in CI with no timing asserted. **The binding S7a run on
+the reference M2 mini passes** (2026-11-28, Aqua, `REFERENCE=1`): 20/20 per kind, all warm,
+K1 max 19 ms (≤ 500), K3a max 594 ms and K4 max 780 ms (≤ 1,000), K2 max 28, K2g max 381,
+cold p50 314 / max 351 ms; all 16 functional cases and the 600 s static-scene control (no
+false `PaintStall`) pass. Mac Studio numbers are provisional. A `PaintStall` is not judged
+across a ≥ 100 ms stall of the output process itself (host stall, ADR 0068 §5). TODO(M1): what
+a second *rendering* page shows in case 8 (M1 has no capture for it). Windows
 injection and timing: pending (D-019). TODO(M2): K5 against `NdiSink` (S7b).
 
-M1 stays open. Timing gates remain pending per D-019. No
-binding timing or memory measurements on the reference M2 mini are claimed here.
+M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
+numbers above come from the M2 mini: S7a passes, S1a fails.
 
 Licence gate: the pinned `jsonschema` dependency brings `borrow-or-share` (MIT-0); `deny.toml`
 allows MIT-0 (permissive, no attribution clause). The upstream examples keep their bundled

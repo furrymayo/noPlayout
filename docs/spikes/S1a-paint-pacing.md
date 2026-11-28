@@ -59,6 +59,75 @@ engine default), because A's failures are a handful per minute while B at 59.94 
 defect. To be decided on the M2 mini's 10-minute runs; the ADR draft is
 `docs/adr/0061-provisional-drive-mode.md`. Windows, Linux: `pending (D-019)`.
 
+## Reference results: M2 Mac mini (D-020/D-021), 2026-11-28
+
+Kit `m0-48-gdb47698`, `REFERENCE=1`, Caleb's logged-in session (`session: Aqua`), Mac14,3
+(M2, 8 GB, macOS 27.2.1). Results: `docs/spikes/results/m1-timing-m2mini-20261128T191521Z.json`.
+Timer probe clean: precise wait max 0.34 ms late, 1 ms sleep 1.27 ms p50.
+
+| Row | Frames judged | Repeats | Skips | tc errors | Step errors | Lag band (limit) | Unreadable / tears / key | P̂_src (µs) | Row |
+|---|---|---|---|---|---|---|---|---|---|
+| A 59.94 | 18,408 of 35,964 | 15 | 8 | 5 | 10 | 205.1 ms (4.2) | 0 / 0 / 0 | 16,700 | **fail** |
+| B 59.94 | 18,507 of 35,964 | 214 | 229 | 9 | 0 | 227.8 ms (20.9) | 0 / 0 / 0 | 16,700 | **fail** |
+| A 50 | 15,482 of 30,000 | 16 | 11 | 9 | 5 | 240.1 ms (5.0) | 0 / 0 / 0 | 20,000 | **fail** |
+| B 50 | 15,467 of 30,000 | 425 | 417 | 8 | 0 | 240.0 ms (25.0) | 0 / 0 / 0 | 20,000 | **fail** |
+
+**S1a fails in all four rows on the reference hardware.** This is the M2 (S1b) gate risk.
+Nothing here was widened.
+
+### Lag-band diagnosis (2026-11-28, franky)
+
+What is established:
+
+1. **The rows were judged on about 5 minutes, not 10.** `dev-oracle-run.sh` waited at most
+   300 s for `DumpComplete` and then judged the partial dump (18,408 of 35,964 frames). Fixed:
+   the wait now scales with `FRAMES`, and a partial dump is logged. The verdicts don't change:
+   every row already fails in the half it ran.
+2. **It is not a clock-rate mismatch or the oracle's time base.** A linear fit of the lag
+   against timecode (new oracle field `lagDriftPpm`) gives |slope| ≤ 40 ppm on the mini, which
+   is at most 2.4 ms a minute. Both clocks are `mach_absolute_time`. Decoding is clean in every
+   row (no unreadable patch, tear or KEY mismatch). P̂_src is within 0.5 %, and the 16.6/16.7 ms
+   values are Chromium's 100 µs rAF coarsening, which the step check tolerates.
+3. **The band is built from whole-period steps, not from jitter.** Between steps the lag stays
+   within 1.5–9 ms (new field `lagBandBetweenStepsMs`). The lag moves in steps of exactly
+   ± one output period. A held slot (Δn = 0) moves it up one period and a catch-up skip (Δn = 2)
+   moves it down one. When holds and skips don't pair up, the offset stays: the paint-to-air
+   latency has grown or shrunk by one slot and stays that way. In the reference rows,
+   repeats − skips is +7, −15, +5 and +8 periods (117, 250, 100 and 160 ms). That is the same
+   size as the bands (205, 228, 240 and 240 ms), with brief multi-slot holds making up the rest.
+   On the Mac Studio (Aqua, provisional, 1 min) the A 59.94 band was 50 ms from 14 steps. Every
+   step was ± one period or a small pair, and the band between steps was 4.65 ms.
+
+So the lag band is a **pipeline property (renderer → ring → output selection)**, not
+measurement. The pipeline depth between a begin-frame and the slot that airs it is not pinned.
+A paint that misses `T_k − 1 ms` makes the selector hold. The following paints then land one
+slot later each time until a skip happens. Mode B has the same ratchet with far more steps (the
+crossing flap, finding 4, which the mini also shows at 50 Hz). Mode A additionally carries the
+begin-frame issue jitter: CEF's `SendExternalBeginFrame()` takes no frame time, so the page's
+rAF timestamp is when Chromium handled the begin-frame, not the slot time.
+
+Still a hypothesis: the SSH-session diagnostic runs on the mini (`session: Background`, not
+binding) inflate mode-A jitter about 100-fold (971 step errors a minute against 10 in 5 minutes
+in Aqua). Confirming the decomposition on reference hardware needs one Aqua S1a-only run with
+the new oracle fields.
+
+Fix proposal for M2 (decision for Caleb and Rayleigh; no threshold change):
+
+- **(a) Pin the pipeline depth in mode A.** Every begin-frame is issued for a named slot `k` at
+  `T_k − lead`, and its paint carries `k`. The output airs exactly paint `k` in slot `k`. A
+  late paint is a repeat followed by its own slot's paint, so a miss is a repeat-and-skip pair
+  and the lag cannot ratchet.
+- **(b) Real-time scheduling.** Run the renderer's begin-frame thread and the pacer under
+  `THREAD_TIME_CONSTRAINT_POLICY`, as already noted at `TODO(M1)` in `noplayout-frames::clock`.
+  The timer probe is clean, so the 5–9 tc errors per 5 minutes are scheduling delays, and the
+  mode-A step check needs begin-frames issued within P/4.
+- **(c) Mode B selector.** Hysteresis or phase-lock at the crossing (finding 4), now needed at
+  50 Hz too.
+- **Next measurement:** one Aqua S1a-only run on the mini, `SKIP_S7A=1 SKIP_MEMORY=1` with
+  `REFERENCE=1`. That is about 45 minutes at 10 min/row, or about 6 minutes with `FRAMES=3600`
+  for a quick look. The new oracle fields and the output's 1 Hz counters in `engine.log`
+  (held, slots skipped, late max) attribute each step to a late paint or a late pacer wake.
+
 ## Running it on the M2 mini
 
 `cargo xtask kit` → `target/kit/noplayout-m1-kit-aarch64-apple-darwin.tar.gz`. Copy it over,

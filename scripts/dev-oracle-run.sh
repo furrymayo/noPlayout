@@ -14,7 +14,7 @@ rm -rf "$D" && mkdir -p "$D"
 export NOPLAYOUT_DATA_DIR="$D/data" NOPLAYOUT_UI_TOKEN=oracle NOPLAYOUT_HOST_DIR="${NOPLAYOUT_HOST_DIR:-$PWD/web/dist/host}"
 export NOPLAYOUT_DRIVE_MODE="$MODE"
 # The output process's 1 Hz counters (slots_skipped, held, submit_blocked, ...) go to engine.log.
-export RUST_LOG="${RUST_LOG:-info,noplayout_engine=debug}"
+export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}"
 # The dump starts with the output clock; the oracle drops the lead-in before the first readable
 # frame (the page loading), so dump 10 s more than asked.
 export NOPLAYOUT_DUMP_PAINTS="$D/dump" NOPLAYOUT_DUMP_FRAMES=$((FRAMES + 600))
@@ -29,7 +29,12 @@ ctl() { $E ctl --port "$PORT" "$@"; }
 M=$(ctl import fixtures/frame-oracle | sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
 echo "load: $(ctl load 10 "$M")"
 echo "play: $(ctl play 10)"
-for _ in $(seq 1 600); do grep -q "DumpComplete" "$D/engine.log" && break; sleep 0.5; done
+# Wait for the whole dump: (FRAMES + 600) slots at ≥ 50 Hz plus a minute of start-up. A fixed
+# 300 s cap cut the M2 mini's 10-minute rows to 5 minutes (2026-11-28).
+WAIT=$(( (FRAMES + 600) / 50 + 60 ))
+DONE=0
+for _ in $(seq 1 $((WAIT * 2))); do grep -q "DumpComplete" "$D/engine.log" && DONE=1 && break; sleep 0.5; done
+[ "$DONE" = 1 ] || echo "dev-oracle-run: no DumpComplete within ${WAIT} s; judging a partial dump" >&2
 curl -s -X POST -H "x-noplayout-token: oracle" "http://127.0.0.1:$PORT/api/v1/internal/shutdown" >/dev/null
 wait $PID
 echo "engine exit $?"

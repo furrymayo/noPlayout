@@ -31,6 +31,40 @@ per helper, so it overstates what the tree costs; the M2 run should add `footpri
 (task 8), the UI and its preview browsers (M3/M4). The kit records swap and the kernel's memory
 pressure level alongside.
 
+## Reference results: M2 Mac mini (D-020/D-021), 2026-11-28
+
+Kit `m0-48-gdb47698`, `REFERENCE=1`, Caleb's logged-in session (`session: Aqua`), Mac14,3 (M2,
+8 GB). Results: `docs/spikes/results/m1-timing-m2mini-20261128T191521Z.json`.
+
+| Paint path per slot (120 iterations) | ring copy p50 / max | read + convert p50 / p95 / max |
+|---|---|---|
+| 1080p | 0.15 / 1.65 ms | 1.92 / 2.00 / 3.23 ms |
+| 2160p | 0.82 / 3.94 ms | 7.69 / 8.58 / 12.18 ms |
+
+1080p costs about 2 ms of a 16.7 ms slot. At 2160p59.94 the p95 is about half a slot, and the
+max is over two thirds of one.
+
+| Channels | Processes | RSS max | RSS mean | Swap (before → after) | Memory pressure (max level) |
+|---|---|---|---|---|---|
+| 1 | 14 | 1,554 MiB | 1,527 MiB | 290.56 → 290.56 MiB | 1 (normal) |
+| 2 | 28 | 2,701 MiB | 2,559 MiB | 290.56 → 290.56 MiB | 1 (normal) |
+
+These now include the warm standby renderer per channel (task 8), which is the reason for the
+14 processes against the Mac Studio's 8. There are still no UI preview browsers (M3/M4). The
+2-channel row is two engines, so it is an upper bound. On summed RSS, both rows are **over the
+proposed budget below** (1,554 > 1,280 MiB and 2,701 > 2,560 MiB). Summed RSS counts the CEF
+framework's shared pages once per helper, so `footprint` per process (`TODO(M1)`) is needed
+before the budget is judged. Swap did not grow and pressure stayed normal.
+
+In this run the 1-channel phase's `load bball-ticker` (seq 3, the second load) returned 504
+"renderer lost before result". That status means the renderer that should answer the load was
+replaced (a recovery or promotion) while the load was pending (ADR 0062). Nothing in the
+memory phase injects a failure, so a renderer was replaced that nobody asked to fail. The kit
+deleted that engine's log, so the failure kind is unknown. It did not reproduce in seven runs
+on the mini over SSH. The kit now keeps each memory-phase engine log
+(`memory-<n>ch-engine-<i>.log`), so the next run shows the supervisor record if it happens
+again. Until then it is an open finding (`TODO(M1)`, STATUS.md).
+
 ## Proposed memory budget for the M2 mini (8 GB)
 
 - **Whole noPlayout tree: ≤ 1.25 GiB at 1 channel and ≤ 2.5 GiB at 2 channels of 1080p59.94**

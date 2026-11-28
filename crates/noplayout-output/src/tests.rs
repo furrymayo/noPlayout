@@ -318,10 +318,37 @@ fn an_answered_probe_is_never_a_stall_and_a_static_scene_stays_quiet() {
     j.paint(500 * MS, (0, 0));
     j.check(1000 * MS, (1, 1000 * MS));
     j.paint(999 * MS, (1, 1000 * MS));
+    // Checked once per slot (a longer gap is a host stall).
+    for t in (1016..1250u64).step_by(16) {
+        assert_eq!(j.check(t * MS, (1, 1000 * MS)), None);
+    }
     assert_eq!(j.check(1250 * MS, (1, 1000 * MS)), Some(1));
     // Probes from before the activation count as answered.
     let mut j = pacer::ProbeJudge::new(7);
     assert_eq!(j.check(5000 * MS, (7, 0)), None);
+}
+
+/// The output process itself stalled (a gap between checks ≥ 100 ms): the whole host stalled,
+/// so the window restarts instead of failing over (ADR 0068). A real GPU stall with the output
+/// running still fires 250 ms after the restart.
+#[test]
+fn a_host_stall_restarts_the_window_instead_of_firing() {
+    let mut j = pacer::ProbeJudge::new(0);
+    j.paint(900 * MS, (0, 0));
+    assert_eq!(j.check(1000 * MS, (1, 1000 * MS)), None);
+    assert_eq!(j.check(1016 * MS, (1, 1000 * MS)), None);
+    // The output did not run from 1016 to 1300 ms: no stall judged across it.
+    assert_eq!(j.check(1300 * MS, (3, 1200 * MS)), None);
+    assert_eq!(j.host_stalls, 1);
+    // Running normally again with still no paint: due 250 ms after the restart.
+    let mut fired = None;
+    for t in (1316..1700u64).step_by(16) {
+        if let Some(s) = j.check(t * MS, (4, 1300 * MS)) {
+            fired.get_or_insert(t);
+            assert_eq!(s, 4);
+        }
+    }
+    assert_eq!(fired, Some(1556));
 }
 
 /// A slow host: each probe's paint is painted 60 ms after the probe but reaches the output
