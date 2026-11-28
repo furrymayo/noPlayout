@@ -1,0 +1,787 @@
+//! Spike S7a (M1 task 8, PLAN §2.13.5–§2.13.6): recovery measured at paint level.
+//!
+//! `noplayout-conformance s7a [--runs N] [--kinds K1,K2,…] [--static-seconds S] [--cases]
+//! [--reference] [--out FILE] [--bin DIR] [--host DIR] [--fixtures DIR]`
+//!
+//! One engine per kind runs the Basketball on-air set (scorebug, ticker cycling, sponsor bug)
+//! with the frame oracle above it (fresh-paint counter in patch B) and `probe-static` on top
+//! (the state in patch P: custom-action counter, data hash, step). The output dumps the two
+//! patches of every slot ([`dump`]). Per run: `t0` = the harness's monotonic reading just
+//! before the injection; `t1` = the first slot of the restored picture that stays correct for
+//! 2 s ([`dump::outage`]); detection = the supervisor record's `detectedNs − t0`. Held slots
+//! and slot gaps > 100 ms are recorded per run.
+//!
+//! Kinds: K1 (`kill-renderer`), K2 (SIGKILL of the active renderer's render subprocess), K2g
+//! (SIGSTOP of its GPU process, with the oracle's rAF advancing) and K2g-static (the same on a
+//! static scene, rAF stopped: detection only), K3a (`hang 3000`), K4 (`hang-ui 1500`), cold (K1
+//! with `NOPLAYOUT_STANDBY=0`). `t0` for the `ctl` kinds is taken before the request, so the
+//! outage includes the request (an upper bound).
+//!
+//! Every number is labelled provisional unless `--reference` is given; `m1-timing.command`
+//! passes it only on the reference machine (an M2 Mac mini in the GUI session, D-020/D-021).
+//! Windows (`NtSuspendProcess`) and Linux timing are pending (D-019).
+
+pub mod cases;
+pub mod dump;
+
+use crate::engine::{Engine, Opts};
+use dump::{Frame, Tail};
+use noplayout_oracle::decode::{Probe, fnv1a};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+pub const PROBE_LAYER: &str = "50";
+pub const ORACLE_LAYER: &str = "40";
+/// The probe's load data; patch P carries its FNV-1a hash.
+pub const PROBE_DATA: &str = r#"{"s7a":1}"#;
+/// `bump`s sent to the probe before the first injection.
+pub const BUMPS: u16 = 3;
+const STAY: Duration = Duration::from_secs(2);
+/// The loop guard's window (§2.13.1): runs are spaced past it so each one takes the path the
+/// kind would take on air, not the loop guard's.
+const SPACING: Duration = Duration::from_millis(11_000);
+
+pub fn now_ns() -> u64 {
+    noplayout_frames::clock::mono_ns()
+}
+
+/// What `probe-static` must show after [`on_air`].
+pub fn expected() -> Probe {
+    Probe {
+        counter: BUMPS,
+        hash: fnv1a(PROBE_DATA.as_bytes()),
+        step: Some(0),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    K1,
+    K2,
+    K2g,
+    K2gStatic,
+    K3a,
+    K4,
+    Cold,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 7] = [
+        Kind::K1,
+        Kind::K2,
+        Kind::K2g,
+        Kind::K2gStatic,
+        Kind::K3a,
+        Kind::K4,
+        Kind::Cold,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::K1 => "K1",
+            Kind::K2 => "K2",
+            Kind::K2g => "K2g",
+            Kind::K2gStatic => "K2g-static",
+            Kind::K3a => "K3a",
+            Kind::K4 => "K4",
+            Kind::Cold => "cold",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Kind> {
+        Kind::ALL
+            .into_iter()
+            .find(|k| k.label().eq_ignore_ascii_case(s))
+    }
+
+    /// The supervisor record this injection must produce.
+    pub fn record(self) -> &'static str {
+        match self {
+            Kind::K1 | Kind::Cold => "K1",
+            Kind::K2 => "K2",
+            Kind::K2g | Kind::K2gStatic => "K2g",
+            Kind::K3a => "K3a",
+            Kind::K4 => "K4",
+        }
+    }
+
+    /// PLAN §2.13.5's fail line, ms (warm K1 > 500, warm K3a/K4 > 1,000). K2/K2g have none of
+    /// their own; the cold path is best effort (D-015 Q1).
+    pub fn fail_line_ms(self) -> Option<f64> {
+        match self {
+            Kind::K1 => Some(500.0),
+            Kind::K3a | Kind::K4 => Some(1000.0),
+            _ => None,
+        }
+    }
+
+    fn standby(self) -> bool {
+        self != Kind::Cold
+    }
+
+    fn scene(self) -> Scene {
+        if self == Kind::K2gStatic {
+            Scene::Static
+        } else {
+            Scene::OnAir
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scene {
+    /// Basketball scorebug + ticker (cycling) + sponsor bug, the frame oracle, `probe-static`.
+    OnAir,
+    /// `probe-static` alone: nothing animates, no rAF loop.
+    Static,
+}
+
+pub struct Paths {
+    pub bin: PathBuf,
+    pub host: PathBuf,
+    /// The repository's (or the kit's) `fixtures/`.
+    pub fixtures: PathBuf,
+    pub work: PathBuf,
+}
+
+/// One engine with its output dumping patches P and B, and the slots read so far.
+pub struct Channel {
+    pub e: Engine,
+    tail: Tail,
+    pub frames: Vec<Frame>,
+}
+
+impl Channel {
+    pub fn start(
+        p: &Paths,
+        sub: &str,
+        port: u16,
+        standby: bool,
+        mut env: Vec<(String, String)>,
+    ) -> Result<Channel, String> {
+        let dir = p.work.join(sub);
+        let dump = dir.join("dump");
+        env.extend([
+            (
+                "NOPLAYOUT_STANDBY".into(),
+                if standby { "1" } else { "0" }.into(),
+            ),
+            (
+                "NOPLAYOUT_DUMP_PAINTS".into(),
+                dump.to_string_lossy().into_owned(),
+            ),
+            ("NOPLAYOUT_DUMP_CROP".into(), dump::crop_env()),
+        ]);
+        let e = Engine::start(Opts {
+            bin: &p.bin,
+            host: &p.host,
+            port,
+            dir,
+            env,
+        })?;
+        Ok(Channel {
+            e,
+            tail: Tail::new(&dump),
+            frames: Vec::new(),
+        })
+    }
+
+    pub fn epoch(&self) -> Option<dump::Epoch> {
+        self.tail.epoch
+    }
+
+    /// Read the slots written so far; keep the last 90 s.
+    pub fn pump(&mut self) {
+        self.frames.extend(self.tail.poll());
+        let keep = 90 * 60;
+        if self.frames.len() > keep * 2 {
+            self.frames.drain(..self.frames.len() - keep);
+        }
+    }
+
+    /// Pump until the dump has a slot at or after `t_ns` (or `limit` passes).
+    pub fn until_slot(&mut self, t_ns: u64, limit: Duration) -> bool {
+        let t0 = Instant::now();
+        loop {
+            self.pump();
+            if let (Some(e), Some(f)) = (self.epoch(), self.frames.last())
+                && e.t(f.k) >= t_ns
+            {
+                return true;
+            }
+            if t0.elapsed() > limit {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The last `n` slots are fresh-painting and show `want` (the picture is live and right).
+    pub fn live(&self, n: usize, want: &Probe, oracle: bool) -> bool {
+        let tail = &self.frames[self.frames.len().saturating_sub(n)..];
+        tail.len() == n
+            && tail.iter().all(|f| f.probe.as_ref() == Some(want))
+            && (!oracle || tail.first().map(|f| f.b) != tail.last().map(|f| f.b))
+    }
+
+    pub fn sup(&self) -> Value {
+        self.e.supervisor().unwrap_or(Value::Null)
+    }
+
+    pub fn ctl_ok(&self, args: &[&str]) -> Result<Value, String> {
+        let v = self.e.ctl(args)?;
+        if v["result"]["statusCode"] != 200 {
+            return Err(format!("{}: {v}", args.join(" ")));
+        }
+        Ok(v)
+    }
+
+    /// Import, load and play one graphic.
+    pub fn put(&self, dir: &Path, layer: &str, data: Option<&str>) -> Result<(), String> {
+        let m = self.e.import(dir)?;
+        let mut load = vec!["load", layer, m.as_str()];
+        if let Some(d) = data {
+            load.extend(["--data", d]);
+        }
+        self.ctl_ok(&load)?;
+        self.ctl_ok(&["play", layer])?;
+        Ok(())
+    }
+
+    pub fn stop(mut self) -> Result<(), String> {
+        self.pump();
+        self.tail.sweep();
+        self.e.stop()
+    }
+}
+
+/// Put the scene on air and bump the probe [`BUMPS`] times.
+pub fn on_air(ch: &Channel, p: &Paths, scene: Scene) -> Result<(), String> {
+    let bb = p.fixtures.join("basketball-ograf-package");
+    if scene == Scene::OnAir {
+        ch.put(&bb.join("bball-scorebug"), "10", None)?;
+        ch.put(&bb.join("bball-ticker"), "20", None)?;
+        ch.put(&bb.join("bball-sponsor-bug"), "30", None)?;
+        ch.put(&p.fixtures.join("frame-oracle"), ORACLE_LAYER, None)?;
+    }
+    ch.put(
+        &p.fixtures.join("recovery-probe/probe-static"),
+        PROBE_LAYER,
+        Some(PROBE_DATA),
+    )?;
+    for _ in 0..BUMPS {
+        ch.ctl_ok(&["custom", PROBE_LAYER, "bump"])?;
+    }
+    Ok(())
+}
+
+/// Child processes of `pid` whose command line has `--type=<ty>` (CEF helpers).
+#[cfg(unix)]
+pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
+    let Ok(out) = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid=,command="])
+        .output()
+    else {
+        return vec![];
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let rows: Vec<(u32, u32, &str)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let a = it.next()?.parse().ok()?;
+            let b = it.next()?.parse().ok()?;
+            let rest = l.trim_start();
+            let rest = rest[rest.find(char::is_whitespace)?..].trim_start();
+            let rest = rest[rest.find(char::is_whitespace)?..].trim_start();
+            Some((a, b, rest))
+        })
+        .collect();
+    // Descendants of `pid` (CEF helpers are its children; walk the tree to be safe).
+    let mut tree = vec![pid];
+    loop {
+        let more: Vec<u32> = rows
+            .iter()
+            .filter(|(c, pp, _)| tree.contains(pp) && !tree.contains(c))
+            .map(|(c, _, _)| *c)
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        tree.extend(more);
+    }
+    let flag = format!("--type={ty}");
+    rows.iter()
+        .filter(|(c, _, cmd)| *c != pid && tree.contains(c) && cmd.contains(&flag))
+        .map(|(c, _, _)| *c)
+        .collect()
+}
+
+#[cfg(unix)]
+pub fn signal(pid: u32, sig: &str) -> Result<(), String> {
+    let st = std::process::Command::new("kill")
+        .args([sig, &pid.to_string()])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if st.success() {
+        Ok(())
+    } else {
+        Err(format!("kill {sig} {pid}: {st}"))
+    }
+}
+
+/// Inject `kind` into the active renderer. Returns `t0` and a stopped process to reap after.
+#[cfg(unix)]
+pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
+    let active = || {
+        ch.sup()["activePid"]
+            .as_u64()
+            .map(|p| p as u32)
+            .ok_or("no active renderer pid".to_string())
+    };
+    match kind {
+        Kind::K1 | Kind::Cold => {
+            let t0 = now_ns();
+            ch.e.ctl(&["kill-renderer"])?;
+            Ok((t0, None))
+        }
+        Kind::K3a => {
+            let t0 = now_ns();
+            ch.e.ctl(&["hang", "3000"])?;
+            Ok((t0, None))
+        }
+        Kind::K4 => {
+            let t0 = now_ns();
+            ch.e.ctl(&["hang-ui", "1500"])?;
+            Ok((t0, None))
+        }
+        Kind::K2 => {
+            let pids = helpers(active()?, "renderer");
+            if pids.is_empty() {
+                return Err("no render subprocess under the active renderer".into());
+            }
+            let t0 = now_ns();
+            for p in &pids {
+                signal(*p, "-KILL")?;
+            }
+            Ok((t0, None))
+        }
+        Kind::K2g | Kind::K2gStatic => {
+            let pids = helpers(active()?, "gpu-process");
+            let Some(&gpu) = pids.first() else {
+                return Err("no GPU process under the active renderer".into());
+            };
+            let t0 = now_ns();
+            signal(gpu, "-STOP")?;
+            Ok((t0, Some(gpu)))
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub fn inject(_ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
+    // TODO(M1): Windows injection (TerminateProcess, NtSuspendProcess) with the timing runs
+    // (D-019: Windows timing is post-air).
+    Err(format!(
+        "{}: injection on Windows is pending (D-019)",
+        kind.label()
+    ))
+}
+
+#[cfg(not(unix))]
+pub fn signal(_pid: u32, _sig: &str) -> Result<(), String> {
+    Err("pending (D-019)".into())
+}
+
+/// One run's measurements.
+#[derive(Debug, Clone, Default)]
+pub struct RunResult {
+    pub detected_ms: Option<f64>,
+    pub path: Option<String>,
+    pub outage: dump::Outage,
+    pub outage_ms: Option<f64>,
+    pub indicator: String,
+    pub eligibility: Value,
+    pub error: Option<String>,
+    /// On a failed run: the slots from 300 ms before `t0`, as `[k, patch B n, paintSeq,
+    /// patch P correct]`, at most 400, for diagnosis.
+    pub trace: Option<Value>,
+}
+
+/// The dumped slots around an injection (see [`RunResult::trace`]).
+fn trace(ch: &mut Channel, t0: u64) -> Option<Value> {
+    ch.pump();
+    let e = ch.epoch()?;
+    let want = expected();
+    let rows: Vec<Value> = ch
+        .frames
+        .iter()
+        .filter(|f| e.t(f.k) + 300_000_000 >= t0)
+        .take(400)
+        .map(|f| json!([f.k, f.b, f.paint_seq, f.probe == Some(want)]))
+        .collect();
+    Some(json!({"t0Slot": rows.first().map(|r| r[0].clone()), "slots": rows}))
+}
+
+impl RunResult {
+    fn json(&self, run: usize) -> Value {
+        json!({
+            "run": run,
+            "detectedMs": self.detected_ms,
+            "path": self.path,
+            "outageMs": self.outage_ms,
+            "heldSlots": self.outage.held,
+            "wrongSlots": self.outage.wrong,
+            "maxGapMs": self.outage.max_gap_ms,
+            "gapsOver100ms": self.outage.gaps_over_100ms,
+            "seamless": self.outage.seamless,
+            "standbyIndicator": self.indicator,
+            "standbyEligibility": self.eligibility,
+            "error": self.error,
+            "trace": self.trace,
+        })
+    }
+}
+
+/// Wait until the channel can take the next injection: picture live and right, standby ready
+/// (warm kinds), and [`SPACING`] since the last recovery.
+pub fn ready_for(ch: &mut Channel, kind: Kind, last: Option<Instant>) -> Result<(), String> {
+    let t0 = Instant::now();
+    let oracle = kind.scene() == Scene::OnAir;
+    loop {
+        ch.pump();
+        let v = ch.sup();
+        let spaced = last.is_none_or(|t| t.elapsed() >= SPACING);
+        let standby = !kind.standby() || v["standbyReady"] == true;
+        if spaced && standby && ch.live(30, &expected(), oracle) {
+            return Ok(());
+        }
+        if t0.elapsed() > Duration::from_secs(60) {
+            return Err(format!(
+                "not ready for {} after 60 s (standbyReady {}, picture live {}): {}",
+                kind.label(),
+                v["standbyReady"],
+                ch.live(30, &expected(), oracle),
+                ch.e.diagnose()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// One injection and its measurement.
+pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
+    let mut r = RunResult::default();
+    let before = ch.sup();
+    let n = before["records"].as_array().map_or(0, Vec::len);
+    r.indicator = before["standbyIndicator"].as_str().unwrap_or("").to_owned();
+    r.eligibility = before["standbyEligibility"].clone();
+    let (t0, stopped) = match inject(ch, kind) {
+        Ok(x) => x,
+        Err(e) => {
+            r.error = Some(e);
+            return r;
+        }
+    };
+    // The record, then 2 s of correct picture after the restore (≤ 15 s for a cold restore).
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut rec = Value::Null;
+    while Instant::now() < deadline {
+        ch.pump();
+        let v = ch.sup();
+        if let Some(x) = v["records"].as_array().and_then(|a| a.get(n)) {
+            rec = x.clone();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if let Some(pid) = stopped {
+        let _ = signal(pid, "-KILL");
+    }
+    if rec.is_null() {
+        r.error = Some(format!("no {} record within 20 s", kind.record()));
+        r.trace = trace(ch, t0);
+        return r;
+    }
+    if rec["kind"] != kind.record() {
+        r.error = Some(format!("expected a {} record, got {rec}", kind.record()));
+    }
+    r.path = rec["path"].as_str().map(str::to_owned);
+    r.detected_ms = rec["detectedNs"]
+        .as_u64()
+        .map(|d| (d as f64 - t0 as f64) / 1e6);
+    if kind.scene() == Scene::Static {
+        return r; // a static scene shows no fresh paint to time; detection only
+    }
+    let want = expected();
+    let good = |f: &Frame| f.probe == Some(want);
+    let t_end = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < t_end {
+        ch.until_slot(now_ns(), Duration::from_millis(500));
+        let Some(e) = ch.epoch() else { break };
+        let o = dump::outage(&ch.frames, &e, t0, good, STAY.as_nanos() as u64);
+        if let Some(t1) = o.t1_ns {
+            r.outage_ms = Some((t1 as f64 - t0 as f64) / 1e6);
+            r.outage = o;
+            return r;
+        }
+        r.outage = o;
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    r.error
+        .get_or_insert("the picture was not restored within 15 s".into());
+    r
+}
+
+fn pct(v: &[f64], p: f64) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    let mut s = v.to_vec();
+    s.sort_by(f64::total_cmp);
+    let i = ((p / 100.0) * (s.len() - 1) as f64).round() as usize;
+    Some(s[i])
+}
+
+/// `runs` injections of one kind on a fresh engine; the kind's results object.
+pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) -> Value {
+    let mut rows = Vec::new();
+    let mut results = Vec::new();
+    let mut setup_error = None;
+    match Channel::start(
+        p,
+        &format!("s7a-{}", kind.label()),
+        port,
+        kind.standby(),
+        vec![],
+    ) {
+        Err(e) => setup_error = Some(e),
+        Ok(mut ch) => {
+            if let Err(e) = on_air(&ch, p, kind.scene()) {
+                setup_error = Some(e);
+            } else {
+                let mut last = None;
+                for i in 0..runs {
+                    if let Err(e) = ready_for(&mut ch, kind, last) {
+                        setup_error = Some(e);
+                        break;
+                    }
+                    let r = run_once(&mut ch, kind);
+                    last = Some(Instant::now());
+                    eprintln!(
+                        "s7a: {} run {}/{runs}: detected {:?} ms, outage {:?} ms, path {:?}{}",
+                        kind.label(),
+                        i + 1,
+                        r.detected_ms.map(|x| x.round()),
+                        r.outage_ms.map(|x| x.round()),
+                        r.path,
+                        r.error
+                            .as_deref()
+                            .map(|e| format!(", {e}"))
+                            .unwrap_or_default()
+                    );
+                    rows.push(r.json(i + 1));
+                    results.push(r);
+                }
+            }
+            let _ = ch.stop();
+        }
+    }
+    let outages: Vec<f64> = results.iter().filter_map(|r| r.outage_ms).collect();
+    let detections: Vec<f64> = results.iter().filter_map(|r| r.detected_ms).collect();
+    let line = kind.fail_line_ms();
+    let within = line.map(|l| outages.iter().filter(|o| **o <= l).count());
+    let clean = results.iter().all(|r| r.error.is_none());
+    let verdict = match (line, reference) {
+        (None, _) => "recorded (no fail line)".to_owned(),
+        (Some(_), false) => "provisional (not reference hardware; not a pass)".to_owned(),
+        (Some(_), true) => {
+            if clean && within == Some(runs) && results.len() == runs {
+                "pass".to_owned()
+            } else {
+                "FAIL".to_owned()
+            }
+        }
+    };
+    json!({
+        "kind": kind.label(),
+        "standby": kind.standby(),
+        "runsWanted": runs,
+        "runs": rows,
+        "setupError": setup_error,
+        "summary": {
+            "runs": results.len(),
+            "errors": results.iter().filter(|r| r.error.is_some()).count(),
+            "restored": outages.len(),
+            "outageMs": {"p50": pct(&outages, 50.0), "p95": pct(&outages, 95.0), "max": pct(&outages, 100.0)},
+            "detectionMs": {"p50": pct(&detections, 50.0), "max": pct(&detections, 100.0)},
+            "heldSlotsMax": results.iter().map(|r| r.outage.held).max(),
+            "runsWithGapsOver100ms": results.iter().filter(|r| r.outage.gaps_over_100ms > 0).count(),
+            "paths": results.iter().filter_map(|r| r.path.clone()).collect::<Vec<_>>(),
+            "failLineMs": line,
+            "withinFailLine": within,
+            "verdict": verdict,
+        }
+    })
+}
+
+/// The static-scene control (§2.13.6, E-057): `probe-static` alone on air for `seconds` with a
+/// warm standby. No `PaintStall` (no record at all), and the paint probe's full-view
+/// `invalidate` under external begin-frame keeps producing paints (the dump's `paintSeq`
+/// advances at least once a second although nothing on the page changes).
+pub fn static_control(p: &Paths, seconds: u64, port: u16) -> (Vec<String>, Value) {
+    let mut f = Vec::new();
+    let mut info = json!({});
+    let r = (|| -> Result<(), String> {
+        let mut ch = Channel::start(p, "s7a-static", port, true, vec![])?;
+        on_air(&ch, p, Scene::Static)?;
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(20) && ch.sup()["standbyReady"] != true {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        ch.until_slot(now_ns() + 500_000_000, Duration::from_secs(5));
+        let start = ch.frames.len();
+        let t_end = Instant::now() + Duration::from_secs(seconds);
+        let mut seqs_per_s = Vec::new();
+        let mut last_seq = ch.frames.last().map_or(0, |f| f.paint_seq);
+        while Instant::now() < t_end {
+            std::thread::sleep(Duration::from_secs(1));
+            ch.pump();
+            let now = ch.frames.last().map_or(0, |f| f.paint_seq);
+            seqs_per_s.push(now.saturating_sub(last_seq));
+            last_seq = now;
+        }
+        let frames = &ch.frames[start.min(ch.frames.len())..];
+        let v = ch.sup();
+        let records = crate::inconclusive::labels(&v);
+        if !records.is_empty() {
+            f.push(format!(
+                "static scene: recoveries {records:?} (a false detection)"
+            ));
+        }
+        let wrong = frames
+            .iter()
+            .filter(|x| x.probe != Some(expected()))
+            .count();
+        if wrong > 0 || frames.is_empty() {
+            f.push(format!(
+                "static scene: {wrong} of {} slots did not show the probe's state",
+                frames.len()
+            ));
+        }
+        let idle = seqs_per_s.iter().filter(|n| **n == 0).count();
+        if seqs_per_s.is_empty() || idle > 0 {
+            f.push(format!(
+                "paint probe: {idle} of {} one-second windows had no paint (invalidate under external begin-frame must yield one)",
+                seqs_per_s.len()
+            ));
+        }
+        info = json!({
+            "seconds": seconds,
+            "slots": frames.len(),
+            "recoveries": records,
+            "paintsPerSecond": {"min": seqs_per_s.iter().min(), "max": seqs_per_s.iter().max()},
+        });
+        if !f.is_empty() {
+            f.push(ch.e.diagnose());
+        }
+        ch.stop()
+    })();
+    if let Err(e) = r {
+        f.push(e);
+    }
+    (f, info)
+}
+
+struct Args {
+    runs: usize,
+    kinds: Vec<Kind>,
+    static_seconds: u64,
+    cases: bool,
+    reference: bool,
+    out: Option<PathBuf>,
+}
+
+fn parse(args: &[String]) -> Result<Args, String> {
+    let mut a = Args {
+        runs: 20,
+        kinds: Kind::ALL.to_vec(),
+        static_seconds: 600,
+        cases: false,
+        reference: false,
+        out: None,
+    };
+    let mut it = args.iter();
+    while let Some(s) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{s} needs a value"));
+        match s.as_str() {
+            "--runs" => a.runs = val()?.parse().map_err(|_| "--runs: not a number")?,
+            "--kinds" => {
+                let v = val()?;
+                a.kinds = if v == "none" {
+                    vec![]
+                } else {
+                    v.split(',')
+                        .map(|k| Kind::parse(k).ok_or(format!("unknown kind {k}")))
+                        .collect::<Result<_, _>>()?
+                };
+            }
+            "--static-seconds" => {
+                a.static_seconds = val()?
+                    .parse()
+                    .map_err(|_| "--static-seconds: not a number")?;
+            }
+            "--cases" => a.cases = true,
+            "--reference" => a.reference = true,
+            "--out" => a.out = Some(val()?.into()),
+            other => return Err(format!("s7a: unknown argument {other}")),
+        }
+    }
+    Ok(a)
+}
+
+/// `noplayout-conformance s7a …`: the whole S7a run; prints and writes one results JSON.
+pub fn main(p: &Paths, args: &[String]) -> Result<bool, String> {
+    let a = parse(args)?;
+    let started = now_ns();
+    let mut kinds = Vec::new();
+    for (i, k) in a.kinds.iter().enumerate() {
+        eprintln!("s7a: {} × {}", k.label(), a.runs);
+        kinds.push(series(p, *k, a.runs, 18780 + i as u16, a.reference));
+    }
+    let (static_fails, static_info) = if a.static_seconds > 0 {
+        eprintln!("s7a: static-scene control, {} s", a.static_seconds);
+        static_control(p, a.static_seconds, 18790)
+    } else {
+        (vec![], json!("skipped"))
+    };
+    let case_results = if a.cases {
+        cases::all(p, 18791)
+    } else {
+        vec![]
+    };
+    let ok = static_fails.is_empty()
+        && case_results
+            .iter()
+            .all(|c| c["failures"].as_array().is_some_and(|f| f.is_empty()));
+    let out = json!({
+        "s7a": {
+            "reference": a.reference,
+            "label": if a.reference { "reference run" } else { "provisional: not reference hardware, not a pass" },
+            "receiver": "output-process slot dump (M1 has no NDI; t1 is the output slot time T_k, not an NDI receiver's arrival)",
+            "t0": "harness monotonic reading immediately before the injection (before the ctl request for K1/K3a/K4/cold)",
+            "elapsedS": (now_ns() - started) as f64 / 1e9,
+            "kinds": kinds,
+            "staticScene": {"failures": static_fails, "info": static_info},
+            "cases": case_results,
+            "pending": {"windows": "pending (D-019)", "linux": "pending (D-019)"},
+        }
+    });
+    let text = serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?;
+    match &a.out {
+        Some(f) => std::fs::write(f, &text).map_err(|e| format!("{}: {e}", f.display()))?,
+        None => println!("{text}"),
+    }
+    Ok(ok)
+}

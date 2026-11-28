@@ -10,6 +10,7 @@ mod engine;
 mod inconclusive;
 mod pixels;
 mod recovery;
+mod s7a;
 #[cfg(test)]
 mod tests;
 
@@ -210,7 +211,45 @@ fn main() -> ExitCode {
     }
 }
 
+/// `s7a [--bin DIR] [--host DIR] [--fixtures DIR] [--work DIR] [harness args…]`; the kit
+/// passes its own `bin/`, `host/` and `fixtures/`.
+fn s7a_main(raw: &[String]) -> Result<bool, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = root.canonicalize().unwrap_or(root);
+    let mut p = s7a::Paths {
+        bin: std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .ok_or("cannot locate the binaries")?,
+        host: root.join("web/dist/host"),
+        fixtures: root.join("fixtures"),
+        work: std::env::temp_dir().join(format!("np-s7a-{}", std::process::id())),
+    };
+    let mut rest = Vec::new();
+    let mut it = raw.iter();
+    while let Some(s) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{s} needs a value"));
+        match s.as_str() {
+            "--bin" => p.bin = val()?.into(),
+            "--host" => p.host = val()?.into(),
+            "--fixtures" => p.fixtures = val()?.into(),
+            "--work" => p.work = val()?.into(),
+            _ => rest.push(s.clone()),
+        }
+    }
+    let r = s7a::main(&p, &rest);
+    if std::env::var_os("NOPLAYOUT_S7A_KEEP").is_none() {
+        let _ = std::fs::remove_dir_all(&p.work);
+    }
+    r
+}
+
 fn run() -> Result<bool, String> {
+    // `noplayout-conformance s7a …`: the paint-level recovery spike (own arguments, own JSON).
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("s7a") {
+        return s7a_main(&raw[1..]);
+    }
     let a = args()?;
     let out = a.root.join("target/conformance");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
@@ -540,6 +579,26 @@ fn run() -> Result<bool, String> {
             let g = a.root.join("tests/conformance/fixtures/poison-action");
             let o = recovery::poison(&a.bin, &a.host, &work, &g);
             line(o.name, &o.failures, "");
+        }
+        // S7a's functional cases (§2.13.6): K2/K2g injection, the probe declarations and their
+        // negative control, the Basketball timed-message cases. No timing is asserted.
+        let paths = s7a::Paths {
+            bin: a.bin.clone(),
+            host: a.host.clone(),
+            fixtures: a.root.join("fixtures"),
+            work: work.join("s7a"),
+        };
+        for c in s7a::cases::ci(&paths, 18800, &want) {
+            line(c.name, &c.failures, "");
+        }
+        if want("recovery/static-scene") {
+            // 60 s here; the S7a run's own control is 10 min (PLAN §2.13.6).
+            let (f, _) = s7a::static_control(&paths, 60, 18799);
+            line(
+                "recovery/static-scene (60 s, no false PaintStall, paint probe answers)",
+                &f,
+                "",
+            );
         }
     }
 

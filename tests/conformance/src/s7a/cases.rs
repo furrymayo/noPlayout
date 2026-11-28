@@ -1,0 +1,551 @@
+//! S7a's functional cases (PLAN §2.13.6): kill → rebuild → wait → second kill, with the standby
+//! indicator read before every kill, and the recovery-probe declaration cases with their
+//! negative control. No timing is asserted; probe state and clock are read from pixels.
+//!
+//! [`ci`] (CI on every lane, through `cargo xtask conformance`; also `s7a --cases`):
+//! - K2 and K2g injection (unix): one warm promotion each, the picture restored; K2g with the
+//!   oracle's rAF advancing and on a static scene (rAF stopped);
+//! - probe declarations: `probe-static` declared → *Exact* after the rebuild and the live state
+//!   after the second kill; `probe-timed` undeclared → *Ready, inexact*, the record flags its
+//!   `self` timer and the clock is behind by ≈ the replay age; `probe-timed` with a false
+//!   `time: none` sidecar (the negative control) → the engine claims *Exact* and the clock is
+//!   behind: the case passes only when the harness sees that shortfall under an Exact claim;
+//! - Basketball case 3 (data-fed scorebug: *Exact* throughout, both kills unflagged), case 5
+//!   (ticker with 4 items: *Ready, inexact* for `dwell`), case 6 (expired timed message: never
+//!   *Exact* after the rebuild, names the `message` timer, never the clock) and its control 7.
+//!
+//! Not here yet, TODO(M1) (STATUS.md): cases 1 and 2 and the `addPoints` ×257 / `startClock`
+//! receiver checks need Basketball reference crops of the score and clock regions; case 8 needs
+//! a second CEF page on one channel. Cases 6 and 7 record the second kill's path but do not
+//! assert *warm*: PLAN's loop guard ("fails the same way within 10 s of its promotion" → cold)
+//! and case 6's "second K1 ≤ 100 ms after `Synced`: warm promotion" contradict each other
+//! (raised on PR #2); the indicator and flags, which are what N1 tests, are asserted.
+
+use super::{Channel, Kind, PROBE_DATA, PROBE_LAYER, Paths, now_ns};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+const SPACING: Duration = Duration::from_millis(11_000);
+const SB: &str = "10";
+const TICKER: &str = "20";
+
+pub struct Case {
+    pub name: &'static str,
+    pub failures: Vec<String>,
+    pub info: Value,
+}
+
+impl Case {
+    fn json(&self) -> Value {
+        json!({"name": self.name, "failures": self.failures, "info": self.info})
+    }
+}
+
+fn wait<T>(within: Duration, mut f: impl FnMut() -> Option<T>) -> Option<T> {
+    let t0 = Instant::now();
+    loop {
+        if let Some(x) = f() {
+            return Some(x);
+        }
+        if t0.elapsed() > within {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn records(v: &Value) -> usize {
+    v["records"].as_array().map_or(0, Vec::len)
+}
+
+fn indicator(v: &Value) -> String {
+    v["standbyIndicator"].as_str().unwrap_or("").to_owned()
+}
+
+fn exact(v: &Value) -> bool {
+    v["standbyEligibility"] == "exact"
+}
+
+fn flags(rec: &Value) -> Vec<String> {
+    rec["flags"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// K1 and wait for its record.
+fn kill(ch: &Channel) -> Result<Value, String> {
+    let n = records(&ch.sup());
+    ch.e.ctl(&["kill-renderer"])?;
+    wait(Duration::from_secs(20), || {
+        ch.sup()["records"]
+            .as_array()
+            .and_then(|a| a.get(n))
+            .cloned()
+    })
+    .ok_or_else(|| format!("no record for the kill: {}", ch.e.diagnose()))
+}
+
+/// Wait for a ready standby; the view then and when it was seen ready.
+fn ready(ch: &Channel, within: Duration) -> Result<(Value, u64), String> {
+    wait(within, || {
+        let v = ch.sup();
+        (v["standbyReady"] == true).then(|| (v, now_ns()))
+    })
+    .ok_or_else(|| format!("standby not ready within {within:?}: {}", ch.e.diagnose()))
+}
+
+/// `probe-timed`'s clock (deciseconds since its `load`) and the slot time it was shown at.
+fn probe_clock(ch: &mut Channel) -> Option<(u32, u64)> {
+    ch.until_slot(now_ns(), Duration::from_secs(2));
+    let e = ch.epoch()?;
+    let f = ch.frames.last()?;
+    Some((f.b?, e.t(f.k)))
+}
+
+/// A copy of `probe-timed` packaged with a false `time: none` sidecar (the negative control).
+fn false_sidecar(p: &Paths) -> Result<PathBuf, String> {
+    let src = p.fixtures.join("recovery-probe/probe-timed");
+    let dst = p.work.join("probe-timed-false-sidecar");
+    let _ = std::fs::remove_dir_all(&dst);
+    std::fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(&src).map_err(|e| e.to_string())? {
+        let e = e.map_err(|e| e.to_string())?;
+        if e.file_name() != "noplayout.recovery.json" {
+            std::fs::copy(e.path(), dst.join(e.file_name())).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::write(
+        dst.join("noplayout.recovery.json"),
+        r#"{"version":1,"graphics":{"noplayout-probe-timed":{"time":"none"}}}"#,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(dst)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Probe {
+    /// `probe-static`, declared `time: none`: exact.
+    Static,
+    /// `probe-timed`, undeclared: ready, inexact, flagged.
+    Timed,
+    /// `probe-timed` with a false `time: none` sidecar: claimed exact, the clock is behind.
+    FalseDeclaration,
+}
+
+fn probe_case(p: &Paths, port: u16, name: &'static str, which: Probe) -> Case {
+    let mut f = Vec::new();
+    let mut info = json!({});
+    let r = (|| -> Result<(), String> {
+        let graphic = match which {
+            Probe::Static => p.fixtures.join("recovery-probe/probe-static"),
+            Probe::Timed => p.fixtures.join("recovery-probe/probe-timed"),
+            Probe::FalseDeclaration => false_sidecar(p)?,
+        };
+        let timed = which != Probe::Static;
+        let mut ch = Channel::start(p, name, port, true, vec![])?;
+        // The first standby is up before the load, so it is fed live (exact).
+        ready(&ch, Duration::from_secs(30))?;
+        let t_load = now_ns();
+        ch.put(&graphic, PROBE_LAYER, Some(PROBE_DATA))?;
+        for _ in 0..super::BUMPS {
+            ch.ctl_ok(&["custom", PROBE_LAYER, "bump"])?;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        let v = ch.sup();
+        if !exact(&v) {
+            f.push(format!(
+                "before the first kill the standby must be exact (fed live), got {:?}",
+                indicator(&v)
+            ));
+        }
+        let r1 = kill(&ch)?;
+        if r1["path"] != "warm" || !flags(&r1).is_empty() {
+            f.push(format!(
+                "first kill: expected an unflagged warm promotion, got {r1}"
+            ));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        if timed && let Some((d, at)) = probe_clock(&mut ch) {
+            let want = at.saturating_sub(t_load) as f64 / 1e8;
+            info["firstKillClockErrorS"] = json!((f64::from(d) - want) / 10.0);
+            if (f64::from(d) - want).abs() > 10.0 {
+                f.push(format!(
+                    "first kill: the promoted copy was fed live, its clock must be exact: shows {d} ds, expected ≈ {want:.0}"
+                ));
+            }
+        }
+        let (v, t_rebuild) = ready(&ch, Duration::from_secs(30))?;
+        info["indicatorAfterRebuild"] = json!(indicator(&v));
+        let claim_exact = which != Probe::Timed;
+        if exact(&v) != claim_exact {
+            f.push(format!(
+                "after the rebuild the standby must {} exact, got {:?}",
+                if claim_exact { "claim" } else { "not claim" },
+                indicator(&v)
+            ));
+        }
+        std::thread::sleep(SPACING);
+        let r2 = kill(&ch)?;
+        if r2["path"] != "warm" {
+            f.push(format!("second kill: expected a warm promotion, got {r2}"));
+        }
+        info["secondKillFlags"] = json!(flags(&r2));
+        std::thread::sleep(Duration::from_secs(2));
+        if timed {
+            let Some((d, at)) = probe_clock(&mut ch) else {
+                return Err("second kill: the probe clock patch is unreadable".into());
+            };
+            let behind = at.saturating_sub(t_load) as f64 / 1e9 - f64::from(d) / 10.0;
+            let replay_age = t_rebuild.saturating_sub(t_load) as f64 / 1e9;
+            info["secondKillBehindS"] = json!(behind);
+            info["replayAgeS"] = json!(replay_age);
+            // Behind by ≈ the replay age (rebuild − load; the rebuild is seen by polling and
+            // the replacement loads before it is Synced, so allow 2 s).
+            let shortfall = behind >= 1.0 && (behind - replay_age).abs() <= 2.0;
+            match which {
+                Probe::Timed => {
+                    if !shortfall {
+                        f.push(format!(
+                            "second kill: the clock must be behind by ≈ the replay age {replay_age:.1} s, is {behind:.1} s"
+                        ));
+                    }
+                    if flags(&r2).is_empty() {
+                        f.push(format!(
+                            "second kill: the record must flag the self timer: {r2}"
+                        ));
+                    }
+                }
+                Probe::FalseDeclaration => {
+                    // The negative control: an Exact claim with a visible shortfall must be
+                    // caught. If the harness saw no shortfall it could not catch a false one.
+                    info["falseDeclarationDetected"] = json!(shortfall && claim_exact);
+                    if !shortfall {
+                        f.push(format!(
+                            "negative control: a false time: none must show as a shortfall under an Exact claim; behind {behind:.1} s, replay age {replay_age:.1} s"
+                        ));
+                    }
+                }
+                Probe::Static => {}
+            }
+        } else {
+            ch.until_slot(now_ns(), Duration::from_secs(2));
+            let want = super::expected();
+            let tail = &ch.frames[ch.frames.len().saturating_sub(30)..];
+            if tail.is_empty() || tail.iter().any(|x| x.probe != Some(want)) {
+                f.push(format!(
+                    "second kill: the output must show the live state {want:?}, got {:?}",
+                    tail.last().map(|x| x.probe)
+                ));
+            }
+            if !flags(&r2).is_empty() {
+                f.push(format!("second kill: an exact copy carries no flag: {r2}"));
+            }
+        }
+        if !f.is_empty() {
+            f.push(ch.e.diagnose());
+        }
+        ch.stop()
+    })();
+    if let Err(e) = r {
+        f.push(e);
+    }
+    Case {
+        name,
+        failures: f,
+        info,
+    }
+}
+
+/// One injection of `kind` through the timing machinery, asserted functionally only.
+fn injected(p: &Paths, kind: Kind, port: u16, name: &'static str) -> Case {
+    let s = super::series(p, kind, 1, port, false);
+    let mut f = Vec::new();
+    if let Some(e) = s["setupError"].as_str() {
+        f.push(e.to_owned());
+    }
+    let run = &s["runs"][0];
+    if let Some(e) = run["error"].as_str() {
+        f.push(e.to_owned());
+    }
+    if run["path"] != "warm" {
+        f.push(format!("expected a warm promotion, got {run}"));
+    }
+    if kind != Kind::K2gStatic && !run["outageMs"].is_f64() {
+        f.push(format!("the picture was not restored: {run}"));
+    }
+    Case {
+        name,
+        failures: f,
+        info: run.clone(),
+    }
+}
+
+/// A data-fed scorebug on a fresh channel with a ready standby (cases 3, 6, 7).
+fn scorebug(p: &Paths, name: &str, port: u16) -> Result<Channel, String> {
+    let ch = Channel::start(p, name, port, true, vec![])?;
+    ready(&ch, Duration::from_secs(30))?;
+    let sb = p.fixtures.join("basketball-ograf-package/bball-scorebug");
+    ch.put(
+        &sb,
+        SB,
+        Some(r#"{"clockRunning":false,"gameClock":"8:00"}"#),
+    )?;
+    Ok(ch)
+}
+
+/// Case 3: data-fed scorebug, no timed message: both kills exact, *Exact* throughout.
+fn case3(p: &Paths, port: u16) -> Case {
+    let name = "recovery/basketball-case3-data-fed-clock";
+    let mut f = Vec::new();
+    let mut info = json!({});
+    let r = (|| -> Result<(), String> {
+        let ch = scorebug(p, name, port)?;
+        // The OES simulator's role (D-013): the clock is pushed, never run by the page.
+        for c in ["7:59", "7:58"] {
+            ch.ctl_ok(&["update", SB, &format!(r#"{{"gameClock":"{c}"}}"#)])?;
+        }
+        let v = ch.sup();
+        if !exact(&v) {
+            f.push(format!("before the first kill: {:?}", indicator(&v)));
+        }
+        let r1 = kill(&ch)?;
+        ch.ctl_ok(&["update", SB, r#"{"gameClock":"7:57"}"#])?;
+        let (v, _) = ready(&ch, Duration::from_secs(30))?;
+        info["indicatorAfterRebuild"] = json!(indicator(&v));
+        if !exact(&v) {
+            f.push(format!(
+                "after the rebuild: {:?} (must be exact)",
+                indicator(&v)
+            ));
+        }
+        std::thread::sleep(SPACING);
+        let v = ch.sup();
+        if !exact(&v) {
+            f.push(format!("before the second kill: {:?}", indicator(&v)));
+        }
+        let r2 = kill(&ch)?;
+        for (i, r) in [r1, r2].iter().enumerate() {
+            if r["path"] != "warm" || !flags(r).is_empty() {
+                f.push(format!(
+                    "kill {}: expected an unflagged warm promotion, got {r}",
+                    i + 1
+                ));
+            }
+        }
+        if !f.is_empty() {
+            f.push(ch.e.diagnose());
+        }
+        ch.stop()
+    })();
+    if let Err(e) = r {
+        f.push(e);
+    }
+    Case {
+        name,
+        failures: f,
+        info,
+    }
+}
+
+/// Case 5: the ticker with 4 items: after the rebuild, *Ready, inexact* for `dwell`.
+fn case5(p: &Paths, port: u16) -> Case {
+    let name = "recovery/basketball-case5-ticker-dwell";
+    let mut f = Vec::new();
+    let mut info = json!({});
+    let r = (|| -> Result<(), String> {
+        let ch = Channel::start(p, name, port, true, vec![])?;
+        ready(&ch, Duration::from_secs(30))?;
+        let items: Vec<Value> = (1..=4)
+            .map(|i| json!({"team1": format!("A{i}"), "score1": "1", "team2": format!("B{i}"), "score2": "2"}))
+            .collect();
+        let data = json!({"items": items, "dwellSeconds": 3}).to_string();
+        ch.put(
+            &p.fixtures.join("basketball-ograf-package/bball-ticker"),
+            TICKER,
+            Some(&data),
+        )?;
+        std::thread::sleep(Duration::from_secs(2));
+        let r1 = kill(&ch)?;
+        if r1["path"] != "warm" || !flags(&r1).is_empty() {
+            f.push(format!(
+                "first kill: expected an unflagged warm promotion, got {r1}"
+            ));
+        }
+        let (v, _) = ready(&ch, Duration::from_secs(30))?;
+        let ind = indicator(&v);
+        info["indicatorAfterRebuild"] = json!(ind);
+        if v["standbyEligibility"] != "ready-inexact" || !ind.contains("dwell") {
+            f.push(format!("after the rebuild the indicator must read ready, inexact for the dwell timer, got {ind:?}"));
+        }
+        std::thread::sleep(SPACING);
+        let r2 = kill(&ch)?;
+        info["secondKillFlags"] = json!(flags(&r2));
+        if !flags(&r2).iter().any(|x| x.contains("dwell")) {
+            f.push(format!("second kill: the record must flag dwell: {r2}"));
+        }
+        if !f.is_empty() {
+            f.push(ch.e.diagnose());
+        }
+        ch.stop()
+    })();
+    if let Err(e) = r {
+        f.push(e);
+    }
+    Case {
+        name,
+        failures: f,
+        info,
+    }
+}
+
+/// Case 6 (`autoHideSeconds: 5`, wait until hidden) or its control 7 (`autoHideSeconds: 0`,
+/// then `hideMessage`): K1, the replacement, a second K1 as soon as it is ready.
+fn message_case(p: &Paths, port: u16, auto_hide: bool, name: &'static str) -> Case {
+    let mut f = Vec::new();
+    let mut info = json!({});
+    let r = (|| -> Result<(), String> {
+        let ch = scorebug(p, name, port)?;
+        let secs = if auto_hide { 5 } else { 0 };
+        ch.ctl_ok(&[
+            "custom",
+            SB,
+            "showMessage",
+            &format!(r#"{{"text":"TIMEOUT","autoHideSeconds":{secs}}}"#),
+        ])?;
+        if auto_hide {
+            std::thread::sleep(Duration::from_secs(6));
+        } else {
+            ch.ctl_ok(&["custom", SB, "hideMessage"])?;
+        }
+        ch.ctl_ok(&["update", SB, r#"{"gameClock":"7:59"}"#])?;
+        let r1 = kill(&ch)?;
+        if r1["path"] != "warm" || !flags(&r1).is_empty() {
+            f.push(format!("first kill: expected an unflagged warm promotion (the promoted copy is live), got {r1}"));
+        }
+        let (v, _) = ready(&ch, Duration::from_secs(30))?;
+        let ind = indicator(&v);
+        info["indicatorAfterRebuild"] = json!(ind);
+        let n = records(&v);
+        ch.e.ctl(&["kill-renderer"])?;
+        let r2 = wait(Duration::from_secs(20), || {
+            ch.sup()["records"]
+                .as_array()
+                .and_then(|a| a.get(n))
+                .cloned()
+        })
+        .ok_or("no record for the second kill")?;
+        // Recorded, not asserted: see the module doc (loop guard vs case 6).
+        info["secondKillPath"] = r2["path"].clone();
+        let fl = flags(&r2);
+        info["secondKillFlags"] = json!(fl);
+        if fl.iter().any(|x| x.contains("clock")) || ind.contains("clock") {
+            f.push(format!(
+                "the clock must never be flagged (data-fed): {ind:?} / {fl:?}"
+            ));
+        }
+        if auto_hide {
+            if exact(&v) || !ind.contains("timed message") {
+                f.push(format!("case 6: after the rebuild the indicator must name the timed message and never claim exact, got {ind:?}"));
+            }
+            if !fl.iter().any(|x| x.contains("timed message")) {
+                f.push(format!(
+                    "case 6: the second kill must flag the timed message: {fl:?}"
+                ));
+            }
+        } else {
+            if !exact(&v) {
+                f.push(format!(
+                    "case 7: after the rebuild the indicator must read exact, got {ind:?}"
+                ));
+            }
+            if !fl.is_empty() {
+                f.push(format!(
+                    "case 7: the second kill carries no flag, got {fl:?}"
+                ));
+            }
+        }
+        if !f.is_empty() {
+            f.push(ch.e.diagnose());
+        }
+        ch.stop()
+    })();
+    if let Err(e) = r {
+        f.push(e);
+    }
+    Case {
+        name,
+        failures: f,
+        info,
+    }
+}
+
+/// The functional cases (CI on every lane; required on linux and macos-arm64).
+pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
+    type Run<'a> = Box<dyn Fn(u16) -> Case + 'a>;
+    let mut all: Vec<(&'static str, Run)> = Vec::new();
+    if cfg!(unix) {
+        for (n, k) in [
+            ("recovery/k2-render-process-kill", Kind::K2),
+            ("recovery/k2g-gpu-stall-raf-advancing", Kind::K2g),
+            ("recovery/k2g-gpu-stall-raf-stopped", Kind::K2gStatic),
+        ] {
+            all.push((n, Box::new(move |port| injected(p, k, port, n))));
+        }
+    }
+    for (n, w) in [
+        ("recovery/probe-static-declared-exact", Probe::Static),
+        ("recovery/probe-timed-undeclared-inexact", Probe::Timed),
+        (
+            "recovery/probe-timed-false-declaration-caught",
+            Probe::FalseDeclaration,
+        ),
+    ] {
+        all.push((n, Box::new(move |port| probe_case(p, port, n, w))));
+    }
+    all.push((
+        "recovery/basketball-case3-data-fed-clock",
+        Box::new(|port| case3(p, port)),
+    ));
+    all.push((
+        "recovery/basketball-case5-ticker-dwell",
+        Box::new(|port| case5(p, port)),
+    ));
+    for (n, hide) in [
+        ("recovery/basketball-case6-expired-message", true),
+        ("recovery/basketball-case7-message-control", false),
+    ] {
+        all.push((n, Box::new(move |port| message_case(p, port, hide, n))));
+    }
+    all.into_iter()
+        .enumerate()
+        .filter(|(_, (n, _))| want(n))
+        .map(|(i, (_, run))| run(port + i as u16))
+        .collect()
+}
+
+/// Everything `s7a --cases` runs.
+pub fn all(p: &Paths, port: u16) -> Vec<Value> {
+    ci(p, port, &|_| true).iter().map(Case::json).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_false_sidecar_names_the_probe_graphic() {
+        let m: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/recovery-probe/probe-timed/probe-timed.ograf.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(m["id"], "noplayout-probe-timed");
+    }
+}

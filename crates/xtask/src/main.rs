@@ -175,7 +175,9 @@ fn web() -> Result<()> {
 }
 
 /// `cargo xtask kit`: the M1 timing kit (D-020) for a Mac with no Rust toolchain: release
-/// binaries, the renderer bundle, the host runtime, the fixtures and `m1-timing.command`, as
+/// binaries (with S7a's harness in `noplayout-conformance`), the renderer bundle, the host
+/// runtime, the fixtures and `m1-timing.command` (S1a, S2, memory and S7a in one results
+/// JSON), as
 /// `target/kit/noplayout-m1-kit-<target>/` plus a `.tar.gz` of it. macOS only for now: the
 /// binding timing gates run on macOS (D-019, D-020).
 fn kit() -> Result<()> {
@@ -193,6 +195,8 @@ fn kit() -> Result<()> {
         "noplayout-output",
         "--package",
         "noplayout-oracle",
+        "--package",
+        "noplayout-conformance",
     ]);
     status(build)?;
     bundle(true)?;
@@ -226,7 +230,13 @@ fn kit() -> Result<()> {
         status(c)
     };
     let profile = profile_dir(true);
-    for exe in ["noplayout-engine", "noplayout-output", "noplayout-oracle"] {
+    // noplayout-conformance carries S7a's harness (`noplayout-conformance s7a`, task 8).
+    for exe in [
+        "noplayout-engine",
+        "noplayout-output",
+        "noplayout-oracle",
+        "noplayout-conformance",
+    ] {
         ditto(&profile.join(exe), &bin.join(exe))?;
     }
     ditto(

@@ -1,6 +1,8 @@
 #!/bin/bash
-# noPlayout M1 timing kit: spikes S1a (paint-level pacing, modes A and B, 59.94 and 50) and S2
-# (paint-path cost, process-tree memory at 1 and 2 channels with the Basketball on-air set).
+# noPlayout M1 timing kit: spikes S1a (paint-level pacing, modes A and B, 59.94 and 50), S2
+# (paint-path cost, process-tree memory at 1 and 2 channels with the Basketball on-air set) and
+# S7a (recovery at paint level: K1, K2, K2g, K3a, K4 and the cold path, 20 runs each; the
+# kill → rebuild → second-kill and probe declaration cases; the 10-minute static-scene control).
 #
 # Self-contained: run it from the unpacked kit (`cargo xtask kit` builds one) on a Mac with no
 # Rust toolchain. Double-click it in Finder or `open -a Terminal m1-timing.command`, so it runs
@@ -9,8 +11,11 @@
 # log in results/<host>-<UTC time>/ next to this script, then prints DONE.
 #
 # Knobs (environment): FRAMES (per S1a run; default 10 minutes at each rate, PLAN §5.6), MEM_SECONDS
-# (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1.
-# Run it between shows only: with the defaults it loads the machine for about 45 minutes.
+# (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
+# S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600), REFERENCE=1 (only on the reference
+# machine, D-020: S7a then reports pass/FAIL against the fail lines instead of "provisional").
+# Run it between shows only: with the defaults it loads the machine for about 1 h 40 min
+# (S1a + S2 about 45 min, S7a about 55 min).
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"
 cd "$KIT"
@@ -144,8 +149,25 @@ fi
 # The memory rows run one engine per channel (M1 has one channel per engine), so a 2-channel
 # row counts the engine and UI twice: an upper bound. Preview browsers arrive with the UI (M3)
 # and are not in these numbers.
-printf '{"kit":"noplayout-m1-timing","stamp":"%s","machine":%s,"timer":%s,"s2":%s,"s1a":%s,"memory":%s,"notes":"memory rows: one engine per channel (upper bound); no preview browsers in M1"}\n' \
-  "$STAMP" "$MACHINE" "$TIMER" "$S2" "$S1A" "$MEM" >"$OUT/results.json"
+
+# --- S7a: recovery at paint level (K1, K2, K2g, K3a, K4, cold; cases; static-scene control) --
+# The numbers are labelled provisional unless REFERENCE=1 *and* this is the GUI (Aqua) session:
+# the binding run is the M2 Mac mini's (D-020/D-021). See docs/spikes/S7a-recovery.md.
+S7A='"skipped"'
+if [ "${SKIP_S7A:-0}" != 1 ]; then
+  ref=""
+  if [ "${REFERENCE:-0}" = 1 ] && [ "$SESSION" = Aqua ]; then ref=--reference; fi
+  echo "s7a: ${S7A_RUNS:-20} runs per kind, static-scene ${S7A_STATIC_SECONDS:-600}s, ${ref:-provisional}"
+  # shellcheck disable=SC2086 # $ref is empty or one word
+  "$BIN/noplayout-conformance" s7a --bin "$BIN" --host "$BIN/host" --fixtures "$KIT/fixtures" \
+    --work "$TMPDIR/s7a" --runs "${S7A_RUNS:-20}" --static-seconds "${S7A_STATIC_SECONDS:-600}" \
+    --cases $ref --out "$OUT/s7a.json"
+  echo "s7a: exit $?"
+  if [ -s "$OUT/s7a.json" ]; then S7A=$(cat "$OUT/s7a.json"); else S7A='{"error":"no s7a report"}'; fi
+fi
+
+printf '{"kit":"noplayout-m1-timing","stamp":"%s","machine":%s,"timer":%s,"s2":%s,"s1a":%s,"memory":%s,"s7a":%s,"notes":"memory rows: one engine per channel (upper bound); no preview browsers in M1"}\n' \
+  "$STAMP" "$MACHINE" "$TIMER" "$S2" "$S1A" "$MEM" "$S7A" >"$OUT/results.json"
 [ "${KEEP_TMP:-0}" = 1 ] || rm -rf "$TMPDIR"
 echo "results: $OUT/results.json"
 echo DONE

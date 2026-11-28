@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 noplayout-core.workspace = true
+noplayout-frames.workspace = true
+noplayout-oracle.workspace = true
 png.workspace = true
 serde_json.workspace = true
 

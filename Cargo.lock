@@ -2695,6 +2695,8 @@ name = "noplayout-conformance"
 version = "0.0.1"
 dependencies = [
  "noplayout-core",
+ "noplayout-frames",
+ "noplayout-oracle",
  "png",
  "serde_json",
 ]

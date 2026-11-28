@@ -304,7 +304,9 @@ impl FrameSink for DumpSink {
             s.height,
             bpp,
             self.crop
-        )
+        )?;
+        // Per line, so a harness can follow the dump while it is written (S7a).
+        self.index.flush()
     }
 
     fn finish(&mut self) -> io::Result<()> {

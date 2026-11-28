@@ -220,6 +220,16 @@ fn run() -> Result<ExitCode, String> {
         };
         sinks.push((plane, s));
     }
+    if let Some(dir) = &dump {
+        // The slot clock, so a harness can time a dumped slot `k` on the shared monotonic
+        // clock: `T_k = monoNs + ⌊k·den·10⁹/num⌋` (S7a's t1, PLAN §2.13.1).
+        let epoch = format!(
+            "{{\"monoNs\":{},\"utc100ns\":{},\"rateNum\":{},\"rateDen\":{}}}\n",
+            ep.mono_ns, ep.utc_100ns, opts.rate.num, opts.rate.den
+        );
+        std::fs::write(dir.join("epoch.json"), epoch)
+            .map_err(|e| format!("cannot write {}/epoch.json: {e}", dir.display()))?;
+    }
     let (ev_tx, ev_rx) = mpsc::channel::<Event>();
     let fwd = up_tx.clone();
     std::thread::Builder::new()
