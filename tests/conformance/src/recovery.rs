@@ -349,8 +349,9 @@ pub fn output(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
         ];
         let e = start_with(bin, host, work, "recovery-k5", 18744, false, graphic, env)?;
         let before = e.supervisor()?;
-        // Slot 120 after the first paint, then 2 s to SenderStuck, then the recycle.
-        recycled(&mut f, &e, "K5", &before, Duration::from_secs(20));
+        // Slot 120 after the first paint, then 2 s to SenderStuck, then the recycle (30 s: a
+        // slow CI runner takes a while to reach slot 120).
+        recycled(&mut f, &e, "K5", &before, Duration::from_secs(30));
         // The respawned process runs without the injection: no second recycle.
         std::thread::sleep(Duration::from_secs(4));
         let n = records(&e.supervisor()?).len();

@@ -288,19 +288,18 @@ pub fn on_air(ch: &Channel, p: &Paths, scene: Scene) -> Result<(), String> {
     Ok(())
 }
 
-/// Child processes of `pid` whose command line has `--type=<ty>` (CEF helpers).
+/// `(pid, ppid, command)` for every process (`ps -A -ww`).
 #[cfg(unix)]
-pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
+fn ps_rows() -> Vec<(u32, u32, String)> {
     // `-ww`: procps truncates `command` to 80 columns when piped, cutting `--type=` off the
-    // long CI helper paths (linux CI found no render or GPU process).
+    // long CI helper paths.
     let Ok(out) = std::process::Command::new("ps")
         .args(["-A", "-ww", "-o", "pid=,ppid=,command="])
         .output()
     else {
         return vec![];
     };
-    let text = String::from_utf8_lossy(&out.stdout);
-    let rows: Vec<(u32, u32, &str)> = text
+    String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| {
             let mut it = l.split_whitespace();
@@ -309,10 +308,14 @@ pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
             let rest = l.trim_start();
             let rest = rest[rest.find(char::is_whitespace)?..].trim_start();
             let rest = rest[rest.find(char::is_whitespace)?..].trim_start();
-            Some((a, b, rest))
+            Some((a, b, rest.to_owned()))
         })
-        .collect();
-    // Descendants of `pid` (CEF helpers are its children; walk the tree to be safe).
+        .collect()
+}
+
+/// `pid` and its descendants (CEF helpers are its children; walk the tree to be safe).
+#[cfg(unix)]
+fn tree(rows: &[(u32, u32, String)], pid: u32) -> Vec<u32> {
     let mut tree = vec![pid];
     loop {
         let more: Vec<u32> = rows
@@ -321,15 +324,43 @@ pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
             .map(|(c, _, _)| *c)
             .collect();
         if more.is_empty() {
-            break;
+            return tree;
         }
         tree.extend(more);
     }
+}
+
+/// Child processes of `pid` whose command line has `--type=<ty>` (CEF helpers).
+#[cfg(unix)]
+pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
+    let rows = ps_rows();
+    let tree = tree(&rows, pid);
     let flag = format!("--type={ty}");
     rows.iter()
         .filter(|(c, _, cmd)| *c != pid && tree.contains(c) && cmd.contains(&flag))
         .map(|(c, _, _)| *c)
         .collect()
+}
+
+/// What `ps` shows under `pid`, for an injection that found no helper to hit.
+#[cfg(unix)]
+pub fn tree_text(pid: u32) -> String {
+    let rows = ps_rows();
+    let tree = tree(&rows, pid);
+    let lines: Vec<String> = rows
+        .iter()
+        .filter(|(c, _, _)| tree.contains(c))
+        .map(|(c, pp, cmd)| {
+            let cmd: String = cmd.chars().take(160).collect();
+            format!("{c} (ppid {pp}) {cmd}")
+        })
+        .collect();
+    format!(
+        "{} process(es) under pid {pid} of {} listed: [{}]",
+        lines.len(),
+        rows.len(),
+        lines.join(" | ")
+    )
 }
 
 #[cfg(unix)]
@@ -371,9 +402,13 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
             Ok((t0, None))
         }
         Kind::K2 => {
-            let pids = helpers(active()?, "renderer");
+            let pid = active()?;
+            let pids = helpers(pid, "renderer");
             if pids.is_empty() {
-                return Err("no render subprocess under the active renderer".into());
+                return Err(format!(
+                    "no render subprocess under the active renderer; {}",
+                    tree_text(pid)
+                ));
             }
             let t0 = now_ns();
             for p in &pids {
@@ -382,9 +417,13 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
             Ok((t0, None))
         }
         Kind::K2g | Kind::K2gStatic => {
-            let pids = helpers(active()?, "gpu-process");
+            let pid = active()?;
+            let pids = helpers(pid, "gpu-process");
             let Some(&gpu) = pids.first() else {
-                return Err("no GPU process under the active renderer".into());
+                return Err(format!(
+                    "no GPU process under the active renderer; {}",
+                    tree_text(pid)
+                ));
             };
             let t0 = now_ns();
             signal(gpu, "-STOP")?;
@@ -655,18 +694,32 @@ pub fn static_control(p: &Paths, seconds: u64, port: u16) -> (Vec<String>, Value
             std::thread::sleep(Duration::from_millis(200));
         }
         ch.until_slot(now_ns() + 500_000_000, Duration::from_secs(5));
-        let start = ch.frames.len();
+        // Counted as slots arrive: `Channel::pump` keeps only the last 90 s of a 10 min run.
+        let mut tally = dump::Windows::new(
+            ch.epoch()
+                .map_or(60, |e| e.num.div_ceil(e.den.max(1)).max(1)),
+            ch.frames.last(),
+        );
+        let (mut slots, mut wrong) = (0usize, 0usize);
+        let mut count = |frames: &[dump::Frame], tally: &mut dump::Windows| {
+            for x in tally.add(frames) {
+                slots += 1;
+                wrong += usize::from(x.probe != Some(expected()));
+            }
+        };
         let t_end = Instant::now() + Duration::from_secs(seconds);
-        let mut seqs_per_s = Vec::new();
-        let mut last_seq = ch.frames.last().map_or(0, |f| f.paint_seq);
         while Instant::now() < t_end {
             std::thread::sleep(Duration::from_secs(1));
             ch.pump();
-            let now = ch.frames.last().map_or(0, |f| f.paint_seq);
-            seqs_per_s.push(now.saturating_sub(last_seq));
-            last_seq = now;
+            count(&ch.frames, &mut tally);
         }
-        let frames = &ch.frames[start.min(ch.frames.len())..];
+        // Read what the output wrote up to the end (the dump trails the slot clock).
+        ch.until_slot(now_ns(), Duration::from_secs(5));
+        count(&ch.frames, &mut tally);
+        // One-second windows of the *slot* clock, not of the harness's wall clock: on a slow
+        // host the dump trails by more than a second at times, and a wall-clock window then
+        // saw no new slot although the output had painted (CI macos-arm64).
+        let per_window = tally.paints();
         let v = ch.sup();
         let records = crate::inconclusive::labels(&v);
         if !records.is_empty() {
@@ -674,28 +727,26 @@ pub fn static_control(p: &Paths, seconds: u64, port: u16) -> (Vec<String>, Value
                 "static scene: recoveries {records:?} (a false detection)"
             ));
         }
-        let wrong = frames
-            .iter()
-            .filter(|x| x.probe != Some(expected()))
-            .count();
-        if wrong > 0 || frames.is_empty() {
+        if wrong > 0 || slots == 0 {
             f.push(format!(
-                "static scene: {wrong} of {} slots did not show the probe's state",
-                frames.len()
+                "static scene: {wrong} of {slots} slots did not show the probe's state"
             ));
         }
-        let idle = seqs_per_s.iter().filter(|n| **n == 0).count();
-        if seqs_per_s.is_empty() || idle > 0 {
+        let idle = per_window.iter().filter(|n| **n == Some(0)).count();
+        let unseen = per_window.iter().filter(|n| n.is_none()).count();
+        if per_window.len() == unseen || idle > 0 {
             f.push(format!(
-                "paint probe: {idle} of {} one-second windows had no paint (invalidate under external begin-frame must yield one)",
-                seqs_per_s.len()
+                "paint probe: {idle} of {} one-second windows had no paint (invalidate under external begin-frame must yield one; {unseen} windows had no dumped slot)",
+                per_window.len()
             ));
         }
+        let seen: Vec<u64> = per_window.iter().flatten().copied().collect();
         info = json!({
             "seconds": seconds,
-            "slots": frames.len(),
+            "slots": slots,
             "recoveries": records,
-            "paintsPerSecond": {"min": seqs_per_s.iter().min(), "max": seqs_per_s.iter().max()},
+            "paintsPerSecond": {"min": seen.iter().min(), "max": seen.iter().max()},
+            "windowsWithoutADumpedSlot": unseen,
         });
         if !f.is_empty() {
             f.push(ch.e.diagnose());

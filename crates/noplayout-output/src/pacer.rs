@@ -264,6 +264,7 @@ fn run(
     let mut last_seq = 0u64;
     let mut hysteresis_until = 0u64;
     let mut sent = 0u64;
+    let mut last_painted_at = 0u64;
     let mut gate_open = false;
     let mut k = clock::k_at_or_after(epoch, cfg.clock.now() + period, rate);
     while !control.stop.load(Ordering::Relaxed) {
@@ -339,6 +340,7 @@ fn run(
                 last_seq = m.paint_seq;
                 stats.last_paint_seq.store(m.paint_seq, Ordering::Relaxed);
                 a.probe.paint(m.painted_at_ns, a.reader.probe());
+                last_painted_at = m.painted_at_ns;
                 history.push_front((m, Arc::new(conv)));
                 fresh = true;
             }
@@ -349,7 +351,21 @@ fn run(
                 .overwrites_now
                 .store(a.reader.overwrites(), Ordering::Relaxed);
             // K2g (E-057): the oldest unanswered probe outstanding 250 ms.
-            if let Some(pseq) = a.probe.check(cfg.clock.now(), a.reader.probe()) {
+            let (oldest, now) = (a.probe.oldest, cfg.clock.now());
+            if let Some(pseq) = a.probe.check(now, a.reader.probe()) {
+                // What the judge saw, for a stall nobody injected (CI hosts, R25).
+                let (latest, _) = a.reader.probe();
+                eprintln!(
+                    "noplayout-output: PaintStall inc {} probe {pseq}: oldest unanswered {:?} \
+                     ({} ms ago), latest probe {latest}, last paint {} ms ago, \
+                     slots skipped {}, pacer late max {} ms",
+                    a.inc,
+                    oldest.map(|(s, _)| s),
+                    oldest.map_or(0, |(_, t)| now.saturating_sub(t) / 1_000_000),
+                    now.saturating_sub(last_painted_at) / 1_000_000,
+                    stats.slots_skipped.load(Ordering::Relaxed),
+                    stats.late_max_ns.load(Ordering::Relaxed) / 1_000_000,
+                );
                 let _ = events.send(Event::PaintStall {
                     inc: a.inc,
                     probe_seq: pseq,

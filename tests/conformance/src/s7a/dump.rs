@@ -197,6 +197,68 @@ pub fn decode_regions(data: &[u8], crops: &[[u32; 4]]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// The static-scene control's tally: how far the dump's `paintSeq` advanced in each
+/// one-second window of the *slot* clock (`per` slots), fed as slots arrive.
+pub struct Windows {
+    per: u64,
+    /// The last slot taken, and the `paintSeq` the first window is measured from.
+    last: Option<(u64, u64)>,
+    k0: Option<u64>,
+    base: u64,
+    max_seq: std::collections::BTreeMap<u64, u64>,
+}
+
+impl Windows {
+    /// Count only slots after `after` (the last one already read).
+    pub fn new(per: u64, after: Option<&Frame>) -> Self {
+        Windows {
+            per: per.max(1),
+            last: after.map(|f| (f.k, f.paint_seq)),
+            k0: None,
+            base: after.map_or(0, |f| f.paint_seq),
+            max_seq: Default::default(),
+        }
+    }
+
+    /// Take the slots of `frames` newer than the last one taken; returns them.
+    pub fn add<'a>(&mut self, frames: &'a [Frame]) -> Vec<&'a Frame> {
+        let after = self.last.map(|(k, _)| k);
+        let new: Vec<&Frame> = frames
+            .iter()
+            .filter(|f| after.is_none_or(|k| f.k > k))
+            .collect();
+        for f in &new {
+            let k0 = *self.k0.get_or_insert(f.k);
+            if self.last.is_none() {
+                self.base = f.paint_seq;
+            }
+            let w = (f.k - k0) / self.per;
+            let m = self.max_seq.entry(w).or_insert(f.paint_seq);
+            *m = (*m).max(f.paint_seq);
+            self.last = Some((f.k, f.paint_seq));
+        }
+        new
+    }
+
+    /// Per complete window, how many paints arrived (`None`: no slot of it was dumped).
+    pub fn paints(&self) -> Vec<Option<u64>> {
+        let (Some(k0), Some((last, _))) = (self.k0, self.last) else {
+            return vec![];
+        };
+        let complete = (last + 1 - k0) / self.per;
+        let mut prev = self.base;
+        (0..complete)
+            .map(|w| {
+                self.max_seq.get(&w).map(|&m| {
+                    let n = m.saturating_sub(prev);
+                    prev = prev.max(m);
+                    n
+                })
+            })
+            .collect()
+    }
+}
+
 /// One injection's outcome at the output (PLAN §2.13.1 t1, held frames, arrival gaps).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outage {
@@ -385,5 +447,28 @@ mod tests {
         let f = decode_frame(7, 0, &data, &crops);
         assert_eq!(f.b, Some(42));
         assert_eq!(f.probe.map(|p| p.counter), Some(42));
+    }
+
+    /// The static-scene tally counts paints per slot-clock second, whenever the slots are
+    /// read, and tells a second with no dumped slot from one without a paint.
+    #[test]
+    fn windows_count_paints_per_slot_second() {
+        let at = |k: u64, s: u64| Frame {
+            k,
+            b: None,
+            probe: None,
+            paint_seq: s,
+        };
+        // Slot 9 was read before the control started (paintSeq 5); 4 slots per window.
+        let before = at(9, 5);
+        let mut w = Windows::new(4, Some(&before));
+        // Window 0 (k 10..13): one paint. Read in two pieces, the second overlapping.
+        assert_eq!(w.add(&[before, at(10, 5), at(11, 6)]).len(), 2);
+        assert_eq!(w.add(&[at(11, 6), at(12, 6), at(13, 6)]).len(), 2);
+        // Window 1 (14..17): no paint. Window 2 (18..21): nothing dumped. Window 3: 2 paints.
+        w.add(&[at(14, 6), at(17, 6), at(22, 7), at(25, 8)]);
+        // Window 4 (26, partial) is not counted.
+        w.add(&[at(26, 9)]);
+        assert_eq!(w.paints(), vec![Some(1), Some(0), None, Some(2)]);
     }
 }

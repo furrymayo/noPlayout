@@ -9,6 +9,26 @@ use std::time::{Duration, Instant};
 
 const TOKEN: &str = "conformance";
 
+/// Where every engine's log is copied when it stops (`target/conformance/logs/`, which CI
+/// uploads); `main` deletes the directory again when the whole run passes.
+pub static LOGS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Copy `log` into [`LOGS`] as `<engine dir>-<n>.log` (re-runs reuse a directory).
+fn archive(log: &Path) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    let (Some(dir), true) = (LOGS.get(), log.exists()) else {
+        return;
+    };
+    let name = log
+        .parent()
+        .and_then(Path::file_name)
+        .map_or_else(|| "engine".into(), |n| n.to_string_lossy().into_owned());
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::copy(log, dir.join(format!("{name}-{n:03}.log")));
+}
+
 pub struct Engine {
     child: Child,
     port: u16,
@@ -153,6 +173,7 @@ impl Engine {
             .filter(|l| {
                 ((l.contains(" WARN ") || l.contains(" ERROR ")) && !l.contains("console"))
                     || l.contains("fault-inject")
+                    || l.starts_with("noplayout-output:")
             })
             .collect();
         let tail = warn[warn.len().saturating_sub(12)..].join("\n         ");
@@ -193,6 +214,8 @@ impl Drop for Engine {
             let _ = client::post_shutdown(self.port, TOKEN, Duration::from_secs(2));
             std::thread::sleep(Duration::from_secs(2));
             let _ = self.child.kill();
+            let _ = self.child.wait();
         }
+        archive(&self.log);
     }
 }

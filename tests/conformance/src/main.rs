@@ -253,6 +253,10 @@ fn run() -> Result<bool, String> {
     let a = args()?;
     let out = a.root.join("target/conformance");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    // Every engine's log, kept (and uploaded by CI) only when something failed.
+    let logs = out.join("logs");
+    let _ = std::fs::remove_dir_all(&logs);
+    let _ = engine::LOGS.set(logs.clone());
     let work = std::env::temp_dir().join(format!("np-conformance-{}", std::process::id()));
     // `--only NAME`, or `--only PREFIX*` for every case whose name starts with PREFIX.
     let want = |n: &str| {
@@ -608,6 +612,9 @@ fn run() -> Result<bool, String> {
     }
 
     let _ = std::fs::remove_dir_all(&work);
+    if ok && reruns.is_empty() {
+        let _ = std::fs::remove_dir_all(&logs);
+    }
     // D-024: count every re-run, so a lane that recovers often is visible even when it passes.
     println!(
         "re-runs after a renderer recovery (D-024): {}",
