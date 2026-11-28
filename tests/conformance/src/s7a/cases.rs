@@ -130,7 +130,21 @@ fn ready(ch: &Channel, within: Duration) -> Result<(Value, u64), String> {
             && replacement)
             .then(|| (v, now_ns()))
     })
-    .ok_or_else(|| format!("standby not ready within {within:?}: {}", ch.e.diagnose()))
+    .ok_or_else(|| {
+        let v = ch.sup();
+        let pick = |k: &str| v[k].clone();
+        format!(
+            "standby not ready within {within:?}: view standby {} (ready {}, eligibility {}, \
+             indicator {}), active {}, pages {}: {}",
+            pick("standbyInc"),
+            pick("standbyReady"),
+            pick("standbyEligibility"),
+            pick("standbyIndicator"),
+            pick("activeInc"),
+            pick("pages"),
+            ch.e.diagnose()
+        )
+    })
 }
 
 /// `probe-timed`'s clock (deciseconds since its `load`) and the slot time it was shown at.
