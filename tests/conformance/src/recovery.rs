@@ -343,7 +343,8 @@ pub fn output(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
             ),
             (
                 "NOPLAYOUT_FAULT_INJECT".into(),
-                "block-fill@120:3000".into(),
+                // Task 6's 3 s stuck-sink case: the KEY sender's submit blocks for 3 s.
+                "block-key@120:3000".into(),
             ),
         ];
         let e = start_with(bin, host, work, "recovery-k5", 18744, false, graphic, env)?;
