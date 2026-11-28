@@ -192,13 +192,17 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     let (onair, _onair_thread) =
         noplayout_core::hostbus::onair::OnAirLog::open(data.join("shows").join("dev.onair.jsonl"))?;
     let (bus_events, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
-    let bus =
-        noplayout_core::hostbus::HostBus::start(&[channel], time, Some(onair), Some(bus_events));
+    let library = noplayout_core::library::Library::open(data.join("library"))?;
+    let bus = noplayout_core::hostbus::HostBus::start_with_library(
+        &[channel],
+        time,
+        Some(onair),
+        Some(bus_events),
+        Some(library.clone()),
+    );
     let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
     let state = Arc::new(ApiState {
-        library: Some(noplayout_core::library::Library::open(
-            data.join("library"),
-        )?),
+        library: Some(library),
         health: health.clone(),
         ui_token: std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty()),
         shutdown: stop.clone(),

@@ -36,7 +36,7 @@ A control the harness passes, or fails without the intended detector, fails the 
 alone
 with `cargo xtask conformance --release negative`.
 
-## Renderer recoveries during a case (D-024, ADR 0065)
+## Renderer recoveries during a case (D-024, ADR 0066)
 
 If the supervisor recovers the renderer while a conformance case, negative control or pixel
 capture runs (its `supervisor.records` grew), that run is **inconclusive**. The case re-runs

@@ -296,7 +296,23 @@ fn engine_classifies_snapshot_seqs_as_replay_even_if_the_page_does_not() {
 fn snapshot_carries_original_ts_cued_slot_and_checkpoint_tail_only() {
     let mut s = ch();
     active(&mut s, 1);
-    let d = load(&mut s, 10);
+    let d = s
+        .dispatch_with_recovery(
+            Command::Load {
+                layer: 10,
+                graphic_url: "/library/x/g.ograf.json".into(),
+                data: Some(json!({"name":"A"})),
+                cued: false,
+            },
+            crate::recovery::ResolvedDeclaration {
+                declaration: crate::recovery::Declaration::parse(json!({"recovery":"checkpoint"}))
+                    .unwrap(),
+                source: crate::recovery::DeclarationSource::Manifest,
+                graphic_name: "Designed".into(),
+            },
+        )
+        .unwrap()
+        .0;
     let u = s
         .dispatch(Command::Update {
             target: Target::Layer(10),

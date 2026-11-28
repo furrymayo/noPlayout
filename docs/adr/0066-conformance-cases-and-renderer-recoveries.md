@@ -1,4 +1,4 @@
-# 0065. Conformance cases and renderer recoveries: inconclusive, one re-run, two in a row fail
+# 0066. Conformance cases and renderer recoveries: inconclusive, one re-run, two in a row fail
 
 - **Status:** accepted
 - **Date:** 2026-11-28

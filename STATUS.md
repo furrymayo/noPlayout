@@ -125,7 +125,7 @@ missing glyphs. Its shape render differs from macOS only at antialiased geometry
 on linux and macos-arm64, informational on windows and macos-x64 (done-when (a) allows
 Windows by `preflight`). The output gained `NOPLAYOUT_DUMP_AFTER`, a dump start gate.
 
-Renderer recoveries during conformance (D-024, ADR 0065): a case during which the supervisor
+Renderer recoveries during conformance (D-024, ADR 0066): a case during which the supervisor
 recovered the renderer is inconclusive and re-runs once on a fresh engine; two in a row fail;
 every re-run is printed and listed in `report.json`. Controls `negative/recovery-once` and
 `negative/recovery-twice` prove it on every lane. **Findings to explain** (detector threshold

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "graphics": {
+    "noplayout-probe-static": {"time": "none"}
+  }
+}

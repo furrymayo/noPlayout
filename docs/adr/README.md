@@ -70,4 +70,5 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0062](0062-host-bus-commit-rules.md) | Host-bus commit rules: replay never commits, lost renderers resolve as 504, late pages get commands live | accepted | 2026-11-27 |
 | [0063](0063-own-paint-ring-transport.md) | Paint ring transport: own ring over libc `mmap` / `CreateFileMappingW`; iceoryx2 not evaluated (supersedes 0042 in part) | accepted | 2026-11-27 |
 | [0064](0064-pixel-golden-budgets.md) | Pixel goldens: per-OS shape goldens, premultiplied colour compare, fixed budgets (0 px shape, ≤ 32 px text) and a changed-score negative control | accepted | 2026-11-27 |
-| [0065](0065-conformance-cases-and-renderer-recoveries.md) | Conformance cases and renderer recoveries: inconclusive, one re-run on a fresh engine, two in a row fail (D-024) | accepted | 2026-11-28 |
+| [0065](0065-recovery-fidelity-record.md) | Recovery fidelity record: engine-fed exposure, parent sidecar capture on single-graphic import, divergence rebuilt once then tolerated as inexact | accepted | 2026-11-28 |
+| [0066](0066-conformance-cases-and-renderer-recoveries.md) | Conformance cases and renderer recoveries: inconclusive, one re-run on a fresh engine, two in a row fail (D-024) | accepted | 2026-11-28 |

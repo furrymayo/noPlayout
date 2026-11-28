@@ -6,6 +6,12 @@
   the bundled Barlow fonts keep the SIL Open Font License (`*/lib/fonts/OFL-Barlow.txt` stays
   beside them). `SHA256SUMS.basketball` lists every file
   (`cd fixtures/basketball-ograf-package && shasum -a 256 -c ../SHA256SUMS.basketball`).
+  Two files are ours, not Caleb's, and are not in that list: `noplayout.recovery.json` (the
+  recovery declarations, PLAN §2.13.3a) and `noplayout.recovery.audit.json` (its declaration
+  audit, every timer-pattern match by file, line and line hash mapped to a timer or a reason).
+  `cargo test -p noplayout-core --test recovery_audit` (every CI lane) rescans the package,
+  fails on any unlisted match or unused timer, and proves every listed file is still
+  byte-identical with exactly those two extra.
 - `oes/`: the OES scoreboard corpus (D-013); see `oes/README.md`.
 
 - `frame-oracle/`: the frame oracle (PLAN §5.5); geometry in `crates/noplayout-oracle/src/layout.rs`.

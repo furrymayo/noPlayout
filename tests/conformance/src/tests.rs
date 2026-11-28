@@ -102,7 +102,7 @@ fn cross_os_goldens() {
     }
 }
 
-// D-024 (ADR 0065): a recovery makes a run inconclusive; the case re-runs once, and a
+// D-024 (ADR 0066): a recovery makes a run inconclusive; the case re-runs once, and a
 // recovery in the re-run too fails it.
 mod inconclusive_runs {
     use crate::inconclusive::{Run, guarded, labels};

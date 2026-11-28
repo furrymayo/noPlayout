@@ -1,4 +1,4 @@
-//! D-024 (ADR 0065): a renderer recovery during a conformance, negative-control or pixel case
+//! D-024 (ADR 0066): a renderer recovery during a conformance, negative-control or pixel case
 //! makes that run **inconclusive**, not failed: the case re-runs once on a fresh engine and
 //! the report names the recovery. A recovery in the re-run as well fails the case. Every
 //! re-run is counted in the output and in `report.json`. The recovery tests (`recovery`

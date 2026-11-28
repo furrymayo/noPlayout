@@ -44,6 +44,7 @@ enum Outbound {
 enum Msg {
     Command(
         Command,
+        crate::recovery::ResolvedDeclaration,
         oneshot::Sender<Result<(Dispatched, oneshot::Receiver<PageResult>), CmdError>>,
     ),
     Register {
@@ -79,6 +80,7 @@ pub struct ChannelView {
 #[derive(Clone, Debug)]
 pub struct ChannelHandle {
     tx: mpsc::Sender<Msg>,
+    library: Option<crate::library::Library>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -102,7 +104,18 @@ impl ChannelHandle {
         &self,
         cmd: Command,
     ) -> Result<(Dispatched, oneshot::Receiver<PageResult>), BusError> {
-        Ok(self.ask(|r| Msg::Command(cmd, r)).await??)
+        let declaration =
+            if let (Command::Load { graphic_url, .. }, Some(library)) = (&cmd, &self.library) {
+                let library = library.clone();
+                let url = graphic_url.clone();
+                tokio::task::spawn_blocking(move || library.resolve_recovery(&url))
+                    .await
+                    .map_err(|e| CmdError::Recovery(e.to_string()))?
+                    .map_err(|e| CmdError::Recovery(e.to_string()))?
+            } else {
+                Default::default()
+            };
+        Ok(self.ask(|r| Msg::Command(cmd, declaration, r)).await??)
     }
 
     pub async fn new_incarnation(&self, token: String) -> Result<u64, BusError> {
@@ -142,6 +155,16 @@ impl HostBus {
         onair: Option<onair::OnAirLog>,
         events: Option<mpsc::UnboundedSender<BusEvent>>,
     ) -> Self {
+        Self::start_with_library(channels, time, onair, events, None)
+    }
+
+    pub fn start_with_library(
+        channels: &[&str],
+        time: TimeSource,
+        onair: Option<onair::OnAirLog>,
+        events: Option<mpsc::UnboundedSender<BusEvent>>,
+        library: Option<crate::library::Library>,
+    ) -> Self {
         let mut map = HashMap::new();
         for ch in channels {
             let (tx, rx) = mpsc::channel(1024);
@@ -153,7 +176,13 @@ impl HostBus {
                 events: events.clone(),
             };
             tokio::spawn(actor.run(rx));
-            map.insert((*ch).to_string(), ChannelHandle { tx });
+            map.insert(
+                (*ch).to_string(),
+                ChannelHandle {
+                    tx,
+                    library: library.clone(),
+                },
+            );
         }
         Self {
             channels: Arc::new(map),
@@ -259,17 +288,19 @@ impl Actor {
 
     fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Command(cmd, reply) => match self.state.dispatch(cmd) {
-                Ok((d, out)) => {
-                    let (tx, rx) = oneshot::channel();
-                    self.waiters.insert(d.seq, tx);
-                    self.apply(out);
-                    let _ = reply.send(Ok((d, rx)));
+            Msg::Command(cmd, declaration, reply) => {
+                match self.state.dispatch_with_recovery(cmd, declaration) {
+                    Ok((d, out)) => {
+                        let (tx, rx) = oneshot::channel();
+                        self.waiters.insert(d.seq, tx);
+                        self.apply(out);
+                        let _ = reply.send(Ok((d, rx)));
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
                 }
-                Err(e) => {
-                    let _ = reply.send(Err(e));
-                }
-            },
+            }
             Msg::Register {
                 conn,
                 loopback,
