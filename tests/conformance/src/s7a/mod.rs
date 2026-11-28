@@ -353,6 +353,7 @@ pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
 /// GPU process. A child of a zygote that is itself a zygote is therefore a renderer or the
 /// GPU process by which zygote it came from. The injection checks itself: SIGSTOP of the
 /// wrong process would not raise the expected K2g/K2 record and the case fails.
+#[cfg(unix)]
 fn zygote_children(rows: &[(u32, u32, String)], pid: u32, ty: &str) -> Vec<u32> {
     let zygote = |cmd: &str| cmd.contains("--type=zygote");
     let unsandboxed = |cmd: &str| cmd.contains("--no-zygote-sandbox");
