@@ -344,7 +344,41 @@ pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
     if !direct.is_empty() || !cfg!(target_os = "linux") {
         return direct;
     }
+    if ty == "gpu-process" {
+        // The zygote rule found the process but stopping it did not stop paints on CI linux
+        // (2026-11-28). The display compositor that produces OSR frames runs on a thread
+        // named `VizCompositorThread` (comm truncated to 15 bytes); pick the child hosting it.
+        let viz: Vec<u32> = tree
+            .iter()
+            .copied()
+            .filter(|&c| c != pid)
+            .filter(|&c| {
+                threads(c)
+                    .iter()
+                    .any(|t| t.starts_with("VizCompositorTh") || t == "GpuWatchdog")
+            })
+            .collect();
+        if !viz.is_empty() {
+            return viz;
+        }
+    }
     zygote_children(&rows, pid, ty)
+}
+
+/// Linux: the thread names of `pid` (`/proc/<pid>/task/*/comm`); empty elsewhere.
+#[cfg(unix)]
+pub fn threads(pid: u32) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = dir
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path().join("comm")).ok())
+        .map(|s| s.trim().to_string())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// Linux: Chromium forks renderer and GPU processes from its zygotes, so their command line
@@ -458,6 +492,15 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
             };
             let t0 = now_ns();
             signal(gpu, "-STOP")?;
+            if cfg!(target_os = "linux") {
+                // Which process was stopped, for a K2g that does not fire (CI linux).
+                eprintln!(
+                    "s7a: K2g stopped pid {gpu} of {pids:?} (browser {pid}); browser threads \
+                     {:?}; stopped threads {:?}",
+                    threads(pid),
+                    threads(gpu)
+                );
+            }
             Ok((t0, Some(gpu)))
         }
     }
