@@ -101,3 +101,71 @@ fn cross_os_goldens() {
         }
     }
 }
+
+// D-024 (ADR 0065): a recovery makes a run inconclusive; the case re-runs once, and a
+// recovery in the re-run too fails it.
+mod inconclusive_runs {
+    use crate::inconclusive::{Run, guarded, labels};
+    use serde_json::json;
+
+    fn runs(script: Vec<(Vec<&str>, &'static str)>) -> impl FnMut(bool) -> Run<&'static str> {
+        let mut it = script.into_iter();
+        let mut n = 0;
+        move |again| {
+            assert_eq!(again, n > 0, "only the re-run asks for a fresh engine");
+            n += 1;
+            let (r, result) = it.next().expect("at most two runs");
+            Run {
+                recoveries: r.into_iter().map(str::to_owned).collect(),
+                result,
+            }
+        }
+    }
+
+    #[test]
+    fn a_clean_run_counts_and_does_not_rerun() {
+        let g = guarded(runs(vec![(vec![], "first")]));
+        assert_eq!(g.result, "first");
+        assert!(g.failure().is_none());
+        assert_eq!(g.note(), "");
+        assert!(g.report("c").is_none());
+    }
+
+    #[test]
+    fn a_recovery_reruns_once_and_the_rerun_counts() {
+        let g = guarded(runs(vec![(vec!["K2g/warm"], "first"), (vec![], "second")]));
+        assert_eq!(g.result, "second");
+        assert!(g.failure().is_none());
+        assert!(g.note().contains("K2g/warm"));
+        assert_eq!(
+            g.report("conformance/minimal"),
+            Some(json!({"name": "conformance/minimal",
+                        "firstRunRecoveries": ["K2g/warm"], "rerunRecoveries": []}))
+        );
+    }
+
+    #[test]
+    fn two_recoveries_in_a_row_fail() {
+        let g = guarded(runs(vec![
+            (vec!["K2g/warm", "K2g/cold"], "first"),
+            (vec!["K3a/cold"], "second"),
+        ]));
+        let f = g.failure().expect("two in a row fail");
+        assert!(
+            f.contains("K2g/warm, K2g/cold") && f.contains("K3a/cold"),
+            "{f}"
+        );
+        assert_eq!(
+            g.report("c").unwrap()["rerunRecoveries"],
+            json!(["K3a/cold"])
+        );
+    }
+
+    #[test]
+    fn labels_name_kind_and_path() {
+        let v =
+            json!({"records": [{"kind": "K2g", "path": "warm"}, {"kind": "K3a", "path": "cold"}]});
+        assert_eq!(labels(&v), vec!["K2g/warm", "K3a/cold"]);
+        assert!(labels(&json!({})).is_empty());
+    }
+}

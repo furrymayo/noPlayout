@@ -7,6 +7,7 @@
 
 mod conformance;
 mod engine;
+mod inconclusive;
 mod pixels;
 mod recovery;
 #[cfg(test)]
@@ -77,6 +78,90 @@ fn negative_verdict(fault: &str, detector: &str, failures: &[String]) -> Vec<Str
     }
 }
 
+/// D-024 controls: kill the active renderer and wait (≤ 15 s) until the supervisor records it.
+fn kill_and_wait(e: &engine::Engine) {
+    let n = e.recoveries().len();
+    let _ = e.ctl(&["kill-renderer"]);
+    let t0 = std::time::Instant::now();
+    while e.recoveries().len() == n && t0.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A shared-engine group's D-024 state: how many fresh engines it started, and how many
+/// recovery records the current engine had when last read (so a record landing between two
+/// cases is attributed to the next case, never lost).
+struct Group {
+    fresh: u16,
+    seen: usize,
+}
+
+impl Group {
+    fn new(e: &engine::Engine) -> Group {
+        Group {
+            fresh: 0,
+            seen: e.recoveries().len(),
+        }
+    }
+}
+
+/// D-024 on a shared engine: run `case` on `*e`; if the supervisor recorded a renderer recovery
+/// during it, start a fresh engine (it replaces `*e` for the rest of the group) and run the case
+/// once more. `fail` builds the case's result when the fresh engine cannot start.
+fn guarded_on<T>(
+    e: &mut engine::Engine,
+    g: &mut Group,
+    start: &dyn Fn(u16) -> Result<engine::Engine, String>,
+    fail: impl Fn(String) -> T,
+    mut case: impl FnMut(&engine::Engine) -> T,
+) -> inconclusive::Guarded<T> {
+    inconclusive::guarded(|again| {
+        if again {
+            g.fresh += 1;
+            match start(g.fresh) {
+                Ok(n) => {
+                    let _ = std::mem::replace(&mut *e, n).stop();
+                    g.seen = e.recoveries().len();
+                }
+                Err(x) => {
+                    return inconclusive::Run {
+                        recoveries: vec![],
+                        result: fail(format!("re-run: cannot start a fresh engine: {x}")),
+                    };
+                }
+            }
+        }
+        let result = case(e);
+        let mut recoveries = e.recoveries();
+        let now = recoveries.len();
+        recoveries.drain(..g.seen.min(now));
+        g.seen = g.seen.max(now);
+        inconclusive::Run { recoveries, result }
+    })
+}
+
+/// D-024 for a pixel capture (each run has its own engine): the capture that counts, or the
+/// two-recoveries failure, and the note naming an inconclusive first run (added to `reruns`).
+fn capture_guarded(
+    a: &Args,
+    work: &Path,
+    c: &pixels::Case,
+    name: &str,
+    reruns: &mut Vec<serde_json::Value>,
+) -> (Result<pixels::Capture, String>, String) {
+    let gd = inconclusive::guarded(|_| pixels::capture(&a.bin, &a.host, work, c));
+    reruns.extend(gd.report(name));
+    let note = gd.note();
+    let result = match gd.failure() {
+        None => gd.result,
+        Some(f) => Err(match gd.result {
+            Ok(_) => f,
+            Err(x) => format!("{f}; re-run: {x}"),
+        }),
+    };
+    (result, note)
+}
+
 struct Args {
     what: String,
     bless: bool,
@@ -132,6 +217,8 @@ fn run() -> Result<bool, String> {
     let work = std::env::temp_dir().join(format!("np-conformance-{}", std::process::id()));
     let want = |n: &str| a.only.as_deref().is_none_or(|o| o == n);
     let mut report = Vec::new();
+    // D-024: every case that re-ran because a renderer recovery made its first run inconclusive.
+    let mut reruns: Vec<serde_json::Value> = Vec::new();
     let mut ok = true;
     let mut line = |name: &str, fails: &[String], extra: &str| {
         ok &= fails.is_empty();
@@ -158,20 +245,36 @@ fn run() -> Result<bool, String> {
         graphics.push(a.root.join("tests/conformance/fixtures/step-unbounded"));
         graphics.retain(|g| want(&g.file_name().unwrap_or_default().to_string_lossy()));
         if !graphics.is_empty() {
-            let e = engine::Engine::start(engine::Opts {
-                bin: &a.bin,
-                host: &a.host,
-                port: 18730,
-                dir: work.join("conformance"),
-                env: vec![],
-            })?;
+            let start = |n: u16| {
+                engine::Engine::start(engine::Opts {
+                    bin: &a.bin,
+                    host: &a.host,
+                    port: if n == 0 { 18730 } else { 18750 + n },
+                    dir: work.join(format!("conformance-{n}")),
+                    env: vec![],
+                })
+            };
+            let mut e = start(0)?;
+            let mut grp = Group::new(&e);
             for (i, g) in graphics.iter().enumerate() {
-                let o = conformance::run(&e, g, 10 + i as u32, None);
-                line(
-                    &format!("conformance/{}", o.name),
-                    &o.failures,
-                    &format!(" ({} actions)", o.actions),
+                let n = g.file_name().unwrap_or_default().to_string_lossy();
+                let gd = guarded_on(
+                    &mut e,
+                    &mut grp,
+                    &start,
+                    |x| conformance::Outcome {
+                        name: n.to_string(),
+                        actions: 0,
+                        failures: vec![x],
+                    },
+                    |e| conformance::run(e, g, 10 + i as u32, None),
                 );
+                let name = format!("conformance/{}", gd.result.name);
+                let mut fails = gd.result.failures.clone();
+                fails.extend(gd.failure());
+                let extra = format!(" ({} actions){}", gd.result.actions, gd.note());
+                line(&name, &fails, &extra);
+                reruns.extend(gd.report(&name));
             }
             e.stop()?;
         }
@@ -185,19 +288,83 @@ fn run() -> Result<bool, String> {
             .iter()
             .filter(|(f, _)| want(&format!("negative-{f}")) || want("negative-control"))
             .collect();
-        if !controls.is_empty() {
+        let d024: Vec<_> = [("recovery-once", 1), ("recovery-twice", 2)]
+            .into_iter()
+            .filter(|(c, _)| want(&format!("negative-{c}")) || want("negative-control"))
+            .collect();
+        if !controls.is_empty() || !d024.is_empty() {
             let dir = a.root.join("tests/conformance/fixtures/negative-control");
-            let e = engine::Engine::start(engine::Opts {
-                bin: &a.bin,
-                host: &a.host,
-                port: 18731,
-                dir: work.join("negative"),
-                env: vec![],
-            })?;
+            let start = |n: u16| {
+                engine::Engine::start(engine::Opts {
+                    bin: &a.bin,
+                    host: &a.host,
+                    port: if n == 0 { 18731 } else { 18760 + n },
+                    dir: work.join(format!("negative-{n}")),
+                    env: vec![],
+                })
+            };
+            let mut e = start(0)?;
+            let mut grp = Group::new(&e);
             for (i, (fault, detector)) in controls.into_iter().enumerate() {
-                let o = conformance::run(&e, &dir, 10 + i as u32, Some(&json!({"fault": fault})));
-                let fails = negative_verdict(fault, detector, &o.failures);
-                line(&format!("negative/{fault}"), &fails, " (must fail)");
+                let gd = guarded_on(
+                    &mut e,
+                    &mut grp,
+                    &start,
+                    |x| vec![x],
+                    |e| {
+                        let o = conformance::run(
+                            e,
+                            &dir,
+                            10 + i as u32,
+                            Some(&json!({"fault": fault})),
+                        );
+                        negative_verdict(fault, detector, &o.failures)
+                    },
+                );
+                let name = format!("negative/{fault}");
+                let mut fails = gd.result.clone();
+                fails.extend(gd.failure());
+                line(&name, &fails, &format!(" (must fail){}", gd.note()));
+                reruns.extend(gd.report(&name));
+            }
+            // D-024 controls: a renderer killed during `minimal` (`kill-renderer`, K1). Killed in
+            // the first run only, the case must re-run on a fresh engine and pass; killed in both
+            // runs, it must fail as two recoveries in a row. Injected on purpose, so these are
+            // not counted with the re-runs below.
+            let minimal = a.root.join("third_party/ograf/v1/examples/minimal");
+            for (k, (control, kills)) in d024.into_iter().enumerate() {
+                let mut run = 0;
+                let gd = guarded_on(
+                    &mut e,
+                    &mut grp,
+                    &start,
+                    |x| vec![x],
+                    |e| {
+                        run += 1;
+                        if run <= kills {
+                            kill_and_wait(e);
+                        }
+                        conformance::run(e, &minimal, 20 + k as u32, None).failures
+                    },
+                );
+                let fails = match (kills, gd.failure()) {
+                    (1, None) if gd.rerun_after.is_some() && gd.result.is_empty() => vec![],
+                    (2, Some(_)) => vec![],
+                    _ => vec![format!(
+                        "D-024 not applied: first run recoveries {:?}, re-run recoveries {:?}, failures {:?}",
+                        gd.rerun_after, gd.twice, gd.result
+                    )],
+                };
+                let must = if kills == 1 {
+                    " (must re-run once and pass)"
+                } else {
+                    " (must fail: two in a row)"
+                };
+                line(
+                    &format!("negative/{control}"),
+                    &fails,
+                    &format!("{must}{}", gd.note()),
+                );
             }
             e.stop()?;
         }
@@ -247,15 +414,16 @@ fn run() -> Result<bool, String> {
         }
         for (group, c) in cases.iter().filter(|(_, c)| want(c.name)) {
             let name = format!("pixels/{group}/{}", c.name);
-            let cap = match pixels::capture(&a.bin, &a.host, &work, c) {
+            let (cap, note) = capture_guarded(&a, &work, c, &name, &mut reruns);
+            let cap = match cap {
                 Ok(cap) => cap,
                 Err(e) => {
-                    line(&name, &[e], "");
+                    line(&name, &[e], &note);
                     continue;
                 }
             };
             let Some(img) = cap.frames.last() else {
-                line(&name, &["no frames dumped".into()], "");
+                line(&name, &["no frames dumped".into()], &note);
                 continue;
             };
             let mut fails = if c.name == "alpha-ramp" {
@@ -289,7 +457,7 @@ fn run() -> Result<bool, String> {
                     ));
                 }
             }
-            line(&name, &fails, &extra);
+            line(&name, &fails, &format!("{extra}{note}"));
         }
         // Negative control: a changed score must not pass the scorebug's golden.
         if want(CHANGED_SCORE) && !a.bless {
@@ -305,10 +473,8 @@ fn run() -> Result<bool, String> {
                 before_play: false,
             };
             let mut extra = " (must differ from bball-scorebug's golden)".to_owned();
-            let fails = match (
-                pixels::read_png(&golden),
-                pixels::capture(&a.bin, &a.host, &work, &c),
-            ) {
+            let (cap, note) = capture_guarded(&a, &work, &c, &name, &mut reruns);
+            let fails = match (pixels::read_png(&golden), cap) {
                 (Err(e), _) => vec![format!("no golden to compare with: {e}")],
                 (_, Err(e)) => vec![e],
                 (Ok(g), Ok(cap)) => match cap.frames.last() {
@@ -327,7 +493,7 @@ fn run() -> Result<bool, String> {
                     }
                 },
             };
-            line(&name, &fails, &extra);
+            line(&name, &fails, &format!("{extra}{note}"));
         }
         if want("scorebug-sequence") {
             let c = pixels::Case {
@@ -339,14 +505,16 @@ fn run() -> Result<bool, String> {
                 frames: 40,
                 before_play: true,
             };
-            let fails = match pixels::capture(&a.bin, &a.host, &work, &c) {
+            let name = "pixels/scorebug-sequence";
+            let (cap, note) = capture_guarded(&a, &work, &c, name, &mut reruns);
+            let fails = match cap {
                 Ok(cap) => pixels::check_scorebug(&cap.frames),
                 Err(e) => vec![e],
             };
             line(
-                "pixels/scorebug-sequence",
+                name,
                 &fails,
-                " (40 slots across the entry animation)",
+                &format!(" (40 slots across the entry animation){note}"),
             );
         }
     }
@@ -370,8 +538,17 @@ fn run() -> Result<bool, String> {
     }
 
     let _ = std::fs::remove_dir_all(&work);
-    let text = serde_json::to_string_pretty(&json!({"ok": ok, "results": report}))
-        .map_err(|e| e.to_string())?;
+    // D-024: count every re-run, so a lane that recovers often is visible even when it passes.
+    println!(
+        "re-runs after a renderer recovery (D-024): {}",
+        reruns.len()
+    );
+    for r in &reruns {
+        println!("       {r}");
+    }
+    let text =
+        serde_json::to_string_pretty(&json!({"ok": ok, "results": report, "reruns": reruns}))
+            .map_err(|e| e.to_string())?;
     std::fs::write(out.join("report.json"), text).map_err(|e| e.to_string())?;
     Ok(ok)
 }

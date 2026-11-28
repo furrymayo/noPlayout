@@ -58,8 +58,9 @@ impl Engine {
         Ok(e)
     }
 
-    /// Ready = the program page has registered on the host bus (a command sent earlier is lost,
-    /// STATUS.md), plus one heartbeat.
+    /// Ready = the program page has registered on the host bus, plus one heartbeat. (A command
+    /// sent earlier is delivered live at registration, ADR 0062; the harness still waits so a
+    /// case's timing starts with a running page.)
     fn wait_ready(&mut self) -> Result<(), String> {
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(30) {
@@ -104,6 +105,14 @@ impl Engine {
     pub fn supervisor(&self) -> Result<Value, String> {
         let h = client::get_health(self.port, Duration::from_secs(5)).map_err(|e| e.to_string())?;
         h.supervisor.ok_or_else(|| "no supervisor in health".into())
+    }
+
+    /// The supervisor's recovery records so far as `K2g/warm` labels (D-024); none if the
+    /// engine does not answer (a dead engine fails its case on its own).
+    pub fn recoveries(&self) -> Vec<String> {
+        self.supervisor()
+            .map(|v| crate::inconclusive::labels(&v))
+            .unwrap_or_default()
     }
 
     /// Bytes of the engine log so far, to cut out one graphic's console messages.

@@ -125,6 +125,22 @@ missing glyphs. Its shape render differs from macOS only at antialiased geometry
 on linux and macos-arm64, informational on windows and macos-x64 (done-when (a) allows
 Windows by `preflight`). The output gained `NOPLAYOUT_DUMP_AFTER`, a dump start gate.
 
+Renderer recoveries during conformance (D-024, ADR 0065): a case during which the supervisor
+recovered the renderer is inconclusive and re-runs once on a fresh engine; two in a row fail;
+every re-run is printed and listed in `report.json`. Controls `negative/recovery-once` and
+`negative/recovery-twice` prove it on every lane. **Findings to explain** (detector threshold
+on a loaded hosted runner vs a real renderer stall), all on PR #2 runs before the rule:
+
+| Head | Lane | Case | Recoveries | Explained |
+|---|---|---|---|---|
+| b1ea276 (PR run) | macos-arm64 | `responsive-lower-third` | K3a → cold | no |
+| b4fd92e (PR run) | macos-x64 | `minimal` | K2g → warm, K2g → cold (loop guard) | no |
+| b4fd92e (PR run) | macos-x64 | `weather` | K3a → cold | no |
+
+K2g is the output's paint probe unanswered for 250 ms; K3a is no page beat for 500 ms (2 s during
+a load). Whether those thresholds are too tight for a loaded hosted runner is not yet measured.
+New CI re-runs are added here as they appear.
+
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
 warm standby renderer. It handles K1, K2, K2g, K3a and K4 (whole-process heartbeat), with warm
 promotion behind the bus barrier, standby rebuild, cold restore and the §2.13.1 loop guard

@@ -8,6 +8,7 @@
 //! with a transparent background and antialiased edges.
 
 use crate::engine::{Engine, Opts};
+use crate::inconclusive::Run;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -36,12 +37,13 @@ pub struct Case<'a> {
     pub before_play: bool,
 }
 
-/// Run one case in a fresh engine (a dump ends the output's pacing, so one capture per engine).
-pub fn capture(bin: &Path, host: &Path, work: &Path, c: &Case) -> Result<Capture, String> {
+/// Run one case in a fresh engine (a dump ends the output's pacing, so one capture per engine),
+/// with the recoveries the supervisor recorded meanwhile (D-024, [`crate::inconclusive`]).
+pub fn capture(bin: &Path, host: &Path, work: &Path, c: &Case) -> Run<Result<Capture, String>> {
     let dir = work.join(format!("pixels-{}", c.name));
     let gate = dir.join("go");
     let dump = dir.join("dump");
-    let e = Engine::start(Opts {
+    let e = match Engine::start(Opts {
         bin,
         host,
         port: 18731,
@@ -54,7 +56,30 @@ pub fn capture(bin: &Path, host: &Path, work: &Path, c: &Case) -> Result<Capture
             ("NOPLAYOUT_DUMP_FRAMES".into(), c.frames.to_string()),
             ("NOPLAYOUT_DUMP_AFTER".into(), gate.to_string_lossy().into()),
         ],
-    })?;
+    }) {
+        Ok(e) => e,
+        Err(x) => {
+            return Run {
+                recoveries: vec![],
+                result: Err(x),
+            };
+        }
+    };
+    let driven = drive(&e, &gate, &dump, c);
+    let recoveries = e.recoveries();
+    let stopped = e.stop();
+    let result = driven.and_then(|errors| {
+        stopped?;
+        if !errors.is_empty() {
+            return Err(format!("{}: console errors: {errors:?}", c.name));
+        }
+        read_dump(&dump, c)
+    });
+    Run { recoveries, result }
+}
+
+/// Load, play (and update) the case, wait for the dump; the console errors logged.
+fn drive(e: &Engine, gate: &Path, dump: &Path, c: &Case) -> Result<Vec<String>, String> {
     let url = e.import(&c.dir)?;
     let data = c.data.as_ref().map(Value::to_string);
     let mut load = vec!["load", "10", url.as_str()];
@@ -69,7 +94,7 @@ pub fn capture(bin: &Path, host: &Path, work: &Path, c: &Case) -> Result<Capture
     for args in steps {
         if c.before_play && args[0] == "play" {
             std::thread::sleep(c.settle);
-            std::fs::write(&gate, b"").map_err(|e| e.to_string())?;
+            std::fs::write(gate, b"").map_err(|e| e.to_string())?;
         }
         let v = e.ctl(&args)?;
         if v["result"]["statusCode"] != serde_json::json!(200) {
@@ -78,7 +103,7 @@ pub fn capture(bin: &Path, host: &Path, work: &Path, c: &Case) -> Result<Capture
     }
     if !c.before_play {
         std::thread::sleep(c.settle);
-        std::fs::write(&gate, b"").map_err(|e| e.to_string())?;
+        std::fs::write(gate, b"").map_err(|e| e.to_string())?;
     }
     let t0 = Instant::now();
     let lines = |p: &str| {
@@ -113,11 +138,11 @@ pub fn capture(bin: &Path, host: &Path, work: &Path, c: &Case) -> Result<Capture
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_millis(200));
-    let errors = e.console_errors(0);
-    e.stop()?;
-    if !errors.is_empty() {
-        return Err(format!("{}: console errors: {errors:?}", c.name));
-    }
+    Ok(e.console_errors(0))
+}
+
+/// Join the dumped FILL and KEY slots into straight-alpha images.
+fn read_dump(dump: &Path, c: &Case) -> Result<Capture, String> {
     let mut frames = Vec::new();
     let index = std::fs::read_to_string(dump.join("fill.jsonl")).map_err(|e| e.to_string())?;
     for line in index.lines() {
@@ -146,7 +171,7 @@ pub fn capture(bin: &Path, host: &Path, work: &Path, c: &Case) -> Result<Capture
         }
         frames.push(Image(rgba));
     }
-    let _ = std::fs::remove_dir_all(&dump);
+    let _ = std::fs::remove_dir_all(dump);
     Ok(Capture { frames })
 }
 

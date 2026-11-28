@@ -36,6 +36,20 @@ A control the harness passes, or fails without the intended detector, fails the 
 alone
 with `cargo xtask conformance --release negative`.
 
+## Renderer recoveries during a case (D-024, ADR 0065)
+
+If the supervisor recovers the renderer while a conformance case, negative control or pixel
+capture runs (its `supervisor.records` grew), that run is **inconclusive**. The case re-runs
+once on a fresh engine and the re-run's result counts; the line names the first run's
+recoveries, e.g. `[first run inconclusive: recovery K2g/warm, K2g/cold; re-ran on a fresh
+engine]`. A recovery in the re-run too fails the case ("two runs in a row"). The run ends with
+`re-runs after a renderer recovery (D-024): N`, and `report.json` lists each under `reruns`.
+Two more negative controls prove the rule on every lane by killing the renderer during
+`minimal`: `recovery-once` (first run only; must re-run and pass) and `recovery-twice` (both
+runs; must fail). Those deliberate re-runs are not counted in `N`. The `recovery` mode is not
+guarded: recoveries are what it tests. Every recovery seen in CI is a finding in STATUS.md until
+explained.
+
 ## Pixels
 
 Each case gets its own engine with the output process dumping settled slots
