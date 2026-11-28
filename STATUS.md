@@ -140,6 +140,8 @@ on a loaded hosted runner vs a real renderer stall), from PR #2 CI runs:
 | 5a491eb (push run) | macos-arm64 | `bar-chart` (first case on a new engine) | K3a → cold; re-run clean | no |
 | 5a491eb (push run) | macos-x64 | `weather` | K3a → cold; re-run clean | no |
 | 5a491eb (push run) | windows | pixels `alpha-ramp`, `bball-lower-third` (new engine each) | K3a → cold; re-runs clean | no |
+| f2fb5bb (run 46174383995) | windows | pixels `bball-ticker` (new engine) | K3a → cold; re-run clean | no |
+| f2fb5bb (run 46174383995) | macos-x64 | `weather` | K3a → cold; re-run clean | no |
 
 Pattern so far: most are K3a taken cold, often in the first seconds of a new engine, when the
 standby may not be ready yet. That points at the beat deadline at start-up rather than at a
