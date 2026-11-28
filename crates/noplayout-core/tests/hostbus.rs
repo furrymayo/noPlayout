@@ -172,6 +172,23 @@ async fn registration_snapshot_live_actions_and_ctl_results() {
         .unwrap();
     assert_eq!(upd.await.unwrap()["result"]["statusCode"], 200);
 
+    // K3b (§2.13.3): an action every replica hung on is quarantined: flagged in every later
+    // snapshot (the page skips it), named for the On-air strip, and never picked twice.
+    let poison = ctl(
+        port,
+        Ctl::Command {
+            channel: "1".into(),
+            command: Command::Custom {
+                target: noplayout_core::hostbus::state::Target::Layer(10),
+                id: "showMessage".into(),
+                payload: Some(json!({})),
+                skip_animation: false,
+            },
+        },
+    );
+    for ws in [&mut page, &mut mirror] {
+        assert_eq!(next_json(ws).await["seq"], 3);
+    }
     let view = ctl(
         port,
         Ctl::Inspect {
@@ -180,7 +197,46 @@ async fn registration_snapshot_live_actions_and_ctl_results() {
     )
     .await
     .unwrap();
-    assert_eq!(view["lastSeq"], 2);
+    assert_eq!(view["instances"][0]["firstUnanswered"], 3);
+    let q = ch
+        .quarantine(3)
+        .await
+        .expect("seq 3 is a journalled action");
+    assert_eq!((q.seq, q.layer, q.action.as_str()), (3, 10, "showMessage"));
+    assert_eq!(
+        q.message,
+        "‘showMessage’ froze this graphic and was skipped"
+    );
+    assert!(ch.quarantine(3).await.is_none(), "already quarantined");
+    let mut late = open(
+        port,
+        json!({"type": "Register", "channel": "1", "role": "web-key", "hostVersion": "0.0.1"}),
+    )
+    .await;
+    let snap = next_json(&mut late).await;
+    let journal = snap["layers"][0]["journal"].as_array().unwrap();
+    let flagged: Vec<_> = journal
+        .iter()
+        .map(|e| (e["seq"].as_u64().unwrap(), e["quarantined"] == true))
+        .collect();
+    assert_eq!(flagged, [(2, false), (3, true)]);
+    let r = json!({"type": "Result", "seq": 3, "instanceId": action["instanceId"],
+                   "generation": action["generation"], "statusCode": 200});
+    page.send(Message::Text(r.to_string().into()))
+        .await
+        .unwrap();
+    let _ = poison.await;
+
+    let view = ctl(
+        port,
+        Ctl::Inspect {
+            channel: "1".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(view["lastSeq"], 3);
+    assert_eq!(view["instances"][0]["quarantined"], json!([3]));
     assert_eq!(view["activeInc"], inc);
     assert_eq!(view["instances"][0]["phase"], "loaded");
     assert_eq!(view["instances"][0]["data"], json!({"name": "B"}));

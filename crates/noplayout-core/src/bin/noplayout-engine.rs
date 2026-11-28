@@ -214,17 +214,15 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     let server = tokio::spawn(http::serve(listener, state, server_stop.clone()));
 
     // Spawn order per PLAN §4.2: the output process first, then the renderers (supervisor).
-    let output = children::launch(
-        Launch {
-            kind: Kind::Output,
-            exe: children::default_exe(Kind::Output),
-            args: vec!["--channel".into(), channel.into()],
-        },
-        health.output(),
-    )
-    .await
-    .ok()
-    .map(Arc::new);
+    let output_spec = Launch {
+        kind: Kind::Output,
+        exe: children::default_exe(Kind::Output),
+        args: vec!["--channel".into(), channel.into()],
+        env_remove: vec![],
+    };
+    let output = children::launch(output_spec.clone(), health.output())
+        .await
+        .ok();
     let format = noplayout_core::program::format_from_env();
     let epoch_mono_ns = match output.as_ref().map(|o| &o.hello) {
         Some(noplayout_proto::Hello::Output(h)) => {
@@ -242,11 +240,10 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
             h.epoch.mono_ns
         }
         // TODO(M1): without an output process (it failed to start) the renderers pace from the
-        // engine's own clock and actions carry no ts.slot; K5/K6 output restarts are not in M1
-        // (STATUS.md).
+        // engine's own clock and actions carry no ts.slot (STATUS.md).
         _ => noplayout_frames::clock::mono_ns(),
     };
-    let mut output_events = output.as_ref().and_then(|o| o.take_events());
+    let respawn = output.is_some().then_some(output_spec);
     let mut sup = Supervisor::new(
         supervisor::Env {
             channel: channel.into(),
@@ -258,17 +255,12 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
             epoch_mono_ns,
             bus: bus.clone(),
             rings: rings.clone(),
+            output: respawn,
         },
         health.clone(),
-        output.clone(),
+        output,
     );
     sup.start().await;
-    let output_event = async |rx: &mut Option<
-        tokio::sync::mpsc::UnboundedReceiver<noplayout_proto::Event>,
-    >| match rx {
-        Some(rx) => rx.recv().await,
-        None => std::future::pending().await,
-    };
 
     let term = terminate_signal();
     tokio::pin!(term);
@@ -276,29 +268,12 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         tokio::select! {
             _ = stop.notified() => { tracing::info!("stopping: API request"); break; }
             signal = &mut term => { tracing::info!("stopping: {signal}"); break; }
-            Some(f) = fault_rx.recv() => match (f, sup.active_handle()) {
-                (noplayout_core::ctl::Fault::KillRenderer { .. }, Some(r)) => {
-                    if let Err(e) = r.kill().await { tracing::warn!("kill-renderer: {e}"); }
-                }
-                (noplayout_core::ctl::Fault::Hang { ms, .. }, Some(r)) => {
-                    if let Err(e) = r.send(noplayout_proto::Down::HangPage { ms }).await {
-                        tracing::warn!("hang: {e}");
-                    }
-                }
-                (f, None) => tracing::warn!(?f, "fault ignored: no active renderer"),
-            },
+            Some(f) = fault_rx.recv() => sup.fault(f).await,
             Some(ev) = bus_rx.recv() => match ev {
                 noplayout_core::hostbus::BusEvent::KillIncarnation { inc, .. } => {
                     tracing::warn!(inc, "a superseded incarnation tried to register; killing it");
                     sup.kill_incarnation(inc).await;
                 }
-            },
-            Some(ev) = output_event(&mut output_events) => match ev {
-                noplayout_proto::Event::OutputStats(s) => tracing::debug!(?s, "output stats"),
-                ev @ noplayout_proto::Event::PaintStall { .. } => sup.output_event(&ev).await,
-                // TODO(M1): SenderStuck → recycle the output process (K5/K6, incl. the 3 s
-                // stuck-sink case of task 6) is not in M1; it is logged (STATUS.md).
-                other => tracing::warn!(?other, "output event"),
             },
             w = sup.wait() => sup.handle(w).await,
         }
@@ -306,12 +281,6 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     drop(bus);
 
     sup.shutdown().await;
-    if let Some(out) = output {
-        match out.shutdown().await {
-            Ok(status) => tracing::info!(kind = out.kind.label(), %status, "stopped"),
-            Err(e) => tracing::warn!(kind = out.kind.label(), "{e}"),
-        }
-    }
     let _ = rings.sweep();
     server_stop.notify_one();
     match server.await {

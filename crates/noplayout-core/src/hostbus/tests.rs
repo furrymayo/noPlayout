@@ -428,6 +428,21 @@ fn onair_file_round_trips_and_drops_disposed_instances() {
         .unwrap();
     all.extend(o.log);
     all.extend(t.page(1, result(&d2, pd.seq, Some(0))).log);
+    // K3b: an action quarantined after it froze every replica stays quarantined on restart.
+    let (cd, o) = t
+        .dispatch(Command::Custom {
+            target: Target::Layer(10),
+            id: "showMessage".into(),
+            payload: None,
+            skip_animation: false,
+        })
+        .unwrap();
+    all.extend(o.log);
+    let (q, o) = t.quarantine(cd.seq);
+    assert_eq!(q.map(|q| q.seq), Some(cd.seq));
+    all.extend(o.log);
+    assert!(t.quarantine(cd.seq).0.is_none());
+    assert!(t.quarantine(pd.seq + 100).0.is_none());
     all.extend(
         t.dispatch(Command::Load {
             layer: 11,
@@ -455,8 +470,10 @@ fn onair_file_round_trips_and_drops_disposed_instances() {
     let back = onair::read(&path).unwrap();
     assert_eq!(back.len(), 1);
     assert_eq!(back[0].instance_id, d2.instance_id);
-    assert_eq!(back[0].journal.len(), 1);
+    assert_eq!(back[0].journal.len(), 2);
     assert_eq!(back[0].journal[0].1.as_ref().unwrap().current_step, Some(0));
+    assert!(!back[0].journal[0].0.quarantined);
+    assert!(back[0].journal[1].0.quarantined);
     // A torn final line is tolerated.
     std::fs::OpenOptions::new()
         .append(true)

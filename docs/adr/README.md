@@ -72,3 +72,4 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0064](0064-pixel-golden-budgets.md) | Pixel goldens: per-OS shape goldens, premultiplied colour compare, fixed budgets (0 px shape, ≤ 32 px text) and a changed-score negative control | accepted | 2026-11-27 |
 | [0065](0065-recovery-fidelity-record.md) | Recovery fidelity record: engine-fed exposure, parent sidecar capture on single-graphic import, divergence rebuilt once then tolerated as inexact | accepted | 2026-11-28 |
 | [0066](0066-conformance-cases-and-renderer-recoveries.md) | Conformance cases and renderer recoveries: inconclusive, one re-run on a fresh engine, two in a row fail (D-024) | accepted | 2026-11-28 |
+| [0067](0067-k3b-k4-k5-k6-recovery.md) | K3b by the unanswered live action + quarantine, K4 UI-thread probe on the ipc thread (proto 3), K5/K6 output recycle on the old slot phase with one loop guard | accepted | 2026-11-28 |

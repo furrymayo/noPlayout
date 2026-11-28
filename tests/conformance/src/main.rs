@@ -529,11 +529,17 @@ fn run() -> Result<bool, String> {
                 recovery::warm as fn(&Path, &Path, &Path, &Path) -> recovery::Outcome,
             ),
             ("cold-no-standby", recovery::cold),
+            ("output-recycle", recovery::output),
         ] {
             if want(n) {
                 let o = f(&a.bin, &a.host, &work, &sb);
                 line(o.name, &o.failures, "");
             }
+        }
+        if want("poison-action") {
+            let g = a.root.join("tests/conformance/fixtures/poison-action");
+            let o = recovery::poison(&a.bin, &a.host, &work, &g);
+            line(o.name, &o.failures, "");
         }
     }
 

@@ -60,6 +60,7 @@ enum Msg {
     RemoveIncarnation(u64),
     Promote(u64),
     Checkpoint(String),
+    Quarantine(u64, oneshot::Sender<Option<state::Quarantined>>),
     SlotClock(Option<crate::time::SlotClock>),
     Inspect(oneshot::Sender<ChannelView>),
 }
@@ -129,6 +130,10 @@ impl ChannelHandle {
     }
     pub async fn request_checkpoint(&self, instance_id: String) {
         let _ = self.tx.send(Msg::Checkpoint(instance_id)).await;
+    }
+    /// K3b: quarantine the live action `seq` that froze every replica (§2.13.3).
+    pub async fn quarantine(&self, seq: u64) -> Option<state::Quarantined> {
+        self.ask(|r| Msg::Quarantine(seq, r)).await.ok().flatten()
     }
     /// The channel's output clock, so every action's `ts` carries `slot` (§4.3); `None`
     /// while no output process is up.
@@ -353,6 +358,11 @@ impl Actor {
             Msg::Checkpoint(id) => {
                 let out = self.state.request_checkpoint(&id);
                 self.apply(out);
+            }
+            Msg::Quarantine(seq, reply) => {
+                let (q, out) = self.state.quarantine(seq);
+                self.apply(out);
+                let _ = reply.send(q);
             }
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
             Msg::Inspect(reply) => {

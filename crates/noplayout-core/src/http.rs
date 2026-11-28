@@ -196,6 +196,14 @@ async fn ctl(
             channel(&ch)?;
             fault(Fault::Hang { channel: ch, ms })
         }
+        Ctl::HangUi { channel: ch, ms } => {
+            channel(&ch)?;
+            fault(Fault::HangUi { channel: ch, ms })
+        }
+        Ctl::KillOutput { channel: ch } => {
+            channel(&ch)?;
+            fault(Fault::KillOutput { channel: ch })
+        }
     }
 }
 

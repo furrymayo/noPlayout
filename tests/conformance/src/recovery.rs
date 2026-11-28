@@ -3,10 +3,15 @@
 //! hardware (D-019/D-020).
 //!
 //! One engine with a warm standby runs the Basketball scorebug: kill the active renderer (K1),
-//! then hang its page (K3a), each must warm-promote a ready standby and keep the graphic loaded
-//! with its state; two kills within 10 s trip the loop guard into a cold restore; the graphic
-//! still answers `play` afterwards. A second engine without a standby (`NOPLAYOUT_STANDBY=0`)
-//! must cold-restore a K1.
+//! hang its page (K3a), then block its CEF UI thread (K4); each must warm-promote a ready
+//! standby and keep the graphic loaded with its state; two kills within 10 s trip the loop
+//! guard into a cold restore; the graphic still answers `play` afterwards. A second engine
+//! without a standby (`NOPLAYOUT_STANDBY=0`) must cold-restore a K1. A poison action (K3b)
+//! hangs both replicas: it is quarantined and the channel cold-restores without it. The output
+//! process is killed (K6) and, from a `fault-inject` build, stuck in `submit` for 3 s (K5
+//! stuck): either way it is recycled while the renderers keep running.
+//!
+//! TODO(M2): K5 against `NdiSink` and the receiver reconnect time (S7b, STATUS.md).
 
 use crate::engine::{Engine, Opts};
 use serde_json::Value;
@@ -14,6 +19,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 const LAYER: &str = "10";
+/// Set by `cargo xtask conformance`: a `noplayout-output` built with `fault-inject`.
+pub const ENV_FAULT_OUTPUT: &str = "NOPLAYOUT_CONFORMANCE_FAULT_OUTPUT";
 
 /// Poll the supervisor until `ok` holds (or `within` passes); the last view either way.
 fn until(e: &Engine, within: Duration, ok: impl Fn(&Value) -> bool) -> (bool, Value) {
@@ -72,15 +79,30 @@ fn start(
     standby: bool,
     graphic: &Path,
 ) -> Result<Engine, String> {
+    start_with(bin, host, work, sub, port, standby, graphic, vec![])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start_with(
+    bin: &Path,
+    host: &Path,
+    work: &Path,
+    sub: &str,
+    port: u16,
+    standby: bool,
+    graphic: &Path,
+    mut env: Vec<(String, String)>,
+) -> Result<Engine, String> {
+    env.push((
+        "NOPLAYOUT_STANDBY".into(),
+        if standby { "1" } else { "0" }.into(),
+    ));
     let e = Engine::start(Opts {
         bin,
         host,
         port,
         dir: work.join(sub),
-        env: vec![(
-            "NOPLAYOUT_STANDBY".into(),
-            if standby { "1" } else { "0" }.into(),
-        )],
+        env,
     })?;
     let m = e.import(graphic)?;
     for args in [vec!["load", LAYER, &m], vec!["play", LAYER]] {
@@ -111,6 +133,8 @@ pub fn warm(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
         for (fault, want) in [
             (vec!["kill-renderer"], ("K1", "warm")),
             (vec!["hang", "3000"], ("K3a", "warm")),
+            // K4 by UI-thread latency: the process still answers every Ping.
+            (vec!["hang-ui", "1500"], ("K4", "warm")),
         ] {
             let (ok, v) = until(&e, Duration::from_secs(20), ready);
             if !ok {
@@ -184,6 +208,164 @@ pub fn cold(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
     }
     Outcome {
         name: "recovery/cold-no-standby",
+        failures: f,
+    }
+}
+
+/// K3b: `showMessage` hangs the active and the standby; it is quarantined, the channel
+/// cold-restores without it, the On-air strip names it, and the graphic answers afterwards.
+pub fn poison(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
+    let mut f = Vec::new();
+    let r = (|| -> Result<(), String> {
+        let e = start(bin, host, work, "recovery-poison", 18742, true, graphic)?;
+        let (ok, v) = until(&e, Duration::from_secs(20), ready);
+        if !ok {
+            f.push(format!("standby not ready before the poison action: {v}"));
+        }
+        let c = e.ctl(&["custom", LAYER, "count"])?;
+        if c["result"]["statusCode"] != 200 {
+            f.push(format!("custom count: {c}"));
+        }
+        let hung = e.ctl_in_background(&["custom", LAYER, "showMessage"]);
+        let (ok, v) = until(&e, Duration::from_secs(15), |v| {
+            records(v)
+                .first()
+                .is_some_and(|r| r.0 == "K3b" && r.1 == "cold")
+                && v["records"][0]["newInc"].is_u64()
+        });
+        if !ok {
+            f.push(format!(
+                "expected K3b → cold restore, got {:?} ({v})",
+                records(&v)
+            ));
+        }
+        let q = &v["quarantined"][0];
+        if q["action"] != "showMessage" || q["layer"] != 10 {
+            f.push(format!(
+                "quarantine: expected showMessage on layer 10, got {q}"
+            ));
+        }
+        let msg = "‘showMessage’ froze this graphic and was skipped";
+        if !v["records"][0]["flags"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x == msg))
+        {
+            f.push(format!("K3b record does not carry \"{msg}\": {v}"));
+        }
+        let _ = hung.join();
+        std::thread::sleep(Duration::from_millis(1500));
+        if !loaded(&e) {
+            f.push("the graphic is not loaded after the K3b cold restore".into());
+        }
+        let c = e.ctl(&["custom", LAYER, "count"])?;
+        if c["result"]["statusCode"] != 200 {
+            f.push(format!("custom count after K3b: {c}"));
+        }
+        if records(&e.supervisor()?).len() != 1 {
+            f.push("the quarantined action was replayed: a second failure followed".into());
+        }
+        if !f.is_empty() {
+            f.push(e.diagnose());
+        }
+        e.stop()
+    })();
+    if let Err(e) = r {
+        f.push(e);
+    }
+    Outcome {
+        name: "recovery/poison-action",
+        failures: f,
+    }
+}
+
+/// One output recycle: record `(kind, "output")`, a new output pid and generation, the same
+/// active renderer, the graphic still loaded and answering.
+fn recycled(f: &mut Vec<String>, e: &Engine, kind: &str, before: &Value, within: Duration) {
+    let (ok, v) = until(e, within, |v| {
+        v["records"]
+            .as_array()
+            .and_then(|r| r.last())
+            .is_some_and(|r| r["kind"] == kind && r["path"] == "output" && r["switchedMs"].is_f64())
+    });
+    if !ok {
+        f.push(format!(
+            "{kind}: expected an output recycle, got {:?} ({v})",
+            records(&v)
+        ));
+        return;
+    }
+    if v["outputGeneration"] != before["outputGeneration"].as_u64().unwrap_or(0) + 1
+        || v["outputPid"] == before["outputPid"]
+        || !v["outputPid"].is_u64()
+    {
+        f.push(format!(
+            "{kind}: no new output process (before {before}, after {v})"
+        ));
+    }
+    if v["activeInc"] != before["activeInc"] {
+        f.push(format!(
+            "{kind}: an output recycle must not touch the renderers ({} → {})",
+            before["activeInc"], v["activeInc"]
+        ));
+    }
+    if !loaded(e) {
+        f.push(format!("{kind}: the graphic is no longer loaded"));
+    }
+    match e.ctl(&["play", LAYER]) {
+        Ok(p) if p["result"]["statusCode"] == 200 => {}
+        other => f.push(format!("{kind}: play after the recycle: {other:?}")),
+    }
+}
+
+/// K6 (output killed) and K5 stuck (`submit` blocked 3 s, from a `fault-inject` output build):
+/// the engine recycles the output process; the renderers keep running.
+pub fn output(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
+    let mut f = Vec::new();
+    let r = (|| -> Result<(), String> {
+        let e = start(bin, host, work, "recovery-k6", 18743, false, graphic)?;
+        let before = e.supervisor()?;
+        e.ctl(&["kill-output"])?;
+        recycled(&mut f, &e, "K6", &before, Duration::from_secs(5));
+        if !f.is_empty() {
+            f.push(e.diagnose());
+        }
+        e.stop()?;
+        let Some(exe) = std::env::var_os(ENV_FAULT_OUTPUT) else {
+            f.push(format!(
+                "{ENV_FAULT_OUTPUT} is not set: run through `cargo xtask conformance`"
+            ));
+            return Ok(());
+        };
+        let env = vec![
+            (
+                "NOPLAYOUT_OUTPUT".into(),
+                exe.to_string_lossy().into_owned(),
+            ),
+            (
+                "NOPLAYOUT_FAULT_INJECT".into(),
+                "block-fill@120:3000".into(),
+            ),
+        ];
+        let e = start_with(bin, host, work, "recovery-k5", 18744, false, graphic, env)?;
+        let before = e.supervisor()?;
+        // Slot 120 after the first paint, then 2 s to SenderStuck, then the recycle.
+        recycled(&mut f, &e, "K5", &before, Duration::from_secs(20));
+        // The respawned process runs without the injection: no second recycle.
+        std::thread::sleep(Duration::from_secs(4));
+        let n = records(&e.supervisor()?).len();
+        if n != 1 {
+            f.push(format!("K5: expected one recycle, got {n}"));
+        }
+        if !f.is_empty() {
+            f.push(e.diagnose());
+        }
+        e.stop()
+    })();
+    if let Err(e) = r {
+        f.push(e);
+    }
+    Outcome {
+        name: "recovery/output-recycle",
         failures: f,
     }
 }

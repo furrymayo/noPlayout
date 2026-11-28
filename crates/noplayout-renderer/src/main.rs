@@ -18,7 +18,7 @@ use noplayout_proto::{self as proto, Down, DriveMode, Event, Hello, Pong, Render
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -88,6 +88,47 @@ pub enum Wake {
     BeginFrame,
     /// A CEF callback has something for the engine.
     Event(Event),
+    /// K4 probe: the task the ipc thread posted to this (the CEF UI) thread.
+    UiProbe,
+}
+
+/// K4 (§2.13.1, §4.2): the ipc thread answers every `Ping` itself and posts one task at a time
+/// to the CEF UI thread (this process's main loop, which pumps CEF). The `Pong` reports the
+/// larger of the last task's queue-to-run time and the age of a task still waiting, so a hung
+/// UI thread shows as growing latency while the process still answers.
+#[derive(Default)]
+struct UiProbe {
+    /// Monotonic ns when the outstanding task was posted; 0 = none outstanding.
+    posted_ns: AtomicU64,
+    /// The last task's queue-to-run time, µs.
+    last_us: AtomicU64,
+}
+
+impl UiProbe {
+    /// On the ipc thread at a `Ping`: whether to post a task now, and the latency to report.
+    fn on_ping(&self, now_ns: u64) -> (bool, u64) {
+        let posted = self.posted_ns.load(Ordering::Acquire);
+        let post = posted == 0
+            && self
+                .posted_ns
+                .compare_exchange(0, now_ns.max(1), Ordering::AcqRel, Ordering::Acquire)
+                .is_ok();
+        let waiting = if posted == 0 {
+            0
+        } else {
+            now_ns.saturating_sub(posted) / 1000
+        };
+        (post, self.last_us.load(Ordering::Acquire).max(waiting))
+    }
+
+    /// On the UI thread: the posted task ran.
+    fn ran(&self, now_ns: u64) {
+        let posted = self.posted_ns.swap(0, Ordering::AcqRel);
+        if posted != 0 {
+            self.last_us
+                .store(now_ns.saturating_sub(posted) / 1000, Ordering::Release);
+        }
+    }
 }
 
 /// Script for fault K3: block the page's main thread for `ms`.
@@ -184,12 +225,32 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     );
 
     let rx_wake = wake_tx.clone();
+    // Both this loop and the ipc thread write frames; one lock keeps them whole.
+    let write_lock = Arc::new(std::sync::Mutex::new(()));
+    let ui = Arc::new(UiProbe::default());
+    let (rx_lock, rx_ui, rx_shared) = (write_lock.clone(), ui.clone(), cef.shared.clone());
     std::thread::Builder::new()
         .name("control-rx".into())
         .spawn(move || {
             let mut rx = &*reader;
+            let mut tx = &*reader;
             loop {
                 match proto::read_frame::<_, Down>(&mut rx) {
+                    Ok(Down::Ping { seq }) => {
+                        let (post, ui_latency_us) = rx_ui.on_ping(clock::mono_ns());
+                        if post && rx_wake.send(Wake::UiProbe).is_err() {
+                            return;
+                        }
+                        let pong = Up::Pong(Pong {
+                            seq,
+                            last_paint_seq: rx_shared.paints.load(Ordering::Relaxed),
+                            ui_latency_us,
+                        });
+                        let _g = rx_lock.lock().unwrap_or_else(|p| p.into_inner());
+                        if let Err(e) = proto::write_frame(&mut tx, &pong) {
+                            eprintln!("noplayout-renderer: send failed: {e}");
+                        }
+                    }
                     Ok(msg) => {
                         if rx_wake.send(Wake::Down(msg)).is_err() {
                             return;
@@ -211,6 +272,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut next_pump = Instant::now();
     let mut last_probe_ns = 0u64;
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
+        let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         if let Err(e) = proto::write_frame(tx, up) {
             eprintln!("noplayout-renderer: send failed: {e}");
         }
@@ -230,13 +292,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 }
                 send(&mut tx, &Up::Event(ev));
             }
-            Ok(Wake::Down(Down::Ping { seq })) => {
-                let pong = Up::Pong(Pong {
-                    seq,
-                    last_paint_seq: cef.shared.paints.load(Ordering::Relaxed),
-                });
-                send(&mut tx, &pong);
-            }
+            Ok(Wake::UiProbe) => ui.ran(clock::mono_ns()),
+            Ok(Wake::Down(Down::Ping { .. })) => {} // answered on the ipc thread
             Ok(Wake::Down(Down::Configure(cfg))) => {
                 // A replaced begin-frame thread stops at its next deadline.
                 stop.store(true, Ordering::Relaxed);
@@ -289,6 +346,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(Wake::Down(Down::HangPage { ms })) => {
                 eprintln!("noplayout-renderer: hanging the program page for {ms} ms (fault K3)");
                 cef.run_script(&hang_script(ms));
+            }
+            Ok(Wake::Down(Down::HangUi { ms })) => {
+                eprintln!("noplayout-renderer: hanging the CEF UI thread for {ms} ms (fault K4)");
+                std::thread::sleep(Duration::from_millis(u64::from(ms)));
             }
             Ok(Wake::Down(Down::Shutdown)) => break ExitCode::SUCCESS,
             Ok(Wake::Closed(why)) => {
@@ -343,6 +404,23 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn ui_probe_reports_queue_time_and_the_age_of_a_waiting_task() {
+        let p = UiProbe::default();
+        assert_eq!(p.on_ping(1_000_000), (true, 0), "first ping posts a task");
+        assert_eq!(
+            p.on_ping(101_000_000),
+            (false, 100_000),
+            "still waiting: age reported, no second task"
+        );
+        p.ran(121_000_000);
+        assert_eq!(p.on_ping(201_000_000), (true, 120_000), "last queue time");
+        p.ran(201_500_000);
+        assert_eq!(p.on_ping(301_000_000), (true, 500));
+        // A hung UI thread: latency grows past K4's 500 ms while the ipc thread still answers.
+        assert_eq!(p.on_ping(901_000_000).1, 600_000);
     }
 
     #[test]

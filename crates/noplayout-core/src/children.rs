@@ -66,6 +66,9 @@ pub struct Launch {
     pub kind: Kind,
     pub exe: PathBuf,
     pub args: Vec<OsString>,
+    /// Inherited environment variables the child must not see (a respawned output process
+    /// drops the one-shot `NOPLAYOUT_FAULT_INJECT`).
+    pub env_remove: Vec<&'static str>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -117,12 +120,14 @@ pub struct ChildHandle {
     events: std::sync::Mutex<Option<mpsc::UnboundedReceiver<noplayout_proto::Event>>>,
     exited: tokio::sync::watch::Receiver<bool>,
     last_pong: Arc<AtomicU64>,
+    ui_latency_us: Arc<AtomicU64>,
 }
 
 /// What `supervise` reports back to the handle.
 struct Watch {
     exited: tokio::sync::watch::Sender<bool>,
     last_pong: Arc<AtomicU64>,
+    ui_latency_us: Arc<AtomicU64>,
 }
 
 /// Marks the child exited when `supervise` returns, whichever way.
@@ -153,6 +158,11 @@ impl ChildHandle {
     pub fn pong_age(&self) -> Duration {
         let at = self.last_pong.load(Ordering::Acquire);
         Duration::from_nanos(noplayout_frames::clock::mono_ns().saturating_sub(at))
+    }
+
+    /// The renderer's CEF UI-thread latency from its last `Pong` (K4, §2.13.1).
+    pub fn ui_latency(&self) -> Duration {
+        Duration::from_micros(self.ui_latency_us.load(Ordering::Acquire))
     }
 
     /// The child's `Up::Event`s, once (the supervisor takes them).
@@ -297,7 +307,11 @@ async fn launch_inner(
         .create_tokio()
         .map_err(|source| LaunchError::Socket { kind, source })?;
 
-    let mut process = tokio::process::Command::new(&spec.exe)
+    let mut command = tokio::process::Command::new(&spec.exe);
+    for k in &spec.env_remove {
+        command.env_remove(k);
+    }
+    let mut process = command
         .args(&spec.args)
         .env(proto::ENV_IPC_NAME, &socket)
         .env(proto::ENV_IPC_TOKEN, &token)
@@ -341,6 +355,7 @@ async fn launch_inner(
     let (events_tx, events_rx) = mpsc::unbounded_channel();
     let (exit_tx, exit_rx) = tokio::sync::watch::channel(false);
     let last_pong = Arc::new(AtomicU64::new(noplayout_frames::clock::mono_ns()));
+    let ui_latency_us = Arc::new(AtomicU64::new(0));
     tokio::spawn(supervise(
         spec.kind,
         process,
@@ -351,6 +366,7 @@ async fn launch_inner(
         Watch {
             exited: exit_tx,
             last_pong: last_pong.clone(),
+            ui_latency_us: ui_latency_us.clone(),
         },
     ));
     Ok(ChildHandle {
@@ -361,6 +377,7 @@ async fn launch_inner(
         events: std::sync::Mutex::new(Some(events_rx)),
         exited: exit_rx,
         last_pong,
+        ui_latency_us,
     })
 }
 
@@ -404,6 +421,7 @@ async fn supervise(
     // Every return from here on means the process is gone or being reaped.
     let _exited = ExitGuard(watch.exited);
     let pong_at = watch.last_pong;
+    let ui_at = watch.ui_latency_us;
     let (pong_tx, mut pong_rx) = mpsc::channel::<Pong>(16);
     // Reading frames is not cancel-safe, so it gets its own task.
     let reader = stream.clone();
@@ -496,6 +514,7 @@ async fn supervise(
                 Some(p) => {
                     last_pong = Instant::now();
                     pong_at.store(noplayout_frames::clock::mono_ns(), Ordering::Release);
+                    ui_at.store(p.ui_latency_us, Ordering::Release);
                     health::update(&slot, |h| {
                         if kind == Kind::Renderer {
                             h.paints = Some(p.last_paint_seq);
@@ -604,6 +623,7 @@ mod tests {
                 kind: Kind::Renderer,
                 exe: PathBuf::from("/definitely/not/here/noplayout-renderer"),
                 args: vec![],
+                env_remove: vec![],
             },
             slot.clone(),
         )

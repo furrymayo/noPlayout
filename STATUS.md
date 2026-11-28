@@ -87,8 +87,9 @@ them. `scripts/dev-oracle-run.sh A|B [frames]` runs the frame oracle through the
 renderer and the oracle; on the Mac Studio gateway shell it decodes every frame (0
 unreadable, tears, key mismatches, ramp errors) while the timing rows fail on the degraded
 timer (not evidence). `scripts/dev-check-fixtures.sh` imports and loads all three fixtures.
-Gap: the 3 s stuck-sink case recycling the output process needs the supervisor (task 8,
-`TODO(M1)`); the output already raises `SenderStuck` at 2 s.
+Gap closed by task 8 (ADR 0067): a 3 s stuck sink raises `SenderStuck` at 2 s and the engine
+recycles the output process; conformance `recovery/output-recycle` runs it from a
+`fault-inject` output build.
 
 Task 7 (spikes S1a, S2): `cargo xtask kit` (macOS) builds
 `target/kit/noplayout-m1-kit-<target>.tar.gz`: release binaries, the renderer bundle, the host
@@ -149,15 +150,19 @@ a load). Whether those thresholds are too tight for a loaded hosted runner is no
 New CI re-runs are added here as they appear.
 
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
-warm standby renderer. It handles K1, K2, K2g, K3a and K4 (whole-process heartbeat), with warm
-promotion behind the bus barrier, standby rebuild, cold restore and the §2.13.1 loop guard
-(same failure within 10 s → cold 2/5/10 s → red). State and recovery records are in
-`/api/v1/health`. CI checks it functionally (`cargo xtask conformance recovery`): warm K1
-and K3a, loop guard to cold, and cold without a standby. The graphic stays loaded through
-all of them. See `docs/spikes/S7a-recovery.md`. TODO(M1), not built yet: the S7a paint-level
-timing harness and its M2-mini run (done-when (d) **pending**), K2/K2g injection, the
-static-scene control, K3b, K4's UI-thread probe, K5/K6 output recycling, the recovery
-fidelity record/eligibility (E-052, E-058) and the kill → rebuild → second-kill cases.
+warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison
+action: quarantined, cold restore without it), K4 (no Pong, or CEF UI-thread latency > 500 ms
+from the renderer's ipc-thread probe; proto 3), and K5 stuck / K6 (output recycle on the old
+slot phase, the renderers untouched, loop guard 5/15/30 s, red after 3 in 5 min; ADR 0067).
+It does warm promotion behind the bus barrier, standby rebuild, cold restore and the §2.13.1
+loop guard (same failure within 10 s → cold 2/5/10 s → red). The fidelity record, standby
+eligibility and per-timer flags (E-052, E-058, ADR 0065) gate promotion and are in
+`/api/v1/health`. CI checks it functionally (`cargo xtask conformance recovery`): warm K1,
+K3a and K4 (UI latency), loop guard to cold, cold without a standby, K3b poison action, and
+K6 kill / K5 stuck output recycles. The graphic stays loaded through all of them. See
+`docs/spikes/S7a-recovery.md`. TODO(M1), not built yet: the S7a paint-level timing harness
+and its M2-mini run (done-when (d) **pending**), K2/K2g injection, the static-scene control
+and the kill → rebuild → second-kill cases. TODO(M2): K5 against `NdiSink` (S7b).
 
 M1 stays open. Timing gates remain pending per D-019. No
 binding timing or memory measurements on the reference M2 mini are claimed here.

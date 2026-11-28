@@ -219,6 +219,13 @@ pub enum OnAirRecord {
         instance_id: String,
         generation: u64,
     },
+    /// K3b: the action `seq` froze every replica and is left out of every replay (§2.13.3).
+    Quarantine {
+        channel: String,
+        instance_id: String,
+        generation: u64,
+        seq: u64,
+    },
 }
 
 /// Health counters for the channel.
@@ -245,7 +252,28 @@ pub struct InstanceView {
     pub at_end: bool,
     pub journal_len: usize,
     pub pending: usize,
+    /// The oldest live action the authoritative page has not answered (K3b's candidate).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_unanswered: Option<u64>,
     pub data: Value,
+    /// Journal seqs left out of every replay: they froze every replica (K3b, §2.13.3).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub quarantined: Vec<u64>,
+}
+
+/// An action quarantined by K3b (§2.13.3): named on the On-air strip and in Health.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Quarantined {
+    pub instance_id: String,
+    pub generation: u64,
+    pub layer: u32,
+    pub seq: u64,
+    pub method: Method,
+    /// `customAction`'s id, else the method.
+    pub action: String,
+    /// PLAN §2.13.3's message, e.g. "‘showMessage’ froze this graphic and was skipped".
+    pub message: String,
 }
 
 pub struct ChannelState {
@@ -349,7 +377,14 @@ impl ChannelState {
                 at_end: i.at_end,
                 journal_len: i.journal.len(),
                 pending: i.pending.len(),
+                first_unanswered: i.pending.iter().find(|(_, r)| r.is_none()).map(|(s, _)| *s),
                 data: i.data.clone(),
+                quarantined: i
+                    .journal
+                    .iter()
+                    .filter(|e| e.entry.quarantined)
+                    .map(|e| e.entry.seq)
+                    .collect(),
             })
             .collect()
     }
@@ -1040,6 +1075,54 @@ impl ChannelState {
                 None,
             ),
         );
+    }
+
+    /// K3b (§2.13.1, §2.13.3): the live action `seq` froze every replica. Mark it
+    /// `quarantined` (journal and on-air log): every later snapshot, cold restore included,
+    /// leaves it out. `None` when `seq` is no journalled, unquarantined action.
+    pub fn quarantine(&mut self, seq: u64) -> (Option<Quarantined>, Out) {
+        let mut out = Out::default();
+        let Some(inst) = self
+            .instances
+            .values_mut()
+            .find(|i| i.journal.iter().any(|e| e.entry.seq == seq))
+        else {
+            return (None, out);
+        };
+        let Some(e) = inst
+            .journal
+            .iter_mut()
+            .find(|e| e.entry.seq == seq && !e.entry.quarantined)
+        else {
+            return (None, out);
+        };
+        e.entry.quarantined = true;
+        let action = match e.entry.method {
+            Method::CustomAction => e.entry.params["id"]
+                .as_str()
+                .unwrap_or("customAction")
+                .to_owned(),
+            m => serde_json::to_value(m)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default(),
+        };
+        out.log.push(OnAirRecord::Quarantine {
+            channel: self.channel.clone(),
+            instance_id: inst.id.clone(),
+            generation: inst.generation,
+            seq,
+        });
+        let q = Quarantined {
+            instance_id: inst.id.clone(),
+            generation: inst.generation,
+            layer: inst.layer,
+            seq,
+            method: e.entry.method,
+            message: format!("‘{action}’ froze this graphic and was skipped"),
+            action,
+        };
+        (Some(q), out)
     }
 
     /// Ask the authoritative page for a quiescent checkpoint (declared instances only, §2.13.4).

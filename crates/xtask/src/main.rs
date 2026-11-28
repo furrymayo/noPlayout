@@ -388,11 +388,36 @@ fn conformance(release: bool, rest: &[String]) -> Result<()> {
     if !root().join("web/dist/host/renderer.html").exists() {
         web()?;
     }
+    // recovery/output-recycle's K5 case needs an output process that can block `submit`
+    // (PLAN §5.4 Tests); it is built apart so the shipped binaries never carry the feature.
+    let fault_dir = profile_dir(release)
+        .parent()
+        .map_or_else(|| root().join("target"), Path::to_path_buf)
+        .join("fault-inject");
+    let mut fault = cargo();
+    fault.args([
+        "build",
+        "--locked",
+        "--package",
+        "noplayout-output",
+        "--features",
+        "fault-inject",
+        "--target-dir",
+    ]);
+    fault.arg(&fault_dir);
+    if release {
+        fault.arg("--release");
+    }
+    status(fault)?;
+    let fault_exe = fault_dir
+        .join(if release { "release" } else { "debug" })
+        .join(format!("noplayout-output{}", std::env::consts::EXE_SUFFIX));
     let exe = profile_dir(release).join(format!(
         "noplayout-conformance{}",
         std::env::consts::EXE_SUFFIX
     ));
     let mut run = Command::new(exe);
+    run.env("NOPLAYOUT_CONFORMANCE_FAULT_OUTPUT", fault_exe);
     run.args(rest.iter().filter(|a| *a != "--release"));
     status(run)
 }

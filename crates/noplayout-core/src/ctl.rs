@@ -16,6 +16,10 @@ pub enum Ctl {
     KillRenderer { channel: String },
     /// Fault K3: hang the active program page's main thread for `ms`.
     Hang { channel: String, ms: u32 },
+    /// Fault K4: block the active renderer's CEF UI thread for `ms` (the process still answers).
+    HangUi { channel: String, ms: u32 },
+    /// Fault K6: kill the channel's output process with no grace.
+    KillOutput { channel: String },
     /// The channel's current state (instances, seq, authority, counters).
     Inspect { channel: String },
 }
@@ -25,6 +29,8 @@ pub enum Ctl {
 pub enum Fault {
     KillRenderer { channel: String },
     Hang { channel: String, ms: u32 },
+    HangUi { channel: String, ms: u32 },
+    KillOutput { channel: String },
 }
 
 const USAGE: &str = "usage: noplayout-engine ctl [--port N] <op> [args]
@@ -37,6 +43,8 @@ const USAGE: &str = "usage: noplayout-engine ctl [--port N] <op> [args]
   dispose <layer|cued>
   kill-renderer
   hang <ms>
+  hang-ui <ms>
+  kill-output
   inspect
   (--channel C selects the channel, default 1; the token comes from NOPLAYOUT_UI_TOKEN)";
 
@@ -145,6 +153,14 @@ pub fn parse(args: &[String]) -> Result<(Option<u16>, Ctl), String> {
                 .and_then(|m| m.parse().ok())
                 .ok_or(format!("hang needs milliseconds\n{USAGE}"))?,
         },
+        "hang-ui" => Ctl::HangUi {
+            channel,
+            ms: pos
+                .get(1)
+                .and_then(|m| m.parse().ok())
+                .ok_or(format!("hang-ui needs milliseconds\n{USAGE}"))?,
+        },
+        "kill-output" => Ctl::KillOutput { channel },
         "inspect" => Ctl::Inspect { channel },
         other => return Err(format!("unknown ctl op {other}\n{USAGE}")),
     };

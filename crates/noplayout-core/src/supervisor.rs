@@ -17,8 +17,15 @@
 //! Fidelity (§2.13.3a, E-052, E-058, ADR 0065): eligibility gates promotion; each failure
 //! record carries the standby's eligibility and the on-air flags of the copy it promoted.
 //!
-//! TODO(M1): K3b (poison action, quarantine); K4's UI-thread latency probe (today K4 is the
-//! whole-process heartbeat); K5 stuck-sink and K6 output recycling. (STATUS.md)
+//! K3b (§2.13.1, ADR 0067): K3a on the active while the standby is stopped at the same
+//! last-applied `seq` with an action outstanding, and misses its beats within 1 s: the first
+//! outstanding action is quarantined and the channel cold-restores without it. K4 also fires
+//! on the renderer's CEF UI-thread latency (> 500 ms) reported in every `Pong`. K6: the output
+//! process exits or misses Pongs for 500 ms; K5 stuck: it reports `SenderStuck`. Both recycle
+//! the output process (kill, respawn on the old slot phase, re-`Activate` the active ring; no
+//! renderer is touched) behind a loop guard (5 s / 15 s / 30 s, red after 3 in 5 min).
+//!
+//! TODO(M2): K5 slow/stuck against `NdiSink`, S7b timings at a receiver (STATUS.md).
 
 use crate::children::{self, ChildHandle, Kind, Launch};
 use crate::health::{ChildHealth, HealthState};
@@ -27,6 +34,7 @@ use crate::program::{self, ProgramSpec};
 use noplayout_frames::shm::Registry;
 use noplayout_proto::{Down, DriveMode, Event, Format};
 use serde::Serialize;
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -35,9 +43,15 @@ use tokio::sync::mpsc;
 
 /// `NOPLAYOUT_STANDBY=0` turns the warm standby off (cold path only; tests and S7a).
 pub const ENV_STANDBY: &str = "NOPLAYOUT_STANDBY";
+/// The output's one-shot fault (`noplayout-output`'s `fault::ENV`); a respawn never inherits it.
+const ENV_FAULT_INJECT: &str = "NOPLAYOUT_FAULT_INJECT";
 const BEAT_DEADLINE: Duration = Duration::from_millis(500);
 const BEAT_DEADLINE_LOADING: Duration = Duration::from_millis(2000);
 const PONG_DEADLINE: Duration = Duration::from_millis(500);
+/// K4: CEF UI-thread latency limit (§2.13.1).
+const UI_LATENCY_LIMIT: Duration = Duration::from_millis(500);
+/// K3b: after K3a, how long the standby has to show it is stuck on the same action.
+const K3B_WINDOW: Duration = Duration::from_secs(1);
 /// Loop guard (§2.13.1): a renderer that took over and fails the same way within this window
 /// is not promoted back; it goes cold (2 s / 5 s / 10 s), then red.
 const LOOP_WINDOW: Duration = Duration::from_secs(10);
@@ -46,6 +60,16 @@ const COLD_BACKOFF: [Duration; 3] = [
     Duration::from_secs(5),
     Duration::from_secs(10),
 ];
+/// Output loop guard (§5.4): a recycle within 60 s of the last backs off 5 s / 15 s / 30 s;
+/// 3 recycles within 5 min turn the channel red and recycling continues every 60 s.
+const OUTPUT_REPEAT: Duration = Duration::from_secs(60);
+const OUTPUT_WINDOW: Duration = Duration::from_secs(300);
+const OUTPUT_BACKOFF: [Duration; 4] = [
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Failure {
@@ -53,14 +77,18 @@ pub enum Failure {
     K2,
     K2g,
     K3a,
+    K3b,
     K4,
+    K5,
+    K6,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Record {
     pub kind: Failure,
-    /// `warm`, `cold`, or `red` (the loop guard gave up).
+    /// `warm`, `cold`, `red` (the loop guard gave up), or `output` (K5/K6: the output process
+    /// was recycled; the renderers were not touched, `failedInc` = `newInc` = the active).
     pub path: &'static str,
     pub failed_inc: u64,
     pub new_inc: Option<u64>,
@@ -96,6 +124,14 @@ pub struct View {
     pub cold_restores: u64,
     /// "Renderer can't draw": the loop guard gave up; the output holds the last frame.
     pub red: bool,
+    /// K3b: actions left out of every replay because they froze every replica (§2.13.3).
+    pub quarantined: Vec<crate::hostbus::state::Quarantined>,
+    pub output_pid: Option<u32>,
+    /// Output respawns (K5 stuck, K6); 0 = the first process.
+    pub output_generation: u32,
+    pub output_recycles: u64,
+    /// "NDI output restarted: a sender stopped responding" loop guard: 3 recycles in 5 min.
+    pub output_red: bool,
     pub records: Vec<Record>,
     /// The channel's host-bus counters (`mirrorDivergence`, `replayDivergence`, …; §2.13.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,6 +152,8 @@ pub struct Env {
     pub epoch_mono_ns: u64,
     pub bus: HostBus,
     pub rings: Registry,
+    /// How to (re)start the output process (K5 stuck, K6); `None`: never respawned.
+    pub output: Option<Launch>,
 }
 
 /// What woke the supervisor; pass it to [`Supervisor::handle`].
@@ -128,6 +166,16 @@ enum Woke {
     StandbyEvent(Option<Event>),
     Launched(Result<Result<Renderer, String>, tokio::task::JoinError>),
     ColdDue,
+    OutputExit,
+    OutputEvent(Option<Event>),
+    OutputDue,
+}
+
+/// The channel's output process (§5): one per channel; recycled on K5 stuck and K6.
+struct Output {
+    handle: ChildHandle,
+    events: Option<mpsc::UnboundedReceiver<Event>>,
+    since: Instant,
 }
 
 struct Renderer {
@@ -155,6 +203,7 @@ async fn launch(env: Env, slot: &'static str, active: bool) -> Result<Renderer, 
                 OsString::from("--cache-dir"),
                 cache.into_os_string(),
             ],
+            env_remove: vec![],
         },
         health.clone(),
     )
@@ -202,7 +251,11 @@ pub struct Supervisor {
     env: Env,
     health: HealthState,
     view: SharedView,
-    output: Option<Arc<ChildHandle>>,
+    output: Option<Output>,
+    /// Output respawns so far (`--generation`), recent recycles (loop guard), a due respawn.
+    output_generation: u32,
+    output_recycles: VecDeque<Instant>,
+    output_due: Option<tokio::time::Instant>,
     active: Option<Renderer>,
     standby: Option<Renderer>,
     standby_enabled: bool,
@@ -216,10 +269,12 @@ pub struct Supervisor {
     cold_slot: &'static str,
     /// Standby rebuilds caused by divergence (§2.13.4: rebuilt once, then tolerated).
     diverged_rebuilds: u32,
+    /// K3b watch: K3a seen on the active at this time, the unanswered live action `seq`.
+    k3b_watch: Option<(Instant, u64)>,
 }
 
 impl Supervisor {
-    pub fn new(env: Env, health: HealthState, output: Option<Arc<ChildHandle>>) -> Self {
+    pub fn new(env: Env, health: HealthState, output: Option<ChildHandle>) -> Self {
         let standby_enabled = std::env::var(ENV_STANDBY).map_or(true, |v| v != "0");
         let view = Arc::new(Mutex::new(View {
             standby_enabled,
@@ -229,7 +284,14 @@ impl Supervisor {
             env,
             health,
             view,
-            output,
+            output: output.map(|handle| Output {
+                events: handle.take_events(),
+                handle,
+                since: Instant::now(),
+            }),
+            output_generation: 0,
+            output_recycles: VecDeque::new(),
+            output_due: None,
             active: None,
             standby: None,
             standby_enabled,
@@ -240,6 +302,7 @@ impl Supervisor {
             stall_inc: None,
             cold_slot: "a",
             diverged_rebuilds: 0,
+            k3b_watch: None,
         }
     }
 
@@ -277,6 +340,7 @@ impl Supervisor {
     async fn activate_output(&self, r: &Renderer) {
         if let Some(out) = &self.output
             && let Err(e) = out
+                .handle
                 .send(Down::Activate {
                     ring: r.ring.clone(),
                     inc: r.inc,
@@ -288,26 +352,45 @@ impl Supervisor {
         }
     }
 
-    /// The renderer the dev-control faults act on.
-    pub fn active_handle(&self) -> Option<&ChildHandle> {
-        self.active.as_ref().map(|r| &r.handle)
+    /// Carry out a dev-control fault (S7a, conformance).
+    pub async fn fault(&mut self, f: crate::ctl::Fault) {
+        use crate::ctl::Fault;
+        let active = self.active.as_ref().map(|r| &r.handle);
+        let r = match (&f, active) {
+            (Fault::KillOutput { .. }, _) => match &self.output {
+                Some(o) => o.handle.kill().await,
+                None => Err("no output process".into()),
+            },
+            (Fault::KillRenderer { .. }, Some(r)) => r.kill().await,
+            (Fault::Hang { ms, .. }, Some(r)) => r.send(Down::HangPage { ms: *ms }).await,
+            (Fault::HangUi { ms, .. }, Some(r)) => r.send(Down::HangUi { ms: *ms }).await,
+            (_, None) => Err("no active renderer".into()),
+        };
+        if let Err(e) = r {
+            tracing::warn!(?f, "fault not carried out: {e}");
+        }
     }
 
     /// Wait for the next thing the supervisor must act on (at most one heartbeat period).
     /// Cancel-safe: it only waits; [`Supervisor::handle`] acts.
     pub async fn wait(&mut self) -> Wake {
         let tick = tokio::time::sleep(children::HEARTBEAT);
-        let exit = self.active.as_ref().map(|r| r.handle.exit_watch());
-        let active_exit = async move {
-            match exit {
-                Some(mut rx) => {
-                    let _ = rx.wait_for(|e| *e).await;
+        let watch = |h: Option<&ChildHandle>| {
+            let exit = h.map(|h| h.exit_watch());
+            async move {
+                match exit {
+                    Some(mut rx) => {
+                        let _ = rx.wait_for(|e| *e).await;
+                    }
+                    None => std::future::pending().await,
                 }
-                None => std::future::pending().await,
             }
         };
+        let active_exit = watch(self.active.as_ref().map(|r| &r.handle));
+        let output_exit = watch(self.output.as_ref().map(|o| &o.handle));
         let active_ev = recv(self.active.as_mut().and_then(|r| r.events.as_mut()));
         let standby_ev = recv(self.standby.as_mut().and_then(|r| r.events.as_mut()));
+        let output_ev = recv(self.output.as_mut().and_then(|o| o.events.as_mut()));
         let pending_ref = &mut self.pending;
         let pending = async move {
             match pending_ref {
@@ -315,20 +398,24 @@ impl Supervisor {
                 None => std::future::pending().await,
             }
         };
-        let due = self.cold_due;
-        let cold_due = async move {
+        let at = |due: Option<tokio::time::Instant>| async move {
             match due {
                 Some(t) => tokio::time::sleep_until(t).await,
                 None => std::future::pending().await,
             }
         };
+        let cold_due = at(self.cold_due);
+        let output_due = at(self.output_due);
         Wake(tokio::select! {
             _ = tick => Woke::Tick,
             _ = active_exit => Woke::ActiveExit,
+            _ = output_exit => Woke::OutputExit,
             ev = active_ev => Woke::ActiveEvent(ev),
             ev = standby_ev => Woke::StandbyEvent(ev),
+            ev = output_ev => Woke::OutputEvent(ev),
             r = pending => Woke::Launched(r),
             _ = cold_due => Woke::ColdDue,
+            _ = output_due => Woke::OutputDue,
         })
     }
 
@@ -362,21 +449,49 @@ impl Supervisor {
                 self.cold_due = None;
                 self.cold_restore();
             }
+            Woke::OutputExit => {
+                tracing::error!("K6: the output process exited");
+                self.recycle_output(Failure::K6).await;
+            }
+            Woke::OutputEvent(Some(ev)) => self.output_event(ev).await,
+            Woke::OutputEvent(None) => {
+                if let Some(o) = &mut self.output {
+                    o.events = None;
+                }
+            }
+            Woke::OutputDue => {
+                self.output_due = None;
+                self.respawn_output().await;
+            }
             Woke::Tick => self.check().await,
         }
         self.publish().await;
     }
 
-    /// Output events the supervisor acts on (K2g).
-    pub async fn output_event(&mut self, ev: &Event) {
-        if let Event::PaintStall { inc, probe_seq } = ev
-            && self.active.as_ref().is_some_and(|a| a.inc == *inc)
-            && self.stall_inc != Some(*inc)
-        {
-            tracing::error!(inc, probe_seq, "K2g: paints stopped reaching the ring");
-            self.stall_inc = Some(*inc);
-            self.fail(Failure::K2g).await;
-            self.publish().await;
+    /// Output events the supervisor acts on: K2g (`PaintStall`), K5 stuck (`SenderStuck`).
+    async fn output_event(&mut self, ev: Event) {
+        match ev {
+            Event::PaintStall { inc, probe_seq } => {
+                if self.active.as_ref().is_some_and(|a| a.inc == inc) && self.stall_inc != Some(inc)
+                {
+                    tracing::error!(inc, probe_seq, "K2g: paints stopped reaching the ring");
+                    self.stall_inc = Some(inc);
+                    self.fail(Failure::K2g).await;
+                }
+            }
+            Event::SenderStuck {
+                plane,
+                in_flight_ms,
+            } => {
+                tracing::error!(
+                    plane,
+                    in_flight_ms,
+                    "K5: an output sender is stuck; recycling the output process"
+                );
+                self.recycle_output(Failure::K5).await;
+            }
+            Event::OutputStats(s) => tracing::debug!(?s, "output stats"),
+            other => tracing::warn!(?other, "output event"),
         }
     }
 
@@ -389,14 +504,39 @@ impl Supervisor {
         }
     }
 
-    /// Heartbeat checks: K4 (control heartbeat) and K3a (page beats), and the standby's health.
+    /// Heartbeat checks: K6 (output Pongs), K4 (control heartbeat, UI-thread latency), K3a/K3b
+    /// (page beats), and the standby's health.
     async fn check(&mut self) {
-        let Some(a) = &self.active else { return };
-        if a.since.elapsed() > PONG_DEADLINE && a.handle.pong_age() > PONG_DEADLINE {
+        if let Some(o) = &self.output
+            && o.since.elapsed() > PONG_DEADLINE
+            && o.handle.pong_age() > PONG_DEADLINE
+        {
             tracing::error!(
-                "K4: the active renderer has not answered for {:?}",
+                "K6: the output process has not answered for {:?}",
+                o.handle.pong_age()
+            );
+            return self.recycle_output(Failure::K6).await;
+        }
+        if self
+            .output_recycles
+            .back()
+            .is_some_and(|t| t.elapsed() > OUTPUT_WINDOW)
+        {
+            self.view
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .output_red = false;
+        }
+        let Some(a) = &self.active else { return };
+        let ui = a.handle.ui_latency();
+        if a.since.elapsed() > PONG_DEADLINE
+            && (a.handle.pong_age() > PONG_DEADLINE || ui > UI_LATENCY_LIMIT)
+        {
+            tracing::error!(
+                "K4: the active renderer has not answered for {:?} (UI-thread latency {ui:?})",
                 a.handle.pong_age()
             );
+            self.k3b_watch = None;
             return self.fail(Failure::K4).await;
         }
         let Ok(view) = self.channel_view().await else {
@@ -412,13 +552,55 @@ impl Supervisor {
             BEAT_DEADLINE
         };
         let page = |inc: u64| view.pages.iter().find(|p| p.inc == Some(inc));
-        if a.since.elapsed() > BEAT_DEADLINE_LOADING
-            && page(a.inc).is_none_or(|p| p.beat_age_ms > deadline.as_millis() as u64)
-        {
+        let applied = |inc: u64| page(inc).and_then(|p| p.last_applied_seq).unwrap_or(0);
+        let stalled = a.since.elapsed() > BEAT_DEADLINE_LOADING
+            && page(a.inc).is_none_or(|p| p.beat_age_ms > deadline.as_millis() as u64);
+        let standby_stopped = |seq: u64| {
+            self.standby.as_ref().and_then(|s| page(s.inc)).map(|p| {
+                (
+                    p.last_applied_seq.unwrap_or(0) < seq,
+                    p.beat_age_ms > BEAT_DEADLINE.as_millis() as u64,
+                )
+            })
+        };
+        if let Some((seen, seq)) = self.k3b_watch {
+            // K3b (§2.13.1): the standby has 1 s to show it is stuck on the same action.
+            let verdict = match standby_stopped(seq) {
+                _ if !stalled => None,
+                Some((false, _)) => Some(Failure::K3a), // the standby got past it
+                Some((true, true)) => Some(Failure::K3b),
+                Some((true, false)) if seen.elapsed() <= K3B_WINDOW => return,
+                _ => Some(Failure::K3a),
+            };
+            self.k3b_watch = None;
+            match verdict {
+                Some(Failure::K3b) => return self.poison(seq).await,
+                Some(k) => return self.fail(k).await,
+                None => {} // the active recovered
+            }
+        } else if stalled {
             tracing::error!(
                 inc = a.inc,
                 "K3a: the active program page has not beaten for {deadline:?}"
             );
+            // A K3b candidate: the oldest live action the active has not answered, which it
+            // has not applied either (ADR 0067).
+            let candidate = view
+                .instances
+                .iter()
+                .filter_map(|i| i.first_unanswered)
+                .min()
+                .filter(|s| applied(a.inc) < *s);
+            if let Some(seq) = candidate
+                && let Some((true, beat_stale)) = standby_stopped(seq)
+            {
+                if beat_stale {
+                    return self.poison(seq).await;
+                }
+                tracing::warn!(seq, "K3a with an action outstanding: watching the standby");
+                self.k3b_watch = Some((Instant::now(), seq));
+                return;
+            }
             return self.fail(Failure::K3a).await;
         }
         if let Some(s) = &self.standby {
@@ -494,7 +676,7 @@ impl Supervisor {
             .as_ref()
             .map(|v| self.standby_eligibility(v))
             .unwrap_or_default();
-        let ready = standby.promotable();
+        let ready = standby.promotable() && kind != Failure::K3b;
         let flags = match (&channel, &self.standby) {
             (Some(v), Some(s)) if ready => crate::recovery::onair_flags(
                 v.pages.iter().find(|p| p.inc == Some(s.inc)),
@@ -574,6 +756,159 @@ impl Supervisor {
             .unwrap_or_else(|p| p.into_inner())
             .records
             .push(record);
+    }
+
+    /// K3b (§2.13.3): quarantine the action both replicas hung on, then cold-restore without it.
+    async fn poison(&mut self, seq: u64) {
+        let q = match self.env.bus.channel(&self.env.channel) {
+            Some(ch) => ch.quarantine(seq).await,
+            None => None,
+        };
+        match &q {
+            Some(q) => tracing::error!(
+                seq = q.seq,
+                instance = %q.instance_id,
+                "K3b: {}; cold restore without it",
+                q.message
+            ),
+            None => tracing::error!(seq, "K3b: the action is not in the journal"),
+        }
+        self.fail(Failure::K3b).await;
+        let mut v = self.view.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(q) = q {
+            if let Some(r) = v.records.last_mut()
+                && r.kind == Failure::K3b
+            {
+                r.flags.push(q.message.clone());
+            }
+            v.quarantined.push(q);
+        }
+    }
+
+    /// K5 stuck / K6 (§5.4): take the output process out of service and respawn it, now or
+    /// after the loop guard's back-off. The renderers keep painting into their rings.
+    async fn recycle_output(&mut self, kind: Failure) {
+        let Some(old) = self.output.take() else {
+            return;
+        };
+        let detected_ns = noplayout_frames::clock::mono_ns();
+        let _ = old.handle.kill().await;
+        // The old process must be gone before the new one claims the same sender names.
+        let _ = tokio::time::timeout(Duration::from_secs(2), old.handle.wait_exit()).await;
+        let now = Instant::now();
+        while self
+            .output_recycles
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > OUTPUT_WINDOW)
+        {
+            self.output_recycles.pop_front();
+        }
+        // The back-off streak: consecutive recycles each within 60 s of the one before.
+        let streak = self
+            .output_recycles
+            .iter()
+            .rev()
+            .scan(now, |next, t| {
+                let close = next.duration_since(*t) <= OUTPUT_REPEAT;
+                *next = *t;
+                close.then_some(())
+            })
+            .count();
+        self.output_recycles.push_back(now);
+        let red = self.output_recycles.len() >= 3;
+        let wait = if red {
+            OUTPUT_BACKOFF[3]
+        } else if streak == 0 {
+            Duration::ZERO
+        } else {
+            OUTPUT_BACKOFF[(streak - 1).min(2)]
+        };
+        let inc = self.active.as_ref().map_or(0, |a| a.inc);
+        {
+            let mut v = self.view.lock().unwrap_or_else(|p| p.into_inner());
+            v.output_recycles += 1;
+            v.output_red |= red;
+            v.records.push(Record {
+                kind,
+                path: "output",
+                failed_inc: inc,
+                new_inc: None,
+                detected_ns,
+                switched_ms: None,
+                standby: Default::default(),
+                flags: vec!["NDI output restarted: a sender stopped responding".into()],
+            });
+        }
+        if red {
+            tracing::error!("output loop guard: 3 recycles in 5 min; the channel is red");
+        }
+        if wait.is_zero() {
+            self.respawn_output().await;
+        } else {
+            tracing::warn!(?wait, "output loop guard: respawn backs off");
+            self.output_due = Some(tokio::time::Instant::now() + wait);
+        }
+    }
+
+    /// Start a new output process on the old slot phase and point it at the active ring.
+    async fn respawn_output(&mut self) {
+        let Some(mut spec) = self.env.output.clone() else {
+            return;
+        };
+        self.output_generation += 1;
+        spec.args.extend([
+            OsString::from("--phase-ns"),
+            self.env.epoch_mono_ns.to_string().into(),
+            OsString::from("--generation"),
+            self.output_generation.to_string().into(),
+        ]);
+        spec.env_remove.push(ENV_FAULT_INJECT);
+        let handle = match children::launch(spec, self.health.output()).await {
+            Ok(h) => h,
+            Err(e) => {
+                tracing::error!("output respawn failed: {e}");
+                let i = self.output_recycles.len().min(OUTPUT_BACKOFF.len() - 1);
+                self.output_due = Some(tokio::time::Instant::now() + OUTPUT_BACKOFF[i]);
+                return;
+            }
+        };
+        if let noplayout_proto::Hello::Output(h) = &handle.hello {
+            // A new epoch (§5.1): k and the timecode restart; the slot phase is kept.
+            tracing::warn!(
+                generation = self.output_generation,
+                epoch_mono_ns = h.epoch.mono_ns,
+                utc_100ns = h.epoch.utc_100ns,
+                "output respawned: new timecode epoch"
+            );
+            if let Some(ch) = self.env.bus.channel(&self.env.channel) {
+                ch.set_slot_clock(Some(crate::time::SlotClock {
+                    epoch_mono_ns: h.epoch.mono_ns,
+                    rate: noplayout_frames::clock::Rate {
+                        num: self.env.format.rate_num,
+                        den: self.env.format.rate_den,
+                    },
+                }))
+                .await;
+            }
+        }
+        self.output = Some(Output {
+            events: handle.take_events(),
+            handle,
+            since: Instant::now(),
+        });
+        if let Some(a) = &self.active {
+            self.activate_output(a).await;
+        }
+        let mut v = self.view.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(r) = v
+            .records
+            .iter_mut()
+            .rev()
+            .find(|r| r.path == "output" && r.switched_ms.is_none())
+        {
+            r.new_inc = self.active.as_ref().map(|a| a.inc);
+            r.switched_ms = Some((noplayout_frames::clock::mono_ns() - r.detected_ns) as f64 / 1e6);
+        }
     }
 
     fn cold_restore(&mut self) {
@@ -727,6 +1062,8 @@ impl Supervisor {
         v.standby_eligibility = eligibility;
         v.standby_indicator = indicator;
         v.onair_flags = onair;
+        v.output_pid = self.output.as_ref().and_then(|o| o.handle.pid);
+        v.output_generation = self.output_generation;
         v.pages = channel.map(|v| v.pages).unwrap_or_default();
         v.bus = bus;
         if let Ok(json) = serde_json::to_value(&*v) {
@@ -734,7 +1071,7 @@ impl Supervisor {
         }
     }
 
-    /// Shut every renderer down (engine stop).
+    /// Shut every renderer down, then the output process (engine stop).
     pub async fn shutdown(mut self) {
         if let Some((_, t)) = self.pending.take() {
             t.abort();
@@ -746,6 +1083,12 @@ impl Supervisor {
             match r.handle.shutdown().await {
                 Ok(status) => tracing::info!(slot = r.slot, %status, "renderer stopped"),
                 Err(e) => tracing::warn!(slot = r.slot, "renderer: {e}"),
+            }
+        }
+        if let Some(o) = self.output.take() {
+            match o.handle.shutdown().await {
+                Ok(status) => tracing::info!(%status, "output stopped"),
+                Err(e) => tracing::warn!("output: {e}"),
             }
         }
     }

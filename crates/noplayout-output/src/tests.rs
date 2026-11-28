@@ -27,6 +27,27 @@ fn options_from_args_and_env() {
     assert_eq!(parse_rate("60000/1001").unwrap(), Rate::P5994);
     assert!(parse_rate("0/1").is_err());
     assert!(parse_options(&[], |_| None).is_err());
+    let args: Vec<String> = ["--channel", "1", "--phase-ns", "1000", "--generation", "2"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let o = parse_options(&args, |_| None).unwrap();
+    assert_eq!((o.phase_ns, o.generation), (Some(1000), 2));
+}
+
+#[test]
+fn a_respawn_epoch_keeps_the_old_slot_phase() {
+    let r = Rate::P5994;
+    let t = |k: u128| (k * 1001 * 1_000_000_000 / 60000) as u64;
+    assert_eq!(aligned(5_000, 4_000, r), 5_000);
+    assert_eq!(aligned(5_000, 5_000, r), 5_000);
+    assert_eq!(aligned(5_000, 5_001, r), 5_000 + t(1));
+    assert_eq!(aligned(5_000, 5_000 + t(1000), r), 5_000 + t(1000));
+    assert_eq!(aligned(5_000, 5_000 + t(1000) + 1, r), 5_000 + t(1001));
+    assert_eq!(
+        aligned(0, 50_000_000_000, Rate { num: 50, den: 1 }),
+        50_000_000_000
+    );
 }
 
 #[test]

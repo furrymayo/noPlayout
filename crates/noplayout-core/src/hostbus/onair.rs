@@ -194,6 +194,20 @@ pub fn read(path: &Path) -> std::io::Result<Vec<RestoredInstance>> {
             OnAirRecord::Dispose { instance_id, .. } => {
                 live.remove(&instance_id);
             }
+            OnAirRecord::Quarantine {
+                instance_id,
+                generation,
+                seq,
+                ..
+            } => {
+                if let Some(i) = live
+                    .get_mut(&instance_id)
+                    .filter(|i| i.generation == generation)
+                    && let Some(e) = i.journal.iter_mut().find(|(e, _)| e.seq == seq)
+                {
+                    e.0.quarantined = true;
+                }
+            }
         }
     }
     let mut v: Vec<_> = live.into_values().collect();

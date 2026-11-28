@@ -41,6 +41,12 @@ struct Options {
     frames: Option<u64>,
     start_after: Option<PathBuf>,
     crop: sink::Crop,
+    /// K6/K5 respawn (§5.1): keep the slot phase of the previous process's epoch, so mode A
+    /// renderers' begin-frame deadlines stay aligned; `k` and the timecode epoch start anew.
+    phase_ns: Option<u64>,
+    /// K6/K5 respawn: the respawn count; a dump goes to `<dump>/g<N>` so it never overwrites
+    /// the previous process's dump.
+    generation: u32,
 }
 
 fn parse_rate(s: &str) -> Result<Rate, String> {
@@ -61,6 +67,8 @@ fn parse_options(args: &[String], env: impl Fn(&str) -> Option<String>) -> Resul
         frames: None,
         start_after: env("NOPLAYOUT_DUMP_AFTER").map(PathBuf::from),
         crop: Vec::new(),
+        phase_ns: None,
+        generation: 0,
     };
     if let Some(r) = env("NOPLAYOUT_RATE") {
         o.rate = parse_rate(&r)?;
@@ -89,6 +97,14 @@ fn parse_options(args: &[String], env: impl Fn(&str) -> Option<String>) -> Resul
                 o.frames = Some(v.parse().map_err(|_| format!("bad --frames {v}"))?);
             }
             "--dump-crop" => o.crop.push(sink::parse_crop(&value()?)?),
+            "--phase-ns" => {
+                let v = value()?;
+                o.phase_ns = Some(v.parse().map_err(|_| format!("bad --phase-ns {v}"))?);
+            }
+            "--generation" => {
+                let v = value()?;
+                o.generation = v.parse().map_err(|_| format!("bad --generation {v}"))?;
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -110,14 +126,30 @@ fn main() -> ExitCode {
 }
 
 /// The channel clock epoch (PLAN §5.1): machine-wide monotonic ns, so renderers compute the
-/// same `T_k`, and UTC in NDI's 100 ns units.
-fn epoch() -> Epoch {
-    let mono_ns = clock::mono_ns();
+/// same `T_k`, and UTC in NDI's 100 ns units. With `phase_ns` (a respawn), the new epoch is the
+/// first slot boundary of the old timeline at or after now.
+fn epoch(rate: Rate, phase_ns: Option<u64>) -> Epoch {
+    let now = clock::mono_ns();
+    let mono_ns = phase_ns.map_or(now, |p| aligned(p, now, rate));
     let utc_100ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_nanos() / 100).unwrap_or(i64::MAX))
         .unwrap_or(0);
     Epoch { mono_ns, utc_100ns }
+}
+
+/// `phase + T(k)` for the smallest slot `k` with `phase + T(k) ≥ now` (`T(k) = ⌊k·den·10⁹/num⌋`).
+fn aligned(phase: u64, now: u64, rate: Rate) -> u64 {
+    if now <= phase {
+        return phase;
+    }
+    let (num, den) = (u128::from(rate.num), u128::from(rate.den) * 1_000_000_000);
+    let elapsed = u128::from(now - phase);
+    let mut k = elapsed * num / den;
+    if k * den / num < elapsed {
+        k += 1;
+    }
+    phase + u64::try_from(k * den / num).unwrap_or(u64::MAX - phase)
 }
 
 fn run() -> Result<ExitCode, String> {
@@ -146,7 +178,7 @@ fn run() -> Result<ExitCode, String> {
         Stream::connect(socket).map_err(|e| format!("cannot reach the engine at {name}: {e}"))?,
     );
 
-    let ep = epoch();
+    let ep = epoch(opts.rate, opts.phase_ns);
     // One writer thread owns the socket's send side, so frames never interleave.
     let (up_tx, up_rx) = mpsc::channel::<Up>();
     let writer = stream.clone();
@@ -174,8 +206,12 @@ fn run() -> Result<ExitCode, String> {
     eprintln!("noplayout-output: channel {channel} connected");
 
     let mut sinks: Vec<(Plane, Box<dyn FrameSink>)> = Vec::new();
+    let dump = opts.dump.as_ref().map(|d| match opts.generation {
+        0 => d.clone(),
+        g => d.join(format!("g{g}")),
+    });
     for plane in [Plane::Fill, Plane::Key] {
-        let s: Box<dyn FrameSink> = match &opts.dump {
+        let s: Box<dyn FrameSink> = match &dump {
             Some(dir) => Box::new(
                 DumpSink::create(dir, plane, opts.crop.clone())
                     .map_err(|e| format!("cannot create dump in {}: {e}", dir.display()))?,
@@ -218,6 +254,7 @@ fn run() -> Result<ExitCode, String> {
                 let pong = Up::Pong(Pong {
                     seq,
                     last_paint_seq: pacer.stats.last_paint_seq.load(Ordering::Relaxed),
+                    ui_latency_us: 0,
                 });
                 let _ = up_tx.send(pong);
             }
@@ -228,7 +265,12 @@ fn run() -> Result<ExitCode, String> {
                     .lock()
                     .unwrap_or_else(|p| p.into_inner()) = Some((ring, inc, mode));
             }
-            Ok(Down::HangPage { .. } | Down::Configure(_) | Down::Role { .. }) => {
+            Ok(
+                Down::HangPage { .. }
+                | Down::HangUi { .. }
+                | Down::Configure(_)
+                | Down::Role { .. },
+            ) => {
                 eprintln!("noplayout-output: renderer-only message ignored");
             }
             Ok(Down::Shutdown) => {

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 /// Control protocol version. Bump on any incompatible change to the types below.
-pub const PROTO_VERSION: u32 = 2;
+pub const PROTO_VERSION: u32 = 3;
 
 /// Largest accepted frame body (1 MiB, PLAN §4.1).
 pub const MAX_FRAME: usize = 1024 * 1024;
@@ -39,6 +39,8 @@ pub enum Down {
     Shutdown,
     /// Fault injection K3 (dev `ctl hang`, S7a): block the program page's main thread for `ms`.
     HangPage { ms: u32 },
+    /// Fault injection K4 (dev `ctl hang-ui`, S7a): block the renderer's CEF UI thread for `ms`.
+    HangUi { ms: u32 },
     /// Renderer: what to paint and where (sent once, after `Hello`).
     Configure(RendererConfig),
     /// Renderer: active (full rate) or standby (every 6th slot / 10 fps), §2.4. Sent at promotion.
@@ -266,6 +268,10 @@ pub struct Pong {
     pub seq: u64,
     /// Renderer: paints received from CEF so far. Output: always 0 in M0.
     pub last_paint_seq: u64,
+    /// Renderer (K4, §2.13.1): the CEF UI thread's latency, µs. The ipc thread answers every
+    /// `Ping` itself and posts a task to the UI thread with it; this is the larger of the last
+    /// task's queue-to-run time and the age of a task still waiting. Output: 0.
+    pub ui_latency_us: u64,
 }
 
 /// Framing and decoding errors.
@@ -384,6 +390,7 @@ mod tests {
         let pong = Up::Pong(Pong {
             seq: 99,
             last_paint_seq: 3,
+            ui_latency_us: 120_000,
         });
         assert_eq!(round_trip(&pong), pong);
     }

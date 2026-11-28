@@ -92,6 +92,21 @@ impl Engine {
         serde_json::from_str(&body).map_err(|e| format!("{body}: {e}"))
     }
 
+    /// A `ctl` whose answer may never come (an action that hangs the page): run it on a thread.
+    pub fn ctl_in_background(
+        &self,
+        args: &[&str],
+    ) -> std::thread::JoinHandle<Result<Value, String>> {
+        let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+        let port = self.port;
+        std::thread::spawn(move || {
+            let (_, req) = ctl::parse(&args)?;
+            let body = client::post_ctl(port, TOKEN, &req, Duration::from_secs(20))
+                .map_err(|e| e.to_string())?;
+            serde_json::from_str(&body).map_err(|e| format!("{body}: {e}"))
+        })
+    }
+
     /// `import` → the manifest URL.
     pub fn import(&self, dir: &Path) -> Result<String, String> {
         let v = self.ctl(&["import", &dir.to_string_lossy()])?;
