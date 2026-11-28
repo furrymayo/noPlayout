@@ -272,6 +272,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut next_pump = Instant::now();
     let mut last_probe_ns = 0u64;
     let mut probe_gap_logged = u64::MAX;
+    // NOPLAYOUT_RENDERER_STATS=1: paint/probe counters every second on stderr (CI diagnosis).
+    let stats_every = std::env::var_os("NOPLAYOUT_RENDERER_STATS").map(|_| Duration::from_secs(1));
+    let mut last_stats = Instant::now();
+    let mut last_probe_seq = 0u64;
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         if let Err(e) = proto::write_frame(tx, up) {
@@ -368,6 +372,18 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             next_pump = Instant::now() + cef_host::PUMP_FALLBACK;
         }
         // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.
+        if stats_every.is_some_and(|e| last_stats.elapsed() >= e) && cef.has_program() {
+            last_stats = Instant::now();
+            eprintln!(
+                "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
+                 probe seq {last_probe_seq}, last probe {} ms ago",
+                cef.shared.paints.load(Ordering::Relaxed),
+                cef.shared.paints_dropped.load(Ordering::Relaxed),
+                clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
+                    / 1_000_000,
+                clock::mono_ns().saturating_sub(last_probe_ns) / 1_000_000,
+            );
+        }
         if cef.has_program() {
             let now = clock::mono_ns();
             let last = cef.shared.last_paint_ns.load(Ordering::Relaxed);
@@ -383,6 +399,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     .unwrap_or_else(|p| p.into_inner())
                     .as_ref()
                     .map(|w| w.record_probe(now));
+                if let Some(s) = seq {
+                    last_probe_seq = s;
+                }
                 // A paint gap over 1 s is a K2g in progress or a fault: say what the probe saw
                 // once a gap, for a K2g that does not fire (CI linux).
                 if last != 0

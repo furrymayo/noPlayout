@@ -143,6 +143,8 @@ jobs:
         id: conformance
         continue-on-error: ${{ matrix.conformance == 'informational' }}
         run: |
+          # Renderer paint/probe counters each second in the engine logs (K2g on linux).
+          export NOPLAYOUT_RENDERER_STATS=1
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run -a cargo xtask conformance --release
           else
