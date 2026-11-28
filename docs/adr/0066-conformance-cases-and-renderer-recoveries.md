@@ -47,6 +47,15 @@ makes required lanes flaky, and ignoring it would hide a supervisor or detector 
 6. **Recoveries seen in CI are findings.** Each one is recorded in STATUS.md with its lane,
    case and kind until it is explained: a detector threshold too tight for a loaded hosted
    runner, or a real renderer stall. Re-running does not close it.
+7. **The oracle's sender-stall checks follow the same idea** (franky, same PR; not part of
+   D-024). The clean dump must raise no `SenderStall`, and injection 8 (block KEY) must stall
+   KEY only. Those stalls are measured on the wall clock while the dump sink writes every slot
+   to disk, so a loaded host can stall a plane past 250 ms by itself. This was seen on PR #2
+   CI windows (clean run: FILL and KEY 256 ms together) and on a dev Mac at load average
+   12–19. A run in which a plane that must stay quiet stalled is re-run, up to three runs in
+   all, and each re-run is printed. A fault that really stalls that plane does so every time,
+   so it still fails. The oracle verdicts run on the virtual clock, so a host stall does not
+   change them; every re-run checks them again.
 
 ## Consequences
 

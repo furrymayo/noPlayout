@@ -172,6 +172,28 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
     }
 }
 
+/// Runs a plane must leave unstalled get this many tries (see [`dump_run_quiet`]).
+const HOST_ATTEMPTS: usize = 3;
+
+/// [`dump_run`] for a run whose `quiet` planes must raise no sender stall. Stalls are measured
+/// on the wall clock while the dump sink writes every slot to disk, so a loaded host stalls
+/// a plane past 250 ms on its own (seen in CI on windows, and on a loaded dev Mac: both planes
+/// at once in a clean run). Such a run is re-run, up to [`HOST_ATTEMPTS`] in all; a fault that
+/// really stalls a quiet plane does so every time and still fails (ADR 0066 §7). Each re-run
+/// is printed.
+fn dump_run_quiet(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>, quiet: &[&str]) -> Run {
+    let mut attempt = 1;
+    loop {
+        let run = dump_run(tag, fault, freeze_at);
+        let s = stalls(&run.events);
+        if attempt == HOST_ATTEMPTS || !s.iter().any(|p| quiet.contains(p)) {
+            return run;
+        }
+        eprintln!("{tag}: host stall on {s:?} (attempt {attempt}/{HOST_ATTEMPTS}); re-running");
+        attempt += 1;
+    }
+}
+
 fn stalls(events: &[Event]) -> Vec<&str> {
     events
         .iter()
@@ -207,7 +229,7 @@ fn clean_dump_passes_the_mode_a_row() {
         report: r,
         events,
         stats,
-    } = dump_run("clean", None, None);
+    } = dump_run_quiet("clean", None, None, &["fill", "key"]);
     assert!(r.pass, "{r:?}");
     assert_eq!(r.frames, 295);
     // The output's own counters agree with the oracle: no skipped slot, no half-sent pair.
@@ -256,7 +278,11 @@ fn every_injected_fault_fails_with_its_detector() {
             report: r,
             events,
             stats,
-        } = dump_run(tag, f, freeze);
+        } = if tag == "block" {
+            dump_run_quiet(tag, f, freeze, &["fill"])
+        } else {
+            dump_run(tag, f, freeze)
+        };
         assert!(!r.pass, "{tag} must fail: {r:?}");
         assert_eq!(failures(&r), want, "{tag}: {r:?}");
         if tag == "block" {
