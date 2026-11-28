@@ -129,13 +129,20 @@ Renderer recoveries during conformance (D-024, ADR 0066): a case during which th
 recovered the renderer is inconclusive and re-runs once on a fresh engine; two in a row fail;
 every re-run is printed and listed in `report.json`. Controls `negative/recovery-once` and
 `negative/recovery-twice` prove it on every lane. **Findings to explain** (detector threshold
-on a loaded hosted runner vs a real renderer stall), all on PR #2 runs before the rule:
+on a loaded hosted runner vs a real renderer stall), from PR #2 CI runs:
 
 | Head | Lane | Case | Recoveries | Explained |
 |---|---|---|---|---|
 | b1ea276 (PR run) | macos-arm64 | `responsive-lower-third` | K3a → cold | no |
 | b4fd92e (PR run) | macos-x64 | `minimal` | K2g → warm, K2g → cold (loop guard) | no |
 | b4fd92e (PR run) | macos-x64 | `weather` | K3a → cold | no |
+| 5a491eb (push run) | macos-arm64 | `bar-chart` (first case on a new engine) | K3a → cold; re-run clean | no |
+| 5a491eb (push run) | macos-x64 | `weather` | K3a → cold; re-run clean | no |
+| 5a491eb (push run) | windows | pixels `alpha-ramp`, `bball-lower-third` (new engine each) | K3a → cold; re-runs clean | no |
+
+Pattern so far: most are K3a taken cold, often in the first seconds of a new engine, when the
+standby may not be ready yet. That points at the beat deadline at start-up rather than at a
+graphic; to be explained in task 8 (card B scope).
 
 K2g is the output's paint probe unanswered for 250 ms; K3a is no page beat for 500 ms (2 s during
 a load). Whether those thresholds are too tight for a loaded hosted runner is not yet measured.
