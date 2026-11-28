@@ -19,6 +19,59 @@ pub const GUARD_NS: u64 = 1_000_000;
 pub const HYSTERESIS_SLOTS: u64 = 900;
 /// K2g: a probe outstanding this long with no newer paint is a `PaintStall` (§2.13.1).
 pub const PROBE_STALL_NS: u64 = 250_000_000;
+
+/// K2g's judge (E-057). The renderer re-probes every 100 ms while no paint arrives and each
+/// probe overwrites the ring's `(probe_seq, requested_ns)`, so the stall is timed from the
+/// *oldest* probe no paint has answered: timed from the latest one it could never reach 250 ms
+/// (the S7a K2g injection found exactly that).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProbeJudge {
+    answered: u64,
+    reported: u64,
+    /// The first unanswered probe seen: `(probe_seq, requested_ns)`.
+    oldest: Option<(u64, u64)>,
+    /// Judging starts at the first paint after activation: until then a probe waits on the
+    /// page's first paint (page load), which is not a stall (S7a found it firing there).
+    armed: bool,
+}
+
+impl ProbeJudge {
+    /// Probes up to `seq` (the ring's at activation) count as answered.
+    pub fn new(seq: u64) -> Self {
+        Self {
+            answered: seq,
+            reported: seq,
+            oldest: None,
+            armed: false,
+        }
+    }
+
+    /// A paint painted at `painted_at_ns` arrived; `latest` is the ring's probe.
+    pub fn paint(&mut self, painted_at_ns: u64, latest: (u64, u64)) {
+        self.armed = true;
+        if painted_at_ns > latest.1 {
+            self.answered = latest.0;
+            self.oldest = None;
+        }
+    }
+
+    /// Once per slot: the probe to report as a `PaintStall`, if one is due. A continuing stall
+    /// is reported again every 250 ms.
+    pub fn check(&mut self, now_ns: u64, latest: (u64, u64)) -> Option<u64> {
+        if !self.armed || latest.0 <= self.answered {
+            self.oldest = None;
+            return None;
+        }
+        let (_, since) = *self.oldest.get_or_insert(latest);
+        if latest.0 > self.reported && now_ns.saturating_sub(since) >= PROBE_STALL_NS {
+            self.reported = latest.0;
+            // The next window starts now, so a continuing stall is reported every 250 ms.
+            self.oldest = Some((latest.0, now_ns));
+            return Some(latest.0);
+        }
+        None
+    }
+}
 /// K5 thresholds (§5.4).
 pub const SENDER_SLOW_NS: u64 = 250_000_000;
 pub const SENDER_STUCK_NS: u64 = 2_000_000_000;
@@ -116,8 +169,7 @@ struct Active {
     reader: Reader,
     inc: u64,
     mode: DriveMode,
-    probe_answered: u64,
-    probe_reported: u64,
+    probe: ProbeJudge,
 }
 
 /// Start the lanes, the pacer thread and the monitor thread. `events` carries `Up::Event`s.
@@ -248,8 +300,7 @@ fn run(
                         reader,
                         inc,
                         mode,
-                        probe_answered: probe,
-                        probe_reported: probe,
+                        probe: ProbeJudge::new(probe),
                     });
                 }
                 Err(_) if cfg.clock.now() < until => {
@@ -280,9 +331,7 @@ fn run(
                 }
                 last_seq = m.paint_seq;
                 stats.last_paint_seq.store(m.paint_seq, Ordering::Relaxed);
-                if m.painted_at_ns > a.reader.probe().1 {
-                    a.probe_answered = a.reader.probe().0;
-                }
+                a.probe.paint(m.painted_at_ns, a.reader.probe());
                 history.push_front((m, Arc::new(conv)));
                 fresh = true;
             }
@@ -292,13 +341,8 @@ fn run(
             stats
                 .overwrites_now
                 .store(a.reader.overwrites(), Ordering::Relaxed);
-            // K2g (E-057): a probe outstanding 250 ms with no newer paint.
-            let (pseq, preq) = a.reader.probe();
-            if pseq > a.probe_answered
-                && pseq > a.probe_reported
-                && cfg.clock.now().saturating_sub(preq) >= PROBE_STALL_NS
-            {
-                a.probe_reported = pseq;
+            // K2g (E-057): the oldest unanswered probe outstanding 250 ms.
+            if let Some(pseq) = a.probe.check(cfg.clock.now(), a.reader.probe()) {
                 let _ = events.send(Event::PaintStall {
                     inc: a.inc,
                     probe_seq: pseq,

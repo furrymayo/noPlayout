@@ -277,3 +277,49 @@ fn newest_wins_and_partial_pairs_are_counted() {
     assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
     assert_eq!(counters.pair_partial.load(Ordering::Relaxed), 2);
 }
+
+const MS: u64 = 1_000_000;
+
+/// The renderer re-probes every 100 ms while paints are stopped (E-057). The stall is due 250 ms
+/// after the first unanswered probe; timed from the latest probe it never was (S7a's K2g run).
+#[test]
+fn paint_stall_is_timed_from_the_oldest_unanswered_probe() {
+    let mut j = pacer::ProbeJudge::new(0);
+    // Not armed before the first paint: a probe waiting on page load is no stall.
+    assert_eq!(j.check(5000 * MS, (1, 0)), None);
+    j.paint(900 * MS, (0, 0));
+    let mut reported = Vec::new();
+    // Probes at 1000, 1100, 1200, … ms; the output checks every 16 ms; no paint at all.
+    for t in (1000..1600).step_by(16) {
+        let seq = (t - 1000) / 100 + 1;
+        let latest = (seq, (1000 + (seq - 1) * 100) * MS);
+        if let Some(s) = j.check(t * MS, latest) {
+            reported.push((t, s));
+        }
+    }
+    // Due 250 ms after the first probe (1000 ms): the first check at or after 1250 is 1256, when
+    // the latest probe is seq 3. A continuing stall is reported again 250 ms after that report:
+    // the first check at or after 1506 is 1512 (seq 6).
+    assert_eq!(reported, vec![(1256, 3), (1512, 6)]);
+}
+
+#[test]
+fn an_answered_probe_is_never_a_stall_and_a_static_scene_stays_quiet() {
+    let mut j = pacer::ProbeJudge::new(0);
+    // Each probe answered by a paint 5 ms later (a static scene's invalidate), for 10 s.
+    for i in 0..100u64 {
+        let req = (1000 + i * 100) * MS;
+        assert_eq!(j.check(req + MS, (i + 1, req)), None);
+        j.paint(req + 5 * MS, (i + 1, req));
+        assert_eq!(j.check(req + 300 * MS, (i + 1, req)), None);
+    }
+    // A paint older than the probe does not answer it.
+    let mut j = pacer::ProbeJudge::new(0);
+    j.paint(500 * MS, (0, 0));
+    j.check(1000 * MS, (1, 1000 * MS));
+    j.paint(999 * MS, (1, 1000 * MS));
+    assert_eq!(j.check(1250 * MS, (1, 1000 * MS)), Some(1));
+    // Probes from before the activation count as answered.
+    let mut j = pacer::ProbeJudge::new(7);
+    assert_eq!(j.check(5000 * MS, (7, 0)), None);
+}
