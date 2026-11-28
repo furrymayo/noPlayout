@@ -1,11 +1,13 @@
 //! `noplayout-engine --self-test`: launch an output process and a renderer, check their `Hello`,
 //! a heartbeat round trip, the renderer's first CEF paint and a clean `Shutdown` (PLAN §7 M0:
-//! the headless smoke on lanes without a desktop). Needs no lock, port or data directory.
+//! the headless smoke on lanes without a desktop), and on macOS that the renderer made no
+//! Chromium bundle clone (ADR 0069). Needs no lock, port or data directory.
 
 use crate::children::{self, Kind, Launch};
 use crate::health::ChildHealth;
 use noplayout_proto::Hello;
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -82,6 +84,7 @@ async fn check_output(report: &mut Report, exe: PathBuf) {
 
 async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
     let cache = cache_root.join("cef-cache");
+    let clones_before = code_sign_clones();
     let launch = Launch {
         kind: Kind::Renderer,
         exe,
@@ -125,8 +128,66 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
         }
     };
     report.push("renderer: ping + first paint", paint);
+    // CEF is up and painting, so Chromium would have made its bundle clone by now.
+    let running = new_clones(&clones_before);
     let exit = child.shutdown().await;
     report.push("renderer: shutdown", exit_ok(exit));
+    report.push(
+        "renderer: no code-sign clone",
+        match (running, new_clones(&clones_before)) {
+            (Ok(0), Ok(0)) => Ok(CLONE_CHECK_OK.into()),
+            (Ok(r), Ok(a)) => Err(format!(
+                "{r} new bundle clone(s) while running, {a} left after exit, in {}; Chromium's \
+                 MacAppCodeSignClone is not disabled (ADR 0069), or another renderer started \
+                 meanwhile",
+                clone_dir().map_or_else(|| "?".into(), |d| d.display().to_string())
+            )),
+            (Err(e), _) | (_, Err(e)) => Err(e),
+        },
+    );
+}
+
+#[cfg(target_os = "macos")]
+const CLONE_CHECK_OK: &str = "none made, none left (ADR 0069)";
+#[cfg(not(target_os = "macos"))]
+const CLONE_CHECK_OK: &str = "not applicable (macOS only)";
+
+/// Where Chromium clones the renderer bundle on macOS:
+/// `$(getconf DARWIN_USER_TEMP_DIR)../X/<bundle id>.code_sign_clone`. It uses the per-user
+/// confstr directory, not `$TMPDIR`, so `std::env::temp_dir` would look in the wrong place
+/// whenever `TMPDIR` is overridden. `None` off macOS.
+fn clone_dir() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = std::process::Command::new("/usr/bin/getconf")
+        .arg("DARWIN_USER_TEMP_DIR")
+        .output()
+        .ok()?;
+    let temp = String::from_utf8(out.stdout).ok()?;
+    let temp = Path::new(temp.trim());
+    Some(temp.join("../X/org.noplayout.renderer.code_sign_clone"))
+}
+
+/// The clone directory's entries (empty when it does not exist or off macOS).
+fn code_sign_clones() -> Result<BTreeSet<OsString>, String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(BTreeSet::new());
+    }
+    let dir = clone_dir().ok_or("getconf DARWIN_USER_TEMP_DIR failed")?;
+    match std::fs::read_dir(&dir) {
+        Ok(entries) => Ok(entries
+            .filter_map(|e| e.ok().map(|e| e.file_name()))
+            .collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(e) => Err(format!("cannot list {}: {e}", dir.display())),
+    }
+}
+
+/// How many clone entries exist now that were not in `before`.
+fn new_clones(before: &Result<BTreeSet<OsString>, String>) -> Result<usize, String> {
+    let before = before.as_ref().map_err(Clone::clone)?;
+    Ok(code_sign_clones()?.difference(before).count())
 }
 
 fn exit_ok(r: Result<std::process::ExitStatus, String>) -> Result<String, String> {

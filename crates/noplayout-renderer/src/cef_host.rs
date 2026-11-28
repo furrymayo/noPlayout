@@ -246,9 +246,31 @@ wrap_app! {
             // No keychain prompts from a headless renderer on macOS.
             if cfg!(target_os = "macos") {
                 command_line.append_switch(Some(&"use-mock-keychain".into()));
+                // No bundle copy in $TMPDIR/../X per launch (ADR 0069). Merge into any
+                // --disable-features already given: the last copy of a switch wins.
+                let name = CefString::from("disable-features");
+                let given = CefStringUtf16::from(&command_line.switch_value(Some(&name)));
+                let value = with_feature_disabled(&given.to_string(), CODE_SIGN_CLONE_FEATURE);
+                command_line.append_switch_with_value(Some(&name), Some(&value.as_str().into()));
             }
         }
     }
+}
+
+/// Chromium's macOS feature (in CEF 156's chrome layer) that clones the whole app bundle (332 MB
+/// for the dev renderer) into
+/// `$TMPDIR/../X/org.noplayout.renderer.code_sign_clone/code_sign_clone.*` at every launch. A
+/// `--type=code-sign-clone-cleanup` helper removes the clone after a normal exit only, so every
+/// renderer that is killed (supervisor recycles, fault injection, test harnesses) left one behind.
+const CODE_SIGN_CLONE_FEATURE: &str = "MacAppCodeSignClone";
+
+/// `list` (a comma-separated `--disable-features` value, possibly empty) with `feature` in it.
+fn with_feature_disabled(list: &str, feature: &str) -> String {
+    let mut features: Vec<&str> = list.split(',').filter(|f| !f.is_empty()).collect();
+    if !features.contains(&feature) {
+        features.push(feature);
+    }
+    features.join(",")
 }
 
 impl RendererAppBuilder {
@@ -331,5 +353,25 @@ wrap_client! {
 impl RendererClientBuilder {
     fn build(osr: OsrHandler, lifespan: Lifespan) -> Client {
         Self::new(OsrHandlerBuilder::new(osr), LifespanBuilder::new(lifespan))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_code_sign_clone_is_added_to_disable_features_once() {
+        let f = CODE_SIGN_CLONE_FEATURE;
+        assert_eq!(with_feature_disabled("", f), "MacAppCodeSignClone");
+        assert_eq!(with_feature_disabled("Foo", f), "Foo,MacAppCodeSignClone");
+        assert_eq!(
+            with_feature_disabled("Foo,,Bar,", f),
+            "Foo,Bar,MacAppCodeSignClone"
+        );
+        assert_eq!(
+            with_feature_disabled("MacAppCodeSignClone,Foo", f),
+            "MacAppCodeSignClone,Foo"
+        );
     }
 }
