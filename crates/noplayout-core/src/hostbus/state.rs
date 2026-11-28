@@ -295,8 +295,18 @@ pub struct ChannelState {
     backlog: Vec<Action>,
     deadlines: BTreeMap<u64, Deadline>,
     slot_clock: Option<SlotClock>,
+    /// Dispatch times of the seqs from the last [`STANDBY_APPLY_GRACE`], oldest first, and the
+    /// newest seq that fell out of that window: what a live standby must have applied.
+    recent: std::collections::VecDeque<(u64, std::time::Instant)>,
+    settled_floor: u64,
     pub counters: Counters,
 }
+
+/// How long a live standby has to report a dispatched seq applied before it counts as behind
+/// (§2.13.3a eligibility): the beat deadline. Pages beat `lastAppliedSeq` every 100 ms, so a
+/// kill one beat after an action found a standby that had it queued "Not ready" and went
+/// cold (S7a case 6 on the Mac Studio). A standby still behind after this is Not ready.
+pub const STANDBY_APPLY_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// 1080p59.94 (the default format; per-channel formats arrive with Output Setup in M4).
 pub fn default_render_characteristics() -> Value {
@@ -331,6 +341,8 @@ impl ChannelState {
             backlog: Vec::new(),
             deadlines: BTreeMap::new(),
             slot_clock: None,
+            recent: std::collections::VecDeque::new(),
+            settled_floor: 0,
             counters: Counters::default(),
         }
     }
@@ -340,6 +352,24 @@ impl ChannelState {
     }
     pub fn last_seq(&self) -> u64 {
         self.last_seq
+    }
+    /// The newest seq dispatched at least [`STANDBY_APPLY_GRACE`] before `now`.
+    pub fn settled_seq(&self, now: std::time::Instant) -> u64 {
+        self.recent
+            .iter()
+            .filter(|(_, at)| now.saturating_duration_since(*at) >= STANDBY_APPLY_GRACE)
+            .map(|(s, _)| *s)
+            .max()
+            .unwrap_or(self.settled_floor)
+    }
+    pub(crate) fn note_dispatch(&mut self, seq: u64, now: std::time::Instant) {
+        while let Some(&(s, at)) = self.recent.front()
+            && now.saturating_duration_since(at) >= STANDBY_APPLY_GRACE
+        {
+            self.settled_floor = s;
+            self.recent.pop_front();
+        }
+        self.recent.push_back((seq, now));
     }
     pub fn active_inc(&self) -> Option<u64> {
         self.active_inc
@@ -960,6 +990,7 @@ impl ChannelState {
         self.last_seq += 1;
         self.revision += 1;
         let seq = self.last_seq;
+        self.note_dispatch(seq, std::time::Instant::now());
         let ts = if method == Method::Load {
             self.instances[&id].load_ts.clone()
         } else {

@@ -782,3 +782,24 @@ fn ts_slot_is_the_output_slot_after_issue_and_non_decreasing_in_seq_order() {
     }
     assert!(last.unwrap().1 >= 5, "120 ms of issues cross several slots");
 }
+
+/// A live standby has the beat deadline to report a dispatched seq applied (§2.13.3a): the
+/// settled seq is the newest one dispatched at least that long ago.
+#[test]
+fn the_settled_seq_trails_dispatch_by_the_apply_grace() {
+    use std::time::Duration;
+    let mut s = ch();
+    let t0 = std::time::Instant::now();
+    assert_eq!(s.settled_seq(t0), 0);
+    s.note_dispatch(1, t0);
+    s.note_dispatch(2, t0 + Duration::from_millis(100));
+    s.note_dispatch(3, t0 + Duration::from_millis(400));
+    assert_eq!(s.settled_seq(t0 + Duration::from_millis(499)), 0);
+    assert_eq!(s.settled_seq(t0 + Duration::from_millis(500)), 1);
+    assert_eq!(s.settled_seq(t0 + Duration::from_millis(650)), 2);
+    // A later dispatch prunes the window; the floor keeps what fell out of it.
+    s.note_dispatch(4, t0 + Duration::from_millis(2000));
+    assert_eq!(s.settled_seq(t0 + Duration::from_millis(2000)), 3);
+    assert_eq!(s.settled_seq(t0 + Duration::from_millis(2500)), 4);
+    assert_eq!(STANDBY_APPLY_GRACE, Duration::from_millis(500));
+}

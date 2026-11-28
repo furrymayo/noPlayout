@@ -271,6 +271,11 @@ pub struct Supervisor {
     diverged_rebuilds: u32,
     /// K3b watch: K3a seen on the active at this time, the unanswered live action `seq`.
     k3b_watch: Option<(Instant, u64)>,
+    /// When the active's page was last present in the channel view (by incarnation). A page
+    /// whose socket closed is only a K3a stall after the beat deadline: a killed render
+    /// subprocess closes its socket before CEF reports `PageTerminated` (K2), and under load
+    /// the close won the race and K2 was recorded as K3a (S7a, conformance on the Mac Studio).
+    page_seen: Option<(u64, Instant)>,
 }
 
 impl Supervisor {
@@ -303,6 +308,7 @@ impl Supervisor {
             cold_slot: "a",
             diverged_rebuilds: 0,
             k3b_watch: None,
+            page_seen: None,
         }
     }
 
@@ -553,8 +559,16 @@ impl Supervisor {
         };
         let page = |inc: u64| view.pages.iter().find(|p| p.inc == Some(inc));
         let applied = |inc: u64| page(inc).and_then(|p| p.last_applied_seq).unwrap_or(0);
-        let stalled = a.since.elapsed() > BEAT_DEADLINE_LOADING
-            && page(a.inc).is_none_or(|p| p.beat_age_ms > deadline.as_millis() as u64);
+        let (a_inc, a_since) = (a.inc, a.since);
+        if page(a_inc).is_some() || self.page_seen.is_none_or(|(inc, _)| inc != a_inc) {
+            self.page_seen = Some((a_inc, Instant::now()));
+        }
+        let gone_for = self.page_seen.map_or(Duration::ZERO, |(_, t)| t.elapsed());
+        let stalled = a_since.elapsed() > BEAT_DEADLINE_LOADING
+            && match page(a_inc) {
+                Some(p) => p.beat_age_ms > deadline.as_millis() as u64,
+                None => gone_for > deadline,
+            };
         let standby_stopped = |seq: u64| {
             self.standby.as_ref().and_then(|s| page(s.inc)).map(|p| {
                 (
@@ -580,7 +594,7 @@ impl Supervisor {
             }
         } else if stalled {
             tracing::error!(
-                inc = a.inc,
+                inc = a_inc,
                 "K3a: the active program page has not beaten for {deadline:?}"
             );
             // A K3b candidate: the oldest live action the active has not answered, which it
@@ -590,7 +604,7 @@ impl Supervisor {
                 .iter()
                 .filter_map(|i| i.first_unanswered)
                 .min()
-                .filter(|s| applied(a.inc) < *s);
+                .filter(|s| applied(a_inc) < *s);
             if let Some(seq) = candidate
                 && let Some((true, beat_stale)) = standby_stopped(seq)
             {
@@ -677,6 +691,21 @@ impl Supervisor {
             .map(|v| self.standby_eligibility(v))
             .unwrap_or_default();
         let ready = standby.promotable() && kind != Failure::K3b;
+        if !ready && let (Some(v), Some(s)) = (&channel, &self.standby) {
+            // Why the standby was passed over: the operator's first question after a cold path.
+            let page = v.pages.iter().find(|p| p.inc == Some(s.inc));
+            tracing::warn!(
+                ?kind,
+                ?standby,
+                last_seq = v.last_seq,
+                settled_seq = v.settled_seq,
+                page = ?page.map(|p| (p.role, p.diverged, p.synced_seq, p.last_applied_seq, p.last_beat, p.beat_age_ms, p.recovery.len())),
+                instances = ?v.instances.iter().map(|i| (i.generation, i.cued)).collect::<Vec<_>>(),
+                exited = s.handle.has_exited(),
+                pong_age_ms = s.handle.pong_age().as_millis() as u64,
+                "the standby is not promotable"
+            );
+        }
         let flags = match (&channel, &self.standby) {
             (Some(v), Some(s)) if ready => crate::recovery::onair_flags(
                 v.pages.iter().find(|p| p.inc == Some(s.inc)),
@@ -1007,7 +1036,9 @@ impl Supervisor {
         });
         let e = crate::recovery::eligibility(
             page.as_ref(),
-            view.last_seq,
+            // An action dispatched within the grace is in flight to a live standby, not a
+            // standby that is behind (§2.13.3a lists rebuilding, not Synced, not beating).
+            view.settled_seq,
             !s.handle.has_exited() && s.handle.pong_age() < PONG_DEADLINE,
             &view.instances,
         );

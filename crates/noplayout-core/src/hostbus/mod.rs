@@ -70,6 +70,9 @@ enum Msg {
 #[serde(rename_all = "camelCase")]
 pub struct ChannelView {
     pub last_seq: u64,
+    /// The newest seq dispatched at least `STANDBY_APPLY_GRACE` ago: what a live standby must
+    /// have applied to be eligible (§2.13.3a).
+    pub settled_seq: u64,
     pub active_inc: Option<u64>,
     pub barrier: u64,
     pub instances: Vec<InstanceView>,
@@ -368,6 +371,7 @@ impl Actor {
             Msg::Inspect(reply) => {
                 let _ = reply.send(ChannelView {
                     last_seq: self.state.last_seq(),
+                    settled_seq: self.state.settled_seq(std::time::Instant::now()),
                     active_inc: self.state.active_inc(),
                     barrier: self.state.barrier(),
                     instances: self.state.instances(),
