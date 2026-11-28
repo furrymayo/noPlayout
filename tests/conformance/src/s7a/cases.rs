@@ -14,12 +14,15 @@
 //!   (ticker with 4 items: *Ready, inexact* for `dwell`), case 6 (expired timed message: never
 //!   *Exact* after the rebuild, names the `message` timer, never the clock) and its control 7.
 //!
-//! Not here yet, TODO(M1) (STATUS.md): cases 1 and 2 and the `addPoints` ×257 / `startClock`
-//! receiver checks need Basketball reference crops of the score and clock regions; case 8 needs
-//! a second CEF page on one channel. Cases 6 and 7 record the second kill's path but do not
-//! assert *warm*: PLAN's loop guard ("fails the same way within 10 s of its promotion" → cold)
-//! and case 6's "second K1 ≤ 100 ms after `Synced`: warm promotion" contradict each other
-//! (raised on PR #2); the indicator and flags, which are what N1 tests, are asserted.
+//! [`receiver`] adds the receiver checks (`addPoints` ×257, `startClock`) and cases 1 and 2
+//! against reference crops of the score and clock regions; cases 6 and 7 carry case 8, a late
+//! host-bus page joining after the replacement's ready, which must carry the same flags.
+//! What a second *rendering* page would show stays TODO(M1) (STATUS.md): M1 has no capture
+//! for it. Cases 6 and 7 record the second kill's path but do not assert *warm*: PLAN's loop
+//! guard ("fails the same way within 10 s of its promotion" → cold) and case 6's "second K1
+//! ≤ 100 ms after `Synced`: warm promotion" contradict each other (raised on PR #2). The
+//! harness waits out the guard before any second kill, and asserts the indicator and the flags,
+//! which are what N1 tests.
 
 use super::{Channel, Kind, PROBE_DATA, PROBE_LAYER, Paths, now_ns};
 use serde_json::{Value, json};

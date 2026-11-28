@@ -160,9 +160,15 @@ eligibility and per-timer flags (E-052, E-058, ADR 0065) gate promotion and are 
 `/api/v1/health`. CI checks it functionally (`cargo xtask conformance recovery`): warm K1,
 K3a and K4 (UI latency), loop guard to cold, cold without a standby, K3b poison action, and
 K6 kill / K5 stuck output recycles. The graphic stays loaded through all of them. See
-`docs/spikes/S7a-recovery.md`. TODO(M1), not built yet: the S7a paint-level timing harness
-and its M2-mini run (done-when (d) **pending**), K2/K2g injection, the static-scene control
-and the kill → rebuild → second-kill cases. TODO(M2): K5 against `NdiSink` (S7b).
+`docs/spikes/S7a-recovery.md`. The S7a paint-level harness (`noplayout-conformance s7a`, in
+the kit's `m1-timing.command`) times K1, K2, K2g (rAF advancing and stopped), K3a, K4 and the
+cold path from injection to the first correct, 2 s-stable output slot; its functional cases
+(K2/K2g injection, kill → rebuild → second kill N1 cases 1–3 and 5–8, `addPoints` ×257 and
+`startClock` against Basketball reference crops, the probe declaration cases and negative
+control, the static-scene control) run in CI with no timing asserted. Mac Studio numbers are
+provisional. TODO(M1): the binding S7a run on the M2 mini (done-when (d) **pending**, D-020)
+and what a second *rendering* page shows in case 8 (M1 has no capture for it). Windows
+injection and timing: pending (D-019). TODO(M2): K5 against `NdiSink` (S7b).
 
 M1 stays open. Timing gates remain pending per D-019. No
 binding timing or memory measurements on the reference M2 mini are claimed here.
@@ -201,7 +207,7 @@ ctl import|load|play|update|stop|custom|dispose|kill-renderer|hang|inspect` over
 token route. Every action's `ts.slot` is `{k, epoch}` from the output process's `Hello` (the
 first slot whose deadline is after issue); when no output process is up (it failed to start)
 actions carry no `ts.slot`. Gaps:
-`hang` reaches the renderer but the page busy-loop lands with task 4 (`TODO(M1)`); the
+`hang` busy-loops the program page (K3a) and `hang-ui` blocks the CEF UI thread (K4); the
 dev show path stands in for M4's show files (`TODO(M4)`).
 
 Deliberate task-1 boundaries: engine-owned storage must not be edited externally; no global
