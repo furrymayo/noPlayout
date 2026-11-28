@@ -1,45 +1,86 @@
 # S7a — recovery at paint level (M1 task 8)
 
-**Status: supervisor built and functionally tested; the paint-level timing harness and the gate run are pending.**
-Not measured on reference hardware (D-019, D-020: the gate binds on the M2 mini; Windows/Linux timing is post-air).
+**Status: supervisor, failure kinds and the paint-level harness are built. Mac Studio numbers are
+provisional. The binding run on the M2 mini is pending (D-020/D-021). Windows/Linux timing is
+pending (D-019).** No number here counts as a pass.
 
-## What exists (M1 task 8)
+## What exists
 
-`crates/noplayout-core/src/supervisor.rs` runs an active and a warm standby renderer per channel (§2.13.3):
+`crates/noplayout-core/src/supervisor.rs` runs an active and a warm standby renderer per channel
+(§2.13.3) and owns the output process:
 
-| Kind | Detector (§2.13.1) | Implemented |
-|---|---|---|
-| K1 | active renderer process exits | yes |
-| K2 | active page's render process ends (`PageTerminated`) | yes (not yet injected by a test) |
-| K2g | output `PaintStall` for the active incarnation (paint probe, E-057) | yes (wired; not yet injected) |
-| K3a | active page silent for 500 ms (2 s while a `load` is pending) | yes |
-| K3b | poison action → quarantine | **pending** `TODO(M1)` |
-| K4 | control heartbeat (100 ms) unanswered for 500 ms | whole-process heartbeat only; UI-thread latency probe **pending** |
-| K5/K6 | stuck sink → recycle output | **pending** (logged only) |
-
-Restore: warm promotion (`Activate` to the standby's ring, `Role{active}`, bus `promote` → `seq` barrier, §2.14), a replacement standby rebuilt from the bus snapshot behind it, cold restore when no standby is ready, and the loop guard (same failure within 10 s of a takeover → cold with 2 s / 5 s / 10 s backoff, then red). `NOPLAYOUT_STANDBY=0` disables the standby. The supervisor's state and one record per recovery (kind, warm/cold/red, failed/new incarnation, detection time on the shared monotonic clock, detection → output switch) are published in `/api/v1/health` under `supervisor`.
-
-## Functional evidence (CI, every lane; required on linux and macos-arm64)
-
-`cargo xtask conformance recovery` (`tests/conformance/src/recovery.rs`), Basketball scorebug loaded and playing:
-
-- K1 (kill) with a ready standby → warm promotion; graphic still loaded on the new incarnation.
-- K3a (`hang 3000`) with a ready standby → warm promotion; graphic still loaded.
-- K1, then K1 again within 10 s → warm, then cold (loop guard); graphic reloaded; `play` answers 200.
-- K1 with `NOPLAYOUT_STANDBY=0` → cold restore; graphic reloaded.
-
-Mac Studio dev probe (`scripts/dev-recovery-probe.sh`, gateway shell, **provisional, not reference hardware, not a timing result**): K3a detected at the 500 ms deadline; warm switch (detection → `Activate` sent) under 0.1 ms; cold restore ≈ 2.2 s after a 2 s loop-guard backoff.
-
-## Pending for the S7a gate (done-when (d))
-
-`TODO(M1)`, all on the M2 mini from the kit's Terminal `.command`:
-- The paint-level harness: t0 immediately before injection; the oracle times the first frame of the new incarnation at the output. Fail lines: K1 ≤ 500 ms, K3a/K4 ≤ 1,000 ms, 20 of 20 runs.
-- K2 and K2g injection (render-process kill, forced GPU stall with rAF advancing and stopped); the static-scene control showing no false `PaintStall`; `invalidate` under external begin-frame.
-- The recovery fidelity record and standby eligibility (§2.13.3a, E-052, E-058), the two Basketball recovery tests, and the kill → rebuild → second-kill exact/flagged cases with the standby indicator checked before each kill.
-- Cold-path times recorded.
-
-| OS | Warm fail lines | Cold times | Fidelity cases |
+| Kind | Detector (§2.13.1) | Implemented | Injected by S7a |
 |---|---|---|---|
-| macOS arm64 (M2 mini) | pending | pending | pending |
-| Windows 11 | pending (D-019) | pending (D-019) | pending (D-019) |
-| Linux | pending (D-019) | pending (D-019) | pending (D-019) |
+| K1 | active renderer process exits | yes | `kill-renderer` (SIGKILL) |
+| K2 | active page's render process ends (`PageTerminated`) | yes | SIGKILL of the `--type=renderer` child |
+| K2g | output `PaintStall`, oldest unanswered paint probe ≥ 250 ms (E-057, ADR 0068) | yes | SIGSTOP of the `--type=gpu-process` child, rAF advancing and stopped |
+| K3a | active page silent for 500 ms (2 s while a `load` is pending) | yes | `hang 3000` (page busy-loop) |
+| K3b | poison action → quarantine, cold restore without it (ADR 0067) | yes | functional only (`recovery/poison-action`) |
+| K4 | no Pong for 500 ms, or CEF UI-thread latency > 500 ms (ipc-thread probe) | yes | `hang-ui 1500` |
+| K5 stuck / K6 | `SenderStuck` ≥ 2 s / output exit or hang → output recycle (ADR 0067) | yes | functional only (`recovery/output-recycle`, `block-key@120:3000`) |
+
+The fidelity record and standby eligibility (§2.13.3a, E-052, E-058, ADR 0065) gate promotion.
+Eligibility checks the standby against the bus's `settled_seq`: an action dispatched under
+500 ms ago is in flight, not behind (ADR 0068). All of it is in `/api/v1/health` under
+`supervisor`.
+
+## The harness
+
+`noplayout-conformance s7a` (in the kit, run by `m1-timing.command`). The setup is the
+Basketball on-air set (scorebug, ticker cycling, sponsor bug) plus both recovery-probe
+fixtures. **t0** is the harness's monotonic reading just before injection. **t1** is the first
+output slot whose dump decodes to the expected state (oracle, plus Basketball reference crops)
+and stays correct for 2 s. M1 has no NDI, so t1 is the output slot time, not a receiver's
+arrival. Each kind runs 20 times, plus the cold path (`NOPLAYOUT_STANDBY=0`). Every run records
+held slots and arrival gaps over 100 ms.
+
+Receiver checks (ADR 0068) crop the score and clock regions and compare them with a never-killed
+reference engine on the same machine.
+
+## Provisional numbers: Mac Studio (M4 Max, macOS 26.3, Aqua session from Terminal)
+
+Kit `m0-48-gdb47698`, 2026-11-28, `results.json` label "provisional: not reference hardware, not
+a pass". Other cards were building on the host at the same time (load average 11–32), so these
+numbers are noisy.
+
+| Kind | Runs | Path | Detect p50 / max (ms) | t0→t1 p50 / max (ms) | Held slots max | Gaps > 100 ms |
+|---|---|---|---|---|---|---|
+| K1 | 20 | warm ×20 | 7 / 25 | 16 / 38 | 1 | 0 |
+| K2 | 20 | warm ×20 | 8 / 11 | 18 / 23 | 0 | 0 |
+| K2g (rAF advancing) | 20 | warm ×20 | 360 / 367 | 373 / 381 | 21 | 0 |
+| K2g (rAF stopped) | 20 | warm ×20 | 308 / 548 | n/a (static picture) | 0 | 0 |
+| K3a | 20 | warm ×20 | 509 / 603 | 514 / 606 | 34 | 0 |
+| K4 | 20 | warm ×20 | 689 / 768 | 697 / 769 | 45 | 1 |
+| cold (`NOPLAYOUT_STANDBY=0`) | 20 | cold ×20 | 8 / 63 | 262 / 607 | 35 | 0 |
+
+Against the fail lines, for information only: K1 ≤ 500 ms (max 38) and K3a/K4 ≤ 1,000 ms
+(max 606 / 769). The static-scene control ran for 600 s with 9–11 paints per second, no
+recovery and no false `PaintStall`. All 16 functional cases below passed.
+
+## Functional cases (CI, every lane, no timing asserted)
+
+`cargo xtask conformance` runs these in `recovery` mode:
+
+| Case | What it checks |
+|---|---|
+| `k2-render-process-kill`, `k2g-gpu-stall-raf-advancing`, `k2g-gpu-stall-raf-stopped` | one warm promotion each, the picture restored |
+| `probe-static-declared-exact` | declared `time: none` → Exact after the rebuild, unflagged second kill |
+| `probe-timed-undeclared-inexact` | undeclared → Ready-inexact, `self` flagged, clock behind by ≈ the replay age |
+| `probe-timed-false-declaration-caught` | negative control: a false `time: none` claims Exact, and the harness sees the clock shortfall |
+| Basketball cases 1, 2, 3, 5, 6, 7 (§2.13.6) | kill → rebuild → wait → second kill; indicator before each kill; per-timer flags; case 8 (late host-bus page carries the replacement's flags) inside 6 and 7 |
+| `addpoints-257-{warm,cold}`, `startclock-{warm,cold}` | receiver crops: 267 on fresh paints for 2 s; the clock exact (warm) or flagged with L (cold) |
+| `static-scene` | 60 s in CI (600 s in the kit): no false `PaintStall`, and the paint probe gets a paint (`invalidate` under external begin-frame) |
+| `poison-action`, `output-recycle`, `warm-and-loop-guard`, `cold-no-standby` | K3b, K5 stuck/K6, loop guard, cold path |
+
+Not covered: what a second *rendering* page shows in case 8, because M1 has no capture for it
+(`TODO(M1)`). Cases 6 and 7 record the second kill's path but do not assert it (the PLAN
+contradiction between the loop guard and case 6's "warm", raised on PR #2).
+
+## Coverage
+
+| OS | Warm fail lines | Cold times | Functional cases |
+|---|---|---|---|
+| macOS arm64, M2 mini (reference, D-020) | pending (binding run) | pending | CI macos-arm64 |
+| macOS arm64, Mac Studio | provisional (above) | provisional (above) | pass (kit run) |
+| Windows 11 | pending (D-019) | pending (D-019) | injection pending (D-019) |
+| Linux | pending (D-019) | pending (D-019) | CI linux |
