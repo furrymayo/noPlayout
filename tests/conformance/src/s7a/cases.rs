@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+pub mod receiver;
+
 const SPACING: Duration = Duration::from_millis(11_000);
 const SB: &str = "10";
 const TICKER: &str = "20";
@@ -78,9 +80,23 @@ fn flags(rec: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// K1 and wait for its record.
+/// The engine's loop guard (PLAN §2.13.1): a promoted renderer failing the same way within
+/// 10 s of its promotion goes cold. A second kill waits this long after the previous one, so
+/// it tests the flagged warm path, not the guard.
+const PAST_LOOP_GUARD_NS: u64 = 11_000_000_000;
+
+/// K1 and wait for its record (past the loop guard of any previous recovery).
 fn kill(ch: &Channel) -> Result<Value, String> {
-    let n = records(&ch.sup());
+    let v = ch.sup();
+    let n = records(&v);
+    let last = v["records"]
+        .as_array()
+        .and_then(|a| a.iter().filter_map(|r| r["detectedNs"].as_u64()).max());
+    if let Some(t) = last {
+        while now_ns() < t + PAST_LOOP_GUARD_NS {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     ch.e.ctl(&["kill-renderer"])?;
     wait(Duration::from_secs(20), || {
         ch.sup()["records"]
@@ -91,11 +107,25 @@ fn kill(ch: &Channel) -> Result<Value, String> {
     .ok_or_else(|| format!("no record for the kill: {}", ch.e.diagnose()))
 }
 
-/// Wait for a ready standby; the view then and when it was seen ready.
+/// Wait for a ready standby that has caught up (eligible: exact or ready-inexact); the view
+/// then and when it was seen ready. After a recovery the standby must be the *replacement*:
+/// newer than every promoted or restored copy, with the last record settled. Right after a
+/// promotion the view can still show the promoted copy as the ready standby, and a kill then
+/// lands 0.6 s after the promotion, on the loop guard (case 6 on the Mac Studio).
 fn ready(ch: &Channel, within: Duration) -> Result<(Value, u64), String> {
     wait(within, || {
         let v = ch.sup();
-        (v["standbyReady"] == true).then(|| (v, now_ns()))
+        let recs = v["records"].as_array().cloned().unwrap_or_default();
+        let settled = recs.last().is_none_or(|r| r["newInc"].is_u64());
+        let newest = recs.iter().filter_map(|r| r["newInc"].as_u64()).max();
+        let sb = v["standbyInc"].as_u64();
+        let replacement =
+            sb.is_some_and(|s| newest.is_none_or(|n| s > n)) && sb != v["activeInc"].as_u64();
+        (v["standbyReady"] == true
+            && v["standbyEligibility"] != "not-ready"
+            && settled
+            && replacement)
+            .then(|| (v, now_ns()))
     })
     .ok_or_else(|| format!("standby not ready within {within:?}: {}", ch.e.diagnose()))
 }
@@ -310,7 +340,7 @@ fn case3(p: &Paths, port: u16) -> Case {
         for c in ["7:59", "7:58"] {
             ch.ctl_ok(&["update", SB, &format!(r#"{{"gameClock":"{c}"}}"#)])?;
         }
-        let v = ch.sup();
+        let (v, _) = ready(&ch, Duration::from_secs(30))?;
         if !exact(&v) {
             f.push(format!("before the first kill: {:?}", indicator(&v)));
         }
@@ -404,8 +434,57 @@ fn case5(p: &Paths, port: u16) -> Case {
     }
 }
 
+/// Case 8 (PLAN §2.13.6): a page joins right after the replacement's `Synced`, as a host-bus
+/// `preview` page opened by the harness. What the engine records for it is what the page
+/// carries: the timer ids flagged on each of its copies. M1 has no second rendering page with
+/// a capture, so what such a page would show is not checked here (STATUS.md, TODO(M1)).
+/// Also returns how long after `ready_at` (the harness first seeing the standby ready) it
+/// registered.
+fn late_join(ch: &Channel, ready_at: u64) -> Result<(Vec<String>, f64), String> {
+    use tungstenite::Message;
+    let url = format!("ws://127.0.0.1:{}/ws/host/1", ch.e.port());
+    let (mut ws, _) = tungstenite::connect(url.as_str()).map_err(|e| format!("late join: {e}"))?;
+    if let tungstenite::stream::MaybeTlsStream::Plain(s) = ws.get_ref() {
+        s.set_read_timeout(Some(Duration::from_secs(5)))
+            .map_err(|e| e.to_string())?;
+    }
+    let reg =
+        json!({"type": "Register", "channel": "1", "role": "preview", "hostVersion": "0.0.1"});
+    ws.send(Message::Text(reg.to_string().into()))
+        .map_err(|e| format!("late join: {e}"))?;
+    let after_ms = now_ns().saturating_sub(ready_at) as f64 / 1e6;
+    loop {
+        match ws.read() {
+            Ok(Message::Text(t)) if t.contains("\"Snapshot\"") => break,
+            Ok(_) => {}
+            Err(e) => return Err(format!("late join: no snapshot: {e}")),
+        }
+    }
+    // The supervisor's view is published periodically: wait for it to show the page.
+    let previews = |v: &Value| -> Option<Vec<Value>> {
+        let p: Vec<Value> = v["pages"]
+            .as_array()?
+            .iter()
+            .filter(|p| p["role"] == "preview")
+            .cloned()
+            .collect();
+        (!p.is_empty()).then_some(p)
+    };
+    let pages = wait(Duration::from_secs(5), || previews(&ch.sup()))
+        .ok_or_else(|| format!("late join: the page never showed in the view: {}", ch.sup()))?;
+    let timers = pages
+        .iter()
+        .flat_map(|p| p["recovery"].as_array().into_iter().flatten())
+        .flat_map(|c| c["timers"].as_array().into_iter().flatten())
+        .filter_map(|t| t["timerId"].as_str().map(str::to_owned))
+        .collect();
+    let _ = ws.close(None);
+    Ok((timers, after_ms))
+}
+
 /// Case 6 (`autoHideSeconds: 5`, wait until hidden) or its control 7 (`autoHideSeconds: 0`,
-/// then `hideMessage`): K1, the replacement, a second K1 as soon as it is ready.
+/// then `hideMessage`): K1, the replacement, a late-joining page (case 8), a second K1 as soon
+/// as it is ready.
 fn message_case(p: &Paths, port: u16, auto_hide: bool, name: &'static str) -> Case {
     let mut f = Vec::new();
     let mut info = json!({});
@@ -424,14 +503,43 @@ fn message_case(p: &Paths, port: u16, auto_hide: bool, name: &'static str) -> Ca
             ch.ctl_ok(&["custom", SB, "hideMessage"])?;
         }
         ch.ctl_ok(&["update", SB, r#"{"gameClock":"7:59"}"#])?;
+        // The standby loads the scorebug and its actions too; under load it can still be
+        // catching up here (seen at load 27 on the Mac Studio), and a kill then goes cold.
+        let (v0, _) = ready(&ch, Duration::from_secs(30))?;
         let r1 = kill(&ch)?;
         if r1["path"] != "warm" || !flags(&r1).is_empty() {
             f.push(format!("first kill: expected an unflagged warm promotion (the promoted copy is live), got {r1}"));
+            f.push(format!(
+                "view just before the kill: eligibility {}, last seq {}, pages {}, bus {}",
+                v0["standbyEligibility"], v0["lastSeq"], v0["pages"], v0["bus"]
+            ));
         }
-        let (v, _) = ready(&ch, Duration::from_secs(30))?;
+        let (v, ready_at) = ready(&ch, Duration::from_secs(30))?;
         let ind = indicator(&v);
         info["indicatorAfterRebuild"] = json!(ind);
-        let n = records(&v);
+        // Case 8: a page joining now carries the replacement's flags (case 6: the message,
+        // never the clock; case 7: none).
+        match late_join(&ch, ready_at) {
+            Ok((timers, after_ms)) => {
+                info["lateJoin"] = json!({"afterReadyMs": after_ms, "flaggedTimers": timers});
+                let has = |id: &str| timers.iter().any(|t| t == id);
+                if has("clock") {
+                    f.push(format!("case 8: the late page flags the clock: {timers:?}"));
+                }
+                if auto_hide && !has("message") {
+                    f.push(format!(
+                        "case 8: the late page must carry the message flag: {timers:?}"
+                    ));
+                }
+                if !auto_hide && !timers.is_empty() {
+                    f.push(format!(
+                        "case 8: the late page carries no flag, got {timers:?}"
+                    ));
+                }
+            }
+            Err(e) => f.push(e),
+        }
+        let n = records(&ch.sup());
         ch.e.ctl(&["kill-renderer"])?;
         let r2 = wait(Duration::from_secs(20), || {
             ch.sup()["records"]
@@ -521,6 +629,33 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
         ("recovery/basketball-case7-message-control", false),
     ] {
         all.push((n, Box::new(move |port| message_case(p, port, hide, n))));
+    }
+    for (n, standby) in [
+        ("recovery/basketball-addpoints-257-warm", true),
+        ("recovery/basketball-addpoints-257-cold", false),
+    ] {
+        all.push((
+            n,
+            Box::new(move |port| receiver::add_points(p, port, standby, n)),
+        ));
+    }
+    for (n, standby) in [
+        ("recovery/basketball-startclock-warm", true),
+        ("recovery/basketball-startclock-cold", false),
+    ] {
+        all.push((
+            n,
+            Box::new(move |port| receiver::start_clock(p, port, standby, n)),
+        ));
+    }
+    for (n, out_and_back) in [
+        ("recovery/basketball-case1-self-run-clock", false),
+        ("recovery/basketball-case2-clock-out-and-back", true),
+    ] {
+        all.push((
+            n,
+            Box::new(move |port| receiver::n1_clock(p, port, out_and_back, n)),
+        ));
     }
     all.into_iter()
         .enumerate()

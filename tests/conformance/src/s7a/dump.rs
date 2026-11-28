@@ -28,9 +28,11 @@ pub fn crops() -> Vec<[u32; 4]> {
     ]
 }
 
-pub fn crop_env() -> String {
+/// The dump crops: patches P and B, then `extra` (receiver regions, [`Tail::regions`]).
+pub fn crop_env_with(extra: &[[u32; 4]]) -> String {
     crops()
         .iter()
+        .chain(extra)
         .map(|[x, y, w, h]| format!("{x},{y},{w},{h}"))
         .collect::<Vec<_>>()
         .join(";")
@@ -79,20 +81,30 @@ pub struct Frame {
     pub paint_seq: u64,
 }
 
+/// Region bytes the [`Tail`] keeps per slot (`k`), newest last: 10 s at 60 Hz.
+pub const REGION_KEEP: usize = 600;
+
 /// Follows a dump directory while the output writes it.
 pub struct Tail {
     dir: PathBuf,
     offset: u64,
     partial: String,
+    extra: Vec<[u32; 4]>,
+    /// FILL (BGRA) bytes of each extra crop ([`crop_env_with`]) by slot, the last
+    /// [`REGION_KEEP`] slots.
+    pub regions: std::collections::VecDeque<(u64, Vec<Vec<u8>>)>,
     pub epoch: Option<Epoch>,
 }
 
 impl Tail {
-    pub fn new(dir: &Path) -> Tail {
+    /// Follow a dump whose crops are [`crop_env_with`]`(extra)`.
+    pub fn with(dir: &Path, extra: Vec<[u32; 4]>) -> Tail {
         Tail {
             dir: dir.to_path_buf(),
             offset: 0,
             partial: String::new(),
+            extra,
+            regions: Default::default(),
             epoch: None,
         }
     }
@@ -115,7 +127,8 @@ impl Tail {
             return vec![];
         };
         let complete: String = self.partial.drain(..=cut).collect();
-        let crops = crops();
+        let mut crops = crops();
+        crops.extend(&self.extra);
         let mut out = Vec::new();
         for line in complete.lines().filter(|l| !l.trim().is_empty()) {
             let Ok(v) = serde_json::from_str::<Value>(line) else {
@@ -129,6 +142,12 @@ impl Tail {
             let _ = std::fs::remove_file(self.dir.join("key").join(&name));
             let seq = v["paintSeq"].as_u64().unwrap_or(0);
             out.push(decode_frame(k, seq, &data, &crops));
+            if !self.extra.is_empty() {
+                self.regions.push_back((k, decode_regions(&data, &crops)));
+                if self.regions.len() > REGION_KEEP {
+                    self.regions.pop_front();
+                }
+            }
         }
         out
     }
@@ -159,6 +178,23 @@ pub fn decode_frame(k: u64, paint_seq: u64, data: &[u8], crops: &[[u32; 4]]) -> 
         probe: decode::read_probe(&p),
         paint_seq,
     }
+}
+
+/// The bytes of each crop past patches P and B (receiver regions): a raw slot file holds
+/// every crop's rows back to back, in `crops` order.
+pub fn decode_regions(data: &[u8], crops: &[[u32; 4]]) -> Vec<Vec<u8>> {
+    let size = |&[x, y, w, h]: &[u32; 4]| (w.min(W - x.min(W)) * h.min(H - y.min(H)) * 4) as usize;
+    let base = self::crops().len().min(crops.len());
+    let mut at: usize = crops[..base].iter().map(size).sum();
+    crops[base..]
+        .iter()
+        .map(|c| {
+            let n = size(c);
+            let r = data.get(at..at + n).map(<[u8]>::to_vec).unwrap_or_default();
+            at += n;
+            r
+        })
+        .collect()
 }
 
 /// One injection's outcome at the output (PLAN §2.13.1 t1, held frames, arrival gaps).

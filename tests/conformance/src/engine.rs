@@ -116,6 +116,11 @@ impl Engine {
             .ok_or_else(|| format!("import {}: {v}", dir.display()))
     }
 
+    /// The engine's HTTP/WebSocket port.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     /// The supervisor's view from `/api/v1/health` (M1 task 8).
     pub fn supervisor(&self) -> Result<Value, String> {
         let h = client::get_health(self.port, Duration::from_secs(5)).map_err(|e| e.to_string())?;
@@ -145,7 +150,10 @@ impl Engine {
         let text = String::from_utf8_lossy(&text);
         let warn: Vec<&str> = text
             .lines()
-            .filter(|l| (l.contains(" WARN ") || l.contains(" ERROR ")) && !l.contains("console"))
+            .filter(|l| {
+                ((l.contains(" WARN ") || l.contains(" ERROR ")) && !l.contains("console"))
+                    || l.contains("fault-inject")
+            })
             .collect();
         let tail = warn[warn.len().saturating_sub(12)..].join("\n         ");
         format!("supervisor records {sup}\n         {tail}")

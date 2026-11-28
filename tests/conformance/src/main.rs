@@ -254,7 +254,12 @@ fn run() -> Result<bool, String> {
     let out = a.root.join("target/conformance");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let work = std::env::temp_dir().join(format!("np-conformance-{}", std::process::id()));
-    let want = |n: &str| a.only.as_deref().is_none_or(|o| o == n);
+    // `--only NAME`, or `--only PREFIX*` for every case whose name starts with PREFIX.
+    let want = |n: &str| {
+        a.only
+            .as_deref()
+            .is_none_or(|o| o == n || o.strip_suffix('*').is_some_and(|p| n.starts_with(p)))
+    };
     let mut report = Vec::new();
     // D-024: every case that re-ran because a renderer recovery made its first run inconclusive.
     let mut reruns: Vec<serde_json::Value> = Vec::new();

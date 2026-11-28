@@ -158,7 +158,19 @@ impl Channel {
         sub: &str,
         port: u16,
         standby: bool,
+        env: Vec<(String, String)>,
+    ) -> Result<Channel, String> {
+        Channel::start_with(p, sub, port, standby, env, vec![])
+    }
+
+    /// [`Channel::start`], also dumping the receiver regions `extra` ([`dump::Tail::regions`]).
+    pub fn start_with(
+        p: &Paths,
+        sub: &str,
+        port: u16,
+        standby: bool,
         mut env: Vec<(String, String)>,
+        extra: Vec<[u32; 4]>,
     ) -> Result<Channel, String> {
         let dir = p.work.join(sub);
         let dump = dir.join("dump");
@@ -171,7 +183,7 @@ impl Channel {
                 "NOPLAYOUT_DUMP_PAINTS".into(),
                 dump.to_string_lossy().into_owned(),
             ),
-            ("NOPLAYOUT_DUMP_CROP".into(), dump::crop_env()),
+            ("NOPLAYOUT_DUMP_CROP".into(), dump::crop_env_with(&extra)),
         ]);
         let e = Engine::start(Opts {
             bin: &p.bin,
@@ -182,7 +194,7 @@ impl Channel {
         })?;
         Ok(Channel {
             e,
-            tail: Tail::new(&dump),
+            tail: Tail::with(&dump, extra),
             frames: Vec::new(),
         })
     }
@@ -279,8 +291,10 @@ pub fn on_air(ch: &Channel, p: &Paths, scene: Scene) -> Result<(), String> {
 /// Child processes of `pid` whose command line has `--type=<ty>` (CEF helpers).
 #[cfg(unix)]
 pub fn helpers(pid: u32, ty: &str) -> Vec<u32> {
+    // `-ww`: procps truncates `command` to 80 columns when piped, cutting `--type=` off the
+    // long CI helper paths (linux CI found no render or GPU process).
     let Ok(out) = std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid=,command="])
+        .args(["-A", "-ww", "-o", "pid=,ppid=,command="])
         .output()
     else {
         return vec![];
@@ -699,6 +713,7 @@ struct Args {
     kinds: Vec<Kind>,
     static_seconds: u64,
     cases: bool,
+    calibrate: bool,
     reference: bool,
     out: Option<PathBuf>,
 }
@@ -709,6 +724,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         kinds: Kind::ALL.to_vec(),
         static_seconds: 600,
         cases: false,
+        calibrate: false,
         reference: false,
         out: None,
     };
@@ -733,6 +749,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                     .map_err(|_| "--static-seconds: not a number")?;
             }
             "--cases" => a.cases = true,
+            "--calibrate-scorebug" => a.calibrate = true,
             "--reference" => a.reference = true,
             "--out" => a.out = Some(val()?.into()),
             other => return Err(format!("s7a: unknown argument {other}")),
@@ -744,6 +761,15 @@ fn parse(args: &[String]) -> Result<Args, String> {
 /// `noplayout-conformance s7a …`: the whole S7a run; prints and writes one results JSON.
 pub fn main(p: &Paths, args: &[String]) -> Result<bool, String> {
     let a = parse(args)?;
+    if a.calibrate {
+        // A dev aid, not part of the results: where the scorebug's score and clock are.
+        let v = cases::receiver::calibrate(p, 18779)?;
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+        );
+        return Ok(true);
+    }
     let started = now_ns();
     let mut kinds = Vec::new();
     for (i, k) in a.kinds.iter().enumerate() {
