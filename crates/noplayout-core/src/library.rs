@@ -115,6 +115,33 @@ impl Library {
         let stage = self.stage()?;
         let mut budget = Budget::default();
         copy_folder(&source, &source, &stage.0, &mut budget)?;
+        // ADR 0065: import one graphic from a collection, capturing ONLY the named immediate
+        // parent sidecar. No sibling assets, ancestor search, or links; local takes precedence.
+        let name = crate::recovery::SIDECAR;
+        if !stage.0.join(name).exists()
+            && let Some(parent) = source.parent()
+        {
+            let path = parent.join(name);
+            match fs::symlink_metadata(&path) {
+                Ok(meta) => {
+                    ensure!(
+                        meta.file_type().is_file(),
+                        "parent recovery sidecar is not a regular file"
+                    );
+                    budget.entry()?;
+                    budget.path(name)?;
+                    budget.bytes(meta.len())?;
+                    let bytes = read_limited(&path)?;
+                    ensure!(
+                        bytes.len() as u64 == meta.len(),
+                        "parent sidecar changed during import"
+                    );
+                    fs::File::create_new(stage.0.join(name))?.write_all(&bytes)?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
         self.publish(&stage)
     }
 
@@ -204,6 +231,45 @@ impl Library {
         read_limited(&path)
     }
 
+    /// Resolve only a published local Library manifest. Unknown URLs are conservative; never
+    /// fetch arbitrary URLs or perform self-HTTP. Known versions with invalid metadata fail.
+    pub fn resolve_recovery(&self, url: &str) -> Result<crate::recovery::ResolvedDeclaration> {
+        let Some(rest) = url.strip_prefix("/library/") else {
+            return Ok(Default::default());
+        };
+        let Some((hash, encoded)) = rest.split_once('/') else {
+            return Ok(Default::default());
+        };
+        if hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || !self.root.join(hash).is_dir()
+        {
+            return Ok(Default::default());
+        }
+        let mut path = Vec::new();
+        let mut bytes = encoded.bytes();
+        while let Some(b) = bytes.next() {
+            if b == b'%' {
+                let hex = [
+                    bytes.next().context("bad URL escape")?,
+                    bytes.next().context("bad URL escape")?,
+                ];
+                path.push(u8::from_str_radix(std::str::from_utf8(&hex)?, 16)?);
+            } else {
+                path.push(b);
+            }
+        }
+        let path = String::from_utf8(path)?;
+        ensure!(
+            path.ends_with(".ograf.json"),
+            "recovery URL must name a manifest"
+        );
+        let manifest: Value = serde_json::from_slice(&self.read_asset(hash, &path)?)?;
+        resolve_declaration(&self.root.join(hash), &path, &manifest)
+    }
+
     fn stage(&self) -> Result<Stage> {
         // A random sibling keeps the final rename on the same filesystem; no shared staging root.
         let path = self.root.join(format!(".staging-{}", crate::new_token()));
@@ -232,6 +298,7 @@ impl Library {
         let manifest: Value = serde_json::from_slice(&read_limited(&stage.0.join(&manifest_path))?)
             .context("manifest is not valid JSON")?;
         validate_manifest(&stage.0, &manifest_path, &manifest)?;
+        resolve_declaration(&stage.0, &manifest_path, &manifest)?;
         let mut hasher = Sha256::new();
         hasher.update(b"noplayout-package-v1\0");
         for (path, size) in &files {
@@ -284,6 +351,42 @@ impl Library {
             manifest,
         })
     }
+}
+
+fn resolve_declaration(
+    root: &Path,
+    manifest_path: &str,
+    manifest: &Value,
+) -> Result<crate::recovery::ResolvedDeclaration> {
+    use crate::recovery::{Declaration, DeclarationSource, ResolvedDeclaration, SIDECAR, sidecar};
+    let mut declarations = BTreeMap::new();
+    // Same precedence for ZIPs with a nested single graphic: nearest sidecar, then root.
+    let local = Path::new(manifest_path).parent().unwrap().join(SIDECAR);
+    let relative = if root.join(&local).exists() {
+        local
+    } else {
+        PathBuf::from(SIDECAR)
+    };
+    if root.join(&relative).exists() {
+        let path = portable_path(&relative)?;
+        declarations = sidecar(&read_limited(&contained_file(root, &path)?)?)?;
+    }
+    let id = manifest["id"].as_str().context("manifest id missing")?;
+    let (declaration, source) = if let Some(value) = manifest.get("v_noplayout") {
+        (
+            Declaration::parse(value.clone())?,
+            DeclarationSource::Manifest,
+        )
+    } else if let Some(d) = declarations.remove(id) {
+        (d, DeclarationSource::Sidecar)
+    } else {
+        (Declaration::default(), DeclarationSource::Implicit)
+    };
+    Ok(ResolvedDeclaration {
+        declaration,
+        source,
+        graphic_name: manifest["name"].as_str().unwrap_or(id).to_string(),
+    })
 }
 
 struct Stage(PathBuf);

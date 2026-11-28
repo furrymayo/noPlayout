@@ -16,6 +16,7 @@ pub mod library;
 pub mod logging;
 pub mod paths;
 pub mod program;
+pub mod recovery;
 pub mod selftest;
 pub mod supervisor;
 pub mod time;
