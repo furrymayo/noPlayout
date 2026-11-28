@@ -271,6 +271,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut orphaned_at: Option<Instant> = None;
     let mut next_pump = Instant::now();
     let mut last_probe_ns = 0u64;
+    let mut probe_gap_logged = u64::MAX;
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         if let Err(e) = proto::write_frame(tx, up) {
@@ -375,14 +376,27 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             {
                 last_probe_ns = now;
                 cef.invalidate();
-                if let Some(w) = cef
+                let seq = cef
                     .shared
                     .ring
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .as_ref()
+                    .map(|w| w.record_probe(now));
+                // A paint gap over 1 s is a K2g in progress or a fault: say what the probe saw
+                // once a gap, for a K2g that does not fire (CI linux).
+                if last != 0
+                    && last != probe_gap_logged
+                    && now.saturating_sub(last) >= 1_000_000_000
                 {
-                    w.record_probe(now);
+                    probe_gap_logged = last;
+                    eprintln!(
+                        "noplayout-renderer: paint probe {seq:?}: no paint for {} ms \
+                         (paints {}, dropped {})",
+                        now.saturating_sub(last) / 1_000_000,
+                        cef.shared.paints.load(Ordering::Relaxed),
+                        cef.shared.paints_dropped.load(Ordering::Relaxed),
+                    );
                 }
                 // The probe deadline may be sooner than CEF's next scheduled pump.
                 next_pump = next_pump.min(Instant::now() + Duration::from_millis(1));
