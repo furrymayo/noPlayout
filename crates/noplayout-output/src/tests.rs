@@ -323,3 +323,32 @@ fn an_answered_probe_is_never_a_stall_and_a_static_scene_stays_quiet() {
     let mut j = pacer::ProbeJudge::new(7);
     assert_eq!(j.check(5000 * MS, (7, 0)), None);
 }
+
+/// A slow host: each probe's paint is painted 60 ms after the probe but reaches the output
+/// 120 ms after it, after the next re-probe. Paints flow, so no stall (CI, macos-arm64).
+#[test]
+fn a_paint_landing_after_the_next_reprobe_still_answers_the_older_probes() {
+    let mut j = pacer::ProbeJudge::new(0);
+    j.paint(900 * MS, (0, 0));
+    let probe_at = |seq: u64| (1000 + (seq - 1) * 100) * MS;
+    for t in (1000..4000u64).step_by(4) {
+        let seq = (t - 1000) / 100 + 1;
+        let latest = (seq, probe_at(seq));
+        // The paint for probe seq-1 arrives at its probe + 120 ms (this probe + 20 ms).
+        if seq >= 2 && t == (1000 + (seq - 1) * 100) + 20 {
+            j.paint(probe_at(seq - 1) + 60 * MS, latest);
+        }
+        assert_eq!(j.check(t * MS, latest), None, "false stall at {t} ms");
+    }
+    // Then the paints stop: due 250 ms after the first probe left unanswered.
+    let mut fired = None;
+    for t in (4000..4600u64).step_by(4) {
+        let seq = (t - 1000) / 100 + 1;
+        if let Some(s) = j.check(t * MS, (seq, probe_at(seq))) {
+            fired = Some((t, s));
+            break;
+        }
+    }
+    let (t, _) = fired.expect("a real stall must still fire");
+    assert!((4150..=4300).contains(&t), "fired at {t} ms");
+}

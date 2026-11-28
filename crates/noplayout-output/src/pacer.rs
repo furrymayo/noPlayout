@@ -46,12 +46,19 @@ impl ProbeJudge {
         }
     }
 
-    /// A paint painted at `painted_at_ns` arrived; `latest` is the ring's probe.
+    /// A paint painted at `painted_at_ns` arrived; `latest` is the ring's probe. It answers
+    /// every probe requested before it: on a slow host a probe's paint lands after the next
+    /// re-probe, and keeping the oldest probe then fired K2g while paints flowed (CI on
+    /// macos-arm64 runners, a static scene).
     pub fn paint(&mut self, painted_at_ns: u64, latest: (u64, u64)) {
         self.armed = true;
         if painted_at_ns > latest.1 {
             self.answered = latest.0;
             self.oldest = None;
+        } else if self.oldest.is_some_and(|(_, since)| painted_at_ns > since) {
+            // The older probes are answered; the latest (requested after this paint) is not.
+            self.answered = latest.0.saturating_sub(1);
+            self.oldest = Some(latest);
         }
     }
 
