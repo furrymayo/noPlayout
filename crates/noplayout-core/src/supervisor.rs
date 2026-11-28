@@ -79,6 +79,9 @@ pub struct View {
     pub standby_pid: Option<u32>,
     /// The standby page has registered and caught up (its bus snapshot is applied).
     pub standby_ready: bool,
+    pub standby_eligibility: crate::recovery::StandbyEligibility,
+    pub standby_indicator: String,
+    pub pages: Vec<crate::hostbus::state::PageView>,
     pub standby_enabled: bool,
     pub promotions: u64,
     pub cold_restores: u64,
@@ -615,29 +618,52 @@ impl Supervisor {
         // A failed standby launch is retried on the next fault-free heartbeat.
     }
 
-    /// The standby is promotable once its page has registered, applied the bus snapshot
-    /// (`Synced`) and is beating.
+    /// Both exact and ready-inexact are promotable; not-ready is never warm-promoted.
     async fn standby_ready(&self) -> bool {
-        let Some(s) = &self.standby else { return false };
-        if s.handle.has_exited() {
-            return false;
-        }
-        self.channel_view().await.is_ok_and(|v| {
-            v.pages.iter().any(|p| {
-                p.inc == Some(s.inc)
-                    && p.synced_seq.is_some()
-                    && p.last_beat.is_some()
-                    && p.beat_age_ms < BEAT_DEADLINE.as_millis() as u64
-            })
-        })
+        self.channel_view()
+            .await
+            .is_ok_and(|v| self.standby_eligibility(&v).promotable())
+    }
+
+    fn standby_eligibility(
+        &self,
+        view: &crate::hostbus::ChannelView,
+    ) -> crate::recovery::StandbyEligibility {
+        let Some(s) = &self.standby else {
+            return Default::default();
+        };
+        let page = view
+            .pages
+            .iter()
+            .find(|p| p.inc == Some(s.inc) && p.role == crate::hostbus::wire::Role::Program);
+        crate::recovery::eligibility(
+            page,
+            view.last_seq,
+            !s.handle.has_exited() && s.handle.pong_age() < PONG_DEADLINE,
+            &view.instances,
+        )
     }
 
     async fn publish(&mut self) {
         if self.standby.is_none() && self.pending.is_none() && self.active.is_some() {
             self.start_standby();
         }
-        let ready = self.standby_ready().await;
-        let bus = self.channel_view().await.ok().map(|v| v.counters);
+        let channel = self.channel_view().await.ok();
+        let eligibility = channel
+            .as_ref()
+            .map(|v| self.standby_eligibility(v))
+            .unwrap_or_default();
+        let indicator = channel
+            .as_ref()
+            .map(|v| {
+                let page = self
+                    .standby
+                    .as_ref()
+                    .and_then(|s| v.pages.iter().find(|p| p.inc == Some(s.inc)));
+                crate::recovery::standby_indicator(eligibility, page, &v.instances)
+            })
+            .unwrap_or_else(|| "Standby: rebuilding / not ready".into());
+        let bus = channel.as_ref().map(|v| v.counters.clone());
         let read = |h: &Arc<RwLock<ChildHealth>>| h.read().map(|g| g.clone()).ok();
         self.health.publish_renderers(
             self.active.as_ref().and_then(|r| read(&r.health)),
@@ -648,7 +674,10 @@ impl Supervisor {
         v.active_pid = self.active.as_ref().and_then(|r| r.handle.pid);
         v.standby_inc = self.standby.as_ref().map(|r| r.inc);
         v.standby_pid = self.standby.as_ref().and_then(|r| r.handle.pid);
-        v.standby_ready = ready;
+        v.standby_ready = eligibility.promotable();
+        v.standby_eligibility = eligibility;
+        v.standby_indicator = indicator;
+        v.pages = channel.map(|v| v.pages).unwrap_or_default();
         v.bus = bus;
         if let Ok(json) = serde_json::to_value(&*v) {
             self.health.publish_supervisor(json);

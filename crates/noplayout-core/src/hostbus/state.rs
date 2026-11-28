@@ -4,6 +4,7 @@
 //! subscribed from `S + 1` in the same step).
 
 use super::wire::*;
+use crate::recovery::{CopyRecord, Fidelity, ResolvedDeclaration};
 use crate::time::{SlotClock, TimeSource, Ts};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -84,6 +85,8 @@ pub enum CmdError {
     BadLayer(u32),
     #[error("goto and delta are mutually exclusive")]
     BadPlay,
+    #[error("invalid recovery metadata: {0}")]
+    Recovery(String),
 }
 
 /// Instance phase as committed from the authoritative page's results (seq order).
@@ -122,6 +125,8 @@ struct Inst {
     current_step: Option<u64>,
     at_end: bool,
     checkpoint: Option<CheckpointRec>,
+    recovery: ResolvedDeclaration,
+    exposed: BTreeMap<String, Ts>,
 }
 
 #[derive(Debug)]
@@ -137,6 +142,8 @@ struct Conn {
     /// The `Snapshot` cut this connection was fed: every `seq ≤ replay_upto` reached it as
     /// replay (snapshot journal or checkpoint tail), every later one as a live `Action`.
     replay_upto: u64,
+    copies: BTreeMap<(String, u64), CopyRecord>,
+    diverged: bool,
 }
 
 #[derive(Debug)]
@@ -563,6 +570,44 @@ impl ChannelState {
             _ => self.last_seq,
         };
         let snapshot = self.snapshot_upto(cut);
+        let mut copies = BTreeMap::new();
+        for layer in snapshot.layers.iter().chain(snapshot.cued.iter()) {
+            let inst = &self.instances[&layer.instance_id];
+            let fidelity = if inst.recovery.declaration.checkpoint() {
+                if layer.checkpoint.is_some() {
+                    Fidelity::Checkpointed
+                } else {
+                    Fidelity::ReplayedTimed
+                }
+            } else {
+                Fidelity::Replayed
+            };
+            let mut record = CopyRecord::new(
+                inst.id.clone(),
+                inst.generation,
+                &inst.recovery,
+                fidelity,
+                Some(snapshot.server_now.clone()),
+            );
+            let mut data = layer.data_at_load.clone();
+            for timer in inst.recovery.declaration.timers() {
+                if timer.matches(Method::Load, &json!({}), &data) {
+                    record.expose(&timer, &layer.load_ts);
+                }
+            }
+            for entry in &layer.journal {
+                if entry.quarantined {
+                    continue;
+                }
+                merge_update(&mut data, entry.method, &entry.params);
+                for timer in inst.recovery.declaration.timers() {
+                    if timer.matches(entry.method, &entry.params, &data) {
+                        record.expose(&timer, &entry.ts);
+                    }
+                }
+            }
+            copies.insert((inst.id.clone(), inst.generation), record);
+        }
         self.conns.insert(
             conn,
             Conn {
@@ -573,6 +618,8 @@ impl ChannelState {
                 beat_at: std::time::Instant::now(),
                 held: BTreeMap::new(),
                 replay_upto: snapshot.last_seq,
+                copies,
+                diverged: false,
             },
         );
         Ok(snapshot)
@@ -596,6 +643,7 @@ impl ChannelState {
             if pending {
                 self.arm(a.seq, a.instance_id.clone(), a.generation, a.method, now);
             }
+            self.record_delivery(conn, &a);
             out.sends.push((conn, HostDown::Action(a)));
         }
         out
@@ -707,6 +755,9 @@ impl ChannelState {
 
     fn drop_instance(&mut self, id: &str, out: &mut Out) {
         if let Some(i) = self.instances.remove(id) {
+            for c in self.conns.values_mut() {
+                c.copies.remove(&(i.id.clone(), i.generation));
+            }
             // Its pending seqs can never commit: forget their deadlines and held copies.
             for seq in i.pending.keys() {
                 self.deadlines.remove(seq);
@@ -723,6 +774,15 @@ impl ChannelState {
     }
 
     pub fn dispatch(&mut self, cmd: Command) -> Result<(Dispatched, Out), CmdError> {
+        self.dispatch_with_recovery(cmd, ResolvedDeclaration::default())
+    }
+
+    /// Metadata comes from the engine's Library resolver, NEVER from deserialised Command.
+    pub fn dispatch_with_recovery(
+        &mut self,
+        cmd: Command,
+        recovery: ResolvedDeclaration,
+    ) -> Result<(Dispatched, Out), CmdError> {
         let mut out = Out::default();
         let skip = |p: &mut Value, s: bool| {
             if s {
@@ -780,6 +840,8 @@ impl ChannelState {
                         current_step: None,
                         at_end: false,
                         checkpoint: None,
+                        recovery,
+                        exposed: BTreeMap::new(),
                     },
                 );
                 let params = json!({
@@ -872,6 +934,11 @@ impl ChannelState {
         };
         let inst = self.instances.get_mut(&id).expect("target resolved above");
         let generation = inst.generation;
+        for timer in inst.recovery.declaration.timers() {
+            if timer.matches(method, &params, &inst.data) {
+                inst.exposed.entry(timer.id).or_insert_with(|| ts.clone());
+            }
+        }
         let entry = JournalEntry {
             seq,
             ts: ts.clone(),
@@ -918,6 +985,11 @@ impl ChannelState {
             method,
             params,
         });
+        if let HostDown::Action(a) = &action {
+            for conn in self.conns.keys().copied().collect::<Vec<_>>() {
+                self.record_delivery(conn, a);
+            }
+        }
         out.sends
             .extend(self.conns.keys().map(|c| (*c, action.clone())));
         if self.live_from.is_some()
@@ -947,10 +1019,46 @@ impl ChannelState {
         ))
     }
 
+    fn record_delivery(&mut self, conn: ConnId, a: &Action) {
+        let Some(i) = self
+            .instances
+            .get(&a.instance_id)
+            .filter(|i| i.generation == a.generation)
+        else {
+            return;
+        };
+        let Some(c) = self.conns.get_mut(&conn) else {
+            return;
+        };
+        let key = (i.id.clone(), i.generation);
+        if a.method == Method::Load {
+            c.copies.insert(
+                key.clone(),
+                CopyRecord::new(
+                    i.id.clone(),
+                    i.generation,
+                    &i.recovery,
+                    Fidelity::Live,
+                    None,
+                ),
+            );
+        }
+        if let Some(record) = c.copies.get_mut(&key) {
+            for timer in i.recovery.declaration.timers() {
+                if let Some(ts) = i.exposed.get(&timer.id) {
+                    record.expose(&timer, ts);
+                }
+            }
+        }
+    }
+
     /// Ask the authoritative page for a quiescent checkpoint (declared instances only, §2.13.4).
     pub fn request_checkpoint(&self, instance_id: &str) -> Out {
         let mut out = Out::default();
         if let (Some(c), Some(i)) = (self.authoritative_conn(), self.instances.get(instance_id)) {
+            if !i.recovery.declaration.checkpoint() {
+                return out;
+            }
             out.sends.push((
                 c,
                 HostDown::Checkpoint {
@@ -1004,6 +1112,7 @@ impl ChannelState {
                 }
                 if let Some(i) = self.instances.get_mut(&instance_id)
                     && i.generation == generation
+                    && i.recovery.declaration.checkpoint()
                     && frontier_seq <= self.last_seq
                     && frontier_seq >= i.load_seq
                 {
@@ -1022,6 +1131,10 @@ impl ChannelState {
                 }
             }
             HostUp::Result(r) => {
+                let before = (
+                    self.counters.replay_divergence,
+                    self.counters.mirror_divergence,
+                );
                 // Replay if the page says so or if the engine fed it this seq as replay.
                 let replay = r.replay
                     || self
@@ -1053,6 +1166,15 @@ impl ChannelState {
                     }
                 } else {
                     self.compare_mirror(&r);
+                }
+                if before
+                    != (
+                        self.counters.replay_divergence,
+                        self.counters.mirror_divergence,
+                    )
+                    && let Some(c) = self.conns.get_mut(&conn)
+                {
+                    c.diverged = true;
                 }
             }
         }
@@ -1166,8 +1288,11 @@ impl ChannelState {
     /// Pages registered on this channel, with their last beat, for Health.
     pub fn pages(&self) -> Vec<PageView> {
         self.conns
-            .values()
-            .map(|c| PageView {
+            .iter()
+            .map(|(conn_id, c)| PageView {
+                conn_id: *conn_id,
+                diverged: c.diverged,
+                recovery: c.copies.values().cloned().collect(),
                 role: c.role,
                 inc: c.inc,
                 synced_seq: c.synced,
@@ -1178,6 +1303,19 @@ impl ChannelState {
                 held: c.held.len(),
             })
             .collect()
+    }
+}
+
+fn merge_update(data: &mut Value, method: Method, params: &Value) {
+    if method == Method::UpdateAction
+        && let Some(update) = params["data"].as_object()
+    {
+        if !data.is_object() {
+            *data = json!({});
+        }
+        for (key, value) in update {
+            data[key] = value.clone();
+        }
     }
 }
 
@@ -1211,6 +1349,9 @@ fn lost(seq: u64, instance_id: String, generation: u64) -> PageResult {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageView {
+    pub conn_id: ConnId,
+    pub diverged: bool,
+    pub recovery: Vec<CopyRecord>,
     pub role: Role,
     pub inc: Option<u64>,
     pub synced_seq: Option<u64>,
