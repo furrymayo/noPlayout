@@ -181,8 +181,9 @@ control, the static-scene control) run in CI with no timing asserted. **The bind
 the reference M2 mini passes** (2026-11-28, Aqua, `REFERENCE=1`): 20/20 per kind, all warm,
 K1 max 19 ms (≤ 500), K3a max 594 ms and K4 max 780 ms (≤ 1,000), K2 max 28, K2g max 381,
 cold p50 314 / max 351 ms; all 16 functional cases and the 600 s static-scene control (no
-false `PaintStall`) pass. Mac Studio numbers are provisional. A `PaintStall` is not judged
-across a ≥ 100 ms stall of the output process itself (host stall, ADR 0068 §5). TODO(M1): what
+false `PaintStall`) pass. Mac Studio numbers are provisional. CI macos-arm64 still raises
+false K2g recoveries on starved runners. A host-stall exemption was tried and rejected
+because it hid real GPU stalls (ADR 0068 §5); those re-runs are counted per D-024. TODO(M1): what
 a second *rendering* page shows in case 8 (M1 has no capture for it). Windows
 injection and timing: pending (D-019). TODO(M2): K5 against `NdiSink` (S7b).
 

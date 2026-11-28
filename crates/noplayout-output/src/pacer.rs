@@ -33,13 +33,7 @@ pub struct ProbeJudge {
     /// Judging starts at the first paint after activation: until then a probe waits on the
     /// page's first paint (page load), which is not a stall (S7a found it firing there).
     armed: bool,
-    /// When [`ProbeJudge::check`] last ran, and how many windows a host stall restarted.
-    last_check: Option<u64>,
-    pub host_stalls: u64,
 }
-
-/// A gap between two once-per-slot checks this long is a stall of the whole host.
-pub const HOST_STALL_NS: u64 = 100_000_000;
 
 impl ProbeJudge {
     /// Probes up to `seq` (the ring's at activation) count as answered.
@@ -49,8 +43,6 @@ impl ProbeJudge {
             reported: seq,
             oldest: None,
             armed: false,
-            last_check: None,
-            host_stalls: 0,
         }
     }
 
@@ -73,21 +65,8 @@ impl ProbeJudge {
     /// Once per slot: the probe to report as a `PaintStall`, if one is due. A continuing stall
     /// is reported again every 250 ms.
     pub fn check(&mut self, now_ns: u64, latest: (u64, u64)) -> Option<u64> {
-        // A gap between two checks longer than HOST_STALL_NS means this process did not run
-        // either: the host stalled, not the GPU (CI macos-arm64: a PaintStall judged 209 ms
-        // after it was due, the pacer itself late by 112 ms). Failing over to another renderer
-        // on the same stalled host does not help, so the window restarts (ADR 0068).
-        let host_stalled = self
-            .last_check
-            .is_some_and(|t| now_ns.saturating_sub(t) >= HOST_STALL_NS);
-        self.last_check = Some(now_ns);
         if !self.armed || latest.0 <= self.answered {
             self.oldest = None;
-            return None;
-        }
-        if host_stalled && let Some((seq, _)) = self.oldest {
-            self.oldest = Some((seq, now_ns));
-            self.host_stalls += 1;
             return None;
         }
         let (_, since) = *self.oldest.get_or_insert(latest);
@@ -379,14 +358,13 @@ fn run(
                 eprintln!(
                     "noplayout-output: PaintStall inc {} probe {pseq}: oldest unanswered {:?} \
                      ({} ms ago), latest probe {latest}, last paint {} ms ago, \
-                     slots skipped {}, pacer late max {} ms, host stalls skipped {}",
+                     slots skipped {}, pacer late max {} ms",
                     a.inc,
                     oldest.map(|(s, _)| s),
                     oldest.map_or(0, |(_, t)| now.saturating_sub(t) / 1_000_000),
                     now.saturating_sub(last_painted_at) / 1_000_000,
                     stats.slots_skipped.load(Ordering::Relaxed),
                     stats.late_max_ns.load(Ordering::Relaxed) / 1_000_000,
-                    a.probe.host_stalls,
                 );
                 let _ = events.send(Event::PaintStall {
                     inc: a.inc,

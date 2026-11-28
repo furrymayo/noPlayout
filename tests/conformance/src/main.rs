@@ -612,7 +612,8 @@ fn run() -> Result<bool, String> {
     }
 
     let _ = std::fs::remove_dir_all(&work);
-    if ok && reruns.is_empty() {
+    // NOPLAYOUT_CONFORMANCE_KEEP_LOGS=1 keeps them after a clean run too (local diagnosis).
+    if ok && reruns.is_empty() && std::env::var_os("NOPLAYOUT_CONFORMANCE_KEEP_LOGS").is_none() {
         let _ = std::fs::remove_dir_all(&logs);
     }
     // D-024: count every re-run, so a lane that recovers often is visible even when it passes.

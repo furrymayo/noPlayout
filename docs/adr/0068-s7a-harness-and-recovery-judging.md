@@ -46,12 +46,15 @@ measured. Each one produced wrong results until it was decided:
    tests the flagged warm path rather than §2.13.1's 10 s loop guard. A standby counts as ready
    only when it is a replacement: newer than every promoted or restored copy, with the last
    recovery record settled.
-5. **A host stall is not a paint stall.** The judge runs once per output slot. When two checks
-   are ≥ 100 ms (`HOST_STALL_NS`) apart, the output process itself did not run, so the host
-   stalled rather than the GPU. The open probe's 250 ms window then restarts, with no
-   `PaintStall`. CI macos-arm64 showed the case: a K2g judged 209 ms after it was due, with
-   the pacer late by 112 ms. Failing over to a second renderer on the same stalled host
-   gains nothing and adds a rebuild's load. The output logs how many windows were restarted.
+5. **No host-stall exemption for K2g (considered, rejected).** CI macos-arm64 fires K2g on
+   starved runners: a probe was judged 209 ms after it was due, the pacer was late by 112 ms,
+   and the last paint was 608 ms old. Discounting gaps of ≥ 100 ms between the output's
+   once-per-slot checks as "host stall" was tried. It hid an injected K2g on that runner. On
+   the Mac Studio it moved K2g detection from 608 ms to 3.5 s, because a stopped GPU process
+   also stalls the output's loop there (555–707 slots skipped during the injection). A gap in
+   the output's checks therefore does not tell a host stall from a GPU stall. K2g stays as
+   E-057 specifies. The arm64 runner's false recoveries go to the D-024 conformance policy
+   (ADR 0066) instead.
 
 ## Consequences
 
@@ -59,10 +62,10 @@ measured. Each one produced wrong results until it was decided:
   can now call a standby that has not yet applied that action Exact. The barrier delivers the
   action before promotion completes, so the presented state is still exact.
 - K2g detection on a real stall stays between 250 and 350 ms (unit test), and a slow host's
-  paint lag no longer reads as a stall. A GPU stall that coincides with output stalls of
-  ≥ 100 ms is detected 250 ms after the last of them. Whether the reference M2 mini's output
-  ever stalls that long is not yet measured; the S1a rows now log the output's 1 Hz counters
-  (late max) so the next reference run shows it.
+  paint lag no longer reads as a stall. A stopped GPU process can also stall the output's own
+  loop (Mac Studio), which delays the judgment past 250 ms: 608 ms there, and K2g p50 360 ms
+  on the reference mini. The S1a rows log the output's 1 Hz counters (late max), so a
+  reference run shows how often the output itself stalls.
 - Receiver judgments depend on a reference engine on the same machine. A machine that cannot
   run two engines cannot run them. The kit's machines can.
 - The PLAN contradiction in case 6 (second K1 ≤ 100 ms after `Synced` should be warm, but
