@@ -243,8 +243,23 @@ K2g/K3a before the K3b (paints stop before beats); the harness accepts that sequ
 the K3b fails the promoted copy (ADR 0069 §2).
 **Open: macos-arm64 CI false K2g.** The 3-vCPU runner starves and K2g fires with no
 injection. That lane's conformance is required (D-025 (2), D-026). The harness runs one engine
-at a time (ADR 0070); the page-load grace (ADR 0072) removes the K2g that follow a page load;
-K2g in mid-run paint gaps remain to be measured at the final head.
+at a time (ADR 0070); the page-load grace (ADR 0072) removes the K2g that follow a page load.
+Measured at the heads since ADR 0073 (33c4f0e…7591fc1): the arm64 conformance step failed in
+7 of 8 runs. Of the 15 FAILs, 5 were C5 (`startclock-warm`) or the K5 harness wait, both fixed
+(none at 7591fc1). The other 10 are starvation: renderer recoveries on a run with no injection
+(K2g, cold or warm, far from any page load) in `headline`, `scoreboard` ×3, `bball-matchup` ×2,
+`weather` ×2, plus one `addpoints-257-cold` 504 and one `static-scene` second without a paint.
+At 7591fc1 both arm64 runs still failed on those (scoreboard, weather, bball-matchup). The Mac
+Studio passes 55/55 three times in a row and the M2 mini's S7a K2g series
+is unchanged. Decision for Caleb on rework C (C6 rule): a larger runner, or that lane's
+conformance informational with the mini series as the macOS gate.
+
+**Open: Windows false K3a/K4 at engine start (2 of 8 runs since ADR 0073).** On
+`recovery/static-scene` the first active page's CEF start keeps its UI thread busy 540–640 ms
+before the first `PageLoaded`: K4 (UI-thread latency > 500 ms, 1.1 s after configure) or K3a
+(no first beat 2 s after configure). The cold restore only restarts the same load. A fix is a
+startup allowance until the active's first `PageLoaded` (a detector change: ADR and Caleb's
+OK on rework C). Not changed.
 
 M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
 numbers above come from the M2 mini: S7a passes, S1a fails.
