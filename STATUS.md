@@ -187,8 +187,10 @@ K1 max 19 ms (≤ 500), K3a max 594 ms and K4 max 780 ms (≤ 1,000), K2 max 28,
 cold p50 314 / max 351 ms; all 16 functional cases and the 600 s static-scene control (no
 false `PaintStall`) pass. Mac Studio numbers are provisional. CI macos-arm64 still raises
 false K2g recoveries on starved runners. A host-stall exemption was tried and rejected
-because it hid real GPU stalls (ADR 0068 §5); those re-runs are counted per D-024. TODO(M1): what
-a second *rendering* page shows in case 8 (M1 has no capture for it). Windows
+because it hid real GPU stalls (ADR 0068 §5); those re-runs are counted per D-024. TODO(M3):
+what a second *rendering* page shows in case 8 (M1 has no capture for it; the web outputs
+check it, ADR 0070). Cases 6 and 7 assert the second kill's path: cold inside the loop guard,
+warm past it (ADR 0070). Windows
 injection and timing: pending (D-019). TODO(M2): K5 against `NdiSink` (S7b).
 **K2g on CI linux: pending (D-019), decided in D-025 (1), ADR 0069.** The harness stops the
 GPU process hosting `VizCompositorThread` and the picture freezes, but every 100 ms probe
@@ -203,7 +205,9 @@ the K3b fails the promoted copy (ADR 0069 §2).
 **Open: macos-arm64 CI false K2g.** The 3-vCPU runner, carrying two engines with an active and
 a standby renderer each, starves, and K2g fires with no injection. Up to five D-024 re-runs a
 run, and `conformance/scoreboard` and basketball case 7 can still fail after their re-run.
-That lane's conformance is required.
+That lane's conformance is required (D-025 (2)). The harness now runs one engine at a time
+(ADR 0070); if the lane still fails in 2 of 3 push runs, Caleb chooses a larger runner or
+making it informational.
 
 M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
 numbers above come from the M2 mini: S7a passes, S1a fails.

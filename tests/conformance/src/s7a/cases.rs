@@ -15,14 +15,13 @@
 //!   *Exact* after the rebuild, names the `message` timer, never the clock) and its control 7.
 //!
 //! [`receiver`] adds the receiver checks (`addPoints` ×257, `startClock`) and cases 1 and 2
-//! against reference crops of the score and clock regions; cases 6 and 7 carry case 8, a late
-//! host-bus page joining after the replacement's ready, which must carry the same flags.
-//! What a second *rendering* page would show stays TODO(M1) (STATUS.md): M1 has no capture
-//! for it. Cases 6 and 7 record the second kill's path but do not assert *warm*: PLAN's loop
-//! guard ("fails the same way within 10 s of its promotion" → cold) and case 6's "second K1
-//! ≤ 100 ms after `Synced`: warm promotion" contradict each other (raised on PR #2). The
-//! harness waits out the guard before any second kill, and asserts the indicator and the flags,
-//! which are what N1 tests.
+//! against reference crops of the score and clock regions. Cases 6 and 7 each run two
+//! second-kill variants (ADR 0070, the loop guard wins): `-immediate`, ≤ 100 ms after the
+//! replacement is ready and inside the 10 s loop guard, asserts the cold path; `-after-guard`,
+//! ≥ 10 s after the first promotion, asserts warm and carries case 8, a late host-bus page
+//! joining after the replacement's ready, which must carry the same flags. What a second
+//! *rendering* page would show is TODO(M3) (web outputs; STATUS.md, ADR 0070): M1 has no
+//! capture for it.
 
 use super::{Channel, Kind, PROBE_DATA, PROBE_LAYER, Paths, now_ns};
 use serde_json::{Value, json};
@@ -472,9 +471,9 @@ fn case5(p: &Paths, port: u16) -> Case {
 /// Case 8 (PLAN §2.13.6): a page joins right after the replacement's `Synced`, as a host-bus
 /// `preview` page opened by the harness. What the engine records for it is what the page
 /// carries: the timer ids flagged on each of its copies. M1 has no second rendering page with
-/// a capture, so what such a page would show is not checked here (STATUS.md, TODO(M1)).
-/// Also returns how long after `ready_at` (the harness first seeing the standby ready) it
-/// registered.
+/// a capture, so what such a page would show is checked with the M3 web outputs (TODO(M3),
+/// STATUS.md, ADR 0070). Also returns how long after `ready_at` (the harness first seeing the
+/// standby ready) it registered.
 fn late_join(ch: &Channel, ready_at: u64) -> Result<(Vec<String>, f64), String> {
     use tungstenite::Message;
     let url = format!("ws://127.0.0.1:{}/ws/host/1", ch.e.port());
@@ -518,9 +517,19 @@ fn late_join(ch: &Channel, ready_at: u64) -> Result<(Vec<String>, f64), String> 
 }
 
 /// Case 6 (`autoHideSeconds: 5`, wait until hidden) or its control 7 (`autoHideSeconds: 0`,
-/// then `hideMessage`): K1, the replacement, a late-joining page (case 8), a second K1 as soon
-/// as it is ready.
-fn message_case(p: &Paths, port: u16, auto_hide: bool, name: &'static str) -> Case {
+/// then `hideMessage`): K1, the replacement, then the second K1 in one of two variants (C8,
+/// ADR 0070: the loop guard wins over §2.13.6's "warm" for a kill right after `Synced`):
+/// `immediate`, ≤ 100 ms after the harness sees the replacement ready, inside the 10 s loop
+/// guard: the cold path; otherwise ≥ 10 s after the first promotion, past the guard: warm,
+/// after a late-joining page (case 8). Flags either way: case 6 the timed message, case 7 none,
+/// never the clock.
+fn message_case(
+    p: &Paths,
+    port: u16,
+    auto_hide: bool,
+    immediate: bool,
+    name: &'static str,
+) -> Case {
     let mut f = Vec::new();
     let mut info = json!({});
     let r = (|| -> Result<(), String> {
@@ -552,39 +561,77 @@ fn message_case(p: &Paths, port: u16, auto_hide: bool, name: &'static str) -> Ca
         let (v, ready_at) = ready(&ch, Duration::from_secs(30))?;
         let ind = indicator(&v);
         info["indicatorAfterRebuild"] = json!(ind);
-        // Case 8: a page joining now carries the replacement's flags (case 6: the message,
-        // never the clock; case 7: none).
-        match late_join(&ch, ready_at) {
-            Ok((timers, after_ms)) => {
-                info["lateJoin"] = json!({"afterReadyMs": after_ms, "flaggedTimers": timers});
-                let has = |id: &str| timers.iter().any(|t| t == id);
-                if has("clock") {
-                    f.push(format!("case 8: the late page flags the clock: {timers:?}"));
-                }
-                if auto_hide && !has("message") {
-                    f.push(format!(
-                        "case 8: the late page must carry the message flag: {timers:?}"
-                    ));
-                }
-                if !auto_hide && !timers.is_empty() {
-                    f.push(format!(
-                        "case 8: the late page carries no flag, got {timers:?}"
-                    ));
-                }
+        let promoted_ns = r1["detectedNs"].as_u64().unwrap_or(0);
+        let n = records(&v);
+        let r2 = if immediate {
+            ch.e.ctl(&["kill-renderer"])?;
+            let after_ms = now_ns().saturating_sub(ready_at) as f64 / 1e6;
+            let since_promotion_s = ready_at.saturating_sub(promoted_ns) as f64 / 1e9;
+            info["secondKillAfterReadyMs"] = json!(after_ms);
+            info["secondKillAfterPromotionS"] = json!(since_promotion_s);
+            if after_ms > 100.0 {
+                f.push(format!(
+                    "immediate: the second kill came {after_ms:.0} ms after the replacement was ready (≤ 100 ms)"
+                ));
             }
-            Err(e) => f.push(e),
+            if since_promotion_s >= 10.0 {
+                f.push(format!(
+                    "immediate: the replacement was ready {since_promotion_s:.1} s after the promotion, past the 10 s loop guard"
+                ));
+            }
+            wait(Duration::from_secs(20), || {
+                ch.sup()["records"]
+                    .as_array()
+                    .and_then(|a| a.get(n))
+                    .cloned()
+            })
+            .ok_or("no record for the second kill")?
+        } else {
+            // Case 8: a page joining now carries the replacement's flags (case 6: the
+            // message, never the clock; case 7: none).
+            match late_join(&ch, ready_at) {
+                Ok((timers, after_ms)) => {
+                    info["lateJoin"] = json!({"afterReadyMs": after_ms, "flaggedTimers": timers});
+                    let has = |id: &str| timers.iter().any(|t| t == id);
+                    if has("clock") {
+                        f.push(format!("case 8: the late page flags the clock: {timers:?}"));
+                    }
+                    if auto_hide && !has("message") {
+                        f.push(format!(
+                            "case 8: the late page must carry the message flag: {timers:?}"
+                        ));
+                    }
+                    if !auto_hide && !timers.is_empty() {
+                        f.push(format!(
+                            "case 8: the late page carries no flag, got {timers:?}"
+                        ));
+                    }
+                }
+                Err(e) => f.push(e),
+            }
+            // `kill` waits past the loop guard (≥ 10 s after the promotion).
+            let r2 = kill(&ch)?;
+            info["secondKillAfterPromotionS"] = json!(
+                r2["detectedNs"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .saturating_sub(promoted_ns) as f64
+                    / 1e9
+            );
+            r2
+        };
+        info["secondKill"] = r2.clone();
+        let want_path = if immediate { "cold" } else { "warm" };
+        if r2["path"] != want_path {
+            f.push(format!(
+                "second kill: expected the {want_path} path ({}), got {r2}",
+                if immediate {
+                    "loop guard"
+                } else {
+                    "past the loop guard"
+                }
+            ));
         }
-        let n = records(&ch.sup());
-        ch.e.ctl(&["kill-renderer"])?;
-        let r2 = wait(Duration::from_secs(20), || {
-            ch.sup()["records"]
-                .as_array()
-                .and_then(|a| a.get(n))
-                .cloned()
-        })
-        .ok_or("no record for the second kill")?;
-        // Recorded, not asserted: see the module doc (loop guard vs case 6).
-        info["secondKillPath"] = r2["path"].clone();
         let fl = flags(&r2);
         info["secondKillFlags"] = json!(fl);
         if fl.iter().any(|x| x.contains("clock")) || ind.contains("clock") {
@@ -669,11 +716,33 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
         "recovery/basketball-case5-ticker-dwell",
         Box::new(|port| case5(p, port)),
     ));
-    for (n, hide) in [
-        ("recovery/basketball-case6-expired-message", true),
-        ("recovery/basketball-case7-message-control", false),
+    // C8, ADR 0070: each with the second kill inside the loop guard (cold) and past it (warm).
+    for (n, hide, immediate) in [
+        (
+            "recovery/basketball-case6-expired-message-immediate",
+            true,
+            true,
+        ),
+        (
+            "recovery/basketball-case6-expired-message-after-guard",
+            true,
+            false,
+        ),
+        (
+            "recovery/basketball-case7-message-control-immediate",
+            false,
+            true,
+        ),
+        (
+            "recovery/basketball-case7-message-control-after-guard",
+            false,
+            false,
+        ),
     ] {
-        all.push((n, Box::new(move |port| message_case(p, port, hide, n))));
+        all.push((
+            n,
+            Box::new(move |port| message_case(p, port, hide, immediate, n)),
+        ));
     }
     for (n, standby) in [
         ("recovery/basketball-addpoints-257-warm", true),

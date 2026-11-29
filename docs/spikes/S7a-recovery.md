@@ -96,14 +96,15 @@ recovery and no false `PaintStall`. All 16 functional cases below passed.
 | `probe-static-declared-exact` | declared `time: none` → Exact after the rebuild, unflagged second kill |
 | `probe-timed-undeclared-inexact` | undeclared → Ready-inexact, `self` flagged, clock behind by ≈ the replay age |
 | `probe-timed-false-declaration-caught` | negative control: a false `time: none` claims Exact, and the harness sees the clock shortfall |
-| Basketball cases 1, 2, 3, 5, 6, 7 (§2.13.6) | kill → rebuild → wait → second kill; indicator before each kill; per-timer flags; case 8 (late host-bus page carries the replacement's flags) inside 6 and 7 |
+| Basketball cases 1, 2, 3, 5 (§2.13.6) | kill → rebuild → wait → second kill; indicator before each kill; per-timer flags |
+| `case6-expired-message-{immediate,after-guard}`, `case7-message-control-{immediate,after-guard}` | second kill ≤ 100 ms after the replacement is ready → cold (loop guard); ≥ 10 s after the promotion → warm; flags on both (case 6 the timed message, case 7 none, never the clock); case 8 (a late host-bus page carries the replacement's flags) in `after-guard` (ADR 0070) |
 | `addpoints-257-{warm,cold}`, `startclock-{warm,cold}` | receiver crops: 267 on fresh paints for 2 s; the clock exact (warm) or flagged with L (cold) |
 | `static-scene` | 60 s in CI (600 s in the kit): no false `PaintStall`, and the paint probe gets a paint (`invalidate` under external begin-frame) |
 | `poison-action`, `output-recycle`, `warm-and-loop-guard`, `cold-no-standby` | K3b, K5 stuck/K6, loop guard, cold path |
 
 Not covered: what a second *rendering* page shows in case 8, because M1 has no capture for it
-(`TODO(M1)`). Cases 6 and 7 record the second kill's path but do not assert it (the PLAN
-contradiction between the loop guard and case 6's "warm", raised on PR #2).
+(`TODO(M3)`, the web outputs; ADR 0070). The receiver reference engine never runs beside the
+case under test: it renders its crops before the case and judges clock samples after it.
 
 ## Coverage
 
