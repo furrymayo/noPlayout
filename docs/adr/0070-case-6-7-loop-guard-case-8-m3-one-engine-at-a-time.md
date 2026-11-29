@@ -1,4 +1,4 @@
-# 0070. Cases 6/7 second kill: the loop guard wins; case 8's picture check moves to M3; one engine at a time in the harness
+# 0070. Cases 6/7 second kill: the loop guard wins; case 8's picture check moves to M3; one engine at a time in the harness; the dump writes off the sender thread
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-28
@@ -21,6 +21,16 @@
    reference engine beside the case's engine, and a D-024 re-run started the fresh engine
    before stopping the old one. On the 3-vCPU runner that is two engines, each with an active
    and a standby renderer, and the starved host raised false K2g recoveries with no injection.
+4. **Windows sender stalls with no host stall** (C1). In M1 the sender's sink is `DumpSink`,
+   which created, wrote and closed one file per plane per slot inside `submit`. On the
+   Windows runners that takes over 250 ms now and then: on the two runs at 6ec8a98 and 68e78f1,
+   78 of 92 `SenderStall` events had no harness host-stall witness entry within ±3 s, and the
+   in-memory oracle unit test `clean_dump_passes_the_mode_a_row` failed three attempts in a
+   row on `SenderStall { plane: "fill", in_flight_ms: 251 }`. The stall detector (§5.4) is
+   meant to see a stalled NDI sender, not the test dump's file system. The K6 on the
+   `addpoints-257-warm` reference engine is a different thing: the whole host stopped (the
+   witness saw 482 ms at the K6 and 1534 ms two seconds later; the renderer's Pong was late
+   too), and the reference then never settled.
 
 ## Decision
 
@@ -47,6 +57,16 @@
    sample that matches nothing in its window now prints what the slot shows: the nearest
    reference value within ±1 s and its distance in displayed units (the ±1 unit window is
    unchanged, D-015 Q1).
+4. **`DumpSink` writes on its own thread** behind a bounded queue of 16 slots (≈ 267 ms at
+   59.94). `submit` hands the snapshot's pixels over and returns; a queue that stays full
+   blocks `submit` again, so a dump that cannot keep up still shows as a stalled sender. The
+   2 s / 250 ms thresholds and the detector are unchanged. Regression test:
+   `a_slow_dump_file_system_does_not_stall_the_sender` (300 ms per file, `submit` < 100 ms,
+   every file written in order).
+5. **A receiver reference engine that recovered is replaced** once: it is never killed, so
+   a recovery on it is the host's. Its work is discarded and redone on a fresh reference; the
+   first one's records are counted in the D-024 re-run summary as `<case> (reference)`. A
+   second recovery fails the case.
 
 ## Consequences
 
@@ -56,5 +76,10 @@
 - Clock checks need a second reference start per clock case (a few seconds). Receiver clock
   failures name the value shown, so the cause (skew, sampling across the switch slot, or the
   reference) can be told apart from the log alone.
+- Dump timings move off the sender: a dump file system slower than the slot rate for more
+  than 16 slots still stalls the sender. M2's `NdiSink` replaces `DumpSink` behind the same
+  lanes, so on air the detector sees the NDI send, as §5.4 intends.
+- A host that freezes for over a second (Windows CI) can still recycle a case's output (K6);
+  D-024 re-runs that case, and now its reference too. Those re-runs stay visible in the summary.
 - If macos-arm64 still fails in 2 of 3 push runs, D-025 (2) applies: Caleb chooses a larger
   runner or makes the lane informational.

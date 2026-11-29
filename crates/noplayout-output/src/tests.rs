@@ -245,6 +245,63 @@ fn blocked_sender_is_slow_not_the_clock() {
     assert!(v.last().unwrap().0 - v[0].0 >= 39);
 }
 
+/// C1 (ADR 0070 §4): a file system that takes 300 ms per file (Windows CI's real-time scan
+/// on file create/close) must not hold the sender in `submit`, which the 250 ms stall
+/// detector reads as a stalled NDI sender. The files still all land, in order.
+#[test]
+fn a_slow_dump_file_system_does_not_stall_the_sender() {
+    let dir = std::env::temp_dir().join(format!("np-dump-slow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    struct Rm(std::path::PathBuf);
+    impl Drop for Rm {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _rm = Rm(dir.clone());
+    let counters = Arc::new(Counters::default());
+    let px = Arc::new(Converted {
+        fill: vec![7; 4],
+        key: vec![9],
+    });
+    let mut sink =
+        crate::sink::DumpSink::create_with(&dir, Plane::Fill, vec![], Duration::from_millis(300))
+            .unwrap();
+    let mut longest = Duration::ZERO;
+    for k in 0..4 {
+        let meta = PaintMeta {
+            inc: 1,
+            paint_seq: k + 1,
+            painted_at_ns: 0,
+            width: 1,
+            height: 1,
+            stride: 4,
+        };
+        let s = Snapshot::new(k, 0, meta, false, px.clone(), 1, counters.clone());
+        let t = std::time::Instant::now();
+        sink.submit(Plane::Fill, &s).unwrap();
+        longest = longest.max(t.elapsed());
+    }
+    assert!(
+        longest < Duration::from_millis(100),
+        "submit waited on the file system: {longest:?}"
+    );
+    sink.finish().unwrap();
+    for k in 0..4u64 {
+        let raw = std::fs::read(dir.join(format!("fill/{k:08}.raw"))).unwrap();
+        assert_eq!(raw, vec![7; 4]);
+    }
+    let index = std::fs::read_to_string(dir.join("fill.jsonl")).unwrap();
+    let ks: Vec<u64> = index
+        .lines()
+        .map(|l| {
+            let rest = l.strip_prefix("{\"k\":").unwrap();
+            rest[..rest.find(',').unwrap()].parse().unwrap()
+        })
+        .collect();
+    assert_eq!(ks, vec![0, 1, 2, 3]);
+}
+
 #[test]
 fn newest_wins_and_partial_pairs_are_counted() {
     let counters = Arc::new(Counters::default());

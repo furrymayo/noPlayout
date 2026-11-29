@@ -54,7 +54,8 @@ newer (`held`), converts once into FILL (straight BGRA) + KEY (8-bit alpha), sta
 a one-deep newest-wins lane (`submit_blocked`, `pair_partial` counted exactly when a slot
 reaches one plane only). `DumpSink` (`--dump-paints <dir> --frames N [--dump-crop x,y,w,h]`,
 or the `NOPLAYOUT_DUMP_*` variables) writes `<plane>/<k>.raw` plus `<plane>.jsonl` with `k`,
-`tc`, the paint and `held`. 10 Hz monitor: `SenderStall` (250 ms) / `SenderStuck` (2 s);
+`tc`, the paint and `held`, on its own writer thread behind a 16-slot queue so a slow file
+system is not read as a stalled sender (Windows CI; ADR 0070 §4). 10 Hz monitor: `SenderStall` (250 ms) / `SenderStuck` (2 s);
 pacer: `PaintStall` when a paint probe is 250 ms unanswered (K2g); 1 Hz `OutputStats` to the
 engine. The engine sends `Activate{ring, inc, mode}` after `Configure`; the output retries
 the open for 2 s while the renderer creates the ring. `fault-inject` feature

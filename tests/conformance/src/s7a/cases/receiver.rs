@@ -133,7 +133,7 @@ struct Reference {
 }
 
 impl Reference {
-    fn start(p: &Paths, name: &str, port: u16) -> Result<Reference, String> {
+    fn open(p: &Paths, name: &str, port: u16) -> Result<Reference, String> {
         let ch = Channel::start_with(
             p,
             &format!("{name}-reference"),
@@ -144,12 +144,16 @@ impl Reference {
         )?;
         let data = json!({"homeScore": 0, "clockRunning": false, "gameClock": "10:00", "scoreFlash": false});
         ch.put(&sb_dir(p), SB, Some(&data.to_string()))?;
-        let mut r = Reference {
+        Ok(Reference {
             ch,
             scores: vec![],
             clocks: vec![],
-        };
-        // Calibration: the crops must see the digits.
+        })
+    }
+
+    /// The crops must see the digits.
+    fn calibrate(&mut self) -> Result<(), String> {
+        let r = self;
         let (a, b) = (r.score(10)?, r.score(267)?);
         if same(&a, &b) {
             return Err(format!(
@@ -162,7 +166,14 @@ impl Reference {
                 "calibration: the clock crop {CLOCK:?} does not tell 10:00 from 9:59"
             ));
         }
-        Ok(r)
+        Ok(())
+    }
+
+    /// The supervisor records of a reference that recovered (it is never killed, so any
+    /// recovery is the host's, e.g. K6 on a frozen Windows runner).
+    fn recoveries(&self) -> Option<Value> {
+        let r = self.ch.sup()["records"].clone();
+        r.as_array().is_some_and(|a| !a.is_empty()).then_some(r)
     }
 
     fn score(&mut self, n: u32) -> Result<Vec<u8>, String> {
@@ -419,6 +430,44 @@ fn records(v: &Value) -> usize {
     v["records"].as_array().map_or(0, Vec::len)
 }
 
+/// `work` on a calibrated reference engine, which is then stopped. A reference that recovered
+/// is no oracle: its work is discarded and done once more on a fresh reference (D-024; the
+/// first one's records go to `info["referenceReruns"]`, which the summary counts).
+fn with_reference<T>(
+    p: &Paths,
+    name: &str,
+    ports: [u16; 2],
+    info: &mut Value,
+    mut work: impl FnMut(&mut Reference) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut out = Err(String::new());
+    for (attempt, port) in ports.into_iter().enumerate() {
+        let mut r = Reference::open(p, name, port)?;
+        out = r.calibrate().and_then(|()| work(&mut r));
+        let recovered = r.recoveries();
+        let _ = r.stop();
+        match recovered {
+            Some(records) if attempt == 0 => {
+                if !info["referenceReruns"].is_array() {
+                    info["referenceReruns"] = json!([]);
+                }
+                if let Some(a) = info["referenceReruns"].as_array_mut() {
+                    a.push(
+                        json!({"records": records, "result": format!("{:?}", out.as_ref().err())}),
+                    );
+                }
+            }
+            Some(records) => {
+                return out.and(Err(format!(
+                    "the reference recovered twice (it is never killed): {records}"
+                )));
+            }
+            None => return out,
+        }
+    }
+    out
+}
+
 /// A case body: the channel is stopped whatever happens. One engine at a time (C6, ADR 0070):
 /// the reference renders the score crop first and stops; the case runs; if it sampled the
 /// clock, a reference starts again to judge those samples.
@@ -432,14 +481,9 @@ fn run(
     let mut f = Vec::new();
     let mut info = json!({});
     let r = (|| -> Result<(), String> {
-        let mut o = {
-            let mut reference = Reference::start(p, name, port + 40)?;
-            let score267 = reference.score(267);
-            let _ = reference.stop();
-            Oracle {
-                score267: score267?,
-                checks: vec![],
-            }
+        let mut o = Oracle {
+            score267: with_reference(p, name, [port + 40, port + 80], &mut info, |r| r.score(267))?,
+            checks: vec![],
         };
         let mut ch = Channel::start_with(p, name, port, standby, vec![], regions())?;
         let r = body(&mut ch, &mut o, &mut f, &mut info);
@@ -449,19 +493,25 @@ fn run(
         }
         ch.stop()?;
         if !o.checks.is_empty() {
-            // Its own port: the first reference's listener may still be closing.
-            let mut reference = Reference::start(p, name, port + 60)?;
+            // Its own ports: the first reference's listener may still be closing.
             let before = f.len();
-            for c in &o.checks {
-                match judge(&mut reference, c) {
-                    Ok(s) => info[c.key] = json!(s),
+            let checks = std::mem::take(&mut o.checks);
+            let mut judged = json!({});
+            let verdicts = with_reference(p, name, [port + 60, port + 100], &mut info, |r| {
+                Ok(checks.iter().map(|c| judge(r, c)).collect::<Vec<_>>())
+            })?;
+            for (c, v) in checks.iter().zip(verdicts) {
+                match v {
+                    Ok(s) => judged[c.key] = json!(s),
                     Err(e) => f.push(format!("{}: {e}", c.label)),
                 }
+            }
+            if let (Some(dst), Some(src)) = (info.as_object_mut(), judged.as_object()) {
+                dst.extend(src.clone());
             }
             if f.len() > before && before == 0 {
                 f.push(diagnosis);
             }
-            let _ = reference.stop();
         }
         r
     })();

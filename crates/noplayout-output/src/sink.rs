@@ -7,7 +7,7 @@
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -86,6 +86,7 @@ impl Snapshot {
         }
     }
 
+    #[cfg(test)]
     pub fn plane(&self, p: Plane) -> &[u8] {
         match p {
             Plane::Fill => &self.pixels.fill,
@@ -250,37 +251,93 @@ pub fn parse_crop(s: &str) -> Result<[u32; 4], String> {
 /// Writes each slot to `<dir>/<plane>/<k>.raw` plus one JSON line in `<dir>/<plane>.jsonl`
 /// (`k`, `tc`, the paint, `held`, geometry). FILL is BGRA, KEY one byte per pixel. With a crop
 /// list, only those rectangles are written, row by row in list order.
+///
+/// The files are written on the sink's own thread behind a bounded queue of [`DUMP_QUEUE`]
+/// slots: a file system that is slow to create or close a file (the real-time scan on Windows
+/// CI) does not read as a stalled sender. A queue that stays full still blocks `submit`, so a
+/// dump that cannot keep up is still seen as one (ADR 0070 §4).
 pub struct DumpSink {
-    dir: PathBuf,
-    index: BufWriter<File>,
-    crop: Crop,
+    tx: Option<std::sync::mpsc::SyncSender<DumpJob>>,
+    writer: Option<std::thread::JoinHandle<io::Result<()>>>,
+}
+
+/// Slots a dump may run behind its sender before `submit` blocks.
+pub const DUMP_QUEUE: usize = 16;
+
+struct DumpJob {
+    k: u64,
+    tc_100ns: i64,
+    inc: u64,
+    paint_seq: u64,
+    painted_at_ns: u64,
+    held: bool,
+    width: u32,
+    height: u32,
+    pixels: Arc<Converted>,
 }
 
 impl DumpSink {
     pub fn create(dir: &Path, plane: Plane, crop: Crop) -> io::Result<Self> {
+        Self::create_with(dir, plane, crop, std::time::Duration::ZERO)
+    }
+
+    /// `slow`: extra time each file takes, standing in for a slow file system (tests).
+    pub(crate) fn create_with(
+        dir: &Path,
+        plane: Plane,
+        crop: Crop,
+        slow: std::time::Duration,
+    ) -> io::Result<Self> {
         std::fs::create_dir_all(dir.join(plane.label()))?;
         let index = BufWriter::new(File::create(dir.join(format!("{}.jsonl", plane.label())))?);
+        let dir = dir.join(plane.label());
+        let (tx, rx) = std::sync::mpsc::sync_channel::<DumpJob>(DUMP_QUEUE);
+        let writer = std::thread::Builder::new()
+            .name(format!("dump-{}", plane.label()))
+            .spawn(move || write_dump(&dir, plane, &crop, index, &rx, slow))?;
         Ok(Self {
-            dir: dir.join(plane.label()),
-            index,
-            crop,
+            tx: Some(tx),
+            writer: Some(writer),
         })
+    }
+
+    /// Stop the writer and return its result (the first write error, if any).
+    fn join(&mut self) -> io::Result<()> {
+        self.tx = None;
+        match self.writer.take().map(std::thread::JoinHandle::join) {
+            None => Ok(()),
+            Some(Ok(r)) => r,
+            Some(Err(_)) => Err(io::Error::other("the dump writer panicked")),
+        }
     }
 }
 
-impl FrameSink for DumpSink {
-    fn submit(&mut self, plane: Plane, s: &Snapshot) -> io::Result<()> {
-        let bpp: usize = match plane {
-            Plane::Fill => 4,
-            Plane::Key => 1,
+fn write_dump(
+    dir: &Path,
+    plane: Plane,
+    crop: &Crop,
+    mut index: BufWriter<File>,
+    rx: &std::sync::mpsc::Receiver<DumpJob>,
+    slow: std::time::Duration,
+) -> io::Result<()> {
+    let bpp: usize = match plane {
+        Plane::Fill => 4,
+        Plane::Key => 1,
+    };
+    for s in rx {
+        if !slow.is_zero() {
+            std::thread::sleep(slow);
+        }
+        let data = match plane {
+            Plane::Fill => &s.pixels.fill,
+            Plane::Key => &s.pixels.key,
         };
-        let data = s.plane(plane);
         let (w, h) = (s.width as usize, s.height as usize);
-        let mut f = BufWriter::new(File::create(self.dir.join(format!("{:08}.raw", s.k)))?);
-        if self.crop.is_empty() {
+        let mut f = BufWriter::new(File::create(dir.join(format!("{:08}.raw", s.k)))?);
+        if crop.is_empty() {
             f.write_all(data)?;
         } else {
-            for &[x, y, cw, ch] in &self.crop {
+            for &[x, y, cw, ch] in crop {
                 let (x, y) = (x as usize, y as usize);
                 let cw = (cw as usize).min(w.saturating_sub(x));
                 let ch = (ch as usize).min(h.saturating_sub(y));
@@ -291,8 +348,9 @@ impl FrameSink for DumpSink {
             }
         }
         f.flush()?;
+        drop(f);
         writeln!(
-            self.index,
+            index,
             "{{\"k\":{},\"tc\":{},\"inc\":{},\"paintSeq\":{},\"paintedAt\":{},\"held\":{},\"width\":{},\"height\":{},\"bpp\":{},\"crop\":{:?}}}",
             s.k,
             s.tc_100ns,
@@ -303,14 +361,46 @@ impl FrameSink for DumpSink {
             s.width,
             s.height,
             bpp,
-            self.crop
+            crop
         )?;
         // Per line, so a harness can follow the dump while it is written (S7a).
-        self.index.flush()
+        index.flush()?;
+    }
+    index.flush()
+}
+
+impl FrameSink for DumpSink {
+    fn submit(&mut self, _plane: Plane, s: &Snapshot) -> io::Result<()> {
+        let job = DumpJob {
+            k: s.k,
+            tc_100ns: s.tc_100ns,
+            inc: s.inc,
+            paint_seq: s.paint_seq,
+            painted_at_ns: s.painted_at_ns,
+            held: s.held,
+            width: s.width,
+            height: s.height,
+            pixels: s.pixels.clone(),
+        };
+        let sent = self.tx.as_ref().map(|tx| tx.send(job));
+        match sent {
+            Some(Ok(())) => Ok(()),
+            // The writer stopped on an error: report it.
+            _ => match self.join() {
+                Ok(()) => Err(io::Error::other("the dump writer stopped")),
+                Err(e) => Err(e),
+            },
+        }
     }
 
     fn finish(&mut self) -> io::Result<()> {
-        self.index.flush()
+        self.join()
+    }
+}
+
+impl Drop for DumpSink {
+    fn drop(&mut self) {
+        let _ = self.join();
     }
 }
 

@@ -604,6 +604,14 @@ fn run() -> Result<bool, String> {
             work: work.join("s7a"),
         };
         for c in s7a::cases::ci(&paths, 18800, &want) {
+            // A receiver reference engine that recovered was replaced (D-024, ADR 0070 §4).
+            for r in c.info["referenceReruns"].as_array().into_iter().flatten() {
+                reruns.push(json!({
+                    "name": format!("{} (reference)", c.name),
+                    "firstRunRecoveries": r["records"],
+                    "rerunRecoveries": [],
+                }));
+            }
             match c.pending() {
                 Some(why) => {
                     println!("pend {}: {why}", c.name);
