@@ -1555,6 +1555,21 @@ mod tests {
             k3_outcome(&hung(), &hung(), 2_000),
             Some((3_000, K3bStep::K3b))
         );
+        // K3a seen late (local `recovery/poison-action`: the first-beat allowance held it to
+        // 1,315 ms of silence): the ruling still waits for 1.5 s of silence.
+        let stuck = Some(Standby {
+            before: true,
+            stale: true,
+        });
+        let ms = Duration::from_millis;
+        assert_eq!(
+            k3b_step(Some(ms(1_415)), BEAT_DEADLINE, stuck),
+            K3bStep::Wait
+        );
+        assert_eq!(
+            k3b_step(Some(ms(1_519)), BEAT_DEADLINE, stuck),
+            K3bStep::K3b
+        );
     }
 
     #[test]

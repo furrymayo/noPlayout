@@ -54,7 +54,11 @@ left these questions open:
    at the 2 s line during a load). Inside the window, the active beating again ends the watch
    with no failure, and the standby applying past the action is a plain K3a at once
    (warm-promoted). At the end, a standby still before the action and silent for more than
-   its 500 ms deadline is K3b; one still beating is K3a. The pending map is
+   its 500 ms deadline is K3b; one still beating is K3a. The window is measured on the
+   active's silence, not from the tick that saw K3a: when K3a itself is seen late (inside the
+   2 s first-beat allowance after a configure, promotion or first load), the ruling can come
+   less than 1 s after that tick, but never before the same 1.5 s of silence, and never on
+   the K3a tick. The pending map is
    used, not "dispatched past `lastAppliedSeq`", because a page rebuilt by replay does not
    advance `lastAppliedSeq` for replayed entries (ADR 0062). Comparing applied seqs alone
    quarantined an innocent `playAction` after a cold restore under load in the first local
