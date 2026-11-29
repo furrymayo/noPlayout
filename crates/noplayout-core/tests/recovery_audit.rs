@@ -239,10 +239,44 @@ fn basketball_original_paths_and_complete_bytes_are_unchanged_only_two_sidecars_
         expected
     );
 }
+/// A temp dir removed when dropped, so a failing assertion cannot leave it behind.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(prefix: &str) -> TempDir {
+        let p = std::env::temp_dir().join(format!("{prefix}-{}", noplayout_core::new_token()));
+        fs::create_dir_all(&p).unwrap();
+        TempDir(p)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn temp_dir_is_removed_on_panic() {
+    let path = std::sync::Mutex::new(PathBuf::new());
+    let r = std::panic::catch_unwind(|| {
+        let dir = TempDir::new("audit-guard");
+        *path.lock().unwrap() = dir.0.clone();
+        panic!("planted failure");
+    });
+    assert!(r.is_err());
+    let p = path.into_inner().unwrap();
+    assert!(
+        !p.as_os_str().is_empty() && !p.exists(),
+        "{p:?} left behind"
+    );
+}
+
 #[test]
 fn audit_rejects_planted_unlisted_timer_and_unused_declaration_and_corrupt_entries() {
-    let root = std::env::temp_dir().join(format!("audit-{}", noplayout_core::new_token()));
-    fs::create_dir_all(&root).unwrap();
+    // Declared first and bound for the whole test: dropped last, also on a panic.
+    let dir = TempDir::new("audit");
+    let root = dir.0.clone();
     for path in files(&package()).unwrap() {
         fs::create_dir_all(root.join(&path).parent().unwrap()).unwrap();
         fs::copy(package().join(&path), root.join(path)).unwrap();
@@ -279,7 +313,8 @@ fn audit_rejects_planted_unlisted_timer_and_unused_declaration_and_corrupt_entri
     bad.occurrences[0].timer = Some("bball-scorebug/unknown".into());
     bad.occurrences[0].reason = None;
     assert!(validate(&root, &bad, &d).is_err());
-    fs::remove_dir_all(root).unwrap();
+    drop(dir);
+    assert!(!root.exists());
 }
 #[test]
 fn scan_preserves_identical_lines_and_same_line_occurrences_and_covers_pattern_families() {
@@ -337,7 +372,8 @@ fn probe_static_has_no_patterns_and_timed_stays_undeclared() {
         serde_json::from_slice(&fs::read(root.join("probe-timed/probe-timed.ograf.json")).unwrap())
             .unwrap();
     assert!(timed_manifest.get("v_noplayout").is_none());
-    // TODO(M1/B4): a real paint-level false-time:none negative control remains pending.
+    // The paint-level false-`time: none` negative control is the conformance case
+    // `recovery/probe-timed-false-declaration-caught`.
 }
 #[test]
 #[ignore]
