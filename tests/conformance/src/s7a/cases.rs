@@ -4,7 +4,9 @@
 //!
 //! [`ci`] (CI on every lane, through `cargo xtask conformance`; also `s7a --cases`):
 //! - K2 and K2g injection (unix): one warm promotion each, the picture restored; K2g with the
-//!   oracle's rAF advancing and on a static scene (rAF stopped);
+//!   oracle's rAF advancing and on a static scene (rAF stopped). A K2g run with no record
+//!   whose paints kept reaching the ring after the GPU process was stopped reports `pending
+//!   (ADR 0077)` (the stall never reached the paint path, macos-x64 CI), never ok;
 //! - probe declarations: `probe-static` declared → *Exact* after the rebuild and the live state
 //!   after the second kill; `probe-timed` undeclared → *Ready, inexact*, the record flags its
 //!   `self` timer and the clock is behind by ≈ the replay age; `probe-timed` with a false
@@ -62,6 +64,24 @@ fn pending(name: &'static str, why: &str) -> Case {
         failures: vec![],
         info: json!({ "pending": why }),
     }
+}
+
+/// ADR 0077: fresh paints the output must still see from 1 s after the GPU process was
+/// stopped before a K2g case with no K2g record counts as "the stall never reached the paint
+/// path" (macos-x64 CI: EGL fails and Chromium composites without that process). A bitten
+/// stall freezes `paintSeq` (0 new paints); ~8 paints/s even on a starved runner.
+pub const K2G_UNBITTEN_PAINTS: u64 = 10;
+
+/// `Some(pending reason)` when a K2g case's GPU stall provably did not stop paints: no K2g
+/// record and paints kept reaching the ring. A stall that bites and goes undetected stays a FAIL.
+fn k2g_not_exercised(run: &Value) -> Option<String> {
+    let after = run["paintsAfterStop"].as_u64()?;
+    (run["path"].is_null() && after >= K2G_UNBITTEN_PAINTS).then(|| {
+        format!(
+            "pending (ADR 0077): the GPU-process stall did not stop paints on this runner \
+             ({after} fresh paints after the stop; GPU process not in the paint path, STATUS.md)"
+        )
+    })
 }
 
 fn wait<T>(within: Duration, mut f: impl FnMut() -> Option<T>) -> Option<T> {
@@ -346,11 +366,16 @@ fn probe_case(p: &Paths, port: u16, name: &'static str, which: Probe) -> Case {
 /// One injection of `kind` through the timing machinery, asserted functionally only.
 fn injected(p: &Paths, kind: Kind, port: u16, name: &'static str) -> Case {
     let s = super::series(p, kind, 1, port, false);
+    let run = &s["runs"][0];
+    if let Some(why) = k2g_not_exercised(run) {
+        let mut c = pending(name, &why);
+        c.info["run"] = run.clone();
+        return c;
+    }
     let mut f = Vec::new();
     if let Some(e) = s["setupError"].as_str() {
         f.push(e.to_owned());
     }
-    let run = &s["runs"][0];
     if let Some(e) = run["error"].as_str() {
         f.push(e.to_owned());
     }
@@ -832,5 +857,24 @@ mod tests {
             info: serde_json::json!({}),
         };
         assert_eq!(ran.pending(), None);
+    }
+
+    #[test]
+    fn a_k2g_stall_that_never_stopped_paints_is_pending_one_that_bit_still_fails() {
+        use serde_json::json;
+        // macos-x64 CI shape: no record, the output saw 170 fresh paints after the stop.
+        let unbitten = json!({"path": null, "error": "no K2g record within 20 s",
+                              "paintsAfterStop": 170});
+        let why = super::k2g_not_exercised(&unbitten).expect("pending");
+        assert!(why.starts_with("pending (ADR 0077): "), "{why}");
+        // The stall bit (paints froze) and nothing detected it: a real miss, not pending.
+        let missed = json!({"path": null, "error": "no K2g record within 20 s",
+                            "paintsAfterStop": 0});
+        assert_eq!(super::k2g_not_exercised(&missed), None);
+        let few = json!({"path": null, "paintsAfterStop": super::K2G_UNBITTEN_PAINTS - 1});
+        assert_eq!(super::k2g_not_exercised(&few), None);
+        // Detected: never pending, whatever the paints did.
+        let detected = json!({"path": "warm", "paintsAfterStop": null});
+        assert_eq!(super::k2g_not_exercised(&detected), None);
     }
 }

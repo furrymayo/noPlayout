@@ -428,6 +428,31 @@ pub fn tree_text(pid: u32) -> String {
     )
 }
 
+/// The GL/ANGLE/GPU-mode switches on `pid`'s command line (K2g diagnostics on macOS CI).
+#[cfg(unix)]
+pub fn gl_flags(pid: u32) -> Vec<String> {
+    ps_rows()
+        .into_iter()
+        .find(|(c, _, _)| *c == pid)
+        .map(|(_, _, cmd)| {
+            cmd.split_whitespace()
+                .filter(|a| {
+                    [
+                        "--use-gl",
+                        "--use-angle",
+                        "--disable-gpu",
+                        "--gpu-",
+                        "--enable-gpu",
+                    ]
+                    .iter()
+                    .any(|p| a.starts_with(p))
+                })
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(unix)]
 pub fn signal(pid: u32, sig: &str) -> Result<(), String> {
     let st = std::process::Command::new("kill")
@@ -500,6 +525,13 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
                     threads(pid),
                     threads(gpu)
                 );
+            } else {
+                // macos-x64 CI: EGL fails there and the stop often does not stop paints. Which
+                // GPU process was stopped and in which GL mode, from its command line.
+                eprintln!(
+                    "s7a: K2g stopped pid {gpu} of {pids:?} (browser {pid}); gpu flags {:?}",
+                    gl_flags(gpu)
+                );
             }
             Ok((t0, Some(gpu)))
         }
@@ -534,6 +566,10 @@ pub struct RunResult {
     /// On a failed run: the slots from 300 ms before `t0`, as `[k, patch B n, paintSeq,
     /// patch P correct]`, at most 400, for diagnosis.
     pub trace: Option<Value>,
+    /// K2g/K2g-static with no record: fresh paints the output still received from 1 s after
+    /// the GPU process was stopped. Non-zero = the stall never reached the paint path
+    /// (ADR 0077), so there was nothing to detect.
+    pub paints_after_stop: Option<u32>,
 }
 
 /// The dumped slots around an injection (see [`RunResult::trace`]).
@@ -566,6 +602,7 @@ impl RunResult {
             "standbyIndicator": self.indicator,
             "standbyEligibility": self.eligibility,
             "error": self.error,
+            "paintsAfterStop": self.paints_after_stop,
             "trace": self.trace,
         })
     }
@@ -629,6 +666,11 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     if rec.is_null() {
         r.error = Some(format!("no {} record within 20 s", kind.record()));
         r.trace = trace(ch, t0);
+        if matches!(kind, Kind::K2g | Kind::K2gStatic)
+            && let Some(e) = ch.epoch()
+        {
+            r.paints_after_stop = Some(dump::paints_since(&ch.frames, &e, t0 + 1_000_000_000));
+        }
         return r;
     }
     if rec["kind"] != kind.record() {

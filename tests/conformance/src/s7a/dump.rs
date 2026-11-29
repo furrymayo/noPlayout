@@ -268,6 +268,21 @@ impl Windows {
     }
 }
 
+/// Fresh paints (distinct, increasing `paintSeq`) in the slots dumped at or after `from_ns`.
+/// A GPU stall that bites freezes `paintSeq`; a stall that does not reach the paint path
+/// leaves it climbing (macos-x64 CI, ADR 0077).
+pub fn paints_since(frames: &[Frame], e: &Epoch, from_ns: u64) -> u32 {
+    let mut last: Option<u64> = None;
+    let mut n = 0;
+    for f in frames.iter().filter(|f| e.t(f.k) >= from_ns) {
+        if last.is_some_and(|l| f.paint_seq > l) {
+            n += 1;
+        }
+        last = Some(last.map_or(f.paint_seq, |l| l.max(f.paint_seq)));
+    }
+    n
+}
+
 /// One injection's outcome at the output (PLAN §2.13.1 t1, held frames, arrival gaps).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outage {
@@ -393,6 +408,24 @@ mod tests {
             v.push(fr(k, b, true));
         }
         v
+    }
+
+    #[test]
+    fn paints_since_counts_fresh_paints_after_the_stop_and_none_when_frozen() {
+        let at = |k: u64, seq: u64| Frame {
+            k,
+            b: None,
+            probe: None,
+            paint_seq: seq,
+        };
+        // A stall that bites: paintSeq frozen from slot 100 on.
+        let frozen: Vec<Frame> = (0..400).map(|k| at(k, k.min(100))).collect();
+        // A stall that missed the paint path: a new paint every 8 slots throughout.
+        let climbing: Vec<Frame> = (0..400).map(|k| at(k, k / 8)).collect();
+        let from = E.t(160);
+        assert_eq!(paints_since(&frozen, &E, from), 0);
+        assert_eq!(paints_since(&climbing, &E, from), 29);
+        assert_eq!(paints_since(&[], &E, from), 0);
     }
 
     #[test]

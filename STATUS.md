@@ -199,10 +199,18 @@ switch-slot sampling. Fix (ADR 0074): every S7a clock sample is judged at its pa
 action's engine slot (`dispatched.slot`, additive in the ctl answer). The ±1-unit window is
 unchanged; a failure prints the paint age.
 
-**macos-x64 `recovery/k2g-gpu-stall-raf-advancing` (PR run 46278795413, once):** "no K2g record
-within 20 s"; the renderer kept painting through the injected GPU stall (the runner's GPU
-process exited and CEF went on painting). Informational lane; seen once, not investigated
-further.
+**macos-x64 K2g cases, "no K2g record within 20 s" (ADR 0077):** 14 case failures in 12 of
+18 x64 runs of PR #2. In 13 the output kept receiving fresh paints (`paintSeq` +≈170 in 20 s)
+after the harness stopped the active renderer's GPU process: Chromium's GPU process fails EGL
+initialisation on that runner and the paints don't go through it, so there was no stall to
+detect. Those now report `pending (ADR 0077)`; a stall that freezes paints and goes undetected
+still fails (the 14th, head 1b9a869, was one, on arm64 too). The macOS K2g gate is the
+M2-mini series (D-026, D-027). Open for M2: why the GPU process is not in the paint path there
+(the injection now logs the stopped helper's GL switches).
+
+**macos-arm64 `recovery/basketball-startclock-warm` (9e83bf9, both runs; informational lane,
+D-027):** clock off by up to 3 tenths at a fresh paint, on the 3-vCPU runner only; the Mac
+Studio (×3) and the M2 mini don't show it. For the M2 hardware run.
 
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
 warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison
