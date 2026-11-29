@@ -100,12 +100,44 @@ mod os {
         // SAFETY: no preconditions; returns early only on interruption.
         unsafe { mach_wait_until(ticks) };
     }
-    // TODO(M2): S1a saw one late pacer wake (9–26 ms) a minute under this QoS class; if the M2
-    // mini shows it too, use THREAD_TIME_CONSTRAINT_POLICY (docs/spikes/S1a-paint-pacing.md).
+    // S1a saw one late pacer wake (9–26 ms) a minute under this QoS class, and a process with
+    // no Aqua session (CI runners, a gateway shell) has its timers coalesced: the pacer woke
+    // ~128 ms late and skipped most slots. Periodic threads use the time-constraint policy
+    // instead ([`elevate_periodic`], ADR 0071).
     pub fn elevate() -> bool {
         const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
         // SAFETY: affects only the calling thread.
         unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) == 0 }
+    }
+    /// `THREAD_TIME_CONSTRAINT_POLICY` for a thread that wakes once per `period_ns` and runs
+    /// for at most `computation_ns` of it, done within `constraint_ns` of the wake.
+    pub fn elevate_periodic(period_ns: u64, computation_ns: u64, constraint_ns: u64) -> bool {
+        let (n, d) = timebase();
+        let ticks = |ns: u64| {
+            (u128::from(ns) * u128::from(d) / u128::from(n)).min(u128::from(u32::MAX)) as u32
+        };
+        let mut p = libc::thread_time_constraint_policy {
+            period: ticks(period_ns),
+            computation: ticks(computation_ns),
+            constraint: ticks(constraint_ns),
+            preemptible: 1,
+        };
+        // SAFETY: a valid policy struct of the flavor's size, for the calling thread's port
+        // (pthread_mach_thread_np returns it without a new port right).
+        let kr = unsafe {
+            libc::thread_policy_set(
+                libc::pthread_mach_thread_np(libc::pthread_self()),
+                libc::THREAD_TIME_CONSTRAINT_POLICY as libc::thread_policy_flavor_t,
+                (&raw mut p).cast(),
+                libc::THREAD_TIME_CONSTRAINT_POLICY_COUNT,
+            )
+        };
+        if kr == libc::KERN_SUCCESS {
+            true
+        } else {
+            elevate();
+            false
+        }
     }
 }
 
@@ -146,6 +178,9 @@ mod os {
             libc::pthread_setschedparam(libc::pthread_self(), libc::SCHED_FIFO, &p) == 0
                 || libc::setpriority(libc::PRIO_PROCESS, 0, -10) == 0
         }
+    }
+    pub fn elevate_periodic(_period_ns: u64, _computation_ns: u64, _constraint_ns: u64) -> bool {
+        elevate()
     }
 }
 
@@ -207,6 +242,9 @@ mod os {
         // SAFETY: affects only the calling thread.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != 0 }
     }
+    pub fn elevate_periodic(_period_ns: u64, _computation_ns: u64, _constraint_ns: u64) -> bool {
+        elevate()
+    }
 }
 
 /// Machine-wide monotonic time in ns.
@@ -217,6 +255,15 @@ pub fn mono_ns() -> u64 {
 /// Raise the calling thread to the real-time class PLAN §5.1 names. `false` if refused.
 pub fn elevate_current_thread() -> bool {
     os::elevate()
+}
+
+/// Raise a thread that wakes once per `period_ns` (the pacer, the begin-frame thread). On
+/// macOS that is `THREAD_TIME_CONSTRAINT_POLICY` (computation a quarter of the period, done
+/// within half of it), which no session state coalesces; `false` if refused, in which case
+/// the thread is left as [`elevate_current_thread`] leaves it. Elsewhere the same as
+/// [`elevate_current_thread`] (ADR 0071).
+pub fn elevate_periodic(period_ns: u64) -> bool {
+    os::elevate_periodic(period_ns, period_ns / 4, period_ns / 2)
 }
 
 /// Spin margin after the OS timer (PLAN §5.1: deadline − 0.5 ms, then spin).
@@ -276,6 +323,17 @@ mod tests {
                 assert!(k == 0 || t_k(1000, k - 1, r) < 1000 + now);
             }
         }
+    }
+
+    /// ADR 0071: the time-constraint policy is granted to an unprivileged thread on macOS (a
+    /// refusal would leave the pacer to timer coalescing outside an Aqua session).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_grants_the_time_constraint_policy() {
+        let granted = std::thread::spawn(|| elevate_periodic(Rate::P5994.period_ns()))
+            .join()
+            .unwrap();
+        assert!(granted);
     }
 
     #[test]

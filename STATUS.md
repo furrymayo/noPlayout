@@ -63,9 +63,11 @@ the open for 2 s while the renderer creates the ring. `fault-inject` feature
 tc-bump, block-fill/key (injections 1–6 and 8; 7 is the fixture's). Unit tests drive the
 real pacer against an in-process ring. Gaps: the engine only logs `PaintStall`/`SenderStuck`
 until the supervisor (task 8) acts on them; the program monitor tap is M2 task 5 (`TODO(M2)`)
-and the divergence thread is M6 task 1 (`TODO(M6)`, §2.13.4). On the Mac Studio from a gateway shell the pacer wakes up to 64–81 ms
-late and skips most slots: that is the known degraded timer, not reference evidence; timing
-runs go through the Terminal `.command` path (task 7) and bind on the M2 mini (D-020).
+and the divergence thread is M6 task 1 (`TODO(M6)`, §2.13.4). On the Mac Studio from a gateway shell, and on the macOS CI
+runners, the pacer woke up to 64–240 ms late and skipped most slots under the QoS class (timer
+coalescing outside an Aqua session); the pacer and begin-frame threads now run under
+`THREAD_TIME_CONSTRAINT_POLICY` on macOS (ADR 0071), which brought the gateway-shell K5
+injection from slot 962 to 167. That is still not reference evidence; timing runs go through the Terminal `.command` path (task 7) and bind on the M2 mini (D-020).
 S2 conversion cost (Mac Studio, provisional): 1080p p50 1.5 ms / p95 2.1 ms, 2160p p50
 3.9 ms / p95 4.2 ms (`cargo test --release -p noplayout-output -- --ignored s2_convert`).
 
@@ -120,7 +122,8 @@ every row; mode A a few held slots; mode B 59.94 flaps at the rate crossing). S2
 copy + convert ≈ 1.2 ms per slot; memory 857 MiB (1 channel) / 1,679 MiB (2 channels, upper
 bound), no swap, pressure normal; budget proposed for Caleb in the S2 report. Found and fixed on the way: ring names took the UUIDv7 run id's
 time prefix, so two engines started within a minute opened each other's ring. Open
-(`TODO(M2)`, before S1b): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row); B's crossing
+(`TODO(M2)`, before S1b): whether the pacer time-constraint policy (ADR 0071, in this PR)
+removes the M2's late wakes (5–9 tc errors per row) — S1a re-run; B's crossing
 hysteresis before S1b; `footprint` instead of summed RSS; a command sent before the program
 page registers is lost (`"result": null`), gated by the supervisor in task 8.
 
