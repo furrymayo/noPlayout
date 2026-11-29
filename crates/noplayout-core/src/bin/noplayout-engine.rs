@@ -80,14 +80,20 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Mode::SelfTest => rt.block_on(self_test()),
-        Mode::Run { port } => match rt.block_on(run(port)) {
-            Ok(code) => code,
-            Err(e) => {
-                eprintln!("noplayout-engine: {e:#}");
-                tracing::error!("{e:#}");
-                ExitCode::FAILURE
+        Mode::Run { port } => {
+            // ADR 0073: on Windows the supervisor must outrank the renderers it judges.
+            if !noplayout_frames::clock::elevate_current_process() {
+                eprintln!("noplayout-engine: could not raise the process priority class");
             }
-        },
+            match rt.block_on(run(port)) {
+                Ok(code) => code,
+                Err(e) => {
+                    eprintln!("noplayout-engine: {e:#}");
+                    tracing::error!("{e:#}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
     }
 }
 

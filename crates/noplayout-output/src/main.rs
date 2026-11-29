@@ -166,6 +166,11 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let opts = parse_options(&args, |k| std::env::var(k).ok())?;
+    // ADR 0073: on Windows the output's control thread keeps answering Pings while the
+    // renderers saturate the CPU (the pacer thread is already time-critical).
+    if !clock::elevate_current_process() {
+        eprintln!("noplayout-output: could not raise the process priority class");
+    }
     let fault = fault::from_env()?;
     let channel = opts.channel.clone();
     let name = std::env::var(proto::ENV_IPC_NAME).map_err(|_| {

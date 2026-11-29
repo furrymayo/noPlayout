@@ -207,6 +207,21 @@ mod os {
         // SAFETY: affects only the calling thread.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) != 0 }
     }
+    pub fn elevate_process() -> bool {
+        use windows_sys::Win32::System::Threading::{
+            ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+        };
+        // SAFETY: the pseudo-handle of the calling process; changes only its priority class.
+        unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) != 0 }
+    }
+    #[cfg(test)]
+    pub fn process_class_is_above_normal() -> bool {
+        use windows_sys::Win32::System::Threading::{
+            ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass,
+        };
+        // SAFETY: the pseudo-handle of the calling process.
+        unsafe { GetPriorityClass(GetCurrentProcess()) == ABOVE_NORMAL_PRIORITY_CLASS }
+    }
 }
 
 /// Machine-wide monotonic time in ns.
@@ -217,6 +232,21 @@ pub fn mono_ns() -> u64 {
 /// Raise the calling thread to the real-time class PLAN §5.1 names. `false` if refused.
 pub fn elevate_current_thread() -> bool {
     os::elevate()
+}
+
+/// Windows: put the calling process (the engine, the output) in `ABOVE_NORMAL_PRIORITY_CLASS`,
+/// so the supervisor and the output's control thread keep answering while the renderers
+/// saturate the CPU (ADR 0073). The renderers stay at the normal class. Elsewhere a no-op that
+/// returns `true`: macOS and Linux keep their per-thread policy (ADR 0071). `false` if refused.
+pub fn elevate_current_process() -> bool {
+    #[cfg(windows)]
+    {
+        os::elevate_process()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 /// Spin margin after the OS timer (PLAN §5.1: deadline − 0.5 ms, then spin).
@@ -241,6 +271,15 @@ pub fn wait_until(deadline_ns: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0073: the engine and the output run above the renderers on Windows; elsewhere the
+    /// call changes nothing and reports success.
+    #[test]
+    fn elevate_current_process_raises_the_class_on_windows_only() {
+        assert!(elevate_current_process());
+        #[cfg(windows)]
+        assert!(os::process_class_is_above_normal());
+    }
 
     #[test]
     fn t_k_is_exact_and_never_accumulates() {
