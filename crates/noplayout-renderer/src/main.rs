@@ -77,11 +77,12 @@ enum Inbox {
 }
 
 fn main() -> ExitCode {
+    let t0 = Instant::now();
     let args: Vec<String> = std::env::args().collect();
     if cef_host::is_subprocess(&args) {
         return cef_host::run_subprocess();
     }
-    match run(&args[1..]) {
+    match run(&args[1..], t0) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("noplayout-renderer: {e}");
@@ -90,7 +91,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<ExitCode, String> {
+fn run(args: &[String], t0: Instant) -> Result<ExitCode, String> {
     let opts = parse_options(args)?;
     let name = std::env::var(proto::ENV_IPC_NAME).map_err(|_| {
         format!(
@@ -110,7 +111,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     // `&Stream` is both Read and Write: the reader thread and this loop share one stream.
     let mut tx = &*stream;
 
-    let cef = cef_host::Cef::start(&opts.cache_dir)?;
+    let cef = cef_host::Cef::start(&opts.cache_dir, t0)?;
     let (cef_version, chromium_version) = split_cef_version(cef_host::CEF_VERSION_FULL);
     let hello = Up::Hello(Hello::Renderer(RendererHello {
         proto: proto::PROTO_VERSION,

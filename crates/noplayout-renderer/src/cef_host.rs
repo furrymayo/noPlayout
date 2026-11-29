@@ -103,10 +103,18 @@ pub struct Cef {
     _loader: library_loader::LibraryLoader,
 }
 
+/// Milliseconds since `t0`, for the one-line start-up breakdown on stderr.
+fn ms_since(t0: Instant) -> u128 {
+    t0.elapsed().as_millis()
+}
+
 impl Cef {
-    pub fn start(cache_dir: &Path) -> Result<Self, String> {
+    /// Start CEF. `t0` is when the process entered `main`; the stage times go to stderr in one
+    /// line so a slow start (cold CI runner, first launch) shows where the time went.
+    pub fn start(cache_dir: &Path, t0: Instant) -> Result<Self, String> {
         #[cfg(target_os = "macos")]
         let loader = load_framework(false)?;
+        let t_framework = ms_since(t0);
 
         let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
         let args = args::Args::new();
@@ -150,6 +158,7 @@ impl Cef {
                 get_exit_code()
             ));
         }
+        let t_initialize = ms_since(t0);
 
         let paints = Arc::new(AtomicU64::new(0));
         let closed = Arc::new(AtomicBool::new(false));
@@ -180,6 +189,11 @@ impl Cef {
             None,
         )
         .ok_or("CEF could not create the offscreen browser")?;
+        eprintln!(
+            "noplayout-renderer: start-up framework {t_framework} ms, initialise {t_initialize} ms, \
+             browser {} ms (since main)",
+            ms_since(t0)
+        );
 
         Ok(Self {
             browser,

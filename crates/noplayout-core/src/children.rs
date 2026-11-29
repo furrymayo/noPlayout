@@ -106,6 +106,8 @@ pub struct ChildHandle {
     pub kind: Kind,
     pub pid: Option<u32>,
     pub hello: Hello,
+    /// Time from spawn to a valid `Hello` (start-up margin against `Kind::hello_timeout`).
+    pub hello_after: Duration,
     cmd: mpsc::Sender<Cmd>,
 }
 
@@ -239,6 +241,7 @@ async fn launch_inner(
         .kill_on_drop(true)
         .spawn()
         .map_err(|source| LaunchError::Spawn { kind, source })?;
+    let spawned = Instant::now();
     let pid = process.id();
     tracing::info!(kind, pid, exe = %spec.exe.display(), "launched");
 
@@ -254,6 +257,7 @@ async fn launch_inner(
         }
     };
     drop(listener);
+    let hello_after = spawned.elapsed();
     let (stream, hello) = connected;
 
     health::update(slot, |h| {
@@ -277,6 +281,7 @@ async fn launch_inner(
         kind: spec.kind,
         pid,
         hello,
+        hello_after,
         cmd: cmd_tx,
     })
 }

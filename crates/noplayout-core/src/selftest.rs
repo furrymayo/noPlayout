@@ -68,8 +68,11 @@ async fn check_output(report: &mut Report, exe: PathBuf) {
     };
     let hello = match &child.hello {
         Hello::Output(h) => Ok(format!(
-            "pid {} version {} epoch utc_100ns {}",
-            h.pid, h.version, h.epoch.utc_100ns
+            "pid {} version {} epoch utc_100ns {} after {} ms",
+            h.pid,
+            h.version,
+            h.epoch.utc_100ns,
+            child.hello_after.as_millis()
         )),
         other => Err(format!("wrong hello kind: {other:?}")),
     };
@@ -103,8 +106,11 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
     };
     let hello = match &child.hello {
         Hello::Renderer(h) => Ok(format!(
-            "pid {} CEF {} (Chromium {})",
-            h.pid, h.cef_version, h.chromium_version
+            "pid {} CEF {} (Chromium {}) after {} ms",
+            h.pid,
+            h.cef_version,
+            h.chromium_version,
+            child.hello_after.as_millis()
         )),
         other => Err(format!("wrong hello kind: {other:?}")),
     };
