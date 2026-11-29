@@ -205,12 +205,23 @@ after the harness stopped the active renderer's GPU process: Chromium's GPU proc
 initialisation on that runner and the paints don't go through it, so there was no stall to
 detect. Those now report `pending (ADR 0077)`; a stall that freezes paints and goes undetected
 still fails (the 14th, head 1b9a869, was one, on arm64 too). The macOS K2g gate is the
-M2-mini series (D-026, D-027). Open for M2: why the GPU process is not in the paint path there
-(the injection now logs the stopped helper's GL switches).
+M2-mini series (D-026, D-027). The injection's new diagnostic shows why: on x64 the stopped
+helper runs `--use-gl=disabled` (Chromium gave up on GL after the EGL failures and composites
+in software without it).
 
-**macos-arm64 `recovery/basketball-startclock-warm` (9e83bf9, both runs; informational lane,
-D-027):** clock off by up to 3 tenths at a fresh paint, on the 3-vCPU runner only; the Mac
-Studio (×3) and the M2 mini don't show it. For the M2 hardware run.
+**macos-arm64 `recovery/basketball-startclock-warm` (9e83bf9 and 453d481, informational lane,
+D-027):** the displayed clock is 2–4 tenths behind the reference, already before the kill
+(e.g. 50.1 shown vs 49.9 on a 7 ms-old paint), so it is not the warm promotion. Likely the
+page sampled the clock well before the paint reached the output on the 3-vCPU runner (the
+harness judges at the output's `paintedAt`, ADR 0074). The Mac Studio (×3) and the M2 mini
+don't show it. For the M2 hardware run. macos-x64 showed it once too (453d481 PR run, +3
+after the warm promotion, within 1 unit before it).
+
+**macos-x64 `recovery/static-scene` K6 (453d481 PR run 46299801515, once):** the output didn't
+answer for 1.5 s during a whole-runner freeze: the harness's host-stall witness logged 768 ms
+and 1,109 ms late wake-ups in the same 2 s, both renderers missed Pongs for 1.9 s and the
+paint stream stopped for 1.25 s. A true detection of a frozen host, not a detector fault; no
+threshold changed. Informational lane.
 
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
 warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison

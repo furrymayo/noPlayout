@@ -26,6 +26,12 @@ the detector. The 14th (head 1b9a869) is different: paints froze and nothing was
 macos-arm64 too at that head (both cases, both runs); that was a real miss, and under this ADR
 it would still FAIL.
 
+The diagnostic added with this ADR confirms the mechanism: on the first x64 run with it (push
+46299797014) the stopped helper was the renderer's only GPU process and was running with
+`--use-gl=disabled`, i.e. Chromium had given up on GL after the EGL failures and composites in
+software without it. The same run's `raf-advancing` case reported pending with 100 fresh
+paints after the stop; its `raf-stopped` case detected the stall normally.
+
 CI linux has the same class of problem for a different reason (software OSR answers the probe
 from its cached frame), and reports its K2g cases `pending (D-019)` statically (D-025 (1),
 ADR 0069). The macOS K2g gate is the M2-mini S7a series (D-026, D-027), where the stall always
