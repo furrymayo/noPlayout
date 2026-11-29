@@ -379,9 +379,11 @@ pub fn output(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
         ];
         let e = start_with(bin, host, work, "recovery-k5", 18744, false, graphic, env)?;
         let before = e.supervisor()?;
-        // Slot 120 after the first paint, then 2 s to SenderStuck, then the recycle (30 s: a
-        // slow CI runner takes a while to reach slot 120).
-        recycled(&mut f, &e, "K5", &before, Duration::from_secs(30));
+        // Slot 120 after the first paint, then 2 s to SenderStuck, then the recycle. A coalesced
+        // macOS CI runner reaches slot 120 26–33 s after the first paint (ADR 0071's numbers;
+        // push run 46268182150 recycled at 33 s), so the harness waits 60 s. The detector's 2 s
+        // is unchanged; this is only how long the harness waits for the injection to fire.
+        recycled(&mut f, &e, "K5", &before, Duration::from_secs(60));
         // The respawned process runs without the injection: no second recycle.
         std::thread::sleep(Duration::from_secs(4));
         let n = records(&e.supervisor()?).len();
