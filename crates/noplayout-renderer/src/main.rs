@@ -92,6 +92,23 @@ pub enum Wake {
     UiProbe,
 }
 
+/// A main-loop iteration that held the UI thread this long is logged with what it was doing.
+const UI_BUSY_LOG: Duration = Duration::from_millis(200);
+
+fn wake_label(w: &Result<Wake, mpsc::RecvTimeoutError>) -> &'static str {
+    match w {
+        Ok(Wake::Down(Down::Configure(_))) => "Configure",
+        Ok(Wake::Down(Down::HangUi { .. })) => "HangUi",
+        Ok(Wake::Down(_)) => "control message",
+        Ok(Wake::Closed(_)) => "socket closed",
+        Ok(Wake::Pump(_)) => "pump request",
+        Ok(Wake::BeginFrame) => "begin-frame",
+        Ok(Wake::Event(_)) => "event to the engine",
+        Ok(Wake::UiProbe) => "UI probe",
+        Err(_) => "pump timer",
+    }
+}
+
 /// K4 (§2.13.1, §4.2): the ipc thread answers every `Ping` itself and posts one task at a time
 /// to the CEF UI thread (this process's main loop, which pumps CEF). The `Pong` reports the
 /// larger of the last task's queue-to-run time and the age of a task still waiting, so a hung
@@ -247,8 +264,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                             ui_latency_us,
                         });
                         let _g = rx_lock.lock().unwrap_or_else(|p| p.into_inner());
+                        let t = Instant::now();
                         if let Err(e) = proto::write_frame(&mut tx, &pong) {
                             eprintln!("noplayout-renderer: send failed: {e}");
+                        }
+                        if t.elapsed() >= UI_BUSY_LOG {
+                            eprintln!(
+                                "noplayout-renderer: a Pong write to the engine took {} ms",
+                                t.elapsed().as_millis()
+                            );
                         }
                     }
                     Ok(msg) => {
@@ -278,14 +302,24 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut last_probe_seq = 0u64;
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let t = Instant::now();
         if let Err(e) = proto::write_frame(tx, up) {
             eprintln!("noplayout-renderer: send failed: {e}");
+        }
+        if t.elapsed() >= UI_BUSY_LOG {
+            eprintln!(
+                "noplayout-renderer: a write to the engine took {} ms",
+                t.elapsed().as_millis()
+            );
         }
     };
 
     let code = loop {
         let timeout = next_pump.saturating_duration_since(Instant::now());
-        match wake.recv_timeout(timeout) {
+        let woke = wake.recv_timeout(timeout);
+        let t_iter = Instant::now();
+        let what = wake_label(&woke);
+        match woke {
             Ok(Wake::Pump(ms)) => {
                 let at = Instant::now() + Duration::from_millis(ms.max(0) as u64);
                 next_pump = next_pump.min(at);
@@ -367,6 +401,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break ExitCode::FAILURE,
         }
+        let handled = t_iter.elapsed();
         if Instant::now() >= next_pump {
             cef.pump();
             next_pump = Instant::now() + cef_host::PUMP_FALLBACK;
@@ -420,6 +455,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 // The probe deadline may be sooner than CEF's next scheduled pump.
                 next_pump = next_pump.min(Instant::now() + Duration::from_millis(1));
             }
+        }
+        // K4 reads this thread's latency: name what held it for 200 ms or more (CI diagnosis).
+        let total = t_iter.elapsed();
+        if total >= UI_BUSY_LOG {
+            eprintln!(
+                "noplayout-renderer: UI thread busy {} ms ({what}: {} ms; CEF work and probe: {} ms)",
+                total.as_millis(),
+                handled.as_millis(),
+                total.saturating_sub(handled).as_millis()
+            );
         }
         if orphaned_at.is_some_and(|t| t.elapsed() >= ORPHAN_GRACE) {
             break ExitCode::from(4);

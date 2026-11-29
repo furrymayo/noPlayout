@@ -32,6 +32,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How long an orphaned output process lingers before exiting (PLAN §4.2).
 const ORPHAN_GRACE: Duration = Duration::from_secs(3);
+/// A control write this slow, or a Ping gap twice this, is logged (CI diagnosis of K6).
+const SLOW_IO_LOG: Duration = Duration::from_millis(200);
 
 #[derive(Debug, PartialEq, Eq)]
 struct Options {
@@ -187,9 +189,16 @@ fn run() -> Result<ExitCode, String> {
         .spawn(move || {
             let mut tx = &*writer;
             for up in up_rx {
+                let t = std::time::Instant::now();
                 if let Err(e) = proto::write_frame(&mut tx, &up) {
                     eprintln!("noplayout-output: send failed: {e}");
                     return;
+                }
+                if t.elapsed() >= SLOW_IO_LOG {
+                    eprintln!(
+                        "noplayout-output: a write to the engine took {} ms",
+                        t.elapsed().as_millis()
+                    );
                 }
             }
         })
@@ -258,9 +267,19 @@ fn run() -> Result<ExitCode, String> {
     .map_err(|e| format!("cannot start the pacer: {e}"))?;
 
     let mut rx = &*stream;
+    let mut last_ping = std::time::Instant::now();
     let code = loop {
         match proto::read_frame::<_, Down>(&mut rx) {
             Ok(Down::Ping { seq }) => {
+                // The engine pings every 100 ms: a long gap is the engine, the socket or this
+                // host stalling, not the pacer (CI diagnosis of K6).
+                if last_ping.elapsed() >= SLOW_IO_LOG * 2 {
+                    eprintln!(
+                        "noplayout-output: no Ping for {} ms (seq {seq})",
+                        last_ping.elapsed().as_millis()
+                    );
+                }
+                last_ping = std::time::Instant::now();
                 let pong = Up::Pong(Pong {
                     seq,
                     last_paint_seq: pacer.stats.last_paint_seq.load(Ordering::Relaxed),

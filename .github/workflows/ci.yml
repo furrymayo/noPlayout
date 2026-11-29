@@ -145,6 +145,8 @@ jobs:
         run: |
           # Renderer paint/probe counters each second in the engine logs (K2g on linux).
           export NOPLAYOUT_RENDERER_STATS=1
+          # Every engine log and the harness's host-stall witness, kept on a green run too (D-024).
+          export NOPLAYOUT_CONFORMANCE_KEEP_LOGS=1
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run -a cargo xtask conformance --release
           else

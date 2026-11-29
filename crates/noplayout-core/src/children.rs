@@ -34,6 +34,8 @@ pub const ENV_OUTPUT: &str = "NOPLAYOUT_OUTPUT";
 const PONG_DEADLINE: Duration = Duration::from_secs(5);
 /// Control heartbeat to every child (§2.13.1: every 100 ms; K4/K6 fire after 500 ms silent).
 pub const HEARTBEAT: Duration = Duration::from_millis(100);
+/// A Ping write this slow, or a Pong gap twice this, is logged (CI diagnosis of K4/K6).
+const SLOW_IO_LOG: Duration = Duration::from_millis(200);
 /// How long a child may take to exit after `Shutdown` before it is killed.
 const EXIT_GRACE: Duration = Duration::from_secs(10);
 
@@ -499,8 +501,12 @@ async fn supervise(
             _ = ticker.tick() => {
                 if socket_open {
                     seq += 1;
+                    let t = Instant::now();
                     if write_down(&stream, &Down::Ping { seq }).await.is_err() {
                         socket_open = false;
+                    }
+                    if t.elapsed() >= SLOW_IO_LOG {
+                        tracing::warn!(kind = label, "a Ping write took {:?}", t.elapsed());
                     }
                 }
                 if last_pong.elapsed() > PONG_DEADLINE {
@@ -512,6 +518,9 @@ async fn supervise(
             },
             pong = pong_rx.recv(), if socket_open => match pong {
                 Some(p) => {
+                    if last_pong.elapsed() >= SLOW_IO_LOG * 2 {
+                        tracing::warn!(kind = label, seq = p.seq, "no Pong for {:?}", last_pong.elapsed());
+                    }
                     last_pong = Instant::now();
                     pong_at.store(noplayout_frames::clock::mono_ns(), Ordering::Release);
                     ui_at.store(p.ui_latency_us, Ordering::Release);

@@ -13,6 +13,7 @@ mod recovery;
 mod s7a;
 #[cfg(test)]
 mod tests;
+mod witness;
 
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -257,6 +258,7 @@ fn run() -> Result<bool, String> {
     let logs = out.join("logs");
     let _ = std::fs::remove_dir_all(&logs);
     let _ = engine::LOGS.set(logs.clone());
+    let stalls = witness::start(&logs);
     let work = std::env::temp_dir().join(format!("np-conformance-{}", std::process::id()));
     // `--only NAME`, or `--only PREFIX*` for every case whose name starts with PREFIX.
     let want = |n: &str| {
@@ -624,9 +626,12 @@ fn run() -> Result<bool, String> {
     for r in &reruns {
         println!("       {r}");
     }
-    let text =
-        serde_json::to_string_pretty(&json!({"ok": ok, "results": report, "reruns": reruns}))
-            .map_err(|e| e.to_string())?;
+    let seen = stalls.summary();
+    println!("{seen}");
+    let text = serde_json::to_string_pretty(
+        &json!({"ok": ok, "results": report, "reruns": reruns, "hostStalls": seen}),
+    )
+    .map_err(|e| e.to_string())?;
     std::fs::write(out.join("report.json"), text).map_err(|e| e.to_string())?;
     Ok(ok)
 }
