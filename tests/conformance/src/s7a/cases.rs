@@ -141,10 +141,27 @@ fn ready(ch: &Channel, within: Duration) -> Result<(Value, u64), String> {
         let sb = v["standbyInc"].as_u64();
         let replacement =
             sb.is_some_and(|s| newest.is_none_or(|n| s > n)) && sb != v["activeInc"].as_u64();
+        // Eligible counts an action still inside the apply grace as in flight; a kill expects
+        // a warm promotion, so wait until the standby has applied every dispatched action
+        // (a loaded Windows runner's standby was one behind past the grace: K1 went cold).
+        let caught_up = sb.is_some_and(|s| {
+            v["pages"].as_array().is_some_and(|ps| {
+                ps.iter().any(|p| {
+                    p["inc"].as_u64() == Some(s)
+                        && p["role"] == "program"
+                        && p["syncedSeq"]
+                            .as_u64()
+                            .unwrap_or(0)
+                            .max(p["lastAppliedSeq"].as_u64().unwrap_or(0))
+                            >= v["lastSeq"].as_u64().unwrap_or(0)
+                })
+            })
+        });
         (v["standbyReady"] == true
             && v["standbyEligibility"] != "not-ready"
             && settled
-            && replacement)
+            && replacement
+            && caught_up)
             .then(|| (v, now_ns()))
     })
     .ok_or_else(|| {

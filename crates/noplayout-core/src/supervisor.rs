@@ -136,6 +136,9 @@ pub struct View {
     /// The channel's host-bus counters (`mirrorDivergence`, `replayDivergence`, …; §2.13.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<crate::hostbus::state::Counters>,
+    /// The newest action seq dispatched on the channel (0 before the first). A standby that
+    /// has not applied it yet is eligible inside `STANDBY_APPLY_GRACE` but not past it.
+    pub last_seq: u64,
 }
 
 pub type SharedView = Arc<Mutex<View>>;
@@ -1095,6 +1098,7 @@ impl Supervisor {
         v.onair_flags = onair;
         v.output_pid = self.output.as_ref().and_then(|o| o.handle.pid);
         v.output_generation = self.output_generation;
+        v.last_seq = channel.as_ref().map_or(0, |c| c.last_seq);
         v.pages = channel.map(|v| v.pages).unwrap_or_default();
         v.bus = bus;
         if let Ok(json) = serde_json::to_value(&*v) {
