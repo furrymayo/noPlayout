@@ -1,6 +1,6 @@
 # 0071. macOS: the pacer and begin-frame threads run under the time-constraint policy
 
-- **Status:** proposed (accepted when Caleb approves the PR)
+- **Status:** rejected (tried in PR #2 and reverted, 2026-11-28; see Outcome)
 - **Date:** 2026-11-28
 - **Deciders:** franky (rework C t_aa650fa5 of PR #2, C6)
 - **Related:** PLAN.md §5.1, §5.3, §8.1; D-019, D-025 (2); ADR 0070; spike S1a
@@ -49,3 +49,20 @@ injection at slot 962 (16 s) before this change and at slot 167 (2.8 s) after it
   that keeps using most of the CPU; the pacer's per-paint conversion is the largest cost, so
   S1a on the mini is the check.
 - If macos-arm64 still fails in 2 of 3 push runs after this and ADR 0070, D-025 (2) applies.
+
+## Outcome (rejected)
+
+CI on macos-arm64, same head otherwise (0a654f3 and two experiment branches):
+
+| Policy | Conformance FAIL (of 55) | K2g lines |
+|---|---|---|
+| none (QoS class, as before) | 6 | — |
+| pacer only | 18 | — |
+| pacer and begin-frame | 23 (PR run), 26 (push run) | 58 vs 4 at 68e78f1 |
+
+With the policy the pacer was on time (late ≤ 7 ms, no slots skipped), but the renderer's UI
+thread was busy far more often and paints stopped for 350–800 ms: the runner cannot carry the
+full-rate output work and CEF at once, and the coalesced timer had been hiding that by doing
+less work. The policy is reverted; the pacer and begin-frame threads keep the QoS class and the
+`TODO(M2)` in `noplayout-frames::clock` stands. Whether macos-arm64 stays a required lane is
+D-025 (2)'s escalation to Caleb.

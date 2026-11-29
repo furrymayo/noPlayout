@@ -170,8 +170,8 @@ fn spawn_begin_frames(
     std::thread::Builder::new()
         .name("begin-frame".into())
         .spawn(move || {
-            if !clock::elevate_periodic(rate.period_ns()) {
-                eprintln!("noplayout-renderer: begin-frame thread: no time-constraint policy; elevated only");
+            if !clock::elevate_current_thread() {
+                eprintln!("noplayout-renderer: begin-frame thread runs at normal priority");
             }
             let mut k = clock::k_at_or_after(epoch, clock::mono_ns() + lead, rate);
             while !stop.load(Ordering::Relaxed) {

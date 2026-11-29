@@ -213,8 +213,8 @@ pub fn start(
     std::thread::Builder::new()
         .name("pacer".into())
         .spawn(move || {
-            if !clock::elevate_periodic(cfg.rate.period_ns()) {
-                eprintln!("noplayout-output: pacer: no time-constraint policy; elevated only");
+            if !clock::elevate_current_thread() {
+                eprintln!("noplayout-output: pacer runs at normal priority");
             }
             let sent = run(&cfg, &control, &st, &ct, &ln, &ev, &block_k);
             for (_, l) in &ln {
