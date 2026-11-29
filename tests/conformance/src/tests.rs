@@ -169,3 +169,27 @@ mod inconclusive_runs {
         assert!(labels(&json!({})).is_empty());
     }
 }
+
+#[test]
+fn poison_action_accepts_both_valid_sequences_only() {
+    use crate::recovery::poison_sequence;
+    let k3b =
+        |failed: u64| json!({"kind": "K3b", "path": "cold", "failedInc": failed, "newInc": 4});
+    assert_eq!(poison_sequence(&json!({"records": [k3b(1)]})), Ok(0));
+    for first in ["K2g", "K3a"] {
+        let warm = json!({"kind": first, "path": "warm", "failedInc": 1, "newInc": 2});
+        assert_eq!(
+            poison_sequence(&json!({"records": [warm, k3b(2)]})),
+            Ok(1),
+            "{first}"
+        );
+        // The K3b must fail the promoted copy, not the one the warm promotion replaced.
+        assert!(poison_sequence(&json!({"records": [warm, k3b(1)]})).is_err());
+    }
+    let k2 = json!({"kind": "K2", "path": "warm", "failedInc": 1, "newInc": 2});
+    assert!(poison_sequence(&json!({"records": [k2, k3b(2)]})).is_err());
+    let cold = json!({"kind": "K3a", "path": "cold", "failedInc": 1, "newInc": 2});
+    assert!(poison_sequence(&json!({"records": [cold, k3b(2)]})).is_err());
+    assert!(poison_sequence(&json!({"records": [k3b(1), k3b(4)]})).is_err());
+    assert!(poison_sequence(&json!({"records": []})).is_err());
+}

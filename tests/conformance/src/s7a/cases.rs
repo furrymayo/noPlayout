@@ -45,6 +45,24 @@ impl Case {
     fn json(&self) -> Value {
         json!({"name": self.name, "failures": self.failures, "info": self.info})
     }
+
+    /// Why the case was not exercised on this lane (`pending (D-019): …`), if it was not.
+    pub fn pending(&self) -> Option<&str> {
+        self.info["pending"].as_str()
+    }
+}
+
+/// D-025 (1): the K2g cases on CI linux (ADR 0069).
+pub const LINUX_K2G_PENDING: &str = "pending (D-019): CEF software OSR answers the paint probe \
+                                     from its cached frame (STATUS.md)";
+
+/// A case not exercised here: neither ok nor FAIL; the summary and report.json list it.
+fn pending(name: &'static str, why: &str) -> Case {
+    Case {
+        name,
+        failures: vec![],
+        info: json!({ "pending": why }),
+    }
 }
 
 fn wait<T>(within: Duration, mut f: impl FnMut() -> Option<T>) -> Option<T> {
@@ -615,12 +633,22 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
     type Run<'a> = Box<dyn Fn(u16) -> Case + 'a>;
     let mut all: Vec<(&'static str, Run)> = Vec::new();
     if cfg!(unix) {
+        all.push((
+            "recovery/k2-render-process-kill",
+            Box::new(move |port| injected(p, Kind::K2, port, "recovery/k2-render-process-kill")),
+        ));
         for (n, k) in [
-            ("recovery/k2-render-process-kill", Kind::K2),
             ("recovery/k2g-gpu-stall-raf-advancing", Kind::K2g),
             ("recovery/k2g-gpu-stall-raf-stopped", Kind::K2gStatic),
         ] {
-            all.push((n, Box::new(move |port| injected(p, k, port, n))));
+            // D-025 (1), ADR 0069: CI linux renders through CEF's software OSR, whose paint
+            // probe is answered from the cached frame without the GPU process, so a GPU stall
+            // cannot show. Reported pending, never counted as passed or failed.
+            if cfg!(target_os = "linux") {
+                all.push((n, Box::new(move |_| pending(n, LINUX_K2G_PENDING))));
+            } else {
+                all.push((n, Box::new(move |port| injected(p, k, port, n))));
+            }
         }
     }
     for (n, w) in [
@@ -699,5 +727,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m["id"], "noplayout-probe-timed");
+    }
+
+    #[test]
+    fn a_pending_case_is_neither_ok_nor_failed_and_says_why() {
+        let c = super::pending(
+            "recovery/k2g-gpu-stall-raf-stopped",
+            super::LINUX_K2G_PENDING,
+        );
+        assert!(c.failures.is_empty());
+        assert!(
+            c.pending()
+                .is_some_and(|w| w.starts_with("pending (D-019): "))
+        );
+        let ran = super::Case {
+            name: "x",
+            failures: vec![],
+            info: serde_json::json!({}),
+        };
+        assert_eq!(ran.pending(), None);
     }
 }

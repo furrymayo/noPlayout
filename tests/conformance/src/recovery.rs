@@ -228,17 +228,19 @@ pub fn poison(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
         }
         let hung = e.ctl_in_background(&["custom", LAYER, "showMessage"]);
         let (ok, v) = until(&e, Duration::from_secs(15), |v| {
-            records(v)
-                .first()
-                .is_some_and(|r| r.0 == "K3b" && r.1 == "cold")
-                && v["records"][0]["newInc"].is_u64()
+            poison_sequence(v).is_ok_and(|i| v["records"][i]["newInc"].is_u64())
         });
-        if !ok {
-            f.push(format!(
-                "expected K3b → cold restore, got {:?} ({v})",
-                records(&v)
-            ));
-        }
+        let k3b = match poison_sequence(&v) {
+            Ok(i) if ok => i,
+            Ok(i) => {
+                f.push(format!("the K3b cold restore did not finish: {v}"));
+                i
+            }
+            Err(why) => {
+                f.push(format!("{why} ({v})"));
+                0
+            }
+        };
         let q = &v["quarantined"][0];
         if q["action"] != "showMessage" || q["layer"] != 10 {
             f.push(format!(
@@ -246,7 +248,7 @@ pub fn poison(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
             ));
         }
         let msg = "‘showMessage’ froze this graphic and was skipped";
-        if !v["records"][0]["flags"]
+        if !v["records"][k3b]["flags"]
             .as_array()
             .is_some_and(|a| a.iter().any(|x| x == msg))
         {
@@ -261,8 +263,8 @@ pub fn poison(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
         if c["result"]["statusCode"] != 200 {
             f.push(format!("custom count after K3b: {c}"));
         }
-        if records(&e.supervisor()?).len() != 1 {
-            f.push("the quarantined action was replayed: a second failure followed".into());
+        if records(&e.supervisor()?).len() != k3b + 1 {
+            f.push("the quarantined action was replayed: a record followed the K3b one".into());
         }
         if !f.is_empty() {
             f.push(e.diagnose());
@@ -275,6 +277,34 @@ pub fn poison(bin: &Path, host: &Path, work: &Path, graphic: &Path) -> Outcome {
     Outcome {
         name: "recovery/poison-action",
         failures: f,
+    }
+}
+
+/// The two valid record lists for a poison action (ADR 0069 §2): `[K3b/cold]`, or a warm
+/// promotion first (`K2g` or `K3a`: on Linux the poison action stops paints before beats) and
+/// then `K3b/cold` failing the promoted copy, whose live copy of the action froze too. Returns
+/// the index of the K3b record.
+pub fn poison_sequence(v: &Value) -> Result<usize, String> {
+    let r = v["records"].as_array().cloned().unwrap_or_default();
+    let is = |x: &Value, kind: &str, path: &str| x["kind"] == kind && x["path"] == path;
+    match r.as_slice() {
+        [k3b] if is(k3b, "K3b", "cold") => Ok(0),
+        [first, k3b]
+            if (is(first, "K2g", "warm") || is(first, "K3a", "warm")) && is(k3b, "K3b", "cold") =>
+        {
+            if first["newInc"].is_u64() && k3b["failedInc"] == first["newInc"] {
+                Ok(1)
+            } else {
+                Err(format!(
+                    "K3b failed inc {} after a warm promotion to {}: not the promoted copy",
+                    k3b["failedInc"], first["newInc"]
+                ))
+            }
+        }
+        _ => Err(format!(
+            "expected [K3b/cold] or [K2g|K3a/warm, K3b/cold], got {:?}",
+            records(v)
+        )),
     }
 }
 

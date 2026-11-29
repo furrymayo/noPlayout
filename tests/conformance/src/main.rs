@@ -269,6 +269,8 @@ fn run() -> Result<bool, String> {
     let mut report = Vec::new();
     // D-024: every case that re-ran because a renderer recovery made its first run inconclusive.
     let mut reruns: Vec<serde_json::Value> = Vec::new();
+    // D-025 (1): cases not exercised on this lane, neither ok nor FAIL (ADR 0069).
+    let mut pending: Vec<serde_json::Value> = Vec::new();
     let mut ok = true;
     let mut line = |name: &str, fails: &[String], extra: &str| {
         ok &= fails.is_empty();
@@ -600,7 +602,13 @@ fn run() -> Result<bool, String> {
             work: work.join("s7a"),
         };
         for c in s7a::cases::ci(&paths, 18800, &want) {
-            line(c.name, &c.failures, "");
+            match c.pending() {
+                Some(why) => {
+                    println!("pend {}: {why}", c.name);
+                    pending.push(json!({"name": c.name, "why": why}));
+                }
+                None => line(c.name, &c.failures, ""),
+            }
         }
         if want("recovery/static-scene") {
             // 60 s here; the S7a run's own control is 10 min (PLAN §2.13.6).
@@ -628,9 +636,13 @@ fn run() -> Result<bool, String> {
     }
     let seen = stalls.summary();
     println!("{seen}");
-    let text = serde_json::to_string_pretty(
-        &json!({"ok": ok, "results": report, "reruns": reruns, "hostStalls": seen}),
-    )
+    println!("pending, not exercised on this lane: {}", pending.len());
+    for p in &pending {
+        println!("       {}", p["name"].as_str().unwrap_or_default());
+    }
+    let text = serde_json::to_string_pretty(&json!({
+        "ok": ok, "results": report, "reruns": reruns, "pending": pending, "hostStalls": seen
+    }))
     .map_err(|e| e.to_string())?;
     std::fs::write(out.join("report.json"), text).map_err(|e| e.to_string())?;
     Ok(ok)
