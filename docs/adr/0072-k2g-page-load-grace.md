@@ -59,10 +59,16 @@ the output stays a pure timing judge.
 
 ## Consequences
 
-- S7a injects K2g at least 11 s (`SPACING`) after the last recovery, well past any standby
-  rebuild's `PageLoaded`, so the reference series should be unchanged. D-026's condition: the
-  S7a K2g series on the M2 mini (Aqua) shows detection and outage unchanged versus run
-  20261128T191521Z. Result: see Outcome.
+- **On-air cost.** Page loads happen only when a renderer starts: engine start, a cold
+  restore, and the standby rebuilt after every promotion. For 1.5 s after each, a real GPU stall
+  on the active is caught one or more 250 ms re-reports late: worst case, for a stall that
+  starts at the load, detection is about grace + 250 ms + the probe's own ~110 ms ≈ 1.9 s,
+  past the 1,000 ms K2g fail line (S7a). Outside those windows nothing changes.
+- S7a injects runs 2…20 at least 11 s (`SPACING`) after the last recovery, past any standby
+  rebuild's `PageLoaded`. Run 1 has no spacing: it fires as soon as the standby is ready, about
+  1.2–1.5 s after the standby's load on the static scene, so its first `PaintStall` can fall
+  inside the grace. D-026's condition: the S7a K2g series on the M2 mini (Aqua) shows detection
+  and outage unchanged versus run 20261128T191521Z. Result: see Outcome.
 - 28 of the 67 false K2g came 2.9–129 s after the last load (macos-arm64 and macos-x64
   only; none on linux or windows). There the renderer paints at about 8/s under the runners'
   timer coalescing and one gap passes 250 ms. This ADR does not cover them; whether they still
@@ -70,4 +76,21 @@ the output stays a pure timing judge.
 
 ## Outcome
 
-Pending the M2-mini K2g series and the CI runs at the final head.
+**M2 mini, Aqua, kit at 2e0d654 (run 20261129T124331Z, `docs/spikes/results/`) versus
+20261128T191521Z.** D-026's condition is met.
+
+| series | detection p50 / max | outage p50 / max | path | errors |
+|---|---|---|---|---|
+| K2g ×20 | 357 / 369 ms (was 360 / 369) | 372 / 382 ms (was 373 / 381) | all warm | 0 |
+| K2g-static ×20 | 315 / 523 ms (was 309 / 351) | n/a (static scene) | all warm | 0 |
+
+The K2g-static max is run 1 (523 ms), the grace at work, not noise. Reproduced over SSH on the
+same mini with the engine log kept (`NOPLAYOUT_S7A_KEEP=1`; Background session, diagnostic
+only): run 1 came in at 630 and 613 ms in two of three short series, 364 ms in the third. In
+the 613 ms one the log reads, in order: standby `PageLoaded`; `PaintStall … 263 ms` →
+`K2g ignored: within the page-load grace (1490 ms after PageLoaded, D-026)`; the next
+re-report 252 ms later → `K2g: paints stopped reaching the ring` → warm promotion. In the
+364 ms series the first report came 1502 ms after the load, just outside the grace. Runs 2–20
+(spaced) are unchanged: 253–367 ms against 309/351 before.
+
+CI at the final head: see the PR #2 comment and the card's completion.

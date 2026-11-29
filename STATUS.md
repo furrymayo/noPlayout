@@ -164,6 +164,12 @@ a load); neither threshold changed in rework C. Since D-026 (ADR 0072) the super
 `PaintStall` within 1.5 s of either renderer's `PageLoaded`; a stall that persists is caught by
 grace + 250 ms. New CI re-runs are added here as they appear.
 
+**On-air risk (D-026, ADR 0072): K2g is late for 1.5 s after a renderer start.** A real GPU
+stall on the active inside the page-load grace (engine start, cold restore, the standby rebuilt
+after each promotion) is caught at grace + 250 ms at worst (≈ 1.9 s, past the 1 s K2g line).
+M2-mini series 20261129T124331Z: K2g unchanged; K2g-static run 1 at 523 ms is this effect
+(log-confirmed). `TODO(M6)`: revisit with the on-air renderer-start cadence.
+
 **On-air risk (C7): a host stall can quarantine a good action.** The false `K3b/cold` on
 macos-x64 `conformance/weather` (b20da57, run 46199356952) quarantined a valid `playAction`
 (seq 51): the active page stopped beating (K3a), and within 0.64 s the standby — which had not

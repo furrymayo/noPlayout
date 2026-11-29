@@ -1,4 +1,4 @@
-noPlayout M1 timing kit: /Users/Shared/noplayout-kit/results/NomadMac1s-Mac-mini-4-20261128T191521Z
+noPlayout M1 timing kit: <kit>/results/<host>-20261128T191521Z
 machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m0-48-gdb47698 aarch64-apple-darwin"}
 timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.000,"maxMs":0.337},"sleep1ms":{"p50Ms":1.270,"p95Ms":1.293,"maxMs":5.451}}
 s2: {"spike":"S2","iterations":120,"sizes":[{"width":1920,"height":1080,"ringCopy":{"p50Ms":0.145,"p95Ms":0.166,"maxMs":1.647},"readAndConvert":{"p50Ms":1.920,"p95Ms":1.996,"maxMs":3.228},"convert":{"p50Ms":1.906,"p95Ms":1.967,"maxMs":2.513}},{"width":3840,"height":2160,"ringCopy":{"p50Ms":0.819,"p95Ms":0.893,"maxMs":3.938},"readAndConvert":{"p50Ms":7.694,"p95Ms":8.582,"maxMs":12.175},"convert":{"p50Ms":7.676,"p95Ms":8.541,"maxMs":9.687}}]}
@@ -168,5 +168,5 @@ s7a: K2 run 1/1: detected Some(10.0) ms, outage Some(27.0) ms, path Some("warm")
 s7a: K2g run 1/1: detected Some(355.0) ms, outage Some(367.0) ms, path Some("warm")
 s7a: K2g-static run 1/1: detected Some(255.0) ms, outage None ms, path Some("warm")
 s7a: exit 0
-results: /Users/Shared/noplayout-kit/results/NomadMac1s-Mac-mini-4-20261128T191521Z/results.json
+results: <kit>/results/<host>-20261128T191521Z/results.json
 DONE
