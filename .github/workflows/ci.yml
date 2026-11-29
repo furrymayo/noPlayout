@@ -90,7 +90,11 @@ jobs:
 
       - name: Export CEF (cache miss)
         if: steps.cef-cache.outputs.cache-hit != 'true'
-        run: cargo xtask cef
+        # rust-cache can restore an empty target/cef/<version>/<os_arch> left by the build
+        # script; cef-dll-sys then neither downloads nor finds archive.json. Start clean.
+        run: |
+          rm -rf target/cef
+          cargo xtask cef
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
