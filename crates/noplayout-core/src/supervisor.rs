@@ -50,6 +50,11 @@ const BEAT_DEADLINE_LOADING: Duration = Duration::from_millis(2000);
 const PONG_DEADLINE: Duration = Duration::from_millis(500);
 /// K4: CEF UI-thread latency limit (§2.13.1).
 const UI_LATENCY_LIMIT: Duration = Duration::from_millis(500);
+/// K2g page-load grace (D-026, ADR 0072): a `PaintStall` reported this soon after any
+/// renderer's `PageLoaded` is not acted on. Pages load only at renderer start and standby
+/// rebuild, never on a take, and output holds the last frame meanwhile. The output re-reports
+/// a continuing stall every 250 ms, so a real stall is still caught by grace + 250 ms.
+pub const PAGE_LOAD_GRACE: Duration = Duration::from_millis(1500);
 /// K3b: after K3a, how long the standby has to show it is stuck on the same action.
 const K3B_WINDOW: Duration = Duration::from_secs(1);
 /// Loop guard (§2.13.1): a renderer that took over and fails the same way within this window
@@ -269,6 +274,8 @@ pub struct Supervisor {
     cold_attempts: usize,
     cold_due: Option<tokio::time::Instant>,
     stall_inc: Option<u64>,
+    /// D-026: the latest `PageLoaded` from either renderer.
+    page_load: PageLoadGrace,
     cold_slot: &'static str,
     /// Standby rebuilds caused by divergence (§2.13.4: rebuilt once, then tolerated).
     diverged_rebuilds: u32,
@@ -308,6 +315,7 @@ impl Supervisor {
             cold_attempts: 0,
             cold_due: None,
             stall_inc: None,
+            page_load: PageLoadGrace::default(),
             cold_slot: "a",
             diverged_rebuilds: 0,
             k3b_watch: None,
@@ -437,7 +445,12 @@ impl Supervisor {
                 tracing::error!("K2: the active page's render process ended ({status})");
                 self.fail(Failure::K2).await;
             }
-            Woke::ActiveEvent(Some(ev)) => log_event("active", ev),
+            Woke::ActiveEvent(Some(ev)) => {
+                if matches!(ev, Event::PageLoaded { .. }) {
+                    self.page_load.loaded(Instant::now());
+                }
+                log_event("active", ev);
+            }
             Woke::ActiveEvent(None) => {
                 if let Some(r) = &mut self.active {
                     r.events = None;
@@ -447,7 +460,12 @@ impl Supervisor {
                 tracing::warn!("the standby page's render process ended ({status}); rebuilding");
                 self.drop_standby().await;
             }
-            Woke::StandbyEvent(Some(ev)) => log_event("standby", ev),
+            Woke::StandbyEvent(Some(ev)) => {
+                if matches!(ev, Event::PageLoaded { .. }) {
+                    self.page_load.loaded(Instant::now());
+                }
+                log_event("standby", ev);
+            }
             Woke::StandbyEvent(None) => {
                 if let Some(r) = &mut self.standby {
                     r.events = None;
@@ -483,6 +501,17 @@ impl Supervisor {
             Event::PaintStall { inc, probe_seq } => {
                 if self.active.as_ref().is_some_and(|a| a.inc == inc) && self.stall_inc != Some(inc)
                 {
+                    if let Some(ago) = self.page_load.covers(Instant::now()) {
+                        // Not latched: a stall that persists is re-reported every 250 ms.
+                        tracing::warn!(
+                            inc,
+                            probe_seq,
+                            "K2g ignored: within the page-load grace ({} ms after PageLoaded, \
+                             D-026)",
+                            ago.as_millis()
+                        );
+                        return;
+                    }
                     tracing::error!(inc, probe_seq, "K2g: paints stopped reaching the ring");
                     self.stall_inc = Some(inc);
                     self.fail(Failure::K2g).await;
@@ -1143,5 +1172,79 @@ fn log_event(role: &str, ev: Event) {
         }
         Event::Console { text, .. } => tracing::debug!(target: "program_page", role, "{text}"),
         other => tracing::info!(role, ?other, "renderer event"),
+    }
+}
+
+/// D-026: when the latest renderer `PageLoaded` arrived (active or standby: a standby's load
+/// starves the active's paints on a small host, CI data in ADR 0072).
+#[derive(Debug, Default, Clone, Copy)]
+struct PageLoadGrace {
+    last: Option<Instant>,
+}
+
+impl PageLoadGrace {
+    fn loaded(&mut self, at: Instant) {
+        self.last = Some(at);
+    }
+
+    /// `Some(time since the load)` while a `PaintStall` at `at` falls inside the grace.
+    fn covers(&self, at: Instant) -> Option<Duration> {
+        let ago = at.saturating_duration_since(self.last?);
+        (ago < PAGE_LOAD_GRACE).then_some(ago)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The output's judge re-reports a continuing stall every 250 ms (`noplayout-output`'s
+    /// `paint_stall_is_timed_from_the_oldest_unanswered_probe`). Returns the first report the
+    /// grace lets through, as an offset from the load, for a stall first reported at `first`.
+    fn caught_at(grace: &PageLoadGrace, load: Instant, first: Duration) -> Option<Duration> {
+        (0..40)
+            .map(|i| first + Duration::from_millis(250) * i)
+            .find(|t| grace.covers(load + *t).is_none())
+    }
+
+    #[test]
+    fn a_stall_inside_the_page_load_grace_is_ignored() {
+        let load = Instant::now();
+        let mut g = PageLoadGrace::default();
+        g.loaded(load);
+        for ms in [0, 100, 600, 1000, 1499] {
+            assert!(
+                g.covers(load + Duration::from_millis(ms)).is_some(),
+                "{ms} ms after PageLoaded"
+            );
+        }
+        assert_eq!(g.covers(load + PAGE_LOAD_GRACE), None);
+    }
+
+    #[test]
+    fn a_real_stall_that_persists_past_the_grace_is_still_caught() {
+        let load = Instant::now();
+        let mut g = PageLoadGrace::default();
+        g.loaded(load);
+        // A real stall starting at the load: first report 250 ms in, re-reported every 250 ms.
+        let caught = caught_at(&g, load, Duration::from_millis(250)).expect("caught");
+        assert_eq!(caught, PAGE_LOAD_GRACE);
+        assert!(caught <= PAGE_LOAD_GRACE + Duration::from_millis(250));
+        // A stall first reported just before the grace ends is caught on its next report.
+        let caught = caught_at(&g, load, Duration::from_millis(1400)).expect("caught");
+        assert_eq!(caught, Duration::from_millis(1650));
+    }
+
+    #[test]
+    fn with_no_page_load_or_after_the_grace_a_stall_is_caught_at_once() {
+        let now = Instant::now();
+        assert_eq!(PageLoadGrace::default().covers(now), None);
+        let mut g = PageLoadGrace::default();
+        g.loaded(now);
+        let at = now + Duration::from_secs(11); // S7a injects ≥ 11 s after a recovery
+        assert_eq!(g.covers(at), None);
+        // A later load (standby rebuild) opens a new window.
+        g.loaded(at);
+        assert!(g.covers(at + Duration::from_millis(200)).is_some());
     }
 }

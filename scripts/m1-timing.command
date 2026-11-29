@@ -12,7 +12,8 @@
 #
 # Knobs (environment): FRAMES (per S1a run; default 10 minutes at each rate, PLAN §5.6), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
-# S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600), REFERENCE=1 (only on the reference
+# S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600; 0 skips the control), S7A_KINDS
+# (comma list, e.g. K2g,K2g-static; default all), S7A_CASES=0 (skip the cases), REFERENCE=1 (only on the reference
 # machine, D-020: S7a then reports pass/FAIL against the fail lines instead of "provisional").
 # Run it between shows only: with the defaults it loads the machine for about 1 h 40 min
 # (S1a + S2 about 45 min, S7a about 55 min).
@@ -160,11 +161,15 @@ S7A='"skipped"'
 if [ "${SKIP_S7A:-0}" != 1 ]; then
   ref=""
   if [ "${REFERENCE:-0}" = 1 ] && [ "$SESSION" = Aqua ]; then ref=--reference; fi
-  echo "s7a: ${S7A_RUNS:-20} runs per kind, static-scene ${S7A_STATIC_SECONDS:-600}s, ${ref:-provisional}"
-  # shellcheck disable=SC2086 # $ref is empty or one word
+  kinds=""
+  if [ -n "${S7A_KINDS:-}" ]; then kinds="--kinds $S7A_KINDS"; fi
+  cases="--cases"
+  if [ "${S7A_CASES:-1}" = 0 ]; then cases=""; fi
+  echo "s7a: ${S7A_RUNS:-20} runs per kind (${S7A_KINDS:-all kinds}), static-scene ${S7A_STATIC_SECONDS:-600}s, cases ${cases:-skipped}, ${ref:-provisional}"
+  # shellcheck disable=SC2086 # $ref, $kinds and $cases are empty or fixed words
   "$BIN/noplayout-conformance" s7a --bin "$BIN" --host "$BIN/host" --fixtures "$KIT/fixtures" \
     --work "$TMPDIR/s7a" --runs "${S7A_RUNS:-20}" --static-seconds "${S7A_STATIC_SECONDS:-600}" \
-    --cases $ref --out "$OUT/s7a.json"
+    $kinds $cases $ref --out "$OUT/s7a.json"
   echo "s7a: exit $?"
   if [ -s "$OUT/s7a.json" ]; then S7A=$(cat "$OUT/s7a.json"); else S7A='{"error":"no s7a report"}'; fi
 fi
