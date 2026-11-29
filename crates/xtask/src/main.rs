@@ -494,6 +494,61 @@ fn git(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
+/// One preflight check from the conformance harness's `report.json`: the `pixels/` cases, or
+/// every other case. Pass only with every case ok; the detail names the failing cases, the
+/// `pending` ones and the D-024 re-runs.
+fn harness_check(name: &'static str, report: &serde_json::Value, pixels: bool) -> PreflightCheck {
+    let mine = |n: &str| n.starts_with("pixels/") == pixels;
+    let results: Vec<&serde_json::Value> = report["results"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|r| r["name"].as_str().is_some_and(mine))
+                .collect()
+        })
+        .unwrap_or_default();
+    let failed: Vec<&str> = results
+        .iter()
+        .filter(|r| r["failures"].as_array().is_some_and(|f| !f.is_empty()))
+        .filter_map(|r| r["name"].as_str())
+        .collect();
+    let pending: Vec<&str> = report["pending"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p["name"].as_str())
+                .filter(|n| mine(n))
+                .collect()
+        })
+        .unwrap_or_default();
+    let reruns = report["reruns"].as_array().map_or(0, |a| {
+        a.iter()
+            .filter(|r| r["name"].as_str().is_some_and(mine))
+            .count()
+    });
+    let mut detail = format!(
+        "{} cases, {} failed, {} pending, {reruns} D-024 re-runs",
+        results.len(),
+        failed.len(),
+        pending.len()
+    );
+    if !failed.is_empty() {
+        detail.push_str(&format!("; FAIL: {}", failed.join(", ")));
+    }
+    if !pending.is_empty() {
+        detail.push_str(&format!("; pending: {}", pending.join(", ")));
+    }
+    PreflightCheck {
+        name,
+        result: if results.is_empty() || !failed.is_empty() {
+            "fail"
+        } else {
+            "pass"
+        },
+        detail,
+    }
+}
+
 /// Run the local checks a hosted lane cannot (R13, PLAN §8.2) and record them.
 fn preflight() -> Result<()> {
     let commit = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".into());
@@ -513,19 +568,40 @@ fn preflight() -> Result<()> {
             Err(e) => format!("{e:#}"),
         },
     });
-    // TODO(M1): CEF conformance + pixel goldens. TODO(M2): NDI loopback. TODO(M1): S1 timing.
-    for (name, milestone) in [
-        ("cef-conformance", "M1"),
-        ("pixel-goldens", "M1"),
-        ("ndi-loopback", "M2"),
-        ("timing-s1", "M1"),
-    ] {
-        checks.push(PreflightCheck {
-            name,
-            result: "skipped",
-            detail: format!("not built yet; arrives in {milestone}"),
+    // The real harness, as `cargo xtask conformance --release` runs it; its report.json splits
+    // into the CEF conformance check (conformance, negative controls, recovery) and the pixel
+    // goldens (Windows done-when (a): "by CI or `preflight`").
+    let report_path = root().join("target/conformance/report.json");
+    let _ = std::fs::remove_file(&report_path);
+    let run = conformance(true, &["all".to_owned()]);
+    let report = std::fs::read(&report_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    for (name, pixels) in [("cef-conformance", false), ("pixel-goldens", true)] {
+        checks.push(match &report {
+            Some(r) => harness_check(name, r, pixels),
+            None => PreflightCheck {
+                name,
+                result: "fail",
+                detail: match &run {
+                    Err(e) => format!("the harness did not report: {e:#}"),
+                    Ok(()) => "the harness did not write target/conformance/report.json".into(),
+                },
+            },
         });
     }
+    checks.push(PreflightCheck {
+        name: "ndi-loopback",
+        result: "skipped",
+        detail: "not built yet; arrives in M2".into(),
+    });
+    checks.push(PreflightCheck {
+        name: "timing-s1",
+        result: "skipped",
+        detail: "run the timing kit (scripts/m1-timing.command: S1a, S2, S7a) on the reference \
+                 machine (D-020); preflight does not time"
+            .into(),
+    });
 
     let report = Preflight {
         os: std::env::consts::OS,
@@ -667,5 +743,33 @@ mod tests {
             "cef_windows_x86_64"
         );
         assert!(cef_os_arch("riscv64gc-unknown-linux-gnu").is_err());
+    }
+
+    #[test]
+    fn harness_check_splits_pixels_and_names_failures() {
+        let r = serde_json::json!({
+            "results": [
+                {"name": "conformance/minimal", "failures": []},
+                {"name": "recovery/static-scene", "failures": ["K4"]},
+                {"name": "pixels/shape/alpha-ramp", "failures": []}
+            ],
+            "pending": [{"name": "recovery/k2g-gpu-stall-raf-stopped"}],
+            "reruns": [{"name": "conformance/minimal"}]
+        });
+        let c = harness_check("cef-conformance", &r, false);
+        assert_eq!(c.result, "fail");
+        assert!(
+            c.detail.contains("FAIL: recovery/static-scene"),
+            "{}",
+            c.detail
+        );
+        assert!(c.detail.contains("1 pending") && c.detail.contains("1 D-024 re-runs"));
+        let p = harness_check("pixel-goldens", &r, true);
+        assert_eq!(
+            (p.result, p.detail.as_str()),
+            ("pass", "1 cases, 0 failed, 0 pending, 0 D-024 re-runs")
+        );
+        let none = serde_json::json!({"results": []});
+        assert_eq!(harness_check("pixel-goldens", &none, true).result, "fail");
     }
 }

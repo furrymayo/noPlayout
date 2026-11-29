@@ -135,7 +135,10 @@ runs pass there too) gave the linux-x86_64 goldens. I checked them by eye: clean
 missing glyphs. Its shape render differs from macOS only at antialiased geometry edges
 (about 2,900 px), so shape goldens are per-OS; colour is compared premultiplied. CI: required
 on linux and macos-arm64, informational on windows and macos-x64 (done-when (a) allows
-Windows by `preflight`). The output gained `NOPLAYOUT_DUMP_AFTER`, a dump start gate.
+Windows "by CI or `preflight`"). `cargo xtask preflight` runs the same harness as
+`cargo xtask conformance --release` and records `cef-conformance` and `pixel-goldens` as
+pass/fail with the failing case names; `timing-s1` points to `scripts/m1-timing.command`.
+The output gained `NOPLAYOUT_DUMP_AFTER`, a dump start gate.
 
 Renderer recoveries during conformance (D-024, ADR 0066): a case during which the supervisor
 recovered the renderer is inconclusive and re-runs once on a fresh engine; two in a row fail;
