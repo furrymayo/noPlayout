@@ -190,15 +190,16 @@ false K2g recoveries on starved runners. A host-stall exemption was tried and re
 because it hid real GPU stalls (ADR 0068 §5); those re-runs are counted per D-024. TODO(M1): what
 a second *rendering* page shows in case 8 (M1 has no capture for it). Windows
 injection and timing: pending (D-019). TODO(M2): K5 against `NdiSink` (S7b).
-**Open, needs a decision: K2g cannot fire on CI linux.** The harness now stops the right
-process, the GPU process hosting `VizCompositorThread`, and the picture freezes. But every
-100 ms probe invalidate is still answered with an `OnPaint` of the cached frame: the renderer
-counts 10 paints/s, the probe seq rises, and each probe is answered within about 33 ms (renderer
-stats, `NOPLAYOUT_RENDERER_STATS=1` in CI). CEF's software OSR path on linux (xvfb, llvmpipe)
-repaints without the GPU process, so E-057's paint probe cannot see a GPU stall there.
-`recovery/k2g-*` fail on linux, while K2 now passes there. The choice is between a probe that
-needs a fresh compositor frame and marking linux K2g pending with this reason. Whether linux
-with a real GPU behaves the same is unmeasured.
+**K2g on CI linux: pending (D-019), decided in D-025 (1), ADR 0069.** The harness stops the
+GPU process hosting `VizCompositorThread` and the picture freezes, but every 100 ms probe
+invalidate is still answered with an `OnPaint` of the cached frame (about 33 ms, renderer
+stats): CEF's software OSR path on linux (xvfb, llvmpipe) repaints without the GPU process, so
+E-057's paint probe cannot see a GPU stall there. On linux `recovery/k2g-*` print
+`pending (D-019): CEF software OSR answers the paint probe from its cached frame (STATUS.md)`
+and are listed under `pending` in report.json, never counted as passed. A real-GPU Linux K2g
+check joins the post-air Linux gate. On linux `recovery/poison-action` may record a warm
+K2g/K3a before the K3b (paints stop before beats); the harness accepts that sequence only when
+the K3b fails the promoted copy (ADR 0069 §2).
 **Open: macos-arm64 CI false K2g.** The 3-vCPU runner, carrying two engines with an active and
 a standby renderer each, starves, and K2g fires with no injection. Up to five D-024 re-runs a
 run, and `conformance/scoreboard` and basketball case 7 can still fail after their re-run.

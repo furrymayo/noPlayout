@@ -91,7 +91,8 @@ recovery and no false `PaintStall`. All 16 functional cases below passed.
 
 | Case | What it checks |
 |---|---|
-| `k2-render-process-kill`, `k2g-gpu-stall-raf-advancing`, `k2g-gpu-stall-raf-stopped` | one warm promotion each, the picture restored |
+| `k2-render-process-kill`, `k2g-gpu-stall-raf-advancing`, `k2g-gpu-stall-raf-stopped` | one warm promotion each, the picture restored (unix only; on linux the two K2g cases are `pending (D-019)`: software OSR answers the probe from its cached frame, D-025 (1), ADR 0069) |
+| `poison-action` (recovery mode) | `[K3b/cold]`, or on a paints-first host `[K2g\|K3a/warm, K3b/cold]` with the K3b failing the promoted copy; `showMessage` on layer 10 quarantined and flagged, the graphic answers, nothing replays (ADR 0067, 0069) |
 | `probe-static-declared-exact` | declared `time: none` → Exact after the rebuild, unflagged second kill |
 | `probe-timed-undeclared-inexact` | undeclared → Ready-inexact, `self` flagged, clock behind by ≈ the replay age |
 | `probe-timed-false-declaration-caught` | negative control: a false `time: none` claims Exact, and the harness sees the clock shortfall |
