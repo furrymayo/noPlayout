@@ -4,7 +4,7 @@ name: ci
 
 on:
   push:
-    branches: ["**"]
+    branches: ["**", "!exp/**"]
   pull_request:
   schedule:
     # Nightly on main: advisories against the latest RustSec database (E-032).

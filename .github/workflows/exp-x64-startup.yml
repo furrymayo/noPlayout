@@ -1,0 +1,76 @@
+# EXPERIMENT (t_2f6fec76), not for main: where does the macos-x64 renderer's cold start go?
+# Builds once, then probes variants on fresh runners. Saves no caches (restore only).
+name: exp-x64-startup
+
+on:
+  push:
+    branches: ["exp/t_2f6fec76-**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CEF_CACHE_VERSION: "156.7.0+156.0.31"
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: x86_64-apple-darwin
+          save-if: false
+      - name: CEF cache (restore only)
+        id: cef-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/cef
+          key: cef-${{ runner.os }}-${{ runner.arch }}-${{ env.CEF_CACHE_VERSION }}
+      - name: Export CEF (cache miss)
+        if: steps.cef-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf target/cef
+          cargo xtask cef
+      - name: Build release + bundle
+        run: |
+          cargo build --locked --release -p noplayout-core -p noplayout-output
+          cargo xtask bundle --release
+          tar -C target/release -cf probe.tar noplayout-engine noplayout-output noplayout-renderer.app
+          ls -la probe.tar
+      - name: Probe on the build runner (warm, freshly built)
+        run: bash .github/exp/probe.sh base
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe
+          path: probe.tar
+          retention-days: 1
+
+  probe:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        variant: [base, execfirst, noclone, nogpu]
+        rep: [1, 2, 3]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: probe
+      - name: Probe ${{ matrix.variant }} rep ${{ matrix.rep }}
+        run: bash .github/exp/probe.sh ${{ matrix.variant }}
