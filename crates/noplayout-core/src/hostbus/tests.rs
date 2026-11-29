@@ -743,7 +743,7 @@ fn ts_slot_is_the_output_slot_after_issue_and_non_decreasing_in_seq_order() {
     let mut last: Option<(u64, u64)> = None;
     for n in 0..60 {
         let before = noplayout_frames::clock::mono_ns();
-        let (_, out) = if n % 2 == 0 {
+        let (d, out) = if n % 2 == 0 {
             s.dispatch(Command::Update {
                 target: Target::Layer(10),
                 data: json!({"n": n}),
@@ -764,6 +764,11 @@ fn ts_slot_is_the_output_slot_after_issue_and_non_decreasing_in_seq_order() {
                 .clone()
                 .expect("a slot once the output clock is known");
         assert_eq!(slot.epoch, epoch.to_string());
+        assert_eq!(
+            d.slot.as_ref(),
+            Some(&slot),
+            "the ctl answer carries the action's slot"
+        );
         // The first deadline after issue: T_k is after `before`, T_(k-1) is not after the call.
         assert!(noplayout_frames::clock::t_k(epoch, slot.k, rate) > before);
         assert!(

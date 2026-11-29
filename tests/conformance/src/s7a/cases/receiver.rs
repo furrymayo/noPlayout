@@ -516,6 +516,11 @@ fn run(
                 }
             }
             if f.len() > before {
+                if let Some(l) = info.get("startClockIssuedMs") {
+                    notes.push(format!(
+                        "(diagnostic) startClock issued {l} ms after the harness sent it"
+                    ));
+                }
                 if let Some(l) = info.get("startClockLag") {
                     notes.push(format!("(diagnostic) startClock lag per page: {l}"));
                 }
@@ -587,6 +592,21 @@ pub fn add_points(p: &Paths, port: u16, standby: bool, name: &'static str) -> Ca
 
 /// `startClock` on a 1:00 clock, K1 at 20 s: warm → the clock is exact; cold → flagged with
 /// `L` ≈ 20 s.
+/// When the engine issued an action, from its `dispatched.slot` (ADR 0074): the middle of the
+/// frame before that slot, since the engine stamps the first slot after issue. `None` without
+/// an output clock or when the slot is from another output epoch than the dump's.
+fn issued_ns(ch: &mut Channel, d: &Value) -> Option<u64> {
+    if ch.epoch().is_none() {
+        ch.pump();
+    }
+    let e = ch.epoch()?;
+    let k = d["slot"]["k"].as_u64()?;
+    if d["slot"]["epoch"].as_str()? != e.mono_ns.to_string() || k == 0 {
+        return None;
+    }
+    Some(e.t(k) - (e.period_ns() / 2.0) as u64)
+}
+
 pub fn start_clock(p: &Paths, port: u16, standby: bool, name: &'static str) -> Case {
     run(name, p, port, standby, |ch, o, f, info| {
         if standby {
@@ -597,8 +617,14 @@ pub fn start_clock(p: &Paths, port: u16, standby: bool, name: &'static str) -> C
         if standby {
             ready(ch, Duration::from_secs(30))?;
         }
-        let t0 = now_ns();
-        ch.ctl_ok(&["custom", SB, "startClock"])?;
+        let sent = now_ns();
+        let v = ch.ctl_ok(&["custom", SB, "startClock"])?;
+        // The clock's origin is when the engine issued startClock (its `ts.slot`, ADR 0074),
+        // not when the harness sent it: a host stall between the two shifted every reading of
+        // the active and the standby alike by the stall (C5, arm64 push run 46273109866: +3
+        // displayed units before and after the kill, host stall 301 ms).
+        let t0 = issued_ns(ch, &v["dispatched"]).unwrap_or(sent);
+        info["startClockIssuedMs"] = json!((t0 as f64 - sent as f64) / 1e6);
         let n = records(&ch.sup());
         if standby {
             // C5 diagnosis: how late each page applied startClock (its lag behind the action's

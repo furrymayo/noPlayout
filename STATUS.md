@@ -187,12 +187,14 @@ a second confirmation on a fresh renderer.
 that runner, not a version move. The golden matches the common case, so it is not re-cut; the
 budget stays 32 unless Caleb approves an ADR 0064 amendment.
 
-**C5, `recovery/basketball-startclock-warm` clock mismatch:** not seen again in CI or locally
-since the harness runs one engine at a time (2190bdf, ADR 0070 §1–3); its later FAILs on
-macos-arm64 were K6/K2g starvation and 504s, not a clock mismatch. Inferred cause:
-reference-engine timing (the reference engine ran next to the case under test and its clock
-samples drifted against the slot). A mismatch now prints the nearest reference within ±1 s and
-its distance in displayed units; the window is unchanged.
+**C5, `recovery/basketball-startclock-warm` clock mismatch:** it came back on macos-arm64
+(push runs 46268182150, 46273109866) after the harness went to one engine at a time, so the
+earlier inferred cause (reference-engine timing) was wrong. The C5 diagnostics showed the
+active itself +3 displayed units off *before* the kill and the promoted standby +3 after it,
+both pages receiving `startClock` 0.3 ms after the engine stamped it, and a 301 ms host stall
+in the run: no skew, no switch-slot sampling, but the harness's origin taken before its own
+send. Fix (ADR 0074): the ctl answer carries the action's `slot`, and the case times the clock
+from it. The ±1-unit window is unchanged; a failure prints the send-to-issue gap.
 
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
 warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison

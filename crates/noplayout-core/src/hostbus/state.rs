@@ -75,6 +75,11 @@ pub struct Dispatched {
     pub seq: u64,
     pub instance_id: String,
     pub generation: u64,
+    /// The action's `ts.slot`: the first slot after the engine issued it (§4.3), when the
+    /// output clock is known. A client times what it asked for from here, not from its own
+    /// send (ADR 0074).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<crate::time::SlotRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -1035,6 +1040,7 @@ impl ChannelState {
                 });
             }
         }
+        let slot = ts.slot.clone();
         let action = HostDown::Action(Action {
             revision: self.revision,
             seq,
@@ -1073,6 +1079,7 @@ impl ChannelState {
                 seq,
                 instance_id: id,
                 generation,
+                slot,
             },
             out,
         ))
