@@ -1,10 +1,10 @@
 # 0077. K2g cases: `pending` when the GPU stall never reached the paint path
 
-- **Status:** proposed (accepted when Caleb approves the PR; **Caleb may overrule**, see
-  Consequences)
+- **Status:** proposed (accepted when Caleb approves the PR); the decision itself was confirmed
+  by Caleb (D-029, "0077 yes")
 - **Date:** 2026-11-29
 - **Deciders:** franky (architect, under D-019 and the D-025 (1) precedent; rework C t_aa650fa5
-  of PR #2)
+  of PR #2); Caleb (D-029)
 - **Related:** PLAN.md §2.13.1 (K2g), §2.13.6, §8.1; D-019, D-025 (1), D-026, D-027; ADR 0066,
   ADR 0069, ADR 0072
 
@@ -69,8 +69,8 @@ unbitten stall shows and far above what a bitten one does.
 - The macos-x64 lane's conformance step can pass with its K2g cases `pending`, like linux.
   K2g detection on macOS is then covered by the M2-mini S7a series (D-026 condition, D-027
   gate) and by macos-arm64 (informational, D-027), where the stall bites.
-- This narrows what "x64 conformance really passes" means for the K2g cases, so it is flagged
-  to Caleb for confirmation. If he overrules it, revert this ADR's harness change; the x64 K2g
-  FAIL then keeps showing in about two thirds of runs (the lane stays informational).
+- This narrows what "x64 conformance really passes" means for the K2g cases. Caleb confirmed
+  it (D-029). Reverting it means reverting this ADR's harness change; the x64 K2g FAIL would
+  then show in about two thirds of runs (the lane stays informational).
 - Rejected: forcing software GPU flags on CI x64 (CI would run a configuration air never runs);
   stopping the browser process instead (that is K4, not K2g).

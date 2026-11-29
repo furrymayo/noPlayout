@@ -171,6 +171,17 @@ after each promotion) is caught at grace + 250 ms at worst (≈ 1.9 s, past the 
 M2-mini series 20261129T124331Z: K2g unchanged; K2g-static run 1 at 523 ms is this effect
 (log-confirmed). `TODO(M6)`: revisit with the on-air renderer-start cadence.
 
+**D-027 macOS gate for PR #2: M2-mini S7a run 20261129T211205Z, PASS** (Aqua, `REFERENCE=1`,
+kit m0-96-g453d481 = code head 453d481, full S7a; `docs/spikes/results/*20261129T211205Z*`).
+20/20 runs of every kind on the expected path, 0 errors; 18/18 recovery cases; the 600 s
+static-scene control had 0 recoveries over 35,975 slots (8–10 paints/s, no window without a
+dumped slot). Detection max / outage p50 / max (ms): K1 14 / 17 / 29, K2 12 / 17 / 25, K2g
+370 / 372 / 383, K2g-static 571 / – / –, K3a 585 / 508 / 600, K4 791 / 703 / 813, cold 11 / 313 /
+331; every outage is under its line (500 ms K1/K2, 1000 ms the rest). Against 20261128T191521Z:
+K4 outage max 780 → 813 ms. **Watch item for M2:** the K2g-static detection tail is growing with
+the D-026 grace (series max 351 → 523 → 571 ms; the `k2g-gpu-stall-raf-stopped` case 255 → 603 ms),
+still inside the line.
+
 **On-air risk (C7): a host stall can quarantine a good action.** The false `K3b/cold` on
 macos-x64 `conformance/weather` (b20da57, run 46199356952) quarantined a valid `playAction`
 (seq 51): the active page stopped beating (K3a), and within 0.64 s the standby — which had not
