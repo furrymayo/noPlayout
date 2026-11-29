@@ -51,5 +51,12 @@ See `STATUS.md` (milestone, what works, deliberate limits, pending screenshots, 
 - Timing-sensitive tests: headless macOS shells coalesce timers; don't read a sub-80 ms miss there as
   a code failure without a native rerun.
 
+## Host builds
+On the shared Mac, host cargo runs through the agent shells' cargo-shared shim (first on `PATH`):
+dependencies build once per repo in a shared build dir outside the repo, and your `./target` holds
+only final artifacts (`target/cef` and `target/tools` stay per worktree). Don't set
+`CARGO_TARGET_DIR` for routine builds; that opts out and makes a 5–15 GB private target. If you need
+isolation (archived snapshots, build-identity probes), set it on purpose and say so on the card.
+
 ## Recent Activity
 - 2026-11-27: M0 skeleton: workspace, engine/renderer/output/app, xtask, CI, fixtures, ADR backfill.
