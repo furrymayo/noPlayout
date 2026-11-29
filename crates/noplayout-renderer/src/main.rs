@@ -9,7 +9,8 @@
 //! `ceil(fps)` (10 fps standby). A paint probe forces a repaint after 100 ms without one
 //! (E-057). The message loop runs on CEF's own schedule (`on_schedule_message_pump_work`).
 //! The same executable serves as CEF's helper subprocesses (`--type=...`).
-// TODO(M1): preview browser + monitor JPEGs on the standby slot (task 8 / M3). (STATUS.md)
+// TODO(M3): preview browser on the standby slot (web outputs, §7 M3); its monitor JPEGs come
+// with the M2 monitor taps (§7 M2 task 5). (STATUS.md)
 
 mod cef_host;
 

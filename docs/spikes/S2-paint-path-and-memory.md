@@ -27,7 +27,7 @@ mitigation) before M6.
 30 s per row. M1 runs one channel per engine, so the 2-channel row is two engines and counts the
 engine twice; it is an upper bound. Summed RSS also counts the CEF framework's shared pages once
 per helper, so it overstates what the tree costs; the M2 run should add `footprint` per process
-(`TODO(M1)`, STATUS.md). **Not yet in these numbers:** the warm standby renderer per channel
+(an open finding for the next M2-mini run, STATUS.md). **Not yet in these numbers:** the warm standby renderer per channel
 (task 8), the UI and its preview browsers (M3/M4). The kit records swap and the kernel's memory
 pressure level alongside.
 
@@ -53,7 +53,7 @@ These now include the warm standby renderer per channel (task 8), which is the r
 14 processes against the Mac Studio's 8. There are still no UI preview browsers (M3/M4). The
 2-channel row is two engines, so it is an upper bound. On summed RSS, both rows are **over the
 proposed budget below** (1,554 > 1,280 MiB and 2,701 > 2,560 MiB). Summed RSS counts the CEF
-framework's shared pages once per helper, so `footprint` per process (`TODO(M1)`) is needed
+framework's shared pages once per helper, so `footprint` per process (next M2-mini run) is needed
 before the budget is judged. Swap did not grow and pressure stayed normal.
 
 In this run the 1-channel phase's `load bball-ticker` (seq 3, the second load) returned 504
@@ -63,7 +63,7 @@ memory phase injects a failure, so a renderer was replaced that nobody asked to 
 deleted that engine's log, so the failure kind is unknown. It did not reproduce in seven runs
 on the mini over SSH. The kit now keeps each memory-phase engine log
 (`memory-<n>ch-engine-<i>.log`), so the next run shows the supervisor record if it happens
-again. Until then it is an open finding (`TODO(M1)`, STATUS.md).
+again. Until then it is an open finding for the next M2-mini run (STATUS.md).
 
 ## Proposed memory budget for the M2 mini (8 GB)
 

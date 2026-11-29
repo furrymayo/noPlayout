@@ -239,8 +239,9 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
             }
             h.epoch.mono_ns
         }
-        // TODO(M1): without an output process (it failed to start) the renderers pace from the
-        // engine's own clock and actions carry no ts.slot (STATUS.md).
+        // TODO(M6): deliberate M1 limit. Without an output process (it failed to start) the
+        // renderers pace from the engine's own clock and actions carry no ts.slot; handling a
+        // failed output start is hardening (§7 M6 task 1, STATUS.md).
         _ => noplayout_frames::clock::mono_ns(),
     };
     let respawn = output.is_some().then_some(output_spec);

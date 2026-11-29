@@ -12,7 +12,8 @@
 //! engine's children inherit them. If the control socket
 //! closes without a `Shutdown`, exit after 3 s (orphan rule, PLAN §4.2).
 // TODO(M2): NdiSink behind the same lanes; Fill+Alpha single-plane mode. (STATUS.md)
-// TODO(M1): monitor tap and divergence threads (§2.4a) come with the supervisor (task 8).
+// TODO(M2): program monitor tap thread (§2.4a; §7 M2 task 5). TODO(M6): divergence thread and
+// `ReplicaDiverged` (§2.4a, §2.13.4; §7 M6 task 1). (STATUS.md)
 
 mod bench;
 mod fault;

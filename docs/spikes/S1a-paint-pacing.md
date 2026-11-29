@@ -42,7 +42,7 @@ and 20.0 ms; Chromium coarsens rAF timestamps to 100 µs, which the step check t
    gap. The OS timer probe was clean, so this is a scheduling stall of the pacer thread under
    load. On the M2 run this decides whether the pacer needs the macOS time-constraint thread
    policy (`THREAD_TIME_CONSTRAINT_POLICY`, the Core Audio approach) instead of a QoS class
-   (`TODO(M1)` in `noplayout-frames::clock`, STATUS.md).
+   (`TODO(M2)` in `noplayout-frames::clock`, STATUS.md).
 3. **Mode A** otherwise shows 2–3 held slots a minute and a lag band of two periods: now and then
    a begin-frame's paint lands after `T_k − 1 ms`. Small, but the A row allows none.
 4. **Mode B at 59.94 flaps at the 60 → 59.94 crossing.** 85 repeats and 89 skips a minute
@@ -118,7 +118,7 @@ Fix proposal for M2 (decision for Caleb and Rayleigh; no threshold change):
   late paint is a repeat followed by its own slot's paint, so a miss is a repeat-and-skip pair
   and the lag cannot ratchet.
 - **(b) Real-time scheduling.** Run the renderer's begin-frame thread and the pacer under
-  `THREAD_TIME_CONSTRAINT_POLICY`, as already noted at `TODO(M1)` in `noplayout-frames::clock`.
+  `THREAD_TIME_CONSTRAINT_POLICY`, as already noted at `TODO(M2)` in `noplayout-frames::clock`.
   The timer probe is clean, so the 5–9 tc errors per 5 minutes are scheduling delays, and the
   mode-A step check needs begin-frames issued within P/4.
 - **(c) Mode B selector.** Hysteresis or phase-lock at the crossing (finding 4), now needed at

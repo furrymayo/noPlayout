@@ -508,8 +508,8 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
 
 #[cfg(not(unix))]
 pub fn inject(_ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
-    // TODO(M1): Windows injection (TerminateProcess, NtSuspendProcess) with the timing runs
-    // (D-019: Windows timing is post-air).
+    // pending (D-019): Windows injection (TerminateProcess, NtSuspendProcess) comes with the
+    // post-air Windows timing runs (TODO(M6), STATUS.md).
     Err(format!(
         "{}: injection on Windows is pending (D-019)",
         kind.label()

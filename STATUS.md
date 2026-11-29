@@ -40,8 +40,9 @@ without a paint and stamps the ring header. The message loop follows
 Self-test now checks a 1920×1080 paint in the ring; `scripts/dev-smoke-renderer.sh A|B`
 drives load/play through a real CEF page (both modes pass on the Mac Studio). Gaps: the
 standby slot and promotion are task 8 (`Role` exists, nothing sends it yet); the preview
-browser and monitor JPEGs are M3 (`TODO(M1)` in the renderer); M1 uses the external pump on
-every OS (`TODO(M2)`); the engine falls back to its own clock when no output process is up.
+browser is M3 and the monitor JPEGs come with the M2 monitor taps (`TODO(M3)` in the renderer); M1 uses the external pump on
+every OS (`TODO(M2)`); the engine falls back to its own clock when no output process is up
+(a deliberate M1 limit, `TODO(M6)` in the engine).
 
 Task 5 (output process, no NDI): `Hello{epoch}` on the shared monotonic clock; an elevated
 pacer thread waits for each `T_k` (precise OS timer to −0.5 ms, then spin), skips a slot it
@@ -60,8 +61,8 @@ the open for 2 s while the renderer creates the ring. `fault-inject` feature
 (`NOPLAYOUT_FAULT_INJECT=<kind>@<slot>[:<ms>]`): repeat, skip, backwards, key-prev, tear,
 tc-bump, block-fill/key (injections 1–6 and 8; 7 is the fixture's). Unit tests drive the
 real pacer against an in-process ring. Gaps: the engine only logs `PaintStall`/`SenderStuck`
-until the supervisor (task 8) acts on them; monitor tap and divergence threads are task 8
-/ M3 (`TODO(M1)`). On the Mac Studio from a gateway shell the pacer wakes up to 64–81 ms
+until the supervisor (task 8) acts on them; the program monitor tap is M2 task 5 (`TODO(M2)`)
+and the divergence thread is M6 task 1 (`TODO(M6)`, §2.13.4). On the Mac Studio from a gateway shell the pacer wakes up to 64–81 ms
 late and skips most slots: that is the known degraded timer, not reference evidence; timing
 runs go through the Terminal `.command` path (task 7) and bind on the M2 mini (D-020).
 S2 conversion cost (Mac Studio, provisional): 1080p p50 1.5 ms / p95 2.1 ms, 2160p p50
@@ -111,14 +112,14 @@ Caleb/Rayleigh there (pin mode A's pipeline depth per slot, time-constraint thre
 no threshold was widened. The rows ran ~5 of 10 minutes (a 300 s wait cap, now fixed). S2 on
 the mini: 1080p paint path ≈ 2 ms per slot; memory with the warm standby 1,554 MiB (1 ch) /
 2,701 MiB (2 ch) summed RSS, over the proposed budget pending `footprint`, no swap growth,
-pressure normal. TODO(M1): a memory-phase `load` returned 504 (renderer replaced mid-load,
-cause unknown; the kit now keeps those logs). Earlier Mac Studio S1a/S2 numbers (Terminal
+pressure normal. Open finding for the next M2-mini run: a memory-phase `load` returned 504 (renderer replaced mid-load,
+cause unknown; the kit now keeps that engine log, so the next run shows it). Earlier Mac Studio S1a/S2 numbers (Terminal
 session, 1 minute per row) stay provisional. No S1a row passes there (one late pacer wake a minute in
 every row; mode A a few held slots; mode B 59.94 flaps at the rate crossing). S2: 1080p
 copy + convert ≈ 1.2 ms per slot; memory 857 MiB (1 channel) / 1,679 MiB (2 channels, upper
 bound), no swap, pressure normal; budget proposed for Caleb in the S2 report. Found and fixed on the way: ring names took the UUIDv7 run id's
 time prefix, so two engines started within a minute opened each other's ring. Open
-(`TODO(M1)`): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row); B's crossing
+(`TODO(M2)`, before S1b): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row); B's crossing
 hysteresis before S1b; `footprint` instead of summed RSS; a command sent before the program
 page registers is lost (`"result": null`), gated by the supervisor in task 8.
 
@@ -214,7 +215,7 @@ semantics, cue slots, 100 ms `Beat{n, rafCount, lagMs, lastAppliedSeq}`, `TimeSy
 estimate, snapshot/journal replay with original `ts`, quiescent `v_noplayout` checkpoints.
 Built to `dist/host/{renderer.html,ograf-host.js}`; vitest runs it against misbehaving fake
 graphics (never-resolving load, throws, out-of-order resolution). Not yet in it: the test-build
-frame-oracle overlay (task 6, `TODO(M1)`), fill/key presentation (M3).
+frame-oracle overlay (task 6; it serves the receiver-side oracle, `TODO(M2)`, §7 M2 task 7), fill/key presentation (M3).
 
 Task 3 (`noplayout_core::hostbus`, `time`, `ctl`): one actor per channel owns the sequenced
 state. Every `Action` carries `ts{utcUs, mono}` from one engine `TimeSource` (non-stepping UTC);
