@@ -1,6 +1,6 @@
 # 0063. Paint ring transport: our own ring over libc `mmap` / `CreateFileMappingW` (S8)
 
-- **Status:** accepted
+- **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-27
 - **Deciders:** franky (architect decision, frontier review t_a3bac44c of PR #2)
 - **Supersedes in part:** ADR 0042 (its transport clause only)

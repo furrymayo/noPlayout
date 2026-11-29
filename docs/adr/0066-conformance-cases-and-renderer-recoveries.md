@@ -1,6 +1,6 @@
 # 0066. Conformance cases and renderer recoveries: inconclusive, one re-run, two in a row fail
 
-- **Status:** accepted
+- **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-28
 - **Deciders:** Caleb (D-024, "approve as proposed"); proposed by franky (rework A of PR #2)
 - **Related:** D-024; PLAN.md §2.13.1, §7 M1 tasks 8–10, §8.1; ADR 0062 (lost renderers resolve

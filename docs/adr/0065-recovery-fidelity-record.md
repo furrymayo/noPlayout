@@ -1,6 +1,6 @@
 # 0065. Recovery fidelity record: engine-fed exposure, parent sidecar capture, divergence handling
 
-- **Status:** accepted
+- **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-28
 - **Deciders:** franky (rework B t_820e54ac of PR #2)
 - **Related:** PLAN.md §2.13.3a, §2.13.4; ADR 0052, 0058, 0059, 0060, 0062

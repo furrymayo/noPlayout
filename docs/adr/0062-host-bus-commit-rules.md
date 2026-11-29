@@ -1,6 +1,6 @@
 # 0062. Host-bus commit rules: replay never commits, lost renderers resolve as 504, late pages get commands live
 
-- **Status:** accepted
+- **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-27
 - **Deciders:** franky (frontier review t_a3bac44c of PR #2)
 - **Related:** PLAN.md §2.13.2, §2.14, §4.3, §5.1; ADR 0059

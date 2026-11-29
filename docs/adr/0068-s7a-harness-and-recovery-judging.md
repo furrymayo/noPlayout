@@ -1,6 +1,6 @@
 # 0068. S7a harness and recovery judging: standby apply grace, oldest-probe paint stall, receiver crops
 
-- **Status:** accepted
+- **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-28
 - **Deciders:** franky (rework B t_820e54ac of PR #2)
 - **Related:** PLAN.md §2.13.1, §2.13.3a, §2.13.5, §2.13.6; E-057; ADR 0065, 0066, 0067

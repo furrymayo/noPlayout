@@ -1,6 +1,6 @@
 # 0067. K3b poison-action detection, K4 UI-thread probe, K5/K6 output recycling
 
-- **Status:** accepted
+- **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-28
 - **Deciders:** franky (rework B t_820e54ac of PR #2)
 - **Related:** PLAN.md §2.13.1, §2.13.3, §4.2, §5.1, §5.4; ADR 0062, 0065, 0066

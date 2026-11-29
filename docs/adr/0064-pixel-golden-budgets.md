@@ -1,6 +1,6 @@
 # 0064. Pixel goldens: per-OS shape goldens, premultiplied colour compare, fixed budgets
 
-- **Status:** accepted
+- **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-27
 - **Deciders:** franky (frontier review t_a3bac44c of PR #2)
 - **Related:** PLAN.md §7 M1 task 10, §8.1; D-019; `tests/conformance/README.md`
