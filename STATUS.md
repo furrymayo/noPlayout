@@ -153,7 +153,7 @@ f2fb5bb listed before (K3a and K2g, the same classes), by cause:
 | Lane | Recoveries (cases) | Cause | Status |
 |---|---|---|---|
 | macos-arm64, macos-x64 | K2g warm/cold (34) | Output pacer 117–240 ms late with hundreds of slots skipped (timer coalescing outside an Aqua session); with the pacer made punctual (ADR 0071) CEF instead stops painting for 350–800 ms: the runner cannot carry the full-rate output and CEF together | C6 lightened the harness (ADR 0070 §1–3); the time-constraint policy made it worse and was reverted (ADR 0071, rejected); D-025 (2) escalation → D-026: page-load grace (ADR 0072). Of 67 false K2g in seven runs, 36 came within 1.5 s of a `PageLoaded` (now ignored); 28 came 2.9–129 s after one (macOS only, renderer painting ~8/s, a gap past 250 ms; not covered) |
-| macos-arm64, macos-x64 | K3b cold (2: `l3rd-name`, `weather`) | `weather`: a slow, valid `playAction` (both pages silent about 0.6 s, standby caught up), not host starvation; see "On-air risk (C7)" below. `l3rd-name`: not re-examined | `weather` re-diagnosed in rework D; detector ruling pending |
+| macos-arm64, macos-x64 | K3b cold (2: `l3rd-name`, `weather`) | `weather`: a slow, valid `playAction` (both pages silent about 0.6 s, standby caught up), not host starvation; see "On-air risk (C7)" below. `l3rd-name`: not re-examined | `weather`: fixed by D-030 (K3b ruled at the end of the 1 s window, ADR 0067 amendment) |
 | linux | K2g warm (4, pixels `bball-*`) | Standby page load under xvfb: last paint 350 ms ago with the pacer on time (2 ms late) — CEF under xvfb stops painting during a page load | `pending (D-019)` on CI linux, never a pass (ADR 0069, D-025 (1)) |
 | windows | K6 output (4, `weather`) | Per-slot file create/write/close of the dump sink inside the sender (Windows real-time scan); one whole-host freeze (witness 482 ms, then 1.5 s) | fixed by ADR 0070 §4 (queued dump sink); the freeze is the host's, counted as a re-run (§5) |
 | windows | K6 output (2, `weather`, 5cf8245 push run, twice in a row) | Output and both renderers miss Pongs together, renderer UI threads busy 270–340 ms, witness 1,310 ms late: the Lottie weather graphic in two renderers starves every normal-priority thread, the engine's and the output's control threads too | engine and output in the above-normal class on Windows (ADR 0073) |
@@ -182,7 +182,7 @@ K4 outage max 780 → 813 ms. **Watch item for M2:** the K2g-static detection ta
 the D-026 grace (series max 351 → 523 → 571 ms; the `k2g-gpu-stall-raf-stopped` case 255 → 603 ms),
 still inside the line.
 
-**On-air risk (C7, re-diagnosed in rework D): a slow valid action can be quarantined.** Three
+**On-air risk (C7, fixed in rework D by D-030): a slow valid action was quarantined.** Three
 false `K3b/cold` on macos-x64 `conformance/weather` quarantined a valid `playAction`: b20da57 push
 run 46199356952, and twice in the fd24b08 push run 46315978062 (first run and the D-024 re-run on
 a fresh engine; the host-stall witness saw 0 late wake-ups). The supervisor's own records at
@@ -207,9 +207,20 @@ after the same last-dispatched `seq`") holds for any two replicas inside a long 
 cannot tell slow from hung. The code follows PLAN as written: no code bug found. After the
 first quarantine the cold-restored pair went silent again (618 ms) with nothing outstanding
 and was recorded as K3a/cold. Which call inside the graphic takes the time is not known: that
-needs a profile on the runner. **Open in PR #2 (rework D):** the K3b rule change is waiting on
-Caleb's ruling. Proposal: decide K3b at the end of the 1 s window, not as soon as both pages
-are stale.
+needs a profile on the runner.
+
+**Fixed in PR #2 (rework D, D-030, ADR 0067 amendment):** K3b is now ruled at the end of the
+1 s window after K3a (the active silent for its beat deadline + 1 s), not as soon as both pages
+are stale. The active beating again inside the window is no failure, so the weather lapse
+(≈ 0.6 s) ends the watch with no recovery at all; the standby getting past the action, or still
+beating at the end, is K3a; both still stopped before it, K3b. Constants are unchanged. Cost: a
+real poison is quarantined at 1.5 s of silence (plus up to one 100 ms tick) instead of as early
+as 0.5 s, with the output holding the last frame; `recovery/poison-action` still passes on the
+same two record lists (ADR 0069). The rework D rule B (count the standby only when caught up
+and not loading) was rejected: it changes none of the three verdicts above. What is left:
+the standby's eligibility is `NotReady` for most of any action that resolves at the end of an
+animation longer than 500 ms, so warm promotion is unavailable during long intros and outros
+(`TODO(M2)`, card t_aa810f85, after the merge).
 
 **C14, macos-x64 `pixels/bball-matchup`:** 0 px beyond ±2 in 8 of 11 runs, 20 px in 2, 35 px
 (budget 32, max diff 11) in one (46204644046). Same runner image (20260824.0482.1, macOS

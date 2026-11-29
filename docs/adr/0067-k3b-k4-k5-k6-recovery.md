@@ -3,7 +3,27 @@
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-28
 - **Deciders:** franky (rework B t_820e54ac of PR #2)
-- **Related:** PLAN.md §2.13.1, §2.13.3, §4.2, §5.1, §5.4; ADR 0062, 0065, 0066
+- **Related:** PLAN.md §2.13.1, §2.13.3, §4.2, §5.1, §5.4; ADR 0062, 0065, 0066; D-030
+
+## Amendment (2026-11-29, D-030, rework D t_58a39409 of PR #2)
+
+> **Decision 1: K3b is ruled at the end of the 1 s window, not as soon as both pages are
+> stale.** Before, the supervisor quarantined at the K3a tick when the standby was already
+> silent, or at the first later tick it was. On macos-x64 CI `conformance/weather` that
+> quarantined a valid `playAction` three times: the action resolves at the end of a Lottie
+> intro, and both pages went silent about 0.6 s during it while the standby was registered,
+> caught up to the action and not loading (diagnosis on the card, STATUS C7). "Both stopped
+> after the same seq" is true of any two replicas partway through a long action, so a slow
+> action and a hung one only differ in whether they come back. Now the active beating again
+> inside the window is no failure; the ruling at the end is unchanged (K3b if both are still
+> stopped before the action and the standby is silent, else K3a). `K3B_WINDOW`,
+> `BEAT_DEADLINE`, `BEAT_DEADLINE_LOADING` and the 1.5 s budget are unchanged. Cost: a real
+> poison is quarantined at 1.5 s of silence instead of as early as 0.5 s; the output holds the
+> last frame meanwhile. Rejected: the rework D rule B (count the standby only when caught up
+> and not loading), which the evidence showed changes none of the three verdicts. Also: any
+> `fail` closes an open watch, because the watched action belongs to the failing
+> incarnation. Pure ruling in `supervisor::k3b_step`, tick-level tests in `supervisor::tests`
+> (slow action not quarantined; real poison K3b at 1.5 s; standby past or beating is K3a).
 
 ## Context
 
@@ -24,12 +44,17 @@ left these questions open:
 
 ## Decision
 
-1. **K3b = K3a with an unanswered live action that neither page got past.** At K3a on the
-   active, the supervisor takes the oldest live action the authoritative page has not
-   answered (`InstanceView.firstUnanswered`, the bus's pending map) and checks that the
-   active's `lastAppliedSeq` is below it. If the standby has not applied it either, the
-   supervisor waits up to 1 s (`K3B_WINDOW`). Either the standby applies past it (a plain
-   K3a, warm-promoted), or it misses its own 500 ms beat deadline (K3b). The pending map is
+1. **K3b = K3a with an unanswered live action that neither page got past, still so at the end
+   of the 1 s window** (amended by D-030, see below). At K3a on the active, the supervisor
+   takes the oldest live action the authoritative page has not answered
+   (`InstanceView.firstUnanswered`, the bus's pending map) and checks that the active's
+   `lastAppliedSeq` is below it. If the standby has not applied it either, the supervisor
+   watches both pages for 1 s (`K3B_WINDOW`) and rules only when the window ends, i.e. when
+   the active page has been silent for its beat deadline + 1 s (1.5 s at the 500 ms line, 3 s
+   at the 2 s line during a load). Inside the window, the active beating again ends the watch
+   with no failure, and the standby applying past the action is a plain K3a at once
+   (warm-promoted). At the end, a standby still before the action and silent for more than
+   its 500 ms deadline is K3b; one still beating is K3a. The pending map is
    used, not "dispatched past `lastAppliedSeq`", because a page rebuilt by replay does not
    advance `lastAppliedSeq` for replayed entries (ADR 0062). Comparing applied seqs alone
    quarantined an innocent `playAction` after a cold restore under load in the first local
@@ -78,8 +103,11 @@ left these questions open:
   loop-guard` gains K4 by UI latency. All are functional. Their timing belongs to S7a/S7b on
   reference hardware.
 - K3a with an action outstanding may wait up to 1 s longer before promotion, while the
-  supervisor checks the standby. K3a with nothing outstanding is unchanged. This is inside
+  supervisor watches both pages. K3a with nothing outstanding is unchanged. This is inside
   K3b's 1.5 s budget, and K3a's warm budget is measured by S7a.
+- Since D-030 a poison action is quarantined at 1.5 s of silence (plus up to one 100 ms
+  supervisor tick, the same sampling as K3a's 500 ms line), never earlier; before it, as early
+  as the K3a tick. The output holds the last frame throughout.
 - A mixed install (an old renderer or output with a new engine) is refused at `Hello`
   (proto 3).
 - The respawn runs inline in the supervisor loop (no CEF, so it takes milliseconds). A

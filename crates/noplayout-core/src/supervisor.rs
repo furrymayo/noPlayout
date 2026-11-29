@@ -22,9 +22,11 @@
 //! Fidelity (§2.13.3a, E-052, E-058, ADR 0065): eligibility gates promotion; each failure
 //! record carries the standby's eligibility and the on-air flags of the copy it promoted.
 //!
-//! K3b (§2.13.1, ADR 0067): K3a on the active while the standby is stopped at the same
-//! last-applied `seq` with an action outstanding, and misses its beats within 1 s: the first
-//! outstanding action is quarantined and the channel cold-restores without it. K4 also fires
+//! K3b (§2.13.1, ADR 0067, D-030): K3a on the active with an action outstanding that neither
+//! page has applied opens a 1 s watch; the ruling falls at its end (the active silent for its
+//! beat deadline + 1 s). Active beating again: no failure. Standby past the action, or still
+//! beating: K3a. Both still silent before it: K3b, the first outstanding action is quarantined
+//! and the channel cold-restores without it. K4 also fires
 //! on the renderer's CEF UI-thread latency (> 500 ms) reported in every `Pong`. K6: the output
 //! process exits or misses Pongs for 500 ms; K5 stuck: it reports `SenderStuck`. Both recycle
 //! the output process (kill, respawn on the old slot phase, re-`Activate` the active ring; no
@@ -64,7 +66,9 @@ pub const STARTUP_BOUND: Duration = Duration::from_secs(5);
 /// rebuild, never on a take, and output holds the last frame meanwhile. The output re-reports
 /// a continuing stall every 250 ms, so a real stall is still caught by grace + 250 ms.
 pub const PAGE_LOAD_GRACE: Duration = Duration::from_millis(1500);
-/// K3b: after K3a, how long the standby has to show it is stuck on the same action.
+/// K3b: after K3a with an action outstanding, how long both pages are watched before the
+/// supervisor rules (D-030, ADR 0067 §1): the verdict falls when the active page has been
+/// silent for its beat deadline plus this window (1.5 s at the 500 ms line).
 const K3B_WINDOW: Duration = Duration::from_secs(1);
 /// Loop guard (§2.13.1): a renderer that took over and fails the same way within this window
 /// is not promoted back; it goes cold (2 s / 5 s / 10 s), then red.
@@ -648,33 +652,47 @@ impl Supervisor {
             self.page_seen = Some((a_inc, Instant::now()));
         }
         let gone_for = self.page_seen.map_or(Duration::ZERO, |(_, t)| t.elapsed());
-        let stalled = a_since.elapsed() > BEAT_DEADLINE_LOADING
-            && match page(a_inc) {
-                Some(p) => p.beat_age_ms > deadline.as_millis() as u64,
-                None => gone_for > deadline,
-            };
+        // How long the active page has been silent (no beat, or no page on the bus).
+        let silent = match page(a_inc) {
+            Some(p) => Duration::from_millis(p.beat_age_ms),
+            None => gone_for,
+        };
+        let stalled = a_since.elapsed() > BEAT_DEADLINE_LOADING && silent > deadline;
         let standby_stopped = |seq: u64| {
-            self.standby.as_ref().and_then(|s| page(s.inc)).map(|p| {
-                (
-                    p.last_applied_seq.unwrap_or(0) < seq,
-                    p.beat_age_ms > BEAT_DEADLINE.as_millis() as u64,
-                )
-            })
+            self.standby
+                .as_ref()
+                .and_then(|s| page(s.inc))
+                .map(|p| Standby {
+                    before: p.last_applied_seq.unwrap_or(0) < seq,
+                    stale: p.beat_age_ms > BEAT_DEADLINE.as_millis() as u64,
+                })
         };
         if let Some((seen, seq)) = self.k3b_watch {
-            // K3b (§2.13.1): the standby has 1 s to show it is stuck on the same action.
-            let verdict = match standby_stopped(seq) {
-                _ if !stalled => None,
-                Some((false, _)) => Some(Failure::K3a), // the standby got past it
-                Some((true, true)) => Some(Failure::K3b),
-                Some((true, false)) if seen.elapsed() <= K3B_WINDOW => return,
-                _ => Some(Failure::K3a),
-            };
+            // K3b (§2.13.1, D-030): decided at the end of the 1 s window, not before.
+            let step = k3b_step(stalled.then_some(silent), deadline, standby_stopped(seq));
+            if step == K3bStep::Wait {
+                return;
+            }
             self.k3b_watch = None;
-            match verdict {
-                Some(Failure::K3b) => return self.poison(seq).await,
-                Some(k) => return self.fail(k).await,
-                None => {} // the active recovered
+            match step {
+                K3bStep::K3b => {
+                    tracing::warn!(
+                        seq,
+                        watched_ms = seen.elapsed().as_millis() as u64,
+                        silent_ms = silent.as_millis() as u64,
+                        "K3b: both pages are still stopped on the action at the end of the window"
+                    );
+                    return self.poison(seq).await;
+                }
+                K3bStep::K3a => return self.fail(Failure::K3a).await,
+                // The active recovered inside the window: a slow action, not a poison one.
+                K3bStep::Recovered | K3bStep::Wait => {
+                    tracing::info!(
+                        seq,
+                        watched_ms = seen.elapsed().as_millis() as u64,
+                        "the active page beats again; no failure"
+                    );
+                }
             }
         } else if stalled {
             tracing::error!(
@@ -689,13 +707,11 @@ impl Supervisor {
                 .filter_map(|i| i.first_unanswered)
                 .min()
                 .filter(|s| applied(a_inc) < *s);
+            // D-030: never quarantine on the K3a tick; watch for the 1 s window first.
             if let Some(seq) = candidate
-                && let Some((true, beat_stale)) = standby_stopped(seq)
+                && standby_stopped(seq).is_some_and(|s| s.before)
             {
-                if beat_stale {
-                    return self.poison(seq).await;
-                }
-                tracing::warn!(seq, "K3a with an action outstanding: watching the standby");
+                tracing::warn!(seq, "K3a with an action outstanding: watching both pages");
                 self.k3b_watch = Some((Instant::now(), seq));
                 return;
             }
@@ -766,6 +782,8 @@ impl Supervisor {
     }
 
     async fn fail(&mut self, kind: Failure) {
+        // An open K3b watch belongs to the incarnation that is failing now.
+        self.k3b_watch = None;
         let Some(failed) = self.active.take() else {
             return;
         };
@@ -1282,6 +1300,49 @@ fn startup_failure(ui_latency: Duration) -> Failure {
     }
 }
 
+/// The standby page against a K3b candidate action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Standby {
+    /// It has not applied the action (`lastAppliedSeq` < the candidate's seq).
+    before: bool,
+    /// No beat for more than `BEAT_DEADLINE`.
+    stale: bool,
+}
+
+/// One supervisor tick of an open K3b watch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum K3bStep {
+    /// Inside the window: rule later.
+    Wait,
+    /// The active page beats again: a slow action, no failure.
+    Recovered,
+    /// Fail the active as K3a: the standby got past the action, kept beating through the
+    /// window, or has no page.
+    K3a,
+    /// Both pages still stopped on the action at the end of the window: quarantine it.
+    K3b,
+}
+
+/// K3b's ruling (§2.13.1, D-030, ADR 0067 §1): the window ends when the active page has been
+/// silent for `deadline` + `K3B_WINDOW`. Before that only the active recovering or the standby
+/// getting past the action decides. `active_silent` is `None` once the active is within its
+/// deadline again; `standby` is `None` if the standby has no page on the bus.
+fn k3b_step(
+    active_silent: Option<Duration>,
+    deadline: Duration,
+    standby: Option<Standby>,
+) -> K3bStep {
+    let Some(silent) = active_silent else {
+        return K3bStep::Recovered;
+    };
+    match standby {
+        None | Some(Standby { before: false, .. }) => K3bStep::K3a,
+        Some(_) if silent < deadline + K3B_WINDOW => K3bStep::Wait,
+        Some(Standby { stale: true, .. }) => K3bStep::K3b,
+        Some(Standby { stale: false, .. }) => K3bStep::K3a,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1395,5 +1456,138 @@ mod tests {
         // A later load (standby rebuild) opens a new window.
         g.loaded(at);
         assert!(g.covers(at + Duration::from_millis(200)).is_some());
+    }
+
+    /// One page in a K3b timeline: silent (no beats) over `silent`, ms from the last beat both
+    /// pages sent before the action. `applies`: when it gets past the action, if ever.
+    struct Lane {
+        silent: std::ops::Range<u64>,
+        applies: Option<u64>,
+    }
+
+    impl Lane {
+        fn beat_age(&self, t: u64) -> u64 {
+            if self.silent.contains(&t) {
+                t - self.silent.start
+            } else {
+                0
+            }
+        }
+    }
+
+    /// The supervisor's 100 ms tick over a K3a/K3b timeline (`check`'s K3 branch, with an action
+    /// outstanding that the active has not applied, at the beat deadline `deadline_ms`).
+    /// Returns the first tick that ends it: the active recovered, K3a or K3b.
+    fn k3_outcome(active: &Lane, standby: &Lane, deadline_ms: u64) -> Option<(u64, K3bStep)> {
+        let deadline = Duration::from_millis(deadline_ms);
+        let mut watching = false;
+        (1..=100).map(|i| i * 100).find_map(|t| {
+            let silent = Duration::from_millis(active.beat_age(t));
+            let stalled = silent > deadline;
+            let sb = Standby {
+                before: standby.applies.is_none_or(|a| t < a),
+                stale: standby.beat_age(t) > BEAT_DEADLINE.as_millis() as u64,
+            };
+            if watching {
+                let step = k3b_step(stalled.then_some(silent), deadline, Some(sb));
+                return (step != K3bStep::Wait).then_some((t, step));
+            }
+            if stalled {
+                if !sb.before {
+                    return Some((t, K3bStep::K3a));
+                }
+                watching = true;
+            }
+            None
+        })
+    }
+
+    #[test]
+    fn a_slow_action_that_silences_both_pages_briefly_is_not_quarantined() {
+        // macos-x64 `weather` (rework D, D1): `playAction` outstanding on both pages for the
+        // Lottie intro, both pages silent ~0.6 s. Before D-030 this was K3b at the K3a tick.
+        let active = Lane {
+            silent: 0..650,
+            applies: Some(900),
+        };
+        let standby = Lane {
+            silent: 0..620,
+            applies: Some(880),
+        };
+        assert_eq!(
+            k3_outcome(&active, &standby, 500),
+            Some((700, K3bStep::Recovered))
+        );
+        // Recovering late in the window is still no failure.
+        let active = Lane {
+            silent: 0..1_450,
+            applies: None,
+        };
+        let standby = Lane {
+            silent: 0..60_000,
+            applies: None,
+        };
+        assert_eq!(
+            k3_outcome(&active, &standby, 500),
+            Some((1_500, K3bStep::Recovered))
+        );
+    }
+
+    #[test]
+    fn a_real_poison_action_is_still_caught_at_1_5_s() {
+        // Both pages hang on the action for good: K3a at 600 ms, then K3b when the active has
+        // been silent for 500 ms + the 1 s window, never before.
+        let hung = || Lane {
+            silent: 0..60_000,
+            applies: None,
+        };
+        let at = k3_outcome(&hung(), &hung(), 500);
+        assert_eq!(at, Some((1_500, K3bStep::K3b)));
+        assert!(at.unwrap().0 <= (BEAT_DEADLINE + K3B_WINDOW).as_millis() as u64);
+        // The standby stopping later than the active (it got the action later) is still K3b.
+        let late = Lane {
+            silent: 300..60_000,
+            applies: None,
+        };
+        assert_eq!(k3_outcome(&hung(), &late, 500), Some((1_500, K3bStep::K3b)));
+        // During a load (2 s line) the window runs from the 2 s deadline.
+        assert_eq!(
+            k3_outcome(&hung(), &hung(), 2_000),
+            Some((3_000, K3bStep::K3b))
+        );
+    }
+
+    #[test]
+    fn a_standby_that_gets_past_the_action_or_keeps_beating_makes_it_k3a() {
+        let hung = Lane {
+            silent: 0..60_000,
+            applies: None,
+        };
+        // The standby applies the action inside the window: K3a at once, no quarantine.
+        let past = Lane {
+            silent: 0..700,
+            applies: Some(900),
+        };
+        assert_eq!(k3_outcome(&hung, &past, 500), Some((900, K3bStep::K3a)));
+        // Already past it at the K3a tick.
+        let ahead = Lane {
+            silent: 0..0,
+            applies: Some(100),
+        };
+        assert_eq!(k3_outcome(&hung, &ahead, 500), Some((600, K3bStep::K3a)));
+        // Stuck before the action but beating at the end of the window: K3a, not K3b.
+        let beating = Lane {
+            silent: 0..300,
+            applies: None,
+        };
+        assert_eq!(
+            k3_outcome(&hung, &beating, 500),
+            Some((1_500, K3bStep::K3a))
+        );
+        // No standby page on the bus: K3a at once.
+        assert_eq!(
+            k3b_step(Some(Duration::from_millis(600)), BEAT_DEADLINE, None),
+            K3bStep::K3a
+        );
     }
 }
