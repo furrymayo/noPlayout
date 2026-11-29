@@ -28,3 +28,9 @@ pub const ENV_UI_TOKEN: &str = "NOPLAYOUT_UI_TOKEN";
 pub fn new_token() -> String {
     uuid::Uuid::now_v7().simple().to_string()
 }
+
+/// Unit tests that spawn child processes hold this shared; tests that need an `flock` released
+/// the moment its file is dropped hold it exclusively. A child forked while the lock file is
+/// open keeps a copy of its descriptor until it execs, which briefly keeps the lock held.
+#[cfg(test)]
+pub(crate) static FORK_GUARD: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());

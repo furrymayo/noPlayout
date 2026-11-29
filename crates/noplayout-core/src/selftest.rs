@@ -196,15 +196,18 @@ fn exit_ok(r: Result<std::process::ExitStatus, String>) -> Result<String, String
 mod tests {
     use super::*;
 
-    /// A stand-in renderer that starts and then neither connects nor says `Hello`.
-    fn silent_renderer() -> (PathBuf, PathBuf) {
+    /// A stand-in renderer that starts and then neither connects nor says `Hello`. Written while
+    /// no other test can fork (a child forked with the script open for writing would make its
+    /// exec fail with ETXTBSY on Linux); the guard returned lets other spawning tests run.
+    async fn silent_renderer() -> (PathBuf, PathBuf, tokio::sync::RwLockReadGuard<'static, ()>) {
         use std::os::unix::fs::PermissionsExt;
+        let no_forks = crate::FORK_GUARD.write().await;
         let root = std::env::temp_dir().join(format!("noplayout-silent-{}", crate::new_token()));
         std::fs::create_dir_all(&root).unwrap();
         let exe = root.join("silent-renderer");
         std::fs::write(&exe, "#!/bin/sh\nexec sleep 60\n").unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (root, exe)
+        (root, exe, no_forks.downgrade())
     }
 
     fn check<'a>(report: &'a Report, name: &str) -> Option<&'a Check> {
@@ -216,7 +219,7 @@ mod tests {
     #[tokio::test]
     async fn the_warm_launch_fails_a_silent_renderer_at_10_s() {
         assert_eq!(Kind::Renderer.hello_timeout(), Duration::from_secs(10));
-        let (root, renderer) = silent_renderer();
+        let (root, renderer, _forks) = silent_renderer().await;
         let mut report = Report {
             ok: false,
             checks: Vec::new(),
@@ -249,7 +252,7 @@ mod tests {
     #[tokio::test]
     async fn a_renderer_that_never_says_hello_fails_the_self_test_at_the_cold_start() {
         assert_eq!(COLD_START_BOUND, Duration::from_secs(30));
-        let (root, renderer) = silent_renderer();
+        let (root, renderer, _forks) = silent_renderer().await;
 
         let started = Instant::now();
         let report = run(root.join("no-output-here"), renderer, &root).await;
