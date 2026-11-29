@@ -31,9 +31,23 @@ page-load grace (D-026) over a larger runner or an informational lane.
 
 ### Why 1.5 s, not 1 s
 
-CI data (kept engine logs of the policy-off runs): of the false K2g reported within 2.5 s of a
-`PageLoaded`, about 26 came within 1.0 s, 12 more between 1.0 and 1.43 s, and 3 between 1.7
-and 2.2 s. 1.0 s would leave a third of them; 1.5 s covers all but 3. The cost: a real GPU
+CI data: the kept engine logs of seven PR #2 runs without ADR 0071's policy (46199356952,
+46204644046, 46204649062, 46210346115, 46211890998, 46211895362, 46219949262), every K2g on a
+case that injects none: 67 false K2g. Time from the latest `PageLoaded` (either renderer) to
+the supervisor's K2g:
+
+| reported within | false K2g (cumulative) |
+|---|---|
+| 0.5 s | 17 |
+| 1.0 s | 24 |
+| 1.5 s | 36 |
+| 2.0 s | 37 |
+| 2.5 s | 39 |
+| later (2.9–129 s) | 28 |
+
+The near-load group ends at about 1.43 s, with three stragglers at 1.7–2.2 s. 1.0 s would
+leave 12 of that group's 39; 1.5 s leaves 3. Most of the group (32 of 39) followed the
+*standby's* load, not the active's. The cost: a real GPU
 stall that starts during a page load is caught up to 1.75 s after the load instead of
 250 ms. Pages load only at renderer start and standby rebuild, never on a take, and in both
 cases the output already holds the last frame (D-026).
@@ -49,8 +63,10 @@ the output stays a pure timing judge.
   rebuild's `PageLoaded`, so the reference series should be unchanged. D-026's condition: the
   S7a K2g series on the M2 mini (Aqua) shows detection and outage unchanged versus run
   20261128T191521Z. Result: see Outcome.
-- K2g stalls far from any page load (seen on macos-arm64 CI 6–128 s after the last load, with
-  the renderer painting at ~8/s under timer coalescing) are not covered by this ADR.
+- 28 of the 67 false K2g came 2.9–129 s after the last load (macos-arm64 and macos-x64
+  only; none on linux or windows). There the renderer paints at about 8/s under the runners'
+  timer coalescing and one gap passes 250 ms. This ADR does not cover them; whether they still
+  fail the arm64 lane is measured at the final head (Outcome).
 
 ## Outcome
 
