@@ -255,14 +255,19 @@ Measured at the heads since ADR 0073 (33c4f0e…7591fc1): the arm64 conformance 
 At 7591fc1 both arm64 runs still failed on those (scoreboard, weather, bball-matchup). The Mac
 Studio passes 55/55 three times in a row and the M2 mini's S7a K2g series
 is unchanged. Decision for Caleb on rework C (C6 rule): a larger runner, or that lane's
-conformance informational with the mini series as the macOS gate.
+conformance informational with the mini series as the macOS gate. Caleb chose the second
+(D-027, ADR 0076).
 
-**Open: Windows false K3a/K4 at engine start (2 of 8 runs since ADR 0073).** On
+**Windows false K3a/K4 at engine start: start-up bound (D-028, ADR 0075).** On
 `recovery/static-scene` the first active page's CEF start keeps its UI thread busy 540–640 ms
 before the first `PageLoaded`: K4 (UI-thread latency > 500 ms, 1.1 s after configure) or K3a
-(no first beat 2 s after configure). The cold restore only restarts the same load. A fix is a
-startup allowance until the active's first `PageLoaded` (a detector change: ADR and Caleb's
-OK on rework C). Not changed.
+(no first beat 2 s after configure). The cold restore only restarts the same load. Across the
+kept CI logs of 16 PR #2 runs, 47 such start-up K4/K3a hit a renderer before its first load
+(44 on windows). Since ADR 0075, until the active's first `PageLoaded` those two tests are
+replaced by a 5 s bound from configure (K4 if the UI thread is still blocked, else K3a); after
+the load nothing changes. **On-air cost (`TODO(M6)` to re-measure on air hardware):** a
+renderer that hangs during its own start is caught at 5 s instead of 1–2 s; it is not on air
+yet in either case (the output holds the last frame).
 
 M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
 numbers above come from the M2 mini: S7a passes, S1a fails.

@@ -572,6 +572,13 @@ arbitrary OGraf package.
 | **K6** | the output process exits or hangs | engine child handle, or no Pong for 500 ms | ≤ 500 ms | respawn the output process (no CEF; renderers keep painting into their rings); NDI sources reappear and receivers reconnect |
 | **K7** | the engine exits | the app's supervisor | as E-033 | supervised engine restart, cold restore of every channel (R17, 5 s budget) |
 
+**Renderer start-up bound (D-028, ADR 0075).** From a renderer's configure until its program page's first `PageLoaded`, the
+K3a first-beat test and K4's UI-thread-latency test do not apply; instead the renderer fails if it has not loaded 5 s after
+configure (recorded as K4 if its UI thread is still blocked, else K3a). K1, K2 and K4's missed-Pong test apply throughout.
+After the first load nothing changes; K3a's first-beat allowance (2 s) is timed from that load. A renderer in its own
+start-up is not on air (engine start, cold restore: the output holds the last frame), so the cost is detection at 5 s instead
+of 1–2 s for a renderer that hangs while starting.
+
 IDEA's watchdog numbers are kept as upper bounds and tightened: the control heartbeat runs every 100 ms (≤ 500 ms as IDEA
 says), and a renderer is replaced after 500 ms of missed heartbeat, which is always before IDEA's 2 s. Failing over early is
 cheap: the cost of a false alarm is a few held frames plus a standby rebuild, and the rebuild turns the instances already on

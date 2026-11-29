@@ -7,6 +7,11 @@
 //! active program page has not beaten for 500 ms (2 s while a `load` is pending); K4 the active
 //! renderer has not answered the 100 ms control heartbeat for 500 ms.
 //!
+//! Start-up bound (D-028, ADR 0075): until the active renderer's first `PageLoaded`, K4's
+//! UI-latency test and K3a's first-beat test are replaced by one bound, 5 s from configure
+//! (K4 if the UI thread is still blocked then, else K3a). K3a's first-beat allowance is timed
+//! from that load. After it, nothing changes.
+//!
 //! Restore (§2.13.3): warm promotion points the output at the standby's ring (`Activate`),
 //! gives the standby `Role{active}` and makes its incarnation authoritative on the bus (the
 //! bus's `seq` barrier, §2.14); the failed renderer is killed and a replacement standby starts
@@ -50,6 +55,10 @@ const BEAT_DEADLINE_LOADING: Duration = Duration::from_millis(2000);
 const PONG_DEADLINE: Duration = Duration::from_millis(500);
 /// K4: CEF UI-thread latency limit (§2.13.1).
 const UI_LATENCY_LIMIT: Duration = Duration::from_millis(500);
+/// Renderer start-up bound (D-028, ADR 0075): until the active renderer's first `PageLoaded`,
+/// K4's UI-latency test and K3a's first-beat test are off; a renderer that has not loaded its
+/// page this long after configure fails (K4 if its UI thread is still blocked, else K3a).
+pub const STARTUP_BOUND: Duration = Duration::from_secs(5);
 /// K2g page-load grace (D-026, ADR 0072): a `PaintStall` reported this soon after any
 /// renderer's `PageLoaded` is not acted on. Pages load only at renderer start and standby
 /// rebuild, never on a take, and output holds the last frame meanwhile. The output re-reports
@@ -194,6 +203,9 @@ struct Renderer {
     ring: String,
     slot: &'static str,
     since: Instant,
+    /// D-028: its program page's first `PageLoaded` (or, if that event was lost, the first
+    /// tick its page was registered on the bus). `None` = still starting.
+    loaded_at: Option<Instant>,
 }
 
 async fn launch(env: Env, slot: &'static str, active: bool) -> Result<Renderer, String> {
@@ -248,6 +260,7 @@ async fn launch(env: Env, slot: &'static str, active: bool) -> Result<Renderer, 
         ring: opened.ring,
         slot,
         since: Instant::now(),
+        loaded_at: None,
     })
 }
 
@@ -447,7 +460,11 @@ impl Supervisor {
             }
             Woke::ActiveEvent(Some(ev)) => {
                 if matches!(ev, Event::PageLoaded { .. }) {
-                    self.page_load.loaded(Instant::now());
+                    let now = Instant::now();
+                    self.page_load.loaded(now);
+                    if let Some(a) = &mut self.active {
+                        a.loaded_at.get_or_insert(now);
+                    }
                 }
                 log_event("active", ev);
             }
@@ -462,7 +479,11 @@ impl Supervisor {
             }
             Woke::StandbyEvent(Some(ev)) => {
                 if matches!(ev, Event::PageLoaded { .. }) {
-                    self.page_load.loaded(Instant::now());
+                    let now = Instant::now();
+                    self.page_load.loaded(now);
+                    if let Some(s) = &mut self.standby {
+                        s.loaded_at.get_or_insert(now);
+                    }
                 }
                 log_event("standby", ev);
             }
@@ -567,8 +588,10 @@ impl Supervisor {
         }
         let Some(a) = &self.active else { return };
         let ui = a.handle.ui_latency();
+        let startup = startup_phase(a.loaded_at.is_some(), a.since.elapsed());
         if a.since.elapsed() > PONG_DEADLINE
-            && (a.handle.pong_age() > PONG_DEADLINE || ui > UI_LATENCY_LIMIT)
+            && (a.handle.pong_age() > PONG_DEADLINE
+                || (startup == Startup::Done && ui > UI_LATENCY_LIMIT))
         {
             tracing::error!(
                 "K4: the active renderer has not answered for {:?} (UI-thread latency {ui:?})",
@@ -577,9 +600,37 @@ impl Supervisor {
             self.k3b_watch = None;
             return self.fail(Failure::K4).await;
         }
+        if startup == Startup::Overdue {
+            // D-028 (ADR 0075): the start-up bound replaces K4's UI-latency and K3a's
+            // first-beat tests until the first load; past it, the renderer has failed.
+            let kind = startup_failure(ui);
+            tracing::error!(
+                ?kind,
+                inc = a.inc,
+                "{kind:?}: the active renderer has not loaded its program page {:?} after \
+                 configure (start-up bound {STARTUP_BOUND:?}, UI-thread latency {ui:?})",
+                a.since.elapsed()
+            );
+            self.k3b_watch = None;
+            return self.fail(kind).await;
+        }
         let Ok(view) = self.channel_view().await else {
             return;
         };
+        let a_inc = a.inc;
+        let page = |inc: u64| view.pages.iter().find(|p| p.inc == Some(inc));
+        // A registered page has loaded, even if its `PageLoaded` event was lost.
+        let registered = |inc: u64| page(inc).is_some();
+        for r in [&mut self.active, &mut self.standby].into_iter().flatten() {
+            if r.loaded_at.is_none() && registered(r.inc) {
+                r.loaded_at = Some(Instant::now());
+            }
+        }
+        let Some(a) = &self.active else { return };
+        if startup == Startup::Starting {
+            self.page_seen = Some((a_inc, Instant::now()));
+            return self.check_standby(&view).await;
+        }
         let loading = view
             .instances
             .iter()
@@ -589,9 +640,10 @@ impl Supervisor {
         } else {
             BEAT_DEADLINE
         };
-        let page = |inc: u64| view.pages.iter().find(|p| p.inc == Some(inc));
         let applied = |inc: u64| page(inc).and_then(|p| p.last_applied_seq).unwrap_or(0);
-        let (a_inc, a_since) = (a.inc, a.since);
+        // K3a's first-beat allowance runs from configure (or promotion), or from the first
+        // load if that came later (D-028).
+        let a_since = a.loaded_at.map_or(a.since, |l| l.max(a.since));
         if page(a_inc).is_some() || self.page_seen.is_none_or(|(inc, _)| inc != a_inc) {
             self.page_seen = Some((a_inc, Instant::now()));
         }
@@ -649,6 +701,12 @@ impl Supervisor {
             }
             return self.fail(Failure::K3a).await;
         }
+        self.check_standby(&view).await;
+    }
+
+    /// The standby's health (rebuilt when unhealthy or diverged once) and the loop guard reset.
+    async fn check_standby(&mut self, view: &crate::hostbus::ChannelView) {
+        let page = |inc: u64| view.pages.iter().find(|p| p.inc == Some(inc));
         if let Some(s) = &self.standby {
             let stale = s.since.elapsed() > BEAT_DEADLINE_LOADING
                 && page(s.inc)
@@ -1194,9 +1252,100 @@ impl PageLoadGrace {
     }
 }
 
+/// D-028 (ADR 0075): where the active renderer stands against the start-up bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Startup {
+    /// Its page has loaded: every test applies as before.
+    Done,
+    /// Configured less than `STARTUP_BOUND` ago and not loaded yet: K4's UI-latency test and
+    /// K3a's first-beat test are off (K1, K2 and K4's control heartbeat still apply).
+    Starting,
+    /// Not loaded `STARTUP_BOUND` after configure: a start-up failure.
+    Overdue,
+}
+
+fn startup_phase(loaded: bool, configured_for: Duration) -> Startup {
+    match (loaded, configured_for > STARTUP_BOUND) {
+        (true, _) => Startup::Done,
+        (false, false) => Startup::Starting,
+        (false, true) => Startup::Overdue,
+    }
+}
+
+/// The failure a renderer past the start-up bound is recorded as: K4 while its CEF UI thread
+/// is still blocked, else K3a (its page never came up).
+fn startup_failure(ui_latency: Duration) -> Failure {
+    if ui_latency > UI_LATENCY_LIMIT {
+        Failure::K4
+    } else {
+        Failure::K3a
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The supervisor's 100 ms tick against a renderer configured at 0 that has loaded at
+    /// `loaded` (if ever) and whose UI thread is blocked over `hung` (ms from configure).
+    /// Returns the first tick at which K4 (UI latency) or the start-up bound fails it.
+    fn first_ui_failure(loaded: Option<u64>, hung: std::ops::Range<u64>) -> Option<(u64, Failure)> {
+        (1..=100).map(|i| i * 100).find_map(|t| {
+            let ui = if hung.contains(&t) {
+                Duration::from_millis(t - hung.start)
+            } else {
+                Duration::ZERO
+            };
+            let loaded = loaded.is_some_and(|l| t >= l);
+            match startup_phase(loaded, Duration::from_millis(t)) {
+                Startup::Done if ui > UI_LATENCY_LIMIT => Some((t, Failure::K4)),
+                Startup::Overdue => Some((t, startup_failure(ui))),
+                _ => None,
+            }
+        })
+    }
+
+    #[test]
+    fn a_slow_first_load_is_not_a_failure_inside_the_start_up_bound() {
+        // Windows CI static-scene: UI thread busy ~640 ms about 1 s after configure, page
+        // loaded at 2.1 s (K4 at 1.0 s and K3a at 2.0 s before D-028).
+        assert_eq!(first_ui_failure(Some(2_100), 400..1_040), None);
+        assert_eq!(
+            startup_phase(false, Duration::from_millis(4_999)),
+            Startup::Starting
+        );
+        assert_eq!(startup_phase(false, STARTUP_BOUND), Startup::Starting);
+    }
+
+    #[test]
+    fn a_start_up_hang_past_the_bound_is_still_caught() {
+        // UI thread blocked from 300 ms and never loads: K4 at the bound, not later.
+        assert_eq!(
+            first_ui_failure(None, 300..60_000),
+            Some((5_100, Failure::K4))
+        );
+        // The page never loads with the UI thread free: K3a at the bound.
+        assert_eq!(first_ui_failure(None, 0..0), Some((5_100, Failure::K3a)));
+        assert_eq!(
+            startup_phase(false, STARTUP_BOUND + Duration::from_millis(1)),
+            Startup::Overdue
+        );
+    }
+
+    #[test]
+    fn after_the_first_load_the_ui_latency_test_applies_at_once() {
+        // Loaded at 800 ms, UI thread blocked from 1 s: K4 as soon as latency passes 500 ms.
+        assert_eq!(
+            first_ui_failure(Some(800), 1_000..9_000),
+            Some((1_600, Failure::K4))
+        );
+        // A UI block that spans the first load: K4 on the first tick after the load.
+        assert_eq!(
+            first_ui_failure(Some(3_000), 1_000..9_000),
+            Some((3_000, Failure::K4))
+        );
+        assert_eq!(startup_phase(true, Duration::from_secs(60)), Startup::Done);
+    }
 
     /// The output's judge re-reports a continuing stall every 250 ms (`noplayout-output`'s
     /// `paint_stall_is_timed_from_the_oldest_unanswered_probe`). Returns the first report the
