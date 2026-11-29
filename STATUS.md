@@ -147,27 +147,23 @@ The output gained `NOPLAYOUT_DUMP_AFTER`, a dump start gate.
 Renderer recoveries during conformance (D-024, ADR 0066): a case during which the supervisor
 recovered the renderer is inconclusive and re-runs once on a fresh engine; two in a row fail;
 every re-run is printed and listed in `report.json`. Controls `negative/recovery-once` and
-`negative/recovery-twice` prove it on every lane. **Findings to explain** (detector threshold
-on a loaded hosted runner vs a real renderer stall), from PR #2 CI runs:
+`negative/recovery-twice` prove it on every lane.
 
-| Head | Lane | Case | Recoveries | Explained |
-|---|---|---|---|---|
-| b1ea276 (PR run) | macos-arm64 | `responsive-lower-third` | K3a → cold | no |
-| b4fd92e (PR run) | macos-x64 | `minimal` | K2g → warm, K2g → cold (loop guard) | no |
-| b4fd92e (PR run) | macos-x64 | `weather` | K3a → cold | no |
-| 5a491eb (push run) | macos-arm64 | `bar-chart` (first case on a new engine) | K3a → cold; re-run clean | no |
-| 5a491eb (push run) | macos-x64 | `weather` | K3a → cold; re-run clean | no |
-| 5a491eb (push run) | windows | pixels `alpha-ramp`, `bball-lower-third` (new engine each) | K3a → cold; re-runs clean | no |
-| f2fb5bb (run 46174383995) | windows | pixels `bball-ticker` (new engine) | K3a → cold; re-run clean | no |
-| f2fb5bb (run 46174383995) | macos-x64 | `weather` | K3a → cold; re-run clean | no |
+**Findings** (C7): every D-024 re-run in the 12 CI runs of PR #2 from 6af3bce to 68e78f1
+(55 cases; per-run rows attached to the rework C card), plus the eight rows from b1ea276 …
+f2fb5bb listed before (K3a and K2g, the same classes), by cause:
 
-Pattern so far: most are K3a taken cold, often in the first seconds of a new engine, when the
-standby may not be ready yet. That points at the beat deadline at start-up rather than at a
-graphic; to be explained in task 8 (card B scope).
+| Lane | Recoveries (cases) | Cause | Status |
+|---|---|---|---|
+| macos-arm64, macos-x64 | K2g warm/cold (34) | Output pacer 117–240 ms late with hundreds of slots skipped in every PaintStall line: timer coalescing outside an Aqua session; the probe goes unanswered because the pacer is not taking paints, not because CEF stopped | fixed by ADR 0071 (time-constraint policy); C6 lightened the harness (ADR 0070 §1–3); confirm on the next push runs (D-025 (2)) |
+| macos-arm64, macos-x64 | K3b cold (2: `l3rd-name`, `weather`) | Same late-pacer window as the K2g rows (the action's result missed while the engine was starved) | same fix; not separately reproduced |
+| linux | K2g warm (4, pixels `bball-*`) | Standby page load under xvfb: last paint 350 ms ago with the pacer on time (2 ms late) — CEF under xvfb stops painting during a page load | `pending (D-019)` on CI linux, never a pass (ADR 0069, D-025 (1)) |
+| windows | K6 output (4, `weather`) | Per-slot file create/write/close of the dump sink inside the sender (Windows real-time scan); one whole-host freeze (witness 482 ms, then 1.5 s) | fixed by ADR 0070 §4 (queued dump sink); the freeze is the host's, counted as a re-run (§5) |
+| windows | K4 cold (3) | Renderer UI thread busy 450–700 ms inside one CEF pump during a first page load, no host stall nearby | explained, not changed in M1 (threshold is §2.13's; M2 reference run decides) |
+| windows | K3a cold (8, mostly PR run 46192121333) | No page beat within 2 s of a new engine's first load; no host stall within ±3 s in the witness | not explained; two cases (`gradient-shape`, `scorebug-sequence`) recovered again on the re-run and failed |
 
 K2g is the output's paint probe unanswered for 250 ms; K3a is no page beat for 500 ms (2 s during
-a load). Whether those thresholds are too tight for a loaded hosted runner is not yet measured.
-New CI re-runs are added here as they appear.
+a load); neither threshold changed in rework C. New CI re-runs are added here as they appear.
 
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
 warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison
