@@ -152,7 +152,7 @@ f2fb5bb listed before (K3a and K2g, the same classes), by cause:
 
 | Lane | Recoveries (cases) | Cause | Status |
 |---|---|---|---|
-| macos-arm64, macos-x64 | K2g warm/cold (34) | Output pacer 117–240 ms late with hundreds of slots skipped (timer coalescing outside an Aqua session); with the pacer made punctual (ADR 0071) CEF instead stops painting for 350–800 ms: the runner cannot carry the full-rate output and CEF together | C6 lightened the harness (ADR 0070 §1–3); the time-constraint policy made it worse and was reverted (ADR 0071, rejected); still failing: D-025 (2) escalation |
+| macos-arm64, macos-x64 | K2g warm/cold (34) | Output pacer 117–240 ms late with hundreds of slots skipped (timer coalescing outside an Aqua session); with the pacer made punctual (ADR 0071) CEF instead stops painting for 350–800 ms: the runner cannot carry the full-rate output and CEF together | C6 lightened the harness (ADR 0070 §1–3); the time-constraint policy made it worse and was reverted (ADR 0071, rejected); D-025 (2) escalation → D-026: page-load grace (ADR 0072). Of 67 false K2g in seven runs, 36 came within 1.5 s of a `PageLoaded` (now ignored); 28 came 2.9–129 s after one (macOS only, renderer painting ~8/s, a gap past 250 ms; not covered) |
 | macos-arm64, macos-x64 | K3b cold (2: `l3rd-name`, `weather`) | Same late-pacer window as the K2g rows (the action's result missed while the engine was starved) | same cause; not separately reproduced |
 | linux | K2g warm (4, pixels `bball-*`) | Standby page load under xvfb: last paint 350 ms ago with the pacer on time (2 ms late) — CEF under xvfb stops painting during a page load | `pending (D-019)` on CI linux, never a pass (ADR 0069, D-025 (1)) |
 | windows | K6 output (4, `weather`) | Per-slot file create/write/close of the dump sink inside the sender (Windows real-time scan); one whole-host freeze (witness 482 ms, then 1.5 s) | fixed by ADR 0070 §4 (queued dump sink); the freeze is the host's, counted as a re-run (§5) |
@@ -160,7 +160,32 @@ f2fb5bb listed before (K3a and K2g, the same classes), by cause:
 | windows | K3a cold (8, mostly PR run 46192121333) | No page beat within 2 s of a new engine's first load; no host stall within ±3 s in the witness | not explained; two cases (`gradient-shape`, `scorebug-sequence`) recovered again on the re-run and failed |
 
 K2g is the output's paint probe unanswered for 250 ms; K3a is no page beat for 500 ms (2 s during
-a load); neither threshold changed in rework C. New CI re-runs are added here as they appear.
+a load); neither threshold changed in rework C. Since D-026 (ADR 0072) the supervisor ignores a
+`PaintStall` within 1.5 s of either renderer's `PageLoaded`; a stall that persists is caught by
+grace + 250 ms. New CI re-runs are added here as they appear.
+
+**On-air risk (C7): a host stall can quarantine a good action.** The false `K3b/cold` on
+macos-x64 `conformance/weather` (b20da57, run 46199356952) quarantined a valid `playAction`
+(seq 51): the active page stopped beating (K3a), and within 0.64 s the standby — which had not
+applied seq 51 yet — also had no beat for > 500 ms, so K3b blamed the action. Both pages going
+silent together on a runner of the late-pacer rows points to host starvation (inferred: that
+run predates the host-stall witness). Detectors unchanged (no code bug found). `TODO(M6)`: K3b
+hardening — do not quarantine when the host itself stalled in the window (witness), or require
+a second confirmation on a fresh renderer.
+
+**C14, macos-x64 `pixels/bball-matchup`:** 0 px beyond ±2 in 8 of 11 runs, 20 px in 2, 35 px
+(budget 32, max diff 11) in one (46204644046). Same runner image (20260824.0482.1, macOS
+15.7.9) and CEF build in all of them. All 35 pixels sit on antialiased edges of the golden
+(two 2-px clusters along two diagonal edges), none in flat areas: run-to-run antialiasing on
+that runner, not a version move. The golden matches the common case, so it is not re-cut; the
+budget stays 32 unless Caleb approves an ADR 0064 amendment.
+
+**C5, `recovery/basketball-startclock-warm` clock mismatch:** not seen again in CI or locally
+since the harness runs one engine at a time (2190bdf, ADR 0070 §1–3); its later FAILs on
+macos-arm64 were K6/K2g starvation and 504s, not a clock mismatch. Inferred cause:
+reference-engine timing (the reference engine ran next to the case under test and its clock
+samples drifted against the slot). A mismatch now prints the nearest reference within ±1 s and
+its distance in displayed units; the window is unchanged.
 
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
 warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison
@@ -199,12 +224,10 @@ and are listed under `pending` in report.json, never counted as passed. A real-G
 check joins the post-air Linux gate. On linux `recovery/poison-action` may record a warm
 K2g/K3a before the K3b (paints stop before beats); the harness accepts that sequence only when
 the K3b fails the promoted copy (ADR 0069 §2).
-**Open: macos-arm64 CI false K2g.** The 3-vCPU runner, carrying two engines with an active and
-a standby renderer each, starves, and K2g fires with no injection. Up to five D-024 re-runs a
-run, and `conformance/scoreboard` and basketball case 7 can still fail after their re-run.
-That lane's conformance is required (D-025 (2)). The harness now runs one engine at a time
-(ADR 0070); if the lane still fails in 2 of 3 push runs, Caleb chooses a larger runner or
-making it informational.
+**Open: macos-arm64 CI false K2g.** The 3-vCPU runner starves and K2g fires with no
+injection. That lane's conformance is required (D-025 (2), D-026). The harness runs one engine
+at a time (ADR 0070); the page-load grace (ADR 0072) removes the K2g that follow a page load;
+K2g in mid-run paint gaps remain to be measured at the final head.
 
 M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
 numbers above come from the M2 mini: S7a passes, S1a fails.
