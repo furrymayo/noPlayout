@@ -267,8 +267,9 @@ fn shows(ch: &mut Channel, i: usize, want: &[u8], after_ns: u64) -> Result<f64, 
     }
 }
 
-/// The clock region of the first slot at or after `at_ns`, with that slot's time.
-fn clock_at(ch: &mut Channel, at_ns: u64) -> Result<(u64, Vec<u8>), String> {
+/// The clock region of the first slot at or after `at_ns`, with that slot's time and its
+/// paint's `paintedAt` (0 when the dump has none).
+fn clock_at(ch: &mut Channel, at_ns: u64) -> Result<(u64, u64, Vec<u8>), String> {
     if !ch.until_slot(at_ns + 50_000_000, Duration::from_secs(5)) {
         return Err(format!(
             "no slot after the sample time: {}",
@@ -276,12 +277,20 @@ fn clock_at(ch: &mut Channel, at_ns: u64) -> Result<(u64, Vec<u8>), String> {
         ));
     }
     let e = ch.epoch().ok_or("no dump epoch")?;
-    ch.tail
+    let (k, r) = ch
+        .tail
         .regions
         .iter()
         .find(|(k, _)| e.t(*k) >= at_ns)
-        .and_then(|(k, r)| Some((e.t(*k), r.get(I_CLOCK)?.clone())))
-        .ok_or_else(|| "no clock region at the sample time".into())
+        .and_then(|(k, r)| Some((*k, r.get(I_CLOCK)?.clone())))
+        .ok_or("no clock region at the sample time")?;
+    let painted = ch
+        .tail
+        .painted
+        .iter()
+        .find(|(pk, _)| *pk == k)
+        .map_or(0, |(_, p)| *p);
+    Ok((e.t(k), painted, r))
 }
 
 /// What a case needs from the reference: the score crop it waits for (rendered before the
@@ -304,8 +313,14 @@ struct ClockCheck {
 struct ClockSample {
     at_s: f64,
     expected_ms: i64,
+    /// How old the paint in the sampled slot was at the slot's time (ms).
+    paint_age_ms: f64,
     got: Vec<u8>,
 }
+
+/// A sampled slot whose paint is older than this fails: the clock check judges a paint by
+/// its own time (ADR 0074), so it must not let a frozen page through.
+const PAINT_AGE_MAX_MS: f64 = 1000.0;
 
 /// Three samples of the receiver's clock, 0.7 s apart from `from_ns`, of a clock started at
 /// `t_start_ns` from `start_ms` and running `short_ms` behind. Judged after the case
@@ -327,10 +342,19 @@ fn clock_shows(
         while now_ns() < at + 100_000_000 {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let (t, got) = clock_at(ch, at)?;
+        let (t, painted, got) = clock_at(ch, at)?;
+        // The clock a paint shows is the one at its paint, not at the slot that carries it: a
+        // starved renderer's paint can be a few hundred ms old in the slot, on the active and
+        // the standby alike (C5, ADR 0074). Without a paint time, the slot time.
+        let c = if painted > 0 && painted <= t {
+            painted
+        } else {
+            t
+        };
         samples.push(ClockSample {
             at_s: t.saturating_sub(t_start_ns) as f64 / 1e9,
-            expected_ms: start_ms - (t.saturating_sub(t_start_ns) / 1_000_000) as i64 + short_ms,
+            expected_ms: start_ms - (c.saturating_sub(t_start_ns) / 1_000_000) as i64 + short_ms,
+            paint_age_ms: (t - c) as f64 / 1e6,
             got,
         });
     }
@@ -378,6 +402,12 @@ pub fn nearby(e_ms: i64) -> Vec<(String, i64, i64)> {
 fn judge(r: &mut Reference, c: &ClockCheck) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
     for s in &c.samples {
+        if s.paint_age_ms > PAINT_AGE_MAX_MS {
+            return Err(format!(
+                "the clock at +{:.1} s is a paint {:.0} ms old (more than {PAINT_AGE_MAX_MS} ms: a held page)",
+                s.at_s, s.paint_age_ms
+            ));
+        }
         let window = clock_window(s.expected_ms);
         let mut shown = None;
         for (v, ms) in &window {
@@ -396,12 +426,13 @@ fn judge(r: &mut Reference, c: &ClockCheck) -> Result<Vec<Value>, String> {
                 }
             }
             return Err(format!(
-                "the clock at +{:.1} s matches no reference in {names:?} (expected ≈ {}); the slot {actual}",
+                "the clock at +{:.1} s (paint {:.0} ms old) matches no reference in {names:?} (expected ≈ {}); the slot {actual}",
                 s.at_s,
+                s.paint_age_ms,
                 game_clock(s.expected_ms)
             ));
         };
-        out.push(json!({"atS": s.at_s, "expected": game_clock(s.expected_ms), "shown": v}));
+        out.push(json!({"atS": s.at_s, "paintAgeMs": s.paint_age_ms.round(), "expected": game_clock(s.expected_ms), "shown": v}));
     }
     Ok(out)
 }

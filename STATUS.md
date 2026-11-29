@@ -188,13 +188,21 @@ that runner, not a version move. The golden matches the common case, so it is no
 budget stays 32 unless Caleb approves an ADR 0064 amendment.
 
 **C5, `recovery/basketball-startclock-warm` clock mismatch:** it came back on macos-arm64
-(push runs 46268182150, 46273109866) after the harness went to one engine at a time, so the
-earlier inferred cause (reference-engine timing) was wrong. The C5 diagnostics showed the
-active itself +3 displayed units off *before* the kill and the promoted standby +3 after it,
-both pages receiving `startClock` 0.3 ms after the engine stamped it, and a 301 ms host stall
-in the run: no skew, no switch-slot sampling, but the harness's origin taken before its own
-send. Fix (ADR 0074): the ctl answer carries the action's `slot`, and the case times the clock
-from it. The ±1-unit window is unchanged; a failure prints the send-to-issue gap.
+(push runs 46268182150, 46273109866, PR run 46278795413) after the harness went to one engine
+at a time, so the earlier inferred cause (reference-engine timing) was wrong. The C5
+diagnostics show the active itself +1 to +3 displayed units off *before* the kill and the
+promoted standby +3 after it, both pages applying `startClock` within 0.3 ms of the engine's
+stamp, and the engine issuing it 0.3 ms after the harness sent it. The slot shows more time
+left than expected: an old paint from a starved renderer, on both pages alike. No skew, no
+switch-slot sampling. Fix (ADR 0074): every S7a clock sample is judged at its paint's
+`paintedAt`, a paint older than 1 s fails as a held page, and the clock origin is the
+action's engine slot (`dispatched.slot`, additive in the ctl answer). The ±1-unit window is
+unchanged; a failure prints the paint age.
+
+**macos-x64 `recovery/k2g-gpu-stall-raf-advancing` (PR run 46278795413, once):** "no K2g record
+within 20 s"; the renderer kept painting through the injected GPU stall (the runner's GPU
+process exited and CEF went on painting). Informational lane; seen once, not investigated
+further.
 
 Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
 warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison

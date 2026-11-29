@@ -79,4 +79,4 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0071](0071-macos-time-constraint-policy-pacer.md) | macOS: the pacer and begin-frame threads under `THREAD_TIME_CONSTRAINT_POLICY` | rejected (tried and reverted in PR #2) | 2026-11-28 |
 | [0072](0072-k2g-page-load-grace.md) | K2g page-load grace (D-026): ignore a `PaintStall` within 1.5 s of any `PageLoaded` | proposed (accepted when Caleb approves the PR) | 2026-11-29 |
 | [0073](0073-windows-engine-output-priority-class.md) | Windows: the engine and the output run in the above-normal priority class | proposed (accepted when Caleb approves the PR) | 2026-11-29 |
-| [0074](0074-s7a-clock-origin-from-engine-issue.md) | S7a clock checks time from the engine's issue of the action, not the harness's send | proposed (accepted when Caleb approves the PR) | 2026-11-29 |
+| [0074](0074-s7a-clock-origin-from-engine-issue.md) | S7a clock checks judge a paint by its own time; actions are timed from the engine's issue | proposed (accepted when Caleb approves the PR) | 2026-11-29 |

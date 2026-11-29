@@ -93,6 +93,9 @@ pub struct Tail {
     /// FILL (BGRA) bytes of each extra crop ([`crop_env_with`]) by slot, the last
     /// [`REGION_KEEP`] slots.
     pub regions: std::collections::VecDeque<(u64, Vec<Vec<u8>>)>,
+    /// The dump index's `paintedAt` (ns, shared monotonic clock) of the same slots as
+    /// [`Tail::regions`]: when the renderer published the paint the slot shows (ADR 0074).
+    pub painted: std::collections::VecDeque<(u64, u64)>,
     pub epoch: Option<Epoch>,
 }
 
@@ -105,6 +108,7 @@ impl Tail {
             partial: String::new(),
             extra,
             regions: Default::default(),
+            painted: Default::default(),
             epoch: None,
         }
     }
@@ -144,8 +148,13 @@ impl Tail {
             out.push(decode_frame(k, seq, &data, &crops));
             if !self.extra.is_empty() {
                 self.regions.push_back((k, decode_regions(&data, &crops)));
+                self.painted
+                    .push_back((k, v["paintedAt"].as_u64().unwrap_or(0)));
                 if self.regions.len() > REGION_KEEP {
                     self.regions.pop_front();
+                }
+                if self.painted.len() > REGION_KEEP {
+                    self.painted.pop_front();
                 }
             }
         }
