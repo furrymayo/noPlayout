@@ -3,7 +3,9 @@
 `cargo xtask conformance [--release] [conformance | pixels | recovery] [--only NAME] [--bless]` builds the
 engine, output process and CEF renderer and runs `noplayout-conformance` against them. On Linux,
 run it under `xvfb-run -a`. The host runtime must be built (`cargo xtask web`). CI runs it on
-every lane; it is required on linux and macos-arm64.
+every lane; it is required on linux and informational on windows, macos-x64 and macos-arm64
+(PLAN §8.1, D-027: a separate informational step whose real result is annotated on the run; the
+macOS gate is the M2-mini S7a run in the PR).
 
 ## Conformance
 

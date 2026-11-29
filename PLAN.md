@@ -1763,8 +1763,20 @@ GitHub Actions, GitHub-hosted standard runners (free and unlimited on public rep
 |---|---|---|---|
 | linux | `ubuntu-latest` (Ubuntu 26.04) | x86_64-unknown-linux-gnu | fmt, clippy, test, build --release, cargo-deny, npm check/test, CEF conformance + pixel tests under Xvfb |
 | windows | `windows-latest` (Server 2025) | x86_64-pc-windows-msvc | clippy, test, build --release, npm; CEF tests once S4/R13 prove them |
-| macos-arm64 | `macos-latest` (macOS 26, M1) | aarch64-apple-darwin | clippy, test, build --release, npm, CEF conformance + pixel tests |
-| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test |
+| macos-arm64 | `macos-latest` (macOS 26, M1) | aarch64-apple-darwin | clippy, test, build --release, npm, renderer self-test; CEF conformance + pixel tests informational (D-027) |
+| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test; CEF conformance + pixel tests informational |
+
+- **Required vs informational (D-027, ADR 0076).** Every step of every lane gates the job except
+  the conformance step on an informational lane (windows until S4/R13, macos-x64, macos-arm64).
+  That step is a separate, named "informational" step: it still runs every case and prints every
+  result, its real outcome is annotated on the run and in the job summary, and it never fails the
+  job. Only the conformance step is informational; a build, fmt, clippy, unit-test or self-test
+  failure fails the lane. Conformance is required on linux (K2g cases `pending (D-019)`, D-025).
+- **macOS gate (D-027).** The 3-vCPU macos-arm64 runner starves CEF (false recoveries far from
+  any page load), so the macOS recovery gate is the M2-mini reference instead: before each merge
+  that touches renderer, host or recovery code, an S7a run on the M2 mini in an Aqua session, from
+  the double-click kit, with the results committed in the PR (`docs/spikes/results/`). No larger
+  runner.
 
 - Triggers: `push` to branches, `pull_request` (never `pull_request_target`). `permissions: contents: read`. No secrets in
   the public phase. Third-party actions pinned by commit SHA (checkout, rust-cache, cache, setup-node).

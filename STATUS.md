@@ -241,8 +241,11 @@ and are listed under `pending` in report.json, never counted as passed. A real-G
 check joins the post-air Linux gate. On linux `recovery/poison-action` may record a warm
 K2g/K3a before the K3b (paints stop before beats); the harness accepts that sequence only when
 the K3b fails the promoted copy (ADR 0069 §2).
-**Open: macos-arm64 CI false K2g.** The 3-vCPU runner starves and K2g fires with no
-injection. That lane's conformance is required (D-025 (2), D-026). The harness runs one engine
+**macos-arm64 CI false K2g (D-027: that lane's conformance is informational).** The 3-vCPU
+runner starves and K2g fires with no injection. Caleb made the lane's conformance step
+informational (D-027, ADR 0076; build, fmt, clippy, tests and self-test stay required); the macOS
+recovery gate is an M2-mini S7a run in the PR before each merge touching renderer, host or
+recovery code. Before D-027 it was required (D-025 (2), D-026). The harness runs one engine
 at a time (ADR 0070); the page-load grace (ADR 0072) removes the K2g that follow a page load.
 Measured at the heads since ADR 0073 (33c4f0e…7591fc1): the arm64 conformance step failed in
 7 of 8 runs. Of the 15 FAILs, 5 were C5 (`startclock-warm`) or the K5 harness wait, both fixed

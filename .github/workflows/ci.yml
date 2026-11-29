@@ -51,7 +51,8 @@ jobs:
             runner: macos-latest
             target: aarch64-apple-darwin
             self_test: required
-            conformance: required
+            # D-027: starvation on the 3-vCPU runner; the macOS gate is the M2-mini S7a run.
+            conformance: informational
           - lane: macos-x64
             runner: macos-15-intel
             target: x86_64-apple-darwin
@@ -150,23 +151,55 @@ jobs:
         run: cargo xtask self-test --release
 
       # M1 tasks 9 and 10: every EBU example and Basketball graphic through the real CEF
-      # renderer, then the pixel goldens (tests/conformance). Required on linux and macos-arm64.
-      - name: Conformance + pixel tests
+      # renderer, then the pixel goldens (tests/conformance). Required on linux; informational
+      # on windows (S4/R13), macos-x64 and macos-arm64 (D-027: the macOS gate is the M2-mini
+      # S7a run, results in the PR), PLAN §8.1. Two separate steps: a required lane fails the
+      # job, and an informational lane's result is never hidden behind a green check (the
+      # result step after them prints it as an annotation and in the job summary).
+      - name: Conformance + pixel tests (required)
         id: conformance
-        continue-on-error: ${{ matrix.conformance == 'informational' }}
-        run: |
+        if: matrix.conformance == 'required'
+        env:
           # Renderer paint/probe counters each second in the engine logs (K2g on linux).
-          export NOPLAYOUT_RENDERER_STATS=1
+          NOPLAYOUT_RENDERER_STATS: "1"
           # Every engine log and the harness's host-stall witness, kept on a green run too (D-024).
-          export NOPLAYOUT_CONFORMANCE_KEEP_LOGS=1
+          NOPLAYOUT_CONFORMANCE_KEEP_LOGS: "1"
+        run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run -a cargo xtask conformance --release
           else
             cargo xtask conformance --release
           fi
 
+      - name: Conformance + pixel tests (informational, does not gate)
+        id: conformance_info
+        if: matrix.conformance == 'informational'
+        continue-on-error: true
+        env:
+          NOPLAYOUT_RENDERER_STATS: "1"
+          NOPLAYOUT_CONFORMANCE_KEEP_LOGS: "1"
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a cargo xtask conformance --release
+          else
+            cargo xtask conformance --release
+          fi
+
+      - name: Conformance result (informational lane)
+        if: always() && steps.conformance_info.outcome != 'skipped'
+        env:
+          OUTCOME: ${{ steps.conformance_info.outcome }}
+          LANE: ${{ matrix.lane }}
+        run: |
+          if [ "$OUTCOME" = "success" ]; then
+            echo "::notice title=conformance ${LANE} (informational)::passed"
+          else
+            echo "::warning title=conformance ${LANE} (informational)::FAILED (${OUTCOME}); does not gate this lane (PLAN §8.1, D-027). See the step log and the conformance-${LANE} artifact."
+          fi
+          echo "conformance ${LANE} (informational): ${OUTCOME}" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Conformance candidates (failed or missing goldens)
-        if: always() && steps.conformance.outcome != 'skipped'
+        if: always() && (steps.conformance.outcome != 'skipped' || steps.conformance_info.outcome != 'skipped')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: conformance-${{ matrix.lane }}
