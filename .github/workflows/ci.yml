@@ -123,6 +123,14 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo xtask licences
 
+      # A fresh macOS runner's first launch of the just-built CEF bundle takes ~8-11 s (seen on
+      # macos-x64), against the renderer's 10 s hello deadline; launches after it take < 2 s.
+      # One untimed launch first, so the self-test measures the bundle, not the first-launch
+      # scan (ADR 0070 §6). A real hello failure still fails the next step.
+      - name: Warm the renderer bundle (macOS first launch)
+        if: runner.os == 'macOS' && matrix.self_test != ''
+        run: cargo xtask self-test --release || echo "warm-up launch failed; the self-test below is the check"
+
       - name: Self-test (engine spawns output + renderer, checks Hello)
         if: matrix.self_test == 'required'
         run: |

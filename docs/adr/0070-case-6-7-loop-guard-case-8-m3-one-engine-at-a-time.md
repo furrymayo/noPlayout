@@ -67,6 +67,13 @@
    a recovery on it is the host's. Its work is discarded and redone on a fresh reference; the
    first one's records are counted in the D-024 re-run summary as `<case> (reference)`. A
    second recovery fails the case.
+6. **macOS CI launches the renderer bundle once before the self-test.** The self-test on
+   macos-x64 failed "the renderer did not say hello within 10 s" on both runs at 68e78f1; the
+   passing runs before took 7.6–11.4 s for the whole self-test, almost all of it the
+   renderer's first launch of the freshly built CEF bundle (later launches in the same job:
+   under 1.7 s). The EGL initialisation errors in those logs appear on passing runs too. An
+   untimed warm-up launch precedes the self-test step; the renderer's 10 s hello deadline is
+   unchanged.
 
 ## Consequences
 
