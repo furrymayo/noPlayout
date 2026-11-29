@@ -152,8 +152,19 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
         }
     };
     report.push("renderer: ping + first paint", paint);
+    // The Pong's paint count can lead the ring commit by a moment (seen once on macos-x64 CI):
+    // look for up to 2 s before calling the ring empty.
+    let ring_deadline = Instant::now() + Duration::from_secs(2);
     let in_ring = match noplayout_frames::Reader::open(&ring) {
-        Ok(r) => match r.take_newest(u64::MAX) {
+        Ok(r) => match loop {
+            match r.take_newest(u64::MAX) {
+                Some(s) => break Some(s),
+                None if Instant::now() < ring_deadline => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                None => break None,
+            }
+        } {
             Some(s) if (s.meta.width, s.meta.height) == (1920, 1080) => Ok(format!(
                 "paint {} {}x{} in ring, alpha {}",
                 s.meta.paint_seq,
