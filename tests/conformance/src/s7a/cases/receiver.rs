@@ -296,6 +296,9 @@ struct ClockCheck {
     key: &'static str,
     label: &'static str,
     samples: Vec<ClockSample>,
+    /// Recorded and printed with a failure of the case, never a failure itself (C5: the
+    /// active's clock before the kill, to tell a standby skew from a channel-wide offset).
+    diagnostic: bool,
 }
 
 struct ClockSample {
@@ -335,6 +338,7 @@ fn clock_shows(
         key,
         label,
         samples,
+        diagnostic: false,
     });
     Ok(())
 }
@@ -500,11 +504,27 @@ fn run(
             let verdicts = with_reference(p, name, [port + 60, port + 100], &mut info, |r| {
                 Ok(checks.iter().map(|c| judge(r, c)).collect::<Vec<_>>())
             })?;
+            let mut notes = Vec::new();
             for (c, v) in checks.iter().zip(verdicts) {
                 match v {
                     Ok(s) => judged[c.key] = json!(s),
+                    Err(e) if c.diagnostic => {
+                        judged[c.key] = json!({ "mismatch": e });
+                        notes.push(format!("(diagnostic) {}: {e}", c.label));
+                    }
                     Err(e) => f.push(format!("{}: {e}", c.label)),
                 }
+            }
+            if f.len() > before {
+                if let Some(l) = info.get("startClockLag") {
+                    notes.push(format!("(diagnostic) startClock lag per page: {l}"));
+                }
+                for c in checks.iter().filter(|c| c.diagnostic) {
+                    if !judged[c.key].is_object() {
+                        notes.push(format!("(diagnostic) {}: {}", c.label, judged[c.key]));
+                    }
+                }
+                f.extend(notes);
             }
             if let (Some(dst), Some(src)) = (info.as_object_mut(), judged.as_object()) {
                 dst.extend(src.clone());
@@ -580,6 +600,33 @@ pub fn start_clock(p: &Paths, port: u16, standby: bool, name: &'static str) -> C
         let t0 = now_ns();
         ch.ctl_ok(&["custom", SB, "startClock"])?;
         let n = records(&ch.sup());
+        if standby {
+            // C5 diagnosis: how late each page applied startClock (its lag behind the action's
+            // server time), and the active's own clock before the kill, against the same origin.
+            std::thread::sleep(Duration::from_millis(1500));
+            let v = ch.sup();
+            let lags: Vec<Value> = v["pages"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| json!({"inc": p["inc"], "lagMs": p["lagMs"], "lastApplied": p["lastAppliedSeq"]}))
+                .collect();
+            info["startClockLag"] =
+                json!({"activeInc": v["activeInc"], "standbyInc": v["standbyInc"], "pages": lags});
+            clock_shows(
+                ch,
+                o,
+                "clockBefore",
+                "before the kill",
+                t0 + 10_000_000_000,
+                t0,
+                60_000,
+                0,
+            )?;
+            if let Some(c) = o.checks.last_mut() {
+                c.diagnostic = true;
+            }
+        }
         while now_ns() < t0 + 20_000_000_000 {
             std::thread::sleep(Duration::from_millis(50));
         }
