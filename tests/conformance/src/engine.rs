@@ -191,6 +191,19 @@ impl Engine {
     }
 
     pub fn stop(mut self) -> Result<(), String> {
+        self.shut()
+    }
+
+    /// Stop the engine in place (idempotent); the value is then only good for dropping. Used
+    /// where a fresh engine replaces this one, so the two never run at once (C6, ADR 0070).
+    pub fn shut(&mut self) -> Result<(), String> {
+        if let Ok(Some(st)) = self.child.try_wait() {
+            return if st.success() {
+                Ok(())
+            } else {
+                Err(format!("engine exited with {st}"))
+            };
+        }
         let _ = client::post_shutdown(self.port, TOKEN, Duration::from_secs(5));
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(15) {

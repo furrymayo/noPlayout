@@ -123,9 +123,12 @@ fn settled(ch: &mut Channel, since_ns: u64) -> Result<Vec<Vec<u8>>, String> {
     }
 }
 
-/// A scorebug on an engine that is never killed: the source of the reference crops.
+/// A scorebug on an engine that is never killed: the source of the reference crops. It never
+/// runs beside the case's engine (C6, ADR 0070): it renders the crops a case needs before the
+/// case ([`Oracle`]), and the clock values a case sampled after it.
 struct Reference {
     ch: Channel,
+    scores: Vec<(u32, Vec<u8>)>,
     clocks: Vec<(String, Vec<u8>)>,
 }
 
@@ -141,7 +144,11 @@ impl Reference {
         )?;
         let data = json!({"homeScore": 0, "clockRunning": false, "gameClock": "10:00", "scoreFlash": false});
         ch.put(&sb_dir(p), SB, Some(&data.to_string()))?;
-        let mut r = Reference { ch, clocks: vec![] };
+        let mut r = Reference {
+            ch,
+            scores: vec![],
+            clocks: vec![],
+        };
         // Calibration: the crops must see the digits.
         let (a, b) = (r.score(10)?, r.score(267)?);
         if same(&a, &b) {
@@ -159,10 +166,15 @@ impl Reference {
     }
 
     fn score(&mut self, n: u32) -> Result<Vec<u8>, String> {
+        if let Some((_, r)) = self.scores.iter().find(|(x, _)| *x == n) {
+            return Ok(r.clone());
+        }
         let t = now_ns();
         self.ch
             .ctl_ok(&["update", SB, &json!({"homeScore": n}).to_string()])?;
-        Ok(settled(&mut self.ch, t)?.swap_remove(I_SCORE))
+        let r = settled(&mut self.ch, t)?.swap_remove(I_SCORE);
+        self.scores.push((n, r.clone()));
+        Ok(r)
     }
 
     /// The clock region showing `ms` of game clock (`setClock`; the reference never runs it).
@@ -261,41 +273,120 @@ fn clock_at(ch: &mut Channel, at_ns: u64) -> Result<(u64, Vec<u8>), String> {
         .ok_or_else(|| "no clock region at the sample time".into())
 }
 
-/// Three samples of the receiver's clock, 0.7 s apart from `from_ns`, each within the window
-/// of a clock started at `t_start_ns` from `start_ms` and running `short_ms` behind.
+/// What a case needs from the reference: the score crop it waits for (rendered before the
+/// case), and the clock samples it took (judged after the case, against crops rendered then).
+pub(super) struct Oracle {
+    score267: Vec<u8>,
+    checks: Vec<ClockCheck>,
+}
+
+/// Three clock samples of one moment in a case: written to `info[key]`, failures as `label: …`.
+struct ClockCheck {
+    key: &'static str,
+    label: &'static str,
+    samples: Vec<ClockSample>,
+}
+
+struct ClockSample {
+    at_s: f64,
+    expected_ms: i64,
+    got: Vec<u8>,
+}
+
+/// Three samples of the receiver's clock, 0.7 s apart from `from_ns`, of a clock started at
+/// `t_start_ns` from `start_ms` and running `short_ms` behind. Judged after the case
+/// ([`judge`]); only a missing slot fails here.
+#[allow(clippy::too_many_arguments)]
 fn clock_shows(
     ch: &mut Channel,
-    r: &mut Reference,
+    o: &mut Oracle,
+    key: &'static str,
+    label: &'static str,
     from_ns: u64,
     t_start_ns: u64,
     start_ms: i64,
     short_ms: i64,
-) -> Result<Vec<Value>, String> {
-    let mut out = Vec::new();
+) -> Result<(), String> {
+    let mut samples = Vec::new();
     for s in 0..3u64 {
         let at = from_ns + s * 700_000_000;
         while now_ns() < at + 100_000_000 {
             std::thread::sleep(Duration::from_millis(20));
         }
         let (t, got) = clock_at(ch, at)?;
-        let e = start_ms - (t.saturating_sub(t_start_ns) / 1_000_000) as i64 + short_ms;
-        let window = clock_window(e);
+        samples.push(ClockSample {
+            at_s: t.saturating_sub(t_start_ns) as f64 / 1e9,
+            expected_ms: start_ms - (t.saturating_sub(t_start_ns) / 1_000_000) as i64 + short_ms,
+            got,
+        });
+    }
+    o.checks.push(ClockCheck {
+        key,
+        label,
+        samples,
+    });
+    Ok(())
+}
+
+/// The clock value (ms) that renders exactly what `ms` renders: whole seconds for M:SS,
+/// tenths below.
+fn exact_ms(ms: i64) -> i64 {
+    let ms = ms.max(0);
+    if ms >= 60_000 {
+        (ms + 999) / 1000 * 1000
+    } else {
+        ms / 100 * 100
+    }
+}
+
+/// Displayed values within ±1 s of `e_ms`, nearest first, with their distance from `e_ms`'s
+/// displayed value in displayed units (+ = the clock reads high, i.e. behind real time).
+pub fn nearby(e_ms: i64) -> Vec<(String, i64, i64)> {
+    let unit = if e_ms >= 60_000 { 1000 } else { 100 };
+    let at = exact_ms(e_ms);
+    let mut out: Vec<(String, i64, i64)> = Vec::new();
+    let mut ms = e_ms - 1000;
+    while ms <= e_ms + 1000 {
+        let s = game_clock(ms);
+        if !out.iter().any(|(x, _, _)| *x == s) {
+            let x = exact_ms(ms);
+            out.push((s, x, (x - at) / unit));
+        }
+        ms += 10;
+    }
+    out.sort_by_key(|(_, _, d)| d.abs());
+    out
+}
+
+/// One clock check against the reference: what each sample showed, or what the slot actually
+/// showed (the nearest reference within ±1 s and its distance in displayed units).
+fn judge(r: &mut Reference, c: &ClockCheck) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    for s in &c.samples {
+        let window = clock_window(s.expected_ms);
         let mut shown = None;
-        for (s, ms) in &window {
-            if same(&got, &r.clock(*ms)?) {
-                shown = Some(s.clone());
+        for (v, ms) in &window {
+            if same(&s.got, &r.clock(*ms)?) {
+                shown = Some(v.clone());
                 break;
             }
         }
-        let names: Vec<&str> = window.iter().map(|(s, _)| s.as_str()).collect();
-        let Some(s) = shown else {
+        let Some(v) = shown else {
+            let names: Vec<&str> = window.iter().map(|(v, _)| v.as_str()).collect();
+            let mut actual = "matches no reference within ±1 s".to_owned();
+            for (v, ms, d) in nearby(s.expected_ms) {
+                if same(&s.got, &r.clock(ms)?) {
+                    actual = format!("shows {v}, {d:+} displayed units from the expected value");
+                    break;
+                }
+            }
             return Err(format!(
-                "the clock at +{:.1} s matches no reference in {names:?} (expected ≈ {})",
-                t.saturating_sub(t_start_ns) as f64 / 1e9,
-                game_clock(e)
+                "the clock at +{:.1} s matches no reference in {names:?} (expected ≈ {}); the slot {actual}",
+                s.at_s,
+                game_clock(s.expected_ms)
             ));
         };
-        out.push(json!({"atS": t.saturating_sub(t_start_ns) as f64 / 1e9, "expected": game_clock(e), "shown": s}));
+        out.push(json!({"atS": s.at_s, "expected": game_clock(s.expected_ms), "shown": v}));
     }
     Ok(out)
 }
@@ -328,25 +419,50 @@ fn records(v: &Value) -> usize {
     v["records"].as_array().map_or(0, Vec::len)
 }
 
-/// A case body: the channel (and its reference) are stopped whatever happens.
+/// A case body: the channel is stopped whatever happens. One engine at a time (C6, ADR 0070):
+/// the reference renders the score crop first and stops; the case runs; if it sampled the
+/// clock, a reference starts again to judge those samples.
 fn run(
     name: &'static str,
     p: &Paths,
     port: u16,
     standby: bool,
-    body: impl FnOnce(&mut Channel, &mut Reference, &mut Vec<String>, &mut Value) -> Result<(), String>,
+    body: impl FnOnce(&mut Channel, &mut Oracle, &mut Vec<String>, &mut Value) -> Result<(), String>,
 ) -> Case {
     let mut f = Vec::new();
     let mut info = json!({});
     let r = (|| -> Result<(), String> {
-        let mut reference = Reference::start(p, name, port + 40)?;
+        let mut o = {
+            let mut reference = Reference::start(p, name, port + 40)?;
+            let score267 = reference.score(267);
+            let _ = reference.stop();
+            Oracle {
+                score267: score267?,
+                checks: vec![],
+            }
+        };
         let mut ch = Channel::start_with(p, name, port, standby, vec![], regions())?;
-        let r = body(&mut ch, &mut reference, &mut f, &mut info);
+        let r = body(&mut ch, &mut o, &mut f, &mut info);
+        let diagnosis = ch.e.diagnose();
         if r.is_err() || !f.is_empty() {
-            f.push(ch.e.diagnose());
+            f.push(diagnosis.clone());
         }
-        let _ = reference.stop();
         ch.stop()?;
+        if !o.checks.is_empty() {
+            // Its own port: the first reference's listener may still be closing.
+            let mut reference = Reference::start(p, name, port + 60)?;
+            let before = f.len();
+            for c in &o.checks {
+                match judge(&mut reference, c) {
+                    Ok(s) => info[c.key] = json!(s),
+                    Err(e) => f.push(format!("{}: {e}", c.label)),
+                }
+            }
+            if f.len() > before && before == 0 {
+                f.push(diagnosis);
+            }
+            let _ = reference.stop();
+        }
         r
     })();
     if let Err(e) = r {
@@ -361,7 +477,7 @@ fn run(
 
 /// `addPoints` ×257 then K1 (`standby`: warm; otherwise the cold path): the receiver shows 267.
 pub fn add_points(p: &Paths, port: u16, standby: bool, name: &'static str) -> Case {
-    run(name, p, port, standby, |ch, r, f, info| {
+    run(name, p, port, standby, |ch, o, f, info| {
         if standby {
             ready(ch, Duration::from_secs(30))?;
         }
@@ -372,7 +488,7 @@ pub fn add_points(p: &Paths, port: u16, standby: bool, name: &'static str) -> Ca
             ch.ctl_ok(&["custom", SB, "addPoints", &one])?;
         }
         std::thread::sleep(Duration::from_secs(2));
-        let want = r.score(267)?;
+        let want = o.score267.clone();
         shows(ch, I_SCORE, &want, now_ns()).map_err(|e| format!("before the kill: {e}"))?;
         if standby {
             let (v, _) = ready(ch, Duration::from_secs(30))?;
@@ -402,7 +518,7 @@ pub fn add_points(p: &Paths, port: u16, standby: bool, name: &'static str) -> Ca
 /// `startClock` on a 1:00 clock, K1 at 20 s: warm → the clock is exact; cold → flagged with
 /// `L` ≈ 20 s.
 pub fn start_clock(p: &Paths, port: u16, standby: bool, name: &'static str) -> Case {
-    run(name, p, port, standby, |ch, r, f, info| {
+    run(name, p, port, standby, |ch, o, f, info| {
         if standby {
             ready(ch, Duration::from_secs(30))?;
         }
@@ -424,9 +540,8 @@ pub fn start_clock(p: &Paths, port: u16, standby: bool, name: &'static str) -> C
             if rec["path"] != "warm" || !flags(&rec).is_empty() {
                 f.push(format!("expected an unflagged warm promotion, got {rec}"));
             }
-            match clock_shows(ch, r, t + 1_000_000_000, t0, 60_000, 0) {
-                Ok(s) => info["clock"] = json!(s),
-                Err(e) => f.push(format!("warm: {e}")),
+            if let Err(e) = clock_shows(ch, o, "clock", "warm", t + 1_000_000_000, t0, 60_000, 0) {
+                f.push(format!("warm: {e}"));
             }
         } else {
             if rec["path"] != "cold" {
@@ -467,7 +582,7 @@ pub fn start_clock(p: &Paths, port: u16, standby: bool, name: &'static str) -> C
 /// rebuilt replacement, a second K1 (case 1: 60 s later; case 2: after the scorebug went out
 /// and back in).
 pub fn n1_clock(p: &Paths, port: u16, out_and_back: bool, name: &'static str) -> Case {
-    run(name, p, port, true, |ch, r, f, info| {
+    run(name, p, port, true, |ch, o, f, info| {
         ready(ch, Duration::from_secs(30))?;
         let data = json!({"clockRunning": false, "gameClock": "10:00"}).to_string();
         ch.put(&sb_dir(p), SB, Some(&data))?;
@@ -493,9 +608,17 @@ pub fn n1_clock(p: &Paths, port: u16, out_and_back: bool, name: &'static str) ->
             ));
         }
         let (_, t) = switched(ch, n)?;
-        match clock_shows(ch, r, t + 1_000_000_000, t0, 600_000, 0) {
-            Ok(s) => info["clockAfterKill1"] = json!(s),
-            Err(e) => f.push(format!("first kill: {e}")),
+        if let Err(e) = clock_shows(
+            ch,
+            o,
+            "clockAfterKill1",
+            "first kill",
+            t + 1_000_000_000,
+            t0,
+            600_000,
+            0,
+        ) {
+            f.push(format!("first kill: {e}"));
         }
         let (v, t_ready) = ready(ch, Duration::from_secs(30))?;
         info["rebuiltAtS"] = json!(t_ready.saturating_sub(t0) as f64 / 1e9);
@@ -586,9 +709,17 @@ pub fn n1_clock(p: &Paths, port: u16, out_and_back: bool, name: &'static str) ->
             ));
         }
         let (_, t) = switched(ch, n)?;
-        match clock_shows(ch, r, t + 1_000_000_000, t_start2, 600_000, short_ms) {
-            Ok(s) => info["clockAfterKill2"] = json!(s),
-            Err(e) => f.push(format!("second kill: {e}")),
+        if let Err(e) = clock_shows(
+            ch,
+            o,
+            "clockAfterKill2",
+            "second kill",
+            t + 1_000_000_000,
+            t_start2,
+            600_000,
+            short_ms,
+        ) {
+            f.push(format!("second kill: {e}"));
         }
         Ok(())
     })
@@ -674,5 +805,20 @@ mod tests {
         b[2] = 200;
         assert!(!same(&a, &b));
         assert!(!same(&[], &[]));
+    }
+
+    #[test]
+    fn nearby_values_are_nearest_first_with_their_unit_distance() {
+        // Under a minute the unit is a tenth: 37.4 expected, 37.1 is 3 units low.
+        let n = nearby(37_450);
+        assert_eq!(n[0], ("37.4".to_owned(), 37_400, 0));
+        assert!(n.contains(&("37.1".to_owned(), 37_100, -3)));
+        assert!(n.contains(&("38.4".to_owned(), 38_400, 10)));
+        assert!(n.iter().all(|(_, _, d)| d.abs() <= 10));
+        // M:SS: whole seconds, so ±1 s is one unit either side.
+        let m = nearby(580_500);
+        let names: Vec<&str> = m.iter().map(|(s, _, _)| s.as_str()).collect();
+        assert_eq!(names, ["9:41", "9:40", "9:42"]);
+        assert_eq!(m[1].2, -1);
     }
 }

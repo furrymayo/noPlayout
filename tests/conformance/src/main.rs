@@ -120,9 +120,11 @@ fn guarded_on<T>(
     inconclusive::guarded(|again| {
         if again {
             g.fresh += 1;
+            // Stop the old engine first: at most one engine at a time (C6, ADR 0070).
+            let _ = e.shut();
             match start(g.fresh) {
                 Ok(n) => {
-                    let _ = std::mem::replace(&mut *e, n).stop();
+                    *e = n;
                     g.seen = e.recoveries().len();
                 }
                 Err(x) => {
