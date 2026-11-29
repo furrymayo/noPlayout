@@ -717,7 +717,8 @@ fn message_case(
     }
 }
 
-/// The functional cases (CI on every lane; required on linux and macos-arm64).
+/// The functional cases (CI on every lane; required on linux; informational on windows and
+/// both macOS lanes, where the M2-mini S7a run is the macOS gate, D-027; PLAN §8.1).
 pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
     type Run<'a> = Box<dyn Fn(u16) -> Case + 'a>;
     let mut all: Vec<(&'static str, Run)> = Vec::new();
