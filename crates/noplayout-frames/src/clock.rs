@@ -366,6 +366,22 @@ pub enum Elevated {
     Refused,
 }
 
+impl std::fmt::Display for Elevated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Elevated::Class => f.write_str("elevated class"),
+            Elevated::TimeConstraint { computation_ns } => {
+                write!(
+                    f,
+                    "time-constraint (computation {} us)",
+                    computation_ns / 1000
+                )
+            }
+            Elevated::Refused => f.write_str("refused: normal priority"),
+        }
+    }
+}
+
 /// Elevate the calling timing thread per `policy` (ADR 0087). Under a time-constraint
 /// variant a refused policy falls back to the class, never to nothing.
 pub fn elevate_timing_thread(policy: RtPolicy, thread: TimingThread, period_ns: u64) -> Elevated {

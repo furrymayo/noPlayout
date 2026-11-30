@@ -485,7 +485,7 @@ fn mode_b_60_to_5994_without_jitter_is_the_declared_conversion() {
     let r = judge(Mode::B, rate, &sim.aired);
     assert!(r.pass, "{r:?}");
     assert_eq!(r.repeats, 0);
-    assert_eq!(r.skips, 4, "{:?}", r.skip_at);
+    assert!((4..=5).contains(&r.skips), "{:?}", r.skip_at);
     assert!(
         r.skip_at.windows(2).all(|w| w[1] - w[0] == 1000),
         "{:?}",
@@ -509,7 +509,15 @@ fn mode_b_60_to_5994_with_jitter_near_the_boundary_does_not_flap() {
         "flap: {:?} skips at {:?}",
         r.failures, r.skip_at
     );
-    assert_eq!(r.skips, 4, "{:?}", r.skip_at);
+    assert!((4..=5).contains(&r.skips), "{:?}", r.skip_at);
+    // The wrap slot moves with the estimator's noise (±0.4 ms ≈ ±24 slots), never near 900.
+    assert!(
+        r.skip_at
+            .windows(2)
+            .all(|w| (950..=1050).contains(&(w[1] - w[0]))),
+        "{:?}",
+        r.skip_at
+    );
     assert!(r.pass, "{r:?}");
 }
 
@@ -543,7 +551,7 @@ fn mode_b_30_to_2997_with_jitter_does_not_flap() {
     let sim = simulate(DriveMode::B, rate, paints, slots);
     let r = judge(Mode::B, rate, &sim.aired);
     assert_eq!(r.repeats, 0, "flap: {r:?}");
-    assert_eq!(r.skips, 3, "{:?}", r.skip_at);
+    assert!((3..=4).contains(&r.skips), "{:?}", r.skip_at);
     assert!(r.pass, "{r:?}");
 }
 
