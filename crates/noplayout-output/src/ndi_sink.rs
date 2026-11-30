@@ -16,7 +16,7 @@ use noplayout_proto::{
 use std::io;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// `connection_count` is read at most this often per sender (M2-D3).
 pub const POLL_EVERY: Duration = Duration::from_secs(1);
@@ -72,7 +72,10 @@ impl NdiReport {
             .map_or(0, |s| now_ns.saturating_sub(s));
         let (state, detail) = match error {
             Some(e) => (SenderState::Error, Some(e)),
-            None if in_flight >= crate::pacer::SENDER_SLOW_NS => (SenderState::Slow, None),
+            None if in_flight >= crate::pacer::SENDER_SLOW_NS => (
+                SenderState::Slow,
+                Some(slow_detail(in_flight, SystemTime::now())),
+            ),
             None if receivers > 0 => (SenderState::Sending, None),
             None => (SenderState::Waiting, None),
         };
@@ -85,6 +88,22 @@ impl NdiReport {
             detail,
         }
     }
+}
+
+/// The `Slow` row's `detail` (UI.md rev 4.1 §6, ADR 0101): `A frame took ⟨n⟩ ms to send at
+/// @⟨utc_ms⟩`, ⟨n⟩ the whole milliseconds the submit has been in flight and ⟨utc_ms⟩ the Unix
+/// time when it started (`now` minus the in-flight time). The UI turns the marker into the
+/// local clock and appends "(limit 250 ms)…" itself; nothing here formats a time zone.
+pub fn slow_detail(in_flight_ns: u64, now: SystemTime) -> String {
+    let started = now
+        .checked_sub(Duration::from_nanos(in_flight_ns))
+        .unwrap_or(now)
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    format!(
+        "A frame took {} ms to send at @{started}",
+        in_flight_ns / 1_000_000
+    )
 }
 
 /// The plane and wire format one sender kind carries (M2-D1, M2-D3).

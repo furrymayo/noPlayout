@@ -21,7 +21,8 @@ round trip on the ramp). The output's last 1 Hz counters are printed beside each
 §5.5's agreement check (`slots_skipped`, `pair_partial` must agree with the oracle).
 
 Rows (ADR 0097): A and B at 59.94 and 50, 10 minutes each (35,964 / 30,000 frames), then the
-eight formats of §2.10.1 in `S1B_MODE` (default A). Until M4's settings store the channel
+eight formats of §2.10.1 in `S1B_MODE` (default A), the whole set once per pacing variant in
+`S1B_VARIANTS` (default `qos` only; ADR 0087 §3). Until M4's settings store the channel
 format is 1080p, so the 2160p rows run at 1080p geometry and say so (`geometryNote`,
 `TODO(M4)`); they are information about the rate, never a 2160p pass.
 
@@ -30,6 +31,18 @@ format is 1080p, so the 2160p rows run at 1080p geometry and say so (`geometryNo
 `FRAMES` (per row), `S1B_MODE`, `SKIP_FORMATS=1` (only the four A/B rows), `REFERENCE=1`
 (refused as evidence outside Aqua), `KEEP_TMP=1`. Direct: `NOPLAYOUT_RATE=50 NDI_LAYOUT=fill-key
 scripts/dev-ndi-oracle-run.sh B 6000`.
+
+`S1B_VARIANTS` (default `qos`): the pacing variants of ADRs 0085–0087, the same tokens and the
+same mapping as the M1 kit's `S1A_VARIANTS` (`qos` | `tc-pacer` | `tc-both`, each with an optional
+`+pin`; `<rt-policy>` → `NOPLAYOUT_RT_POLICY`, `+pin` → `NOPLAYOUT_CEF_PIN_FRAMES=1`). Every S1b
+row (the four A/B rows and the eight-format pass) runs once per token and records `variant`,
+`rtPolicy` and `cefPin` beside its report; the row directories carry the variant
+(`s1b-<label>-<mode>-<variant>`). Three tokens triple the S1b time. S7b and the fault check run
+the default variant only (both variables unset) and say so in the log and the results
+(`faults.variant`/`rtPolicy`/`cefPin`, `s7bVariant`). The S1a recipe applies here too: the
+variant that passes the quick rows gets the 10-minute rows, e.g.
+`S1B_VARIANTS="qos qos+pin tc-pacer+pin" FRAMES=3600 SKIP_FORMATS=1 … RUN-S1B-QUICK.command`
+(not evidence), then `S1B_VARIANTS=<winner> RUN-S1B.command` in Aqua.
 
 ## Fail lines
 

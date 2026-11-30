@@ -149,14 +149,18 @@ export function senderStatus(s: SenderHealth): string {
 
 /**
  * Hover on "Sending · late frames" (UI.md §6). The output process puts "A frame took ⟨n⟩ ms to
- * send at ⟨time⟩" in `detail`; the rest of the sentence is fixed.
+ * send at @⟨utc_ms⟩" in `detail` (ADR 0101): the time is Unix milliseconds, formatted here as
+ * the local 24 h clock like the Dropped segment; the rest of the sentence is fixed.
  */
 export const LATE_FRAMES_HOVER_TAIL =
   "(limit 250 ms). Usually the network or a receiver can't keep up; check the receiver's link.";
 
-export function senderHover(s: SenderHealth): string | null {
-  if (s.state !== 'slow') return null;
-  return s.detail ? `${s.detail} ${LATE_FRAMES_HOVER_TAIL}` : null;
+const UTC_MS_MARKER = /@(\d+)$/;
+
+export function senderHover(s: SenderHealth, formatTime: (utcMs: number) => string = clockTime): string | null {
+  if (s.state !== 'slow' || !s.detail) return null;
+  const detail = s.detail.replace(UTC_MS_MARKER, (_, ms: string) => formatTime(Number(ms)));
+  return `${detail} ${LATE_FRAMES_HOVER_TAIL}`;
 }
 
 /** The "Output" cell: "NDI  NOPLAYOUT Main" (the ® is carried by the block's link line). */

@@ -227,6 +227,27 @@ describe('Health channel block (UI.md rev 4.1 §6)', () => {
     expect(senderHover(sender({ state: 'sending', detail: 'x' }))).toBeNull();
   });
 
+  it('late frames hover: the output\'s "@⟨utc_ms⟩" becomes the local clock (ADR 0101)', () => {
+    const seen: number[] = [];
+    const fmt = (ms: number) => {
+      seen.push(ms);
+      return '14:12:40';
+    };
+    expect(senderHover(sender({ state: 'slow', detail: 'A frame took 312 ms to send at @1764512345678' }), fmt)).toBe(
+      "A frame took 312 ms to send at 14:12:40 (limit 250 ms). Usually the network or a receiver can't keep up; check the receiver's link.",
+    );
+    expect(seen).toEqual([1764512345678]);
+    // The default formatter is the same local clock as the Dropped segment.
+    const utc = Date.UTC(2026, 10, 30, 14, 12, 40);
+    expect(senderHover(sender({ state: 'slow', detail: `A frame took 312 ms to send at @${utc}` }))).toBe(
+      `A frame took 312 ms to send at ${clockTime(utc)} ${LATE_FRAMES_HOVER_TAIL}`,
+    );
+    // A detail without the marker is shown as it is; a marker elsewhere is not touched.
+    expect(senderHover(sender({ state: 'slow', detail: 'A frame took 9 ms to send at @12 x' }))).toBe(
+      `A frame took 9 ms to send at @12 x ${LATE_FRAMES_HOVER_TAIL}`,
+    );
+  });
+
   it('receivers changing is reflected per row', () => {
     const before = channel({}, [sender({ receivers: 0, state: 'waiting' })]);
     const after = channel({}, [sender({ receivers: 2, state: 'sending' })]);
