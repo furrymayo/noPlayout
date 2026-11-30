@@ -128,7 +128,9 @@ impl Rig {
 /// Poll `pred` every 5 ms until it holds, or fail after `within`. Every real-clock expectation
 /// in this file waits this way rather than sleeping a fixed time and reading once: a loaded host
 /// (a fully parallel `cargo test --workspace`) only takes longer to show the same condition,
-/// while a real failure still fails at the deadline.
+/// while a real failure still fails at the deadline. Frame-log waits use 20 s: a headless
+/// macOS shell paces 10–15 slots/s (the rest skipped), so 40 frames take 3–4 s there before
+/// any load (AGENTS.md: a sub-80 ms miss in such a shell is not a code failure).
 fn wait_until(within: Duration, what: &str, mut pred: impl FnMut() -> bool) {
     let deadline = Instant::now() + within;
     while !pred() {
@@ -216,12 +218,12 @@ fn fill_key_senders_pair_frames_by_timecode_and_paint() {
         *rig.api.log.created.lock().unwrap(),
         vec!["NOPLAYOUT Test FILL", "NOPLAYOUT Test KEY"]
     );
-    rig.wait_for(Duration::from_secs(10), "40 KEY frames", |api| {
+    rig.wait_for(Duration::from_secs(20), "40 KEY frames", |api| {
         api.log.frames_for("NOPLAYOUT Test KEY").len() >= 40
     });
     // The FILL lane is its own thread and may trail KEY by a few slots on a loaded host: wait
     // for the pairs the two logs share to reach the bound rather than reading the logs once.
-    rig.wait_for(Duration::from_secs(10), "30 paired slots", |api| {
+    rig.wait_for(Duration::from_secs(20), "30 paired slots", |api| {
         let fill = api.log.frames_for("NOPLAYOUT Test FILL");
         let key = api.log.frames_for("NOPLAYOUT Test KEY");
         pairs(&fill, &key).len() >= 30
@@ -306,7 +308,7 @@ fn fill_alpha_is_one_bgra_sender_with_straight_colour() {
         Some(Event::NdiRuntime(NdiRuntime::Found { .. }))
     ));
     assert_eq!(*rig.api.log.created.lock().unwrap(), vec!["NOPLAYOUT A"]);
-    rig.wait_for(Duration::from_secs(10), "20 frames", |api| {
+    rig.wait_for(Duration::from_secs(20), "20 frames", |api| {
         api.log.frames_for("NOPLAYOUT A").len() >= 20
     });
     for f in rig.api.log.frames_for("NOPLAYOUT A") {
@@ -333,7 +335,7 @@ fn a_changed_config_replaces_the_senders_and_off_removes_them() {
     let mut rig = Rig::start(FakeApi::found(), None);
     rig.ndi
         .configure(Some(cfg("NOPLAYOUT One", NdiLayout::FillAlpha)));
-    rig.wait_for(Duration::from_secs(5), "frames on One", |api| {
+    rig.wait_for(Duration::from_secs(20), "frames on One", |api| {
         !api.log.frames_for("NOPLAYOUT One").is_empty()
     });
     // Idempotent: the same config creates nothing new.
@@ -343,10 +345,10 @@ fn a_changed_config_replaces_the_senders_and_off_removes_them() {
     // A new name replaces the sender; the old one is dropped.
     rig.ndi
         .configure(Some(cfg("NOPLAYOUT Two", NdiLayout::FillKey)));
-    rig.wait_for(Duration::from_secs(5), "frames on Two KEY", |api| {
+    rig.wait_for(Duration::from_secs(20), "frames on Two KEY", |api| {
         api.log.frames_for("NOPLAYOUT Two KEY").len() >= 5
     });
-    rig.wait_for(Duration::from_secs(5), "One dropped", |api| {
+    rig.wait_for(Duration::from_secs(20), "One dropped", |api| {
         api.log
             .dropped
             .lock()
@@ -368,7 +370,7 @@ fn a_changed_config_replaces_the_senders_and_off_removes_them() {
     assert_eq!(f.data[3], 255);
     // NDI off: no NDI lanes, no sender rows, the fixed lanes stay.
     rig.ndi.configure(None);
-    rig.wait_for(Duration::from_secs(5), "Two dropped", |api| {
+    rig.wait_for(Duration::from_secs(20), "Two dropped", |api| {
         api.log.dropped.lock().unwrap().len() == 3
     });
     assert_eq!(rig.pacer.lanes.get().len(), 2);
@@ -502,7 +504,7 @@ fn missing_runtime_reports_error_rows_and_check_again_starts_the_senders() {
         [Event::NdiRuntime(NdiRuntime::Found { .. })]
     ));
     assert_eq!(rig.api.detections.load(Ordering::Relaxed), 3);
-    rig.wait_for(Duration::from_secs(5), "frames after Check again", |api| {
+    rig.wait_for(Duration::from_secs(20), "frames after Check again", |api| {
         api.log.frames_for("NOPLAYOUT M KEY").len() >= 3
     });
     let st = rig.stats();
@@ -526,7 +528,7 @@ fn a_refused_sender_name_is_an_error_row_while_the_other_sends() {
         layout: NdiLayout::FillKey,
         fill_type: FillType::Shaped,
     }));
-    rig.wait_for(Duration::from_secs(5), "OK frames", |api| {
+    rig.wait_for(Duration::from_secs(20), "OK frames", |api| {
         api.log.frames_for("OK KEY").len() >= 2
     });
     assert_eq!(rig.stats().ndi.len(), 2);
@@ -540,7 +542,7 @@ fn a_slow_ndi_submit_is_slow_not_the_clock() {
     let mut rig = Rig::start(FakeApi::found(), None);
     rig.ndi
         .configure(Some(cfg("NOPLAYOUT K", NdiLayout::FillKey)));
-    rig.wait_for(Duration::from_secs(5), "first frames", |api| {
+    rig.wait_for(Duration::from_secs(20), "first frames", |api| {
         api.log.frames_for("NOPLAYOUT K KEY").len() >= 5
     });
     let _ = rig.drain();
@@ -577,7 +579,9 @@ fn a_slow_ndi_submit_is_slow_not_the_clock() {
             .unwrap_or_else(|| panic!("{d:?}"))
             .parse()
             .unwrap();
-        assert!((250..600).contains(&ms), "{d:?}");
+        // At least the threshold; the fake's 600 ms sleep overruns on a loaded host, so the
+        // upper bound is the stuck line, not the block.
+        assert!((250..2000).contains(&ms), "{d:?}");
         let utc: u128 = utc.parse().unwrap();
         let unix_ms =
             |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
@@ -637,7 +641,7 @@ fn a_stuck_ndi_submit_raises_sender_stuck_while_the_pacer_keeps_going() {
     let mut rig = Rig::start(FakeApi::found(), None);
     rig.ndi
         .configure(Some(cfg("NOPLAYOUT S", NdiLayout::FillAlpha)));
-    rig.wait_for(Duration::from_secs(5), "first frames", |api| {
+    rig.wait_for(Duration::from_secs(20), "first frames", |api| {
         !api.log.frames_for("NOPLAYOUT S").is_empty()
     });
     let _ = rig.drain();
@@ -674,23 +678,64 @@ fn a_stuck_ndi_submit_raises_sender_stuck_while_the_pacer_keeps_going() {
 /// Injection 8 through the real hook on an NDI lane (S7b's configuration: NDI, no dump):
 /// `block-key@…:400` blocks the KEY sender once, `SenderStall` names it, FILL is untouched
 /// (fault-inject builds only). With a dump beside NDI the one-shot fires on whichever KEY lane
-/// reaches the slot first.
+/// reaches the slot first. Paced by the dump tests' virtual clock: slots advance as fast as
+/// the lanes allow, the one blocked submit excepted, so the slots displaced on the KEY lane
+/// (the partial pairs) are a property of the fault, not of the host's scheduling. On the real
+/// clock a coalescing headless shell wakes the pacer only every 70–140 ms and a loaded one
+/// could pass the whole 400 ms with one offer and nothing to displace.
 #[cfg(feature = "fault-inject")]
 #[test]
 fn fault_inject_block_applies_to_the_ndi_key_lane() {
     use crate::fault::{Fault, Kind};
-    let mut rig = Rig::start_with(
-        FakeApi::found(),
-        Some(Fault {
-            kind: Kind::Block(Plane::Key, 400),
-            at: 5,
-        }),
-        false,
+    use crate::oracle_tests::Virtual;
+    let fault = Some(Fault {
+        kind: Kind::Block(Plane::Key, 400),
+        at: 5,
+    });
+    let ring = unique("f");
+    let epoch = clock::mono_ns();
+    let virt = Virtual::new(&ring, epoch, fault, None, false);
+    let (tx, rx) = mpsc::channel();
+    // 60 slots: past the fault with margin, and the fake keeps every 640×480 frame it is sent.
+    let p = pacer::start(
+        pacer::Config {
+            rate: Rate::P5994,
+            epoch_mono_ns: epoch,
+            u0_100ns: 0,
+            frames: Some(60),
+            start_after: None,
+            fault,
+            clock: virt.clone(),
+        },
+        Vec::new(),
+        tx,
+    )
+    .unwrap();
+    let api = FakeApi::found();
+    let mut ndi = NdiState::new(
+        Arc::new(api.clone()),
+        Rate::P5994,
+        p.lanes.clone(),
+        p.fixed.clone(),
+        p.stats.clone(),
+        fault,
+        p.block_k.clone(),
     );
-    rig.ndi
-        .configure(Some(cfg("NOPLAYOUT F", NdiLayout::FillKey)));
-    rig.wait_for(Duration::from_secs(10), "40 FILL frames", |api| {
-        api.log.frames_for("NOPLAYOUT F FILL").len() >= 40
+    ndi.configure(Some(cfg("NOPLAYOUT F", NdiLayout::FillKey)));
+    virt.set_lanes(
+        p.lanes
+            .get()
+            .iter()
+            .map(|e| (e.plane, e.lane.clone()))
+            .collect(),
+    );
+    *p.control.activate.lock().unwrap() = Some((ring.clone(), 3, DriveMode::A));
+    let stats = || p.stats.snapshot(&p.counters);
+    wait_until(Duration::from_secs(20), "40 FILL frames", || {
+        stats()
+            .ndi
+            .iter()
+            .any(|s| s.kind == SenderKind::Fill && s.submitted >= 40)
     });
     // The 10 Hz monitor reports the KEY stall on its own schedule: collect events until it has.
     let mut events = Vec::new();
@@ -698,16 +743,20 @@ fn fault_inject_block_applies_to_the_ndi_key_lane() {
         Duration::from_secs(10),
         "SenderStall on the KEY sender",
         || {
-            events.extend(rig.drain());
+            events.extend(rx.try_iter());
             events.iter().any(
                 |e| matches!(e, Event::SenderStall { plane, .. } if plane == "NOPLAYOUT F KEY"),
             )
         },
     );
     wait_until(Duration::from_secs(10), "a partial pair", || {
-        rig.stats().pair_partial > 0
+        stats().pair_partial > 0
     });
-    events.extend(rig.drain());
+    p.control.stop.store(true, Ordering::Relaxed);
+    ndi.stop();
+    p.lanes.stop_all();
+    events.extend(rx.try_iter());
+    let _ = noplayout_frames::shm::unlink(&ring);
     let stalls: Vec<&String> = events
         .iter()
         .filter_map(|e| match e {
