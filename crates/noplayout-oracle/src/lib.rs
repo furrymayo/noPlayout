@@ -7,16 +7,22 @@
 //! - [`analyze`]: Δn classes, tears, key mismatch, timecode steps, source period, step check,
 //!   lag band, and the thresholds per mode and rate.
 //! - [`dump`]: reading an output-process paint dump.
+//! - [`receiver`]: the same analysis at an NDI receiver (M2 task 7, ADR 0094), plus the
+//!   receiver-only checks (geometry, `FrameRate`, arrival gaps, FILL/KEY timecode equality,
+//!   the alpha round trip) and a per-frame stream for S7b.
 //!
-//! The `noplayout-oracle` binary runs it on a dump directory.
+//! The `noplayout-oracle` binary runs it on a dump directory (`noplayout-oracle <dump>`) or at
+//! a receiver (`noplayout-oracle receive`).
 // The recovery-probe patches decode with [`decode::read_probe`]; the S7a harness that uses them
 // is task 8.
-// TODO(M2): the same analysis on an NDI receiver.
 
 pub mod analyze;
 pub mod decode;
 pub mod dump;
 pub mod layout;
+pub mod receiver;
 
+#[cfg(test)]
+mod receiver_tests;
 #[cfg(test)]
 mod tests;

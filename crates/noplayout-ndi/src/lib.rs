@@ -18,6 +18,9 @@ use std::fmt;
 use std::time::Duration;
 
 pub use grafton_ndi::RuntimeOptions;
+/// A discovered source ([`GraftonRuntime::find_source`] → [`GraftonRuntime::receiver`]), so the
+/// receiver-side oracle can hold one without depending on grafton-ndi itself.
+pub use grafton_ndi::Source;
 
 #[cfg(feature = "fake")]
 pub mod fake;
