@@ -727,6 +727,14 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
             "recovery/k2-render-process-kill",
             Box::new(move |port| injected(p, Kind::K2, port, "recovery/k2-render-process-kill")),
         ));
+        // ADR 0079: a kill 800 ms into the matchup's ≈ 1.4 s intro is still a warm promotion,
+        // the interrupted play commits 200 / step 0 from the promoted page, the picture is live.
+        for (n, k) in [
+            ("recovery/kill-mid-intro-k2", Kind::KillMidIntro),
+            ("recovery/kill-mid-intro-k1", Kind::KillMidIntroK1),
+        ] {
+            all.push((n, Box::new(move |port| injected(p, k, port, n))));
+        }
         for (n, k) in [
             ("recovery/k2g-gpu-stall-raf-advancing", Kind::K2g),
             ("recovery/k2g-gpu-stall-raf-stopped", Kind::K2gStatic),
