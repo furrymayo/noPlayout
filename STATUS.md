@@ -17,8 +17,10 @@ frame per source, returns one credit per frame, and serves `/ws/monitor/<channel
 `?token=`, ADR 0093). The test pattern (`fixtures/noplayout-test-pattern`, embedded and served
 at `/builtin/test-pattern/`, ADR 0092) goes on reserved layer 999 through the host bus via
 `POST /api/v1/outputs/test-pattern {"on": bool}` or `ctl test-pattern on|off`. The app shows the
-M2 surfaces of UI.md rev 4 (Program monitor tile, Health channel block, the NDI-runtime-missing
-box, About wording); `engine_status` carries the launch token, `ndi_check_again` and
+M2 surfaces of UI.md rev 4.1 (Program monitor tile with "Connecting to Main's renderer…" /
+"No picture from Main's renderer" on `--bg`, Health channel block with the rev 4.1 summary-line
+and status-cell vocabulary, one NDI-runtime box at the top of Health and the "Runtime found" line
+after Check again, About wording); `engine_status` carries the launch token, `ndi_check_again` and
 `open_ndi_link` are Tauri commands. Tests: unit tests for the env config and the health mapping
 (runtime missing, receivers changing, drops), integration tests with a fake child on the monitor
 socket (frames reach a WS client, credits return, a slow client never stalls the child, no-signal,
@@ -32,6 +34,11 @@ Deliberate limits of part B, each marked in code:
 - `TODO(M4)` `outputs.rs`: the `NOPLAYOUT_NDI*` environment variables stand in for the settings
   store; channel display names are `1`/`main` → "Main", else the id capitalised (ADR 0090 §2).
 - `TODO(M4)` `testpattern.rs`: the rundown must refuse layer 999 (reserved for the pattern).
+- `TODO(M4)` `health.ts`: the engine's sender state `off` means "configured, not yet reporting"
+  (ADR 0090 §3) and reads "Starting…"; a turned-off output (UI.md §6 "Off", receivers "—") and the
+  "Outputs start after noPlayout restarts. [ Restart now ]" fallback need the settings store and a
+  restart signal from the engine. The late-frames hover takes "A frame took ⟨n⟩ ms to send at
+  ⟨time⟩" from the sender's `detail` (part A's output process).
 - `TODO(M4)` `noplayout-app/src/main.rs`: an app that attached to an engine it did not start has
   no launch token, so the Program monitor and "Check again" are unavailable in attached mode
   (ADR 0093 §2).
