@@ -71,6 +71,10 @@ pub struct Launch {
     /// Inherited environment variables the child must not see (a respawned output process
     /// drops the one-shot `NOPLAYOUT_FAULT_INJECT`).
     pub env_remove: Vec<&'static str>,
+    /// The channel's monitor socket (M2-D6): its name goes into `NOPLAYOUT_MONITOR_NAME` and
+    /// the launch token is recorded on it, so the child's monitor `Hello` can be checked.
+    /// `None`: the child sends no monitor frames.
+    pub monitor: Option<crate::monitor::Tap>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -312,6 +316,10 @@ async fn launch_inner(
     let mut command = tokio::process::Command::new(&spec.exe);
     for k in &spec.env_remove {
         command.env_remove(k);
+    }
+    if let Some(tap) = &spec.monitor {
+        tap.expect_token(token.clone());
+        command.env(proto::ENV_MONITOR_NAME, &tap.socket);
     }
     let mut process = command
         .args(&spec.args)
@@ -633,6 +641,7 @@ mod tests {
                 exe: PathBuf::from("/definitely/not/here/noplayout-renderer"),
                 args: vec![],
                 env_remove: vec![],
+                monitor: None,
             },
             slot.clone(),
         )

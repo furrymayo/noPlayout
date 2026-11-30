@@ -1,9 +1,10 @@
-//! The engine's HTTP server: health, immutable validated library assets (M1), and the
-//! loopback-only internal shutdown route (E-034: internal routes need the per-launch token).
+//! The engine's HTTP server: health, immutable validated library assets (M1), the
+//! loopback-only internal routes (E-034: they need the per-launch token), and the M2 output
+//! routes: the monitor WebSocket, NDI "Check again", the test pattern and its embedded package.
 
 use crate::TOKEN_HEADER;
 use crate::health::{Health, HealthState};
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -27,6 +28,10 @@ pub struct ApiState {
     pub host_dir: Option<std::path::PathBuf>,
     /// Where dev-control faults go (the engine's supervisor).
     pub faults: Option<tokio::sync::mpsc::UnboundedSender<crate::ctl::Fault>>,
+    /// The monitor relay (`/ws/monitor/<channel>/<source>`, M2-D6); `None`: route absent.
+    pub monitor: Option<crate::monitor::Hub>,
+    /// Requests for the output process (`NdiCheckAgain`), carried out by the supervisor.
+    pub outputs: Option<tokio::sync::mpsc::UnboundedSender<crate::outputs::Request>>,
 }
 
 pub fn router(state: Arc<ApiState>) -> Router {
@@ -34,10 +39,161 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/api/v1/health", get(health))
         .route("/library/{hash}/{*asset}", get(library_asset))
         .route("/host/{*asset}", get(host_asset))
+        .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
         .route("/ws/host/{channel}", get(host_ws))
+        .route("/ws/monitor/{channel}/{source}", get(monitor_ws))
+        .route("/api/v1/outputs/ndi/check", post(ndi_check))
+        .route("/api/v1/outputs/test-pattern", post(test_pattern))
         .route("/api/v1/internal/shutdown", post(shutdown))
         .route("/api/v1/internal/ctl", post(ctl))
         .with_state(state)
+}
+
+/// `?token=` on the monitor WebSocket: browser WebSockets cannot set headers (ADR 0093).
+#[derive(Debug, Default, serde::Deserialize)]
+struct TokenQuery {
+    token: Option<String>,
+}
+
+async fn monitor_ws(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path((channel, source)): axum::extract::Path<(String, String)>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<TokenQuery>,
+    ws: axum::extract::ws::WebSocketUpgrade,
+) -> Result<axum::response::Response, (StatusCode, String)> {
+    let hub = state
+        .monitor
+        .clone()
+        .ok_or((StatusCode::NOT_FOUND, "no monitor relay\n".to_string()))?;
+    authorize_with(&state, peer, &headers, q.token.as_deref())?;
+    let source = crate::monitor::parse_source(&source).ok_or((
+        StatusCode::NOT_FOUND,
+        "monitor source must be program or preview\n".to_string(),
+    ))?;
+    if hub.subscribe(&channel, source).is_none() {
+        return Err((StatusCode::NOT_FOUND, format!("no channel {channel}\n")));
+    }
+    Ok(ws
+        .max_message_size(noplayout_proto::MAX_FRAME)
+        .on_upgrade(move |socket| hub.serve_ws(channel, source, socket)))
+}
+
+/// How long `ndi/check` waits for the supervisor to hand the request to the output process.
+const OUTPUT_REQUEST_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The default channel of an output route that names none (one channel until M4).
+const DEFAULT_CHANNEL: &str = "1";
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct ChannelBody {
+    #[serde(default)]
+    channel: Option<String>,
+}
+
+/// `POST /api/v1/outputs/ndi/check` → `Down::NdiCheckAgain` (M2-D4; UI "Check again").
+async fn ndi_check(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Option<Json<ChannelBody>>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    authorize(&state, peer, &headers)?;
+    let channel = body
+        .and_then(|Json(b)| b.channel)
+        .unwrap_or_else(|| DEFAULT_CHANNEL.to_owned());
+    ndi_check_again(&state, channel).await
+}
+
+async fn ndi_check_again(
+    state: &ApiState,
+    channel: String,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    let tx = state.outputs.as_ref().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "no supervisor\n".to_string(),
+    ))?;
+    let (reply, done) = tokio::sync::oneshot::channel();
+    tx.send(crate::outputs::Request::NdiCheckAgain {
+        channel: channel.clone(),
+        reply,
+    })
+    .map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no supervisor\n".to_string(),
+        )
+    })?;
+    match tokio::time::timeout(OUTPUT_REQUEST_WAIT, done).await {
+        Ok(Ok(Ok(()))) => Ok((
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({"accepted": true, "channel": channel})),
+        )),
+        Ok(Ok(Err(e))) => Err((StatusCode::SERVICE_UNAVAILABLE, format!("{e}\n"))),
+        _ => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the supervisor did not answer\n".to_string(),
+        )),
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct TestPatternBody {
+    on: bool,
+    #[serde(default)]
+    channel: Option<String>,
+}
+
+/// `POST /api/v1/outputs/test-pattern {"on": bool}` (M2-D7).
+async fn test_pattern(
+    State(state): State<Arc<ApiState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<TestPatternBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    authorize(&state, peer, &headers)?;
+    let channel = body.channel.unwrap_or_else(|| DEFAULT_CHANNEL.to_owned());
+    set_test_pattern(&state, channel, body.on).await
+}
+
+async fn set_test_pattern(
+    state: &ApiState,
+    channel: String,
+    on: bool,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let bus = state
+        .hostbus
+        .as_ref()
+        .ok_or((StatusCode::NOT_FOUND, "no channels\n".to_string()))?;
+    let on = crate::testpattern::set(bus, &state.health, &channel, on)
+        .await
+        .map_err(|e| {
+            let code = if e.starts_with("no channel") {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            (code, format!("{e}\n"))
+        })?;
+    Ok(Json(serde_json::json!({"on": on, "channel": channel})))
+}
+
+/// The embedded test-pattern package (`fixtures/noplayout-test-pattern`), for the program page.
+async fn test_pattern_asset(
+    axum::extract::Path(asset): axum::extract::Path<String>,
+) -> Result<axum::response::Response, StatusCode> {
+    use axum::response::IntoResponse;
+    let (mime, bytes) = crate::testpattern::asset(&asset).ok_or(StatusCode::NOT_FOUND)?;
+    Ok((
+        [
+            ("content-type", mime),
+            ("cache-control", "no-cache"),
+            ("x-content-type-options", "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn host_ws(
@@ -86,6 +242,17 @@ fn authorize(
     peer: SocketAddr,
     headers: &HeaderMap,
 ) -> Result<(), (StatusCode, String)> {
+    authorize_with(state, peer, headers, None)
+}
+
+/// [`authorize`] that also accepts the token from a query string (`?token=`), for browser
+/// WebSockets, which cannot set headers (ADR 0093). Loopback only, as every internal route.
+fn authorize_with(
+    state: &ApiState,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Result<(), (StatusCode, String)> {
     if !peer.ip().is_loopback() {
         tracing::warn!(%peer, "refused an internal request from a non-loopback address");
         return Err((
@@ -99,7 +266,10 @@ fn authorize(
             "this engine was started without a launch token (set NOPLAYOUT_UI_TOKEN)\n".into(),
         ));
     };
-    let presented = headers.get(TOKEN_HEADER).and_then(|v| v.to_str().ok());
+    let presented = headers
+        .get(TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .or(query_token);
     if !presented.is_some_and(|p| crate::hostbus::state::token_eq(p, expected)) {
         tracing::warn!(%peer, "refused an internal request with a missing or wrong token");
         return Err((
@@ -203,6 +373,14 @@ async fn ctl(
         Ctl::KillOutput { channel: ch } => {
             channel(&ch)?;
             fault(Fault::KillOutput { channel: ch })
+        }
+        Ctl::TestPattern { channel: ch, on } => {
+            channel(&ch)?;
+            set_test_pattern(&state, ch, on).await
+        }
+        Ctl::NdiCheck { channel: ch } => {
+            channel(&ch)?;
+            ndi_check_again(&state, ch).await.map(|(_, j)| j)
         }
     }
 }
@@ -324,10 +502,38 @@ mod tests {
             hostbus: None,
             host_dir: None,
             faults: None,
+            monitor: None,
+            outputs: None,
         });
         let stop = Arc::new(Notify::new());
         tokio::spawn(serve(listener, state.clone(), stop.clone()));
         (port, state, stop)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_pattern_package_is_served_from_the_binary() {
+        let (port, _state, stop) = start(None).await;
+        let get = |path: &str| {
+            let path = path.to_owned();
+            tokio::task::spawn_blocking(move || {
+                client::get_text(port, &path, Duration::from_secs(5))
+            })
+        };
+        let manifest = get(&crate::testpattern::manifest_url())
+            .await
+            .unwrap()
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(v["id"], "noplayout-test-pattern");
+        assert_eq!(v["main"], "graphic.mjs");
+        let js = get("/builtin/test-pattern/graphic.mjs")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(js.contains("export default TestPattern"));
+        let missing = get("/builtin/test-pattern/other.js").await.unwrap();
+        assert!(matches!(missing, Err(client::ClientError::Status(404, _))));
+        stop.notify_one();
     }
 
     #[tokio::test(flavor = "multi_thread")]

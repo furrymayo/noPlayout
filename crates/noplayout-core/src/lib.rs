@@ -14,11 +14,14 @@ pub mod http;
 pub mod instance;
 pub mod library;
 pub mod logging;
+pub mod monitor;
+pub mod outputs;
 pub mod paths;
 pub mod program;
 pub mod recovery;
 pub mod selftest;
 pub mod supervisor;
+pub mod testpattern;
 pub mod time;
 
 /// Default HTTP port (IDEA §4.2: web output port, default 8686).

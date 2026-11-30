@@ -175,6 +175,8 @@ pub struct Env {
     pub rings: Registry,
     /// How to (re)start the output process (K5 stuck, K6); `None`: never respawned.
     pub output: Option<Launch>,
+    /// Sent to the output process after its `Hello` and after every respawn (M2-D2).
+    pub output_config: noplayout_proto::OutputConfig,
 }
 
 /// What woke the supervisor; pass it to [`Supervisor::handle`].
@@ -228,6 +230,8 @@ async fn launch(env: Env, slot: &'static str, active: bool) -> Result<Renderer, 
                 cache.into_os_string(),
             ],
             env_remove: vec![],
+            // TODO(M3): the standby's preview tap (STATUS.md, "M2 (in progress)").
+            monitor: None,
         },
         health.clone(),
     )
@@ -346,6 +350,7 @@ impl Supervisor {
 
     /// Start the first active renderer (slot `a`) and, behind it, the standby.
     pub async fn start(&mut self) {
+        self.configure_output().await;
         match launch(self.env.clone(), "a", true).await {
             Ok(r) => {
                 self.activate_output(&r).await;
@@ -369,6 +374,21 @@ impl Supervisor {
         tracing::info!(slot, "starting the standby renderer");
         let env = self.env.clone();
         self.pending = Some((false, tokio::spawn(launch(env, slot, false))));
+    }
+
+    /// `Down::ConfigureOutput` (M2-D2): after the output's `Hello` and after every respawn.
+    async fn configure_output(&self) {
+        if let Some(out) = &self.output {
+            crate::outputs::configure(&out.handle, &self.env.output_config).await;
+        }
+    }
+
+    /// Forward one control message to the channel's output process (M2: `NdiCheckAgain`).
+    pub async fn send_output(&self, msg: Down) -> Result<(), String> {
+        match &self.output {
+            Some(out) => out.handle.send(msg).await,
+            None => Err("no output process".into()),
+        }
     }
 
     async fn activate_output(&self, r: &Renderer) {
@@ -553,7 +573,14 @@ impl Supervisor {
                 );
                 self.recycle_output(Failure::K5).await;
             }
-            Event::OutputStats(s) => tracing::debug!(?s, "output stats"),
+            Event::OutputStats(s) => {
+                tracing::debug!(?s, "output stats");
+                self.health.output_stats(&self.env.channel, s);
+            }
+            Event::NdiRuntime(r) => {
+                tracing::info!(?r, "NDI runtime");
+                self.health.ndi_runtime(&self.env.channel, r);
+            }
             other => tracing::warn!(?other, "output event"),
         }
     }
@@ -1033,6 +1060,7 @@ impl Supervisor {
             handle,
             since: Instant::now(),
         });
+        self.configure_output().await;
         if let Some(a) = &self.active {
             self.activate_output(a).await;
         }

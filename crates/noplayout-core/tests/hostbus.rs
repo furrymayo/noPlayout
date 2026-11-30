@@ -76,6 +76,8 @@ async fn registration_snapshot_live_actions_and_ctl_results() {
         hostbus: Some(bus.clone()),
         host_dir: None,
         faults: None,
+        monitor: None,
+        outputs: None,
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     let ch = bus.channel("1").unwrap();
@@ -293,6 +295,8 @@ async fn commands_before_the_program_page_registers_get_results() {
         hostbus: Some(bus.clone()),
         host_dir: None,
         faults: None,
+        monitor: None,
+        outputs: None,
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     let ch = bus.channel("1").unwrap();
