@@ -155,7 +155,8 @@ impl Kind {
     }
 
     /// The mid-intro kinds (ADR 0079): the graphic they interrupt, under `fixtures/`'s parent
-    /// for the repo-only `long-intro` fixture.
+    /// for the repo-only `long-intro` fixture. The kit mirrors that path (`cargo xtask kit`):
+    /// a new repo-only mid-intro fixture must be added to the kit too.
     #[cfg(unix)]
     fn mid_intro_graphic(self) -> Option<&'static str> {
         match self {
