@@ -222,6 +222,20 @@ the standby's eligibility is `NotReady` for most of any action that resolves at 
 animation longer than 500 ms, so warm promotion is unavailable during long intros and outros
 (`TODO(M2)`, card t_aa810f85, after the merge).
 
+**Verified in CI at 7acf30c** (PR run 46323237135, push run 46323232928, read per lane from the
+step logs and the `conformance-*` artifacts). `conformance/weather` and `recovery/poison-action`
+pass on every lane of both runs; the `poison_sequence` unit test passes on every lane. In the
+PR run's macos-x64 artifact the weather `playAction` went silent past the 500 ms line again: K3a
+opened the watch on that seq and the active beat again 359 ms later, logged as no failure, with
+no recovery and no quarantine. The same path closed a 170 ms lapse on macos-arm64 (push run). No
+valid action was quarantined in any of the nine conformance artifacts; the only K3b is the
+poison fixture's `showMessage`, ruled at 1,521–1,600 ms of silence (the 1.5 s line plus at most
+one 100 ms tick), and the only other K3 failover is the `recovery/warm` fixture's K3a/warm. Push
+macos-x64 attempt 1 failed once on `recovery/basketball-case1-self-run-clock`, a whole-host
+freeze recorded as K6 with no K3 involved (output 646 ms unanswered, both renderers 1.06 s
+without a Pong, witness 594 ms); the job re-run passed. macos-arm64 is informational (D-027):
+push 1 FAIL `basketball-case5-ticker-dwell` (K2g), PR 55 ok.
+
 **C14, macos-x64 `pixels/bball-matchup`:** 0 px beyond ±2 in 8 of 11 runs, 20 px in 2, 35 px
 (budget 32, max diff 11) in one (46204644046). Same runner image (20260824.0482.1, macOS
 15.7.9) and CEF build in all of them. All 35 pixels sit on antialiased edges of the golden
