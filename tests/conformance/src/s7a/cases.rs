@@ -729,9 +729,13 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
         ));
         // ADR 0079: a kill 800 ms into the matchup's ≈ 1.4 s intro is still a warm promotion,
         // the interrupted play commits 200 / step 0 from the promoted page, the picture is live.
+        // k3a-mid-intro: the active alone stalled 800 ms into a 4 s intro (`long-intro`); D-030's
+        // watch ends K3a with the standby beating and still mid-intro, promoted warm, nothing
+        // quarantined. Its detection is ~1.5 s of silence by design: no fail line.
         for (n, k) in [
             ("recovery/kill-mid-intro-k2", Kind::KillMidIntro),
             ("recovery/kill-mid-intro-k1", Kind::KillMidIntroK1),
+            ("recovery/k3a-mid-intro", Kind::K3aMidIntro),
         ] {
             all.push((n, Box::new(move |port| injected(p, k, port, n))));
         }
