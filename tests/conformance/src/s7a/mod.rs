@@ -39,6 +39,7 @@ pub const ORACLE_LAYER: &str = "40";
 /// The full-screen matchup of the kill-mid-intro kinds: under the on-air set and the patches.
 pub const MATCHUP_LAYER: &str = "5";
 /// How far into the matchup's ≈ 1,400 ms intro the kill-mid-intro kinds kill (ADR 0079).
+#[cfg(unix)]
 pub const MID_INTRO: Duration = Duration::from_millis(800);
 /// The probe's load data; patch P carries its FNV-1a hash.
 pub const PROBE_DATA: &str = r#"{"s7a":1}"#;
@@ -155,6 +156,7 @@ impl Kind {
 
     /// The mid-intro kinds (ADR 0079): the graphic they interrupt, under `fixtures/`'s parent
     /// for the repo-only `long-intro` fixture.
+    #[cfg(unix)]
     fn mid_intro_graphic(self) -> Option<&'static str> {
         match self {
             Kind::KillMidIntro | Kind::KillMidIntroK1 => {
@@ -199,7 +201,9 @@ pub struct Channel {
     pub e: Engine,
     tail: Tail,
     pub frames: Vec<Frame>,
-    /// The repository's (or the kit's) `fixtures/`, for injections that load a graphic.
+    /// The repository's (or the kit's) `fixtures/`, for injections that load a graphic
+    /// (unix-only injection code reads it).
+    #[cfg_attr(not(unix), allow(dead_code))]
     fixtures: PathBuf,
 }
 
@@ -536,6 +540,7 @@ pub struct Interrupted {
 }
 
 impl Injected {
+    #[cfg(unix)]
     fn at(t0: u64) -> Injected {
         Injected {
             t0,
