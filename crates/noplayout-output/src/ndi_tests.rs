@@ -173,6 +173,29 @@ fn cfg(name: &str, layout: NdiLayout) -> NdiConfig {
     }
 }
 
+/// The Slow row's detail with fixed inputs (ADR 0101): whole milliseconds, the start as Unix
+/// milliseconds behind the `@` marker, and a clock before 1970 degrading to 0 rather than
+/// panicking.
+#[test]
+fn slow_detail_is_the_duration_and_the_utc_start_marker() {
+    use crate::ndi_sink::slow_detail;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = UNIX_EPOCH + Duration::from_millis(1_764_512_345_678);
+    assert_eq!(
+        slow_detail(312_900_000, now),
+        "A frame took 312 ms to send at @1764512345365"
+    );
+    assert_eq!(
+        slow_detail(250_000_000, now),
+        "A frame took 250 ms to send at @1764512345428"
+    );
+    assert_eq!(
+        slow_detail(1_000, UNIX_EPOCH),
+        "A frame took 0 ms to send at @0"
+    );
+    let _: SystemTime = now;
+}
+
 #[test]
 fn fill_key_senders_pair_frames_by_timecode_and_paint() {
     let started = Instant::now();
@@ -529,6 +552,7 @@ fn a_slow_ndi_submit_is_slow_not_the_clock() {
     // slots, so the next submit is waited for rather than assumed.) The block stays on until
     // both rows read `Slow` *and* newest-wins has displaced a slot on a blocked lane: that is
     // the moment the displacement is observable, whatever the host's scheduling.
+    let block_set_at = std::time::SystemTime::now();
     rig.api.log.block_ms.store(600, Ordering::Relaxed);
     wait_until(
         Duration::from_secs(10),
@@ -538,9 +562,34 @@ fn a_slow_ndi_submit_is_slow_not_the_clock() {
             st.ndi.iter().all(|s| s.state == SenderState::Slow) && st.submit_blocked > blocked0
         },
     );
+    // The Slow row's detail (UI.md rev 4.1 §6, ADR 0101): the in-flight time in whole ms (at
+    // least the 250 ms threshold, under the 600 ms block) and the submit's start as Unix ms,
+    // which lies between setting the block and now.
+    for s in rig.stats().ndi {
+        if s.state != SenderState::Slow {
+            continue; // the blocked submit ended between the wait and this read
+        }
+        let d = s.detail.clone().expect("Slow rows carry a detail");
+        let (head, utc) = d.split_once(" at @").unwrap_or_else(|| panic!("{d:?}"));
+        let ms: u64 = head
+            .strip_prefix("A frame took ")
+            .and_then(|h| h.strip_suffix(" ms to send"))
+            .unwrap_or_else(|| panic!("{d:?}"))
+            .parse()
+            .unwrap();
+        assert!((250..600).contains(&ms), "{d:?}");
+        let utc: u128 = utc.parse().unwrap();
+        let unix_ms =
+            |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        let (lo, hi) = (
+            unix_ms(block_set_at) - 1,
+            unix_ms(std::time::SystemTime::now()) + 1,
+        );
+        assert!((lo..=hi).contains(&utc), "{d:?} not within {lo}..={hi}");
+    }
     rig.api.log.block_ms.store(0, Ordering::Relaxed);
     let mut events = Vec::new();
-    let mut stalls = |events: &mut Vec<Event>| -> Vec<String> {
+    let stalls = |events: &mut Vec<Event>| -> Vec<String> {
         events.extend(rig.drain());
         events
             .iter()
