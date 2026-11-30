@@ -249,7 +249,19 @@ async fn wrong_token_frames_are_dropped_and_the_route_is_gated() {
     let (port, stop) = server(hub.clone()).await;
     // A child with the wrong launch token is refused: its frames never reach the hub.
     let bad = Child::connect(&tap, "stale-token", MonitorSource::Program).await;
-    bad.frame(7).await;
+    // The engine may already have closed the refused connection: on Windows the write then
+    // fails with BrokenPipe (os error 232), on Unix it usually lands in the socket buffer.
+    // Either way the frame must not reach the hub, which is what the asserts below check.
+    let mut tx = &bad.stream;
+    let frame = proto::encode_frame(&MonitorUp::Frame(MonitorFrame {
+        k: 7,
+        width: 480,
+        height: 270,
+        jpeg: jpeg(7),
+    }))
+    .unwrap();
+    let _ = tx.write_all(&frame).await;
+    let _ = tx.flush().await;
     assert_eq!(
         bad.credit().await,
         None,
