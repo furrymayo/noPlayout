@@ -7,7 +7,7 @@
   import { openExternal } from './links.ts';
 
   // M0 status line from GET /api/v1/health, polled once a second, plus the M2 surfaces
-  // (UI.md rev 4, M2-D8): the Program monitor tile, the Health channel block with the NDI
+  // (UI.md rev 4.1, M2-D8): the Program monitor tile, the Health channel block with the NDI
   // runtime box, and the About wording. The Playout screen, menus and settings are M4.
   let status = $state<EngineStatus | null>(null);
   let failure = $state<string | null>(null);
@@ -39,6 +39,10 @@
     await invoke('ndi_check_again');
     await poll();
   }
+
+  function showHealth() {
+    document.getElementById('health')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 </script>
 
 <main>
@@ -61,7 +65,13 @@
 
   {#if first && origin}
     {#key `${first.id}:${token ?? ''}`}
-      <ProgramMonitor channelId={first.id} channelName={first.name} {origin} {token} />
+      <ProgramMonitor
+        channelId={first.id}
+        channelName={first.name}
+        {origin}
+        {token}
+        showHealth={health ? showHealth : null}
+      />
     {/key}
   {/if}
 
@@ -76,11 +86,28 @@
 </main>
 
 <style>
+  /* Locked visual tokens (design/visual/design-tokens.md), the subset the M2 surfaces use. */
+  :global(:root) {
+    --bg: #0b0d10;
+    --surface-1: #12151a;
+    --surface-2: #181c22;
+    --border: #262b33;
+    --border-strong: #343a44;
+    --text: #e6e9ed;
+    --text-2: #a3acb7;
+    --text-3: #8e97a3;
+    --tally-program: #e5332a;
+    --ok: #b8c2cc;
+    --warn: #f0a33a;
+    --error: #f0443a;
+    --error-tint: #2a1312;
+    --off: #7a838f;
+  }
   :global(html, body) {
     margin: 0;
     height: 100%;
-    background: #16191f;
-    color: #e8eaee;
+    background: var(--bg);
+    color: var(--text);
     font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   }
   main {
@@ -96,26 +123,26 @@
     margin: 0 0 8px;
   }
   .detail {
-    color: #ffb4a8;
+    color: var(--error);
     margin: 0 0 8px;
   }
   .meta {
-    color: #9aa3b2;
+    color: var(--text-3);
     font-size: 13px;
     margin: 0 0 20px;
   }
   .about {
     margin-top: 32px;
     padding-top: 12px;
-    border-top: 1px solid #262a33;
-    color: #9aa3b2;
+    border-top: 1px solid var(--border);
+    color: var(--text-3);
     font-size: 12px;
   }
   button.link {
     background: none;
     border: none;
     padding: 0 0 0 6px;
-    color: #7fb4ff;
+    color: var(--text-3);
     text-decoration: underline;
     font: inherit;
     cursor: pointer;

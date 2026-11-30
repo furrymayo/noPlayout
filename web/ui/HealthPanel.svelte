@@ -1,28 +1,34 @@
 <script lang="ts">
-  // Health (UI.md rev 4 §6), M2 part only: per-channel summary line + light, the frame line,
-  // the NDI output rows (Status, Receivers), the "NDI® outputs  ndi.video ↗" link line, and
-  // the NDI-runtime-missing red box (§1.5 wording) with its two buttons. Hidden, not greyed
-  // (§0.7): no web rows, no data sources, no recovery block yet (M4).
+  // Health (UI.md rev 4.1 §6), M2 part only: one NDI-runtime box at the top (the §1.5 red box
+  // with its two buttons while the runtime is missing; the neutral "Runtime found" line after
+  // Check again finds it, until no output is still "Starting…"), then per channel the summary
+  // line + light, the frames line, the NDI output rows (Status, Receivers; status only, no
+  // buttons) and the "NDI® outputs  ndi.video ↗" link line. Hidden, not greyed (§0.7): no web
+  // rows, no data sources, no recovery block yet (M4).
   import {
     CHECK_AGAIN_BUTTON,
     GET_RUNTIME_BUTTON,
+    GLYPH,
     NDI_OUTPUTS_LINK,
     NDI_SITE,
+    RUNTIME_FOUND_TEXT,
     RUNTIME_MISSING_TEXT,
     type ChannelHealth,
     type Health,
-    channelLight,
+    type RuntimeNotice,
     channelSummary,
     channelTitle,
     channels,
-    droppedIsAmber,
-    framesLine,
+    framesSegments,
     installUrl,
     runtimeMissing,
+    runtimeNotice,
+    senderHover,
     senderLabel,
-    senderLight,
     senderStatus,
+    senderTone,
   } from './health.ts';
+  import { untrack } from 'svelte';
   import { openExternal } from './links.ts';
 
   let {
@@ -32,6 +38,16 @@
 
   let checking = $state(false);
   let checkError = $state<string | null>(null);
+  let notice = $state<RuntimeNotice>(null);
+
+  // The notice depends on its own previous value (missing → found), so it is stepped, not
+  // derived, each time health changes.
+  $effect(() => {
+    const next = runtimeNotice(untrack(() => notice), health);
+    untrack(() => {
+      if (next !== notice) notice = next;
+    });
+  });
 
   const missing = $derived(runtimeMissing(health));
   const list = $derived<ChannelHealth[]>(channels(health));
@@ -49,12 +65,12 @@
   }
 </script>
 
-<section class="health" data-testid="health">
+<section class="health" data-testid="health" id="health">
   <h2>Health</h2>
 
-  {#if missing}
-    <div class="runtime-missing" role="alert" data-testid="runtime-missing">
-      <span class="light red">!</span>
+  {#if notice === 'missing' && missing}
+    <div class="runtime-box missing" role="alert" data-testid="runtime-missing">
+      <span class="light error">{GLYPH.error}</span>
       <p>{RUNTIME_MISSING_TEXT}</p>
       <div class="actions">
         <button type="button" onclick={() => openExternal(installUrl(missing))}>
@@ -68,6 +84,11 @@
         <p class="check-error">{checkError}</p>
       {/if}
     </div>
+  {:else if notice === 'found'}
+    <div class="runtime-box found" role="status" data-testid="runtime-found">
+      <span class="glyph ok">{GLYPH.ok}</span>
+      <p>{RUNTIME_FOUND_TEXT}</p>
+    </div>
   {/if}
 
   {#each list as ch (ch.id)}
@@ -75,12 +96,21 @@
     <article class="channel" data-testid="channel-{ch.id}">
       <div class="title-row">
         <span class="title">{channelTitle(ch)}</span>
-        <span class="summary">
-          <span class="light {summary.light}">{summary.light === 'red' ? '!' : ''}</span>
+        <span class="summary {summary.tone}">
+          {#if summary.tone === 'error'}
+            <span class="light error">{summary.glyph}</span>
+          {:else}
+            <span class="glyph {summary.tone}">{summary.glyph}</span>
+          {/if}
           {summary.text}
         </span>
       </div>
-      <div class="frames" class:amber={droppedIsAmber(ch)}>{framesLine(ch)}</div>
+      <div class="frames">
+        {#each framesSegments(ch) as seg, i (i)}
+          {#if i > 0}<span class="sep"> · </span>{/if}
+          <span class:amber={seg.amber}>{seg.text}</span>
+        {/each}
+      </div>
       {#if ch.ndi.senders.length > 0}
         <table class="outputs">
           <thead>
@@ -88,26 +118,19 @@
           </thead>
           <tbody>
             {#each ch.ndi.senders as s (s.name)}
-              <tr class="sender {s.state}">
-                <td>
-                  <span class="light {senderLight(s.state)}">{s.state === 'error' ? '!' : ''}</span>
-                  {senderLabel(s)}
+              {@const tone = senderTone(s.state)}
+              <tr class="sender {tone}">
+                <td>{senderLabel(s)}</td>
+                <td title={senderHover(s)}>
+                  {#if tone === 'error'}
+                    <span class="light error">{GLYPH.error}</span>
+                  {:else}
+                    <span class="glyph {tone}">{GLYPH[tone]}</span>
+                  {/if}
+                  {senderStatus(s)}
                 </td>
-                <td>{senderStatus(s)}</td>
                 <td>{s.receivers}</td>
               </tr>
-              {#if s.state === 'error' && missing}
-                <tr class="row-actions">
-                  <td colspan="3">
-                    <button type="button" onclick={() => openExternal(installUrl(missing))}>
-                      {GET_RUNTIME_BUTTON}
-                    </button>
-                    <button type="button" onclick={onCheckAgain} disabled={checking}>
-                      {CHECK_AGAIN_BUTTON}
-                    </button>
-                  </td>
-                </tr>
-              {/if}
             {/each}
           </tbody>
         </table>
@@ -118,7 +141,6 @@
           <button type="button" class="link" onclick={() => openExternal(NDI_SITE)}>ndi.video ↗</button>
         </div>
       {/if}
-      <span class="light {channelLight(ch)} hidden-light" aria-hidden="true"></span>
     </article>
   {/each}
 </section>
@@ -131,40 +153,47 @@
     font-size: 14px;
     font-weight: 600;
     margin: 0 0 10px;
-    color: #9aa3b2;
+    color: var(--text-3);
     text-transform: uppercase;
     letter-spacing: 0.06em;
   }
-  .runtime-missing {
+  .runtime-box {
     display: grid;
     grid-template-columns: auto 1fr;
     gap: 6px 10px;
     align-items: start;
-    border: 1px solid #e0322e;
-    background: rgba(224, 50, 46, 0.12);
     padding: 12px 14px;
     margin-bottom: 14px;
     max-width: 720px;
   }
-  .runtime-missing p {
-    margin: 0;
-    grid-column: 2;
+  .runtime-box.missing {
+    border: 1px solid var(--error);
+    background: var(--error-tint);
   }
-  .runtime-missing .light {
+  .runtime-box.found {
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+  }
+  .runtime-box p {
+    margin: 0;
+  }
+  .runtime-box .light,
+  .runtime-box .glyph {
     margin-top: 3px;
   }
-  .runtime-missing .actions {
+  .runtime-box .actions {
     grid-column: 2;
     display: flex;
     gap: 8px;
   }
   .check-error {
-    color: #ffb4a8;
+    grid-column: 2;
+    color: var(--error);
     font-size: 12px;
   }
   .channel {
     padding: 10px 0 12px;
-    border-top: 1px solid #262a33;
+    border-top: 1px solid var(--border);
     max-width: 720px;
   }
   .title-row {
@@ -178,14 +207,23 @@
     font-weight: 600;
   }
   .summary {
-    color: #c7ccd6;
+    color: var(--text);
+  }
+  .summary.warn {
+    color: var(--warn);
+  }
+  .summary.error {
+    color: var(--error);
+  }
+  .summary.off {
+    color: var(--off);
   }
   .frames {
     margin: 6px 0 8px 16px;
-    color: #c7ccd6;
+    color: var(--text-2);
   }
-  .frames.amber {
-    color: #ffb84d;
+  .frames .amber {
+    color: var(--warn);
   }
   table.outputs {
     margin-left: 16px;
@@ -193,7 +231,7 @@
   }
   th {
     text-align: left;
-    color: #9aa3b2;
+    color: var(--text-3);
     font-weight: 500;
     font-size: 12px;
     padding: 2px 24px 2px 0;
@@ -202,50 +240,59 @@
     padding: 3px 24px 3px 0;
     white-space: pre;
   }
-  tr.sender.error td {
-    color: #ffb4a8;
+  tr.sender.warn td {
+    color: var(--warn);
   }
-  .row-actions td {
-    padding-left: 22px;
+  tr.sender.error td {
+    color: var(--error);
+  }
+  tr.sender.off td {
+    color: var(--off);
   }
   .ndi-link {
     margin: 8px 0 0 16px;
-    color: #9aa3b2;
+    color: var(--text-3);
+  }
+  /* State glyphs (design tokens): ● ok neutral, ▲ warn, ○ off; the error light is a filled
+     circle with a white "!". */
+  .glyph {
+    display: inline-block;
+    width: 12px;
+    text-align: center;
+    margin-right: 4px;
+    font-size: 11px;
+    line-height: 1;
+  }
+  .glyph.ok {
+    color: var(--ok);
+  }
+  .glyph.warn {
+    color: var(--warn);
+  }
+  .glyph.off {
+    color: var(--off);
   }
   .light {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     font-size: 9px;
     font-weight: 700;
     line-height: 1;
-    color: #16191f;
     vertical-align: middle;
     margin-right: 4px;
   }
-  .light.green {
-    background: #39c46b;
-  }
-  .light.amber {
-    background: #ffb84d;
-  }
-  .light.red {
-    background: #e0322e;
+  .light.error {
+    background: var(--error);
     color: #fff;
   }
-  .light.grey {
-    background: #5b6270;
-  }
-  .hidden-light {
-    display: none;
-  }
   button {
-    background: #262a33;
-    color: #e8eaee;
-    border: 1px solid #3a404c;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
     border-radius: 4px;
     padding: 4px 10px;
     font: inherit;
@@ -259,7 +306,7 @@
     background: none;
     border: none;
     padding: 0 0 0 6px;
-    color: #7fb4ff;
+    color: var(--text-3);
     text-decoration: underline;
   }
 </style>

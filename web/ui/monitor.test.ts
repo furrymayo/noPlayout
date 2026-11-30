@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { MonitorClient, type MonitorSocket, NEXT, NO_SIGNAL, monitorUrl } from './monitor.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  MonitorClient,
+  type MonitorSocket,
+  NEXT,
+  NO_SIGNAL,
+  type Picture,
+  PictureState,
+  monitorUrl,
+} from './monitor.ts';
 
 class FakeSocket implements MonitorSocket {
   binaryType = 'blob';
@@ -111,5 +119,69 @@ describe('MonitorClient', () => {
     expect(s.sent).toEqual([NEXT]);
     expect(client.drawErrors).toBe(1);
     expect(client.frames).toBe(1);
+  });
+});
+
+describe('PictureState (UI.md rev 4.1 §2.2)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function start() {
+    const seen: Picture[] = [];
+    const state = new PictureState({ onChange: (s) => seen.push(s), connectingMs: 3000 });
+    return { state, seen };
+  }
+
+  it('says connecting for 3 s, then no picture', () => {
+    const { state, seen } = start();
+    expect(state.state).toBe('connecting');
+    vi.advanceTimersByTime(2999);
+    expect(state.state).toBe('connecting');
+    expect(seen).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(state.state).toBe('no-picture');
+    expect(seen).toEqual(['no-picture']);
+  });
+
+  it('a frame within 3 s shows the picture and cancels the timer', () => {
+    const { state, seen } = start();
+    vi.advanceTimersByTime(1000);
+    state.frame();
+    expect(state.state).toBe('picture');
+    vi.advanceTimersByTime(5000);
+    expect(state.state).toBe('picture');
+    expect(seen).toEqual(['picture']);
+  });
+
+  it('no_signal after a picture goes straight to no picture; a lost socket restarts the 3 s', () => {
+    const { state, seen } = start();
+    state.frame();
+    state.noSignal();
+    expect(state.state).toBe('no-picture');
+    state.frame();
+    state.disconnected();
+    expect(state.state).toBe('connecting');
+    vi.advanceTimersByTime(3000);
+    expect(state.state).toBe('no-picture');
+    expect(seen).toEqual(['picture', 'no-picture', 'picture', 'connecting', 'no-picture']);
+  });
+
+  it('reconnect attempts while already waiting do not re-arm the window', () => {
+    const { state, seen } = start();
+    vi.advanceTimersByTime(2000);
+    state.disconnected();
+    vi.advanceTimersByTime(1000);
+    expect(state.state).toBe('no-picture');
+    state.disconnected();
+    expect(state.state).toBe('no-picture');
+    expect(seen).toEqual(['no-picture']);
+  });
+
+  it('close() stops the timer', () => {
+    const { state, seen } = start();
+    state.close();
+    vi.advanceTimersByTime(10_000);
+    expect(state.state).toBe('connecting');
+    expect(seen).toEqual([]);
   });
 });
