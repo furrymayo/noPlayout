@@ -59,6 +59,7 @@ async fn check_output(report: &mut Report, exe: PathBuf) {
         exe,
         args: vec!["--channel".into(), "selftest".into()],
         env_remove: vec![],
+        monitor: None,
     };
     let child = match children::launch(launch, slot()).await {
         Ok(c) => c,
@@ -95,6 +96,7 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
             cache.into_os_string(),
         ],
         env_remove: vec![],
+        monitor: None,
     };
     let child = match children::launch(launch, slot()).await {
         Ok(c) => c,

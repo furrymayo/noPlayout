@@ -27,6 +27,30 @@ pub fn get_health(port: u16, timeout: Duration) -> Result<Health, ClientError> {
     serde_json::from_str(&body).map_err(|e| ClientError::Malformed(e.to_string()))
 }
 
+/// `GET <path>` on the engine, returning the body as text (tests, built-in assets).
+pub fn get_text(port: u16, path: &str, timeout: Duration) -> Result<String, ClientError> {
+    request(port, "GET", path, &[], timeout)
+}
+
+/// `POST <path>` with the launch token and a JSON body; returns the reply body.
+pub fn post_json(
+    port: u16,
+    token: &str,
+    path: &str,
+    body: &serde_json::Value,
+    timeout: Duration,
+) -> Result<String, ClientError> {
+    let body = serde_json::to_string(body).map_err(|e| ClientError::Malformed(e.to_string()))?;
+    request_body(
+        port,
+        "POST",
+        path,
+        &[(TOKEN_HEADER, token), ("content-type", "application/json")],
+        body.as_bytes(),
+        timeout,
+    )
+}
+
 /// `POST /api/v1/internal/shutdown` with the launch token.
 pub fn post_shutdown(port: u16, token: &str, timeout: Duration) -> Result<(), ClientError> {
     request(

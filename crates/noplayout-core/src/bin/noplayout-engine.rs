@@ -207,6 +207,24 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         Some(library.clone()),
     );
     let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
+    let format = noplayout_core::program::format_from_env();
+    // M2: NDI output and monitor tap from the environment (M2-D2); the settings store is M4.
+    let output_config = noplayout_core::outputs::output_config_from_env(channel);
+    health.add_channel(noplayout_core::outputs::ChannelOutputs::new(
+        channel,
+        format,
+        output_config.clone(),
+    ));
+    let monitor = noplayout_core::monitor::Hub::new();
+    let tap = match monitor.listen(channel) {
+        Ok(tap) => Some(tap),
+        Err(e) => {
+            tracing::error!("cannot open the monitor socket; the program monitor stays dark: {e}");
+            monitor.add_channel(channel);
+            None
+        }
+    };
     let state = Arc::new(ApiState {
         library: Some(library),
         health: health.clone(),
@@ -215,6 +233,8 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         hostbus: Some(bus.clone()),
         host_dir: paths::host_dir(),
         faults: Some(faults),
+        monitor: Some(monitor),
+        outputs: Some(outputs),
     });
     let server_stop = Arc::new(Notify::new());
     let server = tokio::spawn(http::serve(listener, state, server_stop.clone()));
@@ -225,11 +245,11 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         exe: children::default_exe(Kind::Output),
         args: vec!["--channel".into(), channel.into()],
         env_remove: vec![],
+        monitor: tap,
     };
     let output = children::launch(output_spec.clone(), health.output())
         .await
         .ok();
-    let format = noplayout_core::program::format_from_env();
     let epoch_mono_ns = match output.as_ref().map(|o| &o.hello) {
         Some(noplayout_proto::Hello::Output(h)) => {
             // Every action's ts.slot names the output slot after it (§4.3).
@@ -263,6 +283,7 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
             bus: bus.clone(),
             rings: rings.clone(),
             output: respawn,
+            output_config,
         },
         health.clone(),
         output,
@@ -276,6 +297,16 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
             _ = stop.notified() => { tracing::info!("stopping: API request"); break; }
             signal = &mut term => { tracing::info!("stopping: {signal}"); break; }
             Some(f) = fault_rx.recv() => sup.fault(f).await,
+            Some(r) = outputs_rx.recv() => match r {
+                noplayout_core::outputs::Request::NdiCheckAgain { channel: ch, reply } => {
+                    let result = if ch == channel {
+                        sup.send_output(noplayout_proto::Down::NdiCheckAgain).await
+                    } else {
+                        Err(format!("no channel {ch}"))
+                    };
+                    let _ = reply.send(result);
+                }
+            },
             Some(ev) = bus_rx.recv() => match ev {
                 noplayout_core::hostbus::BusEvent::KillIncarnation { inc, .. } => {
                     tracing::warn!(inc, "a superseded incarnation tried to register; killing it");

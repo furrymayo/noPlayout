@@ -37,6 +37,74 @@ struct EngineStatus {
     port: u16,
     health: Option<Health>,
     error: Option<String>,
+    /// The launch token for the engine's loopback UI routes (the monitor WebSocket, M2-D6);
+    /// `None` when this app attached to an engine it did not start.
+    token: Option<String>,
+}
+
+/// Hosts the UI may open in the system browser (UI.md §0.5: NDI's own download page and
+/// `ndi.video`). Nothing else leaves the app this way.
+const EXTERNAL_HOSTS: &[&str] = &["ndi.link", "ndi.video", "www.ndi.video"];
+
+fn external_url_allowed(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    EXTERNAL_HOSTS.contains(&host)
+}
+
+/// Open an allow-listed `https://ndi.…` URL in the system browser (no opener plugin: the
+/// workspace pins carry none, and the OS has a command for it).
+#[tauri::command]
+fn open_ndi_link(url: String) -> Result<(), String> {
+    if !external_url_allowed(&url) {
+        return Err(format!(
+            "refusing to open {url}: only ndi.video links are opened"
+        ));
+    }
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(&url);
+        c
+    } else if cfg!(target_os = "windows") {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", "", &url]);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(&url);
+        c
+    };
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not open the browser: {e}"))
+}
+
+/// `POST /api/v1/outputs/ndi/check` ("Check again", UI.md §1.5) through the app, which holds
+/// the launch token; the webview itself cannot post cross-origin to the engine.
+#[tauri::command]
+async fn ndi_check_again(state: tauri::State<'_, Mutex<Engine>>) -> Result<(), String> {
+    let (port, token) = {
+        let e = state.lock().map_err(|_| "engine state lock poisoned")?;
+        (e.port, e.token.clone())
+    };
+    let token = token.ok_or_else(|| {
+        "this app did not start the engine, so it cannot ask it to check again".to_string()
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        client::post_json(
+            port,
+            &token,
+            "/api/v1/outputs/ndi/check",
+            &serde_json::json!({}),
+            Duration::from_secs(10),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 #[derive(Debug)]
@@ -63,6 +131,8 @@ fn engine_exe() -> PathBuf {
 fn start_or_attach(port: u16) -> Engine {
     let quick = Duration::from_millis(500);
     if client::get_health(port, quick).is_ok() {
+        // TODO(M4): an attached app has no launch token, so the monitor WebSocket and
+        // "Check again" are unavailable in this mode (STATUS.md, "M2 (in progress)").
         return Engine {
             mode: Mode::Attached,
             port,
@@ -150,9 +220,9 @@ fn stop(engine: &mut Engine) {
 
 #[tauri::command]
 async fn engine_status(state: tauri::State<'_, Mutex<Engine>>) -> Result<EngineStatus, String> {
-    let (mode, port, error) = {
+    let (mode, port, error, token) = {
         let e = state.lock().map_err(|_| "engine state lock poisoned")?;
-        (e.mode, e.port, e.error.clone())
+        (e.mode, e.port, e.error.clone(), e.token.clone())
     };
     let health = tauri::async_runtime::spawn_blocking(move || {
         client::get_health(port, Duration::from_secs(2))
@@ -165,12 +235,14 @@ async fn engine_status(state: tauri::State<'_, Mutex<Engine>>) -> Result<EngineS
             port,
             health: Some(h),
             error: None,
+            token,
         },
         Err(e) => EngineStatus {
             mode,
             port,
             health: None,
             error: Some(error.unwrap_or_else(|| e.to_string())),
+            token,
         },
     })
 }
@@ -182,7 +254,11 @@ fn main() {
     }
     let app = tauri::Builder::default()
         .manage(Mutex::new(engine))
-        .invoke_handler(tauri::generate_handler![engine_status])
+        .invoke_handler(tauri::generate_handler![
+            engine_status,
+            ndi_check_again,
+            open_ndi_link
+        ])
         .build(tauri::generate_context!())
         .expect("the noPlayout window could not be created");
     app.run(|handle, event| {
@@ -193,4 +269,25 @@ fn main() {
             stop(&mut engine);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::external_url_allowed;
+
+    #[test]
+    fn only_ndi_links_open_in_the_browser() {
+        assert!(external_url_allowed("https://ndi.link/NDIRedistV6Apple"));
+        assert!(external_url_allowed("https://ndi.link/NDIRedistV6"));
+        assert!(external_url_allowed(
+            "https://ndi.video/for-developers/ndi-sdk/download/"
+        ));
+        assert!(external_url_allowed("https://ndi.video"));
+        assert!(external_url_allowed("https://ndi.video/tools"));
+        assert!(!external_url_allowed("http://ndi.video/"));
+        assert!(!external_url_allowed("https://ndi.video.evil.example/"));
+        assert!(!external_url_allowed("https://example.com/?ndi.video"));
+        assert!(!external_url_allowed("file:///etc/passwd"));
+        assert!(!external_url_allowed(""));
+    }
 }

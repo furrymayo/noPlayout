@@ -15,6 +15,10 @@
 - `oes/`: the OES scoreboard corpus (D-013); see `oes/README.md`.
 
 - `frame-oracle/`: the frame oracle (PLAN §5.5); geometry in `crates/noplayout-oracle/src/layout.rs`.
+- `noplayout-test-pattern/`: the built-in test pattern (PLAN §2.10.3, ADR 0092): bars, a 16-step
+  alpha ramp 0–255, a moving box and the channel name. Embedded in `noplayout-engine`
+  (`crates/noplayout-core/src/testpattern.rs`) and served at `/builtin/test-pattern/`; a unit test
+  checks the embedded copy against these files and validates the manifest through the library.
 - `recovery-probe/probe-static`, `probe-timed`: the recovery probes (PLAN §2.13.6); `probe-static`
   must stay free of timers, rAF and time reads.
 
