@@ -2,6 +2,27 @@
 
 **Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
+## M2 progress
+
+**Warm standby stays eligible during a long action (ADR 0079, card t_aa810f85).** Until now the
+standby read Not ready from 500 ms into any `playAction`/`stopAction` whose animation outlives the
+apply grace (Basketball intros 800–1,400 ms, weather ≈ 2 s), because `lastAppliedSeq` only moves
+when the graphic's promise resolves; a K1/K2/K2g/K4 in that span went cold (≈ 330 ms on the
+mini) instead of warm (≈ 20–30 ms). The page's beat now also carries `acceptedSeq` and the ≤ 16
+`outstanding` seqs, the bus reports which seqs are `in_flight` (unanswered, or committed less
+than 500 ms ago), and eligibility accepts a standby that has accepted the settled seq and is
+still running only actions the channel has not finished either. K3b, D-030 and every constant
+are unchanged; a poison action stops the standby's beats, so it is never eligible. Verified by
+unit tests (core: eligibility, `in_flight`, promotion mid-action commits the promoted page's own
+200 / `currentStep`; web: the beat fields), by the new conformance cases
+`recovery/kill-mid-intro-{k2,k1}` (K2/K1 800 ms into the matchup intro: warm, play 200 at
+step 0, picture live) and by the new S7a kind `kill-mid-intro` (K2, ×20 in the kit). **Pending
+(D-027):** one M2-mini reference S7a run with the new kind; Windows/Linux injection stays
+pending (D-019). Watch items from the rework D gate: (3) K3b's worst case on the first-beat
+allowance path (≈ 2.1 s) is now stated in PLAN §2.13.1 and ADR 0079; (4) `k3b_step`'s
+"recovered" wording fixed (`Cleared`, "within its beat deadline again"); (2) rule B not adopted
+(ADR 0079); (1) the K2g-static detection tail is unchanged by this card.
+
 ## M1 progress (not complete)
 
 Task 1 implements the engine library API in `noplayout_core::library::Library`:
@@ -237,10 +258,10 @@ beating at the end, is K3a; both still stopped before it, K3b. Constants are unc
 real poison is quarantined at 1.5 s of silence (plus up to one 100 ms tick) instead of as early
 as 0.5 s, with the output holding the last frame; `recovery/poison-action` still passes on the
 same two record lists (ADR 0069). The rework D rule B (count the standby only when caught up
-and not loading) was rejected: it changes none of the three verdicts above. What is left:
-the standby's eligibility is `NotReady` for most of any action that resolves at the end of an
-animation longer than 500 ms, so warm promotion is unavailable during long intros and outros
-(`TODO(M2)`, card t_aa810f85, after the merge).
+and not loading) was rejected: it changes none of the three verdicts above. What was left, the
+standby's eligibility reading `NotReady` for most of any action that resolves at the end of an
+animation longer than 500 ms (no warm promotion during long intros and outros), is done in M2
+by ADR 0079 (card t_aa810f85; "M2 progress" above).
 
 **Verified in CI at 7acf30c** (PR run 46323237135, push run 46323232928, read per lane from the
 step logs and the `conformance-*` artifacts). `conformance/weather` and `recovery/poison-action`

@@ -578,7 +578,7 @@ arbitrary OGraf package.
 | **K2** | a CEF child of the active renderer exits (render subprocess killed or crashed) | `on_render_process_terminated` → `Event::PageTerminated` | ≤ 50 ms | warm promotion; the old renderer is killed and rebuilt as standby |
 | **K2g** | the active renderer's GPU process crashes or stalls, or paints stop reaching the ring for any other reason (Chromium relaunches the GPU process; paints stop) | output process: a **paint probe** (§2.4, E-057) has been outstanding for 250 ms with no paint newer than the probe in the ring (`PaintStall`). Independent of the scene's damage and of `rafCount`; a static scene answers every probe | ≤ 400 ms from the last paint (100 ms idle before the probe + 250 ms + one slot) | warm promotion; loop guard below |
 | **K3a** | the active page's JS main thread hangs; the standby keeps beating | engine: no `Beat` from the active page for 500 ms (2,000 ms while a `load` is pending on that page, since graphics may do heavy synchronous setup) | ≤ 500 ms (≤ 2 s during load) | warm promotion |
-| **K3b** | **poison action**: an action that hangs every replica (the same graphic bug runs in the standby too) | K3a on the active with an action outstanding that both pages stopped before (the same last-dispatched `seq`); decided at the end of the 1 s window after K3a (the active silent for its beat deadline + 1 s, D-030): the active beating again is no failure, the standby past the action or still beating is K3a, both still silent before it is K3b | ≤ 1.5 s (the 500 ms line + the 1 s window) | cold restore **without** that action (quarantined, §2.13.3) |
+| **K3b** | **poison action**: an action that hangs every replica (the same graphic bug runs in the standby too) | K3a on the active with an action outstanding that both pages stopped before (the same last-dispatched `seq`); decided at the end of the 1 s window after K3a (the active silent for its beat deadline + 1 s, D-030): the active beating again is no failure, the standby past the action or still beating is K3a, both still silent before it is K3b | ≤ 1.5 s (the 500 ms line + the 1 s window) in the steady state; up to ≈ 2.1 s when the poison lands inside a page's 2 s first-beat allowance (K3a itself is then seen late and the window has already run out; CI saw 1,645 and 1,665 ms; ADR 0079) | cold restore **without** that action (quarantined, §2.13.3) |
 | **K4** | the active renderer's CEF UI thread or whole process hangs (no crash) | control heartbeat every 100 ms; the ipc thread also posts a task to the CEF UI thread every 100 ms and reports its latency. No Pong, or UI-thread latency > 500 ms | ≤ 500 ms | warm promotion; old process killed |
 | **K5** | one NDI sender's `submit_video` blocks (SDK backpressure, a stuck receiver) | output process progress monitor: submit in flight > 250 ms (`SenderStall`); in flight ≥ 2 s (`SenderStuck`) | ≤ 250 ms / 2 s | **slow** (returns within 2 s): that plane misses frames, the other plane and the sender's ownership are untouched, nothing is recreated. **Stuck** (≥ 2 s): the engine recycles the whole output process (kill, respawn, ≈ K6); see §5.4 (E-055) for why and what it costs |
 | **K6** | the output process exits or hangs | engine child handle, or no Pong for 500 ms | ≤ 500 ms | respawn the output process (no CEF; renderers keep painting into their rings); NDI sources reappear and receivers reconnect |
@@ -760,13 +760,25 @@ strip's standby indicator and in Health *before* any failure:
 
 | State | Condition | On the next active-renderer failure (K1, K2, K2g, K3a, K4) |
 |---|---|---|
-| **Exact** | the standby is running, has sent `Synced` for the current `seq`, beats, is not `diverged`, and for every on-air instance its copy is `live`, `checkpointed`, `replayed-timed`, or `replayed` with no exposed timer | warm promotion; ≤ 2 s (targets §2.13.5) **and the same state in every class**. This is the guarantee Caleb approved (D-015 Q1) |
+| **Exact** | the standby is running, has sent `Synced` and is caught up (below), beats, is not `diverged`, and for every on-air instance its copy is `live`, `checkpointed`, `replayed-timed`, or `replayed` with no exposed timer | warm promotion; ≤ 2 s (targets §2.13.5) **and the same state in every class**. This is the guarantee Caleb approved (D-015 Q1) |
 | **Ready, inexact** | as Exact, except one or more on-air instances are `replayed` with at least one exposed timer | warm promotion, same ≤ 2 s; durable inputs and action effects identical; each exposed timer is flagged on the On-air strip by name: an exposed clock comes back short by up to its `L` ("Scorebug clock may be up to 8 min 2 s behind"), any other exposed timer may differ ("Scorebug timed message may differ"; Usopp's wording) |
 | **Not ready** | rebuilding, not yet `Synced`, not beating, `diverged` and not yet rebuilt, or absent | cold restore (§2.13.3), ≤ 2 s target not guaranteed; exposed timers flagged the same way, a clock's `L` = the replay age at that restore |
 
 The standby indicator reads "Standby: exact" (green), "Standby: ready — not exact for Scorebug clock (up to 8 min 2 s)" or
 "Standby: ready — not exact for Scorebug timed message" (amber), or "Standby: rebuilding / not ready" (amber/red), so the
 operator learns of an inexact standby while there is still time to act, not after the second failure.
+
+**Caught up (ADR 0068, ADR 0079).** A standby is caught up when it has applied the channel's *settled* `seq` (the newest
+one dispatched at least 500 ms ago; a newer action is in flight to it, not behind), **or** when it has accepted that `seq`
+live and every action it is still running up to there is one the channel has not finished either: unanswered by the
+active, or committed less than 500 ms ago. The page says so in its beat (`acceptedSeq`, `outstanding`, §4.3) and the bus
+knows which seqs are in flight. Finishing an animation is not a state input: two replicas that started the same
+`playAction` on the same state end in the same state, so a standby running the same ≈ 1.4 s intro as the active is Exact
+or Ready-inexact by its fidelity, not Not ready, and a failure inside the intro is a warm promotion onto the copy that is
+already running it (its own result then commits, §2.14). A standby still running an action the active finished more than
+500 ms ago is behind (starved, or diverged) and Not ready, as is one whose beat omits the fields (an older page, or more
+than 16 outstanding actions). K3b (§2.13.1) keeps judging the standby by `lastAppliedSeq` and its beat; a poison action
+stops the standby's beats, so it is never eligible.
 
 **When exactness comes back.** An inexact copy of `i` becomes exact again only when:
 1. `i` ends and is loaded again (taken out and back in, a new `generation`): every page then holds the new instance `live`.
@@ -1182,7 +1194,8 @@ flags that need elapsed times ("startClock 1 min 12 s ago").
 - Down `TimeSync{serverNow: ts}` every 5 s and on request; the page estimates its clock offset from the round trip and
   reports `lagMs` (receipt time − `ts`) in its `Beat`, so Health can show per-page lag.
 - Up `Result{seq, instanceId, generation, statusCode, statusMessage?, currentStep?, payload?}`, `Beat{n, rafCount, lagMs,
-  lastAppliedSeq}` every 100 ms, `Synced{seq}`, `PageError{text}`.
+  lastAppliedSeq, acceptedSeq?, outstanding?}` every 100 ms (the last two together or not at all, ADR 0079: the
+  contiguous accepted `seq` and the ≤ 16 seqs still running), `Synced{seq}`, `PageError{text}`.
 - Rev 3 (E-052, E-056): down `Checkpoint{instanceId, generation}` (authoritative page only) → up
   `CheckpointResult{instanceId, generation, frontierSeq, cutTs, state}` or `CheckpointDeferred{instanceId}` (not quiescent).
   A `Snapshot` layer carries `checkpoint?: {state, frontierSeq, cutTs}` and only the journal tail after it; tail and replay
