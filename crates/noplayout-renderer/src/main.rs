@@ -1,23 +1,32 @@
 //! `noplayout-renderer --channel <id> --slot a|b --cache-dir <dir>`: the CEF offscreen renderer
-//! (D-001, E-005, E-041). It links `proto` and `cef` only; it never links the engine core and
-//! never sends NDI (E-040).
+//! (D-001, E-005, E-041). It links `proto`, `frames` and `cef` only; it never links the engine
+//! core and never sends NDI (E-040).
 //!
-//! M0 (PLAN §7 task 4): `execute_process` → `initialize` → one windowless browser on
-//! `about:blank` → `Hello{cef_version}` over the control socket → answer `Ping`s with the paint
-//! count → clean shutdown on `Shutdown`. The same executable serves as CEF's helper subprocesses
-//! (`--type=...` on the command line), on macOS from the dev bundle's helper apps.
-// TODO(M1): host protocol pages, paint ring, drive modes, standby rate. (STATUS.md)
+//! M1 (PLAN §7 task 4, §2.4): `execute_process` → `initialize` → `Hello` → on `Configure`, the
+//! paint ring and a transparent OSR program browser on the engine's host page, its identity
+//! injected after load; `on_paint` copies straight into the ring. Mode A posts external
+//! begin-frames at `T_k − lead` (every slot active, every 6th standby); mode B free-runs at
+//! `ceil(fps)` (10 fps standby). A paint probe forces a repaint after 100 ms without one
+//! (E-057). The message loop runs on CEF's own schedule (`on_schedule_message_pump_work`).
+//! The same executable serves as CEF's helper subprocesses (`--type=...`).
+// TODO(M3): preview browser on the standby slot (web outputs, §7 M3); its monitor JPEGs come
+// with the M2 monitor taps (§7 M2 task 5). (STATUS.md)
 
 mod cef_host;
 
-use noplayout_proto::{self as proto, Down, Hello, Pong, RendererHello, Up};
+use noplayout_frames::clock;
+use noplayout_proto::{self as proto, Down, DriveMode, Event, Hello, Pong, RendererHello, Up};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// How long an orphaned renderer lingers before it shuts down (PLAN §4.2).
 const ORPHAN_GRACE: Duration = Duration::from_secs(3);
+/// Paint probe interval (E-057).
+const PROBE_AFTER_NS: u64 = 100_000_000;
 
 /// Command-line options of the browser (main) process.
 #[derive(Debug, PartialEq, Eq)]
@@ -70,10 +79,114 @@ fn split_cef_version(full: &str) -> (String, String) {
     (cef, chromium)
 }
 
-/// Messages from the control-socket reader thread to the CEF main loop.
-enum Inbox {
+/// Everything that wakes the CEF main loop.
+pub enum Wake {
     Down(Down),
     Closed(String),
+    /// CEF asks for `do_message_loop_work` in `ms` (≤ 0: now).
+    Pump(i64),
+    /// Mode A: the begin-frame thread's deadline arrived.
+    BeginFrame,
+    /// A CEF callback has something for the engine.
+    Event(Event),
+    /// K4 probe: the task the ipc thread posted to this (the CEF UI) thread.
+    UiProbe,
+}
+
+/// A main-loop iteration that held the UI thread this long is logged with what it was doing.
+const UI_BUSY_LOG: Duration = Duration::from_millis(200);
+
+fn wake_label(w: &Result<Wake, mpsc::RecvTimeoutError>) -> &'static str {
+    match w {
+        Ok(Wake::Down(Down::Configure(_))) => "Configure",
+        Ok(Wake::Down(Down::HangUi { .. })) => "HangUi",
+        Ok(Wake::Down(_)) => "control message",
+        Ok(Wake::Closed(_)) => "socket closed",
+        Ok(Wake::Pump(_)) => "pump request",
+        Ok(Wake::BeginFrame) => "begin-frame",
+        Ok(Wake::Event(_)) => "event to the engine",
+        Ok(Wake::UiProbe) => "UI probe",
+        Err(_) => "pump timer",
+    }
+}
+
+/// K4 (§2.13.1, §4.2): the ipc thread answers every `Ping` itself and posts one task at a time
+/// to the CEF UI thread (this process's main loop, which pumps CEF). The `Pong` reports the
+/// larger of the last task's queue-to-run time and the age of a task still waiting, so a hung
+/// UI thread shows as growing latency while the process still answers.
+#[derive(Default)]
+struct UiProbe {
+    /// Monotonic ns when the outstanding task was posted; 0 = none outstanding.
+    posted_ns: AtomicU64,
+    /// The last task's queue-to-run time, µs.
+    last_us: AtomicU64,
+}
+
+impl UiProbe {
+    /// On the ipc thread at a `Ping`: whether to post a task now, and the latency to report.
+    fn on_ping(&self, now_ns: u64) -> (bool, u64) {
+        let posted = self.posted_ns.load(Ordering::Acquire);
+        let post = posted == 0
+            && self
+                .posted_ns
+                .compare_exchange(0, now_ns.max(1), Ordering::AcqRel, Ordering::Acquire)
+                .is_ok();
+        let waiting = if posted == 0 {
+            0
+        } else {
+            now_ns.saturating_sub(posted) / 1000
+        };
+        (post, self.last_us.load(Ordering::Acquire).max(waiting))
+    }
+
+    /// On the UI thread: the posted task ran.
+    fn ran(&self, now_ns: u64) {
+        let posted = self.posted_ns.swap(0, Ordering::AcqRel);
+        if posted != 0 {
+            self.last_us
+                .store(now_ns.saturating_sub(posted) / 1000, Ordering::Release);
+        }
+    }
+}
+
+/// Script for fault K3: block the page's main thread for `ms`.
+fn hang_script(ms: u32) -> String {
+    format!("(()=>{{const e=performance.now()+{ms};while(performance.now()<e){{}}}})()")
+}
+
+/// Mode A begin-frame thread (PLAN §2.4, §5.2): deadlines `T_k − lead` from the output epoch,
+/// every slot while active, every 6th while standby. Runs at elevated priority.
+fn spawn_begin_frames(
+    cfg: &proto::RendererConfig,
+    active: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    wake: mpsc::Sender<Wake>,
+) -> std::io::Result<()> {
+    let rate = clock::Rate {
+        num: cfg.format.rate_num,
+        den: cfg.format.rate_den,
+    };
+    let (epoch, lead) = (cfg.epoch_mono_ns, cfg.lead_ns);
+    std::thread::Builder::new()
+        .name("begin-frame".into())
+        .spawn(move || {
+            if !clock::elevate_current_thread() {
+                eprintln!("noplayout-renderer: begin-frame thread runs at normal priority");
+            }
+            let mut k = clock::k_at_or_after(epoch, clock::mono_ns() + lead, rate);
+            while !stop.load(Ordering::Relaxed) {
+                let deadline = clock::t_k(epoch, k, rate).saturating_sub(lead);
+                clock::wait_until(deadline);
+                if (active.load(Ordering::Relaxed) || k.is_multiple_of(6))
+                    && wake.send(Wake::BeginFrame).is_err()
+                {
+                    return;
+                }
+                // Never burst: after a stall, continue from the next future slot.
+                k = (k + 1).max(clock::k_at_or_after(epoch, clock::mono_ns() + lead, rate));
+            }
+        })
+        .map(|_| ())
 }
 
 fn main() -> ExitCode {
@@ -103,14 +216,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 
     use interprocess::local_socket::{Stream, prelude::*};
     let socket = proto::socket_name(&name).map_err(|e| format!("bad socket name {name}: {e}"))?;
-    let stream = std::sync::Arc::new(
+    let stream = Arc::new(
         Stream::connect(socket).map_err(|e| format!("cannot reach the engine at {name}: {e}"))?,
     );
     let reader = stream.clone();
     // `&Stream` is both Read and Write: the reader thread and this loop share one stream.
     let mut tx = &*stream;
 
-    let cef = cef_host::Cef::start(&opts.cache_dir)?;
+    let (wake_tx, wake) = mpsc::channel::<Wake>();
+    let mut cef = cef_host::Cef::start(&opts.cache_dir, wake_tx.clone())?;
     let (cef_version, chromium_version) = split_cef_version(cef_host::CEF_VERSION_FULL);
     let hello = Up::Hello(Hello::Renderer(RendererHello {
         proto: proto::PROTO_VERSION,
@@ -128,20 +242,47 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         cef_host::CEF_VERSION_FULL
     );
 
-    let (inbox_tx, inbox) = mpsc::channel::<Inbox>();
+    let rx_wake = wake_tx.clone();
+    // Both this loop and the ipc thread write frames; one lock keeps them whole.
+    let write_lock = Arc::new(std::sync::Mutex::new(()));
+    let ui = Arc::new(UiProbe::default());
+    let (rx_lock, rx_ui, rx_shared) = (write_lock.clone(), ui.clone(), cef.shared.clone());
     std::thread::Builder::new()
         .name("control-rx".into())
         .spawn(move || {
             let mut rx = &*reader;
+            let mut tx = &*reader;
             loop {
                 match proto::read_frame::<_, Down>(&mut rx) {
+                    Ok(Down::Ping { seq }) => {
+                        let (post, ui_latency_us) = rx_ui.on_ping(clock::mono_ns());
+                        if post && rx_wake.send(Wake::UiProbe).is_err() {
+                            return;
+                        }
+                        let pong = Up::Pong(Pong {
+                            seq,
+                            last_paint_seq: rx_shared.paints.load(Ordering::Relaxed),
+                            ui_latency_us,
+                        });
+                        let _g = rx_lock.lock().unwrap_or_else(|p| p.into_inner());
+                        let t = Instant::now();
+                        if let Err(e) = proto::write_frame(&mut tx, &pong) {
+                            eprintln!("noplayout-renderer: send failed: {e}");
+                        }
+                        if t.elapsed() >= UI_BUSY_LOG {
+                            eprintln!(
+                                "noplayout-renderer: a Pong write to the engine took {} ms",
+                                t.elapsed().as_millis()
+                            );
+                        }
+                    }
                     Ok(msg) => {
-                        if inbox_tx.send(Inbox::Down(msg)).is_err() {
+                        if rx_wake.send(Wake::Down(msg)).is_err() {
                             return;
                         }
                     }
                     Err(e) => {
-                        let _ = inbox_tx.send(Inbox::Closed(e.to_string()));
+                        let _ = rx_wake.send(Wake::Closed(e.to_string()));
                         return;
                     }
                 }
@@ -149,34 +290,188 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         })
         .map_err(|e| format!("cannot start the control reader: {e}"))?;
 
+    let active = Arc::new(AtomicBool::new(false));
+    let mut stop = Arc::new(AtomicBool::new(false));
+    let mut config: Option<proto::RendererConfig> = None;
     let mut orphaned_at: Option<Instant> = None;
+    let mut next_pump = Instant::now();
+    let mut last_probe_ns = 0u64;
+    let mut probe_gap_logged = u64::MAX;
+    // NOPLAYOUT_RENDERER_STATS=1: paint/probe counters every second on stderr (CI diagnosis).
+    let stats_every = std::env::var_os("NOPLAYOUT_RENDERER_STATS").map(|_| Duration::from_secs(1));
+    let mut last_stats = Instant::now();
+    let mut last_probe_seq = 0u64;
+    let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
+        let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let t = Instant::now();
+        if let Err(e) = proto::write_frame(tx, up) {
+            eprintln!("noplayout-renderer: send failed: {e}");
+        }
+        if t.elapsed() >= UI_BUSY_LOG {
+            eprintln!(
+                "noplayout-renderer: a write to the engine took {} ms",
+                t.elapsed().as_millis()
+            );
+        }
+    };
+
     let code = loop {
-        cef.pump();
-        match inbox.try_recv() {
-            Ok(Inbox::Down(Down::Ping { seq })) => {
-                let pong = Up::Pong(Pong {
-                    seq,
-                    last_paint_seq: cef.paints(),
-                });
-                if let Err(e) = proto::write_frame(&mut tx, &pong) {
-                    eprintln!("noplayout-renderer: pong failed: {e}");
+        let timeout = next_pump.saturating_duration_since(Instant::now());
+        let woke = wake.recv_timeout(timeout);
+        let t_iter = Instant::now();
+        let what = wake_label(&woke);
+        match woke {
+            Ok(Wake::Pump(ms)) => {
+                let at = Instant::now() + Duration::from_millis(ms.max(0) as u64);
+                next_pump = next_pump.min(at);
+            }
+            Ok(Wake::BeginFrame) => cef.begin_frame(),
+            Ok(Wake::Event(ev)) => {
+                if let Event::PageTerminated { status } = &ev {
+                    eprintln!("noplayout-renderer: program page terminated: {status}");
+                }
+                send(&mut tx, &Up::Event(ev));
+            }
+            Ok(Wake::UiProbe) => ui.ran(clock::mono_ns()),
+            Ok(Wake::Down(Down::Ping { .. })) => {} // answered on the ipc thread
+            Ok(Wake::Down(Down::Configure(cfg))) => {
+                // A replaced begin-frame thread stops at its next deadline.
+                stop.store(true, Ordering::Relaxed);
+                stop = Arc::new(AtomicBool::new(false));
+                active.store(cfg.active, Ordering::Relaxed);
+                match cef.open_program(&cfg) {
+                    Ok(()) => {
+                        eprintln!(
+                            "noplayout-renderer: program page {} mode {:?} {}",
+                            cfg.url,
+                            cfg.mode,
+                            if cfg.active { "active" } else { "standby" }
+                        );
+                        if cfg.mode == DriveMode::A
+                            && let Err(e) = spawn_begin_frames(
+                                &cfg,
+                                active.clone(),
+                                stop.clone(),
+                                wake_tx.clone(),
+                            )
+                        {
+                            send(
+                                &mut tx,
+                                &Up::Event(Event::ConfigureFailed {
+                                    why: format!("begin-frame thread: {e}"),
+                                }),
+                            );
+                        }
+                        config = Some(cfg);
+                    }
+                    Err(why) => {
+                        eprintln!("noplayout-renderer: configure failed: {why}");
+                        send(&mut tx, &Up::Event(Event::ConfigureFailed { why }));
+                    }
                 }
             }
-            Ok(Inbox::Down(Down::Shutdown)) => break ExitCode::SUCCESS,
-            Ok(Inbox::Closed(why)) => {
+            Ok(Wake::Down(Down::Role { active: a })) => {
+                active.store(a, Ordering::Relaxed);
+                if let Some(cfg) = &config {
+                    let rate = clock::Rate {
+                        num: cfg.format.rate_num,
+                        den: cfg.format.rate_den,
+                    };
+                    cef.set_frame_rate(cfg.mode, a, rate);
+                }
+            }
+            Ok(Wake::Down(Down::Activate { .. })) => {
+                eprintln!("noplayout-renderer: Activate is an output message; ignored");
+            }
+            Ok(Wake::Down(Down::HangPage { ms })) => {
+                eprintln!("noplayout-renderer: hanging the program page for {ms} ms (fault K3)");
+                cef.run_script(&hang_script(ms));
+            }
+            Ok(Wake::Down(Down::HangUi { ms })) => {
+                eprintln!("noplayout-renderer: hanging the CEF UI thread for {ms} ms (fault K4)");
+                std::thread::sleep(Duration::from_millis(u64::from(ms)));
+            }
+            Ok(Wake::Down(Down::Shutdown)) => break ExitCode::SUCCESS,
+            Ok(Wake::Closed(why)) => {
                 eprintln!(
                     "noplayout-renderer: control socket closed ({why}); shutting down in {} s",
                     ORPHAN_GRACE.as_secs()
                 );
                 orphaned_at = Some(Instant::now());
             }
-            Err(mpsc::TryRecvError::Empty | mpsc::TryRecvError::Disconnected) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break ExitCode::FAILURE,
+        }
+        let handled = t_iter.elapsed();
+        if Instant::now() >= next_pump {
+            cef.pump();
+            next_pump = Instant::now() + cef_host::PUMP_FALLBACK;
+        }
+        // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.
+        if stats_every.is_some_and(|e| last_stats.elapsed() >= e) && cef.has_program() {
+            last_stats = Instant::now();
+            eprintln!(
+                "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
+                 probe seq {last_probe_seq}, last probe {} ms ago",
+                cef.shared.paints.load(Ordering::Relaxed),
+                cef.shared.paints_dropped.load(Ordering::Relaxed),
+                clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
+                    / 1_000_000,
+                clock::mono_ns().saturating_sub(last_probe_ns) / 1_000_000,
+            );
+        }
+        if cef.has_program() {
+            let now = clock::mono_ns();
+            let last = cef.shared.last_paint_ns.load(Ordering::Relaxed);
+            if now.saturating_sub(last) >= PROBE_AFTER_NS
+                && now.saturating_sub(last_probe_ns) >= PROBE_AFTER_NS
+            {
+                last_probe_ns = now;
+                cef.invalidate();
+                let seq = cef
+                    .shared
+                    .ring
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_ref()
+                    .map(|w| w.record_probe(now));
+                if let Some(s) = seq {
+                    last_probe_seq = s;
+                }
+                // A paint gap over 1 s is a K2g in progress or a fault: say what the probe saw
+                // once a gap, for a K2g that does not fire (CI linux).
+                if last != 0
+                    && last != probe_gap_logged
+                    && now.saturating_sub(last) >= 1_000_000_000
+                {
+                    probe_gap_logged = last;
+                    eprintln!(
+                        "noplayout-renderer: paint probe {seq:?}: no paint for {} ms \
+                         (paints {}, dropped {})",
+                        now.saturating_sub(last) / 1_000_000,
+                        cef.shared.paints.load(Ordering::Relaxed),
+                        cef.shared.paints_dropped.load(Ordering::Relaxed),
+                    );
+                }
+                // The probe deadline may be sooner than CEF's next scheduled pump.
+                next_pump = next_pump.min(Instant::now() + Duration::from_millis(1));
+            }
+        }
+        // K4 reads this thread's latency: name what held it for 200 ms or more (CI diagnosis).
+        let total = t_iter.elapsed();
+        if total >= UI_BUSY_LOG {
+            eprintln!(
+                "noplayout-renderer: UI thread busy {} ms ({what}: {} ms; CEF work and probe: {} ms)",
+                total.as_millis(),
+                handled.as_millis(),
+                total.saturating_sub(handled).as_millis()
+            );
         }
         if orphaned_at.is_some_and(|t| t.elapsed() >= ORPHAN_GRACE) {
             break ExitCode::from(4);
         }
-        std::thread::sleep(cef_host::PUMP_INTERVAL);
     };
+    stop.store(true, Ordering::Relaxed);
     cef.shutdown();
     eprintln!("noplayout-renderer: stopped");
     Ok(code)
@@ -188,6 +483,23 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn ui_probe_reports_queue_time_and_the_age_of_a_waiting_task() {
+        let p = UiProbe::default();
+        assert_eq!(p.on_ping(1_000_000), (true, 0), "first ping posts a task");
+        assert_eq!(
+            p.on_ping(101_000_000),
+            (false, 100_000),
+            "still waiting: age reported, no second task"
+        );
+        p.ran(121_000_000);
+        assert_eq!(p.on_ping(201_000_000), (true, 120_000), "last queue time");
+        p.ran(201_500_000);
+        assert_eq!(p.on_ping(301_000_000), (true, 500));
+        // A hung UI thread: latency grows past K4's 500 ms while the ipc thread still answers.
+        assert_eq!(p.on_ping(901_000_000).1, 600_000);
     }
 
     #[test]

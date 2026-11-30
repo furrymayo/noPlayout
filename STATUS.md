@@ -1,7 +1,412 @@
 # noPlayout status
 
-**Milestone:** M0, workspace skeleton (PLAN.md §7). Plan approved 2026-11-26 (D-016); macOS arm64
-first (D-017).
+**Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
+
+## M1 progress (not complete)
+
+Task 1 implements the engine library API in `noplayout_core::library::Library`:
+`open`, `import_folder`, `import_zip`, and `read_asset`. The engine opens its data directory's
+`library/` storage and serves validated snapshots at `/library/<full-sha256>/<asset-path>`.
+`PackageVersion::manifest_url()` and `main_url()` return package-relative URLs. This is a Rust
+library import API, not a new upload endpoint or UI; M1 task 3 can call it from the dev CLI.
+
+- Vendored EBU schemas, nine examples and Server API YAML at
+  `945f8bbcbcba262377544871dd4af62e54de5177`, with original licence and provenance.
+- Offline schema validation, real-time requirement, contained main module and local schema
+  references; immutable staged folder/ZIP imports. One graphic per import; import individual
+  folders from multi-graphic collections. ADR 0060 documents path policy, limits and hashing.
+- Real HTTP tests cover manifests, module dependencies, asset MIME types, HEAD, missing files,
+  traversal and staging rejection. Import tests validate all nine upstream examples and six
+  Basketball graphics. These are import/serving checks, not CEF runtime conformance evidence.
+
+Task 4, part 1 (`noplayout-frames`, spike S8): own 4-slot paint ring over `shm_open`/`mmap`
+and pagefile-backed `CreateFileMappingW`, the §5.3 protocol with generation-stamped slot
+states, a never-blocking writer, a reader that ignores a dead writer's WRITING slot and resets
+READING on respawn, and a name registry the engine sweeps (POSIX objects outlive `kill -9`).
+S8 report: `docs/spikes/S8-paint-ring.md` (provisional Mac Studio numbers; iceoryx2 was not
+exercised, flagged there for the frontier review).
+
+Task 4, part 2 (renderer): `Configure` over the control socket (proto v2) creates the ring
+and a transparent OSR program browser on `/host/renderer.html?channel=…&role=program`;
+`on_load_end` injects `{inc, token}` by script (never in the URL), so the page registers as
+the authoritative incarnation; `on_paint` copies CEF's BGRA buffer straight into the ring
+with `{inc, paint_seq, painted_at}` on the machine-wide monotonic clock
+(`noplayout_frames::clock`, also the output epoch now). Mode A runs an elevated begin-frame
+thread at `T_k − lead` (every slot active, every 6th standby); mode B sets
+`windowless_frame_rate` to `ceil(fps)`/10. Paint probe (E-057) invalidates after 100 ms
+without a paint and stamps the ring header. The message loop follows
+`on_schedule_message_pump_work`. Audio muted; console messages and
+`on_render_process_terminated` go to the engine as events; `ctl hang` busy-loops the page.
+Self-test now checks a 1920×1080 paint in the ring; `scripts/dev-smoke-renderer.sh A|B`
+drives load/play through a real CEF page (both modes pass on the Mac Studio). Gaps: the
+standby slot and promotion are task 8 (`Role` exists, nothing sends it yet); the preview
+browser is M3 and the monitor JPEGs come with the M2 monitor taps (`TODO(M3)` in the renderer); M1 uses the external pump on
+every OS (`TODO(M2)`); the engine falls back to its own clock when no output process is up
+(a deliberate M1 limit, `TODO(M6)` in the engine).
+
+Task 5 (output process, no NDI): `Hello{epoch}` on the shared monotonic clock; an elevated
+pacer thread waits for each `T_k` (precise OS timer to −0.5 ms, then spin), skips a slot it
+wakes for after `T_k + period/2` (`slots_skipped`, never bursts), takes the newest READY
+paint of the active ring with `painted_at ≤ T_k − 1 ms` (mode B: 900-slot hysteresis after a
+crossing skip lets a paint up to 1 ms later through), holds the previous paint when none is
+newer (`held`), converts once into FILL (straight BGRA) + KEY (8-bit alpha), stamps
+`tc(k) = U0 + ⌊k·den·10⁷/num⌋` and offers it to one elevated sender thread per plane through
+a one-deep newest-wins lane (`submit_blocked`, `pair_partial` counted exactly when a slot
+reaches one plane only). `DumpSink` (`--dump-paints <dir> --frames N [--dump-crop x,y,w,h]`,
+or the `NOPLAYOUT_DUMP_*` variables) writes `<plane>/<k>.raw` plus `<plane>.jsonl` with `k`,
+`tc`, the paint and `held`, on its own writer thread behind a 16-slot queue so a slow file
+system is not read as a stalled sender (Windows CI; ADR 0070 §4). 10 Hz monitor: `SenderStall` (250 ms) / `SenderStuck` (2 s);
+pacer: `PaintStall` when a paint probe is 250 ms unanswered (K2g); 1 Hz `OutputStats` to the
+engine. The engine sends `Activate{ring, inc, mode}` after `Configure`; the output retries
+the open for 2 s while the renderer creates the ring. `fault-inject` feature
+(`NOPLAYOUT_FAULT_INJECT=<kind>@<slot>[:<ms>]`): repeat, skip, backwards, key-prev, tear,
+tc-bump, block-fill/key (injections 1–6 and 8; 7 is the fixture's). Unit tests drive the
+real pacer against an in-process ring. Gaps: the engine only logs `PaintStall`/`SenderStuck`
+until the supervisor (task 8) acts on them; the program monitor tap is M2 task 5 (`TODO(M2)`)
+and the divergence thread is M6 task 1 (`TODO(M6)`, §2.13.4). On the Mac Studio from a gateway shell the pacer wakes up to 64–81 ms
+late and skips most slots: that is the known degraded timer, not reference evidence; timing
+runs go through the Terminal `.command` path (task 7) and bind on the M2 mini (D-020).
+S2 conversion cost (Mac Studio, provisional): 1080p p50 1.5 ms / p95 2.1 ms, 2160p p50
+3.9 ms / p95 4.2 ms (`cargo test --release -p noplayout-output -- --ignored s2_convert`).
+
+Task 6 (oracle + fixtures): `noplayout-oracle` decodes patches A/B, the alpha patch and the
+ramp from FILL/KEY planes, whole or cropped (`layout.rs` is the geometry and the reference
+encoder; `fixtures/frame-oracle/graphic.mjs` draws the same), and judges a run per §5.5: Δn
+classes, tears, key mismatch, unpaired KEY, FILL and KEY timecode steps, unreadable, source
+period (0.5 %), step check, lag band (A: P/4, B: 1.25·P̂_src) and the skip rule (B at
+fractional rates: ≤ ⌈N/1000⌉+1, each Δn = 2, ≥ 900 apart). Binary: `noplayout-oracle <dump>
+--mode A|B [--rate] [--warmup]`, `--print-crops WxH` for the dump crops; it drops the
+lead-in before the first readable frame. Unit tests: synthetic round trips (whole, cropped,
+a flipped cell → unreadable), the §5.5 model cases in exact integer arithmetic (A 59.94; B
+59.94 / 29.97 → 10 skips per 10,000; B 50 / 25 → 0; five phases each) and the two mutations
+(10-frame freeze: 10 step errors, 9 Δs ≤ 0, band 165.8 ms; repeat: band 32.3 ms). Dump path:
+`noplayout-output` tests run the real pacer, ring, lanes and `DumpSink` on a virtual clock
+with a synthetic oracle painter, then the oracle on the dump: clean passes the A row; each of
+the eight injections fails with its detector (8 = a `DumpSink` sender blocked 300 ms).
+`fixtures/recovery-probe/probe-static` (no timer, no rAF, no time read) and `probe-timed`
+(+ deciseconds since load) encode counter, data hash and step; `decode::read_probe` reads
+them. `scripts/dev-oracle-run.sh A|B [frames]` runs the frame oracle through the real CEF
+renderer and the oracle; on the Mac Studio gateway shell it decodes every frame (0
+unreadable, tears, key mismatches, ramp errors) while the timing rows fail on the degraded
+timer (not evidence). `scripts/dev-check-fixtures.sh` imports and loads all three fixtures.
+Gap closed by task 8 (ADR 0067): a 3 s stuck sink raises `SenderStuck` at 2 s and the engine
+recycles the output process; conformance `recovery/output-recycle` runs it from a
+`fault-inject` output build.
+
+Task 7 (spikes S1a, S2): `cargo xtask kit` (macOS) builds
+`target/kit/noplayout-m1-kit-<target>.tar.gz`: release binaries, the renderer bundle, the host
+runtime, the fixtures and one entry point, `m1-timing.command`, for a Mac with no toolchain
+(D-020). It writes one `results.json` + `log.txt` per run: machine, session type, a timer probe
+(`noplayout-output --bench-timer`), S2 paint-path cost (`--bench-s2`), S1a rows (A/B × 59.94/50,
+10 minutes each by default, through the real renderer and the oracle) and process-tree memory at
+1 and 2 channels with the Basketball on-air set, plus swap and memory pressure (D-021); earlier
+results survive a kit rebuild. Engine and output take `NOPLAYOUT_RATE`. Reports:
+`docs/spikes/S1a-paint-pacing.md`, `docs/spikes/S2-paint-path-and-memory.md`; ADR draft
+`docs/adr/0061-provisional-drive-mode.md` (provisional macOS mode A; Windows/Linux pending,
+D-019). **Binding numbers on the reference M2 mini (2026-11-28, Caleb's Aqua session,
+`REFERENCE=1`, `docs/spikes/results/m1-timing-m2mini-20261128T191521Z.json`): S1a FAILS in all
+four rows** (lag band 205–240 ms against 4.2–25 ms limits; A: 15–16 held slots, 5–9 tc errors
+per ~5 min; B: 214–425 repeat/skip pairs). Lag-band diagnosis in the S1a report: not clock
+drift (≤ 40 ppm) and not the oracle; the band is the paint-to-air pipeline depth ratcheting
+by whole periods at unpaired holds/skips. **This is the M2 (S1b) gate risk.** Fix proposal for
+Caleb/Rayleigh there (pin mode A's pipeline depth per slot, time-constraint threads, B selector);
+no threshold was widened. The rows ran ~5 of 10 minutes (a 300 s wait cap, now fixed). S2 on
+the mini: 1080p paint path ≈ 2 ms per slot; memory with the warm standby 1,554 MiB (1 ch) /
+2,701 MiB (2 ch) summed RSS, over the proposed budget pending `footprint`, no swap growth,
+pressure normal. Open finding for the next M2-mini run: a memory-phase `load` returned 504 (renderer replaced mid-load,
+cause unknown; the kit now keeps that engine log, so the next run shows it). Earlier Mac Studio S1a/S2 numbers (Terminal
+session, 1 minute per row) stay provisional. No S1a row passes there (one late pacer wake a minute in
+every row; mode A a few held slots; mode B 59.94 flaps at the rate crossing). S2: 1080p
+copy + convert ≈ 1.2 ms per slot; memory 857 MiB (1 channel) / 1,679 MiB (2 channels, upper
+bound), no swap, pressure normal; budget proposed for Caleb in the S2 report. Found and fixed on the way: ring names took the UUIDv7 run id's
+time prefix, so two engines started within a minute opened each other's ring. Open
+(`TODO(M2)`, before S1b): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row); B's crossing
+hysteresis before S1b; `footprint` instead of summed RSS; a command sent before the program
+page registers is lost (`"result": null`), gated by the supervisor in task 8.
+
+Tasks 9 and 10 (conformance, pixels): `tests/conformance` (`cargo xtask conformance`; see its
+README). Locally on macOS arm64 all 16 conformance runs pass: the 9 EBU examples, the 6
+Basketball graphics and a `stepCount: -1` fixture. Injected faults are caught: a console
+error, a non-200 result and a wrong `currentStep`. The pixel cases pass against the blessed
+goldens: the alpha-ramp (16 patches at 17·i ± 1; one golden for every OS, which Linux CI
+matches exactly), the per-OS gradient/shape and Basketball goldens, and the scorebug's
+40-slot entry sequence (animates, transparent background, antialiased edges). Two repeat
+runs were stable: 0 px beyond ±2, except 1 px in the matchup. CI linux (all 16 conformance
+runs pass there too) gave the linux-x86_64 goldens. I checked them by eye: clean text, no
+missing glyphs. Its shape render differs from macOS only at antialiased geometry edges
+(about 2,900 px), so shape goldens are per-OS; colour is compared premultiplied. CI: required
+on linux and macos-arm64, informational on windows and macos-x64 (done-when (a) allows
+Windows "by CI or `preflight`"). `cargo xtask preflight` runs the same harness as
+`cargo xtask conformance --release` and records `cef-conformance` and `pixel-goldens` as
+pass/fail with the failing case names; `timing-s1` points to `scripts/m1-timing.command`.
+The output gained `NOPLAYOUT_DUMP_AFTER`, a dump start gate.
+
+Renderer recoveries during conformance (D-024, ADR 0066): a case during which the supervisor
+recovered the renderer is inconclusive and re-runs once on a fresh engine; two in a row fail;
+every re-run is printed and listed in `report.json`. Controls `negative/recovery-once` and
+`negative/recovery-twice` prove it on every lane.
+
+**Findings** (C7): every D-024 re-run in the 12 CI runs of PR #2 from 6af3bce to 68e78f1
+(55 cases; per-run rows attached to the rework C card), plus the eight rows from b1ea276 …
+f2fb5bb listed before (K3a and K2g, the same classes), by cause:
+
+| Lane | Recoveries (cases) | Cause | Status |
+|---|---|---|---|
+| macos-arm64, macos-x64 | K2g warm/cold (34) | Output pacer 117–240 ms late with hundreds of slots skipped (timer coalescing outside an Aqua session); with the pacer made punctual (ADR 0071) CEF instead stops painting for 350–800 ms: the runner cannot carry the full-rate output and CEF together | C6 lightened the harness (ADR 0070 §1–3); the time-constraint policy made it worse and was reverted (ADR 0071, rejected); D-025 (2) escalation → D-026: page-load grace (ADR 0072). Of 67 false K2g in seven runs, 36 came within 1.5 s of a `PageLoaded` (now ignored); 28 came 2.9–129 s after one (macOS only, renderer painting ~8/s, a gap past 250 ms; not covered) |
+| macos-arm64, macos-x64 | K3b cold (2: `l3rd-name`, `weather`) | `weather`: a slow, valid `playAction` (both pages silent about 0.6 s, standby caught up), not host starvation; see "On-air risk (C7)" below. `l3rd-name`: not re-examined | `weather`: fixed by D-030 (K3b ruled at the end of the 1 s window, ADR 0067 amendment) |
+| linux | K2g warm (4, pixels `bball-*`) | Standby page load under xvfb: last paint 350 ms ago with the pacer on time (2 ms late) — CEF under xvfb stops painting during a page load | `pending (D-019)` on CI linux, never a pass (ADR 0069, D-025 (1)) |
+| windows | K6 output (4, `weather`) | Per-slot file create/write/close of the dump sink inside the sender (Windows real-time scan); one whole-host freeze (witness 482 ms, then 1.5 s) | fixed by ADR 0070 §4 (queued dump sink); the freeze is the host's, counted as a re-run (§5) |
+| windows | K6 output (2, `weather`, 5cf8245 push run, twice in a row) | Output and both renderers miss Pongs together, renderer UI threads busy 270–340 ms, witness 1,310 ms late: the Lottie weather graphic in two renderers starves every normal-priority thread, the engine's and the output's control threads too | engine and output in the above-normal class on Windows (ADR 0073) |
+| windows | K4 cold (3) | Renderer UI thread busy 450–700 ms inside one CEF pump during a first page load, no host stall nearby | explained, not changed in M1 (threshold is §2.13's; M2 reference run decides) |
+| windows | K3a cold (8, mostly PR run 46192121333) | No page beat within 2 s of a new engine's first load; no host stall within ±3 s in the witness | not explained; two cases (`gradient-shape`, `scorebug-sequence`) recovered again on the re-run and failed |
+| macos-x64 | K6 output (1, `recovery/basketball-case1-self-run-clock`, 7acf30c push run 46323232928 attempt 1; a recovery case, so a case FAIL rather than a re-run) | Whole-host freeze between the case's two kills: the output unanswered for 646 ms, both renderers without a Pong for 1.06 s at the same instant, killing the output took 410 ms; witness 3 host stalls, longest 594 ms; no K3 record in the case | the host's, not a supervisor fault; the job re-run (attempt 2) passed, 54 ok + 1 `pending (ADR 0077)`, 0 host stalls |
+
+K2g is the output's paint probe unanswered for 250 ms; K3a is no page beat for 500 ms (2 s during
+a load); neither threshold changed in rework C. Since D-026 (ADR 0072) the supervisor ignores a
+`PaintStall` within 1.5 s of either renderer's `PageLoaded`; a stall that persists is caught by
+grace + 250 ms. New CI re-runs are added here as they appear.
+
+**On-air risk (D-026, ADR 0072): K2g is late for 1.5 s after a renderer start.** A real GPU
+stall on the active inside the page-load grace (engine start, cold restore, the standby rebuilt
+after each promotion) is caught at grace + 250 ms at worst (≈ 1.9 s, past the 1 s K2g line).
+M2-mini series 20261129T124331Z: K2g unchanged; K2g-static run 1 at 523 ms is this effect
+(log-confirmed). `TODO(M6)`: revisit with the on-air renderer-start cadence.
+
+**D-027 macOS gate for PR #2: M2-mini S7a run 20261129T211205Z, PASS** (Aqua, `REFERENCE=1`,
+kit m0-96-g453d481 = code head 453d481, full S7a; `docs/spikes/results/*20261129T211205Z*`).
+20/20 runs of every kind on the expected path, 0 errors; 18/18 recovery cases; the 600 s
+static-scene control had 0 recoveries over 35,975 slots (8–10 paints/s, no window without a
+dumped slot). Detection max / outage p50 / max (ms): K1 14 / 17 / 29, K2 12 / 17 / 25, K2g
+370 / 372 / 383, K2g-static 571 / – / –, K3a 585 / 508 / 600, K4 791 / 703 / 813, cold 11 / 313 /
+331; every outage is under its line (500 ms K1/K2, 1000 ms the rest). Against 20261128T191521Z:
+K4 outage max 780 → 813 ms. **Watch item for M2:** the K2g-static detection tail is growing with
+the D-026 grace (series max 351 → 523 → 571 ms; the `k2g-gpu-stall-raf-stopped` case 255 → 603 ms),
+still inside the line.
+
+**D-027 macOS gate for PR #2 at rework D: M2-mini S7a run 20261130T132048Z, PASS** (Aqua,
+`REFERENCE=1`, kit m0-107-g7acf30c = code head 7acf30c with D-030, full S7a;
+`docs/spikes/results/*20261130T132048Z*`). 20/20 runs of every kind on the expected path, 0
+errors; 18/18 recovery cases; the 600 s static-scene control had 0 recoveries over 35,960 slots
+(8–10 paints/s, no window without a dumped slot). Detection max / outage p50 / max (ms): K1 13 /
+17 / 24, K2 13 / 20 / 26, K2g 372 / 372 / 382, K2g-static 613 / – / –, K3a 574 / 511 / 586, K4
+771 / 628 / 772, cold 12 / 320 / 345; every outage is under its line (500 ms K1/K2, 1000 ms the
+rest). Against 20261129T211205Z: K3a outage max 600 → 586 ms, K4 813 → 772 ms. **Watch items for
+M2 (t_aa810f85):** (1) the K2g-static detection tail is still growing with the D-026 grace: series
+max 351 → 523 → 571 → **613 ms**, in each of the last three series on run 1, the first stall after
+the engine start (the grace effect above; this run's engine logs stayed on the mini, so not
+log-confirmed); the other 19 runs 263–352 ms. The `k2g-gpu-stall-raf-stopped` case went
+255 → 603 → 548 ms. Still inside the 1 s line. (2) Poison K3b timing: on linux push run
+46334792318 (head 76807a3) the poison fixture was ruled K3b at 1,665 ms of active silence, 165 ms
+past PLAN §2.13.1's "≤ 1.5 s". K3a itself was first seen late there (~1,564 ms, the fixture's
+first-beat allowance, which D-030 did not touch) and K3b followed one 100 ms tick later, as ADR
+0067's late-K3a clause specifies. Not a failure; the other 14 conformance artifacts at 7acf30c and
+76807a3 ruled it at 1,501–1,600 ms.
+
+**On-air risk (C7, fixed in rework D by D-030): a slow valid action was quarantined.** Three
+false `K3b/cold` on macos-x64 `conformance/weather` quarantined a valid `playAction`: b20da57 push
+run 46199356952, and twice in the fd24b08 push run 46315978062 (first run and the D-024 re-run on
+a fresh engine; the host-stall witness saw 0 late wake-ups). The supervisor's own records at
+each verdict:
+
+| Run / engine | Quarantined seq | Standby: page loaded before K3a | applied / synced seq | Standby beat age | Standby control (pong) | Path |
+|---|---|---|---|---|---|---|
+| 46199356952, first | 51 (`playAction`) | 17.9 s (rebuilt standby) | 50 / 44 | fresh at K3a; 576 ms 0.64 s later | 33 ms | watch, then K3b |
+| 46315978062, first | 51 (`playAction`) | 145 s | 50 / 0 | 586 ms at the K3a tick | 28 ms | K3b at once |
+| 46315978062, re-run | 2 (`playAction`) | 2.7 s | 1 / 0 | 616 ms at the K3a tick | 17 ms | K3b at once |
+
+In every case the standby was registered, caught up to the action (applied = quarantined − 1),
+not in a page load, and no graphic was `Loading` (K3a used the 500 ms line, not 2 s). So the
+rework D hypothesis (a standby that had not caught up, or was loading) does not hold, and a
+witness of 0 rules out the whole-host freeze inferred here before. What happened instead:
+the weather graphic's `playAction` resolves only when its Lottie intro segment ends, so the
+action is outstanding on both replicas for the whole intro; about 2 s into the case, each
+time, both pages' main threads went silent for roughly 0.55–0.65 s. That is a slow action,
+not a hung one: the same code completes it on this runner in 4 of 6 runs, on every other lane,
+and locally 7 of 7 (3 normal, 4 on efficiency cores). PLAN §2.13.1's K3b test ("both stopped
+after the same last-dispatched `seq`") holds for any two replicas inside a long play, so it
+cannot tell slow from hung. The code follows PLAN as written: no code bug found. After the
+first quarantine the cold-restored pair went silent again (618 ms) with nothing outstanding
+and was recorded as K3a/cold. Which call inside the graphic takes the time is not known: that
+needs a profile on the runner.
+
+**Fixed in PR #2 (rework D, D-030, ADR 0067 amendment):** K3b is now ruled at the end of the
+1 s window after K3a (the active silent for its beat deadline + 1 s), not as soon as both pages
+are stale. The active beating again inside the window is no failure, so the weather lapse
+(≈ 0.6 s) ends the watch with no recovery at all; the standby getting past the action, or still
+beating at the end, is K3a; both still stopped before it, K3b. Constants are unchanged. Cost: a
+real poison is quarantined at 1.5 s of silence (plus up to one 100 ms tick) instead of as early
+as 0.5 s, with the output holding the last frame; `recovery/poison-action` still passes on the
+same two record lists (ADR 0069). The rework D rule B (count the standby only when caught up
+and not loading) was rejected: it changes none of the three verdicts above. What is left:
+the standby's eligibility is `NotReady` for most of any action that resolves at the end of an
+animation longer than 500 ms, so warm promotion is unavailable during long intros and outros
+(`TODO(M2)`, card t_aa810f85, after the merge).
+
+**Verified in CI at 7acf30c** (PR run 46323237135, push run 46323232928, read per lane from the
+step logs and the `conformance-*` artifacts). `conformance/weather` and `recovery/poison-action`
+pass on every lane of both runs; the `poison_sequence` unit test passes on every lane. In the
+PR run's macos-x64 artifact the weather `playAction` went silent past the 500 ms line again: K3a
+opened the watch on that seq and the active beat again 359 ms later, logged as no failure, with
+no recovery and no quarantine. The same path closed a 170 ms lapse on macos-arm64 (push run). No
+valid action was quarantined in any of the nine conformance artifacts; the only K3b is the
+poison fixture's `showMessage`, ruled at 1,521–1,600 ms of silence (the 1.5 s line plus at most
+one 100 ms tick), and the only other K3 failover is the `recovery/warm` fixture's K3a/warm. Push
+macos-x64 attempt 1 failed once on `recovery/basketball-case1-self-run-clock`, a whole-host
+freeze recorded as K6 with no K3 involved (output 646 ms unanswered, both renderers 1.06 s
+without a Pong, witness 594 ms); the job re-run passed. macos-arm64 is informational (D-027):
+push 1 FAIL `basketball-case5-ticker-dwell` (K2g), PR 55 ok.
+
+**C14, macos-x64 `pixels/bball-matchup`:** 0 px beyond ±2 in 8 of 11 runs, 20 px in 2, 35 px
+(budget 32, max diff 11) in one (46204644046). Same runner image (20260824.0482.1, macOS
+15.7.9) and CEF build in all of them. All 35 pixels sit on antialiased edges of the golden
+(two 2-px clusters along two diagonal edges), none in flat areas: run-to-run antialiasing on
+that runner, not a version move. The golden matches the common case, so it is not re-cut; the
+budget stays 32 unless Caleb approves an ADR 0064 amendment.
+
+**C5, `recovery/basketball-startclock-warm` clock mismatch:** it came back on macos-arm64
+(push runs 46268182150, 46273109866, PR run 46278795413) after the harness went to one engine
+at a time, so the earlier inferred cause (reference-engine timing) was wrong. The C5
+diagnostics show the active itself +1 to +3 displayed units off *before* the kill and the
+promoted standby +3 after it, both pages applying `startClock` within 0.3 ms of the engine's
+stamp, and the engine issuing it 0.3 ms after the harness sent it. The slot shows more time
+left than expected: an old paint from a starved renderer, on both pages alike. No skew, no
+switch-slot sampling. Fix (ADR 0074): every S7a clock sample is judged at its paint's
+`paintedAt`, a paint older than 1 s fails as a held page, and the clock origin is the
+action's engine slot (`dispatched.slot`, additive in the ctl answer). The ±1-unit window is
+unchanged; a failure prints the paint age.
+
+**macos-x64 K2g cases, "no K2g record within 20 s" (ADR 0077):** 14 case failures in 12 of
+18 x64 runs of PR #2. In 13 the output kept receiving fresh paints (`paintSeq` +≈170 in 20 s)
+after the harness stopped the active renderer's GPU process: Chromium's GPU process fails EGL
+initialisation on that runner and the paints don't go through it, so there was no stall to
+detect. Those now report `pending (ADR 0077)`; a stall that freezes paints and goes undetected
+still fails (the 14th, head 1b9a869, was one, on arm64 too). The macOS K2g gate is the
+M2-mini series (D-026, D-027). The injection's new diagnostic shows why: on x64 the stopped
+helper runs `--use-gl=disabled` (Chromium gave up on GL after the EGL failures and composites
+in software without it).
+
+**macos-arm64 `recovery/basketball-startclock-warm` (9e83bf9 and 453d481, informational lane,
+D-027):** the displayed clock is 2–4 tenths behind the reference, already before the kill
+(e.g. 50.1 shown vs 49.9 on a 7 ms-old paint), so it is not the warm promotion. Likely the
+page sampled the clock well before the paint reached the output on the 3-vCPU runner (the
+harness judges at the output's `paintedAt`, ADR 0074). The Mac Studio (×3) and the M2 mini
+don't show it. For the M2 hardware run. macos-x64 showed it once too (453d481 PR run, +3
+after the warm promotion, within 1 unit before it).
+
+**macos-x64 `recovery/static-scene` K6 (453d481 PR run 46299801515, once):** the output didn't
+answer for 1.5 s during a whole-runner freeze: the harness's host-stall witness logged 768 ms
+and 1,109 ms late wake-ups in the same 2 s, both renderers missed Pongs for 1.9 s and the
+paint stream stopped for 1.25 s. A true detection of a frozen host, not a detector fault; no
+threshold changed. Informational lane.
+
+Task 8 (supervisor/recovery): `crates/noplayout-core/src/supervisor.rs` runs an active and a
+warm standby renderer and owns the output process. It handles K1, K2, K2g, K3a, K3b (poison
+action: quarantined, cold restore without it), K4 (no Pong, or CEF UI-thread latency > 500 ms
+from the renderer's ipc-thread probe; proto 3), and K5 stuck / K6 (output recycle on the old
+slot phase, the renderers untouched, loop guard 5/15/30 s, red after 3 in 5 min; ADR 0067).
+It does warm promotion behind the bus barrier, standby rebuild, cold restore and the §2.13.1
+loop guard (same failure within 10 s → cold 2/5/10 s → red). The fidelity record, standby
+eligibility and per-timer flags (E-052, E-058, ADR 0065) gate promotion and are in
+`/api/v1/health`. CI checks it functionally (`cargo xtask conformance recovery`): warm K1,
+K3a and K4 (UI latency), loop guard to cold, cold without a standby, K3b poison action, and
+K6 kill / K5 stuck output recycles. The graphic stays loaded through all of them. See
+`docs/spikes/S7a-recovery.md`. The S7a paint-level harness (`noplayout-conformance s7a`, in
+the kit's `m1-timing.command`) times K1, K2, K2g (rAF advancing and stopped), K3a, K4 and the
+cold path from injection to the first correct, 2 s-stable output slot; its functional cases
+(K2/K2g injection, kill → rebuild → second kill N1 cases 1–3 and 5–8, `addPoints` ×257 and
+`startClock` against Basketball reference crops, the probe declaration cases and negative
+control, the static-scene control) run in CI with no timing asserted. **The binding S7a run on
+the reference M2 mini passes** (2026-11-28, Aqua, `REFERENCE=1`): 20/20 per kind, all warm,
+K1 max 19 ms (≤ 500), K3a max 594 ms and K4 max 780 ms (≤ 1,000), K2 max 28, K2g max 381,
+cold p50 314 / max 351 ms; all 16 functional cases and the 600 s static-scene control (no
+false `PaintStall`) pass. Mac Studio numbers are provisional. CI macos-arm64 still raises
+false K2g recoveries on starved runners. A host-stall exemption was tried and rejected
+because it hid real GPU stalls (ADR 0068 §5); those re-runs are counted per D-024. TODO(M3):
+what a second *rendering* page shows in case 8 (M1 has no capture for it; the web outputs
+check it, ADR 0070). Cases 6 and 7 assert the second kill's path: cold inside the loop guard,
+warm past it (ADR 0070). Windows
+injection and timing: pending (D-019). TODO(M2): K5 against `NdiSink` (S7b).
+**K2g on CI linux: pending (D-019), decided in D-025 (1), ADR 0069.** The harness stops the
+GPU process hosting `VizCompositorThread` and the picture freezes, but every 100 ms probe
+invalidate is still answered with an `OnPaint` of the cached frame (about 33 ms, renderer
+stats): CEF's software OSR path on linux (xvfb, llvmpipe) repaints without the GPU process, so
+E-057's paint probe cannot see a GPU stall there. On linux `recovery/k2g-*` print
+`pending (D-019): CEF software OSR answers the paint probe from its cached frame (STATUS.md)`
+and are listed under `pending` in report.json, never counted as passed. A real-GPU Linux K2g
+check joins the post-air Linux gate. On linux `recovery/poison-action` may record a warm
+K2g/K3a before the K3b (paints stop before beats); the harness accepts that sequence only when
+the K3b fails the promoted copy (ADR 0069 §2).
+**macos-arm64 CI false K2g (D-027: that lane's conformance is informational).** The 3-vCPU
+runner starves and K2g fires with no injection. Caleb made the lane's conformance step
+informational (D-027, ADR 0076; build, fmt, clippy, tests and self-test stay required); the macOS
+recovery gate is an M2-mini S7a run in the PR before each merge touching renderer, host or
+recovery code. Before D-027 it was required (D-025 (2), D-026). The harness runs one engine
+at a time (ADR 0070); the page-load grace (ADR 0072) removes the K2g that follow a page load.
+Measured at the heads since ADR 0073 (33c4f0e…7591fc1): the arm64 conformance step failed in
+7 of 8 runs. Of the 15 FAILs, 5 were C5 (`startclock-warm`) or the K5 harness wait, both fixed
+(none at 7591fc1). The other 10 are starvation: renderer recoveries on a run with no injection
+(K2g, cold or warm, far from any page load) in `headline`, `scoreboard` ×3, `bball-matchup` ×2,
+`weather` ×2, plus one `addpoints-257-cold` 504 and one `static-scene` second without a paint.
+At 7591fc1 both arm64 runs still failed on those (scoreboard, weather, bball-matchup). The Mac
+Studio passes 55/55 three times in a row and the M2 mini's S7a K2g series
+is unchanged. Decision for Caleb on rework C (C6 rule): a larger runner, or that lane's
+conformance informational with the mini series as the macOS gate. Caleb chose the second
+(D-027, ADR 0076).
+
+**Windows false K3a/K4 at engine start: start-up bound (D-028, ADR 0075).** On
+`recovery/static-scene` the first active page's CEF start keeps its UI thread busy 540–640 ms
+before the first `PageLoaded`: K4 (UI-thread latency > 500 ms, 1.1 s after configure) or K3a
+(no first beat 2 s after configure). The cold restore only restarts the same load. Across the
+kept CI logs of 16 PR #2 runs, 47 such start-up K4/K3a hit a renderer before its first load
+(44 on windows). Since ADR 0075, until the active's first `PageLoaded` those two tests are
+replaced by a 5 s bound from configure (K4 if the UI thread is still blocked, else K3a); after
+the load nothing changes. **On-air cost (`TODO(M6)` to re-measure on air hardware):** a
+renderer that hangs during its own start is caught at 5 s instead of 1–2 s; it is not on air
+yet in either case (the output holds the last frame).
+
+M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
+numbers above come from the M2 mini: S7a passes, S1a fails.
+
+Licence gate: the pinned `jsonschema` dependency brings `borrow-or-share` (MIT-0); `deny.toml`
+allows MIT-0 (permissive, no attribution clause). The upstream examples keep their bundled
+dependency notices (including GSAP's standard-licence header); EBU's MIT notice does not
+override those notices.
+
+Task 2 (`web/host`): `HostRuntime` per §2.5/§4.3: load gating (O5), ordered non-awaited starts
+(O8), 10 s/5 s timeouts, generation-isolated results with `seq`, `currentStep`/`stepCount: -1`
+semantics, cue slots, 100 ms `Beat{n, rafCount, lagMs, lastAppliedSeq}`, `TimeSync` clock
+estimate, snapshot/journal replay with original `ts`, quiescent `v_noplayout` checkpoints.
+Built to `dist/host/{renderer.html,ograf-host.js}`; vitest runs it against misbehaving fake
+graphics (never-resolving load, throws, out-of-order resolution). Not yet in it: the test-build
+frame-oracle overlay (task 6; it serves the receiver-side oracle, `TODO(M2)`, §7 M2 task 7), fill/key presentation (M3).
+
+Task 3 (`noplayout_core::hostbus`, `time`, `ctl`): one actor per channel owns the sequenced
+state. Every `Action` carries `ts{utcUs, mono}` from one engine `TimeSource` (non-stepping UTC);
+the journal (§2.13.2) is uncapped, appended to `shows/dev.onair.jsonl` (flush per line, fsync
+debounced 200 ms; reader tolerates a torn last line). Registration (§2.14): program pages need
+loopback + live incarnation + constant-time token match + single use (else 4403), superseded
+incarnations get 4410 and a kill event; mirror roles register freely (access scope is §2.12,
+M3). Snapshot at `S` and subscription from `S + 1` happen in one actor step; results commit
+in seq order per instance, standby results are held and taken at promotion (barrier `B`) and
+pruned as the active commits, mirror disagreements count as `mirror_divergence`, stale
+generations are dropped. Replay results (snapshot journal or checkpoint tail, flagged by the
+page or known to the engine by its snapshot cut) never commit; a status-class mismatch with the
+committed result counts as `replay_divergence` (Health `supervisor.bus`). An authoritative
+renderer lost without a promotion, or a page that misses its deadline (load 12 s, others 7 s),
+commits `504 "renderer lost before result"` in seq order; commands issued before the active
+page registers reach it live after its snapshot (ADR 0062). `TimeSync`
+every 5 s; quiescent checkpoint results trim the snapshot journal to the tail. The engine serves
+`/ws/host/<channel>` and `/host/*` (built `web/host`). Dev CLI: `NOPLAYOUT_UI_TOKEN=… noplayout-engine
+ctl import|load|play|update|stop|custom|dispose|kill-renderer|hang|inspect` over the loopback
+token route. Every action's `ts.slot` is `{k, epoch}` from the output process's `Hello` (the
+first slot whose deadline is after issue); when no output process is up (it failed to start)
+actions carry no `ts.slot`. Gaps:
+`hang` busy-loops the program page (K3a) and `hang-ui` blocks the CEF UI thread (K4); the
+dev show path stands in for M4's show files (`TODO(M4)`).
+
+Deliberate task-1 boundaries: engine-owned storage must not be edited externally; no global
+concurrent-request memory cap, package GC, crash-left staging cleanup or power-loss durability
+claim. No import UI or upload API in this slice. See ADR 0060 for the filesystem threat boundary.
 
 ## M0 "Done when"
 
@@ -57,7 +462,7 @@ Linux needs the Tauri v2 packages listed in README.md; Windows needs the MSVC bu
 
 ## Skeleton crates
 
-`noplayout-frames` (M1, spike S8), `noplayout-pixels` (M1/M2), `noplayout-oracle` (M1),
+`noplayout-pixels` (M1/M2),
 `noplayout-ndi` (M2), `noplayout-datasource` + `noplayout-capture` (M4.5),
 `noplayout-decoder-oes` (M4.5; must pass `fixtures/oes/` byte for byte).
 

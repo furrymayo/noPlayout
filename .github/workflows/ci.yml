@@ -40,19 +40,24 @@ jobs:
             target: x86_64-unknown-linux-gnu
             fmt: true
             self_test: required
+            conformance: required
           - lane: windows
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             # PLAN §8.1: CEF tests on Windows once S4/R13 prove them; run it, but don't gate on it.
             self_test: informational
+            conformance: informational
           - lane: macos-arm64
             runner: macos-latest
             target: aarch64-apple-darwin
             self_test: required
+            # D-027: starvation on the 3-vCPU runner; the macOS gate is the M2-mini S7a run.
+            conformance: informational
           - lane: macos-x64
             runner: macos-15-intel
             target: x86_64-apple-darwin
             self_test: required
+            conformance: informational
     defaults:
       run:
         shell: bash
@@ -86,7 +91,11 @@ jobs:
 
       - name: Export CEF (cache miss)
         if: steps.cef-cache.outputs.cache-hit != 'true'
-        run: cargo xtask cef
+        # rust-cache can restore an empty target/cef/<version>/<os_arch> left by the build
+        # script; cef-dll-sys then neither downloads nor finds archive.json. Start clean.
+        run: |
+          rm -rf target/cef
+          cargo xtask cef
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -119,6 +128,14 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo xtask licences
 
+      # A fresh macOS runner's first launch of the just-built CEF bundle takes ~8-11 s (seen on
+      # macos-x64), against the renderer's 10 s hello deadline; launches after it take < 2 s.
+      # One untimed launch first, so the self-test measures the bundle, not the first-launch
+      # scan (ADR 0070 §6). A real hello failure still fails the next step.
+      - name: Warm the renderer bundle (macOS first launch)
+        if: runner.os == 'macOS' && matrix.self_test != ''
+        run: cargo xtask self-test --release || echo "warm-up launch failed; the self-test below is the check"
+
       - name: Self-test (engine spawns output + renderer, checks Hello)
         if: matrix.self_test == 'required'
         run: |
@@ -132,6 +149,62 @@ jobs:
         if: matrix.self_test == 'informational'
         continue-on-error: true
         run: cargo xtask self-test --release
+
+      # M1 tasks 9 and 10: every EBU example and Basketball graphic through the real CEF
+      # renderer, then the pixel goldens (tests/conformance). Required on linux; informational
+      # on windows (S4/R13), macos-x64 and macos-arm64 (D-027: the macOS gate is the M2-mini
+      # S7a run, results in the PR), PLAN §8.1. Two separate steps: a required lane fails the
+      # job, and an informational lane's result is never hidden behind a green check (the
+      # result step after them prints it as an annotation and in the job summary).
+      - name: Conformance + pixel tests (required)
+        id: conformance
+        if: matrix.conformance == 'required'
+        env:
+          # Renderer paint/probe counters each second in the engine logs (K2g on linux).
+          NOPLAYOUT_RENDERER_STATS: "1"
+          # Every engine log and the harness's host-stall witness, kept on a green run too (D-024).
+          NOPLAYOUT_CONFORMANCE_KEEP_LOGS: "1"
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a cargo xtask conformance --release
+          else
+            cargo xtask conformance --release
+          fi
+
+      - name: Conformance + pixel tests (informational, does not gate)
+        id: conformance_info
+        if: matrix.conformance == 'informational'
+        continue-on-error: true
+        env:
+          NOPLAYOUT_RENDERER_STATS: "1"
+          NOPLAYOUT_CONFORMANCE_KEEP_LOGS: "1"
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a cargo xtask conformance --release
+          else
+            cargo xtask conformance --release
+          fi
+
+      - name: Conformance result (informational lane)
+        if: always() && steps.conformance_info.outcome != 'skipped'
+        env:
+          OUTCOME: ${{ steps.conformance_info.outcome }}
+          LANE: ${{ matrix.lane }}
+        run: |
+          if [ "$OUTCOME" = "success" ]; then
+            echo "::notice title=conformance ${LANE} (informational)::passed"
+          else
+            echo "::warning title=conformance ${LANE} (informational)::FAILED (${OUTCOME}); does not gate this lane (PLAN §8.1, D-027). See the step log and the conformance-${LANE} artifact."
+          fi
+          echo "conformance ${LANE} (informational): ${OUTCOME}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Conformance candidates (failed or missing goldens)
+        if: always() && (steps.conformance.outcome != 'skipped' || steps.conformance_info.outcome != 'skipped')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-${{ matrix.lane }}
+          path: target/conformance/
+          if-no-files-found: ignore
 
   deny:
     name: cargo-deny

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "graphics": {
+    "bball-scorebug": {
+      "time": {
+        "timers": [
+          {"id": "clock", "kind": "clock", "label": "clock", "startedBy": {"actions": ["startClock"], "dataTrue": ["clockRunning"]}},
+          {"id": "message", "kind": "timer", "label": "timed message", "startedBy": {"actions": [{"id": "showMessage", "payloadGt": {"autoHideSeconds": 0}}]}}
+        ]
+      }
+    },
+    "bball-ticker": {
+      "time": {"timers": [{"id": "dwell", "kind": "timer", "label": "dwell", "startedBy": {"actions": ["playAction"]}}]}
+    },
+    "bball-matchup": {"time": "none"},
+    "bball-stat-card": {"time": "none"},
+    "bball-lower-third": {"time": "none"},
+    "bball-sponsor-bug": {"time": "none"}
+  }
+}

@@ -566,11 +566,18 @@ arbitrary OGraf package.
 | **K2** | a CEF child of the active renderer exits (render subprocess killed or crashed) | `on_render_process_terminated` → `Event::PageTerminated` | ≤ 50 ms | warm promotion; the old renderer is killed and rebuilt as standby |
 | **K2g** | the active renderer's GPU process crashes or stalls, or paints stop reaching the ring for any other reason (Chromium relaunches the GPU process; paints stop) | output process: a **paint probe** (§2.4, E-057) has been outstanding for 250 ms with no paint newer than the probe in the ring (`PaintStall`). Independent of the scene's damage and of `rafCount`; a static scene answers every probe | ≤ 400 ms from the last paint (100 ms idle before the probe + 250 ms + one slot) | warm promotion; loop guard below |
 | **K3a** | the active page's JS main thread hangs; the standby keeps beating | engine: no `Beat` from the active page for 500 ms (2,000 ms while a `load` is pending on that page, since graphics may do heavy synchronous setup) | ≤ 500 ms (≤ 2 s during load) | warm promotion |
-| **K3b** | **poison action**: an action that hangs every replica (the same graphic bug runs in the standby too) | K3a on the active, then the standby misses its beats within 1 s, and both stopped after the same last-dispatched `seq` | ≤ 1.5 s | cold restore **without** that action (quarantined, §2.13.3) |
+| **K3b** | **poison action**: an action that hangs every replica (the same graphic bug runs in the standby too) | K3a on the active with an action outstanding that both pages stopped before (the same last-dispatched `seq`); decided at the end of the 1 s window after K3a (the active silent for its beat deadline + 1 s, D-030): the active beating again is no failure, the standby past the action or still beating is K3a, both still silent before it is K3b | ≤ 1.5 s (the 500 ms line + the 1 s window) | cold restore **without** that action (quarantined, §2.13.3) |
 | **K4** | the active renderer's CEF UI thread or whole process hangs (no crash) | control heartbeat every 100 ms; the ipc thread also posts a task to the CEF UI thread every 100 ms and reports its latency. No Pong, or UI-thread latency > 500 ms | ≤ 500 ms | warm promotion; old process killed |
 | **K5** | one NDI sender's `submit_video` blocks (SDK backpressure, a stuck receiver) | output process progress monitor: submit in flight > 250 ms (`SenderStall`); in flight ≥ 2 s (`SenderStuck`) | ≤ 250 ms / 2 s | **slow** (returns within 2 s): that plane misses frames, the other plane and the sender's ownership are untouched, nothing is recreated. **Stuck** (≥ 2 s): the engine recycles the whole output process (kill, respawn, ≈ K6); see §5.4 (E-055) for why and what it costs |
 | **K6** | the output process exits or hangs | engine child handle, or no Pong for 500 ms | ≤ 500 ms | respawn the output process (no CEF; renderers keep painting into their rings); NDI sources reappear and receivers reconnect |
 | **K7** | the engine exits | the app's supervisor | as E-033 | supervised engine restart, cold restore of every channel (R17, 5 s budget) |
+
+**Renderer start-up bound (D-028, ADR 0075).** From a renderer's configure until its program page's first `PageLoaded`, the
+K3a first-beat test and K4's UI-thread-latency test do not apply; instead the renderer fails if it has not loaded 5 s after
+configure (recorded as K4 if its UI thread is still blocked, else K3a). K1, K2 and K4's missed-Pong test apply throughout.
+After the first load nothing changes; K3a's first-beat allowance (2 s) is timed from that load. A renderer in its own
+start-up is not on air (engine start, cold restore: the output holds the last frame), so the cost is detection at 5 s instead
+of 1–2 s for a renderer that hangs while starting.
 
 IDEA's watchdog numbers are kept as upper bounds and tightened: the control heartbeat runs every 100 ms (≤ 500 ms as IDEA
 says), and a renderer is replaced after 500 ms of missed heartbeat, which is always before IDEA's 2 s. Failing over early is
@@ -1763,8 +1770,20 @@ GitHub Actions, GitHub-hosted standard runners (free and unlimited on public rep
 |---|---|---|---|
 | linux | `ubuntu-latest` (Ubuntu 26.04) | x86_64-unknown-linux-gnu | fmt, clippy, test, build --release, cargo-deny, npm check/test, CEF conformance + pixel tests under Xvfb |
 | windows | `windows-latest` (Server 2025) | x86_64-pc-windows-msvc | clippy, test, build --release, npm; CEF tests once S4/R13 prove them |
-| macos-arm64 | `macos-latest` (macOS 26, M1) | aarch64-apple-darwin | clippy, test, build --release, npm, CEF conformance + pixel tests |
-| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test |
+| macos-arm64 | `macos-latest` (macOS 26, M1) | aarch64-apple-darwin | clippy, test, build --release, npm, renderer self-test; CEF conformance + pixel tests informational (D-027) |
+| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test; CEF conformance + pixel tests informational |
+
+- **Required vs informational (D-027, ADR 0076).** Every step of every lane gates the job except
+  the conformance step on an informational lane (windows until S4/R13, macos-x64, macos-arm64).
+  That step is a separate, named "informational" step: it still runs every case and prints every
+  result, its real outcome is annotated on the run and in the job summary, and it never fails the
+  job. Only the conformance step is informational; a build, fmt, clippy, unit-test or self-test
+  failure fails the lane. Conformance is required on linux (K2g cases `pending (D-019)`, D-025).
+- **macOS gate (D-027).** The 3-vCPU macos-arm64 runner starves CEF (false recoveries far from
+  any page load), so the macOS recovery gate is the M2-mini reference instead: before each merge
+  that touches renderer, host or recovery code, an S7a run on the M2 mini in an Aqua session, from
+  the double-click kit, with the results committed in the PR (`docs/spikes/results/`). No larger
+  runner.
 
 - Triggers: `push` to branches, `pull_request` (never `pull_request_target`). `permissions: contents: read`. No secrets in
   the public phase. Third-party actions pinned by commit SHA (checkout, rust-cache, cache, setup-node).
