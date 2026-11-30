@@ -159,6 +159,7 @@ f2fb5bb listed before (K3a and K2g, the same classes), by cause:
 | windows | K6 output (2, `weather`, 5cf8245 push run, twice in a row) | Output and both renderers miss Pongs together, renderer UI threads busy 270–340 ms, witness 1,310 ms late: the Lottie weather graphic in two renderers starves every normal-priority thread, the engine's and the output's control threads too | engine and output in the above-normal class on Windows (ADR 0073) |
 | windows | K4 cold (3) | Renderer UI thread busy 450–700 ms inside one CEF pump during a first page load, no host stall nearby | explained, not changed in M1 (threshold is §2.13's; M2 reference run decides) |
 | windows | K3a cold (8, mostly PR run 46192121333) | No page beat within 2 s of a new engine's first load; no host stall within ±3 s in the witness | not explained; two cases (`gradient-shape`, `scorebug-sequence`) recovered again on the re-run and failed |
+| macos-x64 | K6 output (1, `recovery/basketball-case1-self-run-clock`, 7acf30c push run 46323232928 attempt 1; a recovery case, so a case FAIL rather than a re-run) | Whole-host freeze between the case's two kills: the output unanswered for 646 ms, both renderers without a Pong for 1.06 s at the same instant, killing the output took 410 ms; witness 3 host stalls, longest 594 ms; no K3 record in the case | the host's, not a supervisor fault; the job re-run (attempt 2) passed, 54 ok + 1 `pending (ADR 0077)`, 0 host stalls |
 
 K2g is the output's paint probe unanswered for 250 ms; K3a is no page beat for 500 ms (2 s during
 a load); neither threshold changed in rework C. Since D-026 (ADR 0072) the supervisor ignores a
@@ -181,6 +182,25 @@ dumped slot). Detection max / outage p50 / max (ms): K1 14 / 17 / 29, K2 12 / 17
 K4 outage max 780 → 813 ms. **Watch item for M2:** the K2g-static detection tail is growing with
 the D-026 grace (series max 351 → 523 → 571 ms; the `k2g-gpu-stall-raf-stopped` case 255 → 603 ms),
 still inside the line.
+
+**D-027 macOS gate for PR #2 at rework D: M2-mini S7a run 20261130T132048Z, PASS** (Aqua,
+`REFERENCE=1`, kit m0-107-g7acf30c = code head 7acf30c with D-030, full S7a;
+`docs/spikes/results/*20261130T132048Z*`). 20/20 runs of every kind on the expected path, 0
+errors; 18/18 recovery cases; the 600 s static-scene control had 0 recoveries over 35,960 slots
+(8–10 paints/s, no window without a dumped slot). Detection max / outage p50 / max (ms): K1 13 /
+17 / 24, K2 13 / 20 / 26, K2g 372 / 372 / 382, K2g-static 613 / – / –, K3a 574 / 511 / 586, K4
+771 / 628 / 772, cold 12 / 320 / 345; every outage is under its line (500 ms K1/K2, 1000 ms the
+rest). Against 20261129T211205Z: K3a outage max 600 → 586 ms, K4 813 → 772 ms. **Watch items for
+M2 (t_aa810f85):** (1) the K2g-static detection tail is still growing with the D-026 grace: series
+max 351 → 523 → 571 → **613 ms**, in each of the last three series on run 1, the first stall after
+the engine start (the grace effect above; this run's engine logs stayed on the mini, so not
+log-confirmed); the other 19 runs 263–352 ms. The `k2g-gpu-stall-raf-stopped` case went
+255 → 603 → 548 ms. Still inside the 1 s line. (2) Poison K3b timing: on linux push run
+46334792318 (head 76807a3) the poison fixture was ruled K3b at 1,665 ms of active silence, 165 ms
+past PLAN §2.13.1's "≤ 1.5 s". K3a itself was first seen late there (~1,564 ms, the fixture's
+first-beat allowance, which D-030 did not touch) and K3b followed one 100 ms tick later, as ADR
+0067's late-K3a clause specifies. Not a failure; the other 14 conformance artifacts at 7acf30c and
+76807a3 ruled it at 1,501–1,600 ms.
 
 **On-air risk (C7, fixed in rework D by D-030): a slow valid action was quarantined.** Three
 false `K3b/cold` on macos-x64 `conformance/weather` quarantined a valid `playAction`: b20da57 push
