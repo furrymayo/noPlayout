@@ -523,6 +523,43 @@ pub fn signal(pid: u32, sig: &str) -> Result<(), String> {
     }
 }
 
+/// SIGKILL every pid, never stopping at one that is already gone: a CEF renderer has two
+/// `--type=renderer` helpers and one can end on its own between the listing and the kill
+/// (M2-mini run 20261130T204303Z). Returns (killed, gone).
+#[cfg(unix)]
+fn kill_all(pids: &[u32]) -> (Vec<u32>, Vec<u32>) {
+    let mut killed = Vec::new();
+    let mut gone = Vec::new();
+    for &p in pids {
+        match signal(p, "-KILL") {
+            Ok(()) => killed.push(p),
+            Err(_) => gone.push(p),
+        }
+    }
+    (killed, gone)
+}
+
+/// Each pid with the `--renderer-client-id=<n>` from its command line (empty when it has none:
+/// CI linux's zygote-forked renderers keep the zygote's line), to name a vanished helper.
+#[cfg(unix)]
+fn client_ids(pids: &[u32]) -> Vec<(u32, String)> {
+    let rows = ps_rows();
+    pids.iter()
+        .map(|&p| {
+            let id = rows
+                .iter()
+                .find(|(c, _, _)| *c == p)
+                .and_then(|(_, _, cmd)| {
+                    cmd.split_whitespace()
+                        .find_map(|a| a.strip_prefix("--renderer-client-id="))
+                })
+                .unwrap_or_default()
+                .to_owned();
+            (p, id)
+        })
+        .collect()
+}
+
 /// What an injection leaves behind: `t0`, a stopped process to reap after, and the action the
 /// injection interrupted, whose result is checked once the picture is back.
 pub struct Injected {
@@ -538,6 +575,17 @@ pub struct Interrupted {
     pub pending_at_kill: bool,
     /// The standby's `lastAppliedSeq` was below the play's seq then: it was mid-intro too.
     pub standby_before_at_kill: Option<bool>,
+    /// `kill-mid-intro`: how many supervisor records there were when the render helpers were
+    /// listed (before the play); a record from that index on with `detectedNs < t0` is the
+    /// active's renderer ending on its own, not the injection. 0 for the other kinds.
+    pub records_before: usize,
+    /// `kill-mid-intro`: the render helpers listed before the play, with their
+    /// `--renderer-client-id`. Empty for the other kinds.
+    pub listed: Vec<(u32, String)>,
+    /// `kill-mid-intro`: listed helpers whose kill failed (already gone). Empty otherwise.
+    pub gone: Vec<u32>,
+    /// `kill-mid-intro`: listed helpers the kill reached. Empty for the other kinds.
+    pub killed: Vec<u32>,
 }
 
 impl Injected {
@@ -615,30 +663,66 @@ fn inject_mid_intro(ch: &Channel, kind: Kind) -> Result<Injected, String> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    // Found before the play so the kill lands on time (ps takes tens of ms).
-    let pids = if kind == Kind::KillMidIntro {
-        render_processes(ch)?
+    // Found before the play so the kill lands on time (ps takes tens of ms). Their client ids,
+    // the active's pid and the record count are read here too, for a helper gone at the kill.
+    let (active, listed, records_before) = if kind == Kind::KillMidIntro {
+        let v = ch.sup();
+        let active = v["activePid"]
+            .as_u64()
+            .map(|p| p as u32)
+            .ok_or("no active renderer pid".to_string())?;
+        let pids = helpers(active, "renderer");
+        if pids.is_empty() {
+            return Err(format!(
+                "no render subprocess under the active renderer; {}",
+                tree_text(active)
+            ));
+        }
+        let n = v["records"].as_array().map_or(0, Vec::len);
+        (active, client_ids(&pids), n)
     } else {
-        vec![]
+        (0, vec![], 0)
     };
+    let pids: Vec<u32> = listed.iter().map(|(p, _)| *p).collect();
     let standby_inc = ch.sup()["standbyInc"].as_u64();
     let started = Instant::now();
     let play = ch.e.ctl_in_background(&["play", MATCHUP_LAYER]);
     std::thread::sleep(MID_INTRO.saturating_sub(started.elapsed()));
     let t0 = now_ns();
-    match kind {
+    let (killed, gone) = match kind {
         Kind::KillMidIntro => {
-            for p in &pids {
-                signal(*p, "-KILL")?;
+            // A helper listed before the play can have ended on its own by now; kill the rest
+            // and judge the run as usual. Nothing killed means no injection happened.
+            let (killed, gone) = kill_all(&pids);
+            if killed.is_empty() {
+                return Err(format!(
+                    "kill-mid-intro: every listed render pid had exited before the kill \
+                     (listed {listed:?}); {}",
+                    tree_text(active)
+                ));
             }
+            if !gone.is_empty() {
+                let ids: Vec<&str> = listed
+                    .iter()
+                    .filter(|(p, _)| gone.contains(p))
+                    .map(|(_, id)| id.as_str())
+                    .collect();
+                eprintln!(
+                    "s7a: kill-mid-intro: render pid(s) {gone:?} (client ids {ids:?}) had exited \
+                     before the kill; killed {killed:?}"
+                );
+            }
+            (killed, gone)
         }
         Kind::K3aMidIntro => {
             ch.e.ctl(&["hang", "3000"])?;
+            (vec![], vec![])
         }
         _ => {
             ch.e.ctl(&["kill-renderer"])?;
+            (vec![], vec![])
         }
-    }
+    };
     // Read right after the injection: a `play` already answered would make this a run after
     // the intro, not inside it; a standby already past the play is not mid-intro either. The
     // bus's own view (`inspect`) is live; the supervisor's is published per 100 ms tick and
@@ -659,6 +743,10 @@ fn inject_mid_intro(ch: &Channel, kind: Kind) -> Result<Injected, String> {
             play,
             pending_at_kill,
             standby_before_at_kill,
+            records_before,
+            listed,
+            gone,
+            killed,
         }),
     })
 }
@@ -810,13 +898,31 @@ impl RunResult {
 /// The kill-mid-intro kinds' judging (ADR 0079), on top of the picture's: the run took the warm
 /// path, the interrupted `play` committed 200 with `currentStep: 0` (the promoted page's own
 /// answer: the engine makes no 504 for a live action it still holds pending), and the matchup
-/// instance reads step 0 with nothing pending.
-fn judge_mid_intro(ch: &Channel, kind: Kind, r: &mut RunResult, i: Interrupted) {
+/// instance reads step 0 with nothing pending. For `kill-mid-intro`, a supervisor record that
+/// arrived between the listing of the render helpers and `t0` is the active's renderer ending
+/// on its own, an engine finding: the run fails.
+fn judge_mid_intro(ch: &Channel, kind: Kind, r: &mut RunResult, i: Interrupted, t0: u64) {
     let mut fail = |why: String| {
         if r.error.is_none() {
             r.error = Some(why);
         }
     };
+    let records_before_injection: Vec<Value> = if kind == Kind::KillMidIntro {
+        ch.sup()["records"].as_array().map_or(vec![], |a| {
+            a.iter()
+                .skip(i.records_before)
+                .filter(|x| x["detectedNs"].as_u64() < Some(t0))
+                .cloned()
+                .collect()
+        })
+    } else {
+        vec![]
+    };
+    if let Some(rec) = records_before_injection.first() {
+        fail(format!(
+            "the active page's renderer ended on its own before the injection (engine finding): {rec}"
+        ));
+    }
     if !i.pending_at_kill {
         fail("the kill landed after the intro had answered; not a mid-intro run".into());
     }
@@ -870,6 +976,10 @@ fn judge_mid_intro(ch: &Channel, kind: Kind, r: &mut RunResult, i: Interrupted) 
         "standbyBeforeAtKill": i.standby_before_at_kill,
         "quarantined": quarantined,
         "instance": {"phase": instance["phase"], "currentStep": instance["currentStep"], "pending": instance["pending"]},
+        "listedPids": i.listed.iter().map(|(p, id)| json!({"pid": p, "clientId": id})).collect::<Vec<_>>(),
+        "goneAtKill": i.gone,
+        "killedPids": i.killed,
+        "recordsBeforeInjection": records_before_injection,
     }));
 }
 
@@ -918,7 +1028,7 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     };
     measure(ch, kind, t0, stopped, &mut r);
     if let Some(i) = interrupted {
-        judge_mid_intro(ch, kind, &mut r, i);
+        judge_mid_intro(ch, kind, &mut r, i, t0);
     }
     r
 }
@@ -1257,4 +1367,44 @@ pub fn main(p: &Paths, args: &[String]) -> Result<bool, String> {
         None => println!("{text}"),
     }
     Ok(ok)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::kill_all;
+    use std::process::Command;
+
+    /// A pid that has already exited (and is reaped, so `kill` says it does not exist).
+    fn gone_pid() -> u32 {
+        let mut c = Command::new("true").spawn().expect("spawn true");
+        let pid = c.id();
+        c.wait().expect("wait true");
+        pid
+    }
+
+    /// `kill_all` kills every live pid whatever the position of a vanished one in the list.
+    #[test]
+    fn kill_all_kills_the_live_pids_past_a_vanished_one() {
+        let mut live_a = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let mut live_b = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let gone = gone_pid();
+        // The failing order for a kill loop that stops at its first error.
+        assert_eq!(
+            kill_all(&[gone, live_a.id()]),
+            (vec![live_a.id()], vec![gone])
+        );
+        assert_eq!(
+            kill_all(&[live_b.id(), gone]),
+            (vec![live_b.id()], vec![gone])
+        );
+        // Reap: both sleeps must be dead (SIGKILL), not still running.
+        assert!(!live_a.wait().expect("wait sleep a").success());
+        assert!(!live_b.wait().expect("wait sleep b").success());
+    }
 }
