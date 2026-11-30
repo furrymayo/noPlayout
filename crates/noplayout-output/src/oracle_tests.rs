@@ -140,9 +140,7 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
         tx,
     )
     .unwrap();
-    let _ = virt
-        .lanes
-        .set(p.lanes.iter().map(|(pl, l)| (*pl, l.clone())).collect());
+    let _ = virt.lanes.set(pacer::lane_pairs(&p));
     *p.control.activate.lock().unwrap() = Some((ring.clone(), 3, DriveMode::A));
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut events = Vec::new();

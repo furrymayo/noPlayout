@@ -1,9 +1,14 @@
 //! The pacer (PLAN §2.4a, §5.1, §5.3): the channel clock, paint selection from the active
-//! ring, the one conversion per slot, and the hand-off to the per-plane lanes. Plus the 10 Hz
-//! progress monitor (§5.4) and the paint-probe check (K2g, E-057).
+//! ring, the one conversion per slot (per needed row, M2-D1), and the hand-off to the per-plane
+//! lanes and the monitor tap. Plus the 10 Hz progress monitor (§5.4) and the paint-probe check
+//! (K2g, E-057).
 
 use crate::fault::{Fault, Kind};
-use crate::sink::{self, Converted, Counters, FrameSink, Lane, Plane, Snapshot};
+use crate::ndi_sink::NdiReport;
+use crate::sink::{
+    Converted, Counters, DUMP_ROW, FrameSink, Lane, LaneEntry, Lanes, Plane, Row, Rows, Snapshot,
+};
+use crate::tap::TapSlot;
 use noplayout_frames::clock::{self, Rate};
 use noplayout_frames::{PaintMeta, Reader};
 use noplayout_proto::{DriveMode, Event, OutputStats};
@@ -132,15 +137,32 @@ pub struct Stats {
     pub late_max_ns: AtomicU64,
     pub last_paint_seq: AtomicU64,
     pub active_inc: AtomicU64,
+    /// Monitor tap frames sent, and dropped for want of a credit (M2-D6).
+    pub monitor_sent: AtomicU64,
+    pub monitor_dropped: AtomicU64,
     superseded_base: AtomicU64,
     overwrites_base: AtomicU64,
     superseded_now: AtomicU64,
     overwrites_now: AtomicU64,
+    /// One per configured NDI sender, in lane order (M2-D5).
+    ndi: Mutex<Vec<NdiReport>>,
 }
 
 impl Stats {
+    pub fn set_ndi_reports(&self, reports: Vec<NdiReport>) {
+        *self.ndi.lock().unwrap_or_else(|p| p.into_inner()) = reports;
+    }
+
     pub fn snapshot(&self, c: &Counters) -> OutputStats {
         let r = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let now = clock::mono_ns();
+        let ndi = self
+            .ndi
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .map(|rep| rep.snapshot(now))
+            .collect();
         OutputStats {
             slots: r(&self.slots),
             held: r(&self.held),
@@ -152,8 +174,9 @@ impl Stats {
             late_max_us: r(&self.late_max_ns) / 1000,
             last_paint_seq: r(&self.last_paint_seq),
             active_inc: r(&self.active_inc),
-            // TODO(M2): NDI sender stats and monitor counters (t_2d28b380 workers fill these).
-            ..OutputStats::default()
+            ndi,
+            monitor_sent: r(&self.monitor_sent),
+            monitor_dropped: r(&self.monitor_dropped),
         }
     }
 }
@@ -164,7 +187,13 @@ pub struct Pacer {
     /// Read by the oracle tests (§5.5: counters agree with the oracle).
     #[cfg_attr(not(test), allow(dead_code))]
     pub counters: Arc<Counters>,
-    pub lanes: Vec<(Plane, Arc<Lane>)>,
+    /// The live lane set: the fixed (dump/counting) lanes plus the NDI lanes of the moment.
+    pub lanes: Arc<Lanes>,
+    /// The fixed lanes `start` created, for `NdiState` to keep beside the NDI ones.
+    pub fixed: Vec<LaneEntry>,
+    pub tap: Arc<TapSlot>,
+    /// Injection 8's one-shot slot, shared with any NDI lane's hook.
+    pub block_k: Arc<AtomicU64>,
 }
 
 /// How often the monitor samples each lane. A 300 ms block (injection 8) is normally seen in
@@ -181,7 +210,8 @@ struct Active {
     probe: ProbeJudge,
 }
 
-/// Start the lanes, the pacer thread and the monitor thread. `events` carries `Up::Event`s.
+/// Start the fixed lanes (M1's per-plane dump or counting sinks, on [`DUMP_ROW`]), the pacer
+/// thread and the monitor thread. `events` carries `Up::Event`s.
 pub fn start(
     cfg: Config,
     sinks: Vec<(Plane, Box<dyn FrameSink>)>,
@@ -191,10 +221,11 @@ pub fn start(
     let stats = Arc::new(Stats::default());
     let counters = Arc::new(Counters::default());
     let block_k = Arc::new(AtomicU64::new(u64::MAX));
-    let mut lanes = Vec::new();
+    let tap = Arc::new(TapSlot::default());
+    let mut fixed = Vec::new();
     let mut joins = Vec::new();
     for (plane, s) in sinks {
-        let lane = Arc::new(Lane::default());
+        let lane = Arc::new(Lane::new(plane.label()));
         let hook = match cfg.fault.map(|f| f.kind) {
             Some(Kind::Block(p, ms)) if p == plane => {
                 Some(crate::fault::submit_hook(p, ms, block_k.clone()))
@@ -202,26 +233,34 @@ pub fn start(
             _ => None,
         };
         joins.push(lane.spawn(plane, s, hook)?);
-        lanes.push((plane, lane));
+        fixed.push(LaneEntry {
+            plane,
+            row: DUMP_ROW,
+            lane,
+        });
     }
+    let lanes = Arc::new(Lanes::default());
+    lanes.set(fixed.clone());
     let pacer = Pacer {
         control: control.clone(),
         stats: stats.clone(),
         counters: counters.clone(),
         lanes: lanes.clone(),
+        fixed,
+        tap: tap.clone(),
+        block_k: block_k.clone(),
     };
     let ev = events.clone();
-    let (st, ct, ln) = (stats.clone(), counters.clone(), lanes.clone());
+    let (st, ct, ln, tp) = (stats.clone(), counters.clone(), lanes.clone(), tap.clone());
     std::thread::Builder::new()
         .name("pacer".into())
         .spawn(move || {
             if !clock::elevate_current_thread() {
                 eprintln!("noplayout-output: pacer runs at normal priority");
             }
-            let sent = run(&cfg, &control, &st, &ct, &ln, &ev, &block_k);
-            for (_, l) in &ln {
-                l.stop();
-            }
+            let sent = run(&cfg, &control, &st, &ct, &ln, &tp, &ev, &block_k);
+            ln.stop_all();
+            tp.stop();
             for j in joins {
                 match j.join() {
                     Ok(Ok(())) => {}
@@ -245,23 +284,73 @@ pub fn start(
     Ok(pacer)
 }
 
+/// The rows the lanes (and the tap, when nothing else asks for pixels) need, in first-seen
+/// order.
+fn needed_rows(lanes: &[LaneEntry], tap: &TapSlot) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::with_capacity(2);
+    for e in lanes {
+        if !rows.contains(&e.row) {
+            rows.push(e.row);
+        }
+    }
+    if rows.is_empty() && tap.enabled() {
+        rows.push(DUMP_ROW);
+    }
+    rows
+}
+
+/// Convert a paint once per needed row (M2-D1).
+fn convert_rows(src: &[u8], m: &PaintMeta, rows: &[Row]) -> Rows {
+    Arc::new(
+        rows.iter()
+            .map(|&(layout, ft)| {
+                (
+                    (layout, ft),
+                    Arc::new(noplayout_pixels::convert(
+                        src, m.width, m.height, m.stride, layout, ft,
+                    )),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// A held paint after the lane set changed: derive the rows it lacks from the ones it has
+/// (exact for valid premultiplied input, `noplayout_pixels::derive`), so a static graphic keeps
+/// the right pixels on a new sender without a fresh paint.
+fn complete_rows(have: &Rows, rows: &[Row]) -> Rows {
+    let mut out: Vec<(Row, Arc<Converted>)> = have.as_ref().clone();
+    if let Some((from_row, from)) = have.first() {
+        for &row in rows {
+            if !out.iter().any(|(r, _)| *r == row) {
+                out.push((
+                    row,
+                    Arc::new(noplayout_pixels::derive(from, *from_row, row)),
+                ));
+            }
+        }
+    }
+    Arc::new(out)
+}
+
 /// The pacer loop. Returns the number of slots that carried a paint.
+#[allow(clippy::too_many_arguments)]
 fn run(
     cfg: &Config,
     control: &Control,
     stats: &Stats,
     counters: &Arc<Counters>,
-    lanes: &[(Plane, Arc<Lane>)],
+    lanes: &Lanes,
+    tap: &TapSlot,
     events: &Sender<Event>,
     block_k: &AtomicU64,
 ) -> u64 {
     let (rate, epoch) = (cfg.rate, cfg.epoch_mono_ns);
     let period = rate.period_ns();
-    let planes = lanes.len() as u8;
     let mut active: Option<Active> = None;
     let mut pending = None;
     // Selected paints, newest first (the delay line for fault injection; else one entry).
-    let mut history: VecDeque<(PaintMeta, Arc<Converted>)> = VecDeque::new();
+    let mut history: VecDeque<(PaintMeta, Rows)> = VecDeque::new();
     let mut delay: usize = if cfg.fault.is_some() { 1 } else { 0 };
     let mut last_seq = 0u64;
     let mut hysteresis_until = 0u64;
@@ -281,6 +370,8 @@ fn run(
             continue;
         }
         stats.slots.fetch_add(1, Ordering::Relaxed);
+        let lane_set = lanes.get();
+        let rows = needed_rows(&lane_set, tap);
 
         if let Some(req) = control
             .activate
@@ -334,7 +425,14 @@ fn run(
             }
             if let Some(s) = slot {
                 let m = s.meta;
-                let conv = sink::convert(s.pixels(), m.width, m.height, m.stride);
+                // With no lane and no tap there is nothing to convert for; keep the dump row
+                // so a held frame has pixels to derive from when a sender appears.
+                let conv_rows = if rows.is_empty() {
+                    vec![DUMP_ROW]
+                } else {
+                    rows.clone()
+                };
+                let conv = convert_rows(s.pixels(), &m, &conv_rows);
                 drop(s);
                 if a.mode == DriveMode::B && last_seq > 0 && m.paint_seq >= last_seq + 2 {
                     hysteresis_until = k + HYSTERESIS_SLOTS;
@@ -343,7 +441,7 @@ fn run(
                 stats.last_paint_seq.store(m.paint_seq, Ordering::Relaxed);
                 a.probe.paint(m.painted_at_ns, a.reader.probe());
                 last_painted_at = m.painted_at_ns;
-                history.push_front((m, Arc::new(conv)));
+                history.push_front((m, conv));
                 fresh = true;
             }
             stats
@@ -377,7 +475,16 @@ fn run(
         if !fresh {
             // Hold: resend the previous paint with the new tc(k) (§5.3).
             match history.front().cloned() {
-                Some(prev) => history.push_front(prev),
+                Some((m, prev)) => {
+                    // A lane set that changed since this paint was converted (M2-D2) gets
+                    // its rows derived once, here.
+                    let prev = if rows.iter().all(|r| prev.iter().any(|(s, _)| s == r)) {
+                        prev
+                    } else {
+                        complete_rows(&prev, &rows)
+                    };
+                    history.push_front((m, prev));
+                }
                 None => {
                     k += 1;
                     continue; // nothing painted yet
@@ -404,29 +511,38 @@ fn run(
             }
             pick = history.get(delay).or(history.back()).cloned();
             if let Some((m, conv)) = pick.clone() {
-                let spliced = match f.kind {
-                    Kind::KeyPrev => history.get(delay + 1).map(|(_, prev)| Converted {
-                        fill: conv.fill.clone(),
-                        key: prev.key.clone(),
+                let spliced: Option<Rows> = match f.kind {
+                    Kind::KeyPrev => history.get(delay + 1).map(|(_, prev)| {
+                        splice(&conv, prev, |cur, other| Converted {
+                            fill: cur.fill.clone(),
+                            key: other.key.clone(),
+                        })
                     }),
                     Kind::Tear => {
                         delay
                             .checked_sub(1)
                             .and_then(|d| history.get(d))
                             .map(|(_, next)| {
-                                let half = conv.fill.len() / 2;
-                                let mut fill = conv.fill.clone();
-                                fill[half..].copy_from_slice(&next.fill[half..]);
-                                let khalf = conv.key.len() / 2;
-                                let mut key = conv.key.clone();
-                                key[khalf..].copy_from_slice(&next.key[khalf..]);
-                                Converted { fill, key }
+                                splice(&conv, next, |cur, other| {
+                                    let half = cur.fill.len() / 2;
+                                    let mut fill = cur.fill.clone();
+                                    fill[half..].copy_from_slice(&other.fill[half..]);
+                                    let key = cur.key.as_ref().map(|k| {
+                                        let khalf = k.len() / 2;
+                                        let mut key = k.clone();
+                                        if let Some(ok) = &other.key {
+                                            key[khalf..].copy_from_slice(&ok[khalf..]);
+                                        }
+                                        key
+                                    });
+                                    Converted { fill, key }
+                                })
                             })
                     }
                     _ => None,
                 };
                 if let Some(c) = spliced {
-                    pick = Some((m, Arc::new(c)));
+                    pick = Some((m, c));
                 }
             }
         }
@@ -449,11 +565,14 @@ fn run(
             meta,
             !fresh,
             conv,
-            planes,
+            lane_set.len() as u8,
             counters.clone(),
         ));
-        for (_, lane) in lanes {
-            lane.offer(snap.clone(), counters);
+        for e in lane_set.iter() {
+            e.lane.offer(snap.clone(), counters);
+        }
+        if tap.enabled() && sent.is_multiple_of(tap.every_n()) {
+            tap.offer(snap.clone());
         }
         drop(snap);
         sent += 1;
@@ -465,22 +584,38 @@ fn run(
     sent
 }
 
+/// Rows of `cur` with each row rebuilt from its own and `other`'s same-row pixels (fault
+/// injections 4 and 5). A row `other` lacks is left as is.
+fn splice(cur: &Rows, other: &Rows, f: impl Fn(&Converted, &Converted) -> Converted) -> Rows {
+    Arc::new(
+        cur.iter()
+            .map(|(row, c)| {
+                let o = other
+                    .iter()
+                    .find(|(r, _)| r == row)
+                    .map(|(_, o)| f(c, o))
+                    .unwrap_or_else(|| (**c).clone());
+                (*row, Arc::new(o))
+            })
+            .collect(),
+    )
+}
+
 /// 10 Hz progress monitor (§5.4) and the 1 Hz stats report.
 fn monitor(
     control: &Control,
     stats: &Stats,
     counters: &Counters,
-    lanes: &[(Plane, Arc<Lane>)],
+    lanes: &Lanes,
     events: &Sender<Event>,
 ) {
-    let mut reported: Vec<(bool, bool)> = vec![(false, false); lanes.len()];
-    // The `in_flight_since` of the submit each lane last raised `SenderStall` for.
-    let mut stalled_at: Vec<u64> = vec![0; lanes.len()];
     let mut tick = 0u64;
     while !control.stop.load(Ordering::Relaxed) {
         std::thread::sleep(MONITOR_TICK);
         let now = clock::mono_ns();
-        for (i, (plane, lane)) in lanes.iter().enumerate() {
+        for e in lanes.get().iter() {
+            let lane = &e.lane;
+            let mut k5 = lane.k5.lock().unwrap_or_else(|p| p.into_inner());
             // A slow submit that finished between samples (an overslept tick on a loaded
             // host): report it once, after the fact, with its real duration.
             let done = lane
@@ -489,11 +624,11 @@ fn monitor(
                 .unwrap_or_else(|p| p.into_inner())
                 .take();
             if let Some((since, took)) = done
-                && since != stalled_at[i]
+                && since != k5.stalled_at
             {
-                stalled_at[i] = since;
+                k5.stalled_at = since;
                 let _ = events.send(Event::SenderStall {
-                    plane: plane.label().into(),
+                    plane: lane.label.clone(),
                     in_flight_ms: took / 1_000_000,
                 });
             }
@@ -503,23 +638,22 @@ fn monitor(
             } else {
                 now.saturating_sub(since)
             };
-            let (slow, stuck) = &mut reported[i];
             if age == 0 {
-                (*slow, *stuck) = (false, false);
+                (k5.slow_reported, k5.stuck_reported) = (false, false);
                 continue;
             }
             let ms = age / 1_000_000;
-            if age >= SENDER_STUCK_NS && !*stuck {
-                *stuck = true;
+            if age >= SENDER_STUCK_NS && !k5.stuck_reported {
+                k5.stuck_reported = true;
                 let _ = events.send(Event::SenderStuck {
-                    plane: plane.label().into(),
+                    plane: lane.label.clone(),
                     in_flight_ms: ms,
                 });
-            } else if age >= SENDER_SLOW_NS && !*slow {
-                *slow = true;
-                stalled_at[i] = since;
+            } else if age >= SENDER_SLOW_NS && !k5.slow_reported {
+                k5.slow_reported = true;
+                k5.stalled_at = since;
                 let _ = events.send(Event::SenderStall {
-                    plane: plane.label().into(),
+                    plane: lane.label.clone(),
                     in_flight_ms: ms,
                 });
             }
@@ -529,4 +663,18 @@ fn monitor(
             let _ = events.send(Event::OutputStats(stats.snapshot(counters)));
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn lane_pairs(p: &Pacer) -> Vec<(Plane, Arc<Lane>)> {
+    p.lanes
+        .get()
+        .iter()
+        .map(|e| (e.plane, e.lane.clone()))
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn single_row(c: Converted) -> Rows {
+    Arc::new(vec![(DUMP_ROW, Arc::new(c))])
 }

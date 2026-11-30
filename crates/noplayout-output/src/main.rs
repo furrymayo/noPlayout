@@ -1,24 +1,29 @@
 //! `noplayout-output --channel <id> [--rate 60000/1001] [--dump-paints <dir> [--frames N]
-//! [--dump-crop x,y,w,h]...]`: one per channel; owns the channel clock and, from M2, the NDI
-//! senders (E-040). It never links CEF.
+//! [--dump-crop x,y,w,h]...]`: one per channel; owns the channel clock and the NDI senders
+//! (E-040). It never links CEF.
 //!
 //! M1 (PLAN §7 task 5, §2.4a, §5): `Hello{epoch}` on the machine-wide monotonic clock, then a
 //! pacer thread that at each `T_k` takes the newest paint of the active ring (`Activate`),
-//! converts it once into a FILL+KEY snapshot stamped `tc(k)`, and hands it to one sender
-//! thread per plane (`DumpSink` with `--dump-paints`, else a counting sink); a 10 Hz monitor
-//! raises `SenderStall`/`SenderStuck`, the pacer raises `PaintStall` (K2g). Dump options may
-//! also come from `NOPLAYOUT_DUMP_PAINTS`, `NOPLAYOUT_DUMP_FRAMES`, `NOPLAYOUT_DUMP_CROP`
-//! (`;`-separated rectangles) and `NOPLAYOUT_DUMP_AFTER` (dump once that file exists), so the
-//! engine's children inherit them. If the control socket
-//! closes without a `Shutdown`, exit after 3 s (orphan rule, PLAN §4.2).
-// TODO(M2): NdiSink behind the same lanes; Fill+Alpha single-plane mode. (STATUS.md)
-// TODO(M2): program monitor tap thread (§2.4a; §7 M2 task 5). TODO(M6): divergence thread and
-// `ReplicaDiverged` (§2.4a, §2.13.4; §7 M6 task 1). (STATUS.md)
+//! converts it once, stamps `tc(k)` and hands it to one sender thread per plane (`DumpSink`
+//! with `--dump-paints`, else a counting sink); a 10 Hz monitor raises
+//! `SenderStall`/`SenderStuck`, the pacer raises `PaintStall` (K2g). Dump options may also come
+//! from `NOPLAYOUT_DUMP_PAINTS`, `NOPLAYOUT_DUMP_FRAMES`, `NOPLAYOUT_DUMP_CROP` (`;`-separated
+//! rectangles) and `NOPLAYOUT_DUMP_AFTER` (dump once that file exists), so the engine's
+//! children inherit them. If the control socket closes without a `Shutdown`, exit after 3 s
+//! (orphan rule, PLAN §4.2).
+//!
+//! M2 (§7 M2 tasks 1, 3, 5; M2-D2…D6): NDI runtime detection at start (`Event::NdiRuntime`),
+//! `Down::ConfigureOutput` adds `NdiSink` lanes beside the dump lanes (and replaces them on a
+//! change), `Down::NdiCheckAgain` re-runs detection in this process, and the program monitor
+//! tap sends JPEGs on the socket named by `NOPLAYOUT_MONITOR_NAME` under credits.
+// TODO(M6): divergence thread and `ReplicaDiverged` (§2.4a, §2.13.4; §7 M6 task 1). (STATUS.md)
 
 mod bench;
 mod fault;
+mod ndi_sink;
 mod pacer;
 mod sink;
+mod tap;
 
 use interprocess::local_socket::{Stream, prelude::*};
 use noplayout_frames::clock::{self, Rate};
@@ -181,6 +186,7 @@ fn run() -> Result<ExitCode, String> {
     })?;
     let token = std::env::var(proto::ENV_IPC_TOKEN)
         .map_err(|_| format!("{} is not set", proto::ENV_IPC_TOKEN))?;
+    let monitor_name = std::env::var(proto::ENV_MONITOR_NAME).ok();
     let socket = proto::socket_name(&name).map_err(|e| format!("bad socket name {name}: {e}"))?;
     let stream = Arc::new(
         Stream::connect(socket).map_err(|e| format!("cannot reach the engine at {name}: {e}"))?,
@@ -214,7 +220,7 @@ fn run() -> Result<ExitCode, String> {
             proto: proto::PROTO_VERSION,
             version: env!("CARGO_PKG_VERSION").into(),
             pid: std::process::id(),
-            token,
+            token: token.clone(),
             epoch: ep,
         })))
         .map_err(|_| "control writer stopped".to_owned())?;
@@ -268,9 +274,35 @@ fn run() -> Result<ExitCode, String> {
             clock: Arc::new(pacer::RealClock),
         },
         sinks,
-        ev_tx,
+        ev_tx.clone(),
     )
     .map_err(|e| format!("cannot start the pacer: {e}"))?;
+
+    // The program monitor tap (M2-D6): only with a monitor socket to send to.
+    match &monitor_name {
+        Some(mn) => {
+            if let Err(e) = tap::start_client(pacer.tap.clone(), mn, token, pacer.stats.clone()) {
+                eprintln!("noplayout-output: monitor socket {mn}: {e}; no monitor frames");
+            }
+        }
+        None => eprintln!(
+            "noplayout-output: {} not set; no monitor frames",
+            proto::ENV_MONITOR_NAME
+        ),
+    }
+
+    // NDI (M2-D3, M2-D4): detect the runtime now and report it; senders come with
+    // `ConfigureOutput`.
+    let mut ndi = ndi_sink::NdiState::new(
+        Arc::new(noplayout_ndi::Grafton::new()),
+        opts.rate,
+        pacer.lanes.clone(),
+        pacer.fixed.clone(),
+        pacer.stats.clone(),
+        fault,
+        pacer.block_k.clone(),
+    );
+    let _ = ev_tx.send(ndi.detect());
 
     let mut rx = &*stream;
     let mut last_ping = std::time::Instant::now();
@@ -308,8 +340,16 @@ fn run() -> Result<ExitCode, String> {
             ) => {
                 eprintln!("noplayout-output: renderer-only message ignored");
             }
-            Ok(Down::ConfigureOutput(_) | Down::NdiCheckAgain) => {
-                // TODO(M2): NdiSink and monitor tap (t_2d28b380 worker A).
+            Ok(Down::ConfigureOutput(cfg)) => {
+                pacer.tap.configure(cfg.monitor);
+                for ev in ndi.configure(cfg.ndi) {
+                    let _ = ev_tx.send(ev);
+                }
+            }
+            Ok(Down::NdiCheckAgain) => {
+                for ev in ndi.check_again() {
+                    let _ = ev_tx.send(ev);
+                }
             }
             Ok(Down::Shutdown) => {
                 eprintln!("noplayout-output: channel {channel} shutting down");
@@ -326,14 +366,16 @@ fn run() -> Result<ExitCode, String> {
         }
     };
     pacer.control.stop.store(true, Ordering::Relaxed);
-    for (_, lane) in &pacer.lanes {
-        lane.stop();
-    }
+    ndi.stop();
+    pacer.lanes.stop_all();
+    pacer.tap.stop();
     // Let the sender threads close their sinks.
     std::thread::sleep(Duration::from_millis(100));
     Ok(code)
 }
 
+#[cfg(test)]
+mod ndi_tests;
 #[cfg(test)]
 mod oracle_tests;
 #[cfg(test)]
