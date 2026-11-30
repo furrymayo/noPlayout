@@ -153,9 +153,17 @@ supervisor changes for this.
   rule); runtime reports during a long action and during replay (vitest); `in_flight` bookkeeping in
   `ChannelState`; promotion mid-action commits the promoted page's live result; K3b still fires for a
   poison action and a beating standby at the end of the window is K3a and promotable.
-- Tests (conformance): `recovery/kill-mid-intro`: K1 and K2 about 800 ms into the ≈ 1,400 ms
+- Tests (conformance): `recovery/kill-mid-intro-{k2,k1}`: K2 and K1 about 800 ms into the ≈ 1,400 ms
   `bball-matchup` intro → warm path, the `playAction` committed 200 with `currentStep: 0`, the frame
-  oracle live afterwards; `recovery/poison-action` unchanged (still K3b).
+  oracle live afterwards; each run records that the play was still unanswered at the kill
+  (`playPendingAtKill`) and that the standby was still before it, and fails otherwise.
+  `recovery/k3a-mid-intro`: the active alone stalled (`hang 3000`, a control-socket fault, not a
+  journaled action) 800 ms into the `long-intro` fixture's 4 s intro → K3a with the play outstanding
+  on both pages, the D-030 watch, the standby beating at the window's end → K3a, warm, onto the
+  standby still mid-intro; play 200 at step 0, nothing quarantined. Its detection is ≈ 1.5 s of
+  silence by D-030's design, so no fail line is applied to it. The matchup's intro is too short for
+  this case (the standby gets past the action before the window ends; that K3a was warm under the
+  old rule too). `recovery/poison-action` unchanged (still K3b).
 - S7a: new kind `kill-mid-intro` (×20 like the others), K2 at the matchup intro start + 800 ms on the
   Basketball on-air set. Judged by ADR 0068's rules with two additions specific to this kind: every run
   must take the warm path (a cold restore of ≈ 330 ms would otherwise pass a time line), and its fail
