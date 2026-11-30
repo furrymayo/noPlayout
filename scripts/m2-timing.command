@@ -14,11 +14,16 @@
 # this script; the last line printed is DONE.
 #
 # Knobs (environment): FRAMES (per S1b row; default 10 minutes at each rate, PLAN §5.6),
-# S1B_MODE (A|B, the mode for the eight-format pass; default A), SKIP_S1B=1, SKIP_FORMATS=1 (only
-# the four A/B rows), SKIP_S7B=1, SKIP_S3=1, SKIP_FAULTS=1, S7B_RUNS (default 20), S7B_KINDS
-# (comma list, e.g. K1,K5; default all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30),
-# REFERENCE=1 (only on the reference machine, D-020: verdicts against the fail lines instead of
-# "provisional"; refused outside an Aqua session), KEEP_TMP=1.
+# S1B_MODE (A|B, the mode for the eight-format pass; default A), S1B_VARIANTS (space-separated
+# pacing variants to run every S1b row under, ADR 0085/0087, the same tokens as the M1 kit's
+# S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with an optional `+pin`; default `qos`, the
+# engine's defaults; e.g. `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and
+# records `variant`, `rtPolicy`, `cefPin` per row; S7b and the fault check always run the
+# default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), SKIP_S7B=1,
+# SKIP_S3=1, SKIP_FAULTS=1, S7B_RUNS (default 20), S7B_KINDS (comma list, e.g. K1,K5; default
+# all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30), REFERENCE=1 (only on the reference machine,
+# D-020: verdicts against the fail lines instead of "provisional"; refused outside an Aqua
+# session), KEEP_TMP=1.
 # With the defaults it loads the machine for about 2 h 30 min (S1b 4 × 10 min + 8 × 10 min,
 # S7b about 35 min, S3 and the fault check about 10 min). Run it between shows only.
 # TODO(M6): Windows and Linux equivalents (their timing rows are `pending (D-019)` until the
@@ -85,9 +90,15 @@ NDI_VERSION=$(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1 | sed '
 # S1B_MODE. Formats are rates here: 1080p/2160p geometry is M4's settings store (TODO(M4): the
 # channel format is 1080p until then, so the 2160p rows run at 1080p geometry and say so).
 S1B="[]"
+# Pacing variants (ADR 0085, ADR 0087). A token is `<rt-policy>[+pin]`; the mapping to
+# NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES is the twin of the S1A_VARIANTS loop in
+# m1-timing.command (kept in step by hand: four lines are smaller than a shared helper the kit
+# would have to ship). S7b and the fault check run the default variant (both variables unset:
+# `qos`, no pin) and record it as `variant`/`rtPolicy`/`cefPin` beside their results.
+DEFAULT_VARIANT='"variant":"qos","rtPolicy":"qos","cefPin":false'
 if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   rows=()
-  s1b_row() { # <mode> <rate> <label> [geometry note]
+  s1b_row() { # <mode> <rate> <label> [geometry note]; reads variant, rt, pin from the loop below
     local mode=$1 rate=$2 label=$3 note=${4:-}
     local n=${FRAMES:-}
     if [ -z "$n" ]; then
@@ -95,27 +106,32 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
         60000/1001) n=35964 ;; 50) n=30000 ;; 30000/1001) n=17982 ;; 25) n=15000 ;; *) n=30000 ;;
       esac
     fi
-    echo "s1b: $label mode $mode rate $rate, $n frames${note:+ ($note)}"
-    export NOPLAYOUT_RATE=$rate
+    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin)${note:+ ($note)}"
+    export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin
     local R
     R=$(PORT=18690 NDI_LAYOUT=fill-alpha bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
-    unset NOPLAYOUT_RATE
+    unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"geometryNote\":$(json_str "$note"),\"report\":$R}")
-    mv "$TMPDIR/np-ndi-oracle-$mode" "$OUT/s1b-${label// /_}-$mode" 2>/dev/null
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"geometryNote\":$(json_str "$note"),\"report\":$R}")
+    mv "$TMPDIR/np-ndi-oracle-$mode" "$OUT/s1b-${label// /_}-$mode-$variant" 2>/dev/null
   }
-  for rate in 60000/1001 50; do
-    for mode in A B; do s1b_row "$mode" "$rate" "1080p${rate%%/*}"; done
+  for variant in ${S1B_VARIANTS:-qos}; do
+    rt=${variant%%+*}
+    pin=0
+    case "$variant" in *+pin) pin=1 ;; esac
+    for rate in 60000/1001 50; do
+      for mode in A B; do s1b_row "$mode" "$rate" "1080p${rate%%/*}"; done
+    done
+    if [ "${SKIP_FORMATS:-0}" != 1 ]; then
+      # The eight formats of PLAN §2.10.1 in the chosen mode (1080p and 2160p × 59.94, 50, 29.97, 25).
+      for f in "1080p59.94 60000/1001" "1080p50 50" "1080p29.97 30000/1001" "1080p25 25"; do
+        s1b_row "$S1B_MODE" "${f#* }" "${f% *}"
+      done
+      for f in "2160p59.94 60000/1001" "2160p50 50" "2160p29.97 30000/1001" "2160p25 25"; do
+        s1b_row "$S1B_MODE" "${f#* }" "${f% *}" "TODO(M4): 1080p geometry; the channel format is fixed until the settings store"
+      done
+    fi
   done
-  if [ "${SKIP_FORMATS:-0}" != 1 ]; then
-    # The eight formats of PLAN §2.10.1 in the chosen mode (1080p and 2160p × 59.94, 50, 29.97, 25).
-    for f in "1080p59.94 60000/1001" "1080p50 50" "1080p29.97 30000/1001" "1080p25 25"; do
-      s1b_row "$S1B_MODE" "${f#* }" "${f% *}"
-    done
-    for f in "2160p59.94 60000/1001" "2160p50 50" "2160p29.97 30000/1001" "2160p25 25"; do
-      s1b_row "$S1B_MODE" "${f#* }" "${f% *}" "TODO(M4): 1080p geometry; the channel format is fixed until the settings store"
-    done
-  fi
   S1B="[$(IFS=,; echo "${rows[*]}")]"
 elif [ "${SKIP_S1B:-0}" != 1 ]; then
   S1B='{"skipped":"no NDI runtime"}'
@@ -128,6 +144,8 @@ fi
 # runtime. The test binaries are built by `cargo xtask kit`.
 FAULTS='"skipped"'
 if [ "${SKIP_FAULTS:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
+  unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
+  echo "faults: default pacing variant qos (rt qos, pin 0)"
   echo "faults: in-process (NdiSink + receiver oracle)"
   "$BIN/tests/noplayout-output-tests" ndi_oracle_tests --test-threads=1 --nocapture >"$OUT/faults-inprocess.log" 2>&1
   F1=$?
@@ -140,7 +158,7 @@ if [ "${SKIP_FAULTS:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   echo "faults: end-to-end exit $F2"
   reports=$(grep -E '^(clean|repeat|skip|back|keyprev|tear|tcbump|freeze|block): \{' "$OUT/faults-e2e.log" |
     sed 's/^\([a-z]*\): /{"case":"\1","report":/; s/$/}/' | paste -sd, -)
-  FAULTS="{\"inProcessExit\":$F1,\"endToEndExit\":$F2,\"session\":$(json_str "$SESSION"),\"endToEnd\":[${reports}],\"note\":\"timing rows of the end-to-end cases are asserted only in strict mode; in-process cases assert exact sets\"}"
+  FAULTS="{\"inProcessExit\":$F1,\"endToEndExit\":$F2,\"session\":$(json_str "$SESSION"),$DEFAULT_VARIANT,\"endToEnd\":[${reports}],\"note\":\"timing rows of the end-to-end cases are asserted only in strict mode; in-process cases assert exact sets\"}"
 elif [ "${SKIP_FAULTS:-0}" != 1 ]; then
   FAULTS='{"skipped":"no NDI runtime"}'
 fi
@@ -234,7 +252,8 @@ if [ "${SKIP_S7B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   [ "$REF" = 1 ] && ref=--reference
   kinds=""
   if [ -n "${S7B_KINDS:-}" ]; then kinds="--kinds $S7B_KINDS"; fi
-  echo "s7b: ${S7B_RUNS:-20} runs per kind (${S7B_KINDS:-all kinds}), K5 ${S7B_K5:-1}, K6 ${S7B_K6:-1}, ${ref:-provisional}"
+  unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
+  echo "s7b: ${S7B_RUNS:-20} runs per kind (${S7B_KINDS:-all kinds}), K5 ${S7B_K5:-1}, K6 ${S7B_K6:-1}, ${ref:-provisional}, default pacing variant qos (rt qos, pin 0)"
   # shellcheck disable=SC2086 # $ref and $kinds are empty or fixed words
   "$BIN/noplayout-conformance" s7b --bin "$BIN" --host "$BIN/host" --fixtures "$KIT/fixtures" \
     --work "$TMPDIR/s7b" --runs "${S7B_RUNS:-20}" --k5 "${S7B_K5:-1}" --k6 "${S7B_K6:-1}" \
@@ -245,8 +264,9 @@ elif [ "${SKIP_S7B:-0}" != 1 ]; then
   S7B='{"skipped":"no NDI runtime"}'
 fi
 
-printf '{"kit":"noplayout-m2-timing","stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"s1b":%s,"s1bFormatsMode":"%s","faults":%s,"s3":%s,"s7b":%s,"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
-  "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$S1B" "$S1B_MODE" "$FAULTS" "$S3" "$S7B" >"$OUT/results.json"
+# s7b is the conformance tool's own JSON; the variant it ran under sits beside it (s7bVariant).
+printf '{"kit":"noplayout-m2-timing","stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"s1b":%s,"s1bFormatsMode":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
+  "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$S1B" "$S1B_MODE" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" >"$OUT/results.json"
 [ "${KEEP_TMP:-0}" = 1 ] || rm -rf "$TMPDIR"
 echo "results: $OUT/results.json"
 echo DONE

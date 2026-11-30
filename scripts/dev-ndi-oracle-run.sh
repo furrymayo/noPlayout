@@ -8,6 +8,9 @@
 # NOPLAYOUT_HOST_DIR. Exit: the receiver's (0 pass, 1 fail, 2 error, 3 no NDI runtime).
 # Timing numbers from a gateway/SSH shell on a Mac with timer coalescing are not evidence; the
 # S1b harness runs this from the kit's m2-timing.command in an Aqua session.
+# Pacing variants (ADR 0085, ADR 0087) pass through the environment like dev-oracle-run.sh:
+# NOPLAYOUT_RT_POLICY=qos|tc-pacer|tc-both and NOPLAYOUT_CEF_PIN_FRAMES=1 reach the engine's
+# children; engine.log shows what each process got ("thread policy variant", "compositor pin").
 set -u
 cd "$(dirname "$0")/.." || exit 2
 MODE=${1:-A}

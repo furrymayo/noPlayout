@@ -43,10 +43,12 @@ compare runs.
    keeps its M1 name (`noplayout-m1-kit-<target>`): Caleb's scripts and the result files refer
    to it.
 5. **Results schema.** `{"kit":"noplayout-m2-timing", stamp, machine{…, session, label},
-   ndiRuntime, timer, s1b[{label, mode, rate, frames, geometryNote, report}], s1bFormatsMode,
-   faults{inProcessExit, endToEndExit, endToEnd[{case, report}]}, s3{bench, channels[],
-   secondStream}, s7b{…}, pending{windows, linux}}`. Windows and Linux rows are
-   `pending (D-019)`; their scripts are `TODO(M6)`.
+   ndiRuntime, timer, s1b[{label, mode, rate, frames, variant, rtPolicy, cefPin, geometryNote,
+   report}], s1bFormatsMode, faults{inProcessExit, endToEndExit, variant, rtPolicy, cefPin,
+   endToEnd[{case, report}]}, s3{bench, channels[], secondStream}, s7b{…}, s7bVariant{variant,
+   rtPolicy, cefPin}, pending{windows, linux}}`. The variant fields are ADR 0087 §3's
+   (`S1B_VARIANTS`, the same tokens as `S1A_VARIANTS`; S7b and the fault check always run the
+   default). Windows and Linux rows are `pending (D-019)`; their scripts are `TODO(M6)`.
 
 ## Consequences
 
