@@ -14,10 +14,10 @@ use noplayout_proto::DriveMode;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-const W: u32 = 640;
-const H: u32 = 480;
+pub(super) const W: u32 = 640;
+pub(super) const H: u32 = 480;
 
-struct Painter {
+pub(super) struct Painter {
     w: Writer,
     next: u64,
     epoch: u64,
@@ -26,7 +26,11 @@ struct Painter {
     frozen_s: u64,
 }
 
-struct Virtual {
+/// The test clock: virtual (the dump tests, as fast as the sinks allow) or paced in real time
+/// (the NDI receiver tests, so the SDK and the receiver see frames at the channel's rate)
+/// while the painter stays deterministic either way: one paint per slot at `T_k − P/2`,
+/// published before the pacer wakes.
+pub(super) struct Virtual {
     now: Mutex<u64>,
     painter: Mutex<Painter>,
     lanes: OnceLock<Vec<(Plane, Arc<Lane>)>>,
@@ -35,6 +39,45 @@ struct Virtual {
     block: Option<Plane>,
     /// The one `submit` (its `in_flight_since`) the Block injection holds; no other is exempt.
     blocked_submit: Mutex<Option<u64>>,
+    /// Real pacing: `(virtual epoch, real instant it maps to)`.
+    pace: Option<(u64, Instant)>,
+}
+
+impl Virtual {
+    /// A clock whose painter writes `ring` (created here, `W`×`H`, 3 slots).
+    pub(super) fn new(
+        ring: &str,
+        epoch: u64,
+        fault: Option<Fault>,
+        freeze_at: Option<u64>,
+        real_pace: bool,
+    ) -> Arc<Virtual> {
+        Arc::new(Virtual {
+            now: Mutex::new(epoch),
+            painter: Mutex::new(Painter {
+                w: Writer::create(ring, 3, W, H).unwrap(),
+                next: 1,
+                epoch,
+                freeze_at,
+                frozen_s: 0,
+            }),
+            lanes: OnceLock::new(),
+            block: match fault {
+                Some(Fault {
+                    kind: Kind::Block(p, _),
+                    ..
+                }) => Some(p),
+                _ => None,
+            },
+            blocked_submit: Mutex::new(None),
+            pace: real_pace.then(|| (epoch, Instant::now())),
+        })
+    }
+
+    /// The lanes whose sinks each slot waits for (set once the pacer and its lanes exist).
+    pub(super) fn set_lanes(&self, lanes: Vec<(Plane, Arc<Lane>)>) {
+        let _ = self.lanes.set(lanes);
+    }
 }
 
 impl pacer::Clock for Virtual {
@@ -61,7 +104,16 @@ impl pacer::Clock for Virtual {
                 std::thread::sleep(Duration::from_micros(200));
             }
         }
-        std::thread::sleep(Duration::from_millis(2));
+        match self.pace {
+            Some((epoch, origin)) => {
+                let deadline = origin + Duration::from_nanos(t.saturating_sub(epoch));
+                let now = Instant::now();
+                if deadline > now {
+                    std::thread::sleep(deadline - now);
+                }
+            }
+            None => std::thread::sleep(Duration::from_millis(2)),
+        }
         let rate = Rate::P5994;
         let lead = rate.period_ns() / 2;
         let mut p = self.painter.lock().unwrap();
@@ -97,25 +149,7 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
     let dir = std::env::temp_dir().join(format!("np-oracle-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let epoch = 1_000_000_000_000u64;
-    let virt = Arc::new(Virtual {
-        now: Mutex::new(epoch),
-        painter: Mutex::new(Painter {
-            w: Writer::create(&ring, 3, W, H).unwrap(),
-            next: 1,
-            epoch,
-            freeze_at,
-            frozen_s: 0,
-        }),
-        lanes: OnceLock::new(),
-        block: match fault {
-            Some(Fault {
-                kind: Kind::Block(p, _),
-                ..
-            }) => Some(p),
-            _ => None,
-        },
-        blocked_submit: Mutex::new(None),
-    });
+    let virt = Virtual::new(&ring, epoch, fault, freeze_at, false);
     let crops = layout::crops(W, H);
     let sinks: Vec<(Plane, Box<dyn FrameSink>)> = [Plane::Fill, Plane::Key]
         .into_iter()
@@ -140,7 +174,7 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
         tx,
     )
     .unwrap();
-    let _ = virt.lanes.set(pacer::lane_pairs(&p));
+    virt.set_lanes(pacer::lane_pairs(&p));
     *p.control.activate.lock().unwrap() = Some((ring.clone(), 3, DriveMode::A));
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut events = Vec::new();

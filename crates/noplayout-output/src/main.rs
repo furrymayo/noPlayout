@@ -375,6 +375,8 @@ fn run() -> Result<ExitCode, String> {
 }
 
 #[cfg(test)]
+mod ndi_oracle_tests;
+#[cfg(test)]
 mod ndi_tests;
 #[cfg(test)]
 mod oracle_tests;
