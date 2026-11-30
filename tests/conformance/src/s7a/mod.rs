@@ -89,7 +89,7 @@ impl Kind {
         }
     }
 
-    fn parse(s: &str) -> Option<Kind> {
+    pub fn parse(s: &str) -> Option<Kind> {
         Kind::ALL
             .into_iter()
             .find(|k| k.label().eq_ignore_ascii_case(s))
@@ -116,11 +116,11 @@ impl Kind {
         }
     }
 
-    fn standby(self) -> bool {
+    pub fn standby(self) -> bool {
         self != Kind::Cold
     }
 
-    fn scene(self) -> Scene {
+    pub fn scene(self) -> Scene {
         if self == Kind::K2gStatic {
             Scene::Static
         } else {
@@ -467,10 +467,11 @@ pub fn signal(pid: u32, sig: &str) -> Result<(), String> {
 }
 
 /// Inject `kind` into the active renderer. Returns `t0` and a stopped process to reap after.
+/// (S7b injects into the same engine from its receiver-side channel.)
 #[cfg(unix)]
-pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
+pub fn inject(e: &Engine, kind: Kind) -> Result<(u64, Option<u32>), String> {
     let active = || {
-        ch.sup()["activePid"]
+        e.supervisor().unwrap_or(Value::Null)["activePid"]
             .as_u64()
             .map(|p| p as u32)
             .ok_or("no active renderer pid".to_string())
@@ -478,17 +479,17 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
     match kind {
         Kind::K1 | Kind::Cold => {
             let t0 = now_ns();
-            ch.e.ctl(&["kill-renderer"])?;
+            e.ctl(&["kill-renderer"])?;
             Ok((t0, None))
         }
         Kind::K3a => {
             let t0 = now_ns();
-            ch.e.ctl(&["hang", "3000"])?;
+            e.ctl(&["hang", "3000"])?;
             Ok((t0, None))
         }
         Kind::K4 => {
             let t0 = now_ns();
-            ch.e.ctl(&["hang-ui", "1500"])?;
+            e.ctl(&["hang-ui", "1500"])?;
             Ok((t0, None))
         }
         Kind::K2 => {
@@ -539,7 +540,7 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
 }
 
 #[cfg(not(unix))]
-pub fn inject(_ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
+pub fn inject(_e: &Engine, kind: Kind) -> Result<(u64, Option<u32>), String> {
     // pending (D-019): Windows injection (TerminateProcess, NtSuspendProcess) comes with the
     // post-air Windows timing runs (TODO(M6), STATUS.md).
     Err(format!(
@@ -641,7 +642,7 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     let n = before["records"].as_array().map_or(0, Vec::len);
     r.indicator = before["standbyIndicator"].as_str().unwrap_or("").to_owned();
     r.eligibility = before["standbyEligibility"].clone();
-    let (t0, stopped) = match inject(ch, kind) {
+    let (t0, stopped) = match inject(&ch.e, kind) {
         Ok(x) => x,
         Err(e) => {
             r.error = Some(e);
@@ -703,7 +704,7 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     r
 }
 
-fn pct(v: &[f64], p: f64) -> Option<f64> {
+pub fn pct(v: &[f64], p: f64) -> Option<f64> {
     if v.is_empty() {
         return None;
     }

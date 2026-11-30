@@ -2728,6 +2728,7 @@ version = "0.0.1"
 dependencies = [
  "noplayout-core",
  "noplayout-frames",
+ "noplayout-ndi",
  "noplayout-oracle",
  "png",
  "serde_json",
@@ -2788,6 +2789,8 @@ dependencies = [
 name = "noplayout-oracle"
 version = "0.0.1"
 dependencies = [
+ "noplayout-frames",
+ "noplayout-ndi",
  "serde",
  "serde_json",
 ]

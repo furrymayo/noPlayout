@@ -11,6 +11,9 @@ publish = false
 noplayout-core.workspace = true
 noplayout-frames.workspace = true
 noplayout-oracle.workspace = true
+# S7b (M2 task 9): runtime detection for the skip line and the informational same-name
+# second sender; the receiver itself is the separate `noplayout-oracle receive` process.
+noplayout-ndi.workspace = true
 png.workspace = true
 serde_json.workspace = true
 tungstenite.workspace = true

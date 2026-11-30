@@ -11,6 +11,7 @@ mod inconclusive;
 mod pixels;
 mod recovery;
 mod s7a;
+mod s7b;
 #[cfg(test)]
 mod tests;
 mod witness;
@@ -247,11 +248,47 @@ fn s7a_main(raw: &[String]) -> Result<bool, String> {
     r
 }
 
+/// `s7b [--bin DIR] [--host DIR] [--fixtures DIR] [--work DIR] [harness args…]`: recovery at an
+/// NDI receiver (M2 task 9); the kit passes its own `bin/`, `host/` and `fixtures/`.
+fn s7b_main(raw: &[String]) -> Result<bool, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = root.canonicalize().unwrap_or(root);
+    let mut p = s7a::Paths {
+        bin: std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .ok_or("cannot locate the binaries")?,
+        host: root.join("web/dist/host"),
+        fixtures: root.join("fixtures"),
+        work: std::env::temp_dir().join(format!("np-s7b-{}", std::process::id())),
+    };
+    let mut rest = Vec::new();
+    let mut it = raw.iter();
+    while let Some(s) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{s} needs a value"));
+        match s.as_str() {
+            "--bin" => p.bin = val()?.into(),
+            "--host" => p.host = val()?.into(),
+            "--fixtures" => p.fixtures = val()?.into(),
+            "--work" => p.work = val()?.into(),
+            _ => rest.push(s.clone()),
+        }
+    }
+    let r = s7b::main(&p, &rest);
+    if std::env::var_os("NOPLAYOUT_S7B_KEEP").is_none() {
+        let _ = std::fs::remove_dir_all(&p.work);
+    }
+    r
+}
+
 fn run() -> Result<bool, String> {
     // `noplayout-conformance s7a …`: the paint-level recovery spike (own arguments, own JSON).
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("s7a") {
         return s7a_main(&raw[1..]);
+    }
+    if raw.first().map(String::as_str) == Some("s7b") {
+        return s7b_main(&raw[1..]);
     }
     let a = args()?;
     let out = a.root.join("target/conformance");

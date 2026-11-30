@@ -1,6 +1,7 @@
 //! `noplayout-output --channel <id> [--rate 60000/1001] [--dump-paints <dir> [--frames N]
 //! [--dump-crop x,y,w,h]...]`: one per channel; owns the channel clock and the NDI senders
-//! (E-040). It never links CEF.
+//! (E-040). It never links CEF. `--bench-timer`, `--bench-s2` and `--bench-monitor` are the
+//! kit's probes (S1/S2/S3) and exit at once.
 //!
 //! M1 (PLAN §7 task 5, §2.4a, §5): `Hello{epoch}` on the machine-wide monotonic clock, then a
 //! pacer thread that at each `T_k` takes the newest paint of the active ring (`Activate`),
@@ -168,6 +169,10 @@ fn run() -> Result<ExitCode, String> {
     }
     if args.first().is_some_and(|a| a == "--bench-s2") {
         println!("{}", bench::run(120)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if args.first().is_some_and(|a| a == "--bench-monitor") {
+        println!("{}", bench::monitor(120)?);
         return Ok(ExitCode::SUCCESS);
     }
     let opts = parse_options(&args, |k| std::env::var(k).ok())?;
@@ -374,6 +379,8 @@ fn run() -> Result<ExitCode, String> {
     Ok(code)
 }
 
+#[cfg(test)]
+mod ndi_oracle_tests;
 #[cfg(test)]
 mod ndi_tests;
 #[cfg(test)]

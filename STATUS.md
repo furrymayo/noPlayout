@@ -50,6 +50,67 @@ Deliberate limits of part B, each marked in code:
 - No "Send test pattern" button in the app: UI.md rev 4 places it only in the wizard's Test step
   (§1.4, M4); the route and `ctl test-pattern` are the M2 ways to drive it.
 
+**Part C, receiver-side oracle, S1b/S7b/S3 harness (t_2d28b380, branch `m2/c-oracle`; ADRs
+0094–0098).** `noplayout-oracle receive --name … [--layout fill-alpha|fill-key] [--fill …]
+--mode A|B [--rate] [--frames N] [--warmup 120] [--stream FILE]` (ADR 0094) is the receiver
+mode of the oracle: a grafton receiver on `NOPLAYOUT <name>` or `… FILL` + `… KEY`, pixels and
+timecodes only, the dump path's analysis plus the receiver rows (geometry, `FrameRate`, FourCC,
+arrival gaps > 2 periods on the receiver's clock, FILL/KEY `(n, tc)` equality, the alpha round
+trip on the ramp by declared fill type with the KEY alpha read as luminance, `incomplete`), the
+same JSON keys plus a `receiver` object; `--stream` writes one line per received frame for
+S7b. Tests: synthetic wire frames for every M2-D1 row trip each receiver detector (unit);
+`noplayout-output`'s `ndi_oracle_tests` run the eight injected faults through the real pacer,
+lanes and `NdiSink` on the real runtime with the oracle's receiver in-process on the dump
+tests' deterministic painter, real-paced; `crates/noplayout-oracle/tests/ndi_oracle.rs` runs a
+real engine, CEF renderer, output and the receiver as a separate process, the faults from a
+`fault-inject` output and injection 7 from the fixture's new `freeze` custom action (ADR 0095);
+timing rows there are asserted only with `NOPLAYOUT_ORACLE_STRICT=1` (shells coalesce timers).
+Both print `skipped: NDI runtime not found (searched …)` and pass without a runtime (CI).
+Harness: `noplayout-conformance s7b` (ADR 0096) = S7a's matrix + K5 slow / stuck + K6 with t1
+at the receiver (`docs/spikes/S7b-recovery-at-receiver.md`); `scripts/m2-timing.command` with
+`RUN-{ALL,S1B,S1B-QUICK,S7B,S3-AND-FAULTS}.command` (ADR 0097; `docs/spikes/S1b-receiver-pacing.md`,
+`S3-monitor-cost.md`, ADR 0098); `cargo xtask kit` ships the fault-inject output
+(`bin/fault-inject/`) and the two test executables (`bin/tests/`); `noplayout-output
+--bench-monitor` is S3's encode probe.
+
+**Verified on the M2 mini (NDI 6.3.2.0, SSH session, function check only, 2026-11-30):** the
+in-process test's **eight injected faults each fail with exactly the dump path's detector set
+at the receiver** (plus `fillKeyTimecode` for KEY-from-previous-paint and the KEY plane's
+arrival gap for the 300 ms block, with `SenderStall` on the KEY sender only and
+`pair_partial > 0`); the end-to-end run at 1080p59.94 decoded 1,800 of 1,800 frames with 0
+unreadable / tears / key mismatches / ramp errors and the `key-prev` fault tripped
+`keyMismatch` + `fillKeyTimecode`; one S1b row (B, 50, 2 min, 6,000 frames) decoded clean with
+1 receiver and the output's counters agreeing with the oracle. Its timing rows (1,642
+repeat/skip pairs at 50 Hz, lag band 60 ms; A: 4 repeats, 3 skips, band 37.7 ms) are a
+coalescing session's, not evidence, and consistent with S1a's findings.
+
+**Finding for Franky (ADR 0094 §Consequences): the alpha round trip cannot hold to 1 LSB
+through SpeedHQ as specified.** On the mini full white reads back 254.33 (BGRX) / 252.33
+(BGRA) as cell means while the KEY luminance is within 1 LSB, so the re-premultiplied ramp
+is off by up to 1.58 LSB (FILL + KEY Unshaped), 1.67 (Shaped) and 2.67 (Fill+Alpha
+Unshaped), growing with `a`. The threshold was **not widened**: the clean runs of both
+receiver tests fail on the reference machine on `alphaRoundTrip` alone (every other row of
+the decode is exact), and the fault cases set that row aside so detectors stay verifiable.
+Options in the ADR: a measured tolerance, a check against the received white, or `pending`.
+
+Deliberate limits of part C, each marked in code or in the results:
+- `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
+  format is fixed until the settings store) and say so per row; they are rate rows, never a
+  2160p pass.
+- `TODO(M6)` `m2-timing.command`: no Windows or Linux kit; their S1b/S7b/S3 rows are
+  `pending (D-019)` in every results file.
+- `TODO(M3)` S3's second 480 × 270 stream is a labelled stand-in (the preview tap has no
+  publisher, M2-D6); ADR 0098.
+- S7b was not exercised on the mini in this card (the ≤ 10 min function-check budget went to
+  S1b and the fault check); its first numbers come with the reference run.
+- The e2e fault cases fire output-side faults at slot 1200 after the first paint (about 20 s)
+  so they land inside the receiver's judged window; a machine that takes much longer to put
+  the page on air would need `NOPLAYOUT_NDI_ORACLE_FRAMES` raised (the case then reports the
+  injection as not fired).
+- Defects seen in A/B code while running: none in `NdiSink`, the engine or the health JSON;
+  the engine's `supervisor.rs` still carries `TODO(M2): K5 slow/stuck against NdiSink, S7b
+  timings` (engine code, not touched here).
+
 ## M1 progress (not complete)
 
 Task 1 implements the engine library API in `noplayout_core::library::Library`:
