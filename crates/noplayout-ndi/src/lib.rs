@@ -627,8 +627,15 @@ mod tests {
                 println!("{}", skipped_line(&m));
                 assert!(!m.searched.is_empty(), "{m}");
                 assert_eq!(m.detail, RUNTIME_MISSING_DETAIL);
+                // The runtime's file name differs per OS: libndi.{dylib,so} on macOS/Linux,
+                // Processing.NDI.Lib.x64.dll on Windows (CI run 46513173552).
+                let runtime_file = if cfg!(windows) {
+                    "Processing.NDI.Lib"
+                } else {
+                    "libndi"
+                };
                 assert!(
-                    m.searched.iter().any(|s| s.contains("libndi")),
+                    m.searched.iter().any(|s| s.contains(runtime_file)),
                     "{:?}",
                     m.searched
                 );
