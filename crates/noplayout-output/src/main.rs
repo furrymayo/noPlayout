@@ -22,6 +22,7 @@ mod bench;
 mod fault;
 mod ndi_sink;
 mod pacer;
+mod select;
 mod sink;
 mod tap;
 
@@ -378,5 +379,7 @@ fn run() -> Result<ExitCode, String> {
 mod ndi_tests;
 #[cfg(test)]
 mod oracle_tests;
+#[cfg(test)]
+mod select_tests;
 #[cfg(test)]
 mod tests;
