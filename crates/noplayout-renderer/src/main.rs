@@ -154,12 +154,51 @@ fn hang_script(ms: u32) -> String {
     format!("(()=>{{const e=performance.now()+{ms};while(performance.now()<e){{}}}})()")
 }
 
+/// The begin-frame thread's hand-off to the CEF UI thread (ADR 0085). The thread raises
+/// `due` at `T_k − lead` and wakes the main loop; the main loop issues the begin-frame at the
+/// top of its next iteration, before any other wake, so a begin-frame never queues behind
+/// engine events. Two deadlines that fall due inside one long pump collapse into one issue
+/// (CEF drops a begin-frame that arrives while one is pending anyway, #4311). The issue
+/// lateness against the deadline is what the page's rAF timestamp jitters by (the mode-A lag
+/// band's between-steps component), so its per-second maximum is reported.
+#[derive(Default)]
+pub struct BeginFrameDue {
+    due: AtomicBool,
+    deadline_ns: AtomicU64,
+    pub collapsed: AtomicU64,
+    pub late_max_ns: AtomicU64,
+    pub issued: AtomicU64,
+}
+
+impl BeginFrameDue {
+    /// On the begin-frame thread: slot `k`'s deadline arrived.
+    fn raise(&self, deadline_ns: u64) {
+        self.deadline_ns.store(deadline_ns, Ordering::Relaxed);
+        if self.due.swap(true, Ordering::AcqRel) {
+            self.collapsed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// On the UI thread: take a pending begin-frame, recording how late it is issued.
+    fn take(&self, now_ns: u64) -> bool {
+        if !self.due.swap(false, Ordering::AcqRel) {
+            return false;
+        }
+        let late = now_ns.saturating_sub(self.deadline_ns.load(Ordering::Relaxed));
+        self.late_max_ns.fetch_max(late, Ordering::Relaxed);
+        self.issued.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+}
+
 /// Mode A begin-frame thread (PLAN §2.4, §5.2): deadlines `T_k − lead` from the output epoch,
-/// every slot while active, every 6th while standby. Runs at elevated priority.
+/// every slot while active, every 6th while standby. Runs under the timing-thread policy
+/// variant (ADR 0087; `qos` by default).
 fn spawn_begin_frames(
     cfg: &proto::RendererConfig,
     active: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    due: Arc<BeginFrameDue>,
     wake: mpsc::Sender<Wake>,
 ) -> std::io::Result<()> {
     let rate = clock::Rate {
@@ -170,17 +209,25 @@ fn spawn_begin_frames(
     std::thread::Builder::new()
         .name("begin-frame".into())
         .spawn(move || {
-            if !clock::elevate_current_thread() {
-                eprintln!("noplayout-renderer: begin-frame thread runs at normal priority");
-            }
+            let policy = clock::RtPolicy::from_env();
+            let got = clock::elevate_timing_thread(
+                policy,
+                clock::TimingThread::BeginFrame,
+                rate.period_ns(),
+            );
+            eprintln!(
+                "noplayout-renderer: begin-frame thread policy variant {} -> {got}",
+                policy.name()
+            );
             let mut k = clock::k_at_or_after(epoch, clock::mono_ns() + lead, rate);
             while !stop.load(Ordering::Relaxed) {
                 let deadline = clock::t_k(epoch, k, rate).saturating_sub(lead);
                 clock::wait_until(deadline);
-                if (active.load(Ordering::Relaxed) || k.is_multiple_of(6))
-                    && wake.send(Wake::BeginFrame).is_err()
-                {
-                    return;
+                if active.load(Ordering::Relaxed) || k.is_multiple_of(6) {
+                    due.raise(deadline);
+                    if wake.send(Wake::BeginFrame).is_err() {
+                        return;
+                    }
                 }
                 // Never burst: after a stall, continue from the next future slot.
                 k = (k + 1).max(clock::k_at_or_after(epoch, clock::mono_ns() + lead, rate));
@@ -292,6 +339,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 
     let active = Arc::new(AtomicBool::new(false));
     let mut stop = Arc::new(AtomicBool::new(false));
+    let due = Arc::new(BeginFrameDue::default());
+    eprintln!(
+        "noplayout-renderer: compositor pin ({}) {}",
+        cef_host::ENV_CEF_PIN_FRAMES,
+        if cef_host::pin_frames_from_env() {
+            "on: run-all-compositor-stages-before-draw"
+        } else {
+            "off"
+        }
+    );
     let mut config: Option<proto::RendererConfig> = None;
     let mut orphaned_at: Option<Instant> = None;
     let mut next_pump = Instant::now();
@@ -319,13 +376,17 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         let timeout = next_pump.saturating_duration_since(Instant::now());
         let woke = wake.recv_timeout(timeout);
         let t_iter = Instant::now();
+        // A due begin-frame goes first, whatever woke the loop (ADR 0085).
+        if due.take(clock::mono_ns()) {
+            cef.begin_frame();
+        }
         let what = wake_label(&woke);
         match woke {
             Ok(Wake::Pump(ms)) => {
                 let at = Instant::now() + Duration::from_millis(ms.max(0) as u64);
                 next_pump = next_pump.min(at);
             }
-            Ok(Wake::BeginFrame) => cef.begin_frame(),
+            Ok(Wake::BeginFrame) => {} // issued above, before anything else
             Ok(Wake::Event(ev)) => {
                 if let Event::PageTerminated { status } = &ev {
                     eprintln!("noplayout-renderer: program page terminated: {status}");
@@ -352,6 +413,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                                 &cfg,
                                 active.clone(),
                                 stop.clone(),
+                                due.clone(),
                                 wake_tx.clone(),
                             )
                         {
@@ -414,12 +476,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             last_stats = Instant::now();
             eprintln!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
-                 probe seq {last_probe_seq}, last probe {} ms ago",
+                 probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
+                 (late max {} us this second, collapsed {})",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
                 clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
                     / 1_000_000,
                 clock::mono_ns().saturating_sub(last_probe_ns) / 1_000_000,
+                due.issued.load(Ordering::Relaxed),
+                due.late_max_ns.swap(0, Ordering::Relaxed) / 1000,
+                due.collapsed.load(Ordering::Relaxed),
             );
         }
         if cef.has_program() {
@@ -502,6 +568,24 @@ mod tests {
         assert_eq!(p.on_ping(301_000_000), (true, 500));
         // A hung UI thread: latency grows past K4's 500 ms while the ipc thread still answers.
         assert_eq!(p.on_ping(901_000_000).1, 600_000);
+    }
+
+    /// ADR 0085: a begin-frame raised while one is still pending collapses into it, and the
+    /// issue lateness is measured against the deadline that was raised.
+    #[test]
+    fn begin_frame_due_collapses_and_measures_issue_lateness() {
+        let d = BeginFrameDue::default();
+        assert!(!d.take(10));
+        d.raise(1_000);
+        d.raise(2_000);
+        assert_eq!(d.collapsed.load(Ordering::Relaxed), 1);
+        assert!(d.take(2_300));
+        assert!(!d.take(2_400), "taken once");
+        assert_eq!(d.issued.load(Ordering::Relaxed), 1);
+        assert_eq!(d.late_max_ns.swap(0, Ordering::Relaxed), 300);
+        d.raise(5_000);
+        assert!(d.take(5_010));
+        assert_eq!(d.late_max_ns.load(Ordering::Relaxed), 10);
     }
 
     #[test]

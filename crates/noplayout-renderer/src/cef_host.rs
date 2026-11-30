@@ -35,6 +35,27 @@ pub fn is_subprocess(args: &[String]) -> bool {
     args.iter().skip(1).any(|a| a.starts_with("--type="))
 }
 
+/// Environment switch for the compositor pin (ADR 0085): `1` appends Chromium's
+/// `--run-all-compositor-stages-before-draw`, so every begin-frame's draw waits for that
+/// begin-frame's own main-thread commit. Blink then cannot draw a stale tree at a deadline and
+/// slip into its main-thread high-latency mode, where each paint carries the *previous*
+/// begin-frame's content for a stretch (the S1a lag-band ratchet: the output cannot see it in
+/// arrival times). A slow main frame then costs a late paint (one hold, one catch-up) instead
+/// of a lasting one-period offset. Off by default until the M2 mini's Aqua run has compared
+/// both; the kit records it per row.
+pub const ENV_CEF_PIN_FRAMES: &str = "NOPLAYOUT_CEF_PIN_FRAMES";
+const PIN_SWITCH: &str = "run-all-compositor-stages-before-draw";
+
+pub fn pin_frames_from_env() -> bool {
+    matches!(
+        std::env::var(ENV_CEF_PIN_FRAMES)
+            .ok()
+            .as_deref()
+            .map(str::trim),
+        Some("1" | "true" | "on")
+    )
+}
+
 #[cfg(target_os = "macos")]
 fn load_framework(helper: bool) -> Result<library_loader::LibraryLoader, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find own executable: {e}"))?;
@@ -345,6 +366,11 @@ wrap_app! {
             if cfg!(target_os = "macos") {
                 command_line.append_switch(Some(&"use-mock-keychain".into()));
             }
+            // Compositor pin (ADR 0085). Chromium copies this cc switch to the renderer
+            // processes it launches; the helpers see the same environment and add it too.
+            if pin_frames_from_env() {
+                command_line.append_switch(Some(&PIN_SWITCH.into()));
+            }
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
@@ -425,7 +451,12 @@ wrap_render_handler! {
             // SAFETY: CEF guarantees `width * height * 4` readable bytes at `buffer`.
             let src = unsafe { std::slice::from_raw_parts(buffer, len) };
             slot.pixels()[..len].copy_from_slice(src);
-            slot.publish(painted_at, w, h, w * 4);
+            // The ring stamp is taken *after* the copy, right before publish (ADR 0085): the
+            // selector's guard (`painted_at ≤ T_k − 1 ms`) then means the paint is READY when
+            // the pacer looks at `T_k`. Stamped at entry, a 1080p copy of 1–2 ms could leave a
+            // paint "in time" but not yet published, and the slot would hold for nothing.
+            // `last_paint_ns` above keeps the entry time for this process's own diagnostics.
+            slot.publish(clock::mono_ns(), w, h, w * 4);
         }
     }
 }
