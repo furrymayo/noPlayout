@@ -3,7 +3,11 @@
 # the output process dumps N slots (patch crops only), then noplayout-oracle judges the dump.
 # Usage: scripts/dev-oracle-run.sh [A|B] [frames]   (logs and dump under $TMPDIR/np-oracle-<mode>)
 # Timing numbers from a gateway/SSH shell on a Mac with timer coalescing are not evidence; the
-# S1a harness runs this from a Terminal .command (scripts/s1a.command).
+# S1a harness runs this from a Terminal .command (scripts/m1-timing.command).
+# Pacing variants (ADR 0085, ADR 0087) pass through the environment: NOPLAYOUT_RT_POLICY=qos|
+# tc-pacer|tc-both (timing-thread policy, default qos) and NOPLAYOUT_CEF_PIN_FRAMES=1 (the
+# compositor pin). engine.log shows what each process got ("thread policy variant",
+# "compositor pin") and the pacer's 1 Hz selector line (held, stale, lock, cut-off, relocks).
 set -u
 cd "$(dirname "$0")/.."
 MODE=${1:-A}

@@ -5,6 +5,7 @@
 
 use crate::fault::{Fault, Kind};
 use crate::ndi_sink::NdiReport;
+use crate::select::Selector;
 use crate::sink::{
     Converted, Counters, DUMP_ROW, FrameSink, Lane, LaneEntry, Lanes, Plane, Row, Rows, Snapshot,
 };
@@ -18,10 +19,6 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Selection guard: a paint must be complete 1 ms before `T_k` (§5.3).
-pub const GUARD_NS: u64 = 1_000_000;
-/// Mode B: after a crossing skip, no repeat in the next 900 slots (§5.3).
-pub const HYSTERESIS_SLOTS: u64 = 900;
 /// K2g: a probe outstanding this long with no newer paint is a `PaintStall` (§2.13.1).
 pub const PROBE_STALL_NS: u64 = 250_000_000;
 
@@ -140,6 +137,17 @@ pub struct Stats {
     /// Monitor tap frames sent, and dropped for want of a credit (M2-D6).
     pub monitor_sent: AtomicU64,
     pub monitor_dropped: AtomicU64,
+    /// Selector diagnostics (ADR 0085, 0086), printed at 1 Hz, not in `OutputStats` (the
+    /// proto is frozen in M2): paints aired after their own slot; mode B's locked arrival
+    /// phase and cut-off offset in µs (`u64::MAX` = unlocked) and re-lock count; the
+    /// thread policy the pacer got (`Elevated`, as a small code: 0 class, 1 time-constraint,
+    /// 2 refused).
+    pub stale: AtomicU64,
+    pub lock_phase_us: AtomicU64,
+    pub boundary_us: AtomicU64,
+    pub relocks: AtomicU64,
+    pub bursts: AtomicU64,
+    pub policy_code: AtomicU64,
     superseded_base: AtomicU64,
     overwrites_base: AtomicU64,
     superseded_now: AtomicU64,
@@ -206,8 +214,8 @@ const STATS_EVERY: u64 = 20;
 struct Active {
     reader: Reader,
     inc: u64,
-    mode: DriveMode,
     probe: ProbeJudge,
+    sel: Selector,
 }
 
 /// Start the fixed lanes (M1's per-plane dump or counting sinks, on [`DUMP_ROW`]), the pacer
@@ -255,9 +263,26 @@ pub fn start(
     std::thread::Builder::new()
         .name("pacer".into())
         .spawn(move || {
-            if !clock::elevate_current_thread() {
-                eprintln!("noplayout-output: pacer runs at normal priority");
-            }
+            // ADR 0087: the policy variant comes from the environment; the kit reads this
+            // line from engine.log to attribute the row.
+            let policy = clock::RtPolicy::from_env();
+            let got = clock::elevate_timing_thread(
+                policy,
+                clock::TimingThread::Pacer,
+                cfg.rate.period_ns(),
+            );
+            st.policy_code.store(
+                match got {
+                    clock::Elevated::Class => 0,
+                    clock::Elevated::TimeConstraint { .. } => 1,
+                    clock::Elevated::Refused => 2,
+                },
+                Ordering::Relaxed,
+            );
+            eprintln!(
+                "noplayout-output: pacer thread policy variant {} -> {got}",
+                policy.name(),
+            );
             let sent = run(&cfg, &control, &st, &ct, &ln, &tp, &ev, &block_k);
             ln.stop_all();
             tp.stop();
@@ -352,8 +377,6 @@ fn run(
     // Selected paints, newest first (the delay line for fault injection; else one entry).
     let mut history: VecDeque<(PaintMeta, Rows)> = VecDeque::new();
     let mut delay: usize = if cfg.fault.is_some() { 1 } else { 0 };
-    let mut last_seq = 0u64;
-    let mut hysteresis_until = 0u64;
     let mut sent = 0u64;
     let mut last_painted_at = 0u64;
     let mut gate_open = false;
@@ -400,8 +423,8 @@ fn run(
                     active = Some(Active {
                         reader,
                         inc,
-                        mode,
                         probe: ProbeJudge::new(probe),
+                        sel: Selector::new(mode, rate, epoch),
                     });
                 }
                 Err(_) if cfg.clock.now() < until => {
@@ -418,13 +441,15 @@ fn run(
 
         let mut fresh = false;
         if let Some(a) = active.as_mut() {
-            let mut slot = a.reader.take_newest(tk.saturating_sub(GUARD_NS));
-            if slot.is_none() && a.mode == DriveMode::B && k < hysteresis_until {
-                // Inside the hysteresis window a paint up to 1 ms late is taken (§5.3).
-                slot = a.reader.take_newest(tk);
-            }
+            // Selection (§5.3, ADR 0085/0086): the selector sets this slot's cut-off from the
+            // slot clock and the READY paints' arrival times; the newest paint at or before
+            // it airs, older ones are freed as superseded.
+            let ready = a.reader.peek_ready();
+            let cutoff = a.sel.cutoff(k, tk, &ready);
+            let slot = a.reader.take_newest(cutoff);
             if let Some(s) = slot {
                 let m = s.meta;
+                a.sel.taken(k, &m);
                 // With no lane and no tap there is nothing to convert for; keep the dump row
                 // so a held frame has pixels to derive from when a sender appears.
                 let conv_rows = if rows.is_empty() {
@@ -434,10 +459,6 @@ fn run(
                 };
                 let conv = convert_rows(s.pixels(), &m, &conv_rows);
                 drop(s);
-                if a.mode == DriveMode::B && last_seq > 0 && m.paint_seq >= last_seq + 2 {
-                    hysteresis_until = k + HYSTERESIS_SLOTS;
-                }
-                last_seq = m.paint_seq;
                 stats.last_paint_seq.store(m.paint_seq, Ordering::Relaxed);
                 a.probe.paint(m.painted_at_ns, a.reader.probe());
                 last_painted_at = m.painted_at_ns;
@@ -450,6 +471,16 @@ fn run(
             stats
                 .overwrites_now
                 .store(a.reader.overwrites(), Ordering::Relaxed);
+            stats.stale.store(a.sel.stale(), Ordering::Relaxed);
+            stats.relocks.store(a.sel.relocks(), Ordering::Relaxed);
+            stats.bursts.store(a.sel.bursts(), Ordering::Relaxed);
+            stats.lock_phase_us.store(
+                a.sel.lock_ms().map_or(u64::MAX, |ms| (ms * 1000.0) as u64),
+                Ordering::Relaxed,
+            );
+            stats
+                .boundary_us
+                .store(a.sel.boundary_ns() / 1000, Ordering::Relaxed);
             // K2g (E-057): the oldest unanswered probe outstanding 250 ms.
             let (oldest, now) = (a.probe.oldest, cfg.clock.now());
             if let Some(pseq) = a.probe.check(now, a.reader.probe()) {
@@ -661,6 +692,31 @@ fn monitor(
         tick += 1;
         if tick.is_multiple_of(STATS_EVERY) {
             let _ = events.send(Event::OutputStats(stats.snapshot(counters)));
+            // The selector's state beside the counters (ADR 0085/0086): the kit's engine.log
+            // attributes each hold to a late paint, a late wake or a stale air, and shows
+            // mode B's lock.
+            let r = |a: &AtomicU64| a.load(Ordering::Relaxed);
+            let lock = match r(&stats.lock_phase_us) {
+                u64::MAX => "unlocked".to_owned(),
+                us => format!("phase {:.2} ms", us as f64 / 1000.0),
+            };
+            eprintln!(
+                "noplayout-output: pacer 1 Hz: slots {} held {} skipped {} stale {} late max {} us \
+                 | selector {lock} cut-off {:.2} ms before T_k, relocks {} bursts {} | policy {}",
+                r(&stats.slots),
+                r(&stats.held),
+                r(&stats.slots_skipped),
+                r(&stats.stale),
+                r(&stats.late_max_ns) / 1000,
+                r(&stats.boundary_us) as f64 / 1000.0,
+                r(&stats.relocks),
+                r(&stats.bursts),
+                match r(&stats.policy_code) {
+                    0 => "class",
+                    1 => "time-constraint",
+                    _ => "refused",
+                },
+            );
         }
     }
 }

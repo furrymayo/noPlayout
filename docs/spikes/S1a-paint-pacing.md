@@ -128,6 +128,71 @@ Fix proposal for M2 (decision for Caleb and Rayleigh; no threshold change):
   for a quick look. The new oracle fields and the output's 1 Hz counters in `engine.log`
   (held, slots skipped, late max) attribute each step to a late paint or a late pacer wake.
 
+## Fix (M2, part D, 2026-11-30; ADR 0085, 0086, 0087)
+
+What changed, in the order the paint travels:
+
+1. **Renderer, ring stamp.** `painted_at` is stamped after the 8 MB copy into the ring, right
+   before publish, so the selector's guard ("complete 1 ms before `T_k`") is literally true. A
+   paint stamped in time but published 1–2 ms later could make a slot hold for nothing.
+2. **Renderer, begin-frame hand-off.** A due begin-frame is issued at the top of the UI loop's
+   next iteration, before any other wake; two deadlines inside one long pump collapse into one
+   issue. The issue lateness against the deadline, which is what the page's rAF timestamp
+   jitters by (the between-steps band), is reported per second in the renderer's stats line
+   (`NOPLAYOUT_RENDERER_STATS=1`: `begin-frames issued … late max … us, collapsed …`).
+3. **Renderer, compositor pin (gated).** `NOPLAYOUT_CEF_PIN_FRAMES=1` adds Chromium's
+   `--run-all-compositor-stages-before-draw`: each begin-frame's draw waits for its own commit.
+   This is the actual pin of the pipeline depth. The mode-A ratchet is Blink's main-thread
+   high-latency mode (entered on a missed main-frame deadline: every paint then carries the
+   previous begin-frame's content; left when cc skips one BeginMainFrame, which the oracle sees
+   as a step error with Δn = 1, not a skip), and nothing output-side can see it: the late paint
+   and the next on-time paint land in the same arrival window. Off by default until the Aqua
+   run has compared it (see below).
+4. **Output, selection** (`noplayout-output/src/select.rs`, pure and clock-free). Mode A: the
+   same sequence as before, stated as arrival windows `(T_{k−1} − 1 ms, T_k − 1 ms]` with a
+   `stale` counter. Mode B: the cut-off is locked half a source period from the paints' arrival
+   phase (an exact phase on the slot grid, EWMA 1/16 once per slot, snap on a coherent jump,
+   one-period wrap with P/8 of hysteresis, guard rule on arrival bursts), never later than
+   `T_k − 1 ms`. The 900-slot hysteresis is gone.
+5. **Output and renderer, thread policy (gated).** `NOPLAYOUT_RT_POLICY=qos|tc-pacer|tc-both`
+   (default `qos`, unchanged) puts the pacer and/or the begin-frame thread under macOS's
+   time-constraint policy with a P/4 budget; each process logs what it got.
+6. **Kit.** `S1A_VARIANTS="qos qos+pin tc-pacer+pin"` runs every S1a row per variant and records
+   `variant`, `rtPolicy`, `cefPin` in the row; the per-row `engine.log` carries the pacer's 1 Hz
+   selector line (`held`, `stale`, lock phase, cut-off, re-locks, bursts, policy) and the
+   renderer's begin-frame lateness.
+
+Why the ratchet cannot recur:
+
+- **Mode B.** The flap needed a fixed cut-off that the arrival phase drifts through. The cut-off
+  now moves with the phase and stays half a period from it; the only discontinuity is the
+  one-period wrap, which is the declared conversion (one Δn = 2 per 1000 slots at 59.94 from
+  60 Hz, none at matched rates) and is protected by hysteresis against estimator noise. The
+  deterministic harness (`select_tests.rs`) shows the pre-fix rule flapping with the mini's
+  signature (50/50 at the cut-off: 370 repeats / 371 skips; 60 → 59.94 with ±2 ms: 91 repeats)
+  and the new rule at 0 repeats with the §5.5 B rows passing.
+- **Mode A, with the pin on.** Blink cannot draw a stale tree, so a paint always carries its own
+  begin-frame's content; a late paint is one hold and one catch-up (the harness's
+  `mode_a_one_late_paint…`), never an offset. **With the pin off** the compositor's latency mode
+  is unchanged and so is the aired sequence: the harness's
+  `mode_a_compositor_latency_mode_is_the_ratchet…` keeps that fact on record (band = P, 1
+  repeat, 0 skips, 1 step error, nothing stale).
+
+What the next reference run must show (Aqua, `REFERENCE=1`, `SKIP_S7A=1 SKIP_MEMORY=1`,
+`S1A_VARIANTS="qos qos+pin tc-pacer+pin"`, `FRAMES=3600` for the quick look, then 10-minute rows
+for the passing variant):
+
+| Row | Must show |
+|---|---|
+| B 59.94 (any variant) | 0 repeats; skips ≤ ⌈N/1000⌉ + 1, each Δn = 2, ≥ 900 apart (about 36 in 10 minutes); band ≤ 20.9 ms; `relocks` 0 after warm-up, `bursts` 0 |
+| B 50 (any variant) | 0 repeats, 0 skips, band ≤ 25 ms |
+| A 59.94 / A 50, `qos` | the pre-fix picture, now attributed: `lagSteps` with `dn: 1` and `|delta| ≈ P` are the compositor's latency-mode exits; `stale` 0 |
+| A 59.94 / A 50, `qos+pin` | no `dn: 1` ± P lag steps; repeats == skips; band set by the renderer's begin-frame `late max` alone (the A row passes iff that stays under P/4) |
+| A, `tc-pacer+pin` | as above with pacer `late max` under P/4 and `slots_skipped` 0; no new `PaintStall` or "UI thread busy" lines against `qos+pin` |
+
+The default of the compositor pin and of the thread policy moves only on that evidence (ADR
+0085, 0087), with an S7a run on the same head for the renderer change (PLAN §8.1).
+
 ## Running it on the M2 mini
 
 `cargo xtask kit` → `target/kit/noplayout-m1-kit-aarch64-apple-darwin.tar.gz`. Copy it over,

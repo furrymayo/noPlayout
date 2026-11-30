@@ -219,7 +219,19 @@ per ~5 min; B: 214–425 repeat/skip pairs). Lag-band diagnosis in the S1a repor
 drift (≤ 40 ppm) and not the oracle; the band is the paint-to-air pipeline depth ratcheting
 by whole periods at unpaired holds/skips. **This is the M2 (S1b) gate risk.** Fix proposal for
 Caleb/Rayleigh there (pin mode A's pipeline depth per slot, time-constraint threads, B selector);
-no threshold was widened. The rows ran ~5 of 10 minutes (a 300 s wait cap, now fixed). S2 on
+no threshold was widened. The rows ran ~5 of 10 minutes (a 300 s wait cap, now fixed).
+**Fix landed (M2 part D, 2026-11-30; ADR 0085–0087; S1a report "Fix (M2)"):** mode B's
+cut-off is phase-locked half a period from the paints (the crossing flap cannot recur; the
+900-slot hysteresis is gone), the ring stamp is taken after the copy, begin-frames go first on
+the renderer's UI thread, and two gated variants are in for the kit to compare on the mini:
+the compositor pin (`NOPLAYOUT_CEF_PIN_FRAMES=1`, Chromium's
+`--run-all-compositor-stages-before-draw`, the only place mode A's depth can be pinned: the
+ratchet is Blink's main-thread high-latency mode, invisible to arrival times) and the
+timing-thread policy (`NOPLAYOUT_RT_POLICY=tc-pacer|tc-both`). Both default off. The
+deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
+B-row flap on the pre-fix rule and passes the §5.5 rows on the new one. **Reference re-run
+pending** (`S1A_VARIANTS="qos qos+pin tc-pacer+pin"`, Aqua, `REFERENCE=1`); the defaults move
+on that evidence plus an S7a run on the same head. S2 on
 the mini: 1080p paint path ≈ 2 ms per slot; memory with the warm standby 1,554 MiB (1 ch) /
 2,701 MiB (2 ch) summed RSS, over the proposed budget pending `footprint`, no swap growth,
 pressure normal. Open finding for the next M2-mini run: a memory-phase `load` returned 504 (renderer replaced mid-load,
@@ -229,8 +241,8 @@ every row; mode A a few held slots; mode B 59.94 flaps at the rate crossing). S2
 copy + convert ≈ 1.2 ms per slot; memory 857 MiB (1 channel) / 1,679 MiB (2 channels, upper
 bound), no swap, pressure normal; budget proposed for Caleb in the S2 report. Found and fixed on the way: ring names took the UUIDv7 run id's
 time prefix, so two engines started within a minute opened each other's ring. Open
-(`TODO(M2)`, before S1b): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row); B's crossing
-hysteresis before S1b; `footprint` instead of summed RSS; a command sent before the program
+(`TODO(M2)`, before S1b): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row) → gated
+variant, ADR 0087; B's crossing hysteresis → phase lock, ADR 0086; `footprint` instead of summed RSS; a command sent before the program
 page registers is lost (`"result": null`), gated by the supervisor in task 8.
 
 Tasks 9 and 10 (conformance, pixels): `tests/conformance` (`cargo xtask conformance`; see its
