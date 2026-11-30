@@ -22,7 +22,10 @@ Windows/Linux timing is pending (D-019).**
 
 The fidelity record and standby eligibility (§2.13.3a, E-052, E-058, ADR 0065) gate promotion.
 Eligibility checks the standby against the bus's `settled_seq`: an action dispatched under
-500 ms ago is in flight, not behind (ADR 0068). All of it is in `/api/v1/health` under
+500 ms ago is in flight, not behind (ADR 0068); so is an older action the standby is still
+running while the channel has not finished it either (the beat's `acceptedSeq` +
+`outstanding` against the bus's `in_flight`, ADR 0079), which keeps the standby eligible
+through intros and outros longer than 500 ms. All of it is in `/api/v1/health` under
 `supervisor`.
 
 ## The harness
@@ -34,6 +37,18 @@ output slot whose dump decodes to the expected state (oracle, plus Basketball re
 and stays correct for 2 s. M1 has no NDI, so t1 is the output slot time, not a receiver's
 arrival. Each kind runs 20 times, plus the cold path (`NOPLAYOUT_STANDBY=0`). Every run records
 held slots and arrival gaps over 100 ms.
+
+**`kill-mid-intro` (ADR 0079, M2).** The Basketball matchup (full screen, ≈ 1,400 ms intro) is
+loaded on layer 5, under the on-air set and the two patches, and the standby is waited for;
+`play` is issued and 800 ms into the intro the active's render subprocess is killed (K2), with
+the `playAction` still unanswered on both replicas. Judged by the rules above plus: the path
+must be **warm** (before ADR 0079 the standby read Not ready here and the kill went cold, ≈ 330
+ms on the mini), the interrupted `play` must commit **200 with `currentStep: 0`** from the
+promoted page (the engine makes no 504 for a live action it still holds pending), and the
+matchup must read loaded / step 0 / nothing pending afterwards; fail line 500 ms (the warm K1
+line). Each run reloads the matchup so every intro starts at step 0. `kill-mid-intro-k1` is the
+same with `kill-renderer` (K1); it is a conformance case, not a default kind. Select kinds with
+`S7A_KINDS` (e.g. `S7A_KINDS=kill-mid-intro`); the default runs all eight.
 
 Receiver checks (ADR 0068) crop the score and clock regions and compare them with a never-killed
 reference engine on the same machine.
@@ -92,6 +107,7 @@ recovery and no false `PaintStall`. All 16 functional cases below passed.
 | Case | What it checks |
 |---|---|
 | `k2-render-process-kill`, `k2g-gpu-stall-raf-advancing`, `k2g-gpu-stall-raf-stopped` | one warm promotion each, the picture restored (unix only; on linux the two K2g cases are `pending (D-019)`: software OSR answers the probe from its cached frame, D-025 (1), ADR 0069) |
+| `kill-mid-intro-k2`, `kill-mid-intro-k1` | K2 / K1 800 ms into the matchup's ≈ 1.4 s intro: warm, the interrupted `playAction` committed 200 at step 0 by the promoted page, the picture live (unix only; ADR 0079) |
 | `poison-action` (recovery mode) | `[K3b/cold]`, or on a paints-first host `[K2g\|K3a/warm, K3b/cold]` with the K3b failing the promoted copy; `showMessage` on layer 10 quarantined and flagged, the graphic answers, nothing replays (ADR 0067, 0069) |
 | `probe-static-declared-exact` | declared `time: none` → Exact after the rebuild, unflagged second kill |
 | `probe-timed-undeclared-inexact` | undeclared → Ready-inexact, `self` flagged, clock behind by ≈ the replay age |
@@ -110,7 +126,7 @@ case under test: it renders its crops before the case and judges clock samples a
 
 | OS | Warm fail lines | Cold times | Functional cases |
 |---|---|---|---|
-| macOS arm64, M2 mini (reference, D-020) | **pass** (K1 max 19 ms; K3a 594; K4 780) | 314 p50 / 351 max | pass (16/16, reference run) |
+| macOS arm64, M2 mini (reference, D-020) | **pass** (K1 max 19 ms; K3a 594; K4 780); `kill-mid-intro` not yet run there (ADR 0079, M2) | 314 p50 / 351 max | pass (16/16, reference run); the two `kill-mid-intro` cases not yet run there |
 | macOS arm64, Mac Studio | provisional (above) | provisional (above) | pass (kit run) |
 | Windows 11 | pending (D-019) | pending (D-019) | injection pending (D-019) |
 | Linux | pending (D-019) | pending (D-019) | CI linux |

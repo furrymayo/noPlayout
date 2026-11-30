@@ -1,7 +1,8 @@
 #!/bin/bash
 # noPlayout M1 timing kit: spikes S1a (paint-level pacing, modes A and B, 59.94 and 50), S2
 # (paint-path cost, process-tree memory at 1 and 2 channels with the Basketball on-air set) and
-# S7a (recovery at paint level: K1, K2, K2g, K3a, K4 and the cold path, 20 runs each; the
+# S7a (recovery at paint level: K1, K2, K2g, K2g-static, K3a, K4, the cold path and kill-mid-intro
+# (ADR 0079: K2 800 ms into the matchup's intro, must stay warm), 20 runs each; the
 # kill → rebuild → second-kill and probe declaration cases; the 10-minute static-scene control).
 #
 # Self-contained: run it from the unpacked kit (`cargo xtask kit` builds one) on a Mac with no
@@ -13,7 +14,8 @@
 # Knobs (environment): FRAMES (per S1a run; default 10 minutes at each rate, PLAN §5.6), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
 # S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600; 0 skips the control), S7A_KINDS
-# (comma list, e.g. K2g,K2g-static; default all), S7A_CASES=0 (skip the cases), REFERENCE=1 (only on the reference
+# (comma list from K1,K2,K2g,K2g-static,K3a,K4,cold,kill-mid-intro, e.g. K2g,kill-mid-intro; default all),
+# S7A_CASES=0 (skip the cases), REFERENCE=1 (only on the reference
 # machine, D-020: S7a then reports pass/FAIL against the fail lines instead of "provisional").
 # Run it between shows only: with the defaults it loads the machine for about 1 h 40 min
 # (S1a + S2 about 45 min, S7a about 55 min).
