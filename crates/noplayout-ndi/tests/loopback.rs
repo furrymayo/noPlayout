@@ -1,9 +1,10 @@
 //! Sender → receiver loopback on one machine with the real NDI runtime (A5): 120 frames of a
 //! known pattern as Fill+Alpha (BGRA) and as FILL + KEY (BGRX, KEY R = G = B = A), received
-//! back; size, FourCC, timecode steps, metadata and pixel equality are checked. Without a
-//! runtime the test prints `skipped: NDI runtime not found (searched …)` and returns.
+//! back; size, FourCC, timecode steps, metadata and pixels are checked. Without a runtime the
+//! test prints `skipped: NDI runtime not found (searched …)` and returns.
 //!
-//! Function check only, not a timing gate (the sender is paced by a plain sleep).
+//! NDI compresses video (SpeedHQ), so the bytes come back close, not equal: colour and alpha
+//! are checked within [`TOLERANCE`], with the measured error printed. Function check only, not a timing gate (the sender is paced by a plain sleep).
 
 use noplayout_ndi::{
     Frame, Grafton, GraftonRuntime, PixelFormat, Runtime, SenderConfig, metadata_xml,
@@ -17,6 +18,11 @@ const FRAMES: u64 = 120;
 const RATE: (u32, u32) = (60000, 1001);
 const PERIOD_100NS: i64 = 166_833; // floor(1001·10⁷/60000)
 const U0: i64 = 17_000_000_000_000_000;
+
+/// Per-byte bound on the colour channels after NDI's codec (PLAN §5.5 sizes the oracle's
+/// cells for exactly this lossiness; a wrong plane, a swapped channel or a shifted frame is
+/// off by far more).
+const TOLERANCE: u8 = 48;
 
 fn tc(k: u64) -> i64 {
     U0 + ((k as i128 * 1001 * 10_000_000) / 60000) as i64
@@ -41,21 +47,17 @@ fn paint(k: u64) -> Vec<u8> {
     p
 }
 
-/// FILL (BGRX, straight RGB) and KEY (1 bpp) of `paint(k)`.
+/// FILL (BGRX, Shaped: `P.rgb` unchanged, X = 255; the D-010 default for FillKey) and KEY
+/// (1 bpp) of `paint(k)`. (An Unshaped FILL of this ramp would carry a hard red/black edge
+/// along the alpha-zero diagonal, which the codec's chroma subsampling smears; that is a
+/// property of the test picture, not of the path, so the test keeps to the shaped row.)
 fn fill_key(k: u64) -> (Vec<u8>, Vec<u8>) {
     let src = paint(k);
-    let mut fill = Vec::with_capacity(src.len());
+    let mut fill = src.clone();
     let mut key = Vec::with_capacity(src.len() / 4);
-    for p in src.as_chunks::<4>().0 {
-        let a = u32::from(p[3]);
-        for &c in &p[..3] {
-            fill.push(match a {
-                0 => 0,
-                a => ((u32::from(c) * 255 + a / 2) / a).min(255) as u8,
-            });
-        }
-        fill.push(255);
+    for p in fill.as_chunks_mut::<4>().0 {
         key.push(p[3]);
+        p[3] = 255;
     }
     (fill, key)
 }
@@ -64,16 +66,41 @@ fn expand_key(key: &[u8]) -> Vec<u8> {
     key.iter().flat_map(|&a| [a, a, a, 255]).collect()
 }
 
+#[derive(Debug)]
 struct Stats {
     received: u64,
     tc_steps_ok: u64,
     tc_steps_bad: u64,
-    pixel_mismatch: u64,
+    /// Frames with a colour byte off by more than [`TOLERANCE`].
+    over_tolerance: u64,
+    /// Largest and mean absolute error over the colour bytes (B, G, R).
+    max_err: u8,
+    mean_err: f64,
+    /// Largest |R−G| and |G−B| seen in the received frames (a KEY must stay grey).
+    grey_dev: u8,
+    /// BGRA only: largest absolute error of the alpha byte (NDI compresses alpha too).
+    alpha_max_err: u8,
     metadata_bad: u64,
     first_k: Option<u64>,
     last_k: Option<u64>,
     fourcc: u32,
     size: (u32, u32),
+}
+
+/// Colour-byte comparison of two packed 4-bpp frames: `(max, mean, grey deviation of got)`.
+fn compare(got: &[u8], want: &[u8]) -> (u8, f64, u8) {
+    let mut max = 0u8;
+    let mut sum = 0u64;
+    let mut grey = 0u8;
+    for (g, w) in got.as_chunks::<4>().0.iter().zip(want.as_chunks::<4>().0) {
+        for c in 0..3 {
+            let d = g[c].abs_diff(w[c]);
+            max = max.max(d);
+            sum += u64::from(d);
+        }
+        grey = grey.max(g[0].abs_diff(g[1])).max(g[1].abs_diff(g[2]));
+    }
+    (max, sum as f64 / (got.len() as f64 * 0.75), grey)
 }
 
 /// Send `FRAMES` frames named `name` in `format` (pixels from `pixels(k)`), receive them on a
@@ -126,13 +153,16 @@ fn run_one(
         k += 1;
         std::thread::sleep(Duration::from_millis(17));
     }
-    // Drain whatever arrived during the lead-in, then the measured run.
     let lead_in_end = k;
     let mut st = Stats {
         received: 0,
         tc_steps_ok: 0,
         tc_steps_bad: 0,
-        pixel_mismatch: 0,
+        over_tolerance: 0,
+        max_err: 0,
+        mean_err: 0.0,
+        grey_dev: 0,
+        alpha_max_err: 0,
         metadata_bad: 0,
         first_k: None,
         last_k: None,
@@ -168,9 +198,9 @@ fn run_one(
             if f.timecode_100ns != tc(rk) {
                 st.tc_steps_bad += 1;
             } else if let Some(p) = prev_tc {
-                // Steps are exactly one period or one period ± 1 tick (floor arithmetic).
+                // Steps are whole periods, each period floor-rounded (±1 tick per period).
                 let d = f.timecode_100ns - p;
-                let per = d / PERIOD_100NS.max(1);
+                let per = d / PERIOD_100NS;
                 let rem = d - per * PERIOD_100NS;
                 if per >= 1 && (0..=per).contains(&rem) {
                     st.tc_steps_ok += 1;
@@ -179,13 +209,52 @@ fn run_one(
                 }
             }
             prev_tc = Some(f.timecode_100ns);
-            if f.data != pixels(rk) {
-                st.pixel_mismatch += 1;
+            let want = pixels(rk);
+            assert_eq!(f.data.len(), want.len(), "{name}: received frame size");
+            if format == PixelFormat::Bgra {
+                for (g, w) in f
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(want.as_chunks::<4>().0)
+                {
+                    st.alpha_max_err = st.alpha_max_err.max(g[3].abs_diff(w[3]));
+                }
+            }
+            let (max, mean, grey) = compare(&f.data, &want);
+            st.max_err = st.max_err.max(max);
+            st.mean_err += mean / FRAMES as f64;
+            st.grey_dev = st.grey_dev.max(grey);
+            if max > TOLERANCE {
+                st.over_tolerance += 1;
             }
         }
     }
     sender.reclaim();
     st
+}
+
+fn report(label: &str, s: &Stats) {
+    println!(
+        "{label}: received {} of {FRAMES} ({}x{}, fourcc {:#x}), k {:?}..{:?}, tc steps ok {} bad {}, \
+         colour error max {} mean {:.2} (tolerance {TOLERANCE}, frames over it {}), grey deviation {}, \
+         alpha error max {}, metadata bad {}",
+        s.received,
+        s.size.0,
+        s.size.1,
+        s.fourcc,
+        s.first_k,
+        s.last_k,
+        s.tc_steps_ok,
+        s.tc_steps_bad,
+        s.max_err,
+        s.mean_err,
+        s.over_tolerance,
+        s.grey_dev,
+        s.alpha_max_err,
+        s.metadata_bad
+    );
 }
 
 #[test]
@@ -200,24 +269,10 @@ fn sender_to_receiver_loopback_fill_alpha_and_fill_key() {
     println!("NDI runtime {}", rt.version());
     let tag = std::process::id();
 
-    // Fill + Alpha: one BGRA source, premultiplied as rendered (Shaped row; the pixel check
-    // is byte equality either way).
+    // Fill + Alpha: one BGRA source, premultiplied as rendered (Shaped row).
     let name = format!("NOPLAYOUT loopback {tag}");
     let fa = run_one(&rt, &name, PixelFormat::Bgra, &paint);
-    println!(
-        "FillAlpha: received {} of {FRAMES} ({}x{}, fourcc {:#x}), k {:?}..{:?}, tc steps ok {} bad {}, \
-         pixel mismatches {}, metadata bad {}",
-        fa.received,
-        fa.size.0,
-        fa.size.1,
-        fa.fourcc,
-        fa.first_k,
-        fa.last_k,
-        fa.tc_steps_ok,
-        fa.tc_steps_bad,
-        fa.pixel_mismatch,
-        fa.metadata_bad
-    );
+    report("FillAlpha", &fa);
     assert_eq!(fa.size, (W, H));
     assert_eq!(fa.fourcc, PixelFormat::Bgra.fourcc(), "BGRA on the wire");
     assert!(
@@ -225,9 +280,11 @@ fn sender_to_receiver_loopback_fill_alpha_and_fill_key() {
         "most frames arrive on loopback"
     );
     assert_eq!(fa.tc_steps_bad, 0);
-    assert_eq!(
-        fa.pixel_mismatch, 0,
-        "BGRA pixels are received byte for byte"
+    assert_eq!(fa.over_tolerance, 0, "BGRA colour within {TOLERANCE}");
+    assert!(
+        fa.alpha_max_err <= TOLERANCE,
+        "BGRA alpha within {TOLERANCE}: {}",
+        fa.alpha_max_err
     );
     assert_eq!(fa.metadata_bad, 0);
 
@@ -239,20 +296,7 @@ fn sender_to_receiver_loopback_fill_alpha_and_fill_key() {
         expand_key(&fill_key(k).1)
     });
     for (label, s) in [("FILL", &fill), ("KEY", &key)] {
-        println!(
-            "{label}: received {} of {FRAMES} ({}x{}, fourcc {:#x}), k {:?}..{:?}, tc steps ok {} bad {}, \
-             pixel mismatches {}, metadata bad {}",
-            s.received,
-            s.size.0,
-            s.size.1,
-            s.fourcc,
-            s.first_k,
-            s.last_k,
-            s.tc_steps_ok,
-            s.tc_steps_bad,
-            s.pixel_mismatch,
-            s.metadata_bad
-        );
+        report(label, s);
         assert_eq!(s.size, (W, H));
         assert_eq!(
             s.fourcc,
@@ -261,12 +305,18 @@ fn sender_to_receiver_loopback_fill_alpha_and_fill_key() {
         );
         assert!(s.received >= FRAMES * 9 / 10, "{label}: most frames arrive");
         assert_eq!(s.tc_steps_bad, 0, "{label}");
-        assert_eq!(s.pixel_mismatch, 0, "{label}: pixels byte for byte");
+        assert_eq!(s.over_tolerance, 0, "{label}: colour within {TOLERANCE}");
         assert_eq!(s.metadata_bad, 0, "{label}");
     }
-    // KEY R = G = B = A, X = 255 as expanded: check one frame's bytes directly.
+    // KEY R = G = B = A, X = 255: exact in what is sent; grey within the codec's chroma error
+    // in what is received.
     let k1 = expand_key(&fill_key(7).1);
     for p in k1.as_chunks::<4>().0 {
         assert!(p[0] == p[1] && p[1] == p[2] && p[3] == 255);
     }
+    assert!(
+        key.grey_dev <= 8,
+        "received KEY stays grey (|R−G|, |G−B| ≤ 8): {}",
+        key.grey_dev
+    );
 }

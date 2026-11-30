@@ -32,6 +32,16 @@ pub const INSTALL_URL: &str = if cfg!(target_os = "windows") {
     "https://ndi.video/for-developers/ndi-sdk/download/"
 };
 
+/// Where the vendor's runtime installer puts the library and grafton's default search does
+/// not look (ADR 0083): the macOS NDI Runtime installs `/usr/local/lib/libndi.dylib`, which
+/// `@rpath/libndi.dylib` never resolves to. Windows sets `NDI_RUNTIME_DIR_V6` itself and Linux
+/// installs into the loader's own search path, so neither needs an entry.
+pub const INSTALL_LOCATIONS: &[&str] = if cfg!(target_os = "macos") {
+    &["/usr/local/lib/libndi.dylib"]
+} else {
+    &[]
+};
+
 /// The one-line reason the UI shows beside a red NDI output when the runtime is missing
 /// (M2-D5: `error` + detail "NDI Runtime not installed").
 pub const RUNTIME_MISSING_DETAIL: &str = "NDI Runtime not installed";
@@ -225,11 +235,32 @@ impl Grafton {
     }
 
     /// Detection returning the concrete runtime (the receiver API lives on it).
+    ///
+    /// grafton's default search is the executable's directory, `NDI_RUNTIME_DIR_V6` and the
+    /// platform loader search (`@rpath/<name>` on macOS), which never reaches
+    /// [`INSTALL_LOCATIONS`]; when that search fails and no explicit path was asked for, each
+    /// install location is tried as an explicit path and appended to `searched` (ADR 0083).
     pub fn detect_runtime(&self) -> Result<GraftonRuntime, RuntimeMissing> {
-        match grafton_ndi::Ndi::with_options(&self.options) {
-            Ok(ndi) => Ok(GraftonRuntime { ndi }),
-            Err(e) => Err(runtime_missing(&e)),
+        let mut missing = match grafton_ndi::Ndi::with_options(&self.options) {
+            Ok(ndi) => return Ok(GraftonRuntime { ndi }),
+            Err(e) => runtime_missing(&e),
+        };
+        if self.options.configured_library_path().is_some() {
+            return Err(missing);
         }
+        for location in INSTALL_LOCATIONS {
+            let path = std::path::Path::new(location);
+            let entry = format!("{location} (runtime install location)");
+            if !path.is_file() {
+                missing.searched.push(entry);
+                continue;
+            }
+            match grafton_ndi::Ndi::with_options(&RuntimeOptions::new().library_path(path)) {
+                Ok(ndi) => return Ok(GraftonRuntime { ndi }),
+                Err(e) => missing.searched.push(format!("{entry}: {e}")),
+            }
+        }
+        Err(missing)
     }
 }
 
@@ -274,7 +305,9 @@ impl GraftonRuntime {
         &self.ndi
     }
 
-    /// Wait up to `timeout` for a source with exactly this name (local sources included).
+    /// Wait up to `timeout` for the source a sender named `name` advertises (local sources
+    /// included). NDI advertises a sender as `HOST (name)`, so `name` matches a source named
+    /// exactly that way on any host, or a source whose full name is `name`.
     pub fn find_source(
         &self,
         name: &str,
@@ -285,7 +318,9 @@ impl GraftonRuntime {
             &grafton_ndi::FinderOptions::new().show_local_sources(true),
         )
         .map_err(sdk)?;
-        finder.find_source_by_name(name, timeout).map_err(sdk)
+        finder
+            .find_source(timeout, |s| source_matches(s.name(), name))
+            .map_err(sdk)
     }
 
     /// Every source visible after `timeout` (diagnostics when [`Self::find_source`] fails).
@@ -312,6 +347,15 @@ impl GraftonRuntime {
         let rx = grafton_ndi::Receiver::new(&self.ndi, &opts).map_err(sdk)?;
         Ok(Receiver { rx })
     }
+}
+
+/// `advertised` is `name` itself or `<HOST> (name)`.
+pub fn source_matches(advertised: &str, name: &str) -> bool {
+    advertised == name
+        || advertised
+            .strip_suffix(')')
+            .and_then(|s| s.strip_suffix(name))
+            .is_some_and(|host| host.ends_with(" ("))
 }
 
 fn sdk(e: grafton_ndi::Error) -> NdiError {
@@ -508,6 +552,22 @@ mod tests {
     }
 
     #[test]
+    fn advertised_source_names_match_the_sender_name() {
+        assert!(source_matches(
+            "STUDIO-1 (NOPLAYOUT Main)",
+            "NOPLAYOUT Main"
+        ));
+        assert!(source_matches("NOPLAYOUT Main", "NOPLAYOUT Main"));
+        assert!(source_matches("A (B (C))", "B (C)"));
+        assert!(!source_matches(
+            "STUDIO-1 (NOPLAYOUT Main FILL)",
+            "NOPLAYOUT Main"
+        ));
+        assert!(!source_matches("STUDIO-1 (NOPLAYOUT Main)", "Main"));
+        assert!(!source_matches("(NOPLAYOUT Main)", "NOPLAYOUT Main"));
+    }
+
+    #[test]
     fn fourcc_round_trips() {
         for f in [PixelFormat::Bgra, PixelFormat::Bgrx] {
             assert_eq!(PixelFormat::from_fourcc(f.fourcc()), Some(f));
@@ -569,6 +629,13 @@ mod tests {
                     "{:?}",
                     m.searched
                 );
+                for location in INSTALL_LOCATIONS {
+                    assert!(
+                        m.searched.iter().any(|s| s.starts_with(location)),
+                        "{location} is listed as searched: {:?}",
+                        m.searched
+                    );
+                }
             }
         }
     }
