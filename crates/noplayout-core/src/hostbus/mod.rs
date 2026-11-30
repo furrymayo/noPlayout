@@ -73,6 +73,9 @@ pub struct ChannelView {
     /// The newest seq dispatched at least `STANDBY_APPLY_GRACE` ago: what a live standby must
     /// have applied to be eligible (§2.13.3a).
     pub settled_seq: u64,
+    /// Seqs a live standby may still have outstanding without being behind (ADR 0079): pending
+    /// with no authoritative result, or committed less than `STANDBY_APPLY_GRACE` ago.
+    pub in_flight: Vec<u64>,
     pub active_inc: Option<u64>,
     pub barrier: u64,
     pub instances: Vec<InstanceView>,
@@ -369,9 +372,11 @@ impl Actor {
             }
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
             Msg::Inspect(reply) => {
+                let now = std::time::Instant::now();
                 let _ = reply.send(ChannelView {
                     last_seq: self.state.last_seq(),
-                    settled_seq: self.state.settled_seq(std::time::Instant::now()),
+                    settled_seq: self.state.settled_seq(now),
+                    in_flight: self.state.in_flight(now),
                     active_inc: self.state.active_inc(),
                     barrier: self.state.barrier(),
                     instances: self.state.instances(),

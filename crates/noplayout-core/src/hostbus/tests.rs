@@ -808,3 +808,106 @@ fn the_settled_seq_trails_dispatch_by_the_apply_grace() {
     assert_eq!(s.settled_seq(t0 + Duration::from_millis(2500)), 4);
     assert_eq!(STANDBY_APPLY_GRACE, Duration::from_millis(500));
 }
+
+/// ADR 0079: `in_flight` is every pending seq the authoritative page has not answered plus
+/// every seq committed inside the apply grace; the commit list is pruned by age like the
+/// dispatch list, and a lost renderer's 504s count as commits (they leave `pending`).
+#[test]
+fn in_flight_is_the_unanswered_plus_the_recently_committed() {
+    use std::time::{Duration, Instant};
+    let mut s = ch();
+    let now = Instant::now();
+    let a = active(&mut s, 1);
+    let d = load(&mut s, 10);
+    assert_eq!(
+        s.in_flight(now),
+        vec![d.seq],
+        "an unanswered load is in flight"
+    );
+    s.page(1, result(&d, d.seq, None));
+    let p1 = play(&mut s, 10);
+    let p2 = play(&mut s, 10);
+    assert_eq!(s.in_flight(Instant::now()), vec![d.seq, p1, p2]);
+    // p2 answered out of order: it has a result (committed now), p1 is still unanswered.
+    s.page(1, result(&d, p2, Some(1)));
+    assert_eq!(s.in_flight(Instant::now()), vec![d.seq, p1, p2]);
+    // The renderer is lost with no standby: p1 commits as 504, which is a commit too.
+    s.remove_incarnation(a);
+    assert_eq!(s.in_flight(Instant::now()), vec![d.seq, p1, p2]);
+    assert!(s.in_flight(Instant::now() + STANDBY_APPLY_GRACE).is_empty());
+    // The commit list by itself, with controlled time.
+    let mut s = ch();
+    let t0 = Instant::now();
+    s.note_commit(5, t0);
+    s.note_commit(6, t0 + Duration::from_millis(100));
+    assert_eq!(s.in_flight(t0 + Duration::from_millis(499)), vec![5, 6]);
+    assert_eq!(s.in_flight(t0 + Duration::from_millis(500)), vec![6]);
+    assert_eq!(
+        s.in_flight(t0 + Duration::from_millis(600)),
+        Vec::<u64>::new()
+    );
+    // A later commit prunes what fell out of the grace; what is inside stays.
+    s.note_commit(7, t0 + Duration::from_millis(2000));
+    assert_eq!(s.in_flight(t0 + Duration::from_millis(2000)), vec![7]);
+}
+
+/// ADR 0079: a standby promoted while an action it accepted live is still running keeps that
+/// action pending; its own later result commits 200 with its `currentStep`, and no 504 is made
+/// for it. A standby that only saw the action as replay still loses it as 504 (unchanged).
+#[test]
+fn promotion_mid_action_commits_the_promoted_pages_live_result() {
+    let mut s = ch();
+    let a = active(&mut s, 1);
+    let b = s.new_incarnation("tb".into());
+    s.register(2, true, &reg(Role::Program, Some(b), Some("tb")))
+        .unwrap();
+    let d = load(&mut s, 10);
+    s.page(1, result(&d, d.seq, None));
+    s.page(2, result(&d, d.seq, None));
+    let t0 = std::time::Instant::now();
+    let p = play(&mut s, 10);
+    // 800 ms into a 1,400 ms intro: neither replica has answered; the active dies.
+    let out = s.promote(b);
+    assert!(
+        lost_seqs(&out).is_empty(),
+        "promotion makes no 504 for a live action"
+    );
+    let out = s.remove_incarnation(a);
+    assert!(lost_seqs(&out).is_empty());
+    assert_eq!(
+        s.instances()[0].pending,
+        1,
+        "the play stays pending on the new active"
+    );
+    assert_eq!(s.instances()[0].first_unanswered, Some(p));
+    // Its deadline was re-armed at promotion (not left to the old one).
+    assert!(
+        lost_seqs(&s.expire(t0 + DEADLINE_ACTION - std::time::Duration::from_millis(100)))
+            .is_empty()
+    );
+    // The intro ends on the promoted page: its live result commits with the step.
+    let out = s.page(2, result(&d, p, Some(0)));
+    assert_eq!(out.results.len(), 1);
+    assert_eq!(
+        (out.results[0].status_code, out.results[0].current_step),
+        (200, Some(0))
+    );
+    let v = &s.instances()[0];
+    assert_eq!((v.pending, v.current_step, v.at_end), (0, Some(0), false));
+    assert_eq!(s.counters.dropped_results, 0);
+    assert!(
+        lost_seqs(&s.expire(t0 + DEADLINE_ACTION + std::time::Duration::from_secs(1))).is_empty()
+    );
+    // Contrast: a standby registered after the play saw it as replay; promoting it loses the play.
+    let mut s = ch();
+    let a = active(&mut s, 1);
+    let d = load(&mut s, 10);
+    s.page(1, result(&d, d.seq, None));
+    let p = play(&mut s, 10);
+    let c = s.new_incarnation("tc".into());
+    s.register(3, true, &reg(Role::Program, Some(c), Some("tc")))
+        .unwrap();
+    let out = s.promote(c);
+    s.remove_incarnation(a);
+    assert_eq!(lost_seqs(&out), vec![p]);
+}
