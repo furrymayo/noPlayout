@@ -50,6 +50,15 @@ line). Each run reloads the matchup so every intro starts at step 0. `kill-mid-i
 same with `kill-renderer` (K1); it is a conformance case, not a default kind. Select kinds with
 `S7A_KINDS` (e.g. `S7A_KINDS=kill-mid-intro`); the default runs all eight.
 
+The render helpers are listed before the `play` so the kill lands on time; a CEF renderer has
+two `--type=renderer` helpers and one can end on its own in the 800 ms. The harness kills every
+listed helper it still finds and tolerates the missing ones (noted on stderr and as
+`goneAtKill` / `killedPids` in the run's `interrupted`); it errors the run only when none was
+left to kill (no injection), and it fails the run as an engine finding when a supervisor record
+arrived between the listing and `t0` (`recordsBeforeInjection`): the active page's renderer
+ended on its own before the injection. From the kit, `S7A_KEEP_LOGS=1` copies each S7a engine's
+log into the results folder (`s7a-engine-<kind>.log`) so such a run can be read back.
+
 Receiver checks (ADR 0068) crop the score and clock regions and compare them with a never-killed
 reference engine on the same machine.
 
