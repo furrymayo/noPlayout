@@ -308,6 +308,9 @@ fn run() -> Result<ExitCode, String> {
             ) => {
                 eprintln!("noplayout-output: renderer-only message ignored");
             }
+            Ok(Down::ConfigureOutput(_) | Down::NdiCheckAgain) => {
+                // TODO(M2): NdiSink and monitor tap (t_2d28b380 worker A).
+            }
             Ok(Down::Shutdown) => {
                 eprintln!("noplayout-output: channel {channel} shutting down");
                 break ExitCode::SUCCESS;

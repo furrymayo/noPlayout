@@ -152,6 +152,8 @@ impl Stats {
             late_max_us: r(&self.late_max_ns) / 1000,
             last_paint_seq: r(&self.last_paint_seq),
             active_inc: r(&self.active_inc),
+            // TODO(M2): NDI sender stats and monitor counters (t_2d28b380 workers fill these).
+            ..OutputStats::default()
         }
     }
 }
