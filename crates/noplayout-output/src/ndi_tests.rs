@@ -121,12 +121,35 @@ impl Rig {
 
     /// Wait until `pred` holds on the fake's frame log, or fail after `within`.
     fn wait_for(&self, within: Duration, what: &str, pred: impl Fn(&FakeApi) -> bool) {
-        let deadline = Instant::now() + within;
-        while !pred(&self.api) {
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(within, what, || pred(&self.api));
     }
+}
+
+/// Poll `pred` every 5 ms until it holds, or fail after `within`. Every real-clock expectation
+/// in this file waits this way rather than sleeping a fixed time and reading once: a loaded host
+/// (a fully parallel `cargo test --workspace`) only takes longer to show the same condition,
+/// while a real failure still fails at the deadline.
+fn wait_until(within: Duration, what: &str, mut pred: impl FnMut() -> bool) {
+    let deadline = Instant::now() + within;
+    while !pred() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The `(FILL, KEY)` frames that share a slot `k` (§5.4 pairing).
+fn pairs<'a>(
+    fill: &'a [noplayout_ndi::Frame],
+    key: &'a [noplayout_ndi::Frame],
+) -> Vec<(&'a noplayout_ndi::Frame, &'a noplayout_ndi::Frame)> {
+    fill.iter()
+        .filter_map(|f| {
+            let k = parse_metadata(&f.metadata).unwrap().0;
+            key.iter()
+                .find(|kf| parse_metadata(&kf.metadata).unwrap().0 == k)
+                .map(|kf| (f, kf))
+        })
+        .collect()
 }
 
 impl Drop for Rig {
@@ -173,6 +196,13 @@ fn fill_key_senders_pair_frames_by_timecode_and_paint() {
     rig.wait_for(Duration::from_secs(10), "40 KEY frames", |api| {
         api.log.frames_for("NOPLAYOUT Test KEY").len() >= 40
     });
+    // The FILL lane is its own thread and may trail KEY by a few slots on a loaded host: wait
+    // for the pairs the two logs share to reach the bound rather than reading the logs once.
+    rig.wait_for(Duration::from_secs(10), "30 paired slots", |api| {
+        let fill = api.log.frames_for("NOPLAYOUT Test FILL");
+        let key = api.log.frames_for("NOPLAYOUT Test KEY");
+        pairs(&fill, &key).len() >= 30
+    });
     let fill = rig.api.log.frames_for("NOPLAYOUT Test FILL");
     let key = rig.api.log.frames_for("NOPLAYOUT Test KEY");
     // Both planes carry BGRX 8×8 at the channel rate, with tc(k) and the metadata.
@@ -190,53 +220,47 @@ fn fill_key_senders_pair_frames_by_timecode_and_paint() {
         );
     }
     // Pairing (§5.4): the same k on FILL and KEY carries the same paint and the same tc.
-    let mut paired = 0;
-    for f in &fill {
-        let (k, _, paint) = parse_metadata(&f.metadata).unwrap();
-        if let Some(kf) = key
-            .iter()
-            .find(|kf| parse_metadata(&kf.metadata).unwrap().0 == k)
-        {
-            paired += 1;
-            assert_eq!(parse_metadata(&kf.metadata).unwrap().2, paint, "same paint");
-            assert_eq!(kf.timecode_100ns, f.timecode_100ns, "same tc");
-            // Shaped FILL (D-010 default): B = v/2 unchanged, X = 255; KEY = alpha expanded.
-            let v = kf.data[0];
-            assert_eq!(&kf.data[..4], &[v, v, v, 255], "KEY R=G=B=A X=255");
-            assert_eq!(f.data[0], v / 2, "FILL blue is the premultiplied value");
-            assert_eq!(f.data[3], 255, "FILL X = 255");
-        }
+    let paired = pairs(&fill, &key);
+    for (f, kf) in &paired {
+        let (_, _, paint) = parse_metadata(&f.metadata).unwrap();
+        assert_eq!(parse_metadata(&kf.metadata).unwrap().2, paint, "same paint");
+        assert_eq!(kf.timecode_100ns, f.timecode_100ns, "same tc");
+        // Shaped FILL (D-010 default): B = v/2 unchanged, X = 255; KEY = alpha expanded.
+        let v = kf.data[0];
+        assert_eq!(&kf.data[..4], &[v, v, v, 255], "KEY R=G=B=A X=255");
+        assert_eq!(f.data[0], v / 2, "FILL blue is the premultiplied value");
+        assert_eq!(f.data[3], 255, "FILL X = 255");
     }
-    assert!(paired >= 30, "{paired} paired slots");
+    assert!(paired.len() >= 30, "{} paired slots", paired.len());
     // Stats: two senders, Waiting with 0 receivers, submitted counts; Sending once a receiver
-    // appears (polled at most once a second).
+    // appears (polled at most once a second). A submit that a loaded host holds past 250 ms
+    // reads `Slow` for that moment, so the row is waited for, not read once.
     let st = rig.stats();
     assert_eq!(st.ndi.len(), 2);
     assert_eq!(st.ndi[0].name, "NOPLAYOUT Test FILL");
     assert_eq!(st.ndi[0].kind, SenderKind::Fill);
     assert_eq!(st.ndi[1].kind, SenderKind::Key);
-    assert!(
-        st.ndi.iter().all(|s| s.state == SenderState::Waiting),
-        "{st:?}"
+    wait_until(
+        Duration::from_secs(10),
+        "both senders Waiting with 30 submits",
+        || {
+            let st = rig.stats();
+            st.ndi
+                .iter()
+                .all(|s| s.state == SenderState::Waiting && s.submitted >= 30)
+        },
     );
-    assert!(st.ndi.iter().all(|s| s.submitted >= 30), "{st:?}");
     rig.api.log.receivers.store(2, Ordering::Relaxed);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let st = rig.stats();
-        if st
-            .ndi
-            .iter()
-            .all(|s| s.state == SenderState::Sending && s.receivers == 2)
-        {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "senders never reported receivers: {st:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_until(
+        Duration::from_secs(10),
+        "senders reporting receivers",
+        || {
+            rig.stats()
+                .ndi
+                .iter()
+                .all(|s| s.state == SenderState::Sending && s.receivers == 2)
+        },
+    );
     // Two senders, each polling at most once a second (after a submit or on the idle timeout).
     let budget = 2 * (started.elapsed().as_secs() + 2);
     let polls = rig.api.log.polls.load(Ordering::Relaxed);
@@ -328,8 +352,9 @@ fn a_changed_config_replaces_the_senders_and_off_removes_them() {
     assert!(rig.stats().ndi.is_empty());
     // Pacing never stopped through all of it.
     let before = rig.stats().slots;
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(rig.stats().slots > before);
+    wait_until(Duration::from_secs(10), "a slot after NDI off", || {
+        rig.stats().slots > before
+    });
 }
 
 #[test]
@@ -441,12 +466,10 @@ fn missing_runtime_reports_error_rows_and_check_again_starts_the_senders() {
     // The output process keeps pacing (and its fixed lanes keep submitting). Slots skipped by
     // a coalescing host timer count as the clock advancing.
     let before = rig.stats();
-    std::thread::sleep(Duration::from_millis(300));
-    let after = rig.stats();
-    assert!(
-        after.slots + after.slots_skipped > before.slots + before.slots_skipped,
-        "pacing continued: {after:?}"
-    );
+    wait_until(Duration::from_secs(10), "pacing to continue", || {
+        let after = rig.stats();
+        after.slots + after.slots_skipped > before.slots + before.slots_skipped
+    });
     assert_eq!(rig.pacer.lanes.get().len(), 2, "only the fixed lanes");
     // "Check again" after the install: Found, and the configured senders start.
     rig.api.install();
@@ -503,72 +526,59 @@ fn a_slow_ndi_submit_is_slow_not_the_clock() {
     let blocked0 = rig.stats().submit_blocked;
     // Every submit of every fake sender sleeps 600 ms from now; one submit each is enough.
     // (A headless shell on this Mac coalesces timers and the pacer can skip whole runs of
-    // slots, so the next submit is waited for rather than assumed.)
+    // slots, so the next submit is waited for rather than assumed.) The block stays on until
+    // both rows read `Slow` *and* newest-wins has displaced a slot on a blocked lane: that is
+    // the moment the displacement is observable, whatever the host's scheduling.
     rig.api.log.block_ms.store(600, Ordering::Relaxed);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let st = rig.stats();
-        if st.ndi.iter().all(|s| s.state == SenderState::Slow) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "senders never showed Slow: {:?}",
-            st.ndi
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    rig.api.log.block_ms.store(0, Ordering::Relaxed);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut events = Vec::new();
-    loop {
-        events.extend(rig.drain());
-        let named = |n: &str| {
-            events
-                .iter()
-                .any(|e| matches!(e, Event::SenderStall { plane, .. } if plane == n))
-        };
-        if named("NOPLAYOUT K FILL") && named("NOPLAYOUT K KEY") {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no SenderStall for both senders: {events:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    std::thread::sleep(Duration::from_millis(700));
-    events.extend(rig.drain());
-    let stalls: Vec<&String> = events
-        .iter()
-        .filter_map(|e| match e {
-            Event::SenderStall { plane, .. } => Some(plane),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        stalls.contains(&&"NOPLAYOUT K FILL".to_string())
-            && stalls.contains(&&"NOPLAYOUT K KEY".to_string()),
-        "stalls name the senders: {stalls:?}"
+    wait_until(
+        Duration::from_secs(10),
+        "both senders Slow and a displaced slot",
+        || {
+            let st = rig.stats();
+            st.ndi.iter().all(|s| s.state == SenderState::Slow) && st.submit_blocked > blocked0
+        },
     );
+    rig.api.log.block_ms.store(0, Ordering::Relaxed);
+    let mut events = Vec::new();
+    let mut stalls = |events: &mut Vec<Event>| -> Vec<String> {
+        events.extend(rig.drain());
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::SenderStall { plane, .. } => Some(plane.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    wait_until(
+        Duration::from_secs(10),
+        "a SenderStall naming each sender",
+        || {
+            let s = stalls(&mut events);
+            s.contains(&"NOPLAYOUT K FILL".to_string())
+                && s.contains(&"NOPLAYOUT K KEY".to_string())
+        },
+    );
+    // The clock kept going (50 slots/s, skipped slots counted on a coalescing host) while the
+    // senders sat in `submit`, and both rows are back to Waiting once the blocked submits end.
+    wait_until(
+        Duration::from_secs(10),
+        "40 more slots and both senders Waiting",
+        || {
+            let st = rig.stats();
+            (st.slots + st.slots_skipped) - (slots0 + skipped0) >= 40
+                && st.ndi.iter().all(|s| s.state == SenderState::Waiting)
+        },
+    );
+    stalls(&mut events);
     assert!(
         !events
             .iter()
             .any(|e| matches!(e, Event::SenderStuck { .. })),
-        "600 ms is slow, not stuck"
+        "600 ms is slow, not stuck: {events:?}"
     );
     let st = rig.stats();
-    // The clock kept going (50 slots/s, skipped slots counted on a coalescing host) and
-    // newest-wins displaced slots on the blocked lanes.
-    assert!(
-        (st.slots + st.slots_skipped) - (slots0 + skipped0) >= 40,
-        "{st:?}"
-    );
     assert!(st.submit_blocked > blocked0, "{st:?}");
-    assert!(
-        st.ndi.iter().all(|s| s.state == SenderState::Waiting),
-        "{st:?}"
-    );
 }
 
 /// K5 stuck (§5.4): ≥ 2 s in `submit` raises `SenderStuck` (the engine recycles the process;
@@ -633,8 +643,22 @@ fn fault_inject_block_applies_to_the_ndi_key_lane() {
     rig.wait_for(Duration::from_secs(10), "40 FILL frames", |api| {
         api.log.frames_for("NOPLAYOUT F FILL").len() >= 40
     });
-    std::thread::sleep(Duration::from_millis(200));
-    let events = rig.drain();
+    // The 10 Hz monitor reports the KEY stall on its own schedule: collect events until it has.
+    let mut events = Vec::new();
+    wait_until(
+        Duration::from_secs(10),
+        "SenderStall on the KEY sender",
+        || {
+            events.extend(rig.drain());
+            events.iter().any(
+                |e| matches!(e, Event::SenderStall { plane, .. } if plane == "NOPLAYOUT F KEY"),
+            )
+        },
+    );
+    wait_until(Duration::from_secs(10), "a partial pair", || {
+        rig.stats().pair_partial > 0
+    });
+    events.extend(rig.drain());
     let stalls: Vec<&String> = events
         .iter()
         .filter_map(|e| match e {
@@ -643,14 +667,9 @@ fn fault_inject_block_applies_to_the_ndi_key_lane() {
         })
         .collect();
     assert!(
-        stalls.contains(&&"NOPLAYOUT F KEY".to_string()),
-        "{stalls:?}"
-    );
-    assert!(
         !stalls.contains(&&"NOPLAYOUT F FILL".to_string()),
         "{stalls:?}"
     );
-    assert!(rig.stats().pair_partial > 0);
 }
 
 /// The monitor tap (M2-D6) against a listener in the test: `Hello` first, then frames while
@@ -744,12 +763,33 @@ fn monitor_tap_sends_under_credits_and_counts_drops() {
     }
     assert_eq!(stats.monitor_sent.load(Ordering::Relaxed), 2);
     assert_eq!(stats.monitor_dropped.load(Ordering::Relaxed), 3);
-    // A credit returns: the newest frame goes out.
+    // A credit returns: the newest frame goes out. The credit lands on the tap's reader thread,
+    // which has no view from here, so frames are offered until one is sent: a frame offered
+    // before the credit has landed is dropped and counted, and the next k is tried.
     proto::write_frame(&mut tx, &MonitorDown::Credit { n: 1 }).unwrap();
-    wait(&|| slot_credit_visible(&slot), "credit received");
-    slot.offer(snap(6));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut k = 6;
+    loop {
+        let dropped = stats.monitor_dropped.load(Ordering::Relaxed);
+        slot.offer(snap(k));
+        wait(
+            &|| {
+                stats.monitor_sent.load(Ordering::Relaxed) == 3
+                    || stats.monitor_dropped.load(Ordering::Relaxed) > dropped
+            },
+            "frame sent or dropped",
+        );
+        if stats.monitor_sent.load(Ordering::Relaxed) == 3 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the credit never reached the tap"
+        );
+        k += 1;
+    }
     match proto::read_frame::<_, MonitorUp>(&mut rx).unwrap() {
-        MonitorUp::Frame(f) => assert_eq!(f.k, 6),
+        MonitorUp::Frame(f) => assert_eq!(f.k, k),
         other => panic!("expected Frame, got {other:?}"),
     }
     assert_eq!(stats.monitor_sent.load(Ordering::Relaxed), 3);
@@ -768,11 +808,4 @@ fn monitor_tap_sends_under_credits_and_counts_drops() {
     slot.configure(oc.monitor);
     assert_eq!(slot.every_n(), 2);
     slot.stop();
-}
-
-/// The credit reader runs on its own thread; give it a moment (the slot has no credit view,
-/// so this just yields).
-fn slot_credit_visible(_slot: &tap::TapSlot) -> bool {
-    std::thread::sleep(Duration::from_millis(30));
-    true
 }
