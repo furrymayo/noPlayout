@@ -5,13 +5,15 @@ the EBU [OGraf](https://ograf.ebu.io/) v1 standard. Graphics render in an offscr
 (CEF) and go out over NDI® and as web outputs. See [`IDEA.md`](IDEA.md) for what it is for and
 [`PLAN.md`](PLAN.md) for how it is built.
 
-**Status:** M1 in progress (OGraf host runtime, CEF renderer, output clock). Graphics load, play
-and render into the output process; nothing goes out over NDI yet. See [`STATUS.md`](STATUS.md).
+**Status:** M2 in progress (NDI output, test pattern, health, receiver-side oracle). Graphics load,
+play and go out as an NDI® source; the timing reference runs are pending. See [`STATUS.md`](STATUS.md).
 
 ## How to try it
 
-M1 has no operator UI yet; you drive a channel from the command line. After `cargo xtask cef`
-(below), from the repository root:
+There is no full operator UI yet (M4); you drive a channel from the command line. You need the
+NDI 6 Runtime (macOS: <https://ndi.link/NDIRedistV6Apple>, Windows: <https://ndi.link/NDIRedistV6>;
+Linux: the NDI SDK from ndi.video) and an NDI receiver such as NDI Studio Monitor. After
+`cargo xtask cef` (below), from the repository root:
 
 ```sh
 cargo xtask web                        # build the host page into web/dist
@@ -19,13 +21,25 @@ cargo xtask self-test --release        # build engine, output process and render
 export NOPLAYOUT_UI_TOKEN=try-it       # any string; ctl must send the engine's token
 NOPLAYOUT_HOST_DIR=web/dist/host ./target/release/noplayout-engine --port 18790 &
 E=./target/release/noplayout-engine
+$E ctl --port 18790 test-pattern on    # "NOPLAYOUT Main": bars, an alpha ramp, a moving box
+$E ctl --port 18790 test-pattern off
 $E ctl --port 18790 import fixtures/basketball-ograf-package/bball-scorebug   # prints manifestUrl
 $E ctl --port 18790 load 10 <manifestUrl>
 $E ctl --port 18790 play 10
 $E ctl --port 18790 update 10 '{"homeScore": 3}'
 $E ctl --port 18790 inspect            # mirror state and host-bus counters
 $E ctl --port 18790 kill-renderer      # the standby takes over; the graphic stays loaded
+curl -s -H "x-noplayout-token: try-it" http://127.0.0.1:18790/api/v1/health   # NDI senders, receivers, drops
 ```
+
+Open **NOPLAYOUT Main** in your NDI receiver: one Fill+Alpha source by default. Until the
+settings screen arrives in M4, the output is configured with environment variables on the engine:
+`NOPLAYOUT_NDI_LAYOUT=fill-key` sends two sources, `NOPLAYOUT Main FILL` and `NOPLAYOUT Main KEY`,
+for a switcher's fill and key inputs; `NOPLAYOUT_NDI_FILL=shaped|unshaped` picks the fill type;
+`NOPLAYOUT_NDI_NAME` renames the source; `NOPLAYOUT_NDI=0` turns NDI off. If the runtime is
+missing, health says so and the engine keeps running; install it and run
+`$E ctl --port 18790 ndi-check` (the app's "Check again"). `cargo xtask run` opens the app with
+the Program monitor and the Health panel.
 
 Each command prints the graphic's result (`statusCode` 200). `cargo xtask conformance --release`
 runs every EBU example and Basketball graphic through the real renderer and compares pixels with
@@ -66,10 +80,13 @@ Local gates before a push: `cargo fmt --all --check`, `cargo clippy --workspace 
 |---|---|
 | `crates/noplayout-core` | engine library and the `noplayout-engine` binary (API, supervision, logs) |
 | `crates/noplayout-renderer` | CEF offscreen renderer process |
-| `crates/noplayout-output` | output process (NDI arrives in M2) |
+| `crates/noplayout-output` | output process: the slot clock, paint selection, NDI senders, monitor tap |
 | `crates/noplayout-proto` | engine ↔ child control protocol |
 | `crates/noplayout-app` | Tauri v2 desktop app |
-| `crates/noplayout-{frames,pixels,ndi,oracle,datasource,decoder-oes}` | skeletons for later milestones |
+| `crates/noplayout-pixels` | premultiplied ↔ straight alpha, KEY expansion, monitor JPEGs |
+| `crates/noplayout-ndi` | NDI senders and receiver over grafton-ndi (runtime loaded at run time) |
+| `crates/noplayout-oracle` | frame oracle: judges paint dumps and, as `noplayout-oracle receive`, an NDI receiver |
+| `crates/noplayout-{frames,datasource,decoder-oes}` | paint ring and clock; skeletons for later milestones |
 | `crates/xtask` | build tasks |
 | `web/` | Svelte UI |
 | `fixtures/` | test fixtures (byte-identical; never reformat) |
