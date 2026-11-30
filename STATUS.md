@@ -444,6 +444,32 @@ Linux needs the Tauri v2 packages listed in README.md; Windows needs the MSVC bu
 - `xtask`: `cef`, `web`, `bundle`, `self-test`, `run`, `preflight`, `licences`.
 - Fixtures: Basketball OGraf package (byte-identical, D-014) and the OES corpus (D-013).
 
+## M2 part A: pixels, NDI crate, output-process NDI lanes and monitor tap (t_2d28b380 worker A)
+
+`noplayout-pixels`: the one conversion per slot for all four M2-D1 rows through a 64 KiB
+`[a][c]` LUT (exhaustive tests; the premul → straight → re-premul round trip is exact for every
+valid pair), the KEY expansion for the wire, `derive` between rows, and the monitor helper
+(checkerboard composite, bilinear downscale, JPEG; ADR 0080). `cargo bench -p noplayout-pixels`
+(ADR 0081): 1080p FillAlpha+Unshaped 1.28 ms, FillKey+Unshaped 1.42 ms, Shaped rows 0.15 /
+0.61 ms, KEY expansion 0.09 ms, monitor 2.2 ms (Apple Silicon, p50, release); one thread at
+1080p, two above. `noplayout-ndi` (ADR 0082, 0083): `NdiApi`/`Runtime`/`Sender` traits, the
+grafton-ndi 3.0.0 implementation with the searched list, install URL and in-process retry
+(M2-D4), the macOS `/usr/local/lib/libndi.dylib` fallback, a minimal receiver, and a loopback
+test that passes on the M2 mini (NDI 6.3.2.0: 120/120 frames on Fill+Alpha, FILL and KEY, exact
+timecode and metadata, colour within the codec's error, ADR 0084). `noplayout-output`:
+`NdiSink` lanes beside the dump lanes, replaced whole by `ConfigureOutput`, `Event::NdiRuntime`
+at start / on enabling NDI / on `NdiCheckAgain`, `OutputStats.ndi` per sender, K5 unchanged
+(NDI lanes named by source), the program monitor tap on `NOPLAYOUT_MONITOR_NAME` under credits;
+all tested on the fake sender and a local listener. Deliberate limits:
+
+- A dump running beside an NDI output of a *different* row costs a second conversion per slot
+  (CI only; production has one row). Not a `TODO`: it is the design (ADR 0082).
+- `NOPLAYOUT_FAULT_INJECT=block-key@…` with a dump beside NDI fires on whichever KEY lane
+  reaches the slot first; S7b runs NDI without a dump, where it blocks the NDI KEY lane
+  (tested with the `fault-inject` feature).
+- The receiver-side oracle harness, the test pattern, health JSON, `/ws/monitor` and the UI are
+  other M2 workers' (parts B/C); the preview tap is M3 (`TODO(M3)` in the renderer).
+
 ## M0 limits (deliberate; each has a `TODO(<milestone>)` in the code)
 
 - Renderer message pump runs at a fixed cadence; the scheduled pump tied to output-clock drive modes
@@ -462,9 +488,9 @@ Linux needs the Tauri v2 packages listed in README.md; Windows needs the MSVC bu
 
 ## Skeleton crates
 
-`noplayout-pixels` (M1/M2),
-`noplayout-ndi` (M2), `noplayout-datasource` + `noplayout-capture` (M4.5),
-`noplayout-decoder-oes` (M4.5; must pass `fixtures/oes/` byte for byte).
+`noplayout-datasource` + `noplayout-capture` (M4.5),
+`noplayout-decoder-oes` (M4.5; must pass `fixtures/oes/` byte for byte). (`noplayout-pixels`
+and `noplayout-ndi` are implemented in M2 part A, above.)
 
 ## CI and billing
 

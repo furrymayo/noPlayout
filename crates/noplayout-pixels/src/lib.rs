@@ -5,9 +5,8 @@
 //!
 //! Everything here is pure CPU work on byte slices: no SDK, no I/O, no threads except the
 //! optional split in [`convert`], so the output process's pacer can call it and the tests can
-//! check every `(a, c)` pair exhaustively.
-// TODO(M2): the test-pattern math (PLAN §2.10.3) lives with the test-pattern graphic (another
-// M2 worker); nothing of it is needed here yet. (STATUS.md)
+//! check every `(a, c)` pair exhaustively. (The test pattern itself is an OGraf graphic, PLAN
+//! §2.10.3, and needs no pixel math here.)
 
 pub mod monitor;
 
