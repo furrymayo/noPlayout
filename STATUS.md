@@ -2,6 +2,47 @@
 
 **Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
+## M2 (in progress)
+
+**Part B, engine + UI (t_2d28b380, branch `m2/b-engine-ui`; ADRs 0090–0093).** The engine builds
+the channel's `OutputConfig` from `NOPLAYOUT_NDI`, `NOPLAYOUT_NDI_NAME`, `NOPLAYOUT_NDI_LAYOUT`,
+`NOPLAYOUT_NDI_FILL` (M2-D2) and sends `ConfigureOutput` after the output's `Hello` and after
+every K5/K6 respawn; `POST /api/v1/outputs/ndi/check` (and `ctl ndi-check`) sends
+`NdiCheckAgain`. `GET /api/v1/health` gains `ndi.runtime` and `channels[]` (format, frames,
+NDI sender rows, `test_pattern`; M2-D5, ADR 0090), additive to the M0/M1 fields. The monitor
+relay (`noplayout_core::monitor`, ADR 0091) opens one monitor-only socket per channel
+(`NOPLAYOUT_MONITOR_NAME`), checks the launch token in `MonitorUp::Hello`, keeps the newest
+frame per source, returns one credit per frame, and serves `/ws/monitor/<channel>/<program|preview>`
+(one frame in flight, `next`, `{"state":"no_signal"}` after 1 s; UI token in the header or
+`?token=`, ADR 0093). The test pattern (`fixtures/noplayout-test-pattern`, embedded and served
+at `/builtin/test-pattern/`, ADR 0092) goes on reserved layer 999 through the host bus via
+`POST /api/v1/outputs/test-pattern {"on": bool}` or `ctl test-pattern on|off`. The app shows the
+M2 surfaces of UI.md rev 4 (Program monitor tile, Health channel block, the NDI-runtime-missing
+box, About wording); `engine_status` carries the launch token, `ndi_check_again` and
+`open_ndi_link` are Tauri commands. Tests: unit tests for the env config and the health mapping
+(runtime missing, receivers changing, drops), integration tests with a fake child on the monitor
+socket (frames reach a WS client, credits return, a slow client never stalls the child, no-signal,
+token gates), the test-pattern route against a fake program page (load on 999 → playAction →
+dispose), and vitest for every on-screen string and the monitor client. **Not done here:** an
+end-to-end run with a real output process sending monitor frames and NDI stats (Franky's
+integration, part A), and a look at the Tauri window itself (the UI was type-checked, unit-tested
+and bundled, not opened).
+
+Deliberate limits of part B, each marked in code:
+- `TODO(M4)` `outputs.rs`: the `NOPLAYOUT_NDI*` environment variables stand in for the settings
+  store; channel display names are `1`/`main` → "Main", else the id capitalised (ADR 0090 §2).
+- `TODO(M4)` `testpattern.rs`: the rundown must refuse layer 999 (reserved for the pattern).
+- `TODO(M4)` `noplayout-app/src/main.rs`: an app that attached to an engine it did not start has
+  no launch token, so the Program monitor and "Check again" are unavailable in attached mode
+  (ADR 0093 §2).
+- `TODO(M3)` `monitor.rs`, `supervisor.rs` (renderer `Launch { monitor: None }`): the `preview`
+  route and cell exist with no publisher (the preview browser does not exist, D-031); a preview
+  client sees `no_signal`.
+- The engine's only channel is still id `1` (display name "Main"), so the app connects to
+  `/ws/monitor/1/program`, taking the id from `channels[0].id` in health.
+- No "Send test pattern" button in the app: UI.md rev 4 places it only in the wizard's Test step
+  (§1.4, M4); the route and `ctl test-pattern` are the M2 ways to drive it.
+
 ## M1 progress (not complete)
 
 Task 1 implements the engine library API in `noplayout_core::library::Library`:

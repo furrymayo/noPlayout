@@ -59,7 +59,9 @@ fn external_url_allowed(url: &str) -> bool {
 #[tauri::command]
 fn open_ndi_link(url: String) -> Result<(), String> {
     if !external_url_allowed(&url) {
-        return Err(format!("refusing to open {url}: only ndi.video links are opened"));
+        return Err(format!(
+            "refusing to open {url}: only ndi.video links are opened"
+        ));
     }
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = Command::new("open");
@@ -129,6 +131,8 @@ fn engine_exe() -> PathBuf {
 fn start_or_attach(port: u16) -> Engine {
     let quick = Duration::from_millis(500);
     if client::get_health(port, quick).is_ok() {
+        // TODO(M4): an attached app has no launch token, so the monitor WebSocket and
+        // "Check again" are unavailable in this mode (STATUS.md, "M2 (in progress)").
         return Engine {
             mode: Mode::Attached,
             port,
