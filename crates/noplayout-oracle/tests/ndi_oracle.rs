@@ -479,7 +479,8 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         p.bin.display()
     );
 
-    // Clean run.
+    // Clean run: every finding is collected, so one run shows them all.
+    let mut bad = Vec::new();
     let Run {
         report: r,
         engine_log,
@@ -490,23 +491,45 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         .iter()
         .filter(|x| !TIMING_ROWS.contains(&x.as_str()))
         .collect();
-    assert!(
+    let mut check = |ok: bool, what: String| {
+        if !ok {
+            bad.push(format!("clean: {what}"));
+        }
+    };
+    check(
         decode_fail.is_empty(),
-        "clean: decode / receiver checks failed: {decode_fail:?}\n{r}"
+        format!("decode / receiver checks failed: {decode_fail:?}"),
     );
-    assert_eq!(r["unreadable"], 0, "{r}");
-    assert_eq!(r["tears"], 0, "{r}");
-    assert_eq!(r["keyMismatch"], 0, "{r}");
-    assert_eq!(r["ramp_errors"].as_u64().unwrap_or(0), 0);
-    assert_eq!(
-        r["receiver"]["alphaRoundTripErrors"], 0,
-        "{}",
-        r["receiver"]
+    check(
+        r["unreadable"] == 0,
+        format!("unreadable {}", r["unreadable"]),
     );
-    assert!(r["receiver"]["alphaRoundTripChecked"].as_u64().unwrap_or(0) > 0);
-    assert!(
+    check(r["tears"] == 0, format!("tears {}", r["tears"]));
+    check(
+        r["keyMismatch"] == 0,
+        format!("keyMismatch {}", r["keyMismatch"]),
+    );
+    check(
+        r["rampErrors"] == 0,
+        format!("rampErrors {}", r["rampErrors"]),
+    );
+    check(
+        r["receiver"]["alphaRoundTripErrors"] == 0,
+        format!(
+            "alpha round trip: {} errors of {} cells, max {} LSB, by step {}",
+            r["receiver"]["alphaRoundTripErrors"],
+            r["receiver"]["alphaRoundTripChecked"],
+            r["receiver"]["alphaRoundTripMaxErr"],
+            r["receiver"]["alphaRoundTripByStep"]
+        ),
+    );
+    check(
+        r["receiver"]["alphaRoundTripChecked"].as_u64().unwrap_or(0) > 0,
+        "no round-trip cell checked".into(),
+    );
+    check(
         !engine_log.contains("SenderStall") && !engine_log.contains("SenderStuck"),
-        "clean: the engine saw a sender stall"
+        "the engine saw a sender stall".into(),
     );
     eprintln!(
         "clean: alpha round trip max error {} LSB over {} cells; lag band {} ms (limit {}); failures {f:?}",
@@ -516,7 +539,7 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         r["lagBandLimitMs"]
     );
     if strict {
-        assert!(f.is_empty(), "clean (strict): {f:?}\n{r}");
+        check(f.is_empty(), format!("(strict) failures {f:?}"));
     } else if !f.is_empty() {
         eprintln!(
             "clean: timing rows not asserted (session {}; set NOPLAYOUT_ORACLE_STRICT=1): {f:?}",
@@ -528,9 +551,11 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
     let Some(fault_exe) = &p.fault_output else {
         let msg = "fault cases not run: no fault-inject output process (set NOPLAYOUT_FAULT_OUTPUT or build one as `cargo xtask conformance` does)";
         if env("NOPLAYOUT_NDI_ORACLE_REQUIRE").is_some_and(|v| v == "1") {
-            panic!("{msg}");
+            bad.push(msg.into());
+        } else {
+            println!("skipped: {msg}");
         }
-        println!("skipped: {msg}");
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
         return;
     };
     let cases: [Case; 8] = [
@@ -581,7 +606,6 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
     ];
     let only: Option<Vec<String>> = env("NOPLAYOUT_NDI_ORACLE_FAULTS")
         .map(|v| v.split(',').map(|s| s.trim().to_owned()).collect());
-    let mut bad = Vec::new();
     for (i, (tag, kind, freeze, detector, strict_set)) in cases.iter().enumerate() {
         if only.as_ref().is_some_and(|o| !o.iter().any(|x| x == tag)) {
             continue;
@@ -603,7 +627,12 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         };
         let r = run.report;
         println!("{tag}: {r}");
-        let f = failures(&r);
+        // The alpha round trip is the codec's, measured and judged by the clean run above,
+        // never an injection's detector: set aside for the fault cases.
+        let f: Vec<String> = failures(&r)
+            .into_iter()
+            .filter(|x| x != "alphaRoundTrip")
+            .collect();
         let fired = *freeze || run.engine_log.contains("fault-inject");
         eprintln!("{tag}: failures {f:?}; injection fired: {fired}");
         if !fired {

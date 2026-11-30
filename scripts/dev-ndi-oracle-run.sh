@@ -33,9 +33,10 @@ PID=$!
 for _ in $(seq 1 150); do grep -q "program page configured" "$D/engine.log" && break; sleep 0.2; done
 ctl() { $E ctl --port "$PORT" "$@"; }
 # The receiver first (it drops the unreadable lead-in while the page loads), then the graphic.
-fill_arg=()
-[ -n "${NDI_FILL:-}" ] && fill_arg=(--fill "$NDI_FILL")
-"$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" "${fill_arg[@]}" --mode "$MODE" --rate "$RATE" \
+# `--fill` only when asked (macOS ships bash 3.2, where an empty array trips `set -u`).
+fill_arg=${NDI_FILL:+--fill $NDI_FILL}
+# shellcheck disable=SC2086 # $fill_arg is empty or two fixed words
+"$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" $fill_arg --mode "$MODE" --rate "$RATE" \
   --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 \
   >"$D/report.json" 2>"$D/receiver.log" &
 RX=$!

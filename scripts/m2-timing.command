@@ -158,14 +158,14 @@ if [ "${SKIP_S3:-0}" != 1 ]; then
   BENCH=$("$BIN/noplayout-output" --bench-monitor)
   echo "s3: bench $BENCH"
   start_channel() { # <index>; sets STARTED_PID
-    local i=$1 port=$((18700 + $1)) d="$TMPDIR/s3-$1"
+    local i=$1 port=$((18840 + $1)) d="$TMPDIR/s3-$1"
     mkdir -p "$d"
     NOPLAYOUT_DATA_DIR="$d/data" NOPLAYOUT_UI_TOKEN="s3$i" NOPLAYOUT_NDI_NAME="NOPLAYOUT s3 $i $$" \
       RUST_LOG="info,noplayout_core::supervisor=debug" "$BIN/noplayout-engine" --port "$port" >"$d/engine.log" 2>&1 &
     STARTED_PID=$!
   }
   load_on_air_set() { # <index>
-    local port=$((18700 + $1)) d="$TMPDIR/s3-$1" layer=10
+    local port=$((18840 + $1)) d="$TMPDIR/s3-$1" layer=10
     for _ in $(seq 1 100); do grep -q "PageLoaded" "$d/engine.log" && break; sleep 0.2; done
     sleep 2
     for g in bball-scorebug bball-ticker bball-sponsor-bug; do

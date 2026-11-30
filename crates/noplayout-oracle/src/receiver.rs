@@ -212,7 +212,10 @@ pub fn decode_key(arrival_ns: u64, f: &ReceivedFrame) -> KeyFrame {
         rate_den: f.rate_den,
         alpha_n: decode::read_alpha(&p),
         ramp_errors: decode::ramp_errors(&p),
-        ramp_alpha: ramp_means(&p, &[0, 1, 2]),
+        // The KEY's level as a keyer reads it: its luminance, which the decoder takes from G
+        // everywhere (ADR 0084). B and R of a grey carry the codec's chroma error (about
+        // 1–2 LSB on the M2 mini) and are not what keys the picture.
+        ramp_alpha: ramp_means(&p, &[1]),
     }
 }
 
@@ -254,10 +257,23 @@ pub struct ReceiverFields {
     pub alpha_round_trip_errors: u32,
     pub alpha_round_trip_checked: u32,
     pub alpha_round_trip_max_err: f64,
+    /// Per ramp step (16 entries, `a = 17·i`): the largest round-trip error seen, and the mean
+    /// colour and alpha read back at that worst frame, so a codec finding is attributable.
+    pub alpha_round_trip_by_step: Vec<RampStep>,
     /// Times a plane's receiver reported losing its connection.
     pub disconnects: u32,
     /// Why the run ended before `frames` were judged, if it did.
     pub stopped_early: Option<String>,
+}
+
+/// One ramp step's worst round trip (diagnostic).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RampStep {
+    pub nominal: u32,
+    pub max_err: f64,
+    pub colour: f64,
+    pub alpha: f64,
 }
 
 /// The dump path's report plus the receiver fields (same JSON keys at the top level).
@@ -397,6 +413,12 @@ pub fn judge(
     // Alpha round trip on the ramp (judged frames, a ≥ 16).
     let key_ramp: HashMap<i64, [Option<f64>; STEPS]> =
         keys.iter().map(|k| (k.tc_100ns, k.ramp_alpha)).collect();
+    fields.alpha_round_trip_by_step = (0..STEPS)
+        .map(|i| RampStep {
+            nominal: 17 * i as u32,
+            ..RampStep::default()
+        })
+        .collect();
     for f in judged {
         let alpha = match opts.layout {
             Layout::FillAlpha => Some(f.ramp_alpha),
@@ -422,6 +444,15 @@ pub fn judge(
             fields.alpha_round_trip_max_err = fields.alpha_round_trip_max_err.max(err);
             if err > 1.0 {
                 fields.alpha_round_trip_errors += 1;
+            }
+            let step = &mut fields.alpha_round_trip_by_step[i];
+            if err >= step.max_err {
+                *step = RampStep {
+                    nominal: nominal as u32,
+                    max_err: err,
+                    colour: c,
+                    alpha: a,
+                };
             }
         }
     }

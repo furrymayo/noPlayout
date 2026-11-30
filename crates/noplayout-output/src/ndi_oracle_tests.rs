@@ -7,7 +7,10 @@
 //!
 //! Arrival gaps are the one receiver check measured on the wall clock: a loaded host can stall
 //! the receiver thread past two periods on a clean run, so a stray `arrivalGaps` is printed and
-//! set aside, never counted as the fault's detector (and never as a pass).
+//! set aside, never counted as the fault's detector (and never as a pass). The alpha round
+//! trip is asserted by the clean runs (M2 mini, NDI 6.3.2.0: white reads back 254.33 on BGRX
+//! and 252.33 on BGRA, so the re-premultiplied ramp misses 1 LSB by up to 1.6 / 2.7 LSB; the
+//! threshold is not widened here, STATUS.md) and set aside in the fault cases only.
 
 use super::*;
 use crate::fault::{Fault, Kind};
@@ -101,6 +104,8 @@ fn ndi_run(tag: &str, layout: NdiLayout, fault: Option<Fault>, freeze_at: Option
         o_layout,
     );
     opts.frames = FRAMES;
+    // The senders run the Unshaped row (set above); the oracle judges the declared type.
+    opts.fill = receiver::Fill::Unshaped;
     opts.width = crate::oracle_tests::W;
     opts.height = crate::oracle_tests::H;
     opts.find_timeout = Duration::from_secs(20);
@@ -186,6 +191,23 @@ fn failures(tag: &str, r: &ReceiverReport) -> Vec<String> {
     f
 }
 
+/// [`failures`] for a fault case: the alpha round trip is a property of the codec on this
+/// runtime (the clean runs measure and assert it, STATUS.md "alpha round trip"), the same in
+/// every run, never an injection's detector; it is printed and set aside here only.
+fn fault_failures(tag: &str, r: &ReceiverReport) -> Vec<String> {
+    let mut f = failures(tag, r);
+    if let Some(i) = f.iter().position(|x| x == "alphaRoundTrip") {
+        eprintln!(
+            "{tag}: alpha round trip {} errors of {} cells, max {:.3} LSB: the codec's offset, measured by the clean runs; not this case's detector",
+            r.receiver.alpha_round_trip_errors,
+            r.receiver.alpha_round_trip_checked,
+            r.receiver.alpha_round_trip_max_err
+        );
+        f.remove(i);
+    }
+    f
+}
+
 type Case = (
     &'static str,
     Option<Fault>,
@@ -193,8 +215,13 @@ type Case = (
     &'static [&'static str],
 );
 
+/// Faults fire at slot 200 and the freeze at paint 250: past the receiver's 120-frame warm-up
+/// (the dump tests use warm-up 5 and slot 50), inside the judged window.
+const FAULT_AT: u64 = 200;
+const FREEZE_AT: u64 = 250;
+
 fn fault(kind: Kind) -> Option<Fault> {
-    Some(Fault { kind, at: 50 })
+    Some(Fault { kind, at: FAULT_AT })
 }
 
 #[test]
@@ -202,6 +229,7 @@ fn clean_runs_pass_the_mode_a_row_at_the_receiver() {
     if !runtime_present() {
         return;
     }
+    let mut bad = Vec::new();
     for (tag, layout) in [
         ("clean-fk", NdiLayout::FillKey),
         ("clean-fa", NdiLayout::FillAlpha),
@@ -211,31 +239,59 @@ fn clean_runs_pass_the_mode_a_row_at_the_receiver() {
             events,
             stats,
         } = ndi_run(tag, layout, None, None);
-        assert!(failures(tag, &r).is_empty(), "{tag}: {r:?}");
-        assert_eq!(r.report.frames, FRAMES, "{tag}");
         let x = &r.receiver;
-        assert!(
-            x.resolution_ok && x.frame_rate_ok && x.fourcc_ok,
-            "{tag}: {x:?}"
+        eprintln!(
+            "{tag}: failures {:?}; alpha round trip: {} errors of {} cells, max {:.3} LSB, by step {:?}; ramp errors {}",
+            r.report.failures,
+            x.alpha_round_trip_errors,
+            x.alpha_round_trip_checked,
+            x.alpha_round_trip_max_err,
+            x.alpha_round_trip_by_step,
+            r.report.ramp_errors
         );
-        assert_eq!(x.fill_key_tc_mismatch, 0, "{tag}");
-        assert_eq!(x.alpha_round_trip_errors, 0, "{tag}: {x:?}");
-        assert!(
+        let mut check = |ok: bool, what: String| {
+            if !ok {
+                bad.push(format!("{tag}: {what}"));
+            }
+        };
+        check(
+            failures(tag, &r).is_empty(),
+            format!("failures {:?}", r.report.failures),
+        );
+        check(
+            r.report.frames == FRAMES,
+            format!("{} frames judged", r.report.frames),
+        );
+        check(
+            x.resolution_ok && x.frame_rate_ok && x.fourcc_ok,
+            format!("geometry / rate / fourcc: {x:?}"),
+        );
+        check(
+            x.fill_key_tc_mismatch == 0,
+            format!("fillKeyTcMismatch {}", x.fill_key_tc_mismatch),
+        );
+        check(
+            x.alpha_round_trip_errors == 0,
+            format!(
+                "alpha round trip: {} errors, max {:.3} LSB, by step {:?}",
+                x.alpha_round_trip_errors, x.alpha_round_trip_max_err, x.alpha_round_trip_by_step
+            ),
+        );
+        check(
             x.alpha_round_trip_checked >= FRAMES as u32 * 15,
-            "{tag}: {x:?}"
+            format!(
+                "only {} round-trip cells checked",
+                x.alpha_round_trip_checked
+            ),
         );
         // The output's own counters agree with the oracle (§5.5).
-        assert_eq!(
-            (stats.slots_skipped, stats.pair_partial),
-            (0, 0),
-            "{tag}: {stats:?}"
+        check(
+            (stats.slots_skipped, stats.pair_partial) == (0, 0),
+            format!("counters {stats:?}"),
         );
-        assert!(stalls(&events).is_empty(), "{tag}: {events:?}");
-        eprintln!(
-            "{tag}: alpha round trip max error {:.3} LSB over {} cells; ramp errors {}",
-            x.alpha_round_trip_max_err, x.alpha_round_trip_checked, r.report.ramp_errors
-        );
+        check(stalls(&events).is_empty(), format!("stalls {events:?}"));
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// Each injection fails the run at the receiver and trips its detector (the same sets as the
@@ -255,7 +311,14 @@ fn every_injected_fault_fails_at_the_receiver() {
             None,
             &["backwards", "lagBand"],
         ),
-        ("keyprev", fault(Kind::KeyPrev), None, &["keyMismatch"]),
+        // The receiver also sees the KEY's `(n, tc)` with no FILL twin (`fillKeyTimecode`), a
+        // detector the dump path does not have.
+        (
+            "keyprev",
+            fault(Kind::KeyPrev),
+            None,
+            &["fillKeyTimecode", "keyMismatch"],
+        ),
         ("tear", fault(Kind::Tear), None, &["tears"]),
         (
             "tcbump",
@@ -263,7 +326,7 @@ fn every_injected_fault_fails_at_the_receiver() {
             None,
             &["keyMismatch", "keyTimecode", "timecode"],
         ),
-        ("freeze", None, Some(100), &["lagBand", "stepErrors"]),
+        ("freeze", None, Some(FREEZE_AT), &["lagBand", "stepErrors"]),
         (
             "block",
             fault(Kind::Block(Plane::Key, 300)),
@@ -271,35 +334,51 @@ fn every_injected_fault_fails_at_the_receiver() {
             &["keyTimecode", "unpaired"],
         ),
     ];
+    let mut bad = Vec::new();
     for (tag, f, freeze, want) in cases {
         let Run {
             report: r,
             events,
             stats,
         } = ndi_run(tag, NdiLayout::FillKey, f, freeze);
-        assert!(!r.report.pass, "{tag} must fail: {r:?}");
-        let got = failures(tag, &r);
+        let mut check = |ok: bool, what: String| {
+            if !ok {
+                bad.push(format!("{tag}: {what}"));
+            }
+        };
+        check(!r.report.pass, "the run passed".into());
+        let got = fault_failures(tag, &r);
         if tag == "block" {
             // The 300 ms gap in KEY frames is also an arrival gap at the receiver, by design.
-            assert!(
+            check(
                 r.receiver.key_arrival_gaps >= 1 && r.receiver.key_max_arrival_gap_ms >= 250.0,
-                "{tag}: {:?}",
-                r.receiver
+                format!(
+                    "KEY arrival gaps {} max {:.1} ms",
+                    r.receiver.key_arrival_gaps, r.receiver.key_max_arrival_gap_ms
+                ),
             );
-            assert!(
+            check(
                 r.report.failures.iter().any(|x| x == "arrivalGaps"),
-                "{tag}: {r:?}"
+                format!("no arrivalGaps among {:?}", r.report.failures),
             );
         }
-        assert_eq!(got, want, "{tag}: {r:?}");
+        check(got == want, format!("failures {got:?}, expected {want:?}"));
         if tag == "block" {
-            assert_eq!(stalls(&events), vec!["key"], "{tag}: {events:?}");
-            assert!(stats.pair_partial > 0, "{tag}: {stats:?}");
-            assert_eq!(
-                (r.report.frames, r.report.timecode_errors, r.report.skips),
-                (FRAMES, 0, 0),
-                "{tag}: {r:?}"
+            // K5 events name the NDI source (ADR 0082), here `… KEY`; FILL never stalls.
+            let st = stalls(&events);
+            check(
+                st.len() == 1 && st[0].ends_with(" KEY"),
+                format!("stalls {st:?}"),
+            );
+            check(stats.pair_partial > 0, format!("pair_partial 0: {stats:?}"));
+            check(
+                (r.report.frames, r.report.timecode_errors, r.report.skips) == (FRAMES, 0, 0),
+                format!(
+                    "FILL affected: frames {}, timecode errors {}, skips {}",
+                    r.report.frames, r.report.timecode_errors, r.report.skips
+                ),
             );
         }
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
