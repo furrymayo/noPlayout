@@ -108,3 +108,73 @@ export class MonitorClient {
     this.retry = set(() => this.open(), this.o.retryMs ?? 1000);
   }
 }
+
+// ---- What the tile shows when no frame is on screen (UI.md rev 4.1 §2.2) --------------------
+
+/**
+ * `connecting`: no frame yet, within 3 s of start or of losing the picture;
+ * `no-picture`: no frame after those 3 s, or the relay said `no_signal`;
+ * `picture`: a frame is on screen (checkerboard behind it).
+ */
+export type Picture = 'connecting' | 'no-picture' | 'picture';
+
+export interface PictureOptions {
+  onChange: (state: Picture) => void;
+  connectingMs?: number;
+  setTimer?: (f: () => void, ms: number) => unknown;
+  clearTimer?: (t: unknown) => void;
+}
+
+/** Drives the tile's words from the client's callbacks; timers are injectable for tests. */
+export class PictureState {
+  state: Picture = 'connecting';
+  private timer?: unknown;
+
+  constructor(private readonly o: PictureOptions) {
+    this.arm();
+  }
+
+  /** A frame was drawn. */
+  frame(): void {
+    this.disarm();
+    this.set('picture');
+  }
+
+  /** The relay reported `no_signal`: frames stopped arriving. */
+  noSignal(): void {
+    this.disarm();
+    this.set('no-picture');
+  }
+
+  /** The socket closed; a reconnect follows. Only a lost picture restarts the 3 s window. */
+  disconnected(): void {
+    if (this.state === 'picture') {
+      this.set('connecting');
+      this.arm();
+    }
+  }
+
+  close(): void {
+    this.disarm();
+  }
+
+  private arm(): void {
+    const set = this.o.setTimer ?? setTimeout;
+    this.timer = set(() => {
+      this.timer = undefined;
+      if (this.state === 'connecting') this.set('no-picture');
+    }, this.o.connectingMs ?? 3000);
+  }
+
+  private disarm(): void {
+    if (this.timer === undefined) return;
+    (this.o.clearTimer ?? clearTimeout)(this.timer as ReturnType<typeof setTimeout>);
+    this.timer = undefined;
+  }
+
+  private set(next: Picture): void {
+    if (this.state === next) return;
+    this.state = next;
+    this.o.onChange(next);
+  }
+}

@@ -1,5 +1,5 @@
 // The engine's health document (noplayout-core health.rs, outputs.rs) and the words the app
-// shows for it: the M0 status line, and the M2 Health channel block (UI.md rev 4 §6, §0.5,
+// shows for it: the M0 status line, and the M2 Health channel block (UI.md rev 4.1 §6, §0.5,
 // §1.5). Everything on screen is built here so it can be unit-tested without a DOM.
 
 export type ChildState = 'starting' | 'ok' | 'missing' | 'failed' | 'exited';
@@ -102,26 +102,36 @@ export function statusLine(s: EngineStatus): string {
   return `Engine: ${s.health.engine.state} · ${rendererLine(s.health.renderer)}`;
 }
 
-// ---- M2 Health channel block (UI.md §6) ----------------------------------------------------
+// ---- M2 Health channel block (UI.md rev 4.1 §6) ----------------------------------------------
 
-/** Output light colour (UI.md §0.3): green sending, amber waiting, red error, grey off. */
-export type Light = 'green' | 'amber' | 'red' | 'grey';
+/**
+ * State tone, named after the locked tokens (`visual/design-tokens.md`): `ok` ● neutral (never
+ * green), `warn` ▲, `error` ● with "!", `off` ○ hollow ring.
+ */
+export type Tone = 'ok' | 'warn' | 'error' | 'off';
 
-export function senderLight(s: SenderState): Light {
+/** The glyph each tone carries (design tokens "State" table). */
+export const GLYPH: Record<Tone, string> = { ok: '●', warn: '▲', error: '!', off: '○' };
+
+export function senderTone(s: SenderState): Tone {
   switch (s) {
     case 'sending':
-      return 'green';
+      return 'ok';
     case 'waiting':
     case 'slow':
-      return 'amber';
+      return 'warn';
     case 'error':
-      return 'red';
+      return 'error';
     case 'off':
-      return 'grey';
+      return 'off';
   }
 }
 
-/** The "Status" cell of an output row (UI.md §6, §1.4). */
+/**
+ * The "Status" cell of an output row (UI.md rev 4.1 §6). The engine's `off` is "configured,
+ * not yet reporting" (ADR 0090 §3), so it reads "Starting…". A turned-off output ("Off",
+ * receivers "—") needs the settings store: TODO(M4), see STATUS.md.
+ */
 export function senderStatus(s: SenderHealth): string {
   switch (s.state) {
     case 'sending':
@@ -129,12 +139,24 @@ export function senderStatus(s: SenderHealth): string {
     case 'waiting':
       return 'Waiting for a receiver';
     case 'slow':
-      return 'Slow';
+      return 'Sending · late frames';
     case 'error':
-      return s.detail ? `Error: ${s.detail}` : 'Error';
+      return s.detail ? `Not sending: ${s.detail}` : 'Not sending';
     case 'off':
-      return 'Off';
+      return 'Starting…';
   }
+}
+
+/**
+ * Hover on "Sending · late frames" (UI.md §6). The output process puts "A frame took ⟨n⟩ ms to
+ * send at ⟨time⟩" in `detail`; the rest of the sentence is fixed.
+ */
+export const LATE_FRAMES_HOVER_TAIL =
+  "(limit 250 ms). Usually the network or a receiver can't keep up; check the receiver's link.";
+
+export function senderHover(s: SenderHealth): string | null {
+  if (s.state !== 'slow') return null;
+  return s.detail ? `${s.detail} ${LATE_FRAMES_HOVER_TAIL}` : null;
 }
 
 /** The "Output" cell: "NDI  NOPLAYOUT Main" (the ® is carried by the block's link line). */
@@ -142,44 +164,50 @@ export function senderLabel(s: SenderHealth): string {
   return `NDI  ${s.name}`;
 }
 
-const rank: Record<Light, number> = { grey: 0, green: 1, amber: 2, red: 3 };
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Worst output wins (UI.md §0.2). */
-export function channelLight(ch: ChannelHealth): Light {
-  let worst: Light = 'grey';
-  for (const s of ch.ndi.senders) {
-    const l = senderLight(s.state);
-    if (rank[l] > rank[worst]) worst = l;
-  }
-  return worst;
+export interface Summary {
+  tone: Tone;
+  glyph: string;
+  text: string;
 }
 
-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-
 /**
- * The per-channel summary line (UI.md §6: "All outputs sending", "1 output has an error").
- * Waiting and off wording follow §1.4 and §0.3; see the ambiguity list for Usopp.
+ * The per-channel summary line + light (UI.md rev 4.1 §6), worst wins in this order:
+ * error → late frames → waiting → starting → all sending. Every output off: "No outputs
+ * turned on". Counts are numerals with singular/plural agreement.
  */
-export function channelSummary(ch: ChannelHealth): { light: Light; text: string } {
+export function channelSummary(ch: ChannelHealth): Summary {
   const senders = ch.ndi.senders;
-  if (senders.length === 0) {
-    return { light: 'grey', text: 'No outputs' };
+  if (!ch.ndi.enabled || senders.length === 0) {
+    return { tone: 'off', glyph: GLYPH.off, text: 'No outputs turned on' };
   }
-  const errors = senders.filter((s) => s.state === 'error').length;
+  const count = (state: SenderState) => senders.filter((s) => s.state === state).length;
+  const errors = count('error');
   if (errors > 0) {
-    return { light: 'red', text: `${errors} ${plural(errors, 'output has', 'outputs have')} an error` };
+    return { tone: 'error', glyph: GLYPH.error, text: `${plural(errors, 'output has', 'outputs have')} an error` };
   }
-  const waiting = senders.filter((s) => s.state === 'waiting' || s.state === 'slow').length;
+  const slow = count('slow');
+  if (slow > 0) {
+    return { tone: 'warn', glyph: GLYPH.warn, text: `${plural(slow, 'output', 'outputs')} sending late frames` };
+  }
+  const waiting = count('waiting');
   if (waiting > 0) {
     return {
-      light: 'amber',
-      text: `${waiting} ${plural(waiting, 'output', 'outputs')} waiting for a receiver`,
+      tone: 'warn',
+      glyph: GLYPH.warn,
+      text: `${plural(waiting, 'output waiting for a receiver', 'outputs waiting for receivers')}`,
     };
   }
-  if (senders.every((s) => s.state === 'sending')) {
-    return { light: 'green', text: 'All outputs sending' };
+  if (count('off') > 0) {
+    return { tone: 'off', glyph: GLYPH.off, text: 'Outputs starting…' };
   }
-  return { light: 'grey', text: 'Outputs starting' };
+  return { tone: 'ok', glyph: GLYPH.ok, text: 'All outputs sending' };
+}
+
+/** The channel's light is the summary's tone (worst output wins, UI.md §0.2). */
+export function channelTone(ch: ChannelHealth): Tone {
+  return channelSummary(ch).tone;
 }
 
 /** "Main · 1080p59.94" */
@@ -200,17 +228,38 @@ export function fps(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/\.?0+$/, '');
 }
 
+export interface FramesSegment {
+  text: string;
+  /** Non-zero dropped turns amber; the amber covers the whole Dropped segment (UI.md rev 4.1 §6). */
+  amber: boolean;
+}
+
 /**
- * "Frame rate 59.94 / 59.94 · Dropped 0 · Duplicated 2 (last: 14:12:40)"
- * The "(last: …)" is the time of the last drop and appears only once a drop was seen.
+ * "Frame rate 59.94 / 59.94" · "Dropped 3 (last 14:12:40)" · "Duplicated 2"
+ * The time sits right after Dropped and appears only once a drop has happened; Duplicated has
+ * no time.
  */
-export function framesLine(ch: ChannelHealth, formatTime: (utcMs: number) => string = clockTime): string {
+export function framesSegments(
+  ch: ChannelHealth,
+  formatTime: (utcMs: number) => string = clockTime,
+): FramesSegment[] {
   const f = ch.frames;
-  let line = `Frame rate ${fps(f.rate_fps)} / ${fps(f.nominal_fps)} · Dropped ${f.dropped} · Duplicated ${f.duplicated}`;
-  if (f.last_drop_utc_ms !== null && f.last_drop_utc_ms !== undefined) {
-    line += ` (last: ${formatTime(f.last_drop_utc_ms)})`;
+  let dropped = `Dropped ${f.dropped}`;
+  if (f.dropped > 0 && f.last_drop_utc_ms !== null && f.last_drop_utc_ms !== undefined) {
+    dropped += ` (last ${formatTime(f.last_drop_utc_ms)})`;
   }
-  return line;
+  return [
+    { text: `Frame rate ${fps(f.rate_fps)} / ${fps(f.nominal_fps)}`, amber: false },
+    { text: dropped, amber: f.dropped > 0 },
+    { text: `Duplicated ${f.duplicated}`, amber: false },
+  ];
+}
+
+/** The frames line as one string: "Frame rate 59.94 / 59.94 · Dropped 3 (last 14:12:40) · Duplicated 2". */
+export function framesLine(ch: ChannelHealth, formatTime: (utcMs: number) => string = clockTime): string {
+  return framesSegments(ch, formatTime)
+    .map((s) => s.text)
+    .join(' · ');
 }
 
 /** Non-zero dropped turns amber (UI.md §6). */
@@ -237,11 +286,35 @@ export const RUNTIME_MISSING_TEXT =
 export const GET_RUNTIME_BUTTON = 'Get NDI Runtime from ndi.video ↗';
 export const CHECK_AGAIN_BUTTON = 'Check again';
 
+/** UI.md rev 4.1 §6: replaces the red box in place once Check again finds the runtime. */
+export const RUNTIME_FOUND_TEXT = 'NDI® Runtime found. Outputs are starting.';
+
+/**
+ * What the one runtime box at the top of Health shows (UI.md rev 4.1 §6): the §1.5 red box
+ * while the runtime is missing; after it is found, the neutral "Runtime found" line until no
+ * NDI output is still "Starting…"; otherwise nothing. `prev` is the last returned value, so
+ * the line appears only on the missing → found transition and is not re-armed by a reload.
+ */
+export type RuntimeNotice = 'missing' | 'found' | null;
+
+export function runtimeNotice(prev: RuntimeNotice, h: Health | null | undefined): RuntimeNotice {
+  if (runtimeMissing(h)) return 'missing';
+  const found = h?.ndi?.runtime.state === 'ok';
+  if (!found) return null;
+  if (prev === 'missing' || prev === 'found') {
+    const starting = channels(h).some((ch) => ch.ndi.senders.some((s) => s.state === 'off'));
+    return starting ? 'found' : null;
+  }
+  return null;
+}
+
 /** UI.md §0.5 About wording, verbatim. */
 export const ABOUT_NDI = 'NDI® is a registered trademark of Vizrt NDI AB';
 
 /** UI.md §6 link line under a channel with NDI outputs. */
 export const NDI_OUTPUTS_LINK = 'NDI® outputs';
+
+// ---- Program monitor words (UI.md rev 4.1 §2.2) ----------------------------------------------
 
 /** UI.md §2.2: "PROGRAM · Main · renderer output". */
 export function programHeader(channelName: string): string {
@@ -252,3 +325,23 @@ export function programHeader(channelName: string): string {
 export function channels(h: Health | null | undefined): ChannelHealth[] {
   return h?.channels ?? [];
 }
+
+/** "Connecting to Main's renderer…": the first 3 s with no frame after start or reconnect. */
+export function monitorConnecting(channelName: string): string {
+  return `Connecting to ${channelName}'s renderer…`;
+}
+
+/** "No picture from Main's renderer": no frame after those 3 s. Never "No signal". */
+export function monitorNoPicture(channelName: string): string {
+  return `No picture from ${channelName}'s renderer`;
+}
+
+/** The small line under "No picture …". */
+export function monitorNoPictureNote(channelName: string): string {
+  return `This is the monitor only. Health shows whether ${channelName}'s outputs are sending.`;
+}
+
+export const MONITOR_HEALTH_BUTTON = 'Health';
+
+/** How long the monitor says "Connecting…" before "No picture" (UI.md rev 4.1 §2.2). */
+export const MONITOR_CONNECTING_MS = 3000;
