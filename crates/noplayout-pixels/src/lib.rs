@@ -216,6 +216,43 @@ pub fn premultiply(c: u8, a: u8) -> u8 {
     ((u32::from(c) * u32::from(a) + 127) / 255) as u8
 }
 
+/// Rebuild row `to` from a frame already converted as row `from`, without the source paint.
+/// The output process uses it for a *held* paint when the sender set changes (M2-D2) and the
+/// ring slot is long gone. Exact for valid premultiplied input: Shaped carries the source RGB,
+/// so Shaped → Unshaped is the LUT itself, and Unshaped → Shaped is [`premultiply`], whose
+/// round trip is exact (see the tests).
+pub fn derive(c: &Converted, from: (Layout, FillType), to: (Layout, FillType)) -> Converted {
+    if from == to {
+        return c.clone();
+    }
+    let n = c.fill.len() / 4;
+    let alpha = |i: usize| match (&c.key, from.0) {
+        (Some(k), Layout::FillKey) => k[i],
+        _ => c.fill[i * 4 + 3],
+    };
+    let lut = unpremultiply_lut();
+    let mut fill = Vec::with_capacity(c.fill.len());
+    for (i, p) in c.fill.as_chunks::<4>().0.iter().enumerate() {
+        let a = alpha(i);
+        for &col in &p[..3] {
+            fill.push(match (from.1, to.1) {
+                (FillType::Shaped, FillType::Unshaped) => lut[a as usize][col as usize],
+                (FillType::Unshaped, FillType::Shaped) => premultiply(col, a),
+                _ => col,
+            });
+        }
+        fill.push(match to.0 {
+            Layout::FillKey => 255,
+            Layout::FillAlpha => a,
+        });
+    }
+    let key = match to.0 {
+        Layout::FillKey => Some((0..n).map(alpha).collect()),
+        Layout::FillAlpha => None,
+    };
+    Converted { fill, key }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +430,37 @@ mod tests {
                     assert_eq!(got.key.as_deref(), Some(key.as_slice()));
                 }
                 Layout::FillAlpha => assert_eq!(got.key, None),
+            }
+        }
+    }
+
+    /// Every row derived from every other row equals that row converted from the source.
+    #[test]
+    fn derived_rows_equal_converted_rows() {
+        let (w, h) = (64u32, 8u32);
+        let mut x = 0x1234_5678u32;
+        let mut src = vec![0u8; (w * h * 4) as usize];
+        for px in src.as_chunks_mut::<4>().0 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let a = (x >> 24) as u8;
+            px[0] = ((x & 0xff) as u8).min(a);
+            px[1] = (((x >> 8) & 0xff) as u8).min(a);
+            px[2] = (((x >> 16) & 0xff) as u8).min(a);
+            px[3] = a;
+        }
+        let rows = [
+            (Layout::FillAlpha, FillType::Unshaped),
+            (Layout::FillAlpha, FillType::Shaped),
+            (Layout::FillKey, FillType::Shaped),
+            (Layout::FillKey, FillType::Unshaped),
+        ];
+        for from in rows {
+            let have = convert(&src, w, h, w * 4, from.0, from.1);
+            for to in rows {
+                let want = convert(&src, w, h, w * 4, to.0, to.1);
+                assert!(derive(&have, from, to) == want, "{from:?} → {to:?}");
             }
         }
     }

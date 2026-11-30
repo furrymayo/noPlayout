@@ -1,0 +1,778 @@
+//! The NDI side of the output process on the fake sender (M2-D2…D4) and the monitor tap on a
+//! local listener (M2-D6). Nothing here claims NDI works; the real runtime is exercised by
+//! `noplayout-ndi`'s loopback test and part C's receiver-side oracle.
+
+use super::*;
+use crate::ndi_sink::NdiState;
+use crate::sink::{Converted, Counters, Snapshot};
+use noplayout_frames::{PaintMeta, Writer};
+use noplayout_ndi::fake::FakeApi;
+use noplayout_ndi::parse_metadata;
+use noplayout_proto::{
+    DriveMode, FillType, MonitorConfig, MonitorDown, MonitorUp, NdiConfig, NdiLayout, NdiRuntime,
+    OutputConfig, SenderKind, SenderState,
+};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Receiver;
+use std::time::Instant;
+
+fn unique(tag: &str) -> String {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    // Tests start within the clock's resolution of each other: a counter keeps names apart.
+    let c = N.fetch_add(1, Ordering::Relaxed);
+    format!("npn{tag}{:x}{c:x}", n ^ std::process::id())
+}
+
+/// A writer that publishes an 8×8 paint every millisecond; pixel `(x, y)` has alpha `v` and
+/// blue `v/2` (premultiplied), `v` naming the paint.
+fn painter(name: &str, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
+    let mut w = Writer::create(name, 7, 8, 8).unwrap();
+    std::thread::spawn(move || {
+        let mut n: u64 = 0;
+        while !stop.load(Ordering::Relaxed) {
+            n += 1;
+            if let Some(mut s) = w.begin() {
+                let v = 50 + (n % 200) as u8;
+                for px in s.pixels()[..8 * 8 * 4].as_chunks_mut::<4>().0 {
+                    px.copy_from_slice(&[v / 2, 0, 0, v]);
+                }
+                s.publish(clock::mono_ns(), 8, 8, 32);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    })
+}
+
+struct Rig {
+    pacer: pacer::Pacer,
+    ndi: NdiState,
+    api: FakeApi,
+    events: Receiver<Event>,
+    ring: String,
+    stop: Arc<AtomicBool>,
+    paint: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Rig {
+    fn start(api: FakeApi, fault: Option<crate::fault::Fault>) -> Self {
+        Self::start_with(api, fault, true)
+    }
+
+    /// `fixed`: with M1's two counting lanes (as the product runs without a dump), or with
+    /// none (NDI lanes only).
+    fn start_with(api: FakeApi, fault: Option<crate::fault::Fault>, fixed: bool) -> Self {
+        let ring = unique("r");
+        let stop = Arc::new(AtomicBool::new(false));
+        let paint = painter(&ring, stop.clone());
+        let (tx, rx) = mpsc::channel();
+        let pacer = pacer::start(
+            pacer::Config {
+                rate: Rate::P50,
+                epoch_mono_ns: clock::mono_ns(),
+                u0_100ns: 1_000,
+                frames: None,
+                start_after: None,
+                fault,
+                clock: Arc::new(pacer::RealClock),
+            },
+            if fixed {
+                vec![
+                    (Plane::Fill, Box::new(NullSink) as Box<dyn FrameSink>),
+                    (Plane::Key, Box::new(NullSink)),
+                ]
+            } else {
+                Vec::new()
+            },
+            tx,
+        )
+        .unwrap();
+        let ndi = NdiState::new(
+            Arc::new(api.clone()),
+            Rate::P50,
+            pacer.lanes.clone(),
+            pacer.fixed.clone(),
+            pacer.stats.clone(),
+            fault,
+            pacer.block_k.clone(),
+        );
+        *pacer.control.activate.lock().unwrap() = Some((ring.clone(), 7, DriveMode::B));
+        Rig {
+            pacer,
+            ndi,
+            api,
+            events: rx,
+            ring,
+            stop,
+            paint: Some(paint),
+        }
+    }
+
+    fn drain(&self) -> Vec<Event> {
+        self.events.try_iter().collect()
+    }
+
+    fn stats(&self) -> noplayout_proto::OutputStats {
+        self.pacer.stats.snapshot(&self.pacer.counters)
+    }
+
+    /// Wait until `pred` holds on the fake's frame log, or fail after `within`.
+    fn wait_for(&self, within: Duration, what: &str, pred: impl Fn(&FakeApi) -> bool) {
+        let deadline = Instant::now() + within;
+        while !pred(&self.api) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.pacer.control.stop.store(true, Ordering::Relaxed);
+        self.ndi.stop();
+        self.pacer.lanes.stop_all();
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(p) = self.paint.take() {
+            p.join().unwrap();
+        }
+        let _ = noplayout_frames::shm::unlink(&self.ring);
+    }
+}
+
+fn cfg(name: &str, layout: NdiLayout) -> NdiConfig {
+    NdiConfig {
+        name: name.into(),
+        layout,
+        fill_type: layout.default_fill_type(),
+    }
+}
+
+#[test]
+fn fill_key_senders_pair_frames_by_timecode_and_paint() {
+    let started = Instant::now();
+    let mut rig = Rig::start(FakeApi::found(), None);
+    let found = rig.ndi.detect();
+    assert!(matches!(
+        found,
+        Event::NdiRuntime(NdiRuntime::Found { ref version }) if version.contains("fake")
+    ));
+    let events = rig
+        .ndi
+        .configure(Some(cfg("NOPLAYOUT Test", NdiLayout::FillKey)));
+    assert!(
+        events.is_empty(),
+        "runtime already found: no second detection"
+    );
+    assert_eq!(
+        *rig.api.log.created.lock().unwrap(),
+        vec!["NOPLAYOUT Test FILL", "NOPLAYOUT Test KEY"]
+    );
+    rig.wait_for(Duration::from_secs(10), "40 KEY frames", |api| {
+        api.log.frames_for("NOPLAYOUT Test KEY").len() >= 40
+    });
+    let fill = rig.api.log.frames_for("NOPLAYOUT Test FILL");
+    let key = rig.api.log.frames_for("NOPLAYOUT Test KEY");
+    // Both planes carry BGRX 8×8 at the channel rate, with tc(k) and the metadata.
+    for f in fill.iter().chain(&key) {
+        assert_eq!((f.width, f.height), (8, 8));
+        assert_eq!(f.format, noplayout_ndi::PixelFormat::Bgrx);
+        assert_eq!((f.rate_num, f.rate_den), (50, 1));
+        assert_eq!(f.data.len(), 8 * 8 * 4);
+        let (k, inc, _paint) = parse_metadata(&f.metadata).expect("metadata");
+        assert_eq!(inc, 7);
+        assert_eq!(
+            f.timecode_100ns,
+            1_000 + k as i64 * 200_000,
+            "tc(k) at 50 fps"
+        );
+    }
+    // Pairing (§5.4): the same k on FILL and KEY carries the same paint and the same tc.
+    let mut paired = 0;
+    for f in &fill {
+        let (k, _, paint) = parse_metadata(&f.metadata).unwrap();
+        if let Some(kf) = key
+            .iter()
+            .find(|kf| parse_metadata(&kf.metadata).unwrap().0 == k)
+        {
+            paired += 1;
+            assert_eq!(parse_metadata(&kf.metadata).unwrap().2, paint, "same paint");
+            assert_eq!(kf.timecode_100ns, f.timecode_100ns, "same tc");
+            // Shaped FILL (D-010 default): B = v/2 unchanged, X = 255; KEY = alpha expanded.
+            let v = kf.data[0];
+            assert_eq!(&kf.data[..4], &[v, v, v, 255], "KEY R=G=B=A X=255");
+            assert_eq!(f.data[0], v / 2, "FILL blue is the premultiplied value");
+            assert_eq!(f.data[3], 255, "FILL X = 255");
+        }
+    }
+    assert!(paired >= 30, "{paired} paired slots");
+    // Stats: two senders, Waiting with 0 receivers, submitted counts; Sending once a receiver
+    // appears (polled at most once a second).
+    let st = rig.stats();
+    assert_eq!(st.ndi.len(), 2);
+    assert_eq!(st.ndi[0].name, "NOPLAYOUT Test FILL");
+    assert_eq!(st.ndi[0].kind, SenderKind::Fill);
+    assert_eq!(st.ndi[1].kind, SenderKind::Key);
+    assert!(
+        st.ndi.iter().all(|s| s.state == SenderState::Waiting),
+        "{st:?}"
+    );
+    assert!(st.ndi.iter().all(|s| s.submitted >= 30), "{st:?}");
+    rig.api.log.receivers.store(2, Ordering::Relaxed);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let st = rig.stats();
+        if st
+            .ndi
+            .iter()
+            .all(|s| s.state == SenderState::Sending && s.receivers == 2)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "senders never reported receivers: {st:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Two senders, each polling at most once a second (after a submit or on the idle timeout).
+    let budget = 2 * (started.elapsed().as_secs() + 2);
+    let polls = rig.api.log.polls.load(Ordering::Relaxed);
+    assert!(
+        polls <= budget,
+        "polled {polls} times in {:?}",
+        started.elapsed()
+    );
+    let _ = rig.drain();
+}
+
+#[test]
+fn fill_alpha_is_one_bgra_sender_with_straight_colour() {
+    let mut rig = Rig::start(FakeApi::found(), None);
+    let mut events = rig
+        .ndi
+        .configure(Some(cfg("NOPLAYOUT A", NdiLayout::FillAlpha)));
+    assert!(matches!(
+        events.pop(),
+        Some(Event::NdiRuntime(NdiRuntime::Found { .. }))
+    ));
+    assert_eq!(*rig.api.log.created.lock().unwrap(), vec!["NOPLAYOUT A"]);
+    rig.wait_for(Duration::from_secs(10), "20 frames", |api| {
+        api.log.frames_for("NOPLAYOUT A").len() >= 20
+    });
+    for f in rig.api.log.frames_for("NOPLAYOUT A") {
+        assert_eq!(f.format, noplayout_ndi::PixelFormat::Bgra);
+        let a = f.data[3];
+        // Unshaped (default for Fill+Alpha): blue = the LUT of (a/2, a), alpha as rendered.
+        let b = f.data[0];
+        assert!(a >= 50, "alpha {a}");
+        assert_eq!(
+            b,
+            noplayout_pixels::unpremultiply_ref(a / 2, a),
+            "straight blue for alpha {a}"
+        );
+    }
+    let st = rig.stats();
+    assert_eq!(st.ndi.len(), 1);
+    assert_eq!(st.ndi[0].kind, SenderKind::FillAlpha);
+    // The dump/counting lanes kept running beside the NDI lane: 3 lanes offered each slot.
+    assert_eq!(rig.pacer.lanes.get().len(), 3);
+}
+
+#[test]
+fn a_changed_config_replaces_the_senders_and_off_removes_them() {
+    let mut rig = Rig::start(FakeApi::found(), None);
+    rig.ndi
+        .configure(Some(cfg("NOPLAYOUT One", NdiLayout::FillAlpha)));
+    rig.wait_for(Duration::from_secs(5), "frames on One", |api| {
+        !api.log.frames_for("NOPLAYOUT One").is_empty()
+    });
+    // Idempotent: the same config creates nothing new.
+    rig.ndi
+        .configure(Some(cfg("NOPLAYOUT One", NdiLayout::FillAlpha)));
+    assert_eq!(rig.api.log.created.lock().unwrap().len(), 1);
+    // A new name replaces the sender; the old one is dropped.
+    rig.ndi
+        .configure(Some(cfg("NOPLAYOUT Two", NdiLayout::FillKey)));
+    rig.wait_for(Duration::from_secs(5), "frames on Two KEY", |api| {
+        api.log.frames_for("NOPLAYOUT Two KEY").len() >= 5
+    });
+    rig.wait_for(Duration::from_secs(5), "One dropped", |api| {
+        api.log
+            .dropped
+            .lock()
+            .unwrap()
+            .contains(&"NOPLAYOUT One".to_string())
+    });
+    assert_eq!(
+        *rig.api.log.created.lock().unwrap(),
+        vec!["NOPLAYOUT One", "NOPLAYOUT Two FILL", "NOPLAYOUT Two KEY"]
+    );
+    let st = rig.stats();
+    assert_eq!(
+        st.ndi.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        vec!["NOPLAYOUT Two FILL", "NOPLAYOUT Two KEY"]
+    );
+    // Shaped fill on Two, a FillAlpha Unshaped paint held? No: paints flow, so each slot is
+    // converted for the new row from the source.
+    let f = rig.api.log.frames_for("NOPLAYOUT Two FILL").pop().unwrap();
+    assert_eq!(f.data[3], 255);
+    // NDI off: no NDI lanes, no sender rows, the fixed lanes stay.
+    rig.ndi.configure(None);
+    rig.wait_for(Duration::from_secs(5), "Two dropped", |api| {
+        api.log.dropped.lock().unwrap().len() == 3
+    });
+    assert_eq!(rig.pacer.lanes.get().len(), 2);
+    assert!(rig.stats().ndi.is_empty());
+    // Pacing never stopped through all of it.
+    let before = rig.stats().slots;
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(rig.stats().slots > before);
+}
+
+#[test]
+fn a_held_paint_is_derived_for_a_new_sender_row() {
+    // A static graphic: one paint, then the sender set changes to a different row.
+    let ring = unique("h");
+    let mut w = Writer::create(&ring, 3, 4, 2).unwrap();
+    {
+        let mut s = w.begin().unwrap();
+        for px in s.pixels()[..4 * 2 * 4].as_chunks_mut::<4>().0 {
+            px.copy_from_slice(&[64, 32, 16, 128]);
+        }
+        s.publish(clock::mono_ns(), 4, 2, 16);
+    }
+    let api = FakeApi::found();
+    let (tx, rx) = mpsc::channel();
+    let pacer = pacer::start(
+        pacer::Config {
+            rate: Rate::P50,
+            epoch_mono_ns: clock::mono_ns(),
+            u0_100ns: 0,
+            frames: None,
+            start_after: None,
+            fault: None,
+            clock: Arc::new(pacer::RealClock),
+        },
+        vec![],
+        tx,
+    )
+    .unwrap();
+    let mut ndi = NdiState::new(
+        Arc::new(api.clone()),
+        Rate::P50,
+        pacer.lanes.clone(),
+        pacer.fixed.clone(),
+        pacer.stats.clone(),
+        None,
+        pacer.block_k.clone(),
+    );
+    ndi.configure(Some(NdiConfig {
+        name: "S".into(),
+        layout: NdiLayout::FillKey,
+        fill_type: FillType::Shaped,
+    }));
+    *pacer.control.activate.lock().unwrap() = Some((ring.clone(), 3, DriveMode::B));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while api.log.frames_for("S FILL").len() < 3 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let f = api.log.frames_for("S FILL").pop().unwrap();
+    assert_eq!(&f.data[..4], &[64, 32, 16, 255], "shaped FILL");
+    // Switch to Fill+Alpha Unshaped while the only paint is held: the row is derived.
+    ndi.configure(Some(NdiConfig {
+        name: "T".into(),
+        layout: NdiLayout::FillAlpha,
+        fill_type: FillType::Unshaped,
+    }));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while api.log.frames_for("T").len() < 3 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let f = api.log.frames_for("T").pop().unwrap();
+    assert_eq!(
+        &f.data[..4],
+        &[128, 64, 32, 128],
+        "straight BGRA derived from the held paint"
+    );
+    assert!(f.metadata.contains("paint=\"1\""));
+    pacer.control.stop.store(true, Ordering::Relaxed);
+    ndi.stop();
+    pacer.lanes.stop_all();
+    let _ = rx.try_iter().count();
+    let _ = noplayout_frames::shm::unlink(&ring);
+}
+
+#[test]
+fn missing_runtime_reports_error_rows_and_check_again_starts_the_senders() {
+    let mut rig = Rig::start(FakeApi::absent(), None);
+    let ev = rig.ndi.detect();
+    let Event::NdiRuntime(NdiRuntime::Missing {
+        searched,
+        detail,
+        install_url,
+    }) = ev
+    else {
+        panic!("expected Missing: {ev:?}");
+    };
+    assert_eq!(searched.len(), 1);
+    assert_eq!(detail, "NDI Runtime not installed");
+    assert_eq!(install_url, noplayout_ndi::INSTALL_URL);
+    // Configuring NDI detects again (still missing) and reports Error rows with the detail.
+    let events = rig
+        .ndi
+        .configure(Some(cfg("NOPLAYOUT M", NdiLayout::FillKey)));
+    assert!(matches!(
+        events.as_slice(),
+        [Event::NdiRuntime(NdiRuntime::Missing { .. })]
+    ));
+    let st = rig.stats();
+    assert_eq!(st.ndi.len(), 2);
+    for s in &st.ndi {
+        assert_eq!(s.state, SenderState::Error);
+        assert_eq!(s.detail.as_deref(), Some("NDI Runtime not installed"));
+        assert_eq!(s.receivers, 0);
+    }
+    assert!(rig.api.log.created.lock().unwrap().is_empty());
+    // The output process keeps pacing (and its fixed lanes keep submitting). Slots skipped by
+    // a coalescing host timer count as the clock advancing.
+    let before = rig.stats();
+    std::thread::sleep(Duration::from_millis(300));
+    let after = rig.stats();
+    assert!(
+        after.slots + after.slots_skipped > before.slots + before.slots_skipped,
+        "pacing continued: {after:?}"
+    );
+    assert_eq!(rig.pacer.lanes.get().len(), 2, "only the fixed lanes");
+    // "Check again" after the install: Found, and the configured senders start.
+    rig.api.install();
+    let events = rig.ndi.check_again();
+    assert!(matches!(
+        events.as_slice(),
+        [Event::NdiRuntime(NdiRuntime::Found { .. })]
+    ));
+    assert_eq!(rig.api.detections.load(Ordering::Relaxed), 3);
+    rig.wait_for(Duration::from_secs(5), "frames after Check again", |api| {
+        api.log.frames_for("NOPLAYOUT M KEY").len() >= 3
+    });
+    let st = rig.stats();
+    assert!(
+        st.ndi.iter().all(|s| s.state == SenderState::Waiting),
+        "{st:?}"
+    );
+}
+
+#[test]
+fn a_refused_sender_name_is_an_error_row_while_the_other_sends() {
+    let mut rig = Rig::start(FakeApi::found(), None);
+    rig.ndi.configure(Some(cfg("REFUSE", NdiLayout::FillKey)));
+    // The fake refuses any name containing REFUSE: both are refused here…
+    let st = rig.stats();
+    assert!(st.ndi.iter().all(|s| s.state == SenderState::Error));
+    assert!(st.ndi[0].detail.as_deref().unwrap().contains("refuses"));
+    // …and a good name beside a bad one: FILL sends, KEY errors (Separate names).
+    rig.ndi.configure(Some(NdiConfig {
+        name: "OK".into(),
+        layout: NdiLayout::FillKey,
+        fill_type: FillType::Shaped,
+    }));
+    rig.wait_for(Duration::from_secs(5), "OK frames", |api| {
+        api.log.frames_for("OK KEY").len() >= 2
+    });
+    assert_eq!(rig.stats().ndi.len(), 2);
+}
+
+/// K5 on an NDI lane (M2-D3, §5.4): a submit blocked 600 ms (SDK backpressure, stood in for by
+/// the fake) raises `SenderStall` for that sender by name, counts `submit_blocked` on it, and
+/// leaves the clock and the other plane alone.
+#[test]
+fn a_slow_ndi_submit_is_slow_not_the_clock() {
+    let mut rig = Rig::start(FakeApi::found(), None);
+    rig.ndi
+        .configure(Some(cfg("NOPLAYOUT K", NdiLayout::FillKey)));
+    rig.wait_for(Duration::from_secs(5), "first frames", |api| {
+        api.log.frames_for("NOPLAYOUT K KEY").len() >= 5
+    });
+    let _ = rig.drain();
+    let slots0 = rig.stats().slots;
+    let skipped0 = rig.stats().slots_skipped;
+    let blocked0 = rig.stats().submit_blocked;
+    // Every submit of every fake sender sleeps 600 ms from now; one submit each is enough.
+    // (A headless shell on this Mac coalesces timers and the pacer can skip whole runs of
+    // slots, so the next submit is waited for rather than assumed.)
+    rig.api.log.block_ms.store(600, Ordering::Relaxed);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let st = rig.stats();
+        if st.ndi.iter().all(|s| s.state == SenderState::Slow) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "senders never showed Slow: {:?}",
+            st.ndi
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    rig.api.log.block_ms.store(0, Ordering::Relaxed);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut events = Vec::new();
+    loop {
+        events.extend(rig.drain());
+        let named = |n: &str| {
+            events
+                .iter()
+                .any(|e| matches!(e, Event::SenderStall { plane, .. } if plane == n))
+        };
+        if named("NOPLAYOUT K FILL") && named("NOPLAYOUT K KEY") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no SenderStall for both senders: {events:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    events.extend(rig.drain());
+    let stalls: Vec<&String> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::SenderStall { plane, .. } => Some(plane),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        stalls.contains(&&"NOPLAYOUT K FILL".to_string())
+            && stalls.contains(&&"NOPLAYOUT K KEY".to_string()),
+        "stalls name the senders: {stalls:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::SenderStuck { .. })),
+        "600 ms is slow, not stuck"
+    );
+    let st = rig.stats();
+    // The clock kept going (50 slots/s, skipped slots counted on a coalescing host) and
+    // newest-wins displaced slots on the blocked lanes.
+    assert!(
+        (st.slots + st.slots_skipped) - (slots0 + skipped0) >= 40,
+        "{st:?}"
+    );
+    assert!(st.submit_blocked > blocked0, "{st:?}");
+    assert!(
+        st.ndi.iter().all(|s| s.state == SenderState::Waiting),
+        "{st:?}"
+    );
+}
+
+/// K5 stuck (§5.4): ≥ 2 s in `submit` raises `SenderStuck` (the engine recycles the process;
+/// here we only check the detector and that the pacer never waited on it).
+#[test]
+fn a_stuck_ndi_submit_raises_sender_stuck_while_the_pacer_keeps_going() {
+    let mut rig = Rig::start(FakeApi::found(), None);
+    rig.ndi
+        .configure(Some(cfg("NOPLAYOUT S", NdiLayout::FillAlpha)));
+    rig.wait_for(Duration::from_secs(5), "first frames", |api| {
+        !api.log.frames_for("NOPLAYOUT S").is_empty()
+    });
+    let _ = rig.drain();
+    let st0 = rig.stats();
+    rig.api.log.block_ms.store(2600, Ordering::Relaxed);
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut stuck = None;
+    while stuck.is_none() {
+        assert!(Instant::now() < deadline, "no SenderStuck within 4 s");
+        for e in rig.drain() {
+            if let Event::SenderStuck {
+                plane,
+                in_flight_ms,
+            } = e
+            {
+                stuck = Some((plane, in_flight_ms));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (plane, ms) = stuck.unwrap();
+    assert_eq!(plane, "NOPLAYOUT S");
+    assert!(ms >= 2000, "{ms}");
+    // ≥ 2 s at 50 slots/s: the clock advanced ≥ 90 slots (paced or skipped on a coalescing
+    // host) while the one sender sat in `submit`.
+    let st = rig.stats();
+    assert!(
+        (st.slots + st.slots_skipped) - (st0.slots + st0.slots_skipped) >= 90,
+        "the pacer ran on: {st:?}"
+    );
+    rig.api.log.block_ms.store(0, Ordering::Relaxed);
+}
+
+/// Injection 8 through the real hook on an NDI lane (S7b's configuration: NDI, no dump):
+/// `block-key@…:400` blocks the KEY sender once, `SenderStall` names it, FILL is untouched
+/// (fault-inject builds only). With a dump beside NDI the one-shot fires on whichever KEY lane
+/// reaches the slot first.
+#[cfg(feature = "fault-inject")]
+#[test]
+fn fault_inject_block_applies_to_the_ndi_key_lane() {
+    use crate::fault::{Fault, Kind};
+    let mut rig = Rig::start_with(
+        FakeApi::found(),
+        Some(Fault {
+            kind: Kind::Block(Plane::Key, 400),
+            at: 5,
+        }),
+        false,
+    );
+    rig.ndi
+        .configure(Some(cfg("NOPLAYOUT F", NdiLayout::FillKey)));
+    rig.wait_for(Duration::from_secs(10), "40 FILL frames", |api| {
+        api.log.frames_for("NOPLAYOUT F FILL").len() >= 40
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let events = rig.drain();
+    let stalls: Vec<&String> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::SenderStall { plane, .. } => Some(plane),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        stalls.contains(&&"NOPLAYOUT F KEY".to_string()),
+        "{stalls:?}"
+    );
+    assert!(
+        !stalls.contains(&&"NOPLAYOUT F FILL".to_string()),
+        "{stalls:?}"
+    );
+    assert!(rig.stats().pair_partial > 0);
+}
+
+/// The monitor tap (M2-D6) against a listener in the test: `Hello` first, then frames while
+/// credits last; without credits frames are dropped and counted; credits resume them.
+#[test]
+fn monitor_tap_sends_under_credits_and_counts_drops() {
+    use interprocess::local_socket::{ListenerOptions, prelude::*};
+    let name = format!("np-mon-{}-{}", std::process::id(), unique("m"));
+    let listener = ListenerOptions::new()
+        .name(proto::socket_name(&name).unwrap())
+        .create_sync()
+        .unwrap();
+    let stats = Arc::new(pacer::Stats::default());
+    let slot = Arc::new(tap::TapSlot::default());
+    slot.configure(MonitorConfig {
+        width: 64,
+        height: 36,
+        quality: 80,
+        every_n: 1,
+    });
+    tap::start_client(slot.clone(), &name, "tok".into(), stats.clone()).unwrap();
+    let stream = listener.accept().unwrap();
+    let (mut rx, mut tx) = (&stream, &stream);
+    match proto::read_frame::<_, MonitorUp>(&mut rx).unwrap() {
+        MonitorUp::Hello {
+            proto: p,
+            token,
+            source,
+        } => {
+            assert_eq!(p, proto::PROTO_VERSION);
+            assert_eq!(token, "tok");
+            assert_eq!(source, noplayout_proto::MonitorSource::Program);
+        }
+        other => panic!("expected Hello, got {other:?}"),
+    }
+    let counters = Arc::new(Counters::default());
+    let meta = PaintMeta {
+        inc: 1,
+        paint_seq: 1,
+        painted_at_ns: 0,
+        width: 128,
+        height: 72,
+        stride: 512,
+    };
+    let mut px = vec![0u8; 128 * 72 * 4];
+    for p in px.as_chunks_mut::<4>().0.iter_mut().skip(1000).take(2000) {
+        p.copy_from_slice(&[200, 30, 30, 255]);
+    }
+    let rows = pacer::single_row(Converted {
+        fill: px.clone(),
+        key: Some(vec![255; 128 * 72]),
+    });
+    let snap = |k| {
+        Arc::new(Snapshot::new(
+            k,
+            0,
+            meta,
+            false,
+            rows.clone(),
+            0,
+            counters.clone(),
+        ))
+    };
+    // Two credits to start: frames 1 and 2 arrive.
+    for k in 1..=2 {
+        slot.offer(snap(k));
+        match proto::read_frame::<_, MonitorUp>(&mut rx).unwrap() {
+            MonitorUp::Frame(f) => {
+                assert_eq!(f.k, k);
+                assert_eq!((f.width, f.height), (64, 36));
+                assert_eq!(&f.jpeg[..2], &[0xFF, 0xD8]);
+                assert_eq!(&f.jpeg[f.jpeg.len() - 2..], &[0xFF, 0xD9]);
+            }
+            other => panic!("expected Frame, got {other:?}"),
+        }
+    }
+    // No credit left: the next frames are dropped and counted, nothing is sent.
+    let wait = |pred: &dyn Fn() -> bool, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !pred() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    for k in 3..=5 {
+        slot.offer(snap(k));
+        wait(
+            &|| stats.monitor_dropped.load(Ordering::Relaxed) >= k - 2,
+            "drop counted",
+        );
+    }
+    assert_eq!(stats.monitor_sent.load(Ordering::Relaxed), 2);
+    assert_eq!(stats.monitor_dropped.load(Ordering::Relaxed), 3);
+    // A credit returns: the newest frame goes out.
+    proto::write_frame(&mut tx, &MonitorDown::Credit { n: 1 }).unwrap();
+    wait(&|| slot_credit_visible(&slot), "credit received");
+    slot.offer(snap(6));
+    match proto::read_frame::<_, MonitorUp>(&mut rx).unwrap() {
+        MonitorUp::Frame(f) => assert_eq!(f.k, 6),
+        other => panic!("expected Frame, got {other:?}"),
+    }
+    assert_eq!(stats.monitor_sent.load(Ordering::Relaxed), 3);
+    // The tap's cadence setting is what the pacer reads.
+    assert_eq!(slot.every_n(), 1);
+    slot.configure(MonitorConfig::default());
+    assert_eq!(slot.every_n(), 4);
+    // ConfigureOutput's monitor half reaches the tap through the same call.
+    let oc = OutputConfig {
+        ndi: None,
+        monitor: MonitorConfig {
+            every_n: 2,
+            ..MonitorConfig::default()
+        },
+    };
+    slot.configure(oc.monitor);
+    assert_eq!(slot.every_n(), 2);
+    slot.stop();
+}
+
+/// The credit reader runs on its own thread; give it a moment (the slot has no credit view,
+/// so this just yields).
+fn slot_credit_visible(_slot: &tap::TapSlot) -> bool {
+    std::thread::sleep(Duration::from_millis(30));
+    true
+}

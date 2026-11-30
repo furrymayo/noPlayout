@@ -2797,7 +2797,9 @@ version = "0.0.1"
 dependencies = [
  "interprocess",
  "noplayout-frames",
+ "noplayout-ndi",
  "noplayout-oracle",
+ "noplayout-pixels",
  "noplayout-proto",
 ]
 

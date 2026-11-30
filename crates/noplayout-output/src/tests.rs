@@ -1,6 +1,6 @@
 use super::*;
 use crate::fault::{Fault, Kind};
-use crate::sink::{Converted, Counters, Lane, Snapshot};
+use crate::sink::{Converted, Counters, DUMP_ROW, Lane, Snapshot};
 use noplayout_frames::{PaintMeta, Writer};
 use noplayout_proto::DriveMode;
 use std::sync::Mutex;
@@ -55,7 +55,7 @@ fn convert_unpremultiplies_and_extracts_key() {
     // BGRA premultiplied: opaque red, half-transparent white, fully transparent.
     let src = [0, 0, 255, 255, 128, 128, 128, 128, 9, 9, 9, 0];
     let c = sink::convert(&src, 3, 1, 12);
-    assert_eq!(c.key, vec![255, 128, 0]);
+    assert_eq!(c.key, Some(vec![255, 128, 0]));
     assert_eq!(&c.fill[0..4], &[0, 0, 255, 255]);
     assert_eq!(&c.fill[4..8], &[255, 255, 255, 255]);
     assert_eq!(&c.fill[8..12], &[0, 0, 0, 255]);
@@ -77,8 +77,8 @@ struct Record(Arc<Mutex<Vec<Row>>>);
 impl FrameSink for Record {
     fn submit(&mut self, plane: Plane, s: &Snapshot) -> std::io::Result<()> {
         if plane == Plane::Key {
-            let fill = s.plane(Plane::Fill)[0];
-            let key = s.plane(Plane::Key)[1];
+            let fill = s.plane(DUMP_ROW, Plane::Fill)[0];
+            let key = s.plane(DUMP_ROW, Plane::Key)[1];
             self.0
                 .lock()
                 .unwrap()
@@ -260,9 +260,9 @@ fn a_slow_dump_file_system_does_not_stall_the_sender() {
     }
     let _rm = Rm(dir.clone());
     let counters = Arc::new(Counters::default());
-    let px = Arc::new(Converted {
+    let px = pacer::single_row(Converted {
         fill: vec![7; 4],
-        key: vec![9],
+        key: Some(vec![9]),
     });
     let mut sink =
         crate::sink::DumpSink::create_with(&dir, Plane::Fill, vec![], Duration::from_millis(300))
@@ -314,9 +314,9 @@ fn newest_wins_and_partial_pairs_are_counted() {
         height: 1,
         stride: 4,
     };
-    let px = Arc::new(Converted {
+    let px = pacer::single_row(Converted {
         fill: vec![0; 4],
-        key: vec![0],
+        key: Some(vec![0]),
     });
     for k in 0..3 {
         let s = Arc::new(Snapshot::new(
