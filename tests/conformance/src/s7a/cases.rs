@@ -365,7 +365,8 @@ fn probe_case(p: &Paths, port: u16, name: &'static str, which: Probe) -> Case {
 
 /// One injection of `kind` through the timing machinery, asserted functionally only.
 fn injected(p: &Paths, kind: Kind, port: u16, name: &'static str) -> Case {
-    let s = super::series(p, kind, 1, port, false);
+    // Its own engine dir: the kind's series dir would lose its engine log to this run.
+    let s = super::series_in(p, &format!("case-{}", kind.label()), kind, 1, port, false);
     let run = &s["runs"][0];
     if let Some(why) = k2g_not_exercised(run) {
         let mut c = pending(name, &why);

@@ -1105,16 +1105,30 @@ fn pct(v: &[f64], p: f64) -> Option<f64> {
 
 /// `runs` injections of one kind on a fresh engine; the kind's results object.
 pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) -> Value {
+    series_in(
+        p,
+        &format!("s7a-{}", kind.label()),
+        kind,
+        runs,
+        port,
+        reference,
+    )
+}
+
+/// [`series`] with the engine in `p.work/<sub>`: a case's one-run series must not share the
+/// kind's series dir, or its engine log replaces the series' (`S7A_KEEP_LOGS`).
+pub fn series_in(
+    p: &Paths,
+    sub: &str,
+    kind: Kind,
+    runs: usize,
+    port: u16,
+    reference: bool,
+) -> Value {
     let mut rows = Vec::new();
     let mut results = Vec::new();
     let mut setup_error = None;
-    match Channel::start(
-        p,
-        &format!("s7a-{}", kind.label()),
-        port,
-        kind.standby(),
-        vec![],
-    ) {
+    match Channel::start(p, sub, port, kind.standby(), vec![]) {
         Err(e) => setup_error = Some(e),
         Ok(mut ch) => {
             if let Err(e) = on_air(&ch, p, kind.scene()) {
