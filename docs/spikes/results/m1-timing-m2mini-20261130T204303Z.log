@@ -1,0 +1,226 @@
+noPlayout M1 timing kit: <kit>/results/<host>-20261130T204303Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-12-g1801136 aarch64-apple-darwin"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.003,"maxMs":2.031},"sleep1ms":{"p50Ms":1.272,"p95Ms":1.301,"maxMs":12.384}}
+s2: {"spike":"S2","iterations":120,"sizes":[{"width":1920,"height":1080,"ringCopy":{"p50Ms":0.175,"p95Ms":0.196,"maxMs":0.833},"readAndConvert":{"p50Ms":2.127,"p95Ms":2.158,"maxMs":3.244},"convert":{"p50Ms":2.117,"p95Ms":2.150,"maxMs":3.006}},{"width":3840,"height":2160,"ringCopy":{"p50Ms":0.847,"p95Ms":0.996,"maxMs":6.473},"readAndConvert":{"p50Ms":7.875,"p95Ms":8.138,"maxMs":20.142},"convert":{"p50Ms":7.866,"p95Ms":8.164,"maxMs":10.574}}]}
+s7a: 20 runs per kind (all kinds), static-scene 600s, cases --cases, --reference
+s7a: K1 × 20
+s7a: K1 run 1/20: detected Some(13.0) ms, outage Some(21.0) ms, path Some("warm")
+s7a: K1 run 2/20: detected Some(9.0) ms, outage Some(7.0) ms, path Some("warm")
+s7a: K1 run 3/20: detected Some(10.0) ms, outage Some(13.0) ms, path Some("warm")
+s7a: K1 run 4/20: detected Some(11.0) ms, outage Some(13.0) ms, path Some("warm")
+s7a: K1 run 5/20: detected Some(7.0) ms, outage Some(14.0) ms, path Some("warm")
+s7a: K1 run 6/20: detected Some(9.0) ms, outage Some(22.0) ms, path Some("warm")
+s7a: K1 run 7/20: detected Some(9.0) ms, outage Some(15.0) ms, path Some("warm")
+s7a: K1 run 8/20: detected Some(11.0) ms, outage Some(12.0) ms, path Some("warm")
+s7a: K1 run 9/20: detected Some(9.0) ms, outage Some(13.0) ms, path Some("warm")
+s7a: K1 run 10/20: detected Some(7.0) ms, outage Some(15.0) ms, path Some("warm")
+s7a: K1 run 11/20: detected Some(11.0) ms, outage Some(22.0) ms, path Some("warm")
+s7a: K1 run 12/20: detected Some(10.0) ms, outage Some(17.0) ms, path Some("warm")
+s7a: K1 run 13/20: detected Some(10.0) ms, outage Some(17.0) ms, path Some("warm")
+s7a: K1 run 14/20: detected Some(10.0) ms, outage Some(14.0) ms, path Some("warm")
+s7a: K1 run 15/20: detected Some(11.0) ms, outage Some(19.0) ms, path Some("warm")
+s7a: K1 run 16/20: detected Some(10.0) ms, outage Some(12.0) ms, path Some("warm")
+s7a: K1 run 17/20: detected Some(10.0) ms, outage Some(22.0) ms, path Some("warm")
+s7a: K1 run 18/20: detected Some(11.0) ms, outage Some(14.0) ms, path Some("warm")
+s7a: K1 run 19/20: detected Some(9.0) ms, outage Some(22.0) ms, path Some("warm")
+s7a: K1 run 20/20: detected Some(10.0) ms, outage Some(13.0) ms, path Some("warm")
+s7a: K2 × 20
+s7a: K2 run 1/20: detected Some(10.0) ms, outage Some(8.0) ms, path Some("warm")
+s7a: K2 run 2/20: detected Some(12.0) ms, outage Some(17.0) ms, path Some("warm")
+s7a: K2 run 3/20: detected Some(12.0) ms, outage Some(14.0) ms, path Some("warm")
+s7a: K2 run 4/20: detected Some(11.0) ms, outage Some(12.0) ms, path Some("warm")
+s7a: K2 run 5/20: detected Some(12.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: K2 run 6/20: detected Some(12.0) ms, outage Some(17.0) ms, path Some("warm")
+s7a: K2 run 7/20: detected Some(12.0) ms, outage Some(16.0) ms, path Some("warm")
+s7a: K2 run 8/20: detected Some(13.0) ms, outage Some(14.0) ms, path Some("warm")
+s7a: K2 run 9/20: detected Some(12.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: K2 run 10/20: detected Some(12.0) ms, outage Some(15.0) ms, path Some("warm")
+s7a: K2 run 11/20: detected Some(12.0) ms, outage Some(15.0) ms, path Some("warm")
+s7a: K2 run 12/20: detected Some(11.0) ms, outage Some(11.0) ms, path Some("warm")
+s7a: K2 run 13/20: detected Some(12.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: K2 run 14/20: detected Some(11.0) ms, outage Some(17.0) ms, path Some("warm")
+s7a: K2 run 15/20: detected Some(12.0) ms, outage Some(16.0) ms, path Some("warm")
+s7a: K2 run 16/20: detected Some(12.0) ms, outage Some(17.0) ms, path Some("warm")
+s7a: K2 run 17/20: detected Some(12.0) ms, outage Some(22.0) ms, path Some("warm")
+s7a: K2 run 18/20: detected Some(12.0) ms, outage Some(19.0) ms, path Some("warm")
+s7a: K2 run 19/20: detected Some(14.0) ms, outage Some(15.0) ms, path Some("warm")
+s7a: K2 run 20/20: detected Some(12.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: K2g × 20
+s7a: K2g stopped pid 55700 of [55700] (browser 55698); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 1/20: detected Some(353.0) ms, outage Some(366.0) ms, path Some("warm")
+s7a: K2g stopped pid 55708 of [55708] (browser 55704); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 2/20: detected Some(358.0) ms, outage Some(368.0) ms, path Some("warm")
+s7a: K2g stopped pid 55737 of [55737] (browser 55731); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 3/20: detected Some(360.0) ms, outage Some(375.0) ms, path Some("warm")
+s7a: K2g stopped pid 55761 of [55761] (browser 55755); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 4/20: detected Some(352.0) ms, outage Some(368.0) ms, path Some("warm")
+s7a: K2g stopped pid 55801 of [55801] (browser 55792); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 5/20: detected Some(365.0) ms, outage Some(378.0) ms, path Some("warm")
+s7a: K2g stopped pid 55831 of [55831] (browser 55825); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 6/20: detected Some(358.0) ms, outage Some(373.0) ms, path Some("warm")
+s7a: K2g stopped pid 55855 of [55855] (browser 55849); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 7/20: detected Some(355.0) ms, outage Some(368.0) ms, path Some("warm")
+s7a: K2g stopped pid 55880 of [55880] (browser 55874); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 8/20: detected Some(366.0) ms, outage Some(382.0) ms, path Some("warm")
+s7a: K2g stopped pid 55904 of [55904] (browser 55898); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 9/20: detected Some(362.0) ms, outage Some(377.0) ms, path Some("warm")
+s7a: K2g stopped pid 55937 of [55937] (browser 55931); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 10/20: detected Some(354.0) ms, outage Some(368.0) ms, path Some("warm")
+s7a: K2g stopped pid 55962 of [55962] (browser 55956); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 11/20: detected Some(357.0) ms, outage Some(372.0) ms, path Some("warm")
+s7a: K2g stopped pid 55986 of [55986] (browser 55980); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 12/20: detected Some(354.0) ms, outage Some(371.0) ms, path Some("warm")
+s7a: K2g stopped pid 56010 of [56010] (browser 56004); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 13/20: detected Some(360.0) ms, outage Some(374.0) ms, path Some("warm")
+s7a: K2g stopped pid 56042 of [56042] (browser 56036); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 14/20: detected Some(356.0) ms, outage Some(369.0) ms, path Some("warm")
+s7a: K2g stopped pid 56067 of [56067] (browser 56061); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 15/20: detected Some(356.0) ms, outage Some(372.0) ms, path Some("warm")
+s7a: K2g stopped pid 56091 of [56091] (browser 56085); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 16/20: detected Some(355.0) ms, outage Some(371.0) ms, path Some("warm")
+s7a: K2g stopped pid 56116 of [56116] (browser 56110); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 17/20: detected Some(352.0) ms, outage Some(367.0) ms, path Some("warm")
+s7a: K2g stopped pid 56140 of [56140] (browser 56134); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 18/20: detected Some(355.0) ms, outage Some(370.0) ms, path Some("warm")
+s7a: K2g stopped pid 56173 of [56173] (browser 56167); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 19/20: detected Some(359.0) ms, outage Some(373.0) ms, path Some("warm")
+s7a: K2g stopped pid 56197 of [56197] (browser 56191); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 20/20: detected Some(357.0) ms, outage Some(370.0) ms, path Some("warm")
+s7a: K2g-static × 20
+s7a: K2g stopped pid 56258 of [56258] (browser 56256); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 1/20: detected Some(607.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56266 of [56266] (browser 56262); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 2/20: detected Some(321.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56290 of [56290] (browser 56284); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 3/20: detected Some(262.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56326 of [56326] (browser 56320); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 4/20: detected Some(263.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56350 of [56350] (browser 56344); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 5/20: detected Some(340.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56374 of [56374] (browser 56368); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 6/20: detected Some(299.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56399 of [56399] (browser 56393); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 7/20: detected Some(319.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56424 of [56424] (browser 56418); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 8/20: detected Some(288.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56456 of [56456] (browser 56450); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 9/20: detected Some(292.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56480 of [56480] (browser 56474); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 10/20: detected Some(277.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56504 of [56504] (browser 56498); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 11/20: detected Some(348.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56529 of [56529] (browser 56523); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 12/20: detected Some(319.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56553 of [56553] (browser 56547); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 13/20: detected Some(354.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56577 of [56577] (browser 56571); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 14/20: detected Some(339.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56610 of [56610] (browser 56604); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 15/20: detected Some(323.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56634 of [56634] (browser 56628); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 16/20: detected Some(285.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56658 of [56658] (browser 56652); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 17/20: detected Some(276.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56683 of [56683] (browser 56677); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 18/20: detected Some(313.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56707 of [56707] (browser 56701); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 19/20: detected Some(316.0) ms, outage None ms, path Some("warm")
+s7a: K2g stopped pid 56740 of [56740] (browser 56734); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 20/20: detected Some(275.0) ms, outage None ms, path Some("warm")
+s7a: K3a × 20
+s7a: K3a run 1/20: detected Some(510.0) ms, outage Some(524.0) ms, path Some("warm")
+s7a: K3a run 2/20: detected Some(508.0) ms, outage Some(513.0) ms, path Some("warm")
+s7a: K3a run 3/20: detected Some(536.0) ms, outage Some(541.0) ms, path Some("warm")
+s7a: K3a run 4/20: detected Some(541.0) ms, outage Some(538.0) ms, path Some("warm")
+s7a: K3a run 5/20: detected Some(571.0) ms, outage Some(585.0) ms, path Some("warm")
+s7a: K3a run 6/20: detected Some(510.0) ms, outage Some(508.0) ms, path Some("warm")
+s7a: K3a run 7/20: detected Some(509.0) ms, outage Some(513.0) ms, path Some("warm")
+s7a: K3a run 8/20: detected Some(462.0) ms, outage Some(463.0) ms, path Some("warm")
+s7a: K3a run 9/20: detected Some(537.0) ms, outage Some(547.0) ms, path Some("warm")
+s7a: K3a run 10/20: detected Some(509.0) ms, outage Some(521.0) ms, path Some("warm")
+s7a: K3a run 11/20: detected Some(510.0) ms, outage Some(521.0) ms, path Some("warm")
+s7a: K3a run 12/20: detected Some(479.0) ms, outage Some(490.0) ms, path Some("warm")
+s7a: K3a run 13/20: detected Some(488.0) ms, outage Some(490.0) ms, path Some("warm")
+s7a: K3a run 14/20: detected Some(506.0) ms, outage Some(518.0) ms, path Some("warm")
+s7a: K3a run 15/20: detected Some(507.0) ms, outage Some(519.0) ms, path Some("warm")
+s7a: K3a run 16/20: detected Some(507.0) ms, outage Some(519.0) ms, path Some("warm")
+s7a: K3a run 17/20: detected Some(446.0) ms, outage Some(457.0) ms, path Some("warm")
+s7a: K3a run 18/20: detected Some(541.0) ms, outage Some(545.0) ms, path Some("warm")
+s7a: K3a run 19/20: detected Some(512.0) ms, outage Some(516.0) ms, path Some("warm")
+s7a: K3a run 20/20: detected Some(509.0) ms, outage Some(519.0) ms, path Some("warm")
+s7a: K4 × 20
+s7a: K4 run 1/20: detected Some(612.0) ms, outage Some(626.0) ms, path Some("warm")
+s7a: K4 run 2/20: detected Some(709.0) ms, outage Some(728.0) ms, path Some("warm")
+s7a: K4 run 3/20: detected Some(715.0) ms, outage Some(714.0) ms, path Some("warm")
+s7a: K4 run 4/20: detected Some(611.0) ms, outage Some(622.0) ms, path Some("warm")
+s7a: K4 run 5/20: detected Some(612.0) ms, outage Some(617.0) ms, path Some("warm")
+s7a: K4 run 6/20: detected Some(599.0) ms, outage Some(606.0) ms, path Some("warm")
+s7a: K4 run 7/20: detected Some(616.0) ms, outage Some(632.0) ms, path Some("warm")
+s7a: K4 run 8/20: detected Some(622.0) ms, outage Some(637.0) ms, path Some("warm")
+s7a: K4 run 9/20: detected Some(618.0) ms, outage Some(627.0) ms, path Some("warm")
+s7a: K4 run 10/20: detected Some(738.0) ms, outage Some(744.0) ms, path Some("warm")
+s7a: K4 run 11/20: detected Some(604.0) ms, outage Some(608.0) ms, path Some("warm")
+s7a: K4 run 12/20: detected Some(609.0) ms, outage Some(625.0) ms, path Some("warm")
+s7a: K4 run 13/20: detected Some(715.0) ms, outage Some(718.0) ms, path Some("warm")
+s7a: K4 run 14/20: detected Some(715.0) ms, outage Some(722.0) ms, path Some("warm")
+s7a: K4 run 15/20: detected Some(613.0) ms, outage Some(628.0) ms, path Some("warm")
+s7a: K4 run 16/20: detected Some(712.0) ms, outage Some(729.0) ms, path Some("warm")
+s7a: K4 run 17/20: detected Some(675.0) ms, outage Some(694.0) ms, path Some("warm")
+s7a: K4 run 18/20: detected Some(698.0) ms, outage Some(706.0) ms, path Some("warm")
+s7a: K4 run 19/20: detected Some(715.0) ms, outage Some(729.0) ms, path Some("warm")
+s7a: K4 run 20/20: detected Some(688.0) ms, outage Some(690.0) ms, path Some("warm")
+s7a: cold × 20
+s7a: cold run 1/20: detected Some(6.0) ms, outage Some(323.0) ms, path Some("cold")
+s7a: cold run 2/20: detected Some(11.0) ms, outage Some(322.0) ms, path Some("cold")
+s7a: cold run 3/20: detected Some(8.0) ms, outage Some(320.0) ms, path Some("cold")
+s7a: cold run 4/20: detected Some(6.0) ms, outage Some(291.0) ms, path Some("cold")
+s7a: cold run 5/20: detected Some(9.0) ms, outage Some(324.0) ms, path Some("cold")
+s7a: cold run 6/20: detected Some(6.0) ms, outage Some(307.0) ms, path Some("cold")
+s7a: cold run 7/20: detected Some(10.0) ms, outage Some(326.0) ms, path Some("cold")
+s7a: cold run 8/20: detected Some(8.0) ms, outage Some(316.0) ms, path Some("cold")
+s7a: cold run 9/20: detected Some(10.0) ms, outage Some(341.0) ms, path Some("cold")
+s7a: cold run 10/20: detected Some(6.0) ms, outage Some(328.0) ms, path Some("cold")
+s7a: cold run 11/20: detected Some(10.0) ms, outage Some(296.0) ms, path Some("cold")
+s7a: cold run 12/20: detected Some(6.0) ms, outage Some(328.0) ms, path Some("cold")
+s7a: cold run 13/20: detected Some(10.0) ms, outage Some(299.0) ms, path Some("cold")
+s7a: cold run 14/20: detected Some(8.0) ms, outage Some(323.0) ms, path Some("cold")
+s7a: cold run 15/20: detected Some(7.0) ms, outage Some(315.0) ms, path Some("cold")
+s7a: cold run 16/20: detected Some(8.0) ms, outage Some(325.0) ms, path Some("cold")
+s7a: cold run 17/20: detected Some(6.0) ms, outage Some(311.0) ms, path Some("cold")
+s7a: cold run 18/20: detected Some(6.0) ms, outage Some(327.0) ms, path Some("cold")
+s7a: cold run 19/20: detected Some(6.0) ms, outage Some(310.0) ms, path Some("cold")
+s7a: cold run 20/20: detected Some(9.0) ms, outage Some(319.0) ms, path Some("cold")
+s7a: kill-mid-intro × 20
+kill: 57504: No such process
+s7a: kill-mid-intro run 1/20: detected None ms, outage None ms, path None, kill -KILL 57504: exit status: 1
+s7a: kill-mid-intro run 2/20: detected Some(17.0) ms, outage Some(24.0) ms, path Some("warm")
+s7a: kill-mid-intro run 3/20: detected Some(13.0) ms, outage Some(22.0) ms, path Some("warm")
+s7a: kill-mid-intro run 4/20: detected Some(17.0) ms, outage Some(31.0) ms, path Some("warm")
+s7a: kill-mid-intro run 5/20: detected Some(16.0) ms, outage Some(19.0) ms, path Some("warm")
+s7a: kill-mid-intro run 6/20: detected Some(12.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: kill-mid-intro run 7/20: detected Some(15.0) ms, outage Some(26.0) ms, path Some("warm")
+s7a: kill-mid-intro run 8/20: detected Some(15.0) ms, outage Some(24.0) ms, path Some("warm")
+s7a: kill-mid-intro run 9/20: detected Some(12.0) ms, outage Some(11.0) ms, path Some("warm")
+s7a: kill-mid-intro run 10/20: detected Some(15.0) ms, outage Some(13.0) ms, path Some("warm")
+s7a: kill-mid-intro run 11/20: detected Some(16.0) ms, outage Some(18.0) ms, path Some("warm")
+s7a: kill-mid-intro run 12/20: detected Some(13.0) ms, outage Some(14.0) ms, path Some("warm")
+s7a: kill-mid-intro run 13/20: detected Some(16.0) ms, outage Some(18.0) ms, path Some("warm")
+s7a: kill-mid-intro run 14/20: detected Some(14.0) ms, outage Some(21.0) ms, path Some("warm")
+s7a: kill-mid-intro run 15/20: detected Some(13.0) ms, outage Some(27.0) ms, path Some("warm")
+s7a: kill-mid-intro run 16/20: detected Some(13.0) ms, outage Some(25.0) ms, path Some("warm")
+s7a: kill-mid-intro run 17/20: detected Some(14.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: kill-mid-intro run 18/20: detected Some(13.0) ms, outage Some(14.0) ms, path Some("warm")
+s7a: kill-mid-intro run 19/20: detected Some(16.0) ms, outage Some(17.0) ms, path Some("warm")
+s7a: kill-mid-intro run 20/20: detected Some(13.0) ms, outage Some(24.0) ms, path Some("warm")
+s7a: static-scene control, 600 s
+s7a: K2 run 1/1: detected Some(11.0) ms, outage Some(15.0) ms, path Some("warm")
+s7a: kill-mid-intro run 1/1: detected Some(14.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: kill-mid-intro-k1 run 1/1: detected Some(12.0) ms, outage Some(20.0) ms, path Some("warm")
+s7a: k3a-mid-intro run 1/1: detected None ms, outage None ms, path None, <kit>/fixtures/../tests/conformance/fixtures/long-intro: the k3a-mid-intro fixture is not here (a repo-only conformance fixture)
+s7a: K2g stopped pid 58327 of [58327] (browser 58325); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g run 1/1: detected Some(358.0) ms, outage Some(367.0) ms, path Some("warm")
+s7a: K2g stopped pid 58383 of [58383] (browser 58381); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7a: K2g-static run 1/1: detected Some(586.0) ms, outage None ms, path Some("warm")
+s7a: exit 1
+results: <kit>/results/<host>-20261130T204303Z/results.json
+DONE

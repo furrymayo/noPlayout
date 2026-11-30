@@ -23,6 +23,33 @@ allowance path (≈ 2.1 s) is now stated in PLAN §2.13.1 and ADR 0079; (4) `k3b
 "recovered" wording fixed (`Cleared`, "within its beat deadline again"); (2) rule B not adopted
 (ADR 0079); (1) the K2g-static detection tail is unchanged by this card.
 
+**D-027 M2-mini S7a run 20261130T204303Z for ADR 0079: not a pass yet, both gaps on the kit and
+harness side** (Aqua, `REFERENCE=1`, kit m1-12-g1801136 = code head 1801136, full S7a;
+`docs/spikes/results/*20261130T204303Z*`; card t_4020668f). K1, K2, K2g, K2g-static, K3a, K4 and
+cold: 20/20 on the expected path, 0 errors, unchanged from rework D. Detection max / outage p50 /
+max (ms): K1 13 / 15 / 22, K2 14 / 17 / 22, K2g 366 / 371 / 382, K2g-static 607 / – / –, K3a
+571 / 519 / 585, K4 738 / 690 / 744, cold 11 / 322 / 341. The 600 s static-scene control had 0
+recoveries over 35,974 slots. **`kill-mid-intro` (K2 800 ms into the matchup intro) ×20:
+verdict FAIL on run 1 only.** Runs 2–20 (19/19) took the warm path with the `play` still pending
+at the kill, the standby still before it, the play committed 200 at step 0 and nothing
+quarantined; detection max 17 ms, outage p50 20 / p95 27 / max 31 ms, all inside the 500 ms
+line. Run 1 never injected: one of the render-subprocess pids the harness listed before the
+`play` had already exited when it sent `kill -KILL` about 800 ms later (`kill -KILL <pid>: exit
+status: 1`), and the harness stops the run on the first failed signal. The run's engine log was
+not kept (the kit deletes its work directory), so whether that pid was a renderer helper
+exiting on its own (harness race) or the active page's renderer ending mid-intro (an engine
+finding) cannot be told from this run; locally (Mac Studio, 6 series, 12 runs, ps sampled every
+25–100 ms) both renderer helpers of each renderer lived as long as their browser and every run
+passed. Cases: 20/21 pass, including `recovery/kill-mid-intro-k2` (14 / 20 ms, warm) and
+`recovery/kill-mid-intro-k1` (12 / 20 ms, warm); `recovery/k3a-mid-intro` did not run because its
+fixture (`tests/conformance/fixtures/long-intro`) is not packaged in the kit. **Still open
+(t_4020668f):** package the fixture, make the injection record and survive a vanished pid (and
+fail as an engine finding if the active page's renderer ended before the kill), keep the engine
+logs, and re-run the mid-intro kinds and cases on the mini. Watch item (1): the K2g-static run-1
+tail held at 607 ms (series max 351 → 523 → 571 → 613 → 607; the other 19 runs 262–354 ms), and
+the `k2g-gpu-stall-raf-stopped` case read 586 ms (255 → 603 → 548 → 586); still inside the 1 s
+line, not log-confirmed for the same reason.
+
 ## M1 progress (not complete)
 
 Task 1 implements the engine library API in `noplayout_core::library::Library`:
