@@ -17,8 +17,11 @@ BIN=${NOPLAYOUT_BIN:-target/release}
 rm -rf "$D" && mkdir -p "$D"
 export NOPLAYOUT_DATA_DIR="$D/data" NOPLAYOUT_UI_TOKEN=oracle NOPLAYOUT_HOST_DIR="${NOPLAYOUT_HOST_DIR:-$PWD/web/dist/host}"
 export NOPLAYOUT_DRIVE_MODE="$MODE"
-# The output process's 1 Hz counters (slots_skipped, held, submit_blocked, ...) go to engine.log.
+# The output process's 1 Hz counters (slots_skipped, held, submit_blocked, ...) go to engine.log,
+# and so do the renderer's 1 Hz stats line and its late begin-frame lines (ADR 0102; the
+# renderer's stderr is the engine's): scripts/s1a-attribute.py reads both.
 export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}"
+export NOPLAYOUT_RENDERER_STATS=1
 # The dump starts with the output clock; the oracle drops the lead-in before the first readable
 # frame (the page loading), so dump 10 s more than asked.
 export NOPLAYOUT_DUMP_PAINTS="$D/dump" NOPLAYOUT_DUMP_FRAMES=$((FRAMES + 600))

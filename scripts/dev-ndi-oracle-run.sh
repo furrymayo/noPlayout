@@ -27,8 +27,10 @@ NAME="NOPLAYOUT s1b $MODE $$"
 export NOPLAYOUT_NDI_NAME="$NAME" NOPLAYOUT_NDI_LAYOUT="$LAYOUT"
 [ -n "${NDI_FILL:-}" ] && export NOPLAYOUT_NDI_FILL="$NDI_FILL"
 # The output process's 1 Hz counters (slots_skipped, held, submit_blocked, ndi receivers, ...)
-# go to engine.log.
+# go to engine.log, and so do the renderer's 1 Hz stats line and its late begin-frame lines
+# (ADR 0102; the renderer's stderr is the engine's).
 export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}"
+export NOPLAYOUT_RENDERER_STATS=1
 E=$BIN/noplayout-engine
 PORT=${PORT:-18688}
 $E --port "$PORT" >"$D/engine.log" 2>&1 &
