@@ -1,22 +1,125 @@
-//! `noplayout-output --channel <id>`: one per channel; owns the channel clock and, from M2, the
-//! NDI senders (E-040). It never links CEF.
+//! `noplayout-output --channel <id> [--rate 60000/1001] [--dump-paints <dir> [--frames N]
+//! [--dump-crop x,y,w,h]...]`: one per channel; owns the channel clock and, from M2, the NDI
+//! senders (E-040). It never links CEF.
 //!
-//! M0: connect to the engine's control socket (`NOPLAYOUT_IPC_NAME`), send
-//! `Hello{proto, version, pid, token, epoch}`, answer `Ping`s, exit 0 on `Shutdown`. If the
-//! control socket closes without a `Shutdown`, exit after 3 s (orphan rule, PLAN §4.2).
-// TODO(M1): channel clock, paint-ring reader. TODO(M2): NDI senders. (STATUS.md)
+//! M1 (PLAN §7 task 5, §2.4a, §5): `Hello{epoch}` on the machine-wide monotonic clock, then a
+//! pacer thread that at each `T_k` takes the newest paint of the active ring (`Activate`),
+//! converts it once into a FILL+KEY snapshot stamped `tc(k)`, and hands it to one sender
+//! thread per plane (`DumpSink` with `--dump-paints`, else a counting sink); a 10 Hz monitor
+//! raises `SenderStall`/`SenderStuck`, the pacer raises `PaintStall` (K2g). Dump options may
+//! also come from `NOPLAYOUT_DUMP_PAINTS`, `NOPLAYOUT_DUMP_FRAMES`, `NOPLAYOUT_DUMP_CROP`
+//! (`;`-separated rectangles) and `NOPLAYOUT_DUMP_AFTER` (dump once that file exists), so the
+//! engine's children inherit them. If the control socket
+//! closes without a `Shutdown`, exit after 3 s (orphan rule, PLAN §4.2).
+// TODO(M2): NdiSink behind the same lanes; Fill+Alpha single-plane mode. (STATUS.md)
+// TODO(M2): program monitor tap thread (§2.4a; §7 M2 task 5). TODO(M6): divergence thread and
+// `ReplicaDiverged` (§2.4a, §2.13.4; §7 M6 task 1). (STATUS.md)
+
+mod bench;
+mod fault;
+mod pacer;
+mod sink;
 
 use interprocess::local_socket::{Stream, prelude::*};
-use noplayout_proto::{self as proto, Down, Epoch, Hello, OutputHello, Pong, Up};
+use noplayout_frames::clock::{self, Rate};
+use noplayout_proto::{self as proto, Down, Epoch, Event, Hello, OutputHello, Pong, Up};
+use sink::{DumpSink, FrameSink, NullSink, Plane};
+use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How long an orphaned output process lingers before exiting (PLAN §4.2).
 const ORPHAN_GRACE: Duration = Duration::from_secs(3);
+/// A control write this slow, or a Ping gap twice this, is logged (CI diagnosis of K6).
+const SLOW_IO_LOG: Duration = Duration::from_millis(200);
+
+#[derive(Debug, PartialEq, Eq)]
+struct Options {
+    channel: String,
+    rate: Rate,
+    dump: Option<PathBuf>,
+    frames: Option<u64>,
+    start_after: Option<PathBuf>,
+    crop: sink::Crop,
+    /// K6/K5 respawn (§5.1): keep the slot phase of the previous process's epoch, so mode A
+    /// renderers' begin-frame deadlines stay aligned; `k` and the timecode epoch start anew.
+    phase_ns: Option<u64>,
+    /// K6/K5 respawn: the respawn count; a dump goes to `<dump>/g<N>` so it never overwrites
+    /// the previous process's dump.
+    generation: u32,
+}
+
+fn parse_rate(s: &str) -> Result<Rate, String> {
+    let (n, d) = s.split_once('/').unwrap_or((s, "1"));
+    let num = n.parse::<u32>().map_err(|_| format!("bad rate {s}"))?;
+    let den = d.parse::<u32>().map_err(|_| format!("bad rate {s}"))?;
+    if num == 0 || den == 0 {
+        return Err(format!("bad rate {s}"));
+    }
+    Ok(Rate { num, den })
+}
+
+fn parse_options(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<Options, String> {
+    let mut o = Options {
+        channel: String::new(),
+        rate: Rate::P5994,
+        dump: env("NOPLAYOUT_DUMP_PAINTS").map(PathBuf::from),
+        frames: None,
+        start_after: env("NOPLAYOUT_DUMP_AFTER").map(PathBuf::from),
+        crop: Vec::new(),
+        phase_ns: None,
+        generation: 0,
+    };
+    if let Some(r) = env("NOPLAYOUT_RATE") {
+        o.rate = parse_rate(&r)?;
+    }
+    if let Some(n) = env("NOPLAYOUT_DUMP_FRAMES") {
+        o.frames = Some(
+            n.parse()
+                .map_err(|_| format!("bad NOPLAYOUT_DUMP_FRAMES {n}"))?,
+        );
+    }
+    if let Some(c) = env("NOPLAYOUT_DUMP_CROP") {
+        for r in c.split(';').filter(|r| !r.is_empty()) {
+            o.crop.push(sink::parse_crop(r)?);
+        }
+    }
+    let mut channel = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--channel" => channel = Some(value()?),
+            "--rate" => o.rate = parse_rate(&value()?)?,
+            "--dump-paints" => o.dump = Some(PathBuf::from(value()?)),
+            "--frames" => {
+                let v = value()?;
+                o.frames = Some(v.parse().map_err(|_| format!("bad --frames {v}"))?);
+            }
+            "--dump-crop" => o.crop.push(sink::parse_crop(&value()?)?),
+            "--phase-ns" => {
+                let v = value()?;
+                o.phase_ns = Some(v.parse().map_err(|_| format!("bad --phase-ns {v}"))?);
+            }
+            "--generation" => {
+                let v = value()?;
+                o.generation = v.parse().map_err(|_| format!("bad --generation {v}"))?;
+            }
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    o.channel = channel.ok_or(
+        "usage: noplayout-output --channel <id> [--rate n/d] \
+         [--dump-paints <dir> [--frames N] [--dump-crop x,y,w,h]...]",
+    )?;
+    Ok(o)
+}
 
 fn main() -> ExitCode {
-    let started = Instant::now();
-    match run(started) {
+    match run() {
         Ok(code) => code,
         Err(e) => {
             eprintln!("noplayout-output: {e}");
@@ -25,33 +128,51 @@ fn main() -> ExitCode {
     }
 }
 
-fn channel_arg() -> Result<String, String> {
-    let mut args = std::env::args().skip(1);
-    let mut channel = None;
-    while let Some(a) = args.next() {
-        match a.as_str() {
-            "--channel" => channel = Some(args.next().ok_or("--channel needs a value")?),
-            other => return Err(format!("unknown argument {other}")),
-        }
-    }
-    channel.ok_or_else(|| "usage: noplayout-output --channel <id>".to_owned())
-}
-
-/// The channel clock epoch. `mono_ns` is measured from this process's start (its monotonic
-/// origin); `utc_100ns` is wall-clock UTC in NDI's 100 ns units.
-fn epoch(started: Instant) -> Epoch {
+/// The channel clock epoch (PLAN §5.1): machine-wide monotonic ns, so renderers compute the
+/// same `T_k`, and UTC in NDI's 100 ns units. With `phase_ns` (a respawn), the new epoch is the
+/// first slot boundary of the old timeline at or after now.
+fn epoch(rate: Rate, phase_ns: Option<u64>) -> Epoch {
+    let now = clock::mono_ns();
+    let mono_ns = phase_ns.map_or(now, |p| aligned(p, now, rate));
     let utc_100ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_nanos() / 100).unwrap_or(i64::MAX))
         .unwrap_or(0);
-    Epoch {
-        mono_ns: u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
-        utc_100ns,
-    }
+    Epoch { mono_ns, utc_100ns }
 }
 
-fn run(started: Instant) -> Result<ExitCode, String> {
-    let channel = channel_arg()?;
+/// `phase + T(k)` for the smallest slot `k` with `phase + T(k) ≥ now` (`T(k) = ⌊k·den·10⁹/num⌋`).
+fn aligned(phase: u64, now: u64, rate: Rate) -> u64 {
+    if now <= phase {
+        return phase;
+    }
+    let (num, den) = (u128::from(rate.num), u128::from(rate.den) * 1_000_000_000);
+    let elapsed = u128::from(now - phase);
+    let mut k = elapsed * num / den;
+    if k * den / num < elapsed {
+        k += 1;
+    }
+    phase + u64::try_from(k * den / num).unwrap_or(u64::MAX - phase)
+}
+
+fn run() -> Result<ExitCode, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--bench-timer") {
+        println!("{}", bench::timer());
+        return Ok(ExitCode::SUCCESS);
+    }
+    if args.first().is_some_and(|a| a == "--bench-s2") {
+        println!("{}", bench::run(120)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let opts = parse_options(&args, |k| std::env::var(k).ok())?;
+    // ADR 0073: on Windows the output's control thread keeps answering Pings while the
+    // renderers saturate the CPU (the pacer thread is already time-critical).
+    if !clock::elevate_current_process() {
+        eprintln!("noplayout-output: could not raise the process priority class");
+    }
+    let fault = fault::from_env()?;
+    let channel = opts.channel.clone();
     let name = std::env::var(proto::ENV_IPC_NAME).map_err(|_| {
         format!(
             "{} is not set: the output process is started by noplayout-engine",
@@ -61,35 +182,135 @@ fn run(started: Instant) -> Result<ExitCode, String> {
     let token = std::env::var(proto::ENV_IPC_TOKEN)
         .map_err(|_| format!("{} is not set", proto::ENV_IPC_TOKEN))?;
     let socket = proto::socket_name(&name).map_err(|e| format!("bad socket name {name}: {e}"))?;
-    let stream =
-        Stream::connect(socket).map_err(|e| format!("cannot reach the engine at {name}: {e}"))?;
-    // `&Stream` is both Read and Write.
-    let (mut rx, mut tx) = (&stream, &stream);
+    let stream = Arc::new(
+        Stream::connect(socket).map_err(|e| format!("cannot reach the engine at {name}: {e}"))?,
+    );
 
-    let hello = Up::Hello(Hello::Output(OutputHello {
-        proto: proto::PROTO_VERSION,
-        version: env!("CARGO_PKG_VERSION").into(),
-        pid: std::process::id(),
-        token,
-        epoch: epoch(started),
-    }));
-    proto::write_frame(&mut tx, &hello).map_err(|e| format!("hello failed: {e}"))?;
+    let ep = epoch(opts.rate, opts.phase_ns);
+    // One writer thread owns the socket's send side, so frames never interleave.
+    let (up_tx, up_rx) = mpsc::channel::<Up>();
+    let writer = stream.clone();
+    std::thread::Builder::new()
+        .name("control-tx".into())
+        .spawn(move || {
+            let mut tx = &*writer;
+            for up in up_rx {
+                let t = std::time::Instant::now();
+                if let Err(e) = proto::write_frame(&mut tx, &up) {
+                    eprintln!("noplayout-output: send failed: {e}");
+                    return;
+                }
+                if t.elapsed() >= SLOW_IO_LOG {
+                    eprintln!(
+                        "noplayout-output: a write to the engine took {} ms",
+                        t.elapsed().as_millis()
+                    );
+                }
+            }
+        })
+        .map_err(|e| format!("cannot start the control writer: {e}"))?;
+    up_tx
+        .send(Up::Hello(Hello::Output(OutputHello {
+            proto: proto::PROTO_VERSION,
+            version: env!("CARGO_PKG_VERSION").into(),
+            pid: std::process::id(),
+            token,
+            epoch: ep,
+        })))
+        .map_err(|_| "control writer stopped".to_owned())?;
     eprintln!("noplayout-output: channel {channel} connected");
 
-    loop {
+    let mut sinks: Vec<(Plane, Box<dyn FrameSink>)> = Vec::new();
+    let dump = opts.dump.as_ref().map(|d| match opts.generation {
+        0 => d.clone(),
+        g => d.join(format!("g{g}")),
+    });
+    for plane in [Plane::Fill, Plane::Key] {
+        let s: Box<dyn FrameSink> = match &dump {
+            Some(dir) => Box::new(
+                DumpSink::create(dir, plane, opts.crop.clone())
+                    .map_err(|e| format!("cannot create dump in {}: {e}", dir.display()))?,
+            ),
+            None => Box::new(NullSink),
+        };
+        sinks.push((plane, s));
+    }
+    if let Some(dir) = &dump {
+        // The slot clock, so a harness can time a dumped slot `k` on the shared monotonic
+        // clock: `T_k = monoNs + ⌊k·den·10⁹/num⌋` (S7a's t1, PLAN §2.13.1).
+        let epoch = format!(
+            "{{\"monoNs\":{},\"utc100ns\":{},\"rateNum\":{},\"rateDen\":{}}}\n",
+            ep.mono_ns, ep.utc_100ns, opts.rate.num, opts.rate.den
+        );
+        std::fs::write(dir.join("epoch.json"), epoch)
+            .map_err(|e| format!("cannot write {}/epoch.json: {e}", dir.display()))?;
+    }
+    let (ev_tx, ev_rx) = mpsc::channel::<Event>();
+    let fwd = up_tx.clone();
+    std::thread::Builder::new()
+        .name("events".into())
+        .spawn(move || {
+            for ev in ev_rx {
+                if fwd.send(Up::Event(ev)).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(|e| format!("cannot start the event forwarder: {e}"))?;
+    let pacer = pacer::start(
+        pacer::Config {
+            rate: opts.rate,
+            epoch_mono_ns: ep.mono_ns,
+            u0_100ns: ep.utc_100ns,
+            frames: opts.frames,
+            start_after: opts.start_after.clone(),
+            fault,
+            clock: Arc::new(pacer::RealClock),
+        },
+        sinks,
+        ev_tx,
+    )
+    .map_err(|e| format!("cannot start the pacer: {e}"))?;
+
+    let mut rx = &*stream;
+    let mut last_ping = std::time::Instant::now();
+    let code = loop {
         match proto::read_frame::<_, Down>(&mut rx) {
             Ok(Down::Ping { seq }) => {
+                // The engine pings every 100 ms: a long gap is the engine, the socket or this
+                // host stalling, not the pacer (CI diagnosis of K6).
+                if last_ping.elapsed() >= SLOW_IO_LOG * 2 {
+                    eprintln!(
+                        "noplayout-output: no Ping for {} ms (seq {seq})",
+                        last_ping.elapsed().as_millis()
+                    );
+                }
+                last_ping = std::time::Instant::now();
                 let pong = Up::Pong(Pong {
                     seq,
-                    last_paint_seq: 0,
+                    last_paint_seq: pacer.stats.last_paint_seq.load(Ordering::Relaxed),
+                    ui_latency_us: 0,
                 });
-                if let Err(e) = proto::write_frame(&mut tx, &pong) {
-                    eprintln!("noplayout-output: pong failed: {e}");
-                }
+                let _ = up_tx.send(pong);
+            }
+            Ok(Down::Activate { ring, inc, mode }) => {
+                *pacer
+                    .control
+                    .activate
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) = Some((ring, inc, mode));
+            }
+            Ok(
+                Down::HangPage { .. }
+                | Down::HangUi { .. }
+                | Down::Configure(_)
+                | Down::Role { .. },
+            ) => {
+                eprintln!("noplayout-output: renderer-only message ignored");
             }
             Ok(Down::Shutdown) => {
                 eprintln!("noplayout-output: channel {channel} shutting down");
-                return Ok(ExitCode::SUCCESS);
+                break ExitCode::SUCCESS;
             }
             Err(e) => {
                 eprintln!(
@@ -97,8 +318,20 @@ fn run(started: Instant) -> Result<ExitCode, String> {
                     ORPHAN_GRACE.as_secs()
                 );
                 std::thread::sleep(ORPHAN_GRACE);
-                return Ok(ExitCode::from(4));
+                break ExitCode::from(4);
             }
         }
+    };
+    pacer.control.stop.store(true, Ordering::Relaxed);
+    for (_, lane) in &pacer.lanes {
+        lane.stop();
     }
+    // Let the sender threads close their sinks.
+    std::thread::sleep(Duration::from_millis(100));
+    Ok(code)
 }
+
+#[cfg(test)]
+mod oracle_tests;
+#[cfg(test)]
+mod tests;

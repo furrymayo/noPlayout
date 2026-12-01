@@ -21,6 +21,13 @@
   reasoning is there. Rev 2 supersedes E-008, E-012 (in part) and E-019, and amends E-001, E-006, E-013, E-014, E-017,
   E-020, E-023 and E-033. Rev 3 adds E-052…E-057 and amends E-041, E-043, E-045, E-048, E-049 and E-050. Rev 4 adds E-058
   (timer declarations) and E-059 (load frontier), and amends E-052, E-053 and E-056. Old text is kept and marked.
+- **D-031 revision (2026-11-30, card t_ea0c1fdb; docs only, no design change).** Caleb reordered the road to first air
+  (D-031): **M0 → M1 → M2 → M4 → M5 → M6-Mac (first air)**, then **M3 → M4.5 → M6 Windows/Linux**. This revision applies
+  that order and its five approved consequences to §1, §2.8, §2.10.2, §2.13.3a (new "Game clocks at first air"),
+  §2.13.6, §2.14, §4.3, §6, §6.2, §7 (sections now in build order; M6 split into M6-Mac and M6 Windows/Linux per D-018),
+  §8.1, §9 and Q2. Where an earlier-built milestone needed something that rev 4 placed in M3 or M4.5, the item moves
+  earlier and says so. Other decisions since D-016 (D-017…D-030) still override this text where they differ; only the
+  ones that define M6-Mac (D-018…D-022) are folded in here.
 
 Every version below was checked against crates.io / npm on 2026-11-26, and the APIs this plan depends on were read in the
 published crate source at exactly that version (see §3, "Verified"), except where §3 says "version-checked only". Nothing was
@@ -54,7 +61,10 @@ journal is exact for data, steps and action effects, but anything a third-party 
 by up to its replay age, and that is flagged on the On-air strip (Caleb, D-015). The ≤ 2 s same-state guarantee covers a
 single failure while the standby is exact; the plan says precisely when that is (§2.13.3a).
 
-Build order is IDEA §11 plus one milestone: **M4.5 Data sources** (D-008), between Playout (M4) and Edit (M5).
+Build order is IDEA §11's milestones plus **M4.5 Data sources** (D-008), in the order Caleb set for first air on macOS
+(D-031, replacing D-018's order): **M0 → M1 → M2 → M4 → M5 → M6-Mac (first air)**, then **M3 Web outputs → M4.5 Data
+sources → M6 Windows/Linux**. The first show therefore has NDI output, Playout and Edit mode, but no web outputs and no
+scoreboard feed; its game clock is run from the operator screen or the API (§2.13.3a, "Game clocks at first air").
 
 ---
 
@@ -304,9 +314,9 @@ in §2.13. Rev 1's capped log with `goto` fallback (E-019) is withdrawn: it lost
 
 ### 2.8 Data sources (D-006, D-008, D-009, D-011; E-022, E-023)
 
-Built in v1 as milestone M4.5, with **one decoder: OES** (D-011). Every other console (Daktronics All Sport 5000 first, per
-D-010) is a later, self-contained plug-in change. Prior art, used for protocol knowledge only: Caleb's
-`unc-virtual-score-server` (MIT; `website/protocol.py` OES framing and field decoding, `website/ingestion.py`
+Built in v1 as milestone M4.5, after first air (D-031), with **one decoder: OES** (D-011). Every other console (Daktronics
+All Sport 5000 first, per D-010) is a later, self-contained plug-in change. Prior art, used for protocol knowledge only:
+Caleb's `unc-virtual-score-server` (MIT; `website/protocol.py` OES framing and field decoding, `website/ingestion.py`
 serial/TCP/UDP readers including a Lantronix-style serial-to-UDP bridge, and its lesson on per-sender UDP framing) and, for
 later, `daktronics-allsport-5000` 0.5.0 (MIT). No product naming, venue names, addresses or captures from either go into
 noPlayout.
@@ -440,8 +450,10 @@ Per channel, from one rendered frame (CEF premultiplied BGRA, `P`):
   selector, "NDI® is a registered trademark of Vizrt NDI AB" in About, no NDI Tools redistribution, no "NDI" in the product
   name. These are M2/M4 acceptance items, not polish.
 
-#### 2.10.2 Web outputs (M3; E-016)
-`/out/<ch>/program|fill|key|preview` are role pages of the same host runtime, subscribed to `/ws/host/<ch>`.
+#### 2.10.2 Web outputs (M3, after first air per D-031; E-016)
+`/out/<ch>/program|fill|key|preview` are role pages of the same host runtime, subscribed to `/ws/host/<ch>`. Until M3
+lands, no web output exists and none is offered: the wizard, Settings → Outputs and Health show NDI only (no fake
+features, §7).
 - `program`: transparent background (OBS/vMix pick up the alpha).
 - `fill`: an opaque page. **Shaped** = content composited over black. **Unshaped** = SVG `feColorMatrix` on the layer root
   with `color-interpolation-filters="sRGB"`, matrix keeping RGB and forcing A = 1 (filter primitives work on un-premultiplied
@@ -565,12 +577,19 @@ arbitrary OGraf package.
 | **K1** | active renderer's CEF browser process exits (crash, `kill -9`, `TerminateProcess`) | engine's child-process handle (tokio `Child::wait`: SIGCHLD/pidfd on Unix, process handle on Windows) | ≤ 20 ms | warm promotion |
 | **K2** | a CEF child of the active renderer exits (render subprocess killed or crashed) | `on_render_process_terminated` → `Event::PageTerminated` | ≤ 50 ms | warm promotion; the old renderer is killed and rebuilt as standby |
 | **K2g** | the active renderer's GPU process crashes or stalls, or paints stop reaching the ring for any other reason (Chromium relaunches the GPU process; paints stop) | output process: a **paint probe** (§2.4, E-057) has been outstanding for 250 ms with no paint newer than the probe in the ring (`PaintStall`). Independent of the scene's damage and of `rafCount`; a static scene answers every probe | ≤ 400 ms from the last paint (100 ms idle before the probe + 250 ms + one slot) | warm promotion; loop guard below |
-| **K3a** | the active page's JS main thread hangs; the standby keeps beating | engine: no `Beat` from the active page for 500 ms (2,000 ms while a `load` is pending on that page, since graphics may do heavy synchronous setup) | ≤ 500 ms (≤ 2 s during load) | warm promotion |
-| **K3b** | **poison action**: an action that hangs every replica (the same graphic bug runs in the standby too) | K3a on the active, then the standby misses its beats within 1 s, and both stopped after the same last-dispatched `seq` | ≤ 1.5 s | cold restore **without** that action (quarantined, §2.13.3) |
+| **K3a** | the active page's JS main thread hangs; the standby keeps beating | engine: no `Beat` from the active page for 500 ms (2,000 ms while a `load` is pending on that page, since graphics may do heavy synchronous setup) | ≤ 500 ms (≤ 2 s during load); with an action outstanding on both pages, K3a is ruled at the end of D-030's 1 s window (K3b row): ≤ 1.5 s of active silence + one 100 ms tick (ADR 0079; fail line §2.13.5) | warm promotion |
+| **K3b** | **poison action**: an action that hangs every replica (the same graphic bug runs in the standby too) | K3a on the active with an action outstanding that both pages stopped before (the same last-dispatched `seq`); decided at the end of the 1 s window after K3a (the active silent for its beat deadline + 1 s, D-030): the active beating again is no failure, the standby past the action or still beating is K3a, both still silent before it is K3b | ≤ 1.5 s (the 500 ms line + the 1 s window) in the steady state; up to ≈ 2.1 s when the poison lands inside a page's 2 s first-beat allowance (K3a itself is then seen late and the window has already run out; CI saw 1,645 and 1,665 ms; ADR 0079) | cold restore **without** that action (quarantined, §2.13.3) |
 | **K4** | the active renderer's CEF UI thread or whole process hangs (no crash) | control heartbeat every 100 ms; the ipc thread also posts a task to the CEF UI thread every 100 ms and reports its latency. No Pong, or UI-thread latency > 500 ms | ≤ 500 ms | warm promotion; old process killed |
 | **K5** | one NDI sender's `submit_video` blocks (SDK backpressure, a stuck receiver) | output process progress monitor: submit in flight > 250 ms (`SenderStall`); in flight ≥ 2 s (`SenderStuck`) | ≤ 250 ms / 2 s | **slow** (returns within 2 s): that plane misses frames, the other plane and the sender's ownership are untouched, nothing is recreated. **Stuck** (≥ 2 s): the engine recycles the whole output process (kill, respawn, ≈ K6); see §5.4 (E-055) for why and what it costs |
 | **K6** | the output process exits or hangs | engine child handle, or no Pong for 500 ms | ≤ 500 ms | respawn the output process (no CEF; renderers keep painting into their rings); NDI sources reappear and receivers reconnect |
 | **K7** | the engine exits | the app's supervisor | as E-033 | supervised engine restart, cold restore of every channel (R17, 5 s budget) |
+
+**Renderer start-up bound (D-028, ADR 0075).** From a renderer's configure until its program page's first `PageLoaded`, the
+K3a first-beat test and K4's UI-thread-latency test do not apply; instead the renderer fails if it has not loaded 5 s after
+configure (recorded as K4 if its UI thread is still blocked, else K3a). K1, K2 and K4's missed-Pong test apply throughout.
+After the first load nothing changes; K3a's first-beat allowance (2 s) is timed from that load. A renderer in its own
+start-up is not on air (engine start, cold restore: the output holds the last frame), so the cost is detection at 5 s instead
+of 1–2 s for a renderer that hangs while starting.
 
 IDEA's watchdog numbers are kept as upper bounds and tightened: the control heartbeat runs every 100 ms (≤ 500 ms as IDEA
 says), and a renderer is replaced after 500 ms of missed heartbeat, which is always before IDEA's 2 s. Failing over early is
@@ -741,13 +760,25 @@ strip's standby indicator and in Health *before* any failure:
 
 | State | Condition | On the next active-renderer failure (K1, K2, K2g, K3a, K4) |
 |---|---|---|
-| **Exact** | the standby is running, has sent `Synced` for the current `seq`, beats, is not `diverged`, and for every on-air instance its copy is `live`, `checkpointed`, `replayed-timed`, or `replayed` with no exposed timer | warm promotion; ≤ 2 s (targets §2.13.5) **and the same state in every class**. This is the guarantee Caleb approved (D-015 Q1) |
+| **Exact** | the standby is running, has sent `Synced` and is caught up (below), beats, is not `diverged`, and for every on-air instance its copy is `live`, `checkpointed`, `replayed-timed`, or `replayed` with no exposed timer | warm promotion; ≤ 2 s (targets §2.13.5) **and the same state in every class**. This is the guarantee Caleb approved (D-015 Q1) |
 | **Ready, inexact** | as Exact, except one or more on-air instances are `replayed` with at least one exposed timer | warm promotion, same ≤ 2 s; durable inputs and action effects identical; each exposed timer is flagged on the On-air strip by name: an exposed clock comes back short by up to its `L` ("Scorebug clock may be up to 8 min 2 s behind"), any other exposed timer may differ ("Scorebug timed message may differ"; Usopp's wording) |
 | **Not ready** | rebuilding, not yet `Synced`, not beating, `diverged` and not yet rebuilt, or absent | cold restore (§2.13.3), ≤ 2 s target not guaranteed; exposed timers flagged the same way, a clock's `L` = the replay age at that restore |
 
 The standby indicator reads "Standby: exact" (green), "Standby: ready — not exact for Scorebug clock (up to 8 min 2 s)" or
 "Standby: ready — not exact for Scorebug timed message" (amber), or "Standby: rebuilding / not ready" (amber/red), so the
 operator learns of an inexact standby while there is still time to act, not after the second failure.
+
+**Caught up (ADR 0068, ADR 0079).** A standby is caught up when it has applied the channel's *settled* `seq` (the newest
+one dispatched at least 500 ms ago; a newer action is in flight to it, not behind), **or** when it has accepted that `seq`
+live and every action it is still running up to there is one the channel has not finished either: unanswered by the
+active, or committed less than 500 ms ago. The page says so in its beat (`acceptedSeq`, `outstanding`, §4.3) and the bus
+knows which seqs are in flight. Finishing an animation is not a state input: two replicas that started the same
+`playAction` on the same state end in the same state, so a standby running the same ≈ 1.4 s intro as the active is Exact
+or Ready-inexact by its fidelity, not Not ready, and a failure inside the intro is a warm promotion onto the copy that is
+already running it (its own result then commits, §2.14). A standby still running an action the active finished more than
+500 ms ago is behind (starved, or diverged) and Not ready, as is one whose beat omits the fields (an older page, or more
+than 16 outstanding actions). K3b (§2.13.1) keeps judging the standby by `lastAppliedSeq` and its beat; a poison action
+stops the standby's beats, so it is never eligible.
 
 **When exactness comes back.** An inexact copy of `i` becomes exact again only when:
 1. `i` ends and is loaded again (taken out and back in, a new `generation`): every page then holds the new instance `live`.
@@ -774,8 +805,9 @@ any rebuild for which the standby returns to Exact (every instance on air has no
 `replayed-timed`, or was loaded after the rebuild). For a third-party graphic that keeps its own time and was on air
 before the rebuild, the second failure is still fast and still keeps scores, steps and data, but its own clock can be
 short by the replay age `L` and its other timers (a timed message, a ticker's dwell) may differ; each is flagged by name
-before and after the failure. Live clocks therefore belong in data (OES) or in noPlayout-built graphics,
-which are exact on every path. If S9 succeeds (time-faithful replay under virtual time, §2.13.4), `replayed` copies of
+before and after the failure. Live clocks therefore belong in data (OES, from M4.5) or in noPlayout-built graphics,
+which are exact on every path (before M4.5: "Game clocks at first air", below). If S9 succeeds (time-faithful replay
+under virtual time, §2.13.4), `replayed` copies of
 third-party graphics could count as `replayed-timed` too, and the Ready-inexact state would become rare; nothing is
 planned on that.
 
@@ -789,6 +821,26 @@ planned on that.
 
 The flags are the point: when noPlayout cannot rebuild something, the operator is told on the On-air strip, not only in a
 log. (All operator-facing strings in §2.13 are placeholders; Usopp owns the wording and placement, §9.)
+
+**Game clocks at first air (D-031).** Data sources (M4.5) come after first air, so the first shows have no OES feed and
+Q2's "feed the clock from OES" route does not exist yet. A game clock at first air is run in one of three ways, and they
+are not equally exact across a failover. "Exact" means to the displayed unit, within a `live` copy's action-delivery
+skew (≤ 1 frame target); nothing here changes the D-015 rules above, it only says which row applies.
+
+| How the game clock is run before M4.5 | First failure of the session (standby `live`) | A later failure served by a replacement standby, or a cold restore |
+|---|---|---|
+| **The Basketball scorebug's own clock**, started, stopped and set from the operator screen (`startClock` / `stopClock` / `setClock` custom-action buttons), a Companion button or the API, or loaded with `clockRunning: true` | **exact** | **not guaranteed.** The replacement standby is *Ready, inexact* for the clock; after the failure the clock can be short by up to `L` = time from the clock's first start to the rebuild (≈ 8 min 2 s for a first failure 8 min into the half). Flagged by name on the standby indicator before, and on the On-air strip after |
+| **The scorebug fed as data** (`clockRunning: false`, `gameClock` pushed by `updateAction` through the API or the data form) | **exact** | **exact** (durable input, `L = 0`). But before M4.5 noPlayout has nothing that pushes the value: a running clock needs an outside program updating `gameClock` at least every displayed unit; typed into the data form it is only practical while the clock is stopped |
+| **A Designed clock** built in M5's editor (count up/down, started, stopped and set by its own actions or a bound field) | **exact** | **exact** on every path (`checkpointed` / `replayed-timed`, the Designed time model, §2.13.4) |
+
+So at first air the only clock that is exact through every failover without outside help is a Designed one. The
+scorebug's own clock is exact through the first failover of a session and then carries the amber standby flag until the
+scorebug is re-taken (a new instance is `live` everywhere; the operator then sets the clock with `setClock`). A `setClock`
+of the game clock (and the shot clock, if shown) during a stoppage also puts the right value back on air and in the
+replacement standby, because both receive it live, but the indicator stays amber: exposure never heals by assumption
+(E-058). How closely an operator-run clock follows the arena clock is the operator's start/stop timing; noPlayout adds no
+error to it except the flagged `L` above. M6-Mac's soak drives the scorebug's own clock this way, from a scripted show
+over the API (D-031 (2)); the §2.13.6 cases cover all three rows before first air.
 
 #### 2.13.4 Declared checkpoints, the Designed time model, replica divergence
 
@@ -865,17 +917,27 @@ log. (All operator-facing strings in §2.13 are placeholders; Usopp owns the wor
 
 #### 2.13.5 Time budget per stage (estimates until S7 measures them)
 
-| Stage | Warm, K1 | Warm, K3a/K4 | Cold restore |
-|---|---|---|---|
-| Detection | ≤ 20 ms | ≤ 500 ms | per kind |
-| Decide + `Activate`/`Role` messages | ≤ 5 ms | ≤ 5 ms | — |
-| Spawn renderer + CEF initialize | — | — | est. 300–800 ms |
-| Page + host runtime + graphics load (Basketball package: 6 graphics, 4.6 MB on disk, 111 files of which 75 are fonts/images, from loopback HTTP) | — | — | est. 200–1,000 ms |
-| Journal replay with `skipAnimation` | — | — | est. ≤ 1 ms per action (≈ 0.3 s for 257), measured |
-| First fresh paint at full rate | ≤ 3 slots (50 ms) | ≤ 3 slots | ≤ 3 slots |
-| Output picks it up | ≤ 1 slot (17 ms) | ≤ 1 slot | ≤ 1 slot |
-| NDI transport + receiver decode | ≤ 50 ms, measured | ≤ 50 ms | ≤ 50 ms |
-| **Total, target / fail** | **≤ 150 ms / > 500 ms** | **≤ 650 ms / > 1,000 ms** | **≤ 2,000 ms target, not guaranteed** (est. 0.6–2.5 s) |
+| Stage | Warm, K1 | Warm, K3a/K4 | Warm, K3a mid-action (ADR 0079) | Cold restore |
+|---|---|---|---|---|
+| Detection | ≤ 20 ms | ≤ 500 ms | ≤ 1,600 ms (500 ms + D-030's 1 s window + one 100 ms tick) | per kind |
+| Decide + `Activate`/`Role` messages | ≤ 5 ms | ≤ 5 ms | ≤ 5 ms | — |
+| Spawn renderer + CEF initialize | — | — | — | est. 300–800 ms |
+| Page + host runtime + graphics load (Basketball package: 6 graphics, 4.6 MB on disk, 111 files of which 75 are fonts/images, from loopback HTTP) | — | — | — | est. 200–1,000 ms |
+| Journal replay with `skipAnimation` | — | — | — | est. ≤ 1 ms per action (≈ 0.3 s for 257), measured |
+| First fresh paint at full rate | ≤ 3 slots (50 ms) | ≤ 3 slots | ≤ 3 slots | ≤ 3 slots |
+| Output picks it up | ≤ 1 slot (17 ms) | ≤ 1 slot | ≤ 1 slot | ≤ 1 slot |
+| NDI transport + receiver decode | ≤ 50 ms, measured | ≤ 50 ms | ≤ 50 ms | ≤ 50 ms |
+| **Total, target / fail** | **≤ 150 ms / > 500 ms** | **≤ 650 ms / > 1,000 ms** | **≤ 1,750 ms / > 2,000 ms** | **≤ 2,000 ms target, not guaranteed** (est. 0.6–2.5 s) |
+
+**Warm K3a mid-action (ADR 0079).** When the active page hangs while an action is still outstanding on both pages (a
+`play` in a long intro or outro) and the standby keeps beating, D-030 cannot tell a starved page from a poison action at
+the 500 ms K3a tick: it watches both pages for 1 s and only then promotes warm onto the standby, which is still running
+the action. The output holds the last good frame for that whole time, so **on air a renderer hang during an outstanding
+action freezes the picture for about 1.5 s, not about 0.5 s**. The fail line is the K3a line plus that window
+(1,000 + 1,000 ms = 2,000 ms), which is also the 2 s warm bound of D-015 Q1. Measured on the M2 mini (S7a kind
+`k3a-mid-intro`, 2026-12-01, 20/20 warm): outage p50 1,496 / max 1,565 ms. Every other kind keeps its line: a crash (K1,
+K2) or a GPU/UI hang (K2g, K4) during the same intro is promoted at its own speed (measured for the kills on the mini:
+`kill-mid-intro` max 32 ms, `kill-mid-intro-k1` max 25 ms).
 
 The IDEA crash test (one kill mid-show) takes the warm path with an **Exact** standby, so the 2 s same-state bound is met
 with a wide margin if S7 confirms the estimates. The cold path is reached only when the standby is **Not ready** (§2.13.3a):
@@ -903,7 +965,9 @@ OS, the architecture is revisited before M2 starts. A failed M6 crash test is no
   2. the same clock, but take the scorebug out and back in after the rebuild → indicator returns to *Exact*; second K1 →
      exact;
   3. data-fed scorebug (`clockRunning: false`, `gameClock` pushed by the OES simulator, D-013), no timed message: both
-     kills exact, indicator *Exact* throughout;
+     kills exact, indicator *Exact* throughout. Before M4.5 (M1 through M6-Mac, D-031) the harness plays the
+     simulator's role and pushes the same `gameClock` values with `updateAction` over the API; from M4.5 the simulator
+     feeds them through a real transport;
   4. a Designed clock graphic (M5): both kills exact, indicator *Exact* throughout (`checkpointed`);
   5. Basketball ticker on air with 4 items: after the rebuild the indicator reads *Ready, inexact* for the ticker's
      `dwell` timer; the undeclared `probe-timed` fixture (below) behaves the same, its `self` timer counted from `load`;
@@ -939,9 +1003,9 @@ OS, the architecture is revisited before M2 starts. A failed M6 crash test is no
   1. **death, rebuild or web join before the first checkpoint:** `startClock` at load + 1 s; K1 at + 4 s → exact; the
      replacement standby is rebuilt from the load frontier and its indicator reads *Exact* (`replayed-timed`); second K1
      20 s later → clock exact to the displayed unit, no flag. The same with the standby disabled (cold path) → exact, no
-     flag. A web output opened at + 3 s → no flag and matches the program to the displayed unit. K7 (engine death) at
-     + 4 s → the supervised restart restores the clock exactly. A second run with the default interval puts the second K1
-     after the first checkpoint, so `replayed-timed` and `checkpointed` copies are both promoted;
+     flag. A web output opened at + 3 s (run in M3, D-031) → no flag and matches the program to the displayed unit. K7
+     (engine death) at + 4 s → the supervised restart restores the clock exactly. A second run with the default interval
+     puts the second K1 after the first checkpoint, so `replayed-timed` and `checkpointed` copies are both promoted;
   2. **invalid-checkpoint fallback:** a stored checkpoint with a forged `frontierSeq`, and a checkpoint whose
      `v_noplayout_restore` returns 500 (test hook): each is discarded (`checkpoint_discarded` in Health), the instance is
      re-loaded in that page and restored from the older checkpoint or the load frontier; copy `replayed-timed`, exact, no
@@ -959,11 +1023,11 @@ OS, the architecture is revisited before M2 starts. A failed M6 crash test is no
   graphic whose `load` takes 1.5 s (no false K3a); poison action (K3b) with quarantine message.
 - Static-scene control: a fully static graphic on air for 10 min produces no `PaintStall`, no promotion and no paint-probe
   miss (E-057); a forced GPU stall (S7a's injection) is detected at ≤ 400 ms with rAF both advancing and stopped.
-- Late join and reconnect, pixel-compared with the authoritative page after settle (M3), plus the **web late-join clock
-  test**: start the self-run Basketball clock, open a web output 60 s later → that page's clock is short by ≈ 60 s and the
-  web output carries the flag with `L` ≈ 60 s; with the data-fed scorebug and with a Designed clock the late-joined page
-  matches the program to the displayed unit and carries no flag; disconnect and reconnect the web page 30 s later → new
-  `L` from the reconnect time.
+- Late join and reconnect, pixel-compared with the authoritative page after settle (M3, after first air per D-031), plus
+  the **web late-join clock test**: start the self-run Basketball clock, open a web output 60 s later → that page's clock
+  is short by ≈ 60 s and the web output carries the flag with `L` ≈ 60 s; with the data-fed scorebug and with a Designed
+  clock the late-joined page matches the program to the displayed unit and carries no flag; disconnect and reconnect the
+  web page 30 s later → new `L` from the reconnect time.
 - A Designed graphic (M5) with an internal clock: exact elapsed time on the cold path via its declared checkpoint, including
   a restore whose tail contains `startClock` and `stopClock` after the cut (E-056).
 
@@ -1007,10 +1071,12 @@ then applies them in `seq` order (with `skipAnimation: true` if their `ts` is mo
 `Synced{seq}`. Pages ignore any `seq` they have already applied. No action accepted during a replay is lost or executed
 twice.
 
-**Tests (M3/M4):** reversed result completion with a fake graphic; a late result after `dispose`; an old page reconnecting
-after its renderer was replaced; a non-loopback and a token-less loopback `program` registration attempt; 200 actions/s
-fired during a snapshot replay, after which each page's applied-`seq` list equals the journal; promotion with actions in
-flight.
+**Tests (M4 / M3; D-031):** reversed result completion with a fake graphic; a late result after `dispose`; an old page
+reconnecting after its renderer was replaced; a non-loopback and a token-less loopback `program` registration attempt;
+200 actions/s fired during a snapshot replay, after which each page's applied-`seq` list equals the journal; promotion
+with actions in flight. These concern renderer program pages and standby rebuilds, which are on air from first air, so
+they run against CEF pages **by M4** at the latest. The same tests with web-output pages as the mirrors (a web page's
+late result, reconnect and snapshot replay) run in M3, unchanged.
 
 ---
 
@@ -1138,7 +1204,8 @@ flags that need elapsed times ("startClock 1 min 12 s ago").
 - Down `TimeSync{serverNow: ts}` every 5 s and on request; the page estimates its clock offset from the round trip and
   reports `lagMs` (receipt time − `ts`) in its `Beat`, so Health can show per-page lag.
 - Up `Result{seq, instanceId, generation, statusCode, statusMessage?, currentStep?, payload?}`, `Beat{n, rafCount, lagMs,
-  lastAppliedSeq}` every 100 ms, `Synced{seq}`, `PageError{text}`.
+  lastAppliedSeq, acceptedSeq?, outstanding?}` every 100 ms (the last two together or not at all, ADR 0079: the
+  contiguous accepted `seq` and the ≤ 16 seqs still running), `Synced{seq}`, `PageError{text}`.
 - Rev 3 (E-052, E-056): down `Checkpoint{instanceId, generation}` (authoritative page only) → up
   `CheckpointResult{instanceId, generation, frontierSeq, cutTs, state}` or `CheckpointDeferred{instanceId}` (not quiescent).
   A `Snapshot` layer carries `checkpoint?: {state, frontierSeq, cutTs}` and only the journal tail after it; tail and replay
@@ -1152,9 +1219,12 @@ flags that need elapsed times ("startClock 1 min 12 s ago").
 - Results from non-authoritative pages are never committed. A disagreement with the authoritative page (program says step 2,
   a web page says step 1) is counted as `mirror_divergence` in Health.
 
-**Tests (M3):** every `Action` a browser page receives has `ts` with `utcUs` and `mono.us` non-decreasing in `seq` order; a
-system clock step on the test machine does not make `utcUs` go backwards; a late-joining page's `Snapshot` carries the
-original `ts` of each journal entry and a `serverNow`; `lagMs` appears in Health for a page throttled by the test.
+**Tests (M5 / M3; D-031):** every `Action` a browser page receives has `ts` with `utcUs` and `mono.us` non-decreasing in
+`seq` order; a system clock step on the test machine does not make `utcUs` go backwards; a late-joining page's `Snapshot`
+carries the original `ts` of each journal entry and a `serverNow`; `lagMs` appears in Health for a page throttled by the
+test. M5's Designed time model and checkpoints depend on `ts`, `TimeSync` and `serverNow()` (§2.13.4), so these tests run
+against CEF pages (program, standby rebuild, editor preview) **by M5** at the latest; their web-output versions run in
+M3, unchanged.
 
 ---
 
@@ -1359,7 +1429,7 @@ the M6 soak run on other machines (R9).
 | R5 | cef-rs moves fast and runs ~2 Chromium majors behind upstream (156 vs 158) | a bump breaks the build or S1; a Chromium CVE matters for trusted local pages | CI on Renovate PRs | `=` pin, bump PRs gated on S1 + pixel tests; pages restricted to the engine origin (§2.12). |
 | R6 | macOS bundling: CEF framework + 5 helper apps inside a Tauri-built `.app`, signing with per-helper entitlements (`allow-jit`) | the renderer helpers fail to launch from inside the app bundle, or notarization rejects | S5 (M0 dev bundle), M6 notarization dry run | Custom xtask bundling for macOS (build the Tauri app, then insert `noplayout-renderer.app` built by `bundle-cef-app` under `Contents/Frameworks/`, sign inside-out). |
 | R7 | Linux: WebKitGTK UI quirks (Tauri), CEF OSR without a display | UI unusable on NVIDIA/Wayland, or CEF fails to init without X/Wayland | M0/M4 manual check on Fedora KDE Wayland + an NVIDIA box; CI under Xvfb | `WEBKIT_DISABLE_DMABUF_RENDERER=1` default on Linux; CEF `--ozone-platform=headless` test in S4. A windowed cef-rs UI host (E-003 option c) is a **new shell and packaging implementation**, not a flag: if needed it is a separate ADR, its own cards and Caleb's approval (§6.1). |
-| R8 | Web fill/key filter precision or browser differences (OBS's CEF, vMix) | `/key` page differs from the NDI KEY by more than 2 LSB for a ≥ 16 in the CEF pixel test | M3 pixel test | WebGL pass on the layer root. |
+| R8 | Web fill/key filter precision or browser differences (OBS's CEF, vMix) | `/key` page differs from the NDI KEY by more than 2 LSB for a ≥ 16 in the CEF pixel test | M3 pixel test (after first air, D-031: no web output exists before M3, so R8 cannot affect first air) | WebGL pass on the layer root. |
 | R9 | OS timer jitter; the Mac Studio's degraded timer | S1 timer probe p99 > 1 ms late on a reference machine | timer probe in S1 (sleep to deadline, histogram) | Spin margin raise; run timing gates on healthy hosts only. |
 | R10 | Misbehaving graphics (load never resolves, throws) | one bad graphic blocks a layer or the channel | host runtime timeouts (10 s / 5 s), conformance tests with bad fixtures | Instance marked failed with a plain message; layer stays usable; renderer unaffected. A graphic that hangs the page is K3a/K3b (§2.13). |
 | R11 | *(superseded by D-013)* OES test data | — | — | D-013: the corpus is ported from `unc-virtual-score-server`; no recording gate. STATUS.md carries D-013's stated limitation. |
@@ -1397,7 +1467,7 @@ Caleb's written approval, recorded as a D-nnn). Evidence owner = who produces th
 | R5 | hold the cef pin | in scope | Renovate PR | S1 + pixel re-run |
 | R6 | custom macOS bundling | in scope | M0/M6 card | notarization dry run |
 | R7 | windowed cef-rs UI host | **stop** + separate ADR and approval | Franky | M0/M4 Linux manual check |
-| R8 | WebGL key pass | in scope | M3 card | pixel test |
+| R8 | WebGL key pass | in scope | M3 card (after first air, D-031) | pixel test |
 | R13 | CEF tests local-only on a lane | **partial** CI coverage, accepted only with a `preflight` evidence file at every milestone commit on that platform | milestone card | `preflight.json` linked in the PR |
 | R14 | lower preview/standby rates | in scope | M6 card | 4-channel oracle run |
 | R20 | standby per channel optional | **deferral** of "≤ 2 s on every channel" only by Caleb (Q1; D-015 keeps the standby on every channel) | Franky | S7 + M6 numbers |
@@ -1418,18 +1488,32 @@ Caleb's written approval, recorded as a D-nnn). Evidence owner = who produces th
 Every milestone report lists, per row, *passed* (with the commit and an evidence link), *skipped* (with the reason) or *not
 yet exercised*; skipped and unexercised checks are never counted as passed.
 
+**When each column binds (D-019, D-020, D-031).** The macOS arm64 column binds at **M6-Mac (first air)** on the M2 Mac
+mini. The Windows 11 and Linux timing, recovery and soak rows bind at **M6 Windows/Linux**, after M3 and M4.5, and are
+reported as `pending (D-019)` until then; their build, unit and CI-runnable functional rows bind at every milestone. The
+"M4 show smoke" is NDI only at M6-Mac (D-031 (1)); from M6 Windows/Linux it includes the web half that M3 adds. Web
+output checks (M3) and data-source checks (M4.5) are `pending (D-031)` at M6-Mac, never counted as passed. Where §6,
+§6.1 or §2 say "M6", read M6-Mac for macOS arm64 and M6 Windows/Linux for the other platforms.
+
 ---
 
 ## 7. Milestones and tasks
 
 Rules carried into every milestone: each ends runnable, with `cargo fmt --check`, `cargo clippy --workspace --all-targets
 -- -D warnings`, `cargo test --workspace`, `npm run check` and `npm test` green on all CI lanes, a "How to try it" section
-in README.md, `STATUS.md` updated and a git tag (`m0`…`m6`, `m4.5`). **No fake features:** anything partial carries
-`// TODO(Mx):` plus a STATUS.md line; NDI and CEF are never simulated in a test that claims they work. Real-output tests skip
-in CI with a printed reason only when the runtime is absent, and they run locally before the milestone is called done.
+in README.md, `STATUS.md` updated and a git tag (`m0`…`m6`, `m4.5`, and `m6-mac` for first air). **No fake features:**
+anything partial carries `// TODO(Mx):` plus a STATUS.md line; NDI and CEF are never simulated in a test that claims
+they work. Real-output tests skip in CI with a printed reason only when the runtime is absent, and they run locally before
+the milestone is called done.
 Every design choice in a milestone lands with its ADR in the same PR (org ADR rule). Cards are Rayleigh's to create after
 approval; build-tier routing follows `model-routing` (flash-next lane first, frontier review). The clock, NDI conversion
 and recovery code deserve frontier attention because they are timing- and on-air-critical.
+
+**Order (D-031).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 → M6-Mac (first air)**, then **M3 →
+M4.5 → M6 Windows/Linux**. Milestone names and tags keep their numbers (`m3`, `m4.5`, `m5`); only the order changed.
+A milestone may use only what is built before it in this order. Where rev 4 had put something an earlier milestone now
+needs into M3 or M4.5, it has moved to the earliest milestone that needs it, and both sections say so. Items D-031 moves
+out of M4 and M5 into M3 are listed in M3 under "Moved here by D-031" and are run there unchanged.
 
 ### M0: Workspace skeleton, CI green
 Tasks:
@@ -1543,25 +1627,6 @@ key setting. If Unshaped looks right instead, the default flips before M2 closes
 Any OS/rate that passes only mode B, or neither, is reported with its §6.1 status; it is not counted as passed for the soak
 bar.
 
-### M3: Web outputs
-Tasks:
-1. `/out/<ch>/program|fill|key|preview` role pages (§2.10.2), with access scope and token handling.
-2. Host protocol completion: revisioned snapshots, reconnect with `lastSeq`, `TimeSync` and per-page lag in Health,
-   mirror-divergence counter.
-3. Port-in-use detection with "next free port" (UI.md §1.5 wording) and the frame-lock note.
-4. Tests: late-join (a second CEF page joins mid-show after play + 2 steps + update + 257 `addPoints`, and after a 2 s settle
-   its pixels equal the program page's within tolerance); reconnect (kill the WS, actions continue, the page converges);
-   the **web late-join clock test** and the per-page fidelity flags (§2.13.6, §2.13.3a);
-   `/key` vs NDI KEY pixel test (R8); shaped/unshaped `/fill` vs NDI FILL; the §4.3 timestamp tests; the §2.14 authority and
-   handoff tests; "Send test pattern" reaches every web role.
-5. `docs/how-to/obs.md` with a curl script that drives the EBU scoreboard through the API.
-
-Done when: an OBS Browser Source (current OBS release) on `/out/main/program` shows the EBU scoreboard with alpha over another
-source, driven only by the documented curl script (load, play, score update, next step, custom action, stop); a browser tab
-opened halfway through shows the same state without replaying animations (and, for self-timed third-party graphics, carries
-the time-shortfall flag with its bound, §2.13.3a); every action that tab receives carries `ts`; the late-join, web late-join
-clock, key pixel, timestamp and authority tests pass in CI.
-
 ### M4: Playout mode + settings store + Output Setup wizard + OGraf Server API (+ Take IDs)
 Tasks:
 1. Settings store (§2.11): one owner with `effective_rev` and `If-Match`, the apply transaction (validate → plan → pending →
@@ -1592,15 +1657,23 @@ Tasks:
    on-air strip incl. the recovery flags of §2.13.3 as Usopp words them, schema-generated data form, transport with Take ID box
    and its pending/unknown states), Settings (Outputs, Hotkeys incl. Take ID keys and the Ctrl+Space Test box, Remote control
    incl. "Fire by Take ID"), Health (incl. standby state, journal length, per-page lag), restore and rejected-settings
-   prompts. Hotkey rules per UI.md §0.6 (paused while typing, typing-safe alternates).
+   prompts. Hotkey rules per UI.md §0.6 (paused while typing, typing-safe alternates). **NDI only (D-031 (1)):** the wizard
+   and Settings → Outputs set up NDI channels; the Web output controls, the frame-lock note and web rows in Outputs and
+   Health are not shown until M3 (no fake features). Per-page lag here covers the CEF pages (program, standby, preview).
+   Port-in-use detection with "next free port" and the UI.md §1.5 wording, for the server-wide port (API, Companion,
+   remote control), moved here from M3 by D-031.
 7. Channel restart on format/NDI-mode change with confirmation; on-air journal persistence; restore prompt (Enter = Restore).
 8. `docs/test-shows/basketball-show.md`: a 30-step show script (pregame, scorebug on, lower thirds by Take ID, matchup steps,
-   ticker, clears), plus `scripts/show-api.sh` that runs the same show through HTTP only.
+   ticker, clears), plus `scripts/show-api.sh` that runs the same show through HTTP only. The scorebug's clock in it is run
+   with `startClock` / `stopClock` / `setClock` (no data source before M4.5; §2.13.3a "Game clocks at first air").
+9. The §2.14 authority and handoff tests against CEF pages (program pages, standby rebuilds), now needed before first air
+   (D-031); their web-mirror versions stay in M3.
 
-Done when: from a clean profile, the wizard sets up 2 channels (Web + NDI) and the test pattern runs; the Basketball package
+Done when: from a clean profile, the wizard sets up 2 NDI channels and the test pattern runs; the Basketball package
 (and EBU examples) import; the 30-step show runs **twice**: once from the UI by keyboard only (Take ID + Enter + Space, →, Esc,
-Shift+Esc) and once from `scripts/show-api.sh` alone, with NDI and web outputs showing the right graphic and step at every
-checkpoint (the API run also asserts engine state and program-renderer pixels at checkpoints); a Companion button using the
+Shift+Esc) and once from `scripts/show-api.sh` alone, with the NDI outputs showing the right graphic and step at every
+checkpoint (the API run also asserts engine state and program-renderer pixels at checkpoints); the web half of this check
+(Web + NDI wizard setup, web outputs at every checkpoint) is M3's (D-031 (1)); a Companion button using the
 documented HTTP request takes a graphic by Take ID, and with the RossTalk listener switched on, the Companion XPression module
 (or `nc` sending the same lines) cues and takes by Take ID; typing a Take ID that another item already uses shows the inline
 error and changes nothing; killing the app and engine mid-show (a cold start) and relaunching offers Restore, and Enter
@@ -1608,7 +1681,153 @@ brings the graphics back on their steps with scores changed by `addPoints` intac
 nothing replayed); the §2.11 fault matrix passes in full; Usopp's review of the built screens against the mockups has no
 open blocking findings.
 
-### M4.5: Data sources, OES (D-008, D-011)
+### M5: Edit mode + OGraf export (builds to UI.md rev 3 §3 and IDEA §5.2; review 1 F3; before first air, D-031)
+The target is Usopp's UI.md rev 3 §3 (`~/OrgWork/projects/noplayout/design/UI.md`, §3.1–§3.5), every control in its §3.2
+table, both D (default) and A (Advanced) rows. Nothing in IDEA §5.2 is deferred; a deferral would need Caleb's approval.
+M5 comes before M3 and M4.5 (D-031): it is checked on NDI and in the editor's own preview, and its data fields are fed
+from the playout data form and the API until M4.5.
+
+Tasks:
+1. Designed-graphic document model (versioned JSON): elements (Rectangle, Text, Image, Clock, Group), bindings, the seven
+   field kinds, segments In / Step 1…n / Out, per-element tracks and keyframes, update transitions, custom actions.
+2. Generated `graphic.mjs`: a small embedded runtime (Web Animations API) with no external dependencies; segments map to
+   `playAction` steps and `stopAction`; update transitions; custom actions jump to a segment or set a field; the declared
+   recovery checkpoint (`v_noplayout`, §2.13.4) and the **Designed time model** (all time state derived from action `ts`
+   and `serverNow()`, E-056), so Designed graphics restore exactly, internal clocks included; the property test of §2.13.4,
+   and the load-frontier path with its deterministic edge tests and `fixtures/designed/checkpoint-probe` (§2.13.4 step 4,
+   §2.13.6, E-059). Depends on `ts`, `TimeSync` and `serverNow()` on CEF pages (§4.3), which rev 4 listed under M3's
+   host protocol completion: they are M5's to finish and test if M1's host bus has not (D-031), with the §4.3 tests run
+   against CEF pages here.
+3. Elements and properties (UI §3.2 Properties rows): Rectangle fill, linear gradient, border, corner radius; Text font, size,
+   weight, tracking, alignment, shrink to fit; Image file and fit; Clock count up/down, formats M:SS and SS.t, internal or
+   data-driven; all elements X/Y/W/H and opacity; Advanced rotation, blend, mask (on Group), exact anchor, text overflow
+   rules.
+4. Data fields → OGraf `schema` with GDD types: Text, Number, Yes/No, Colour, Image, Choice, List, each with a default and
+   bindable to any bindable property (🔗); Advanced field id, GDD type, required, min/max, choices editor (Usopp Δ13 plain
+   names in the UI, correct GDD types in the file). Until M4.5 a field's live value comes from the playout data form
+   and the API (`updateAction`) only (D-031 (5)); linking a field to a scoreboard source is M4.5's mapping, which needs
+   no editor change.
+5. Timeline: segment strip with ▶ per segment and `+ Step` (stepCount set automatically); tracks per element, keyframes,
+   easing presets (Ease out, Ease in-out, Linear, Snap); scrubber, play/pause, loop segment; Advanced custom easing curve and
+   numeric per-keyframe timing, update transition ("On data change…"), custom actions ("Actions…").
+6. Canvas and editor (UI §3.1, §3.2, §3.5): frames from the editor's own preview renderer process (E-025, D-010) at editor
+   resolution, handles drawn by Svelte; safe guides (action + title), grid + snap, reference image/still at 50 % never
+   exported, zoom (fit, 50 %, 100 %); Elements tree with drag to reorder/group, eye and lock; Library with Designed/Coded
+   badges, import, duplicate, rename, delete, show file location; preview renderer states Starting / Didn't start /
+   Running.
+7. Coded graphics (UI §3.3): locked design, name, thumbnail (capture or file), default data, segment play buttons.
+8. Fonts: embed with an OS/2 `fsType` licence check; warn and fall back when embedding is not allowed (UI §3.4 wording).
+9. Thumbnail rendered by the engine (CEF renderer frame → PNG).
+10. Import/export (UI §3.4): import errors and warnings as specified; export validates against the vendored v1 schema, checks
+    no external dependencies, renders the thumbnail, zip or folder; saving a graphic used in the rundown leaves on-air
+    instances untouched.
+11. Third-party check: SuperFly `ograf-server` (MIT) pinned to a commit in a test container, used as a smoke test only.
+
+Acceptance fixtures (each built in the editor with no code, by a scripted UI test driving the Tauri window, exported, and
+then played in noPlayout on NDI (on web outputs in M3, D-031 (5)); pixel comparisons are against the editor's own preview
+frames at the named timeline points within ±2 LSB for shapes):
+- **M5-F1 shapes:** rectangles with flat fill, linear gradient, border and corner radius; a Group with a mask.
+- **M5-F2 text:** tracking, the three alignments, shrink to fit with a 40-character value in a 20-character box; text
+  overflow rule (Advanced).
+- **M5-F3 images:** a fixed image in each fit mode, and an Image field bound to an image element, changed live.
+- **M5-F4 clock:** four clocks (count up M:SS, count down M:SS, count down SS.t, data-driven M:SS bound to a Number field
+  updated by `updateAction`); the internal clocks checked at 0 s, 10 s and 65 s; the count-down clock also checked after a
+  K1 kill and after a forced cold restore (declared checkpoint: exact elapsed time), and after kill → rebuild → wait 60 s
+  → second kill (standby indicator *Exact* throughout, clock exact). The web-output check (opened 60 s after start, no
+  flag, exact to the displayed unit) runs in M3 (D-031 (5)).
+- **M5-F5 fields:** one field of each of the seven kinds with defaults, each bound to a property; the exported `schema` is
+  checked field by field for the GDD type and default; changing each field through the API changes the right pixels.
+- **M5-F6 animation:** In (two elements with different easing presets), Step 1, Step 2, Out; an update transition on a bound
+  value; a custom action that jumps to Step 2 and one that sets a field; frames compared at 5 timeline points per segment;
+  scrubber position frames equal played frames at the same time.
+- **M5-F7 lower third (IDEA's M5 test):** bar + two bound text fields, In / Step 1 / Out, one custom action; also plays in the
+  pinned ograf-server via its API (scripted).
+- Editor behaviour tests: snap to grid and to safe guides; the reference image absent from the export; lock and hide in the
+  Elements tree; a font whose `fsType` forbids embedding shows the warning; a coded graphic's design locked; an invalid
+  package import shows the §3.4 error list.
+
+Done when (macOS gate, D-031 (4)): M5-F1…F7 and the editor behaviour tests pass on the M2 Mac mini (macOS arm64, the
+reference machine, D-020); CI builds and unit-tests all four lanes; every export validates against the v1 schema; Usopp's
+review of the built Edit screens against UI rev 3 §3 has no open blocking findings. The hands-on Windows 11 and Linux
+runs of M5-F1…F7 and the editor behaviour tests are M6 Windows/Linux gates, reported `pending (D-031)` until then.
+
+### M6-Mac: Hardening, watchdog, recovery, soak, packaging on macOS arm64 = first air (D-018…D-022, D-031)
+The macOS half of rev 4's M6, run on the M2 Mac mini (the binding reference machine, D-020; 8 GB RAM and macOS 27.2.x,
+D-021). It comes after M4 and M5 and before M3 and M4.5 (D-031), so the first show has NDI, Playout and Edit mode, no web
+outputs and no data source. Windows and Linux keep building and passing their functional tests in CI; their timing,
+recovery, soak and packaging work is M6 Windows/Linux (D-019). Tag `m6-mac`.
+
+Tasks:
+1. Recovery as specified (§2.13, §4.2): the full K1–K7 matrix with the recovery-probe fixture and the Basketball show on
+   the M2 mini; the §2.13.6 tests except their web parts (M3, D-031 (3)), with case 3's clock pushed over the API
+   (§2.13.6); each row of "Game clocks at first air" (§2.13.3a) checked by kill → rebuild → second kill, with the flag
+   and bound that section states; engine restart (R17).
+2. Soak harness: 2 h at 1080p59.94; the scorebug's own clock driven by a **scripted show over the API** (D-031 (2),
+   replacing rev 4's data-source replay): `startClock` / `stopClock` / `setClock` on a seeded, repeatable schedule of
+   runs and stoppages (runs of 10 s to 3 min, stoppages of 5 to 60 s, a `setClock` at each period start), with ticker
+   cycling and the frame-oracle fixture on a top layer; records Health every second, RSS of every process, swap use and
+   memory-pressure state (D-021), and the receiver-side oracle (§5.5).
+3. Format and load runs (§6.2) on the M2 mini: 30 minutes each of 1080p50, 2160p29.97, 2160p25, 2 channels and 4 channels
+   (with standbys and previews). 2160p and 3–4 channels are judged by measurement against the D-021 memory gate; if they
+   don't fit, Caleb decides per D-015 Q4 / R14, never a silent removal.
+4. Copy diagnostics, log rotation, port-conflict flow, all error texts from UI.md checked except the web-output and
+   data-source ones (checked in M3 and M4.5).
+5. Packaging: macOS arm64 `.dmg` with the custom bundling (R6), **unsigned (ad-hoc signed) for first air** with the
+   one-time Gatekeeper approval documented in the install steps (D-022); the signing + notarization steps are written and
+   documented and are switched on at public release. NDI runtime detected, not bundled (E-011). Licence/NOTICE files
+   (NDI EULA flow-down text, Chromium/CEF, IJG, OGraf, Barlow OFL). First launch opens the Output Setup wizard (IDEA §10,
+   D-018).
+6. Release workflow (tag → the macOS arm64 installer as an artifact). `osv-scanner` + `cargo deny` clean.
+7. Reference hardware: the M2 Mac mini (D-020). The Mac Studio stays out of every timing gate (§5.7).
+
+Done when: every IDEA §9 test passes on macOS arm64 at the M2 mini, with CI green on all four lanes, each reported with
+its commit and evidence link per §6.2 (Windows and Linux timing rows `pending (D-019)`, web-output and data-source checks
+`pending (D-031)`, never counted as passed): the conformance and pixel suites; the receiver-side oracle; the 2-hour soak
+on the M2 mini with the **mode A row** of §5.5 (zero repeats, skips, tears, key mismatches, timecode errors and
+`slots_skipped`), RSS growth under 5 % after the first 10 minutes for every process, and no swap growth or
+memory-pressure warning (D-021); the crash test (kill the active renderer mid-show, with an **Exact** standby) restores
+output with the same graphics, steps, custom-action effects and running clocks, measured at an NDI receiver per
+§2.13.1, within 2 s in 20 out of 20 runs on the M2 mini (target ≤ 500 ms); the kill → rebuild → second-kill cases
+restore within the same bound with exactly the flagged shortfalls and no others; the K2–K6 runs meet their §2.13.5 fail
+lines; the cold path's measured time is reported as best effort (D-015 Q1); CI produces the unsigned macOS arm64 `.dmg`,
+which installs on a clean macOS arm64 machine or VM and on the M2 mini and passes the M4 show smoke (NDI). If the M2 mini
+meets the soak bar only in mode B, those formats are marked *partial* per D-015 Q3.
+
+### M3: Web outputs (after first air, D-031)
+Built after M6-Mac, on top of Playout (M4) and Edit (M5), so it also picks up the web halves D-031 moved out of them.
+
+Tasks:
+1. `/out/<ch>/program|fill|key|preview` role pages (§2.10.2), with access scope and token handling; the wizard's and
+   Settings → Outputs' Web output controls and the frame-lock note (UI.md §1.3), which M4 leaves out (D-031 (1)); web
+   output rows in Outputs and Health, including per-page lag and flags.
+2. Host protocol completion **for web pages**: revisioned snapshots and reconnect with `lastSeq` for a browser page,
+   `TimeSync` and per-page lag for web pages in Health, the mirror-divergence counter for web mirrors. (The CEF-page side
+   of `ts`, `TimeSync` and `serverNow()` is needed by M5's Designed time model and is in place by M5, §4.3; M1's host
+   bus already carries it.)
+3. *(Moved to M4 by D-031: port-in-use detection with "next free port", UI.md §1.5. The port is server-wide, shared by
+   the API, Companion and every channel, so NDI-only first air needs it.)*
+4. Tests: late-join (a second CEF page joins mid-show after play + 2 steps + update + 257 `addPoints`, and after a 2 s settle
+   its pixels equal the program page's within tolerance); reconnect (kill the WS, actions continue, the page converges);
+   the **web late-join clock test** and the per-page fidelity flags (§2.13.6, §2.13.3a);
+   `/key` vs NDI KEY pixel test (R8); shaped/unshaped `/fill` vs NDI FILL; the §4.3 timestamp tests for web pages; the
+   §2.14 authority and handoff tests with web pages as mirrors; "Send test pattern" reaches every web role.
+5. `docs/how-to/obs.md` with a curl script that drives the EBU scoreboard through the API.
+6. **Moved here by D-031** (run unchanged, now that web outputs exist):
+   - from M4 (D-031 (1)): the wizard sets up a channel with Web + NDI from a clean profile, and the 30-step show
+     (`docs/test-shows/basketball-show.md`, both runs) is checked on the web outputs at every checkpoint as well as NDI;
+   - from M5 (D-031 (5)): M5-F1…F7 exports played on web outputs, pixel-compared as in M5; M5-F4's count-down clock in a
+     web output opened 60 s after start (no flag, exact to the displayed unit);
+   - from §2.13.6 (D-031 (3)): case 8 with a web output as the late page; the load-frontier edge test 1's web output
+     opened at + 3 s; the web late-join and reconnect clock tests with the self-run, data-fed (pushed over the API) and
+     Designed clocks.
+
+Done when: an OBS Browser Source (current OBS release) on `/out/main/program` shows the EBU scoreboard with alpha over another
+source, driven only by the documented curl script (load, play, score update, next step, custom action, stop); a browser tab
+opened halfway through shows the same state without replaying animations (and, for self-timed third-party graphics, carries
+the time-shortfall flag with its bound, §2.13.3a); every action that tab receives carries `ts`; the late-join, web late-join
+clock, key pixel, timestamp and authority tests pass in CI; every item under "Moved here by D-031" passes.
+
+### M4.5: Data sources, OES (D-008, D-011; after first air and M3, D-031)
 Tasks:
 1. `noplayout-datasource`: transports (serial, tcp-dial, tcp-listen, udp receive incl. multicast and serial-to-UDP bridges,
    replay), per-peer framers, states and backoff, raw ring (200 messages), health counters; unit tests incl. the two-sender
@@ -1628,111 +1847,70 @@ Tasks:
    `.npcap` captures, each with a golden field timeline generated from the ported vectors). Committed in `fixtures/oes/`
    (Caleb's MIT code, protocol data only). STATUS.md states D-013's limitation: the simulators share the decoder's protocol
    knowledge, so a live console check is recommended (not a gate) at the first game.
+8. **OES soak (D-031 (2)).** M6-Mac's 2-hour soak runs before any data source exists, so M4.5 adds its own shorter soak
+   with live OES data: 30 minutes at 1080p59.94 on the M2 mini with the Basketball on-air set, the scorebug's
+   `gameClock` (and shot clock) fed live from OES (the D-013 simulator streaming in real time through the serial and the
+   UDP transport, or a real console when one is connected), the ticker cycling and the frame-oracle fixture on a top
+   layer, recording Health, data-source counters and RSS as M6-Mac's soak does.
+9. Designed graphics (M5) on data: until M4.5, an editor data field is fed from the playout data form and the API
+   (D-031 (5)); M4.5's item-first mapping applies to any graphic's schema, so a Designed graphic's fields map to source
+   fields with no editor change.
 
 Done when: the ported OES corpus, replayed through **each transport** (serial over a pty pair on Linux, TCP dial and listen,
 UDP including a two-sender interleave with frames split across datagrams), produces exactly the golden field timelines,
 byte-for-byte as D-013 requires; with a capture driving a scorebug, "Main Clock → Game clock" updates the on-air graphic
-within 100 ms plus one frame of the message; a manual override survives the next 100 source messages and "Back to live"
-restores it; stopping the stream holds every field at its last value and turns the light amber within the Quiet timeout; on
+within 100 ms plus one frame of the message, and the same holds for M5-F4's data-driven clock mapped to "Main Clock"; a
+manual override survives the next 100 source messages and "Back to live" restores it; stopping the stream holds every
+field at its last value and turns the light amber within the Quiet timeout; on
 real hardware, pulling the USB serial adapter shows Lost within 1 s and replugging it recovers without a restart; a show
 saved on one computer opens on another with its mappings intact and its source marked "Not set up on this computer"; the
 OES PR's diff outside `crates/noplayout-decoder-oes/` is limited to the registry line, the feature line, docs and STATUS.md
-(the plug-in boundary holds).
+(the plug-in boundary holds); the 30-minute OES soak (task 8) on the M2 mini meets the soak bar of M6-Mac (the mode A row
+of §5.5, RSS growth under 5 % after the first 10 minutes, no swap growth, D-021) with no data-source drop or decode error
+and the on-air clock never later than the OES stream by more than the 100 ms plus one frame bound above.
 
 Size: about 4 build cards (transports + capture + plug-in contract, OES decoder, mapping/override engine, UI) plus a review
 card. A later decoder (Daktronics AS5000 next, D-010) is one card plus its capture.
 
-### M5: Edit mode + OGraf export (builds to UI.md rev 3 §3 and IDEA §5.2; review 1 F3)
-The target is Usopp's UI.md rev 3 §3 (`~/OrgWork/projects/noplayout/design/UI.md`, §3.1–§3.5), every control in its §3.2
-table, both D (default) and A (Advanced) rows. Nothing in IDEA §5.2 is deferred; a deferral would need Caleb's approval.
+### M6 Windows/Linux: the rest of M6 (after M3 and M4.5; D-018, D-019, D-031)
+Rev 4's M6, for every platform, once web outputs (M3) and data sources (M4.5) exist. Everything M6-Mac proved on the M2
+mini stays proven; this milestone adds the Windows 11, Linux and macOS x86_64 halves and re-runs on macOS what M3 and
+M4.5 added. It must pass before any Windows or Linux deployment (D-019). Tag `m6`.
 
-Tasks:
-1. Designed-graphic document model (versioned JSON): elements (Rectangle, Text, Image, Clock, Group), bindings, the seven
-   field kinds, segments In / Step 1…n / Out, per-element tracks and keyframes, update transitions, custom actions.
-2. Generated `graphic.mjs`: a small embedded runtime (Web Animations API) with no external dependencies; segments map to
-   `playAction` steps and `stopAction`; update transitions; custom actions jump to a segment or set a field; the declared
-   recovery checkpoint (`v_noplayout`, §2.13.4) and the **Designed time model** (all time state derived from action `ts`
-   and `serverNow()`, E-056), so Designed graphics restore exactly, internal clocks included; the property test of §2.13.4,
-   and the load-frontier path with its deterministic edge tests and `fixtures/designed/checkpoint-probe` (§2.13.4 step 4,
-   §2.13.6, E-059).
-3. Elements and properties (UI §3.2 Properties rows): Rectangle fill, linear gradient, border, corner radius; Text font, size,
-   weight, tracking, alignment, shrink to fit; Image file and fit; Clock count up/down, formats M:SS and SS.t, internal or
-   data-driven; all elements X/Y/W/H and opacity; Advanced rotation, blend, mask (on Group), exact anchor, text overflow
-   rules.
-4. Data fields → OGraf `schema` with GDD types: Text, Number, Yes/No, Colour, Image, Choice, List, each with a default and
-   bindable to any bindable property (🔗); Advanced field id, GDD type, required, min/max, choices editor (Usopp Δ13 plain
-   names in the UI, correct GDD types in the file).
-5. Timeline: segment strip with ▶ per segment and `+ Step` (stepCount set automatically); tracks per element, keyframes,
-   easing presets (Ease out, Ease in-out, Linear, Snap); scrubber, play/pause, loop segment; Advanced custom easing curve and
-   numeric per-keyframe timing, update transition ("On data change…"), custom actions ("Actions…").
-6. Canvas and editor (UI §3.1, §3.2, §3.5): frames from the editor's own preview renderer process (E-025, D-010) at editor
-   resolution, handles drawn by Svelte; safe guides (action + title), grid + snap, reference image/still at 50 % never
-   exported, zoom (fit, 50 %, 100 %); Elements tree with drag to reorder/group, eye and lock; Library with Designed/Coded
-   badges, import, duplicate, rename, delete, show file location; preview renderer states Starting / Didn't start /
-   Running.
-7. Coded graphics (UI §3.3): locked design, name, thumbnail (capture or file), default data, segment play buttons.
-8. Fonts: embed with an OS/2 `fsType` licence check; warn and fall back when embedding is not allowed (UI §3.4 wording).
-9. Thumbnail rendered by the engine (CEF renderer frame → PNG).
-10. Import/export (UI §3.4): import errors and warnings as specified; export validates against the vendored v1 schema, checks
-    no external dependencies, renders the thumbnail, zip or folder; saving a graphic used in the rundown leaves on-air
-    instances untouched.
-11. Third-party check: SuperFly `ograf-server` (MIT) pinned to a commit in a test container, used as a smoke test only.
-
-Acceptance fixtures (each built in the editor with no code, by a scripted UI test driving the Tauri window, exported, and
-then played in noPlayout on NDI and web; pixel comparisons are against the editor's own preview frames at the named
-timeline points within ±2 LSB for shapes):
-- **M5-F1 shapes:** rectangles with flat fill, linear gradient, border and corner radius; a Group with a mask.
-- **M5-F2 text:** tracking, the three alignments, shrink to fit with a 40-character value in a 20-character box; text
-  overflow rule (Advanced).
-- **M5-F3 images:** a fixed image in each fit mode, and an Image field bound to an image element, changed live.
-- **M5-F4 clock:** four clocks (count up M:SS, count down M:SS, count down SS.t, data-driven M:SS bound to a Number field
-  updated by `updateAction`); the internal clocks checked at 0 s, 10 s and 65 s; the count-down clock also checked after a
-  K1 kill and after a forced cold restore (declared checkpoint: exact elapsed time), after kill → rebuild → wait 60 s →
-  second kill (standby indicator *Exact* throughout, clock exact), and in a web output opened 60 s after start (no flag,
-  exact to the displayed unit).
-- **M5-F5 fields:** one field of each of the seven kinds with defaults, each bound to a property; the exported `schema` is
-  checked field by field for the GDD type and default; changing each field through the API changes the right pixels.
-- **M5-F6 animation:** In (two elements with different easing presets), Step 1, Step 2, Out; an update transition on a bound
-  value; a custom action that jumps to Step 2 and one that sets a field; frames compared at 5 timeline points per segment;
-  scrubber position frames equal played frames at the same time.
-- **M5-F7 lower third (IDEA's M5 test):** bar + two bound text fields, In / Step 1 / Out, one custom action; also plays in the
-  pinned ograf-server via its API (scripted).
-- Editor behaviour tests: snap to grid and to safe guides; the reference image absent from the export; lock and hide in the
-  Elements tree; a font whose `fsType` forbids embedding shows the warning; a coded graphic's design locked; an invalid
-  package import shows the §3.4 error list.
-
-Done when: M5-F1…F7 and the editor behaviour tests pass on Windows 11, macOS arm64 and Linux (CI where R13 allows, otherwise
-`preflight`); every export validates against the v1 schema; Usopp's review of the built Edit screens against UI rev 3 §3 has
-no open blocking findings.
-
-### M6: Hardening, watchdog, recovery, soak, packaging
 Tasks:
 1. Recovery as specified (§2.13, §4.2): the full K1–K7 matrix with the recovery-probe fixture and the Basketball show, on
-   each reference machine; the §2.13.6 tests; engine restart (R17).
-2. Soak harness: 2 h at 1080p59.94, scorebug clock running (data-source replay feeding it) + ticker cycling + the frame-oracle
-   fixture on a top layer; records Health every second, RSS of every process, and the receiver-side oracle (§5.5).
+   each reference machine; the §2.13.6 tests including their web parts (M3); engine restart (R17).
+2. Soak harness on the reference PC: 2 h at 1080p59.94, scorebug clock running (data-source replay feeding it, available
+   from M4.5) + ticker cycling + the frame-oracle fixture on a top layer; records Health every second, RSS of every
+   process, and the receiver-side oracle (§5.5).
 3. Format and load runs (§6.2): 30 minutes each of 1080p50, 2160p29.97, 2160p25, 2 channels and 4 channels (with standbys and
-   previews) on the reference machines; every format 10 minutes on Linux.
-4. Copy diagnostics, log rotation, port-conflict flow, all error texts from UI.md checked.
-5. Packaging: Windows NSIS (and MSI if WiX works on CI), macOS `.dmg` with the custom bundling (R6) and documented signing +
-   notarization steps (unsigned until Caleb provides credentials, which is an approval item), Linux AppImage + `.deb`
-   (`avahi-daemon`/`libavahi-client3` as dependencies for NDI). NDI runtime detected, not bundled (E-011). Licence/NOTICE files
-   (NDI EULA flow-down text, Chromium/CEF, IJG, OGraf, Barlow OFL).
-6. Release workflow (tag → installers as artifacts). `osv-scanner` + `cargo deny` clean.
-7. Reference hardware named by Caleb before the soak (IDEA: an Apple M-series Mac mini and a mid-range Windows PC with a
-   discrete GPU; not the Mac Studio while its timer is degraded), plus the Linux box for §6.2 (Q6).
+   previews) on the reference PC and the named Linux box; every format 10 minutes on Linux.
+4. Copy diagnostics, log rotation, port-conflict flow, all error texts from UI.md checked, including the web-output and
+   data-source texts, on every OS.
+5. Packaging: Windows NSIS (and MSI if WiX works on CI), macOS `.dmg` for x86_64 next to M6-Mac's arm64 build, Linux
+   AppImage + `.deb` (`avahi-daemon`/`libavahi-client3` as dependencies for NDI). NDI runtime detected, not bundled
+   (E-011). Licence/NOTICE files as in M6-Mac. Developer ID signing and notarization of the macOS builds come with the
+   public release (D-022) and need Caleb's credentials (an approval item).
+6. Release workflow (tag → installers for every lane as artifacts). `osv-scanner` + `cargo deny` clean.
+7. Reference hardware named by Caleb before the soak (IDEA: a mid-range Windows PC with a discrete GPU), plus the Linux box
+   for §6.2 (Q6).
+8. Hands-on Windows 11 and Linux checks deferred by D-017 and D-031 (4): the real-desktop smoke screenshots, and M5-F1…F7
+   plus the editor behaviour tests on each.
 
 Done when: every IDEA §9 test passes, each reported with its commit and evidence link per §6.2 (skipped and unexercised checks
 listed as such, never as passed): the conformance and pixel suites; the receiver-side oracle; the 2-hour soak on both
 reference machines with the **mode A row** of §5.5 (zero repeats, skips, tears, key mismatches, timecode errors and
-`slots_skipped`) and RSS growth under 5 % after the first 10 minutes for every process; the crash test (kill the active
+`slots_skipped`) and RSS growth under 5 % after the first 10 minutes for every process (the M2 mini's run is M6-Mac's);
+the crash test (kill the active
 renderer mid-show, with an **Exact** standby) restores output with the same graphics, steps, custom-action effects and
 running clocks, measured at an NDI receiver per §2.13.1, within 2 s in 20 out of 20 runs on each reference machine (target
 ≤ 500 ms); the kill → rebuild → second-kill cases restore within the same bound with exactly the flagged shortfalls and no
 others; the K2–K6 runs meet their §2.13.5 fail lines; the cold path's measured time is reported as best effort (D-015 Q1);
 installers are produced by CI for
 Windows x64, macOS arm64 and x86_64, and Linux x86_64, and each installs on a clean machine or VM and passes the M4 show
-smoke. A reference machine that meets the soak bar only in mode B has those formats marked *partial* per D-015 Q3.
+smoke, now including its web half (M3). A reference machine that meets the soak bar only in mode B has those formats
+marked *partial* per D-015 Q3. Every row M6-Mac reported `pending (D-019)` or `pending (D-031)` is now passed, or carries
+a Caleb-approved deferral (D-nnn).
 
 ### Spikes (measure before building on them)
 | ID | Question | When | Output |
@@ -1742,7 +1920,7 @@ smoke. A reference machine that meets the soak bar only in mode B has those form
 | S2 | `on_paint` copy + conversion cost at 1080p/2160p | M1–M2 | numbers vs the 8 ms budget (R2/R3) |
 | S3 | Monitor JPEG + IPC cost, 4 channels × 2 sources | M2 | CPU %, latency; go/no-go for raw fallback |
 | S4 | Linux CEF OSR under Xvfb, Wayland and `--ozone-platform=headless` | M0–M1 | CI and desktop flags |
-| S5 | macOS renderer helper layout from a dev tree and inside the app bundle | M0, M6 | xtask bundling |
+| S5 | macOS renderer helper layout from a dev tree and inside the app bundle | M0, M6-Mac | xtask bundling |
 | S6 | Ctrl+Space and other OS-grabbed keys per OS, as seen by the Tauri webview | M4 | hotkey warning table (R16) |
 | S7a | Recovery at paint level, K1–K4 incl. K2g + cold path, Basketball on-air set, per OS; kill → rebuild → second kill; paint probe (`invalidate` under external begin-frame) and static-scene control | M1 | per-stage times vs §2.13.5, eligibility and flag results, probe answer times; gate for M2 |
 | S7b | Recovery at an NDI receiver, K1–K6, K5 slow and stuck (recycle + receiver reconnect time) | M2 | same, end to end |
@@ -1763,8 +1941,20 @@ GitHub Actions, GitHub-hosted standard runners (free and unlimited on public rep
 |---|---|---|---|
 | linux | `ubuntu-latest` (Ubuntu 26.04) | x86_64-unknown-linux-gnu | fmt, clippy, test, build --release, cargo-deny, npm check/test, CEF conformance + pixel tests under Xvfb |
 | windows | `windows-latest` (Server 2025) | x86_64-pc-windows-msvc | clippy, test, build --release, npm; CEF tests once S4/R13 prove them |
-| macos-arm64 | `macos-latest` (macOS 26, M1) | aarch64-apple-darwin | clippy, test, build --release, npm, CEF conformance + pixel tests |
-| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test |
+| macos-arm64 | `macos-latest` (macOS 26, M1) | aarch64-apple-darwin | clippy, test, build --release, npm, renderer self-test; CEF conformance + pixel tests informational (D-027) |
+| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test; CEF conformance + pixel tests informational |
+
+- **Required vs informational (D-027, ADR 0076).** Every step of every lane gates the job except
+  the conformance step on an informational lane (windows until S4/R13, macos-x64, macos-arm64).
+  That step is a separate, named "informational" step: it still runs every case and prints every
+  result, its real outcome is annotated on the run and in the job summary, and it never fails the
+  job. Only the conformance step is informational; a build, fmt, clippy, unit-test or self-test
+  failure fails the lane. Conformance is required on linux (K2g cases `pending (D-019)`, D-025).
+- **macOS gate (D-027).** The 3-vCPU macos-arm64 runner starves CEF (false recoveries far from
+  any page load), so the macOS recovery gate is the M2-mini reference instead: before each merge
+  that touches renderer, host or recovery code, an S7a run on the M2 mini in an Aqua session, from
+  the double-click kit, with the results committed in the PR (`docs/spikes/results/`). No larger
+  runner.
 
 - Triggers: `push` to branches, `pull_request` (never `pull_request_target`). `permissions: contents: read`. No secrets in
   the public phase. Third-party actions pinned by commit SHA (checkout, rust-cache, cache, setup-node).
@@ -1776,7 +1966,8 @@ GitHub Actions, GitHub-hosted standard runners (free and unlimited on public rep
   or cache). They run locally on a machine with NDI before M2/M6 are called done.
 - A `concurrency` group cancels superseded runs on the same branch. Nightly on `main`: the full CEF test set on every lane
   that supports it, plus `cargo deny check advisories`.
-- Release workflow (M6): on tags `v*`, build installers per lane and attach them as workflow artifacts. Signing and
+- Release workflow (M6-Mac for the macOS arm64 installer, M6 Windows/Linux for the rest, D-031): on tags `v*`, build
+  installers per lane and attach them as workflow artifacts. Signing and
   notarization need secrets, so that step is added only with Caleb's approval and only once the repo is private (or with
   environment-protected secrets that `pull_request` runs can't reach).
 
@@ -1857,9 +2048,17 @@ smoke-tested under Rosetta, labelled "community-tested" in the README.
   timed message may differ", "Ticker item may differ"), possibly two flags on one graphic; the quoted strings are
   engineering placeholders for his wording; (14) Health's amber "checkpoint discarded" note for a Designed graphic,
   §2.13.4.
-- **Robin:** no new research needed for M0–M4.5. Before the first public release: re-diff the NDI 6.4 EULA against 6.3.2 (her
-  noted gap). Before the private switch: GitHub Actions artifact-storage quota and price for a private repo on the Free plan
-  (§8.2).
+- **Usopp (D-031 order, 2026-11-30):** (15) M4 and M5 ship before web outputs (M3) and data sources (M4.5), and first air
+  runs without either. The built screens for M4/M5 leave out the Web output controls, the frame-lock note, web rows in
+  Outputs and Health, and the data-source screens, DATA lights and linked-field states (no fake features); they arrive
+  with M3 and M4.5. If he wants a visible placeholder in their place (or none), that is his call and his wording. The
+  standby indicator and On-air flags of (8), (9) and (13) matter more at first air, because the scorebug's own clock
+  (run from the operator screen or the API) is the common case until M4.5 (§2.13.3a "Game clocks at first air").
+- **Robin:** no new research needed for M0–M4 or M4.5 (rev 4's "M0–M4.5", unchanged by the D-031 order). D-031 moves M5
+  before first air; none is identified for it (its font `fsType` check and `ograf-server` smoke are specified here), and
+  if one appears it goes to her before M5's cards start. Before the first public release: re-diff the NDI 6.4 EULA
+  against 6.3.2 (her noted gap). Before the private switch: GitHub Actions artifact-storage quota and price for a private
+  repo on the Free plan (§8.2).
 - **Rayleigh:** `main` (4363981) carries D-001…D-014; it was merged into `design/plan` at 96a24c2 (merge, not rebase, so the
   reviewed 87908b9 stays reachable). Nothing pushed. A second cold review is gated on this revision.
 
@@ -1903,7 +2102,8 @@ until the M1/M2 spikes measure them.
   On-air strip flags the instance with the bound. Nothing is lost silently.
 - *Always exact:* clocks fed from data (OES → `gameClock`, `clockRunning: false`) and every graphic built in noPlayout's
   editor (declared checkpoints and a time model based on server timestamps, §2.13.4). That is the recommended way to run
-  live clocks; for the Basketball package, feeding the clock from OES avoids the issue entirely. Data-fed applies to the
+  live clocks; for the Basketball package, feeding the clock from OES avoids the issue entirely. OES arrives with M4.5,
+  after first air (D-031); until then §2.13.3a "Game clocks at first air" says what is exact. Data-fed applies to the
   clock only: the same scorebug's timed message (`showMessage` with `autoHideSeconds > 0`) and the ticker's dwell are other
   timers in the graphic. A rebuilt copy may show an expired message again for its duration, or a different ticker item;
   each is flagged by name ("Scorebug timed message may differ"), never as a clock shortfall, and the data-fed clock stays

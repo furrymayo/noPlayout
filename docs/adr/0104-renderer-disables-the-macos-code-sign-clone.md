@@ -1,10 +1,10 @@
-# 0069. The renderer disables Chromium's macOS code-sign clone (`MacAppCodeSignClone`)
+# 0104. The renderer disables Chromium's macOS code-sign clone (`MacAppCodeSignClone`)
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-11-28
 - **Deciders:** franky (card t_c66da713)
 - **Related:** ADR 0001, ADR 0040 (process model), D-022 (unsigned macOS build for first air), the 2026-11-28 build-Mac disk report (row 1; org ops notes, outside the repo)
-- **Numbering:** 0060–0068 are taken by PR #2 (M1), which is not merged yet.
+- **Numbering:** first filed as 0069 in this PR; renumbered to 0104 because main's 0069 is a different ADR (PR #2, M1) and 0080–0103 are in use on the open M2 line (PR #7).
 
 ## Context
 

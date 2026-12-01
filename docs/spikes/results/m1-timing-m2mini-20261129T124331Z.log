@@ -1,0 +1,50 @@
+noPlayout M1 timing kit: <kit>/results/<host>-20261129T124331Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m0-81-g2e0d654 aarch64-apple-darwin"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.000,"maxMs":0.017},"sleep1ms":{"p50Ms":1.269,"p95Ms":1.284,"maxMs":1.321}}
+s2: {"spike":"S2","iterations":120,"sizes":[{"width":1920,"height":1080,"ringCopy":{"p50Ms":0.157,"p95Ms":0.194,"maxMs":0.682},"readAndConvert":{"p50Ms":1.979,"p95Ms":2.086,"maxMs":2.947},"convert":{"p50Ms":1.966,"p95Ms":2.099,"maxMs":2.444}},{"width":3840,"height":2160,"ringCopy":{"p50Ms":0.832,"p95Ms":0.871,"maxMs":2.715},"readAndConvert":{"p50Ms":7.879,"p95Ms":7.951,"maxMs":11.660},"convert":{"p50Ms":7.889,"p95Ms":7.940,"maxMs":9.638}}]}
+s7a: 20 runs per kind (K2g,K2g-static), static-scene 0s, cases skipped, --reference
+s7a: K2g × 20
+s7a: K2g run 1/20: detected Some(362.0) ms, outage Some(377.0) ms, path Some("warm")
+s7a: K2g run 2/20: detected Some(354.0) ms, outage Some(367.0) ms, path Some("warm")
+s7a: K2g run 3/20: detected Some(354.0) ms, outage Some(370.0) ms, path Some("warm")
+s7a: K2g run 4/20: detected Some(355.0) ms, outage Some(369.0) ms, path Some("warm")
+s7a: K2g run 5/20: detected Some(368.0) ms, outage Some(382.0) ms, path Some("warm")
+s7a: K2g run 6/20: detected Some(353.0) ms, outage Some(367.0) ms, path Some("warm")
+s7a: K2g run 7/20: detected Some(352.0) ms, outage Some(366.0) ms, path Some("warm")
+s7a: K2g run 8/20: detected Some(351.0) ms, outage Some(367.0) ms, path Some("warm")
+s7a: K2g run 9/20: detected Some(351.0) ms, outage Some(366.0) ms, path Some("warm")
+s7a: K2g run 10/20: detected Some(368.0) ms, outage Some(381.0) ms, path Some("warm")
+s7a: K2g run 11/20: detected Some(358.0) ms, outage Some(372.0) ms, path Some("warm")
+s7a: K2g run 12/20: detected Some(366.0) ms, outage Some(382.0) ms, path Some("warm")
+s7a: K2g run 13/20: detected Some(357.0) ms, outage Some(373.0) ms, path Some("warm")
+s7a: K2g run 14/20: detected Some(357.0) ms, outage Some(370.0) ms, path Some("warm")
+s7a: K2g run 15/20: detected Some(357.0) ms, outage Some(372.0) ms, path Some("warm")
+s7a: K2g run 16/20: detected Some(357.0) ms, outage Some(373.0) ms, path Some("warm")
+s7a: K2g run 17/20: detected Some(369.0) ms, outage Some(381.0) ms, path Some("warm")
+s7a: K2g run 18/20: detected Some(352.0) ms, outage Some(368.0) ms, path Some("warm")
+s7a: K2g run 19/20: detected Some(352.0) ms, outage Some(367.0) ms, path Some("warm")
+s7a: K2g run 20/20: detected Some(362.0) ms, outage Some(376.0) ms, path Some("warm")
+s7a: K2g-static × 20
+s7a: K2g-static run 1/20: detected Some(523.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 2/20: detected Some(332.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 3/20: detected Some(347.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 4/20: detected Some(265.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 5/20: detected Some(302.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 6/20: detected Some(326.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 7/20: detected Some(315.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 8/20: detected Some(302.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 9/20: detected Some(298.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 10/20: detected Some(262.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 11/20: detected Some(253.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 12/20: detected Some(262.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 13/20: detected Some(259.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 14/20: detected Some(315.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 15/20: detected Some(255.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 16/20: detected Some(333.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 17/20: detected Some(367.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 18/20: detected Some(322.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 19/20: detected Some(273.0) ms, outage None ms, path Some("warm")
+s7a: K2g-static run 20/20: detected Some(347.0) ms, outage None ms, path Some("warm")
+s7a: exit 0
+results: <kit>/results/<host>-20261129T124331Z/results.json
+DONE
