@@ -50,6 +50,35 @@ tail held at 607 ms (series max 351 → 523 → 571 → 613 → 607; the other 1
 the `k2g-gpu-stall-raf-stopped` case read 586 ms (255 → 603 → 548 → 586); still inside the 1 s
 line, not log-confirmed for the same reason.
 
+**D-027 M2-mini mid-intro gate 20261201T105125Z for ADR 0079: pass** (Aqua, `REFERENCE=1`, kit
+m1-22-g8034648 = head 8034648, `RUN-MID-INTRO-GATE.command`, engine logs kept;
+`docs/spikes/results/*20261201T105125Z*`; card t_4020668f; judged from `s7a.json`).
+**`kill-mid-intro` (K2 800 ms into the matchup intro) ×20: 20/20 warm, 0 errors, outage p50 19 /
+p95 25 / max 32 ms** (line 500), detection max 16 ms; every run had the `play` pending at the
+kill, the standby before it, the play committed 200 at step 0, nothing quarantined.
+`kill-mid-intro-k1` ×20: 20/20 warm, outage p50 14 / max 25 ms. **`k3a-mid-intro` ×20: 20/20
+warm, 0 errors, outage p50 1,496 / max 1,565 ms.** That is D-030's 1 s watch on top of the 500 ms
+K3a tick (ADR 0079 × ADR 0067), so the kind now has its own fail line, **2,000 ms** (the K3a
+line plus the window, also D-015 Q1's 2 s warm bound; PLAN §2.13.1/§2.13.5, ADR 0079); 20/20 are
+within it (the kit predates the line and printed "recorded"). **On-air cost, stated plainly: a
+renderer hang while an action is still running (an intro or outro) freezes the picture for
+about 1.5 s, not the ≈ 0.5 s of a hang between actions.** A crash in the same intro is
+promoted in ≈ 20–30 ms. Cases 21/21, including `recovery/k3a-mid-intro` (fixture now in the
+kit). **The 20261130T204303Z run-1 error did not recur:** both listed render helpers were alive
+and killed in all 20 runs (`goneAtKill`, `recordsBeforeInjection` empty), and the kept series
+log has 20 promotions and 20 harness-caused exits, no cold path. That run kept no log, so its
+cause stays unproven; nothing here shows the active page's renderer ending on its own, and the
+harness now records a vanished helper and fails the run as an engine finding if it ever does.
+The CI macos-x64 double fault (push run 46528163927 attempt 1: `kill-mid-intro-k1` warm, then
+K2g on the promoted renderer 858 ms later → cold → 504) did not occur on the mini (no K2g in the
+`kill-mid-intro-k1` series log) nor on that job's attempt 2: an x64-runner observation.
+**Watch item (1), now log-confirmed:** the K2g-static run-1 tail (619 ms; runs 2–20 264–366
+ms; series history 351 → 523 → 571 → 613 → 607 → 619) and the `k2g-gpu-stall-raf-stopped` case
+(607 ms; 255 → 603 → 548 → 586 → 607) are D-026's page-load grace: the first `PaintStall` came
+1,435 / 1,416 ms after the fresh page's `PageLoaded`, inside the 1,500 ms grace, and was
+ignored; the next report ≈ 250 ms later fired K2g. Only a series' first injection (≈ 1.3 s after
+the engine start's load) can land there, so it is harness timing, not detector drift.
+
 ## M1 progress (not complete)
 
 Task 1 implements the engine library API in `noplayout_core::library::Library`:
