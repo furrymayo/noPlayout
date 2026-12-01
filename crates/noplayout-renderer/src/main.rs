@@ -419,6 +419,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut late_lines: Option<LateLines> = None;
     let mut last_handled = Duration::ZERO;
     let mut last_pump = Instant::now();
+    // How long the last `cef.pump()` (CefDoMessageLoopWork: Chromium's browser UI-thread tasks)
+    // held this thread. A begin-frame late by about this much was held by a Chromium task; late
+    // with a short pump, the thread was not scheduled (ADR 0102 follow-up: the two cases need
+    // different fixes and run 3 on the M2 mini could not tell them apart).
+    let mut last_pump_took = Duration::ZERO;
+    let mut pump_max_this_second = Duration::ZERO;
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
@@ -447,11 +453,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             {
                 eprintln!(
                     "noplayout-renderer: late begin-frame: +{} us after due @{}, last iteration \
-                     handled {} ms, pump {} ms ago",
+                     handled {} ms, pump {} ms ago took {} us",
                     late_ns / 1000,
                     utc_ms(),
                     last_handled.as_millis(),
-                    last_pump.elapsed().as_millis()
+                    last_pump.elapsed().as_millis(),
+                    last_pump_took.as_micros()
                 );
             }
         }
@@ -551,8 +558,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         let handled = t_iter.elapsed();
         last_handled = handled;
         if Instant::now() >= next_pump {
+            let t_pump = Instant::now();
             cef.pump();
             last_pump = Instant::now();
+            last_pump_took = last_pump - t_pump;
+            pump_max_this_second = pump_max_this_second.max(last_pump_took);
             next_pump = last_pump + cef_host::PUMP_FALLBACK;
         }
         // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.
@@ -561,7 +571,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             eprintln!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
-                 (late max {} us this second, collapsed {}), late lines suppressed {} @{}",
+                 (late max {} us this second, collapsed {}), pump max {} us, late lines \
+                 suppressed {} @{}",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
                 clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
@@ -570,6 +581,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 due.issued.load(Ordering::Relaxed),
                 due.late_max_ns.swap(0, Ordering::Relaxed) / 1000,
                 due.collapsed.load(Ordering::Relaxed),
+                std::mem::take(&mut pump_max_this_second).as_micros(),
                 late_lines.as_mut().map_or(0, LateLines::take_suppressed),
                 utc_ms(),
             );

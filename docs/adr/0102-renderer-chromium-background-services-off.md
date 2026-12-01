@@ -156,3 +156,17 @@ scheduled.
   `S1A_VARIANTS="tc-pacer+pin tc-pacer" SKIP_S7A=1 SKIP_MEMORY=1`. No threshold, tolerance or
   default variant moves on these numbers (ADR 0085 §Decision rule, ADR 0087 §4); the S1a default
   variant stays `qos`.
+
+## Status after the mini run (2026-12-01, S1a run 3, kit m1-62-ga9d89a2)
+
+Decided on reference hardware (S1a doc §"Reference run 3"): `on_device_model` 0 lines in all 8 rows
+and no oracle event at t+179.5 s (the 3-minute task is gone; a single 5–10 ms late begin-frame is
+still logged at t+179.6–179.8 s in the A rows and is absorbed). S7a on the same kit passed with the
+11-28 numbers (S7a doc), so the switches cost recovery nothing. What remains is a start-up transient
+(every residual event in all 8 rows inside t+60 s, with t+29.8 s in 6 of 8) and a 15 s cadence of
+5–11 ms late begin-frames, all absorbed; neither is named yet. Two diagnostics-only hooks were
+added for that: the late begin-frame line ends `pump N ms ago took M us` and the 1 Hz line carries
+`pump max` (a long pump = held by a Chromium task on the UI thread; a short pump = not scheduled),
+and `NOPLAYOUT_CEF_EXTRA_SWITCHES` appends whitespace-separated Chromium switches after this
+ADR's set (for `--trace-startup=…`), each logged `(extra)` on the startup line; never set by the
+engine or the kit rows. The decision between a settle gate and chasing the 30 s task is on the card.

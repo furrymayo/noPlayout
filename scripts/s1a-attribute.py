@@ -44,10 +44,10 @@ RE_CEF = re.compile(r"^\[(\d+):(\d+):(\d\d)(\d\d)/(\d\d)(\d\d)(\d\d)\.(\d+):(\w+
 # The renderer's lateness lines (ADR 0102), stamped with Unix ms by the renderer itself.
 RE_LATE = re.compile(
     r"noplayout-renderer: late begin-frame: \+(\d+) us after due @(\d+), last iteration handled (\d+) ms, "
-    r"pump (\d+) ms ago")
+    r"pump (\d+) ms ago(?: took (\d+) us)?")
 RE_RSTATS = re.compile(
     r"noplayout-renderer: stats: .*begin-frames issued (\d+) \(late max (\d+) us this second, collapsed (\d+)\), "
-    r"late lines suppressed (\d+) @(\d+)")
+    r"(?:pump max (\d+) us, )?late lines suppressed (\d+) @(\d+)")
 UTC_OFFSET_H = float(sys.argv[sys.argv.index("--utc-offset") + 1]) if "--utc-offset" in sys.argv else -5.0
 
 
@@ -63,12 +63,13 @@ def parse_log(path):
         m = RE_LATE.search(line)
         if m:
             late.append(dict(t=int(m.group(2)) / 1000.0, late_us=int(m.group(1)), handled_ms=int(m.group(3)),
-                             pump_ago_ms=int(m.group(4))))
+                             pump_ago_ms=int(m.group(4)), pump_took_us=int(m.group(5) or -1)))
             continue
         m = RE_RSTATS.search(line)
         if m:
-            rstats.append(dict(t=int(m.group(5)) / 1000.0, issued=int(m.group(1)), late_max_us=int(m.group(2)),
-                               collapsed=int(m.group(3)), suppressed=int(m.group(4))))
+            rstats.append(dict(t=int(m.group(6)) / 1000.0, issued=int(m.group(1)), late_max_us=int(m.group(2)),
+                               collapsed=int(m.group(3)), pump_max_us=int(m.group(4) or -1),
+                               suppressed=int(m.group(5))))
             continue
         m = RE_STATS.search(line)
         if m:
@@ -218,7 +219,8 @@ for row in res["s1a"]:
         near = [l for l in renderer_late if abs(l["t_rel_s"] - e["t_rel_s"]) <= 1.5]
         if near:
             e["renderer_late_within_1_5s"] = [
-                f"+{l['late_us']} us @t+{l['t_rel_s']}s (handled {l['handled_ms']} ms, pump {l['pump_ago_ms']} ms ago)"
+                f"+{l['late_us']} us @t+{l['t_rel_s']}s (handled {l['handled_ms']} ms, pump {l['pump_ago_ms']} ms ago"
+                + (f" took {l['pump_took_us']} us" if l.get("pump_took_us", -1) >= 0 else "") + ")"
                 for l in near[:4]]
     rows_out.append(dict(
         row=name, mode=row["mode"], rate=row["rate"], variant=row["variant"], P_ms=round(P, 4),
@@ -266,6 +268,7 @@ for r in rows_out:
     if r["renderer_late"]:
         print("  renderer late begin-frames on the row's clock:")
         for l in r["renderer_late"][:60]:
-            print(f"    t+{l['t_rel_s']:>6}s +{l['late_us']} us (handled {l['handled_ms']} ms, pump {l['pump_ago_ms']} ms ago)")
+            took = f" took {l['pump_took_us']} us" if l.get("pump_took_us", -1) >= 0 else ""
+            print(f"    t+{l['t_rel_s']:>6}s +{l['late_us']} us (handled {l['handled_ms']} ms, pump {l['pump_ago_ms']} ms ago{took})")
         if len(r["renderer_late"]) > 60:
             print(f"    ... {len(r['renderer_late']) - 60} more")

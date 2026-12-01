@@ -144,7 +144,46 @@ fn append_quiet_switches(command_line: &CommandLine) -> String {
             &existing
         }
     ));
+    for (switch, value) in extra_switches_from_env() {
+        match value {
+            Some(v) => {
+                command_line.append_switch_with_value(
+                    Some(&switch.as_str().into()),
+                    Some(&v.as_str().into()),
+                );
+                listed.push(format!("{switch}={v} (extra)"));
+            }
+            None => {
+                command_line.append_switch(Some(&switch.as_str().into()));
+                listed.push(format!("{switch} (extra)"));
+            }
+        }
+    }
     listed.join(", ")
+}
+
+/// Diagnostics only: `NOPLAYOUT_CEF_EXTRA_SWITCHES` holds whitespace-separated Chromium switches
+/// (`name` or `name=value`, with or without the leading `--`) appended to the browser process's
+/// command line after the quiet set. The S1a attribution uses it for Chromium's own trace
+/// (`trace-startup=... trace-startup-duration=... trace-startup-file=...`), which names the UI
+/// thread's tasks at the times the renderer logged a late begin-frame. Never set by the engine
+/// or the kit's timing rows; the startup line logs every switch it added (`(extra)`).
+pub fn extra_switches_from_env() -> Vec<(String, Option<String>)> {
+    std::env::var("NOPLAYOUT_CEF_EXTRA_SWITCHES")
+        .ok()
+        .map(|s| parse_extra_switches(&s))
+        .unwrap_or_default()
+}
+
+pub fn parse_extra_switches(s: &str) -> Vec<(String, Option<String>)> {
+    s.split_whitespace()
+        .map(|tok| tok.trim_start_matches("--"))
+        .filter(|tok| !tok.is_empty())
+        .map(|tok| match tok.split_once('=') {
+            Some((k, v)) => (k.to_owned(), Some(v.to_owned())),
+            None => (tok.to_owned(), None),
+        })
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -725,5 +764,23 @@ mod tests {
             );
         }
         assert!(!QUIET_SWITCHES.contains(&PIN_SWITCH), "the pin stays gated");
+    }
+
+    #[test]
+    fn extra_switches_parse_names_values_and_optional_dashes() {
+        assert_eq!(
+            parse_extra_switches(""),
+            Vec::<(String, Option<String>)>::new()
+        );
+        assert_eq!(
+            parse_extra_switches(
+                "--trace-startup=toplevel,cc  trace-startup-duration=200 --enable-logging"
+            ),
+            vec![
+                ("trace-startup".into(), Some("toplevel,cc".into())),
+                ("trace-startup-duration".into(), Some("200".into())),
+                ("enable-logging".into(), None),
+            ]
+        );
     }
 }
