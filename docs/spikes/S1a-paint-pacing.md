@@ -276,6 +276,9 @@ session:
 S1A_VARIANTS="tc-pacer+pin tc-pacer" REFERENCE=1 SKIP_S7A=1 SKIP_MEMORY=1 m1-timing.command
 ```
 
+In the kit that is `RUN-S1A.command` (those are now its defaults), followed by `RUN-S7A.command`
+(S7a on the same head, about 55 min: PLAN §8.1 asks for it with a renderer change).
+
 Must show: `slots_skipped` 0 and `timecode` 0 in every row (as in this run); no event at
 t+179.5 s or t+29.8 s; the renderer's `begin-frames … late max` line under P/4 in the seconds
 the oracle flags, or the stall named by the Chromium stderr line beside it. The rows' `engine.log`
