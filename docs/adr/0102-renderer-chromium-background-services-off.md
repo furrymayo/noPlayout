@@ -120,7 +120,10 @@ scheduled.
   `compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on`.
 - **Mode A begin-frames** (`SendExternalBeginFrame`), the paint probe and the hang faults K3/K4
   are the same code; `due.take` now returns the lateness it already measured. The renderer
-  smoke and the local S7a lane were run on this head (results in the PR).
+  smoke and the local S7a lane were run on this head: S7a on the integrated kit build
+  (`m1-61-ga3a376f`, dev box, 2 runs per kind, 20 s static scene, provisional): K1, K2, K2g,
+  K3a, K4 and cold all restored (K2g-static detected, detection-only by design), 18 cases
+  with 0 failures, static-scene control clean. The mini's `RUN-S7A.command` is the binding run.
 
 ## Consequences
 
