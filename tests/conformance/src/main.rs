@@ -81,6 +81,20 @@ fn negative_verdict(fault: &str, detector: &str, failures: &[String]) -> Vec<Str
     }
 }
 
+/// An injected S7a case's numbers on its line (its `info` is the run, `RunResult::json`):
+/// detection, outage and path. Empty for every other case.
+fn run_extra(info: &serde_json::Value) -> String {
+    match (info["detectedMs"].as_f64(), info["path"].as_str()) {
+        (Some(d), Some(p)) => {
+            let outage = info["outageMs"]
+                .as_f64()
+                .map_or("n/a".to_owned(), |o| format!("{o:.0} ms"));
+            format!(" (detected {d:.0} ms, outage {outage}, {p})")
+        }
+        _ => String::new(),
+    }
+}
+
 /// D-024 controls: kill the active renderer and wait (≤ 15 s) until the supervisor records it.
 fn kill_and_wait(e: &engine::Engine) {
     let n = e.recoveries().len();
@@ -654,7 +668,7 @@ fn run() -> Result<bool, String> {
                     println!("pend {}: {why}", c.name);
                     pending.push(json!({"name": c.name, "why": why}));
                 }
-                None => line(c.name, &c.failures, ""),
+                None => line(c.name, &c.failures, &run_extra(&c.info)),
             }
         }
         if want("recovery/static-scene") {

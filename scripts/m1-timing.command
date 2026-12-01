@@ -1,7 +1,8 @@
 #!/bin/bash
 # noPlayout M1 timing kit: spikes S1a (paint-level pacing, modes A and B, 59.94 and 50), S2
 # (paint-path cost, process-tree memory at 1 and 2 channels with the Basketball on-air set) and
-# S7a (recovery at paint level: K1, K2, K2g, K3a, K4 and the cold path, 20 runs each; the
+# S7a (recovery at paint level: K1, K2, K2g, K2g-static, K3a, K4, the cold path and kill-mid-intro
+# (ADR 0079: K2 800 ms into the matchup's intro, must stay warm), 20 runs each; the
 # kill → rebuild → second-kill and probe declaration cases; the 10-minute static-scene control).
 #
 # Self-contained: run it from the unpacked kit (`cargo xtask kit` builds one) on a Mac with no
@@ -17,7 +18,10 @@
 # triples the S1a time and records `variant`, `rtPolicy`, `cefPin` per row), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
 # S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600; 0 skips the control), S7A_KINDS
-# (comma list, e.g. K2g,K2g-static; default all), S7A_CASES=0 (skip the cases), REFERENCE=1 (only on the reference
+# (comma list from K1,K2,K2g,K2g-static,K3a,K4,cold,kill-mid-intro, e.g. K2g,kill-mid-intro; default all),
+# S7A_CASES=0 (skip the cases), S7A_KEEP_LOGS=1 (keep each S7a engine's log as
+# results/<run>/s7a-engine-<engine dir>.log; the rest of the S7a work dir is still removed),
+# REFERENCE=1 (only on the reference
 # machine, D-020: S7a then reports pass/FAIL against the fail lines instead of "provisional").
 # Run it between shows only: with the defaults it loads the machine for about 1 h 40 min
 # (S1a + S2 about 45 min, S7a about 55 min).
@@ -177,11 +181,21 @@ if [ "${SKIP_S7A:-0}" != 1 ]; then
   cases="--cases"
   if [ "${S7A_CASES:-1}" = 0 ]; then cases=""; fi
   echo "s7a: ${S7A_RUNS:-20} runs per kind (${S7A_KINDS:-all kinds}), static-scene ${S7A_STATIC_SECONDS:-600}s, cases ${cases:-skipped}, ${ref:-provisional}"
+  # S7A_KEEP_LOGS=1: the harness keeps its work dir (NOPLAYOUT_S7A_KEEP) so the engine logs can
+  # be copied out below; $TMPDIR is still removed at the end (no cef-cache kept).
+  if [ "${S7A_KEEP_LOGS:-0}" = 1 ]; then export NOPLAYOUT_S7A_KEEP=1; fi
   # shellcheck disable=SC2086 # $ref, $kinds and $cases are empty or fixed words
   "$BIN/noplayout-conformance" s7a --bin "$BIN" --host "$BIN/host" --fixtures "$KIT/fixtures" \
     --work "$TMPDIR/s7a" --runs "${S7A_RUNS:-20}" --static-seconds "${S7A_STATIC_SECONDS:-600}" \
     $kinds $cases $ref --out "$OUT/s7a.json"
   echo "s7a: exit $?"
+  if [ "${S7A_KEEP_LOGS:-0}" = 1 ]; then
+    for f in "$TMPDIR"/s7a/*/engine.log; do
+      [ -f "$f" ] || continue
+      cp "$f" "$OUT/s7a-engine-$(basename "$(dirname "$f")").log"
+    done
+    echo "s7a: engine logs kept as $OUT/s7a-engine-*.log"
+  fi
   if [ -s "$OUT/s7a.json" ]; then S7A=$(cat "$OUT/s7a.json"); else S7A='{"error":"no s7a report"}'; fi
 fi
 

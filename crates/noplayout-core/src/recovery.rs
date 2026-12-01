@@ -330,25 +330,43 @@ impl StandbyEligibility {
     }
 }
 /// Pure policy shared by publication and promotion. Fingerprint equality cannot heal timers.
+/// `current_seq` is the channel's settled seq (dispatched at least the apply grace ago, ADR 0068)
+/// and `in_flight` the seqs still unanswered on the channel or committed inside the grace
+/// (ADR 0079): a standby still running one of those is not behind.
 pub fn eligibility(
     page: Option<&crate::hostbus::state::PageView>,
     current_seq: u64,
     control_healthy: bool,
     instances: &[crate::hostbus::state::InstanceView],
+    in_flight: &[u64],
 ) -> StandbyEligibility {
     let Some(page) = page else {
         return StandbyEligibility::NotReady;
     };
+    // Caught up: it has applied the settled seq, or (ADR 0079) it has accepted it live and every
+    // seq it is still running up to there is one the channel has not finished either. A beat
+    // without the progress fields (an older page, or more than 16 outstanding) has only the
+    // first test, as before.
+    let applied = page
+        .synced_seq
+        .unwrap_or(0)
+        .max(page.last_applied_seq.unwrap_or(0));
+    let running_the_same_actions = page
+        .accepted_seq
+        .zip(page.outstanding.as_deref())
+        .is_some_and(|(accepted, outstanding)| {
+            accepted >= current_seq
+                && outstanding
+                    .iter()
+                    .filter(|seq| **seq <= current_seq)
+                    .all(|seq| in_flight.contains(seq))
+        });
     if !control_healthy
         || page.diverged
         || page.synced_seq.is_none()
         || page.last_beat.is_none()
         || page.beat_age_ms >= 500
-        || page
-            .synced_seq
-            .unwrap_or(0)
-            .max(page.last_applied_seq.unwrap_or(0))
-            < current_seq
+        || (applied < current_seq && !running_the_same_actions)
         || instances.iter().any(|i| {
             !page
                 .recovery

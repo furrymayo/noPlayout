@@ -217,6 +217,8 @@ pub struct Channel {
     pub e: Engine,
     pub rx: Rx,
     pub name: String,
+    /// The repository's (or the kit's) `fixtures/`, for the injections that load a graphic.
+    fixtures: PathBuf,
 }
 
 impl Channel {
@@ -247,7 +249,20 @@ impl Channel {
             env,
         })?;
         let rx = Rx::start(p, &name, &dir.join("rx"), &rate)?;
-        Ok(Channel { e, rx, name })
+        Ok(Channel {
+            e,
+            rx,
+            name,
+            fixtures: p.fixtures.clone(),
+        })
+    }
+
+    /// This channel as an injection target ([`s7a::inject`]).
+    pub fn target(&self) -> s7a::Target<'_> {
+        s7a::Target {
+            e: &self.e,
+            fixtures: &self.fixtures,
+        }
     }
 
     pub fn sup(&self) -> Value {
@@ -412,13 +427,19 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     let n = before["records"].as_array().map_or(0, Vec::len);
     r.indicator = before["standbyIndicator"].as_str().unwrap_or("").to_owned();
     r.eligibility = before["standbyEligibility"].clone();
-    let (t0, stopped) = match s7a::inject(&ch.e, kind) {
+    let s7a::Injected {
+        t0,
+        stopped,
+        interrupted,
+    } = match s7a::inject(&ch.target(), kind) {
         Ok(x) => x,
         Err(e) => {
             r.error = Some(e);
             return r;
         }
     };
+    // A mid-intro kind's `play` is judged by S7a (ADR 0079); here the request only has to end.
+    let play = interrupted.map(|i| i.play);
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut rec = Value::Null;
     while Instant::now() < deadline {
@@ -432,6 +453,9 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     }
     if let Some(pid) = stopped {
         let _ = s7a::signal(pid, "-KILL");
+    }
+    if let Some(p) = play {
+        let _ = p.join();
     }
     if rec.is_null() {
         r.error = Some(format!("no {} record within 20 s", kind.record()));
@@ -1002,7 +1026,12 @@ struct Args {
 fn parse(args: &[String]) -> Result<Args, String> {
     let mut a = Args {
         runs: 20,
-        kinds: Kind::ALL.to_vec(),
+        // S7b measures the classic kinds at the receiver; the mid-intro kinds (ADR 0079) are
+        // S7a's proof and stay opt-in here (`--kinds kill-mid-intro`).
+        kinds: Kind::ALL
+            .into_iter()
+            .filter(|k| *k != Kind::KillMidIntro)
+            .collect(),
         k5: true,
         k6: true,
         second_sender: true,
