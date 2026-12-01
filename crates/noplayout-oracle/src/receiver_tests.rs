@@ -4,7 +4,10 @@
 
 use crate::analyze::{Mode, Spec};
 use crate::layout;
-use crate::receiver::{self, Fill, FillFrame, KeyFrame, Layout, Options, ReceiverFields};
+use crate::receiver::{
+    self, AlphaMode, AlphaReference, Fill, FillFrame, KeyFrame, Layout, Options, ReceiverFields,
+    ReferenceStep,
+};
 use noplayout_ndi::{PixelFormat, ReceivedFrame};
 
 const W: u32 = 640;
@@ -275,4 +278,164 @@ fn a_key_from_another_paint_fails_pairing_both_ways() {
     assert_eq!(r.report.unpaired, 18);
     assert_eq!(r.receiver.key_arrival_gaps, 1);
     assert_eq!((r.report.timecode_errors, r.report.skips), (0, 0));
+}
+
+/// A reference (D-036) with `mean` LSB at ramp step `step` and 0 elsewhere, as if loaded.
+fn reference(o: &Options, step: usize, mean: f64) -> AlphaReference {
+    AlphaReference {
+        path: "ref.json".into(),
+        layout: o.layout,
+        fill: o.fill,
+        size: format!("{}x{}", o.width, o.height),
+        rate: format!("{}/{}", o.spec.num, o.spec.den),
+        by_step: (0..16)
+            .map(|i| ReferenceStep {
+                nominal: 17 * i as u32,
+                mean_err: if i == step { mean } else { 0.0 },
+                samples: if i == 0 { 0 } else { 300 },
+            })
+            .collect(),
+    }
+}
+
+/// Step `i` of frame `at` reads back `off` LSB from nominal (Fill+Alpha Unshaped: the colour
+/// stays 255, the alpha carries the error).
+fn offset_step(frames: &mut [FillFrame], at: usize, i: usize, off: f64) {
+    frames[at].ramp_alpha[i] = Some(17.0 * i as f64 + off);
+}
+
+#[test]
+fn differential_rule_bounds_each_sample_by_the_reference_mean_plus_one_lsb() {
+    let mut o = opts(Layout::FillAlpha, 50);
+    o.alpha_reference = Some(reference(&o, 8, 2.5));
+    // The reference's mean at step 8 is 2.5 LSB: a sample at 3.4 passes, one at 3.6 fails.
+    let mut frames = fill_alpha_frames(55);
+    offset_step(&mut frames, 20, 8, 3.4);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert_eq!(failures(&r), Vec::<&str>::new(), "{r:?}");
+    assert_eq!(r.receiver.alpha_round_trip_errors, 0);
+    assert!((r.receiver.alpha_round_trip_max_err - 3.4).abs() < 1e-9);
+    assert_eq!(r.receiver.alpha_round_trip_mode, AlphaMode::Differential);
+    let v: serde_json::Value = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["receiver"]["alphaRoundTripMode"], "differential");
+    let x = &v["receiver"]["alphaRoundTripReference"];
+    assert_eq!(x["layout"], "fill-alpha");
+    assert_eq!(x["fill"], "unshaped");
+    assert_eq!(x["size"], "640x480");
+    assert_eq!(x["rate"], "60000/1001");
+    assert_eq!(x["byStep"][8]["meanErr"], 2.5);
+    assert_eq!(x["byStep"][8]["samples"], 300);
+
+    let mut frames = fill_alpha_frames(55);
+    offset_step(&mut frames, 20, 8, 3.6);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert_eq!(failures(&r), ["alphaRoundTrip"], "{r:?}");
+    assert_eq!(r.receiver.alpha_round_trip_errors, 1);
+
+    // A step where the reference is exact (mean 0) keeps the absolute rule: 1.1 LSB fails,
+    // 0.9 passes, at step 12.
+    let mut frames = fill_alpha_frames(55);
+    offset_step(&mut frames, 20, 12, 1.1);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert_eq!(failures(&r), ["alphaRoundTrip"]);
+    let mut frames = fill_alpha_frames(55);
+    offset_step(&mut frames, 20, 12, 0.9);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert!(r.report.pass, "{r:?}");
+
+    // Without a reference the same 3.4 LSB sample fails the absolute rule, as before.
+    let o = opts(Layout::FillAlpha, 50);
+    let mut frames = fill_alpha_frames(55);
+    offset_step(&mut frames, 20, 8, 3.4);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert_eq!(failures(&r), ["alphaRoundTrip"]);
+    assert_eq!(r.receiver.alpha_round_trip_mode, AlphaMode::Absolute);
+    assert_eq!(r.receiver.alpha_round_trip_reference, None);
+    let v: serde_json::Value = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["receiver"]["alphaRoundTripMode"], "absolute");
+    assert!(v["receiver"]["alphaRoundTripReference"].is_null());
+}
+
+#[test]
+fn every_run_writes_the_mean_error_and_sample_count_per_step() {
+    let o = opts(Layout::FillAlpha, 50);
+    let mut frames = fill_alpha_frames(55);
+    // Two frames off at step 8 by 1.0 and 2.0: the mean over 50 samples is 0.06.
+    offset_step(&mut frames, 10, 8, 1.0);
+    offset_step(&mut frames, 20, 8, 2.0);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    let steps = &r.receiver.alpha_round_trip_by_step;
+    assert_eq!(steps.len(), 16);
+    assert_eq!((steps[0].samples, steps[0].mean_err), (0, 0.0));
+    for s in &steps[1..] {
+        assert_eq!(s.samples, 50, "{s:?}");
+    }
+    assert!((steps[8].mean_err - 0.06).abs() < 1e-9, "{:?}", steps[8]);
+    assert_eq!(steps[8].max_err, 2.0);
+    assert_eq!(steps[9].mean_err, 0.0);
+    let v: serde_json::Value = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["receiver"]["alphaRoundTripByStep"][8]["samples"], 50);
+}
+
+/// A report file as the receiver writes it, from `judged` clean Fill+Alpha frames.
+fn report_file(dir: &std::path::Path, name: &str, o: &Options, judged: u64) -> std::path::PathBuf {
+    let frames = fill_alpha_frames(judged + 5);
+    let r = receiver::judge(o, &frames, &[], ReceiverFields::default());
+    let p = dir.join(name);
+    std::fs::write(&p, serde_json::to_string(&r).unwrap()).unwrap();
+    p
+}
+
+#[test]
+fn alpha_reference_loads_a_matching_report_and_refuses_the_rest() {
+    let dir = std::env::temp_dir().join(format!("np-oracle-ref-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let o = opts(Layout::FillAlpha, 70);
+    let good = report_file(&dir, "good.json", &o, 70);
+    let r = AlphaReference::load(&good, &o).unwrap();
+    assert_eq!((r.layout, r.fill), (Layout::FillAlpha, Fill::Unshaped));
+    assert_eq!(
+        (r.size.as_str(), r.rate.as_str()),
+        ("640x480", "60000/1001")
+    );
+    assert_eq!(r.by_step.len(), 16);
+    assert_eq!((r.by_step[1].samples, r.by_step[1].mean_err), (70, 0.0));
+    assert_eq!(r.by_step[0].samples, 0);
+    assert_eq!(r.bound(5), 1.0);
+
+    let err = |o: &Options, p: &std::path::Path| AlphaReference::load(p, o).unwrap_err();
+    assert!(err(&o, &dir.join("missing.json")).contains("missing.json"));
+    let mut other = o.clone();
+    other.layout = Layout::FillKey;
+    assert!(
+        err(&other, &good).contains("layout"),
+        "{}",
+        err(&other, &good)
+    );
+    let mut other = o.clone();
+    other.fill = Fill::Shaped;
+    assert!(err(&other, &good).contains("fill type"));
+    let mut other = o.clone();
+    other.width = 1920;
+    other.height = 1080;
+    assert!(err(&other, &good).contains("size"));
+    let mut other = o.clone();
+    other.spec.num = 50;
+    other.spec.den = 1;
+    assert!(err(&other, &good).contains("rate"));
+    // Fewer than 60 samples at a judged step.
+    let short = report_file(&dir, "short.json", &o, 50);
+    assert!(
+        err(&o, &short).contains("50 samples"),
+        "{}",
+        err(&o, &short)
+    );
+    // A report without the mean/sample fields (an older receiver) reads as 0 samples.
+    let old = good.with_file_name("old.json");
+    let text = std::fs::read_to_string(&good)
+        .unwrap()
+        .replace(",\"meanErr\":0.0,\"samples\":70", "");
+    std::fs::write(&old, text).unwrap();
+    assert!(err(&o, &old).contains("0 samples"), "{}", err(&o, &old));
+    let _ = std::fs::remove_dir_all(&dir);
 }
