@@ -3,7 +3,10 @@
 # then all eight formats in one mode, each row judged by a separate NDI receiver process on this
 # machine), S7b (recovery at the receiver: S7a's matrix + K5 slow/stuck + K6), S3 (monitor JPEG
 # + IPC cost at 4 channels) and the receiver-side fault check (the eight injected faults of
-# PLAN §5.5 at the receiver, fault-inject output build).
+# PLAN §5.5 at the receiver, fault-inject output build). Before S1b, the alpha round-trip
+# reference (D-036, ADR 0103): the plain reference sender `noplayout-oracle send-ref` is
+# received on this machine for each layout, fill and rate the rows use, and every S1b row and
+# the fault check judge the round trip relative to it (`alphaRoundTripMode: differential`).
 #
 # Self-contained: run it from the unpacked kit (`cargo xtask kit` builds one) on a Mac with no
 # Rust toolchain and the NDI runtime installed. Double-click one of the RUN-*.command wrappers
@@ -85,6 +88,60 @@ esac
 NDI_VERSION=$(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1 | sed 's/NDI runtime //')
 [ -n "$NDI_VERSION" ] || NDI_VERSION="not found"
 
+# --- Alpha round-trip reference (D-036, ADR 0103) -------------------------------------------
+# For each layout / fill / rate the S1b rows and the fault check use: `noplayout-oracle
+# send-ref` (the ideal ramp, no noPlayout output code) is received by `noplayout-oracle receive`
+# on this machine, 300 judged frames at 1080p, and the report goes to ref-<layout>-<fill>-<rate
+# with / as _>.json. The reference run's own verdict is informational (its sender is not under
+# test): its arrivalGaps / frames rows are reported, never judged; only its alpha round trip
+# is used, by every row below. Without a reference a row judges the round trip absolutely and
+# its report says so (alphaRoundTripMode).
+ALPHA_REFS='"skipped"'
+alpha_ref_file() { echo "$OUT/ref-$1-$2-${3//\//_}.json"; } # <layout> <fill> <rate>
+if [ "$NDI_OK" = 1 ] && { [ "${SKIP_S1B:-0}" != 1 ] || [ "${SKIP_FAULTS:-0}" != 1 ]; }; then
+  refs=()
+  ref_run() { # <layout> <fill> <rate>
+    local layout=$1 fill=$2 rate=$3 file log name fifo spid rc R maxerr bystep fails
+    file=$(alpha_ref_file "$layout" "$fill" "$rate")
+    log="${file%.json}.log"
+    name="NOPLAYOUT Reference $$"
+    echo "reference: $layout $fill $rate, 300 judged frames at 1080p"
+    # The sender runs until its stdin ends: a FIFO held open on fd 7 for the receiver's run.
+    fifo="$TMPDIR/ref-stdin"
+    rm -f "$fifo"; mkfifo "$fifo"
+    "$BIN/noplayout-oracle" send-ref --name "$name" --layout "$layout" --fill "$fill" --rate "$rate" \
+      --size 1920x1080 --frames 0 <"$fifo" >>"$log" 2>&1 &
+    spid=$!
+    exec 7>"$fifo"
+    "$BIN/noplayout-oracle" receive --name "$name" --layout "$layout" --fill "$fill" --mode A --rate "$rate" \
+      --size 1920x1080 --frames 300 --warmup 120 --find-timeout 30 --lead-in-timeout 30 --frame-timeout 15 \
+      >"$file" 2>>"$log"
+    rc=$?
+    exec 7>&-
+    wait $spid
+    rm -f "$fifo"
+    R=$(tail -1 "$file")
+    case "$R" in "{"*) ;; *) echo "reference: $layout $fill $rate: no report (receiver exit $rc)"; rm -f "$file"; R='{}' ;; esac
+    maxerr=$(printf '%s' "$R" | sed -n 's/.*"alphaRoundTripMaxErr":\([-0-9.e+]*\).*/\1/p'); [ -n "$maxerr" ] || maxerr=null
+    bystep=$(printf '%s' "$R" | sed -n 's/.*"alphaRoundTripByStep":\(\[[^]]*\]\).*/\1/p'); [ -n "$bystep" ] || bystep=null
+    fails=$(printf '%s' "$R" | sed -n 's/.*"failures":\(\[[^]]*\]\).*/\1/p'); [ -n "$fails" ] || fails=null
+    echo "reference: $layout $fill $rate: alpha round trip max $maxerr LSB; receiver rows (informational): $fails"
+    refs+=("{\"layout\":\"$layout\",\"fill\":\"$fill\",\"rate\":\"$rate\",\"maxErr\":$maxerr,\"byStep\":$bystep,\"informationalFailures\":$fails,\"receiveExit\":$rc,\"path\":$(json_str "$file")}")
+  }
+  # S1b rows are Fill+Alpha Unshaped at the four rates (two without the formats pass); the
+  # fault check's cases are FILL + KEY at 59.94 (Shaped, the default, and Unshaped).
+  ref_rates="60000/1001 50"
+  [ "${SKIP_S1B:-0}" != 1 ] && [ "${SKIP_FORMATS:-0}" != 1 ] && ref_rates="$ref_rates 30000/1001 25"
+  for rate in $ref_rates; do ref_run fill-alpha unshaped "$rate"; done
+  if [ "${SKIP_FAULTS:-0}" != 1 ]; then
+    ref_run fill-key unshaped 60000/1001
+    ref_run fill-key shaped 60000/1001
+  fi
+  ALPHA_REFS="[$(IFS=,; echo "${refs[*]}")]"
+elif [ "$NDI_OK" != 1 ]; then
+  ALPHA_REFS='{"skipped":"no NDI runtime"}'
+fi
+
 # --- S1b: pacing through the real renderer, NDI and the receiver ----------------------------
 # Row order (PLAN §5.6): A and B at 59.94 and 50 (10 min each), then the eight formats in
 # S1B_MODE. Formats are rates here: 1080p/2160p geometry is M4's settings store (TODO(M4): the
@@ -106,10 +163,14 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
         60000/1001) n=35964 ;; 50) n=30000 ;; 30000/1001) n=17982 ;; 25) n=15000 ;; *) n=30000 ;;
       esac
     fi
-    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin)${note:+ ($note)}"
+    # The row's alpha round-trip reference (D-036); none → the row judges it absolutely.
+    local ref alpha_mode="absolute (no reference)"
+    ref=$(alpha_ref_file fill-alpha unshaped "$rate")
+    if [ -s "$ref" ]; then alpha_mode="differential: ${ref##*/}"; else ref=""; fi
+    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin)${note:+ ($note)}, alpha round trip $alpha_mode"
     export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin
     local R
-    R=$(PORT=18690 NDI_LAYOUT=fill-alpha bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
+    R=$(PORT=18690 NDI_LAYOUT=fill-alpha ALPHA_REF="$ref" bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
     unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
     rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"geometryNote\":$(json_str "$note"),\"report\":$R}")
@@ -150,9 +211,10 @@ if [ "${SKIP_FAULTS:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   "$BIN/tests/noplayout-output-tests" ndi_oracle_tests --test-threads=1 --nocapture >"$OUT/faults-inprocess.log" 2>&1
   F1=$?
   echo "faults: in-process exit $F1 ($(grep -c '^test .* ok$' "$OUT/faults-inprocess.log") ok)"
-  echo "faults: end-to-end (engine + renderer + fault-inject output + receiver)"
+  echo "faults: end-to-end (engine + renderer + fault-inject output + receiver; alpha references from $OUT)"
   NOPLAYOUT_FAULT_OUTPUT="$BIN/fault-inject/noplayout-output" NOPLAYOUT_FIXTURES="$KIT/fixtures" \
     NOPLAYOUT_NDI_ORACLE_REQUIRE=1 NOPLAYOUT_NDI_ORACLE_FRAMES="${FAULT_FRAMES:-1800}" \
+    NOPLAYOUT_ALPHA_REF_DIR="$OUT" \
     "$BIN/tests/ndi_oracle" --test-threads=1 --nocapture >"$OUT/faults-e2e.log" 2>&1
   F2=$?
   echo "faults: end-to-end exit $F2"
@@ -265,8 +327,8 @@ elif [ "${SKIP_S7B:-0}" != 1 ]; then
 fi
 
 # s7b is the conformance tool's own JSON; the variant it ran under sits beside it (s7bVariant).
-printf '{"kit":"noplayout-m2-timing","stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"s1b":%s,"s1bFormatsMode":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
-  "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$S1B" "$S1B_MODE" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" >"$OUT/results.json"
+printf '{"kit":"noplayout-m2-timing","stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"alphaReference":%s,"s1b":%s,"s1bFormatsMode":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
+  "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$ALPHA_REFS" "$S1B" "$S1B_MODE" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" >"$OUT/results.json"
 [ "${KEEP_TMP:-0}" = 1 ] || rm -rf "$TMPDIR"
 echo "results: $OUT/results.json"
 echo DONE

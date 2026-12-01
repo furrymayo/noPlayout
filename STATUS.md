@@ -84,14 +84,18 @@ unreadable / tears / key mismatches / ramp errors and the `key-prev` fault tripp
 repeat/skip pairs at 50 Hz, lag band 60 ms; A: 4 repeats, 3 skips, band 37.7 ms) are a
 coalescing session's, not evidence, and consistent with S1a's findings.
 
-**Finding for Franky (ADR 0094 §Consequences): the alpha round trip cannot hold to 1 LSB
-through SpeedHQ as specified.** On the mini full white reads back 254.33 (BGRX) / 252.33
-(BGRA) as cell means while the KEY luminance is within 1 LSB, so the re-premultiplied ramp
-is off by up to 1.58 LSB (FILL + KEY Unshaped), 1.67 (Shaped) and 2.67 (Fill+Alpha
-Unshaped), growing with `a`. The threshold was **not widened**: the clean runs of both
-receiver tests fail on the reference machine on `alphaRoundTrip` alone (every other row of
-the decode is exact), and the fault cases set that row aside so detectors stay verifiable.
-Options in the ADR: a measured tolerance, a check against the received white, or `pending`.
+**Alpha round trip through SpeedHQ: decided (D-036, ADR 0103).** On the mini full white reads
+back 254.33 (BGRX) / 252.33 (BGRA) as cell means while the KEY luminance is within 1 LSB, so
+the re-premultiplied ramp is off by up to 1.58 LSB (FILL + KEY Unshaped), 1.67 (Shaped) and
+2.67 (Fill+Alpha Unshaped), growing with `a` (ADR 0094 §Consequences). The threshold was
+**not widened**: at the receiver the rule is now differential: `noplayout-oracle send-ref`
+(the plain reference sender, no noPlayout output code) sends the same ramp through the same
+codec, and `receive --alpha-reference <its report>` bounds every sample by the reference's
+mean error at that step + 1 LSB; without a reference the absolute 1 LSB rule is unchanged, as
+is the dump path. The kit runs the references first and every S1b row and the end-to-end
+fault check judge differentially. Deliberate limit: the in-process layer
+(`noplayout-output`'s `ndi_oracle_tests`) has no reference run and still judges absolutely,
+so its clean runs carry the codec finding on the reference machine (`TODO(M2)` there).
 
 Deliberate limits of part C, each marked in code or in the results:
 - `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel

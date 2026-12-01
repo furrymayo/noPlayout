@@ -1,7 +1,7 @@
 # 0094. Receiver-side oracle: `noplayout-oracle receive`, what it judges beyond the dump path, and how its evidence is layered
 
 - **Status:** proposed (accepted when Caleb approves the PR); the alpha round-trip finding in
-  §Consequences needs Franky's decision
+  §Consequences is decided by D-036, see ADR 0103
 - **Date:** 2026-11-30
 - **Deciders:** M2 worker C (t_2d28b380), under Franky's M2-D1…D8
 - **Related:** PLAN.md §5.5 (the oracle, the threshold table, the eight injected faults), §7 M2

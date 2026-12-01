@@ -17,8 +17,25 @@ machine finds the source, drops the unreadable lead-in (the page loading), decla
 0094): the dump path's rows (Δn classes, tears, KEY/alpha mismatch, timecode steps, source
 period, step check, lag band, the B-row skip rule) plus the receiver's (geometry, `FrameRate`,
 FourCC, arrival gaps > 2 periods, FILL/KEY timecode equality for the same paint, the alpha
-round trip on the ramp). The output's last 1 Hz counters are printed beside each report for
-§5.5's agreement check (`slots_skipped`, `pair_partial` must agree with the oracle).
+round trip on the ramp, judged differentially, see below). The output's last 1 Hz counters are
+printed beside each report for §5.5's agreement check (`slots_skipped`, `pair_partial` must
+agree with the oracle).
+
+### The reference block (D-036, ADR 0103)
+
+Before the first S1b row, and only when the runtime is present, the kit runs the plain
+reference sender `noplayout-oracle send-ref` (the ideal frame-oracle ramp, `tc(k)` on every
+frame, no noPlayout output code) and a `noplayout-oracle receive` on this machine for each
+layout / fill / rate the rows use: Fill+Alpha Unshaped at every S1b rate (59.94 and 50; 29.97
+and 25 too with the formats pass), FILL + KEY Unshaped and Shaped at the fault check's rate.
+Each is 300 judged frames at 1080p after the 120-frame warm-up and is saved as
+`ref-<layout>-<fill>-<num>_<den>.json` in the results folder (e.g.
+`ref-fill-alpha-unshaped-60000_1001.json`). The reference run's own verdict is informational
+(the kit prints its `failures`, typically `arrivalGaps` under load, and never judges them: that
+sender is not under test); its per-step **mean** round-trip error is what the rows use. Every
+S1b row then passes `--alpha-reference` (through `ALPHA_REF` in `dev-ndi-oracle-run.sh`) and the
+end-to-end fault check finds the files through `NOPLAYOUT_ALPHA_REF_DIR`. A row without a
+reference runs the absolute rule, and its report says so.
 
 Rows (ADR 0097): A and B at 59.94 and 50, 10 minutes each (35,964 / 30,000 frames), then the
 eight formats of §2.10.1 in `S1B_MODE` (default A), the whole set once per pacing variant in
@@ -30,7 +47,8 @@ format is 1080p, so the 2160p rows run at 1080p geometry and say so (`geometryNo
 
 `FRAMES` (per row), `S1B_MODE`, `SKIP_FORMATS=1` (only the four A/B rows), `REFERENCE=1`
 (refused as evidence outside Aqua), `KEEP_TMP=1`. Direct: `NOPLAYOUT_RATE=50 NDI_LAYOUT=fill-key
-scripts/dev-ndi-oracle-run.sh B 6000`.
+scripts/dev-ndi-oracle-run.sh B 6000`, with `ALPHA_REF=<ref report>` for the differential
+round trip.
 
 `S1B_VARIANTS` (default `qos`): the pacing variants of ADRs 0085–0087, the same tokens and the
 same mapping as the M1 kit's `S1A_VARIANTS` (`qos` | `tc-pacer` | `tc-both`, each with an optional
@@ -50,8 +68,9 @@ The §5.5 threshold table per mode and rate, unchanged: A all formats zero repea
 backwards / tears / key mismatch / timecode / step errors, lag band ≤ `P_out`/4; B at 59.94 and
 29.97 skips ≤ ⌈N/1000⌉ + 1 each exactly Δn = 2 and ≥ 900 apart, band ≤ 1.25 · P̂_src; B at 50 and
 25 zero skips. Plus the receiver rows: every frame the expected size, rate and FourCC, no
-arrival gap > 2 periods, no FILL/KEY `(n, tc)` disagreement, the alpha round trip within 1 LSB
-for `a ≥ 16` (see the finding below), the run complete. Counters and oracle must agree.
+arrival gap > 2 periods, no FILL/KEY `(n, tc)` disagreement, the alpha round trip for `a ≥ 16`
+within 1 LSB of the reference sender's mean error at the same step, per sample (D-036; the
+absolute 1 LSB when a row has no reference), the run complete. Counters and oracle must agree.
 
 ## Function check: M2 mini, SSH session (not evidence), 2026-11-30
 
@@ -74,16 +93,18 @@ A 1080p59.94 mode-A end-to-end run (the fault check's clean case, 1,800 frames, 
 0 unreadable / tears / key mismatches / ramp errors; 4 repeats, 3 skips, 224 step errors, lag
 band 37.7 ms (limit 4.2) — not evidence, same reason.
 
-## Finding: the alpha round trip through SpeedHQ (needs a decision, ADR 0094)
+## Finding: the alpha round trip through SpeedHQ (decided: D-036, ADR 0103)
 
 Measured on the mini, same machine, NDI 6.3.2.0, as 8 × 8-centre cell means: full white reads
 back **254.33** on BGRX and **252.33** on BGRA; the KEY's luminance is within 1 LSB of the
 ramp at every step. So the re-premultiplied ramp misses the 1 LSB bound: Fill+Alpha Unshaped
 max **2.67 LSB** (2,950 of 4,425 cells at 640 × 480; 18,000 of 27,000 at 1080p), FILL + KEY
 Unshaped max **1.58 LSB** (885 of 4,425), FILL + KEY Shaped max **1.67 LSB**. The threshold
-was not widened: the row fails until Franky decides between a measured tolerance, a check
-against the received white level, or `pending` for this row (ADR 0094 §Consequences). The
-injected-fault tests set the row aside so detectors stay verifiable.
+was not widened. D-036 made the receiver's rule differential: the same ramp from a plain
+reference sender through the same codec sets the per-step mean, and noPlayout's samples must
+be within 1 LSB of it (the reference block above). The results carry
+`receiver.alphaRoundTripMode` and `alphaRoundTripReference` per row, and `alphaReference` at
+the top level. The injected-fault tests still set the row aside so detectors stay verifiable.
 
 ## Reference results
 

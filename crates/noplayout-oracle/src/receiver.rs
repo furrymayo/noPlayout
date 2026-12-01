@@ -9,6 +9,12 @@
 //! 1 LSB for `a ≥ 16`). The judgement itself ([`judge`]) is a pure function of the decoded
 //! frames, so it is unit-tested without a runtime; [`run`] does the receiving.
 //!
+//! The alpha round trip is **differential** when `--alpha-reference FILE` names this
+//! receiver's own report of a run against the plain reference sender (`send-ref`,
+//! [`crate::send_ref`]; D-036, ADR 0103): each sample must be within 1 LSB of the reference's
+//! mean error at the same ramp step, so the codec's own level error is measured, not assumed.
+//! Without a reference the rule is the absolute 1 LSB, unchanged.
+//!
 //! `--stream FILE` (S7b) writes one JSON line per received frame of either plane with its
 //! arrival time, timecode and decoded patches (A, B, the probe, the alpha patch), plus
 //! connect/disconnect events, so a harness can time a recovery at the receiver (§2.13.1 t1).
@@ -20,16 +26,24 @@ use noplayout_frames::clock;
 use noplayout_ndi::{
     Grafton, GraftonRuntime, PixelFormat, ReceivedFrame, Runtime as _, RuntimeMissing, Source,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+/// The alpha round trip's bound, in LSB: absolute (`err ≤ 1`) without a reference, relative
+/// to the reference sender's mean error at the step (`err ≤ ref_mean + 1`) with one (D-036).
+/// The same constant in both rules; not configurable.
+pub const ROUND_TRIP_LSB: f64 = 1.0;
+
+/// Judged steps need this many reference samples each (D-036: 300 frames is the kit's run).
+pub const REFERENCE_MIN_SAMPLES: u32 = 60;
+
 /// Which NDI sources carry the channel (PLAN §2.10.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Layout {
     /// One BGRA source, `<name>`.
@@ -39,7 +53,7 @@ pub enum Layout {
 }
 
 /// The declared fill type (M2-D1): what the round trip expects on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Fill {
     /// RGB premultiplied as rendered.
@@ -85,6 +99,8 @@ pub struct Options {
     pub frame_timeout: Duration,
     /// S7b: one JSON line per received frame and connection event.
     pub stream: Option<PathBuf>,
+    /// D-036: the reference sender's round-trip errors; `None` = the absolute rule.
+    pub alpha_reference: Option<AlphaReference>,
 }
 
 impl Options {
@@ -101,8 +117,167 @@ impl Options {
             lead_in_timeout: Duration::from_secs(60),
             frame_timeout: Duration::from_secs(10),
             stream: None,
+            alpha_reference: None,
         }
     }
+}
+
+/// How the alpha round trip was judged (D-036).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlphaMode {
+    /// `err ≤ 1` LSB per sample.
+    #[default]
+    Absolute,
+    /// `err ≤ ref_mean[step] + 1` LSB per sample, the reference being a plain sender's run
+    /// through the same codec.
+    Differential,
+}
+
+/// What the receiver takes from a reference report (`--alpha-reference`): the plain sender's
+/// mean round-trip error per ramp step, and the options the reference run was made with.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlphaReference {
+    pub path: String,
+    pub layout: Layout,
+    pub fill: Fill,
+    /// `WxH`.
+    pub size: String,
+    /// `num/den`.
+    pub rate: String,
+    /// All 16 steps, in ramp order.
+    pub by_step: Vec<ReferenceStep>,
+}
+
+/// One ramp step of the reference: its mean error and how many cells it was measured on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceStep {
+    pub nominal: u32,
+    pub mean_err: f64,
+    pub samples: u32,
+}
+
+/// The fields read back from a reference report's `receiver` object.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReferenceFile {
+    receiver: ReferenceReceiver,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReferenceReceiver {
+    layout: Option<Layout>,
+    fill_type: Option<Fill>,
+    width: u32,
+    height: u32,
+    rate_num: u32,
+    rate_den: u32,
+    #[serde(default)]
+    alpha_round_trip_by_step: Vec<RampStep>,
+}
+
+impl AlphaReference {
+    /// Read a receiver report written by a run against `send-ref` and check it was made with
+    /// the same layout, fill type, size and rate as `opts`, with at least
+    /// [`REFERENCE_MIN_SAMPLES`] cells at every judged step. Anything else is an error: the
+    /// reference is what the rule is relative to, so a wrong one is refused, never adjusted.
+    pub fn load(path: &Path, opts: &Options) -> Result<AlphaReference, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("alpha reference {}: {e}", path.display()))?;
+        let line = text
+            .lines()
+            .find(|l| l.starts_with('{'))
+            .ok_or_else(|| format!("alpha reference {}: no report in it", path.display()))?;
+        let file: ReferenceFile = serde_json::from_str(line)
+            .map_err(|e| format!("alpha reference {}: {e}", path.display()))?;
+        let r = file.receiver;
+        let want_size = format!("{}x{}", opts.width, opts.height);
+        let want_rate = format!("{}/{}", opts.spec.num, opts.spec.den);
+        let size = format!("{}x{}", r.width, r.height);
+        let rate = format!("{}/{}", r.rate_num, r.rate_den);
+        let mismatch = |what: &str, got: String, want: String| {
+            format!(
+                "alpha reference {}: its {what} is {got}, this run's is {want}",
+                path.display()
+            )
+        };
+        if r.layout != Some(opts.layout) {
+            return Err(mismatch(
+                "layout",
+                format!("{:?}", r.layout),
+                format!("{:?}", Some(opts.layout)),
+            ));
+        }
+        if r.fill_type != Some(opts.fill) {
+            return Err(mismatch(
+                "fill type",
+                format!("{:?}", r.fill_type),
+                format!("{:?}", Some(opts.fill)),
+            ));
+        }
+        if size != want_size {
+            return Err(mismatch("size", size, want_size));
+        }
+        if rate != want_rate {
+            return Err(mismatch("rate", rate, want_rate));
+        }
+        if r.alpha_round_trip_by_step.len() != STEPS {
+            return Err(format!(
+                "alpha reference {}: {} ramp steps, not {STEPS}",
+                path.display(),
+                r.alpha_round_trip_by_step.len()
+            ));
+        }
+        let by_step: Vec<ReferenceStep> = r
+            .alpha_round_trip_by_step
+            .iter()
+            .map(|s| ReferenceStep {
+                nominal: s.nominal,
+                mean_err: s.mean_err,
+                samples: s.samples,
+            })
+            .collect();
+        for (i, s) in by_step.iter().enumerate() {
+            if s.nominal != 17 * i as u32 {
+                return Err(format!(
+                    "alpha reference {}: step {i} is nominal {}, not {}",
+                    path.display(),
+                    s.nominal,
+                    17 * i
+                ));
+            }
+            if judged_step(i) && s.samples < REFERENCE_MIN_SAMPLES {
+                return Err(format!(
+                    "alpha reference {}: step {i} (a = {}) has {} samples, fewer than {REFERENCE_MIN_SAMPLES}",
+                    path.display(),
+                    s.nominal,
+                    s.samples
+                ));
+            }
+        }
+        Ok(AlphaReference {
+            path: path.display().to_string(),
+            layout: opts.layout,
+            fill: opts.fill,
+            size,
+            rate,
+            by_step,
+        })
+    }
+
+    /// The bound one sample at ramp step `i` must meet: the reference mean plus
+    /// [`ROUND_TRIP_LSB`].
+    pub fn bound(&self, i: usize) -> f64 {
+        self.by_step[i].mean_err + ROUND_TRIP_LSB
+    }
+}
+
+/// Ramp steps with `a ≥ 16` are judged (PLAN §5.5).
+fn judged_step(i: usize) -> bool {
+    17 * i >= 16
 }
 
 /// One received FILL (or Fill+Alpha) frame, decoded.
@@ -253,27 +428,37 @@ pub struct ReceiverFields {
     /// Judged KEY frames whose `(n, tc)` has no FILL frame with the same `(n, tc)`.
     pub fill_key_tc_mismatch: u32,
     /// Ramp cells (`a ≥ 16`, judged frames) whose re-premultiplied value is off nominal by
-    /// more than 1 LSB; how many were checked; the largest error seen.
+    /// more than the bound (1 LSB absolute, or the reference mean + 1 LSB at that step); how
+    /// many were checked; the largest error seen.
     pub alpha_round_trip_errors: u32,
     pub alpha_round_trip_checked: u32,
     pub alpha_round_trip_max_err: f64,
     /// Per ramp step (16 entries, `a = 17·i`): the largest round-trip error seen, and the mean
-    /// colour and alpha read back at that worst frame, so a codec finding is attributable.
+    /// colour and alpha read back at that worst frame, so a codec finding is attributable;
+    /// plus the step's mean error and sample count (what a reference run supplies, D-036).
     pub alpha_round_trip_by_step: Vec<RampStep>,
+    /// D-036: which rule judged the round trip, and the reference it was relative to.
+    pub alpha_round_trip_mode: AlphaMode,
+    pub alpha_round_trip_reference: Option<AlphaReference>,
     /// Times a plane's receiver reported losing its connection.
     pub disconnects: u32,
     /// Why the run ended before `frames` were judged, if it did.
     pub stopped_early: Option<String>,
 }
 
-/// One ramp step's worst round trip (diagnostic).
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+/// One ramp step's round trip: the worst sample (diagnostic) and the mean over all samples
+/// (what a reference run supplies).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RampStep {
     pub nominal: u32,
     pub max_err: f64,
     pub colour: f64,
     pub alpha: f64,
+    #[serde(default)]
+    pub mean_err: f64,
+    #[serde(default)]
+    pub samples: u32,
 }
 
 /// The dump path's report plus the receiver fields (same JSON keys at the top level).
@@ -410,7 +595,8 @@ pub fn judge(
             .count() as u32;
     }
 
-    // Alpha round trip on the ramp (judged frames, a ≥ 16).
+    // Alpha round trip on the ramp (judged frames, a ≥ 16). The bound per sample is 1 LSB, or
+    // the reference sender's mean error at the step plus 1 LSB (D-036).
     let key_ramp: HashMap<i64, [Option<f64>; STEPS]> =
         keys.iter().map(|k| (k.tc_100ns, k.ramp_alpha)).collect();
     fields.alpha_round_trip_by_step = (0..STEPS)
@@ -419,6 +605,12 @@ pub fn judge(
             ..RampStep::default()
         })
         .collect();
+    fields.alpha_round_trip_mode = match &opts.alpha_reference {
+        Some(_) => AlphaMode::Differential,
+        None => AlphaMode::Absolute,
+    };
+    fields.alpha_round_trip_reference = opts.alpha_reference.clone();
+    let mut err_sum = [0.0f64; STEPS];
     for f in judged {
         let alpha = match opts.layout {
             Layout::FillAlpha => Some(f.ramp_alpha),
@@ -426,10 +618,10 @@ pub fn judge(
         };
         let Some(alpha) = alpha else { continue };
         for i in 0..STEPS {
-            let nominal = (17 * i) as f64;
-            if nominal < 16.0 {
+            if !judged_step(i) {
                 continue;
             }
+            let nominal = (17 * i) as f64;
             let (Some(c), Some(a)) = (f.ramp_colour[i], alpha[i]) else {
                 continue;
             };
@@ -440,20 +632,28 @@ pub fn judge(
                 Fill::Shaped => c,
             };
             let err = (premul - nominal).abs();
+            let bound = opts
+                .alpha_reference
+                .as_ref()
+                .map_or(ROUND_TRIP_LSB, |r| r.bound(i));
             fields.alpha_round_trip_checked += 1;
             fields.alpha_round_trip_max_err = fields.alpha_round_trip_max_err.max(err);
-            if err > 1.0 {
+            if err > bound {
                 fields.alpha_round_trip_errors += 1;
             }
             let step = &mut fields.alpha_round_trip_by_step[i];
+            step.samples += 1;
+            err_sum[i] += err;
             if err >= step.max_err {
-                *step = RampStep {
-                    nominal: nominal as u32,
-                    max_err: err,
-                    colour: c,
-                    alpha: a,
-                };
+                step.max_err = err;
+                step.colour = c;
+                step.alpha = a;
             }
+        }
+    }
+    for (step, sum) in fields.alpha_round_trip_by_step.iter_mut().zip(err_sum) {
+        if step.samples > 0 {
+            step.mean_err = sum / f64::from(step.samples);
         }
     }
 
