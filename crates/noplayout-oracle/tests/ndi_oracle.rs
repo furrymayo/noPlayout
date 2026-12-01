@@ -20,6 +20,13 @@
 //! printed otherwise. Each injected fault must still trip its detector; strict mode also
 //! asserts the dump path's exact failure set.
 //!
+//! The alpha round trip is judged differentially (D-036, ADR 0103): before the clean run, the
+//! plain reference sender (`noplayout-oracle send-ref`) and a receiver run on this machine
+//! produce the reference report for each layout in use (300 judged frames at the rate), and
+//! every receiver run passes it as `--alpha-reference`. `NOPLAYOUT_ALPHA_REF_DIR` names a
+//! directory with ready references (`ref-<layout>-<fill>-<num>_<den>.json`, as the kit writes
+//! them); a missing file is made here.
+//!
 //! Knobs: `NOPLAYOUT_DRIVE_MODE` (A, default, or B), `NOPLAYOUT_RATE`, `NOPLAYOUT_NDI_LAYOUT`
 //! (`fill-alpha`, default, or `fill-key`; the fault cases always run FILL + KEY),
 //! `NOPLAYOUT_NDI_ORACLE_FRAMES` (judged frames, default 1800), `NOPLAYOUT_NDI_ORACLE_FAULTS`
@@ -263,27 +270,32 @@ impl Receiver {
         mode: &str,
         rate: &str,
         frames: usize,
+        alpha_ref: Option<&Path>,
     ) -> Receiver {
-        let mut child = Command::new(&p.oracle)
-            .args([
-                "receive",
-                "--name",
-                name,
-                "--layout",
-                layout,
-                "--mode",
-                mode,
-                "--rate",
-                rate,
-                "--frames",
-                &frames.to_string(),
-                "--find-timeout",
-                "30",
-                "--lead-in-timeout",
-                "60",
-                "--frame-timeout",
-                "15",
-            ])
+        let mut cmd = Command::new(&p.oracle);
+        cmd.args([
+            "receive",
+            "--name",
+            name,
+            "--layout",
+            layout,
+            "--mode",
+            mode,
+            "--rate",
+            rate,
+            "--frames",
+            &frames.to_string(),
+            "--find-timeout",
+            "30",
+            "--lead-in-timeout",
+            "60",
+            "--frame-timeout",
+            "15",
+        ]);
+        if let Some(r) = alpha_ref {
+            cmd.arg("--alpha-reference").arg(r);
+        }
+        let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -351,8 +363,83 @@ struct Run {
     engine_log: String,
 }
 
+fn rate() -> String {
+    env("NOPLAYOUT_RATE").unwrap_or_else(|| "60000/1001".into())
+}
+
+/// The kit's file name for a reference: `ref-<layout>-<fill>-<num>_<den>.json`.
+fn reference_name(layout: &str, rate: &str) -> String {
+    let fill = if layout == "fill-key" {
+        "shaped"
+    } else {
+        "unshaped"
+    };
+    format!("ref-{layout}-{fill}-{}.json", rate.replace('/', "_"))
+}
+
+/// The alpha round-trip reference for `layout` at the channel's rate (D-036): the file in
+/// `NOPLAYOUT_ALPHA_REF_DIR` when there is one, else `send-ref` → `receive` on this machine,
+/// 300 judged frames at 1080p, the receiver's report written to `dir`. The reference run's
+/// own verdict is not judged (that sender is not under test): its failures are printed.
+fn reference(p: &Paths, layout: &str, dir: &Path) -> Result<PathBuf, String> {
+    let rate = rate();
+    let name = reference_name(layout, &rate);
+    if let Some(d) = env("NOPLAYOUT_ALPHA_REF_DIR") {
+        let f = Path::new(&d).join(&name);
+        if f.is_file() {
+            eprintln!("reference {layout}: using {}", f.display());
+            return Ok(f);
+        }
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let source = format!("NOPLAYOUT Reference {layout} {}", std::process::id());
+    let rx = Receiver::start(p, &source, layout, "A", &rate, 300, None);
+    let mut sender = Command::new(&p.oracle)
+        .args([
+            "send-ref",
+            "--name",
+            &source,
+            "--layout",
+            layout,
+            "--rate",
+            &rate,
+            "--size",
+            "1920x1080",
+            "--frames",
+            "0",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("cannot start send-ref: {e}"))?;
+    let r = (|| {
+        if !rx.wait_first_readable(Duration::from_secs(40)) {
+            return Err("the receiver saw no readable reference frame within 40 s".into());
+        }
+        rx.finish(Duration::from_secs(60))
+    })();
+    // Stdin EOF stops the sender.
+    drop(sender.stdin.take());
+    let _ = sender.wait();
+    let r = r.map_err(|e| format!("reference {layout}: {e}"))?;
+    let f = dir.join(&name);
+    std::fs::write(&f, serde_json::to_string(&r).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("{}: {e}", f.display()))?;
+    eprintln!(
+        "reference {layout}: {} judged frames, alpha round trip max {} LSB, by step {}; informational rows {:?}; written to {}",
+        r["frames"],
+        r["receiver"]["alphaRoundTripMaxErr"],
+        r["receiver"]["alphaRoundTripByStep"],
+        failures(&r),
+        f.display()
+    );
+    Ok(f)
+}
+
 /// One engine with the oracle on air, one receiver run; `fault` = `(output exe, NOPLAYOUT_FAULT_INJECT)`;
-/// `freeze` = inject the fixture's freeze once the receiver is judging.
+/// `freeze` = inject the fixture's freeze once the receiver is judging; `alpha_ref` = the
+/// receiver's `--alpha-reference`.
 fn e2e(
     p: &Paths,
     tag: &str,
@@ -360,9 +447,10 @@ fn e2e(
     layout: &str,
     fault: Option<(&Path, String)>,
     freeze: bool,
+    alpha_ref: Option<&Path>,
 ) -> Result<Run, String> {
     let mode = env("NOPLAYOUT_DRIVE_MODE").unwrap_or_else(|| "A".into());
-    let rate = env("NOPLAYOUT_RATE").unwrap_or_else(|| "60000/1001".into());
+    let rate = rate();
     let frames: usize = env("NOPLAYOUT_NDI_ORACLE_FRAMES")
         .and_then(|v| v.parse().ok())
         .unwrap_or(1800);
@@ -378,7 +466,7 @@ fn e2e(
         envs.push(("NOPLAYOUT_FAULT_INJECT", inject.clone()));
     }
     let e = Engine::start(p, tag, port, &envs)?;
-    let rx = Receiver::start(p, &name, layout, &mode, &rate, frames);
+    let rx = Receiver::start(p, &name, layout, &mode, &rate, frames, alpha_ref);
     let r = (|| -> Result<serde_json::Value, String> {
         let m = e.ctl(&["import", &fixtures().join("frame-oracle").to_string_lossy()])?;
         let url = m["manifestUrl"]
@@ -479,12 +567,16 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         p.bin.display()
     );
 
-    // Clean run: every finding is collected, so one run shows them all.
+    // The alpha round-trip reference for the clean run's layout (D-036), then the clean run:
+    // every finding is collected, so one run shows them all.
+    let ref_dir = std::env::temp_dir().join(format!("np-ndi-oracle-ref-{}", std::process::id()));
+    let clean_ref = reference(&p, &layout, &ref_dir).unwrap_or_else(|e| panic!("reference: {e}"));
     let mut bad = Vec::new();
     let Run {
         report: r,
         engine_log,
-    } = e2e(&p, "clean", 18760, &layout, None, false).unwrap_or_else(|e| panic!("clean: {e}"));
+    } = e2e(&p, "clean", 18760, &layout, None, false, Some(&clean_ref))
+        .unwrap_or_else(|e| panic!("clean: {e}"));
     println!("clean: {r}");
     let f = failures(&r);
     let decode_fail: Vec<&String> = f
@@ -499,6 +591,22 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
     check(
         decode_fail.is_empty(),
         format!("decode / receiver checks failed: {decode_fail:?}"),
+    );
+    check(
+        r["receiver"]["alphaRoundTripMode"] == "differential",
+        format!(
+            "alpha round trip mode {}, not differential",
+            r["receiver"]["alphaRoundTripMode"]
+        ),
+    );
+    check(
+        r["receiver"]["alphaRoundTripReference"]["byStep"]
+            .as_array()
+            .is_some_and(|a| a.len() == 16),
+        format!(
+            "no reference block in the report: {}",
+            r["receiver"]["alphaRoundTripReference"]
+        ),
     );
     check(
         r["unreadable"] == 0,
@@ -532,9 +640,11 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         "the engine saw a sender stall".into(),
     );
     eprintln!(
-        "clean: alpha round trip max error {} LSB over {} cells; lag band {} ms (limit {}); failures {f:?}",
+        "clean: alpha round trip ({}) max error {} LSB over {} cells, by step {}; lag band {} ms (limit {}); failures {f:?}",
+        r["receiver"]["alphaRoundTripMode"],
         r["receiver"]["alphaRoundTripMaxErr"],
         r["receiver"]["alphaRoundTripChecked"],
+        r["receiver"]["alphaRoundTripByStep"],
         r["lagBandMs"],
         r["lagBandLimitMs"]
     );
@@ -606,6 +716,19 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
     ];
     let only: Option<Vec<String>> = env("NOPLAYOUT_NDI_ORACLE_FAULTS")
         .map(|v| v.split(',').map(|s| s.trim().to_owned()).collect());
+    // The fault cases run FILL + KEY: their reference (the round trip is set aside for them,
+    // but the receiver still judges and reports it differentially).
+    let fault_ref = if layout == "fill-key" {
+        Some(clean_ref.clone())
+    } else {
+        match reference(&p, "fill-key", &ref_dir) {
+            Ok(f) => Some(f),
+            Err(e) => {
+                bad.push(format!("reference fill-key: {e}"));
+                None
+            }
+        }
+    };
     for (i, (tag, kind, freeze, detector, strict_set)) in cases.iter().enumerate() {
         if only.as_ref().is_some_and(|o| !o.iter().any(|x| x == tag)) {
             continue;
@@ -618,7 +741,15 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
             }
         });
         let fault = inject.map(|s| (fault_exe.as_path(), s));
-        let run = match e2e(&p, tag, 18761 + i as u16, "fill-key", fault, *freeze) {
+        let run = match e2e(
+            &p,
+            tag,
+            18761 + i as u16,
+            "fill-key",
+            fault,
+            *freeze,
+            fault_ref.as_deref(),
+        ) {
             Ok(r) => r,
             Err(e) => {
                 bad.push(format!("{tag}: {e}"));
