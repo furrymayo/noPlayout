@@ -82,6 +82,8 @@ fn beat(s: &mut ChannelState, conn: u64) {
             raf_count: 0,
             lag_ms: 0.,
             last_applied_seq: s.last_seq(),
+            accepted_seq: None,
+            outstanding: None,
         },
     );
 }
@@ -369,12 +371,15 @@ fn eligibility_requires_current_sequence_sync_fresh_beat_control_health_and_no_d
     program(&mut s, 1);
     let seq = s.last_seq();
     let instances = s.instances();
-    assert_eq!(eligibility(None, seq, true, &instances), NotReady);
+    assert_eq!(eligibility(None, seq, true, &instances, &[]), NotReady);
     let page = s.pages()[0].clone();
-    assert_eq!(eligibility(Some(&page), seq, true, &instances), NotReady);
+    assert_eq!(
+        eligibility(Some(&page), seq, true, &instances, &[]),
+        NotReady
+    );
     beat(&mut s, 1);
     let page = s.pages()[0].clone();
-    assert_eq!(eligibility(Some(&page), seq, true, &instances), Exact);
+    assert_eq!(eligibility(Some(&page), seq, true, &instances, &[]), Exact);
     for fault in 0..6 {
         let mut p = page.clone();
         let mut control = true;
@@ -386,13 +391,16 @@ fn eligibility_requires_current_sequence_sync_fresh_beat_control_health_and_no_d
             4 => control = false,
             _ => p.recovery.clear(),
         };
-        assert_eq!(eligibility(Some(&p), seq, control, &instances), NotReady);
+        assert_eq!(
+            eligibility(Some(&p), seq, control, &instances, &[]),
+            NotReady
+        );
     }
     custom(&mut s, "hideMessage", json!({}));
     let seq = s.last_seq();
     let page = s.pages()[0].clone();
     assert_eq!(
-        eligibility(Some(&page), seq, true, &instances),
+        eligibility(Some(&page), seq, true, &instances, &[]),
         NotReady,
         "old Synced and old Beat cannot prove catchup"
     );
@@ -403,11 +411,13 @@ fn eligibility_requires_current_sequence_sync_fresh_beat_control_health_and_no_d
             raf_count: 0,
             lag_ms: 0.,
             last_applied_seq: seq,
+            accepted_seq: None,
+            outstanding: None,
         },
     );
     let page = s.pages()[0].clone();
     assert_eq!(
-        eligibility(Some(&page), seq, true, &instances),
+        eligibility(Some(&page), seq, true, &instances, &[]),
         Exact,
         "a live action after the rebuild exposes nothing"
     );
@@ -421,12 +431,159 @@ fn eligibility_requires_current_sequence_sync_fresh_beat_control_health_and_no_d
     let instances = s.instances();
     let page = s.pages()[0].clone();
     assert_eq!(
-        eligibility(Some(&page), seq, true, &instances),
+        eligibility(Some(&page), seq, true, &instances, &[]),
         ReadyInexact
     );
     assert!(ReadyInexact.promotable() && Exact.promotable() && !NotReady.promotable());
     assert_eq!(
         standby_indicator(ReadyInexact, Some(&page), &instances),
         "Standby: ready — not exact for Scorebug timed message"
+    );
+}
+
+/// A beat that carries ADR 0079's progress fields (or not, for an older page).
+fn beat_with(s: &mut ChannelState, conn: u64, applied: u64, progress: Option<(u64, Vec<u64>)>) {
+    s.page(
+        conn,
+        HostUp::Beat {
+            n: 2,
+            raf_count: 0,
+            lag_ms: 0.,
+            last_applied_seq: applied,
+            accepted_seq: progress.as_ref().map(|p| p.0),
+            outstanding: progress.map(|p| p.1),
+        },
+    );
+}
+fn play(s: &mut ChannelState) -> u64 {
+    s.dispatch(Command::Play {
+        target: Target::Layer(10),
+        delta: None,
+        goto: None,
+        skip_animation: false,
+    })
+    .unwrap()
+    .0
+    .seq
+}
+/// A standby page (conn 1) registered after `load` and synced at it, then a `playAction` the
+/// page has accepted but not finished: `(state, play seq)`.
+fn mid_action(message: bool) -> (ChannelState, u64) {
+    let mut s = state();
+    load(&mut s, scorebug(), json!({"clockRunning":false}));
+    if message {
+        custom(&mut s, "showMessage", json!({"autoHideSeconds":2}));
+    }
+    program(&mut s, 1);
+    s.page(1, HostUp::Synced { seq: s.last_seq() });
+    let p = play(&mut s);
+    (s, p)
+}
+#[test]
+fn a_standby_still_running_an_action_the_active_has_not_finished_is_eligible() {
+    use StandbyEligibility::*;
+    for (message, want) in [(false, Exact), (true, ReadyInexact)] {
+        let (mut s, p) = mid_action(message);
+        beat_with(&mut s, 1, p - 1, Some((p, vec![p])));
+        let page = s.pages()[0].clone();
+        let instances = s.instances();
+        // The play is older than the grace (settled = p) and the active has not answered it.
+        let in_flight = s.in_flight(std::time::Instant::now());
+        assert!(in_flight.contains(&p), "{in_flight:?}");
+        assert_eq!(
+            eligibility(Some(&page), p, true, &instances, &in_flight),
+            want,
+            "message={message}: fidelity decides Exact vs Ready-inexact exactly as before"
+        );
+        // Every other condition still applies: a stale beat is Not ready with the fields too.
+        let mut stale = page.clone();
+        stale.beat_age_ms = 500;
+        assert_eq!(
+            eligibility(Some(&stale), p, true, &instances, &in_flight),
+            NotReady
+        );
+        let mut control = page.clone();
+        control.synced_seq = None;
+        assert_eq!(
+            eligibility(Some(&control), p, true, &instances, &in_flight),
+            NotReady
+        );
+    }
+}
+#[test]
+fn an_outstanding_seq_the_active_finished_past_the_grace_makes_the_standby_behind() {
+    use StandbyEligibility::*;
+    let (mut s, p) = mid_action(false);
+    beat_with(&mut s, 1, p - 1, Some((p, vec![p])));
+    let page = s.pages()[0].clone();
+    let instances = s.instances();
+    // Committed less than 500 ms ago: still in flight, the standby may still be running it.
+    assert_eq!(eligibility(Some(&page), p, true, &instances, &[p]), Exact);
+    // Committed more than 500 ms ago: `in_flight` no longer lists it; the standby is behind.
+    assert_eq!(eligibility(Some(&page), p, true, &instances, &[]), NotReady);
+    // An outstanding seq newer than the settled seq is inside the grace: not judged. Only the
+    // older one (p) must be in flight.
+    beat_with(&mut s, 1, p - 1, Some((p + 1, vec![p, p + 1])));
+    let page = s.pages()[0].clone();
+    assert_eq!(
+        eligibility(Some(&page), p, true, &instances, &[]),
+        NotReady,
+        "p finished on the channel more than the grace ago and is still running here"
+    );
+    assert_eq!(
+        eligibility(Some(&page), p, true, &instances, &[p]),
+        Exact,
+        "p + 1 is newer than the settled seq: not judged"
+    );
+}
+#[test]
+fn a_standby_that_has_not_accepted_the_settled_seq_is_not_ready() {
+    use StandbyEligibility::*;
+    let (mut s, p) = mid_action(false);
+    // Accepted only up to p - 1 (replaying, or the action has not reached it): Not ready.
+    beat_with(&mut s, 1, p - 1, Some((p - 1, vec![])));
+    let page = s.pages()[0].clone();
+    let instances = s.instances();
+    assert_eq!(
+        eligibility(Some(&page), p, true, &instances, &[p]),
+        NotReady
+    );
+}
+#[test]
+fn a_beat_without_the_progress_fields_follows_the_applied_seq_rule_exactly() {
+    use StandbyEligibility::*;
+    let (mut s, p) = mid_action(false);
+    let instances = s.instances();
+    // An older page, or one past 16 outstanding seqs (it omits both fields): today's rule.
+    beat_with(&mut s, 1, p - 1, None);
+    let page = s.pages()[0].clone();
+    assert_eq!(
+        eligibility(Some(&page), p, true, &instances, &[p]),
+        NotReady,
+        "applied < settled with no progress fields is behind, in flight or not"
+    );
+    beat_with(&mut s, 1, p, None);
+    let page = s.pages()[0].clone();
+    assert_eq!(eligibility(Some(&page), p, true, &instances, &[]), Exact);
+    // One field without the other is treated as neither.
+    s.page(
+        1,
+        HostUp::Beat {
+            n: 3,
+            raf_count: 0,
+            lag_ms: 0.,
+            last_applied_seq: p - 1,
+            accepted_seq: Some(p),
+            outstanding: None,
+        },
+    );
+    let page = s.pages()[0].clone();
+    assert_eq!(
+        (page.accepted_seq, page.outstanding.as_deref()),
+        (None, None)
+    );
+    assert_eq!(
+        eligibility(Some(&page), p, true, &instances, &[p]),
+        NotReady
     );
 }

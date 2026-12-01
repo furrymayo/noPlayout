@@ -685,12 +685,15 @@ impl Supervisor {
                     return self.poison(seq).await;
                 }
                 K3bStep::K3a => return self.fail(Failure::K3a).await,
-                // The active recovered inside the window: a slow action, not a poison one.
-                K3bStep::Recovered | K3bStep::Wait => {
+                // The active is within its beat deadline again (it beats, or a load moved the
+                // line to 2 s while it is still silent): a slow action, not a poison one.
+                K3bStep::Cleared | K3bStep::Wait => {
                     tracing::info!(
                         seq,
                         watched_ms = seen.elapsed().as_millis() as u64,
-                        "the active page beats again; no failure"
+                        silent_ms = silent.as_millis() as u64,
+                        deadline_ms = deadline.as_millis() as u64,
+                        "the active page is within its beat deadline again; no failure"
                     );
                 }
             }
@@ -798,7 +801,7 @@ impl Supervisor {
             .as_ref()
             .map(|v| self.standby_eligibility(v))
             .unwrap_or_default();
-        let ready = standby.promotable() && kind != Failure::K3b;
+        let ready = promotable(kind, standby);
         if !ready && let (Some(v), Some(s)) = (&channel, &self.standby) {
             // Why the standby was passed over: the operator's first question after a cold path.
             let page = v.pages.iter().find(|p| p.inc == Some(s.inc));
@@ -807,7 +810,8 @@ impl Supervisor {
                 ?standby,
                 last_seq = v.last_seq,
                 settled_seq = v.settled_seq,
-                page = ?page.map(|p| (p.role, p.diverged, p.synced_seq, p.last_applied_seq, p.last_beat, p.beat_age_ms, p.recovery.len())),
+                in_flight = ?v.in_flight,
+                page = ?page.map(|p| (p.role, p.diverged, p.synced_seq, p.last_applied_seq, p.accepted_seq, p.outstanding.as_deref(), p.last_beat, p.beat_age_ms, p.recovery.len())),
                 instances = ?v.instances.iter().map(|i| (i.generation, i.cued)).collect::<Vec<_>>(),
                 exited = s.handle.has_exited(),
                 pong_age_ms = s.handle.pong_age().as_millis() as u64,
@@ -1145,10 +1149,13 @@ impl Supervisor {
         let e = crate::recovery::eligibility(
             page.as_ref(),
             // An action dispatched within the grace is in flight to a live standby, not a
-            // standby that is behind (§2.13.3a lists rebuilding, not Synced, not beating).
+            // standby that is behind (§2.13.3a lists rebuilding, not Synced, not beating); so is
+            // an older action the standby is still running while the active has not finished it
+            // either (ADR 0079).
             view.settled_seq,
             !s.handle.has_exited() && s.handle.pong_age() < PONG_DEADLINE,
             &view.instances,
+            &view.in_flight,
         );
         if tolerated && e == crate::recovery::StandbyEligibility::Exact {
             crate::recovery::StandbyEligibility::ReadyInexact
@@ -1300,6 +1307,13 @@ fn startup_failure(ui_latency: Duration) -> Failure {
     }
 }
 
+/// Whether `kind` takes the warm path onto a standby of eligibility `standby` (the loop guard
+/// is judged apart): Exact and Ready-inexact are promotable; Not ready never is; K3b never is,
+/// whatever the standby reads, since the action froze every replica (ADR 0067, ADR 0079).
+fn promotable(kind: Failure, standby: crate::recovery::StandbyEligibility) -> bool {
+    standby.promotable() && kind != Failure::K3b
+}
+
 /// The standby page against a K3b candidate action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Standby {
@@ -1314,8 +1328,10 @@ struct Standby {
 enum K3bStep {
     /// Inside the window: rule later.
     Wait,
-    /// The active page beats again: a slow action, no failure.
-    Recovered,
+    /// The active page is within its beat deadline again: it beats, or a `load` dispatched
+    /// mid-watch moved the line to 2 s while it is still silent (the next tick judges it against
+    /// that line). A slow action, no failure.
+    Cleared,
     /// Fail the active as K3a: the standby got past the action, kept beating through the
     /// window, or has no page.
     K3a,
@@ -1324,16 +1340,16 @@ enum K3bStep {
 }
 
 /// K3b's ruling (§2.13.1, D-030, ADR 0067 §1): the window ends when the active page has been
-/// silent for `deadline` + `K3B_WINDOW`. Before that only the active recovering or the standby
-/// getting past the action decides. `active_silent` is `None` once the active is within its
-/// deadline again; `standby` is `None` if the standby has no page on the bus.
+/// silent for `deadline` + `K3B_WINDOW`. Before that only the active clearing its deadline or
+/// the standby getting past the action decides. `active_silent` is `None` once the active is
+/// within its deadline again; `standby` is `None` if the standby has no page on the bus.
 fn k3b_step(
     active_silent: Option<Duration>,
     deadline: Duration,
     standby: Option<Standby>,
 ) -> K3bStep {
     let Some(silent) = active_silent else {
-        return K3bStep::Recovered;
+        return K3bStep::Cleared;
     };
     match standby {
         None | Some(Standby { before: false, .. }) => K3bStep::K3a,
@@ -1516,7 +1532,7 @@ mod tests {
         };
         assert_eq!(
             k3_outcome(&active, &standby, 500),
-            Some((700, K3bStep::Recovered))
+            Some((700, K3bStep::Cleared))
         );
         // Recovering late in the window is still no failure.
         let active = Lane {
@@ -1529,7 +1545,7 @@ mod tests {
         };
         assert_eq!(
             k3_outcome(&active, &standby, 500),
-            Some((1_500, K3bStep::Recovered))
+            Some((1_500, K3bStep::Cleared))
         );
     }
 
@@ -1604,5 +1620,129 @@ mod tests {
             k3b_step(Some(Duration::from_millis(600)), BEAT_DEADLINE, None),
             K3bStep::K3a
         );
+    }
+
+    /// ADR 0079: a poison action still ends in K3b, and K3b never promotes; a standby that keeps
+    /// beating through the window with the action still outstanding is K3a, and eligible (the
+    /// action is in flight on the channel), so that K3a is a warm promotion.
+    #[test]
+    fn a_poison_action_is_still_k3b_and_a_beating_standby_at_the_window_end_promotes_warm() {
+        use crate::hostbus::state::*;
+        use crate::hostbus::wire::*;
+        use crate::recovery::{StandbyEligibility, eligibility};
+        let hung = || Lane {
+            silent: 0..60_000,
+            applies: None,
+        };
+        assert_eq!(
+            k3_outcome(&hung(), &hung(), 500),
+            Some((1_500, K3bStep::K3b))
+        );
+        for e in [
+            StandbyEligibility::Exact,
+            StandbyEligibility::ReadyInexact,
+            StandbyEligibility::NotReady,
+        ] {
+            assert!(!promotable(Failure::K3b, e), "{e:?}");
+        }
+        assert!(!promotable(Failure::K3a, StandbyEligibility::NotReady));
+        let beating = Lane {
+            silent: 0..300,
+            applies: None,
+        };
+        assert_eq!(
+            k3_outcome(&hung(), &beating, 500),
+            Some((1_500, K3bStep::K3a))
+        );
+        // The channel behind that K3a: both pages hold the graphic live, the play unanswered.
+        let mut s = ChannelState::new("1", crate::time::TimeSource::with_run("r".into()));
+        let reg = |inc, tok: &str| Register {
+            channel: "1".into(),
+            role: Role::Program,
+            host_version: "t".into(),
+            last_seq: None,
+            inc: Some(inc),
+            token: Some(tok.into()),
+        };
+        let a = s.new_incarnation("ta".into());
+        s.register(1, true, &reg(a, "ta")).unwrap();
+        s.promote(a);
+        let b = s.new_incarnation("tb".into());
+        s.register(2, true, &reg(b, "tb")).unwrap();
+        let (d, _) = s
+            .dispatch(Command::Load {
+                layer: 10,
+                graphic_url: "u".into(),
+                data: None,
+                cued: false,
+            })
+            .unwrap();
+        let ok = |seq| {
+            HostUp::Result(PageResult {
+                seq,
+                instance_id: d.instance_id.clone(),
+                generation: d.generation,
+                status_code: 200,
+                status_message: None,
+                current_step: None,
+                payload: None,
+                replay: false,
+            })
+        };
+        s.page(1, ok(d.seq));
+        s.page(2, ok(d.seq));
+        s.page(2, HostUp::Synced { seq: d.seq });
+        let (p, _) = s
+            .dispatch(Command::Play {
+                target: Target::Layer(10),
+                delta: None,
+                goto: None,
+                skip_animation: false,
+            })
+            .unwrap();
+        s.page(
+            2,
+            HostUp::Beat {
+                n: 1,
+                raf_count: 0,
+                lag_ms: 0.,
+                last_applied_seq: d.seq,
+                accepted_seq: Some(p.seq),
+                outstanding: Some(vec![p.seq]),
+            },
+        );
+        let now = Instant::now();
+        let page = s.pages().into_iter().find(|x| x.conn_id == 2).unwrap();
+        let e = eligibility(Some(&page), p.seq, true, &s.instances(), &s.in_flight(now));
+        assert_eq!(e, StandbyEligibility::Exact);
+        assert!(
+            promotable(Failure::K3a, e),
+            "K3a onto the beating standby is warm"
+        );
+        // The same standby silent on the action (a poison): never eligible.
+        let mut stale = page.clone();
+        stale.beat_age_ms = 600;
+        assert_eq!(
+            eligibility(Some(&stale), p.seq, true, &s.instances(), &s.in_flight(now)),
+            StandbyEligibility::NotReady
+        );
+    }
+
+    #[test]
+    fn a_load_dispatched_mid_watch_clears_the_watch_against_the_2_s_line_without_a_beat() {
+        // The active has been silent 900 ms when a `load` moves its deadline to 2 s: it is
+        // within the deadline again although no beat arrived, so the watch closes as Cleared
+        // (the log names the silence and the line). The next tick judges it against 2 s.
+        let silent = Duration::from_millis(900);
+        let stuck = Some(Standby {
+            before: true,
+            stale: true,
+        });
+        let stalled = silent > BEAT_DEADLINE_LOADING;
+        assert_eq!(
+            k3b_step(stalled.then_some(silent), BEAT_DEADLINE_LOADING, stuck),
+            K3bStep::Cleared
+        );
+        assert_eq!(k3b_step(Some(silent), BEAT_DEADLINE, stuck), K3bStep::Wait);
     }
 }

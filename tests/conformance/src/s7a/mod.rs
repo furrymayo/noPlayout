@@ -14,8 +14,11 @@
 //! Kinds: K1 (`kill-renderer`), K2 (SIGKILL of the active renderer's render subprocess), K2g
 //! (SIGSTOP of its GPU process, with the oracle's rAF advancing) and K2g-static (the same on a
 //! static scene, rAF stopped: detection only), K3a (`hang 3000`), K4 (`hang-ui 1500`), cold (K1
-//! with `NOPLAYOUT_STANDBY=0`). `t0` for the `ctl` kinds is taken before the request, so the
-//! outage includes the request (an upper bound).
+//! with `NOPLAYOUT_STANDBY=0`), and kill-mid-intro (ADR 0079: K2 800 ms into the Basketball
+//! matchup's ≈ 1.4 s intro, on a low layer under the oracle; the run must take the warm path
+//! and the `playAction` must still commit 200 with `currentStep: 0` from the promoted page).
+//! `t0` for the `ctl` kinds is taken before the request, so the outage includes the request (an
+//! upper bound).
 //!
 //! Every number is labelled provisional unless `--reference` is given; `m1-timing.command`
 //! passes it only on the reference machine (an M2 Mac mini in the GUI session, D-020/D-021).
@@ -33,6 +36,11 @@ use std::time::{Duration, Instant};
 
 pub const PROBE_LAYER: &str = "50";
 pub const ORACLE_LAYER: &str = "40";
+/// The full-screen matchup of the kill-mid-intro kinds: under the on-air set and the patches.
+pub const MATCHUP_LAYER: &str = "5";
+/// How far into the matchup's ≈ 1,400 ms intro the kill-mid-intro kinds kill (ADR 0079).
+#[cfg(unix)]
+pub const MID_INTRO: Duration = Duration::from_millis(800);
 /// The probe's load data; patch P carries its FNV-1a hash.
 pub const PROBE_DATA: &str = r#"{"s7a":1}"#;
 /// `bump`s sent to the probe before the first injection.
@@ -64,10 +72,20 @@ pub enum Kind {
     K3a,
     K4,
     Cold,
+    /// ADR 0079: K2 [`MID_INTRO`] into the matchup's intro; the warm path is required.
+    KillMidIntro,
+    /// The same with K1 (`kill-renderer`); a conformance case, not a default S7a kind.
+    KillMidIntroK1,
+    /// ADR 0079 × D-030: `hang 3000` on the active alone, [`MID_INTRO`] into the `long-intro`
+    /// fixture's 4 s intro. K3a with the play outstanding on both pages opens the 1 s watch;
+    /// the standby keeps beating, so the window ends K3a (not K3b) and the warm path lands on
+    /// the standby still running the intro. A conformance case, not a default S7a kind.
+    K3aMidIntro,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    /// The kinds a run measures by default (`--kinds` names any of [`Kind::KNOWN`]).
+    pub const ALL: [Kind; 8] = [
         Kind::K1,
         Kind::K2,
         Kind::K2g,
@@ -75,6 +93,19 @@ impl Kind {
         Kind::K3a,
         Kind::K4,
         Kind::Cold,
+        Kind::KillMidIntro,
+    ];
+    pub const KNOWN: [Kind; 10] = [
+        Kind::K1,
+        Kind::K2,
+        Kind::K2g,
+        Kind::K2gStatic,
+        Kind::K3a,
+        Kind::K4,
+        Kind::Cold,
+        Kind::KillMidIntro,
+        Kind::KillMidIntroK1,
+        Kind::K3aMidIntro,
     ];
 
     pub fn label(self) -> &'static str {
@@ -86,11 +117,14 @@ impl Kind {
             Kind::K3a => "K3a",
             Kind::K4 => "K4",
             Kind::Cold => "cold",
+            Kind::KillMidIntro => "kill-mid-intro",
+            Kind::KillMidIntroK1 => "kill-mid-intro-k1",
+            Kind::K3aMidIntro => "k3a-mid-intro",
         }
     }
 
     fn parse(s: &str) -> Option<Kind> {
-        Kind::ALL
+        Kind::KNOWN
             .into_iter()
             .find(|k| k.label().eq_ignore_ascii_case(s))
     }
@@ -98,20 +132,40 @@ impl Kind {
     /// The supervisor record this injection must produce.
     pub fn record(self) -> &'static str {
         match self {
-            Kind::K1 | Kind::Cold => "K1",
-            Kind::K2 => "K2",
+            Kind::K1 | Kind::Cold | Kind::KillMidIntroK1 => "K1",
+            Kind::K2 | Kind::KillMidIntro => "K2",
             Kind::K2g | Kind::K2gStatic => "K2g",
-            Kind::K3a => "K3a",
+            Kind::K3a | Kind::K3aMidIntro => "K3a",
             Kind::K4 => "K4",
         }
     }
 
-    /// PLAN §2.13.5's fail line, ms (warm K1 > 500, warm K3a/K4 > 1,000). K2/K2g have none of
-    /// their own; the cold path is best effort (D-015 Q1).
+    /// PLAN §2.13.5's fail line, ms (warm K1 > 500, warm K3a/K4 > 1,000, warm K3a with an
+    /// action outstanding > 2,000). K2/K2g have none of their own; the cold path is best effort
+    /// (D-015 Q1). The kill-mid-intro kinds exist to show the warm path is taken, so they are
+    /// judged on the warm K1 line (ADR 0079). `k3a-mid-intro`: with the play outstanding on
+    /// both pages, D-030 rules K3a at the end of the 1 s window, ≈ 1.5 s of active silence plus
+    /// up to one 100 ms tick, by design (ADR 0067); its line is the K3a line plus that window
+    /// (1,000 + 1,000 ms), which is also the 2 s warm bound D-015 Q1 approved (ADR 0079).
     pub fn fail_line_ms(self) -> Option<f64> {
         match self {
-            Kind::K1 => Some(500.0),
+            Kind::K1 | Kind::KillMidIntro | Kind::KillMidIntroK1 => Some(500.0),
             Kind::K3a | Kind::K4 => Some(1000.0),
+            Kind::K3aMidIntro => Some(2000.0),
+            _ => None,
+        }
+    }
+
+    /// The mid-intro kinds (ADR 0079): the graphic they interrupt, under `fixtures/`'s parent
+    /// for the repo-only `long-intro` fixture. The kit mirrors that path (`cargo xtask kit`):
+    /// a new repo-only mid-intro fixture must be added to the kit too.
+    #[cfg(unix)]
+    fn mid_intro_graphic(self) -> Option<&'static str> {
+        match self {
+            Kind::KillMidIntro | Kind::KillMidIntroK1 => {
+                Some("basketball-ograf-package/bball-matchup")
+            }
+            Kind::K3aMidIntro => Some("../tests/conformance/fixtures/long-intro"),
             _ => None,
         }
     }
@@ -150,6 +204,10 @@ pub struct Channel {
     pub e: Engine,
     tail: Tail,
     pub frames: Vec<Frame>,
+    /// The repository's (or the kit's) `fixtures/`, for injections that load a graphic
+    /// (unix-only injection code reads it).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fixtures: PathBuf,
 }
 
 impl Channel {
@@ -196,6 +254,7 @@ impl Channel {
             e,
             tail: Tail::with(&dump, extra),
             frames: Vec::new(),
+            fixtures: p.fixtures.clone(),
         })
     }
 
@@ -466,9 +525,237 @@ pub fn signal(pid: u32, sig: &str) -> Result<(), String> {
     }
 }
 
-/// Inject `kind` into the active renderer. Returns `t0` and a stopped process to reap after.
+/// SIGKILL every pid, never stopping at one that is already gone: a CEF renderer has two
+/// `--type=renderer` helpers and one can end on its own between the listing and the kill
+/// (M2-mini run 20261130T204303Z). Returns (killed, gone).
 #[cfg(unix)]
-pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
+fn kill_all(pids: &[u32]) -> (Vec<u32>, Vec<u32>) {
+    let mut killed = Vec::new();
+    let mut gone = Vec::new();
+    for &p in pids {
+        match signal(p, "-KILL") {
+            Ok(()) => killed.push(p),
+            Err(_) => gone.push(p),
+        }
+    }
+    (killed, gone)
+}
+
+/// Each pid with the `--renderer-client-id=<n>` from its command line (empty when it has none:
+/// CI linux's zygote-forked renderers keep the zygote's line), to name a vanished helper.
+#[cfg(unix)]
+fn client_ids(pids: &[u32]) -> Vec<(u32, String)> {
+    let rows = ps_rows();
+    pids.iter()
+        .map(|&p| {
+            let id = rows
+                .iter()
+                .find(|(c, _, _)| *c == p)
+                .and_then(|(_, _, cmd)| {
+                    cmd.split_whitespace()
+                        .find_map(|a| a.strip_prefix("--renderer-client-id="))
+                })
+                .unwrap_or_default()
+                .to_owned();
+            (p, id)
+        })
+        .collect()
+}
+
+/// What an injection leaves behind: `t0`, a stopped process to reap after, and the action the
+/// injection interrupted, whose result is checked once the picture is back.
+pub struct Injected {
+    pub t0: u64,
+    pub stopped: Option<u32>,
+    pub interrupted: Option<Interrupted>,
+}
+
+/// The action a mid-intro injection interrupted (ADR 0079), with what was true at `t0`.
+pub struct Interrupted {
+    pub play: std::thread::JoinHandle<Result<Value, String>>,
+    /// The `play` request had not returned when the injection landed: the intro was running.
+    pub pending_at_kill: bool,
+    /// The standby's `lastAppliedSeq` was below the play's seq then: it was mid-intro too.
+    pub standby_before_at_kill: Option<bool>,
+    /// `kill-mid-intro`: how many supervisor records there were when the render helpers were
+    /// listed (before the play); a record from that index on with `detectedNs < t0` is the
+    /// active's renderer ending on its own, not the injection. 0 for the other kinds.
+    pub records_before: usize,
+    /// `kill-mid-intro`: the render helpers listed before the play, with their
+    /// `--renderer-client-id`. Empty for the other kinds.
+    pub listed: Vec<(u32, String)>,
+    /// `kill-mid-intro`: listed helpers whose kill failed (already gone). Empty otherwise.
+    pub gone: Vec<u32>,
+    /// `kill-mid-intro`: listed helpers the kill reached. Empty for the other kinds.
+    pub killed: Vec<u32>,
+}
+
+impl Injected {
+    #[cfg(unix)]
+    fn at(t0: u64) -> Injected {
+        Injected {
+            t0,
+            stopped: None,
+            interrupted: None,
+        }
+    }
+}
+
+/// The render subprocesses of the active renderer, for a K2.
+#[cfg(unix)]
+fn render_processes(ch: &Channel) -> Result<Vec<u32>, String> {
+    let pid = ch.sup()["activePid"]
+        .as_u64()
+        .map(|p| p as u32)
+        .ok_or("no active renderer pid".to_string())?;
+    let pids = helpers(pid, "renderer");
+    if pids.is_empty() {
+        return Err(format!(
+            "no render subprocess under the active renderer; {}",
+            tree_text(pid)
+        ));
+    }
+    Ok(pids)
+}
+
+/// The mid-intro kinds (ADR 0079): put the graphic on [`MATCHUP_LAYER`] (a fresh load, so every
+/// run starts its intro at step 0), wait until the standby holds it too, `play` it, and
+/// [`MID_INTRO`] later hit the active alone (K2: its render subprocess; K1: the whole renderer;
+/// K3a: `hang 3000`, a control-socket fault on the active renderer, never a journaled action,
+/// so the standby never runs it). The `play` is still unanswered then: the promoted page must
+/// answer it. Whether it really was is recorded (`pending_at_kill`) and judged.
+#[cfg(unix)]
+fn inject_mid_intro(ch: &Channel, kind: Kind) -> Result<Injected, String> {
+    let dir = ch
+        .fixtures
+        .join(kind.mid_intro_graphic().ok_or("not a mid-intro kind")?);
+    if !dir.is_dir() {
+        return Err(format!(
+            "{}: the {} fixture is not here (a repo-only conformance fixture)",
+            dir.display(),
+            kind.label()
+        ));
+    }
+    let m = ch.e.import(&dir)?;
+    ch.ctl_ok(&["load", MATCHUP_LAYER, &m])?;
+    // The standby loads it too; a kill before it has is today's "behind", not this kind's case.
+    let caught_up = |v: &Value| {
+        let last = v["lastSeq"].as_u64().unwrap_or(0);
+        let sb = v["standbyInc"].as_u64();
+        v["standbyReady"] == true
+            && v["pages"].as_array().is_some_and(|ps| {
+                ps.iter().any(|p| {
+                    p["inc"].as_u64() == sb
+                        && p["role"] == "program"
+                        && p["syncedSeq"]
+                            .as_u64()
+                            .unwrap_or(0)
+                            .max(p["lastAppliedSeq"].as_u64().unwrap_or(0))
+                            >= last
+                })
+            })
+    };
+    let t = Instant::now();
+    while !caught_up(&ch.sup()) {
+        if t.elapsed() > Duration::from_secs(15) {
+            return Err(format!(
+                "the standby did not catch up with the matchup load within 15 s: {}",
+                ch.e.diagnose()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Found before the play so the kill lands on time (ps takes tens of ms). Their client ids,
+    // the active's pid and the record count are read here too, for a helper gone at the kill.
+    let (active, listed, records_before) = if kind == Kind::KillMidIntro {
+        let v = ch.sup();
+        let active = v["activePid"]
+            .as_u64()
+            .map(|p| p as u32)
+            .ok_or("no active renderer pid".to_string())?;
+        let pids = helpers(active, "renderer");
+        if pids.is_empty() {
+            return Err(format!(
+                "no render subprocess under the active renderer; {}",
+                tree_text(active)
+            ));
+        }
+        let n = v["records"].as_array().map_or(0, Vec::len);
+        (active, client_ids(&pids), n)
+    } else {
+        (0, vec![], 0)
+    };
+    let pids: Vec<u32> = listed.iter().map(|(p, _)| *p).collect();
+    let standby_inc = ch.sup()["standbyInc"].as_u64();
+    let started = Instant::now();
+    let play = ch.e.ctl_in_background(&["play", MATCHUP_LAYER]);
+    std::thread::sleep(MID_INTRO.saturating_sub(started.elapsed()));
+    let t0 = now_ns();
+    let (killed, gone) = match kind {
+        Kind::KillMidIntro => {
+            // A helper listed before the play can have ended on its own by now; kill the rest
+            // and judge the run as usual. Nothing killed means no injection happened.
+            let (killed, gone) = kill_all(&pids);
+            if killed.is_empty() {
+                return Err(format!(
+                    "kill-mid-intro: every listed render pid had exited before the kill \
+                     (listed {listed:?}); {}",
+                    tree_text(active)
+                ));
+            }
+            if !gone.is_empty() {
+                let ids: Vec<&str> = listed
+                    .iter()
+                    .filter(|(p, _)| gone.contains(p))
+                    .map(|(_, id)| id.as_str())
+                    .collect();
+                eprintln!(
+                    "s7a: kill-mid-intro: render pid(s) {gone:?} (client ids {ids:?}) had exited \
+                     before the kill; killed {killed:?}"
+                );
+            }
+            (killed, gone)
+        }
+        Kind::K3aMidIntro => {
+            ch.e.ctl(&["hang", "3000"])?;
+            (vec![], vec![])
+        }
+        _ => {
+            ch.e.ctl(&["kill-renderer"])?;
+            (vec![], vec![])
+        }
+    };
+    // Read right after the injection: a `play` already answered would make this a run after
+    // the intro, not inside it; a standby already past the play is not mid-intro either. The
+    // bus's own view (`inspect`) is live; the supervisor's is published per 100 ms tick and
+    // can trail the load by one seq.
+    let pending_at_kill = !play.is_finished();
+    let v = ch.e.ctl(&["inspect"]).unwrap_or(Value::Null);
+    let play_seq = v["lastSeq"].as_u64().unwrap_or(0);
+    let standby_before_at_kill = standby_inc.and_then(|sb| {
+        v["pages"].as_array()?.iter().find_map(|p| {
+            (p["inc"].as_u64() == Some(sb) && p["role"] == "program")
+                .then(|| p["lastAppliedSeq"].as_u64().unwrap_or(0) < play_seq)
+        })
+    });
+    Ok(Injected {
+        t0,
+        stopped: None,
+        interrupted: Some(Interrupted {
+            play,
+            pending_at_kill,
+            standby_before_at_kill,
+            records_before,
+            listed,
+            gone,
+            killed,
+        }),
+    })
+}
+
+/// Inject `kind` into the active renderer.
+#[cfg(unix)]
+pub fn inject(ch: &Channel, kind: Kind) -> Result<Injected, String> {
     let active = || {
         ch.sup()["activePid"]
             .as_u64()
@@ -479,33 +766,27 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
         Kind::K1 | Kind::Cold => {
             let t0 = now_ns();
             ch.e.ctl(&["kill-renderer"])?;
-            Ok((t0, None))
+            Ok(Injected::at(t0))
         }
         Kind::K3a => {
             let t0 = now_ns();
             ch.e.ctl(&["hang", "3000"])?;
-            Ok((t0, None))
+            Ok(Injected::at(t0))
         }
         Kind::K4 => {
             let t0 = now_ns();
             ch.e.ctl(&["hang-ui", "1500"])?;
-            Ok((t0, None))
+            Ok(Injected::at(t0))
         }
         Kind::K2 => {
-            let pid = active()?;
-            let pids = helpers(pid, "renderer");
-            if pids.is_empty() {
-                return Err(format!(
-                    "no render subprocess under the active renderer; {}",
-                    tree_text(pid)
-                ));
-            }
+            let pids = render_processes(ch)?;
             let t0 = now_ns();
             for p in &pids {
                 signal(*p, "-KILL")?;
             }
-            Ok((t0, None))
+            Ok(Injected::at(t0))
         }
+        Kind::KillMidIntro | Kind::KillMidIntroK1 | Kind::K3aMidIntro => inject_mid_intro(ch, kind),
         Kind::K2g | Kind::K2gStatic => {
             let pid = active()?;
             let pids = helpers(pid, "gpu-process");
@@ -533,13 +814,17 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
                     gl_flags(gpu)
                 );
             }
-            Ok((t0, Some(gpu)))
+            Ok(Injected {
+                t0,
+                stopped: Some(gpu),
+                interrupted: None,
+            })
         }
     }
 }
 
 #[cfg(not(unix))]
-pub fn inject(_ch: &Channel, kind: Kind) -> Result<(u64, Option<u32>), String> {
+pub fn inject(_ch: &Channel, kind: Kind) -> Result<Injected, String> {
     // pending (D-019): Windows injection (TerminateProcess, NtSuspendProcess) comes with the
     // post-air Windows timing runs (TODO(M6), STATUS.md).
     Err(format!(
@@ -570,6 +855,9 @@ pub struct RunResult {
     /// the GPU process was stopped. Non-zero = the stall never reached the paint path
     /// (ADR 0077), so there was nothing to detect.
     pub paints_after_stop: Option<u32>,
+    /// The kill-mid-intro kinds: the interrupted `play`'s committed result (`statusCode`,
+    /// `currentStep`) and the matchup instance's state afterwards, as the engine reports them.
+    pub interrupted: Option<Value>,
 }
 
 /// The dumped slots around an injection (see [`RunResult::trace`]).
@@ -603,9 +891,98 @@ impl RunResult {
             "standbyEligibility": self.eligibility,
             "error": self.error,
             "paintsAfterStop": self.paints_after_stop,
+            "interrupted": self.interrupted,
             "trace": self.trace,
         })
     }
+}
+
+/// The kill-mid-intro kinds' judging (ADR 0079), on top of the picture's: the run took the warm
+/// path, the interrupted `play` committed 200 with `currentStep: 0` (the promoted page's own
+/// answer: the engine makes no 504 for a live action it still holds pending), and the matchup
+/// instance reads step 0 with nothing pending. For `kill-mid-intro`, a supervisor record that
+/// arrived between the listing of the render helpers and `t0` is the active's renderer ending
+/// on its own, an engine finding: the run fails.
+fn judge_mid_intro(ch: &Channel, kind: Kind, r: &mut RunResult, i: Interrupted, t0: u64) {
+    let mut fail = |why: String| {
+        if r.error.is_none() {
+            r.error = Some(why);
+        }
+    };
+    let records_before_injection: Vec<Value> = if kind == Kind::KillMidIntro {
+        ch.sup()["records"].as_array().map_or(vec![], |a| {
+            a.iter()
+                .skip(i.records_before)
+                .filter(|x| x["detectedNs"].as_u64() < Some(t0))
+                .cloned()
+                .collect()
+        })
+    } else {
+        vec![]
+    };
+    if let Some(rec) = records_before_injection.first() {
+        fail(format!(
+            "the active page's renderer ended on its own before the injection (engine finding): {rec}"
+        ));
+    }
+    if !i.pending_at_kill {
+        fail("the kill landed after the intro had answered; not a mid-intro run".into());
+    }
+    if i.standby_before_at_kill == Some(false) {
+        fail("the standby had already applied the play at the kill; not a mid-intro run".into());
+    }
+    if r.path.as_deref() != Some("warm") {
+        fail(format!(
+            "{} must take the warm path, got {:?}",
+            kind.label(),
+            r.path
+        ));
+    }
+    let quarantined = ch.sup()["quarantined"].as_array().map_or(0, Vec::len);
+    if quarantined > 0 {
+        fail(format!(
+            "nothing may be quarantined (a stalled active with a beating standby is K3a, not K3b): {quarantined} quarantined"
+        ));
+    }
+    let result = match i.play.join() {
+        Ok(Ok(v)) => v["result"].clone(),
+        Ok(Err(e)) => json!({"error": e}),
+        Err(_) => json!({"error": "the play thread panicked"}),
+    };
+    let instance =
+        ch.e.ctl(&["inspect"])
+            .ok()
+            .and_then(|v| {
+                v["instances"].as_array().and_then(|a| {
+                    a.iter()
+                        .find(|i| i["layer"].as_u64() == MATCHUP_LAYER.parse().ok())
+                        .cloned()
+                })
+            })
+            .unwrap_or(Value::Null);
+    if result["statusCode"] != 200 || result["currentStep"] != 0 {
+        fail(format!(
+            "the interrupted play must commit 200 with currentStep 0 from the promoted page, got {result}"
+        ));
+    }
+    if instance["phase"] != "loaded" || instance["currentStep"] != 0 || instance["pending"] != 0 {
+        fail(format!(
+            "after the recovery the matchup must read loaded at step 0 with nothing pending, got {instance}"
+        ));
+    }
+    r.interrupted = Some(json!({
+        "statusCode": result["statusCode"],
+        "currentStep": result["currentStep"],
+        "statusMessage": result["statusMessage"],
+        "playPendingAtKill": i.pending_at_kill,
+        "standbyBeforeAtKill": i.standby_before_at_kill,
+        "quarantined": quarantined,
+        "instance": {"phase": instance["phase"], "currentStep": instance["currentStep"], "pending": instance["pending"]},
+        "listedPids": i.listed.iter().map(|(p, id)| json!({"pid": p, "clientId": id})).collect::<Vec<_>>(),
+        "goneAtKill": i.gone,
+        "killedPids": i.killed,
+        "recordsBeforeInjection": records_before_injection,
+    }));
 }
 
 /// Wait until the channel can take the next injection: picture live and right, standby ready
@@ -638,17 +1015,33 @@ pub fn ready_for(ch: &mut Channel, kind: Kind, last: Option<Instant>) -> Result<
 pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     let mut r = RunResult::default();
     let before = ch.sup();
-    let n = before["records"].as_array().map_or(0, Vec::len);
     r.indicator = before["standbyIndicator"].as_str().unwrap_or("").to_owned();
     r.eligibility = before["standbyEligibility"].clone();
-    let (t0, stopped) = match inject(ch, kind) {
+    let Injected {
+        t0,
+        stopped,
+        interrupted,
+    } = match inject(ch, kind) {
         Ok(x) => x,
         Err(e) => {
             r.error = Some(e);
             return r;
         }
     };
-    // The record, then 2 s of correct picture after the restore (≤ 15 s for a cold restore).
+    measure(ch, kind, t0, stopped, &mut r);
+    if let Some(i) = interrupted {
+        judge_mid_intro(ch, kind, &mut r, i, t0);
+    }
+    r
+}
+
+/// The record, then 2 s of correct picture after the restore (≤ 15 s for a cold restore).
+fn measure(ch: &mut Channel, kind: Kind, t0: u64, stopped: Option<u32>, r: &mut RunResult) {
+    let n = ch.sup()["records"].as_array().map_or(0, |a| {
+        a.iter()
+            .filter(|x| x["detectedNs"].as_u64() < Some(t0))
+            .count()
+    });
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut rec = Value::Null;
     while Instant::now() < deadline {
@@ -671,7 +1064,7 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
         {
             r.paints_after_stop = Some(dump::paints_since(&ch.frames, &e, t0 + 1_000_000_000));
         }
-        return r;
+        return;
     }
     if rec["kind"] != kind.record() {
         r.error = Some(format!("expected a {} record, got {rec}", kind.record()));
@@ -681,7 +1074,7 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
         .as_u64()
         .map(|d| (d as f64 - t0 as f64) / 1e6);
     if kind.scene() == Scene::Static {
-        return r; // a static scene shows no fresh paint to time; detection only
+        return; // a static scene shows no fresh paint to time; detection only
     }
     let want = expected();
     let good = |f: &Frame| f.probe == Some(want);
@@ -693,14 +1086,13 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
         if let Some(t1) = o.t1_ns {
             r.outage_ms = Some((t1 as f64 - t0 as f64) / 1e6);
             r.outage = o;
-            return r;
+            return;
         }
         r.outage = o;
         std::thread::sleep(Duration::from_millis(200));
     }
     r.error
         .get_or_insert("the picture was not restored within 15 s".into());
-    r
 }
 
 fn pct(v: &[f64], p: f64) -> Option<f64> {
@@ -715,16 +1107,30 @@ fn pct(v: &[f64], p: f64) -> Option<f64> {
 
 /// `runs` injections of one kind on a fresh engine; the kind's results object.
 pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) -> Value {
+    series_in(
+        p,
+        &format!("s7a-{}", kind.label()),
+        kind,
+        runs,
+        port,
+        reference,
+    )
+}
+
+/// [`series`] with the engine in `p.work/<sub>`: a case's one-run series must not share the
+/// kind's series dir, or its engine log replaces the series' (`S7A_KEEP_LOGS`).
+pub fn series_in(
+    p: &Paths,
+    sub: &str,
+    kind: Kind,
+    runs: usize,
+    port: u16,
+    reference: bool,
+) -> Value {
     let mut rows = Vec::new();
     let mut results = Vec::new();
     let mut setup_error = None;
-    match Channel::start(
-        p,
-        &format!("s7a-{}", kind.label()),
-        port,
-        kind.standby(),
-        vec![],
-    ) {
+    match Channel::start(p, sub, port, kind.standby(), vec![]) {
         Err(e) => setup_error = Some(e),
         Ok(mut ch) => {
             if let Err(e) = on_air(&ch, p, kind.scene()) {
@@ -977,4 +1383,64 @@ pub fn main(p: &Paths, args: &[String]) -> Result<bool, String> {
         None => println!("{text}"),
     }
     Ok(ok)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::kill_all;
+    use std::process::Command;
+
+    /// A pid that has already exited (and is reaped, so `kill` says it does not exist).
+    fn gone_pid() -> u32 {
+        let mut c = Command::new("true").spawn().expect("spawn true");
+        let pid = c.id();
+        c.wait().expect("wait true");
+        pid
+    }
+
+    /// `kill_all` kills every live pid whatever the position of a vanished one in the list.
+    #[test]
+    fn kill_all_kills_the_live_pids_past_a_vanished_one() {
+        let mut live_a = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let mut live_b = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let gone = gone_pid();
+        // The failing order for a kill loop that stops at its first error.
+        assert_eq!(
+            kill_all(&[gone, live_a.id()]),
+            (vec![live_a.id()], vec![gone])
+        );
+        assert_eq!(
+            kill_all(&[live_b.id(), gone]),
+            (vec![live_b.id()], vec![gone])
+        );
+        // Reap: both sleeps must be dead (SIGKILL), not still running.
+        assert!(!live_a.wait().expect("wait sleep a").success());
+        assert!(!live_b.wait().expect("wait sleep b").success());
+    }
+}
+
+#[cfg(test)]
+mod fail_line_tests {
+    use super::Kind;
+
+    /// PLAN §2.13.5: every warm kind that is judged has its line, `k3a-mid-intro` included
+    /// (K3a line + D-030's 1 s window, ADR 0079); K2/K2g/cold are recorded only.
+    #[test]
+    fn each_kind_has_the_plan_fail_line() {
+        let want = |k: Kind| match k {
+            Kind::K1 | Kind::KillMidIntro | Kind::KillMidIntroK1 => Some(500.0),
+            Kind::K3a | Kind::K4 => Some(1000.0),
+            Kind::K3aMidIntro => Some(2000.0),
+            Kind::K2 | Kind::K2g | Kind::K2gStatic | Kind::Cold => None,
+        };
+        for k in Kind::KNOWN {
+            assert_eq!(k.fail_line_ms(), want(k), "{}", k.label());
+        }
+    }
 }

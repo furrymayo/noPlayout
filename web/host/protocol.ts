@@ -32,7 +32,10 @@ export type HostDown = Snapshot | Action | { type: 'TimeSync'; serverNow: Timest
 export type HostUp =
   | { type: 'Register'; channel: string; role: Role; hostVersion: string; lastSeq?: number; inc?: number; token?: string }
   | { type: 'Result'; seq: number; instanceId: string; generation: number; statusCode: number; statusMessage?: string; currentStep?: number; payload?: unknown; replay?: true }
-  | { type: 'Beat'; n: number; rafCount: number; lagMs: number; lastAppliedSeq: number }
+  // ADR 0079: `acceptedSeq` (contiguous accepted; `lastAppliedSeq` while replaying a snapshot) and
+  // `outstanding` (seqs in (lastAppliedSeq, acceptedSeq] still running, ascending, ≤ 16) travel
+  // together; both are omitted past 16, and an engine without them applies the applied-seq rule.
+  | { type: 'Beat'; n: number; rafCount: number; lagMs: number; lastAppliedSeq: number; acceptedSeq?: number; outstanding?: number[] }
   | { type: 'Synced'; seq: number }
   | { type: 'PageError'; text: string }
   | { type: 'CheckpointResult'; instanceId: string; generation: number; frontierSeq: number; cutTs: Timestamp; state: unknown }

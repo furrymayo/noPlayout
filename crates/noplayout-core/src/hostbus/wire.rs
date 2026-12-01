@@ -157,6 +157,14 @@ pub enum HostUp {
         raf_count: u64,
         lag_ms: f64,
         last_applied_seq: u64,
+        /// ADR 0079: the page's contiguous accepted seq (`lastAppliedSeq` while it replays a
+        /// snapshot), with `outstanding`: the seqs in `(lastAppliedSeq, acceptedSeq]` whose method
+        /// has not resolved (ascending, at most 16). Both or neither: an older page, or one with
+        /// more than 16 outstanding, sends neither and gets the applied-seq rule.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        accepted_seq: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outstanding: Option<Vec<u64>>,
     },
     Synced {
         seq: u64,
@@ -203,6 +211,7 @@ mod tests {
             json!({"type": "Register", "channel": "1", "role": "program", "hostVersion": "0.0.1", "inc": 3, "token": "t"}),
             json!({"type": "Result", "seq": 4, "instanceId": "i", "generation": 1, "statusCode": 200, "currentStep": 0, "payload": {"x": 1}}),
             json!({"type": "Beat", "n": 1, "rafCount": 9, "lagMs": 1.5, "lastAppliedSeq": 4}),
+            json!({"type": "Beat", "n": 1, "rafCount": 9, "lagMs": 1.5, "lastAppliedSeq": 4, "acceptedSeq": 6, "outstanding": [5, 6]}),
             json!({"type": "Synced", "seq": 4}),
             json!({"type": "PageError", "text": "x"}),
             json!({"type": "CheckpointResult", "instanceId": "i", "generation": 1, "frontierSeq": 3, "cutTs": ts, "state": {}}),

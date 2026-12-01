@@ -73,10 +73,29 @@ export class HostRuntime {
     } : undefined;
   }
   animationFrame(): void { this.rafCount++; }
+  /** How many outstanding seqs a beat carries at most; past it both progress fields are omitted (ADR 0079). */
+  static readonly OUTSTANDING_MAX = 16;
+  /**
+   * The beat's progress fields (ADR 0079): the contiguous accepted seq and the seqs in
+   * (appliedSeq, acceptedSeq] whose method has not resolved. While a snapshot is replaying the page has
+   * not accepted anything live, so it reports `appliedSeq` with nothing outstanding; with more than
+   * `OUTSTANDING_MAX` outstanding it reports neither, and the engine falls back to the applied-seq rule.
+   */
+  private progress(): { acceptedSeq: number; outstanding: number[] } | undefined {
+    if (this.replaying) return { acceptedSeq: this.appliedSeq, outstanding: [] };
+    // `completed` holds exactly the resolved seqs in (appliedSeq, acceptedSeq] (`complete`).
+    const count = this.acceptedSeq - this.appliedSeq - this.completed.size;
+    if (count < 0 || count > HostRuntime.OUTSTANDING_MAX) return undefined;
+    const outstanding: number[] = [];
+    for (let seq = this.appliedSeq + 1; seq <= this.acceptedSeq && outstanding.length < count; seq++) {
+      if (!this.completed.has(seq)) outstanding.push(seq);
+    }
+    return { acceptedSeq: this.acceptedSeq, outstanding };
+  }
   startBeats(): void {
     if (this.beatTimer !== undefined || this.closed) return;
     const tick = () => {
-      this.adapters.send({ type: 'Beat', n: ++this.beatN, rafCount: this.rafCount, lagMs: this.lagMs, lastAppliedSeq: this.appliedSeq });
+      this.adapters.send({ type: 'Beat', n: ++this.beatN, rafCount: this.rafCount, lagMs: this.lagMs, lastAppliedSeq: this.appliedSeq, ...this.progress() });
       this.beatTimer = setTimeout(tick, 100);
     };
     this.beatTimer = setTimeout(tick, 100);

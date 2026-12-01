@@ -365,7 +365,8 @@ fn probe_case(p: &Paths, port: u16, name: &'static str, which: Probe) -> Case {
 
 /// One injection of `kind` through the timing machinery, asserted functionally only.
 fn injected(p: &Paths, kind: Kind, port: u16, name: &'static str) -> Case {
-    let s = super::series(p, kind, 1, port, false);
+    // Its own engine dir: the kind's series dir would lose its engine log to this run.
+    let s = super::series_in(p, &format!("case-{}", kind.label()), kind, 1, port, false);
     let run = &s["runs"][0];
     if let Some(why) = k2g_not_exercised(run) {
         let mut c = pending(name, &why);
@@ -727,6 +728,19 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
             "recovery/k2-render-process-kill",
             Box::new(move |port| injected(p, Kind::K2, port, "recovery/k2-render-process-kill")),
         ));
+        // ADR 0079: a kill 800 ms into the matchup's ≈ 1.4 s intro is still a warm promotion,
+        // the interrupted play commits 200 / step 0 from the promoted page, the picture is live.
+        // k3a-mid-intro: the active alone stalled 800 ms into a 4 s intro (`long-intro`); D-030's
+        // watch ends K3a with the standby beating and still mid-intro, promoted warm, nothing
+        // quarantined. Its detection is ~1.5 s of silence by design (S7a line 2,000 ms; cases
+        // assert no timing).
+        for (n, k) in [
+            ("recovery/kill-mid-intro-k2", Kind::KillMidIntro),
+            ("recovery/kill-mid-intro-k1", Kind::KillMidIntroK1),
+            ("recovery/k3a-mid-intro", Kind::K3aMidIntro),
+        ] {
+            all.push((n, Box::new(move |port| injected(p, k, port, n))));
+        }
         for (n, k) in [
             ("recovery/k2g-gpu-stall-raf-advancing", Kind::K2g),
             ("recovery/k2g-gpu-stall-raf-stopped", Kind::K2gStatic),

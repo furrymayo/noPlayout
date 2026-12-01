@@ -176,12 +176,64 @@ describe('snapshot handoff and time', () => {
   it('sends 100 ms beats without rAF, reports contiguous application and monotonic server time', async () => {
     const { host, sent } = setup(); host.receive({ type: 'TimeSync', serverNow: ts(1000) }); host.startBeats();
     host.animationFrame(); await vi.advanceTimersByTimeAsync(100);
-    expect(sent.at(-1)).toEqual({ type: 'Beat', n: 1, rafCount: 1, lagMs: 0, lastAppliedSeq: 0 });
+    expect(sent.at(-1)).toEqual({ type: 'Beat', n: 1, rafCount: 1, lagMs: 0, lastAppliedSeq: 0, acceptedSeq: 0, outstanding: [] });
     const before = host.serverNow();
     host.receive({ type: 'TimeSync', serverNow: ts(0) });
     expect(host.serverNow().mono.us).toBeGreaterThanOrEqual(before.mono.us);
     await vi.advanceTimersByTimeAsync(100); expect(sent.at(-1)).toMatchObject({ n: 2, rafCount: 1 });
     host.close(); const n = sent.length; await vi.advanceTimersByTimeAsync(1000); expect(sent).toHaveLength(n);
+  });
+});
+
+// ADR 0079: the beat carries what the engine needs to keep a standby eligible mid-action.
+describe('beat progress (acceptedSeq, outstanding)', () => {
+  const beat = (sent: HostUp[]) => sent.filter((m) => m.type === 'Beat').at(-1) as Extract<HostUp, { type: 'Beat' }>;
+  it('reports the accepted seq and the seqs still running during a long action', async () => {
+    const playing = deferred();
+    const { host, sent } = setup({ playAction: vi.fn(() => playing.promise) });
+    host.startBeats();
+    host.receive(load()); await flush();
+    host.receive(action(2, 'playAction')); await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(beat(sent)).toMatchObject({ lastAppliedSeq: 1, acceptedSeq: 2, outstanding: [2] });
+    // A later action that completes while the play runs: accepted moves on, applied does not.
+    host.receive(action(3, 'updateAction', { data: { a: 3 } })); await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(beat(sent)).toMatchObject({ lastAppliedSeq: 1, acceptedSeq: 3, outstanding: [2] });
+    playing.resolve({ statusCode: 200, currentStep: 0 }); await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(beat(sent)).toMatchObject({ lastAppliedSeq: 3, acceptedSeq: 3, outstanding: [] });
+  });
+  it('reports lastAppliedSeq as the accepted seq while a snapshot is replaying', async () => {
+    const loading = deferred();
+    const { host, sent } = setup({ load: vi.fn(() => loading.promise) });
+    host.startBeats();
+    const restoring = host.receive(snapshot([{ seq: 2, method: 'playAction', ts: ts(20), params: {} }])); await flush();
+    host.receive(action(5, 'customAction', { id: 'x' })); host.receive(action(6, 'customAction', { id: 'y' }));
+    await vi.advanceTimersByTimeAsync(100);
+    const during = beat(sent);
+    expect(during.acceptedSeq).toBe(during.lastAppliedSeq);
+    expect(during.outstanding).toEqual([]);
+    loading.resolve({ statusCode: 200 }); await restoring;
+    expect(sent.at(-1)).toEqual({ type: 'Synced', seq: 6 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(beat(sent)).toMatchObject({ lastAppliedSeq: 6, acceptedSeq: 6, outstanding: [] });
+  });
+  it('omits both fields past 16 outstanding seqs, keeps them at 16', async () => {
+    const { host, sent } = setup({ customAction: vi.fn(() => new Promise(() => {})) });
+    host.startBeats();
+    host.receive(load()); await flush();
+    for (let seq = 2; seq <= 17; seq++) host.receive(action(seq, 'customAction', { id: 'hang' }));
+    await flush(); await vi.advanceTimersByTimeAsync(100);
+    const sixteen = beat(sent);
+    expect(sixteen.acceptedSeq).toBe(17);
+    expect(sixteen.outstanding).toEqual(Array.from({ length: 16 }, (_, i) => i + 2));
+    host.receive(action(18, 'customAction', { id: 'hang' })); await flush();
+    await vi.advanceTimersByTimeAsync(100);
+    const seventeen = beat(sent);
+    expect(seventeen.lastAppliedSeq).toBe(1);
+    expect('acceptedSeq' in seventeen).toBe(false);
+    expect('outstanding' in seventeen).toBe(false);
   });
 });
 

@@ -2,6 +2,83 @@
 
 **Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
+## M2 progress
+
+**Warm standby stays eligible during a long action (ADR 0079, card t_aa810f85).** Until now the
+standby read Not ready from 500 ms into any `playAction`/`stopAction` whose animation outlives the
+apply grace (Basketball intros 800–1,400 ms, weather ≈ 2 s), because `lastAppliedSeq` only moves
+when the graphic's promise resolves; a K1/K2/K2g/K4 in that span went cold (≈ 330 ms on the
+mini) instead of warm (≈ 20–30 ms). The page's beat now also carries `acceptedSeq` and the ≤ 16
+`outstanding` seqs, the bus reports which seqs are `in_flight` (unanswered, or committed less
+than 500 ms ago), and eligibility accepts a standby that has accepted the settled seq and is
+still running only actions the channel has not finished either. K3b, D-030 and every constant
+are unchanged; a poison action stops the standby's beats, so it is never eligible. Verified by
+unit tests (core: eligibility, `in_flight`, promotion mid-action commits the promoted page's own
+200 / `currentStep`; web: the beat fields), by the new conformance cases
+`recovery/kill-mid-intro-{k2,k1}` (K2/K1 800 ms into the matchup intro: warm, play 200 at
+step 0, picture live) and by the new S7a kind `kill-mid-intro` (K2, ×20 in the kit). **Pending
+(D-027):** one M2-mini reference S7a run with the new kind; Windows/Linux injection stays
+pending (D-019). Watch items from the rework D gate: (3) K3b's worst case on the first-beat
+allowance path (≈ 2.1 s) is now stated in PLAN §2.13.1 and ADR 0079; (4) `k3b_step`'s
+"recovered" wording fixed (`Cleared`, "within its beat deadline again"); (2) rule B not adopted
+(ADR 0079); (1) the K2g-static detection tail is unchanged by this card.
+
+**D-027 M2-mini S7a run 20261130T204303Z for ADR 0079: not a pass yet, both gaps on the kit and
+harness side** (Aqua, `REFERENCE=1`, kit m1-12-g1801136 = code head 1801136, full S7a;
+`docs/spikes/results/*20261130T204303Z*`; card t_4020668f). K1, K2, K2g, K2g-static, K3a, K4 and
+cold: 20/20 on the expected path, 0 errors, unchanged from rework D. Detection max / outage p50 /
+max (ms): K1 13 / 15 / 22, K2 14 / 17 / 22, K2g 366 / 371 / 382, K2g-static 607 / – / –, K3a
+571 / 519 / 585, K4 738 / 690 / 744, cold 11 / 322 / 341. The 600 s static-scene control had 0
+recoveries over 35,974 slots. **`kill-mid-intro` (K2 800 ms into the matchup intro) ×20:
+verdict FAIL on run 1 only.** Runs 2–20 (19/19) took the warm path with the `play` still pending
+at the kill, the standby still before it, the play committed 200 at step 0 and nothing
+quarantined; detection max 17 ms, outage p50 20 / p95 27 / max 31 ms, all inside the 500 ms
+line. Run 1 never injected: one of the render-subprocess pids the harness listed before the
+`play` had already exited when it sent `kill -KILL` about 800 ms later (`kill -KILL <pid>: exit
+status: 1`), and the harness stops the run on the first failed signal. The run's engine log was
+not kept (the kit deletes its work directory), so whether that pid was a renderer helper
+exiting on its own (harness race) or the active page's renderer ending mid-intro (an engine
+finding) cannot be told from this run; locally (Mac Studio, 6 series, 12 runs, ps sampled every
+25–100 ms) both renderer helpers of each renderer lived as long as their browser and every run
+passed. Cases: 20/21 pass, including `recovery/kill-mid-intro-k2` (14 / 20 ms, warm) and
+`recovery/kill-mid-intro-k1` (12 / 20 ms, warm); `recovery/k3a-mid-intro` did not run because its
+fixture (`tests/conformance/fixtures/long-intro`) is not packaged in the kit. **Still open
+(t_4020668f):** package the fixture, make the injection record and survive a vanished pid (and
+fail as an engine finding if the active page's renderer ended before the kill), keep the engine
+logs, and re-run the mid-intro kinds and cases on the mini. Watch item (1): the K2g-static run-1
+tail held at 607 ms (series max 351 → 523 → 571 → 613 → 607; the other 19 runs 262–354 ms), and
+the `k2g-gpu-stall-raf-stopped` case read 586 ms (255 → 603 → 548 → 586); still inside the 1 s
+line, not log-confirmed for the same reason.
+
+**D-027 M2-mini mid-intro gate 20261201T105125Z for ADR 0079: pass** (Aqua, `REFERENCE=1`, kit
+m1-22-g8034648 = head 8034648, `RUN-MID-INTRO-GATE.command`, engine logs kept;
+`docs/spikes/results/*20261201T105125Z*`; card t_4020668f; judged from `s7a.json`).
+**`kill-mid-intro` (K2 800 ms into the matchup intro) ×20: 20/20 warm, 0 errors, outage p50 19 /
+p95 25 / max 32 ms** (line 500), detection max 16 ms; every run had the `play` pending at the
+kill, the standby before it, the play committed 200 at step 0, nothing quarantined.
+`kill-mid-intro-k1` ×20: 20/20 warm, outage p50 14 / max 25 ms. **`k3a-mid-intro` ×20: 20/20
+warm, 0 errors, outage p50 1,496 / max 1,565 ms.** That is D-030's 1 s watch on top of the 500 ms
+K3a tick (ADR 0079 × ADR 0067), so the kind now has its own fail line, **2,000 ms** (the K3a
+line plus the window, also D-015 Q1's 2 s warm bound; PLAN §2.13.1/§2.13.5, ADR 0079); 20/20 are
+within it (the kit predates the line and printed "recorded"). **On-air cost, stated plainly: a
+renderer hang while an action is still running (an intro or outro) freezes the picture for
+about 1.5 s, not the ≈ 0.5 s of a hang between actions.** A crash in the same intro is
+promoted in ≈ 20–30 ms. Cases 21/21, including `recovery/k3a-mid-intro` (fixture now in the
+kit). **The 20261130T204303Z run-1 error did not recur:** both listed render helpers were alive
+and killed in all 20 runs (`goneAtKill`, `recordsBeforeInjection` empty), and the kept series
+log has 20 promotions and 20 harness-caused exits, no cold path. That run kept no log, so its
+cause stays unproven; nothing here shows the active page's renderer ending on its own, and the
+harness now records a vanished helper and fails the run as an engine finding if it ever does.
+The CI macos-x64 double fault (push run 46528163927 attempt 1: `kill-mid-intro-k1` warm, then
+K2g on the promoted renderer 858 ms later → cold → 504) did not occur on the mini (no K2g in the
+`kill-mid-intro-k1` series log) nor on that job's attempt 2: an x64-runner observation.
+**Watch item (1), now log-confirmed:** the K2g-static run-1 tail (619 ms; runs 2–20 264–366
+ms; series history 351 → 523 → 571 → 613 → 607 → 619) and the `k2g-gpu-stall-raf-stopped` case
+(607 ms; 255 → 603 → 548 → 586 → 607) are D-026's page-load grace: the first `PaintStall` came
+1,435 / 1,416 ms after the fresh page's `PageLoaded`, inside the 1,500 ms grace, and was
+ignored; the next report ≈ 250 ms later fired K2g. Only a series' first injection (≈ 1.3 s after
+the engine start's load) can land there, so it is harness timing, not detector drift.
+
 ## M1 progress (not complete)
 
 Task 1 implements the engine library API in `noplayout_core::library::Library`:
@@ -237,10 +314,10 @@ beating at the end, is K3a; both still stopped before it, K3b. Constants are unc
 real poison is quarantined at 1.5 s of silence (plus up to one 100 ms tick) instead of as early
 as 0.5 s, with the output holding the last frame; `recovery/poison-action` still passes on the
 same two record lists (ADR 0069). The rework D rule B (count the standby only when caught up
-and not loading) was rejected: it changes none of the three verdicts above. What is left:
-the standby's eligibility is `NotReady` for most of any action that resolves at the end of an
-animation longer than 500 ms, so warm promotion is unavailable during long intros and outros
-(`TODO(M2)`, card t_aa810f85, after the merge).
+and not loading) was rejected: it changes none of the three verdicts above. What was left, the
+standby's eligibility reading `NotReady` for most of any action that resolves at the end of an
+animation longer than 500 ms (no warm promotion during long intros and outros), is done in M2
+by ADR 0079 (card t_aa810f85; "M2 progress" above).
 
 **Verified in CI at 7acf30c** (PR run 46323237135, push run 46323232928, read per lane from the
 step logs and the `conformance-*` artifacts). `conformance/weather` and `recovery/poison-action`

@@ -250,6 +250,21 @@ fn kit() -> Result<()> {
             &dest.join("fixtures").join(f),
         )?;
     }
+    // The repo-only mid-intro fixture (`k3a-mid-intro`, ADR 0079 × D-030), at its repo path so the
+    // harness's `../tests/conformance/fixtures/long-intro` (relative to `--fixtures`) resolves
+    // from the kit too. A new repo-only mid-intro fixture must be added here as well.
+    ditto(
+        &root.join("tests/conformance/fixtures/long-intro"),
+        &dest.join("tests/conformance/fixtures/long-intro"),
+    )?;
+    let mid_intro = dest.join("fixtures/../tests/conformance/fixtures/long-intro");
+    if !mid_intro.is_dir() {
+        bail!(
+            "kit: the k3a-mid-intro fixture did not land at {} (the harness resolves it relative \
+             to <kit>/fixtures); `recovery/k3a-mid-intro` would not run from this kit",
+            mid_intro.display()
+        );
+    }
     ditto(
         &root.join("scripts/dev-oracle-run.sh"),
         &dest.join("scripts/dev-oracle-run.sh"),

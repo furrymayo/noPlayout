@@ -139,6 +139,8 @@ struct Conn {
     inc: Option<u64>,
     synced: Option<u64>,
     last_beat: Option<(u64, f64, u64)>,
+    /// The last beat's `(acceptedSeq, outstanding)` when it carried them (ADR 0079).
+    progress: Option<(u64, Vec<u64>)>,
     /// When the last beat (or the registration) arrived: K3a detection (§2.13.1).
     beat_at: std::time::Instant,
     /// A standby program page's results for still-pending seqs, used at promotion (§2.14).
@@ -304,6 +306,9 @@ pub struct ChannelState {
     /// newest seq that fell out of that window: what a live standby must have applied.
     recent: std::collections::VecDeque<(u64, std::time::Instant)>,
     settled_floor: u64,
+    /// Commit times of the seqs from the last [`STANDBY_APPLY_GRACE`], oldest first (ADR 0079): a
+    /// live standby may still be running one of these without being behind.
+    committed: std::collections::VecDeque<(u64, std::time::Instant)>,
     pub counters: Counters,
 }
 
@@ -348,6 +353,7 @@ impl ChannelState {
             slot_clock: None,
             recent: std::collections::VecDeque::new(),
             settled_floor: 0,
+            committed: std::collections::VecDeque::new(),
             counters: Counters::default(),
         }
     }
@@ -375,6 +381,30 @@ impl ChannelState {
             self.recent.pop_front();
         }
         self.recent.push_back((seq, now));
+    }
+    /// A result for `seq` was recorded at `now` (the page's, or an engine-made 504).
+    pub(crate) fn note_commit(&mut self, seq: u64, now: std::time::Instant) {
+        while let Some(&(_, at)) = self.committed.front()
+            && now.saturating_duration_since(at) >= STANDBY_APPLY_GRACE
+        {
+            self.committed.pop_front();
+        }
+        self.committed.push_back((seq, now));
+    }
+    /// The seqs a live standby may still have outstanding without being behind (ADR 0079,
+    /// §2.13.3a): every pending seq the authoritative page has not answered, plus every seq whose
+    /// result committed less than [`STANDBY_APPLY_GRACE`] before `now`. Ascending.
+    pub fn in_flight(&self, now: std::time::Instant) -> Vec<u64> {
+        let mut v: Vec<u64> = self.unanswered().into_iter().map(|(seq, ..)| seq).collect();
+        v.extend(
+            self.committed
+                .iter()
+                .filter(|(_, at)| now.saturating_duration_since(*at) < STANDBY_APPLY_GRACE)
+                .map(|(seq, _)| *seq),
+        );
+        v.sort_unstable();
+        v.dedup();
+        v
     }
     pub fn active_inc(&self) -> Option<u64> {
         self.active_inc
@@ -684,6 +714,7 @@ impl ChannelState {
                 inc,
                 synced: None,
                 last_beat: None,
+                progress: None,
                 beat_at: std::time::Instant::now(),
                 held: BTreeMap::new(),
                 replay_upto: snapshot.last_seq,
@@ -1195,10 +1226,14 @@ impl ChannelState {
                 n,
                 lag_ms,
                 last_applied_seq,
+                accepted_seq,
+                outstanding,
                 ..
             } => {
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.last_beat = Some((n, lag_ms, last_applied_seq));
+                    // Both fields or neither (ADR 0079); a beat with one of them is an older rule.
+                    c.progress = accepted_seq.zip(outstanding);
                     c.beat_at = std::time::Instant::now();
                 }
             }
@@ -1358,6 +1393,11 @@ impl ChannelState {
             e.result = Some(r.clone());
             e.synthetic = synthetic;
         }
+        self.note_commit(seq, std::time::Instant::now());
+        let i = self
+            .instances
+            .get_mut(&r.instance_id)
+            .expect("checked above");
         out.results.push(r.clone());
         out.log.push(OnAirRecord::Result {
             channel: self.channel.clone(),
@@ -1410,6 +1450,8 @@ impl ChannelState {
                 last_beat: c.last_beat.map(|b| b.0),
                 lag_ms: c.last_beat.map(|b| b.1),
                 last_applied_seq: c.last_beat.map(|b| b.2),
+                accepted_seq: c.progress.as_ref().map(|p| p.0),
+                outstanding: c.progress.as_ref().map(|p| p.1.clone()),
                 beat_age_ms: c.beat_at.elapsed().as_millis() as u64,
                 held: c.held.len(),
             })
@@ -1469,6 +1511,13 @@ pub struct PageView {
     pub last_beat: Option<u64>,
     pub lag_ms: Option<f64>,
     pub last_applied_seq: Option<u64>,
+    /// ADR 0079: the last beat's `acceptedSeq` and `outstanding` seqs, when it carried them (both
+    /// or neither). `acceptedSeq` is the contiguous seq the page has accepted live; `outstanding`
+    /// the ones in `(lastAppliedSeq, acceptedSeq]` whose method has not resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accepted_seq: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outstanding: Option<Vec<u64>>,
     /// Milliseconds since this page last beat (or registered).
     pub beat_age_ms: u64,
     /// A standby program page's results kept for promotion (pruned as the active commits).
