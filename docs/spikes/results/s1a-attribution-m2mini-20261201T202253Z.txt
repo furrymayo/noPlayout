@@ -1,0 +1,434 @@
+
+=== s1a-A-60000-tc-pacer+pin  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 3 skip 0 tc 0 step 7 band 40.0/4.2 between-steps 5.0 p01-99 1.6 steps 10
+  output: held 3 superseded 0 slots_skipped 0 late_max 2 us stale 0 relocks 0 bursts 0 paint/s 0.0..60.85 late_max growth [(480.7, 2)]
+  renderer: stats lines 1217 late begin-frame lines 10 (max 7847 us, suppressed 0) 1 Hz late max 7847 us
+  @   918 t+  17.3s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint → compositor latency-mode entry; exit at 920 (dn 1, −P: step error)
+          held[(-0.7, 0.3, 1)] sup[] skp[]
+  @   920 t+  17.4s ±P step, dn 1 (step error)           Δ -16.72 dn=1 tcP=1.0
+          compositor latency-mode exit after the hold at 918
+          held[(-0.8, 0.3, 1)] sup[] skp[]
+  @  1650 t+  29.5s sub-period step, dn 1 (step error)   Δ  -6.62 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.6 ms)
+          held[(-0.1, 0.9, 2)] sup[] skp[]
+          renderer late: ['+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+7847 us @t+29.8s (handled 0 ms, pump 0 ms ago)']
+  @  1651 t+  29.5s sub-period step, dn 1 (step error)   Δ   6.68 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[(-0.1, 0.9, 2)] sup[] skp[]
+          renderer late: ['+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+7847 us @t+29.8s (handled 0 ms, pump 0 ms ago)']
+  @  1668 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.4, 0.6, 2)] sup[] skp[]
+          renderer late: ['+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+7847 us @t+29.8s (handled 0 ms, pump 0 ms ago)']
+  @  1669 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.4, 0.6, 2)] sup[] skp[]
+          renderer late: ['+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+7847 us @t+29.8s (handled 0 ms, pump 0 ms ago)']
+  @  1670 t+  29.9s sub-period step, dn 1 (step error)   Δ  -7.32 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.3 ms)
+          held[(-0.5, 0.6, 2)] sup[] skp[]
+          renderer late: ['+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+7847 us @t+29.8s (handled 0 ms, pump 0 ms ago)']
+  @  1671 t+  29.9s sub-period step, dn 1 (step error)   Δ -26.12 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 26.1 ms)
+          held[(-0.5, 0.6, 2)] sup[] skp[]
+          renderer late: ['+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+7847 us @t+29.8s (handled 0 ms, pump 0 ms ago)']
+  @  3453 t+  59.6s sub-period step, dn 1 (step error)   Δ  -6.42 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)
+          held[] sup[] skp[]
+          renderer late: ['+6945 us @t+59.6s (handled 0 ms, pump 0 ms ago)']
+  @  3454 t+  59.6s sub-period step, dn 1 (step error)   Δ   6.98 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.0 ms)
+          held[] sup[] skp[]
+          renderer late: ['+6945 us @t+59.6s (handled 0 ms, pump 0 ms ago)']
+  renderer late begin-frames on the row's clock:
+    t+  -0.1s +6035 us (handled 0 ms, pump 0 ms ago)
+    t+  29.5s +7154 us (handled 0 ms, pump 0 ms ago)
+    t+  29.8s +7039 us (handled 0 ms, pump 0 ms ago)
+    t+  29.8s +7847 us (handled 0 ms, pump 0 ms ago)
+    t+  59.6s +6945 us (handled 0 ms, pump 0 ms ago)
+    t+ 359.5s +4884 us (handled 0 ms, pump 0 ms ago)
+    t+ 419.5s +4902 us (handled 0 ms, pump 0 ms ago)
+    t+ 479.5s +4899 us (handled 0 ms, pump 0 ms ago)
+    t+ 599.5s +4889 us (handled 0 ms, pump 0 ms ago)
+    t+ 599.6s +4859 us (handled 0 ms, pump 0 ms ago)
+
+=== s1a-B-60000-tc-pacer+pin  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 1 skip 39 tc 0 step 0 band 19.4/20.9 between-steps 17.4 p01-99 16.4 steps 40
+  output: held 1 superseded 39 slots_skipped 0 late_max 4 us stale 0 relocks 0 bursts 0 paint/s 59.09..61.58 late_max growth [(121.3, 4)]
+  renderer: stats lines 1209 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 0 us
+  @   555 t+  11.3s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @  1516 t+  27.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[(2.3, 3.5, 1)] sup[(-1.0, 0.1, 1), (2.3, 3.5, 1)] skp[]
+  @  1662 t+  29.7s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 2 skip at 1663 (hold+skip pair)
+          held[(-0.1, 1.0, 1)] sup[(-3.5, -2.4, 1), (-0.1, 1.0, 1)] skp[]
+  @  1663 t+  29.7s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          catch-up for the hold at 1662
+          held[(-0.1, 1.0, 1)] sup[(-3.5, -2.4, 1), (-0.1, 1.0, 1)] skp[]
+  @  2473 t+  43.3s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.0, 1.1, 1)] skp[]
+  @  3440 t+  59.4s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @  4392 t+  75.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @  5349 t+  91.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.7, 1)] skp[]
+  @  6325 t+ 107.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  7280 t+ 123.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @  8245 t+ 139.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  @  9217 t+ 155.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.6, 1)] skp[]
+  @ 10183 t+ 171.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @ 11125 t+ 187.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 12080 t+ 203.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.3, 1)] skp[]
+  @ 13052 t+ 219.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @ 14054 t+ 236.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @ 14981 t+ 251.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @ 15937 t+ 267.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @ 16909 t+ 284.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.1, 1)] skp[]
+  @ 17859 t+ 299.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  @ 18821 t+ 316.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @ 19789 t+ 332.1s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @ 20753 t+ 348.2s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.3, 1)] skp[]
+  @ 21704 t+ 364.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @ 22664 t+ 380.1s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @ 23628 t+ 396.2s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 24590 t+ 412.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.6, 1)] skp[]
+  @ 25549 t+ 428.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @ 26519 t+ 444.4s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.0, 1)] skp[]
+  @ 27472 t+ 460.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(0.0, 1.1, 1)] skp[]
+  @ 28438 t+ 476.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 29389 t+ 492.3s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 30359 t+ 508.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.6, 1)] skp[]
+  @ 31314 t+ 524.4s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 32279 t+ 540.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @ 33241 t+ 556.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.0, 1)] skp[]
+  @ 34216 t+ 572.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 35186 t+ 589.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @ 36145 t+ 605.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+
+=== s1a-A-50-tc-pacer+pin  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 0 skip 0 tc 0 step 0 band 2.1/5.0 between-steps 2.1 p01-99 1.6 steps 0
+  output: held 0 superseded 0 slots_skipped 0 late_max 0 us stale 0 relocks 0 bursts 0 paint/s 49.18..50.75 late_max growth []
+  renderer: stats lines 1211 late begin-frame lines 21 (max 11422 us, suppressed 0) 1 Hz late max 11422 us
+  renderer late begin-frames on the row's clock:
+    t+  -0.2s +6314 us (handled 0 ms, pump 0 ms ago)
+    t+  -0.2s +5199 us (handled 0 ms, pump 0 ms ago)
+    t+  -0.0s +9335 us (handled 0 ms, pump 0 ms ago)
+    t+  44.8s +9905 us (handled 0 ms, pump 0 ms ago)
+    t+  59.8s +10474 us (handled 0 ms, pump 0 ms ago)
+    t+  74.8s +9899 us (handled 0 ms, pump 0 ms ago)
+    t+  89.8s +6852 us (handled 0 ms, pump 0 ms ago)
+    t+ 104.8s +8087 us (handled 0 ms, pump 0 ms ago)
+    t+ 179.8s +9617 us (handled 0 ms, pump 0 ms ago)
+    t+ 209.8s +11150 us (handled 0 ms, pump 0 ms ago)
+    t+ 224.8s +11422 us (handled 0 ms, pump 0 ms ago)
+    t+ 239.8s +9646 us (handled 0 ms, pump 0 ms ago)
+    t+ 254.8s +11410 us (handled 0 ms, pump 0 ms ago)
+    t+ 314.9s +5127 us (handled 0 ms, pump 0 ms ago)
+    t+ 344.9s +6591 us (handled 0 ms, pump 0 ms ago)
+    t+ 374.9s +5124 us (handled 0 ms, pump 0 ms ago)
+    t+ 389.9s +5116 us (handled 0 ms, pump 0 ms ago)
+    t+ 419.8s +11379 us (handled 0 ms, pump 0 ms ago)
+    t+ 419.9s +8606 us (handled 0 ms, pump 0 ms ago)
+    t+ 479.8s +11140 us (handled 0 ms, pump 0 ms ago)
+    t+ 560.0s +5721 us (handled 0 ms, pump 0 ms ago)
+
+=== s1a-B-50-tc-pacer+pin  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 3 skip 1 tc 0 step 0 band 60.0/25.0 between-steps 0.1 p01-99 0.1 steps 4
+  output: held 3 superseded 3 slots_skipped 0 late_max 0 us stale 0 relocks 0 bursts 1 paint/s 48.95..50.84 late_max growth []
+  renderer: stats lines 1214 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 0 us
+  @  1371 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.0, 0.1, 3)] sup[(-1.0, 0.1, 3)] skp[]
+  @  1372 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 4 skip at 1373 (hold+skip pair)
+          held[(-1.0, 0.1, 3)] sup[(-1.0, 0.1, 3)] skp[]
+  @  1373 t+  29.9s skip (dn 4, −P)                      Δ  -60.0 dn=4 tcP=1.0
+          catch-up for the hold at 1372
+          held[(-1.0, 0.1, 3)] sup[(-1.0, 0.1, 3)] skp[]
+  @  1374 t+  29.9s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.1, 0.1, 3)] sup[(-1.1, 0.1, 3)] skp[]
+
+=== s1a-A-60000-tc-pacer  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 1 skip 0 tc 0 step 0 band 18.4/4.2 between-steps 5.5 p01-99 1.6 steps 1
+  output: held 1 superseded 0 slots_skipped 0 late_max 0 us stale 0 relocks 0 bursts 0 paint/s 58.79..60.83 late_max growth []
+  renderer: stats lines 1218 late begin-frame lines 13 (max 7741 us, suppressed 0) 1 Hz late max 7741 us
+  @   117 t+   4.0s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.2, 0.9, 1)] sup[] skp[]
+  renderer late begin-frames on the row's clock:
+    t+  -0.1s +7741 us (handled 0 ms, pump 0 ms ago)
+    t+   0.2s +5118 us (handled 0 ms, pump 0 ms ago)
+    t+  10.9s +5184 us (handled 0 ms, pump 0 ms ago)
+    t+  59.6s +5190 us (handled 0 ms, pump 0 ms ago)
+    t+  74.6s +5358 us (handled 0 ms, pump 0 ms ago)
+    t+  89.6s +5202 us (handled 0 ms, pump 0 ms ago)
+    t+ 104.6s +5234 us (handled 0 ms, pump 0 ms ago)
+    t+ 119.5s +5234 us (handled 0 ms, pump 0 ms ago)
+    t+ 179.6s +5183 us (handled 0 ms, pump 0 ms ago)
+    t+ 299.5s +5197 us (handled 0 ms, pump 0 ms ago)
+    t+ 539.6s +5135 us (handled 0 ms, pump 0 ms ago)
+    t+ 599.5s +5128 us (handled 0 ms, pump 0 ms ago)
+    t+ 599.6s +5098 us (handled 0 ms, pump 0 ms ago)
+
+=== s1a-B-60000-tc-pacer  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 4 skip 40 tc 0 step 0 band 53.6/20.9 between-steps 17.8 p01-99 16.5 steps 44
+  output: held 4 superseded 43 slots_skipped 0 late_max 3 us stale 0 relocks 1 bursts 1 paint/s 59.1..61.58 late_max growth [(40.0, 3)]
+  renderer: stats lines 1212 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 0 us
+  @   540 t+  11.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.7, 1)] skp[]
+  @  1493 t+  26.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[(1.8, 2.9, 1)] sup[(-0.5, 0.6, 1)] skp[]
+  @  1664 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.1, 0.0, 1), (0.0, 1.1, 2)] sup[(-3.4, -2.2, 1), (0.0, 1.1, 3)] skp[]
+  @  1665 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.1, 0.0, 1), (0.0, 1.1, 2)] sup[(-3.4, -2.2, 1), (0.0, 1.1, 3)] skp[]
+  @  1666 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 4 skip at 1667 (hold+skip pair)
+          held[(-1.1, -0.0, 1), (-0.0, 1.1, 2)] sup[(-3.4, -2.3, 1), (-0.0, 1.1, 3)] skp[]
+  @  1667 t+  29.8s skip (dn 4, −P)                      Δ -49.92 dn=4 tcP=1.0
+          catch-up for the hold at 1666
+          held[(-1.1, -0.0, 1), (-0.0, 1.1, 2)] sup[(-3.4, -2.3, 1), (-0.0, 1.1, 3)] skp[]
+  @  2466 t+  43.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  3421 t+  59.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  4398 t+  75.4s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @  5356 t+  91.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.6, 1)] skp[]
+  @  6305 t+ 107.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @  7239 t+ 122.8s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @  8203 t+ 138.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @  9230 t+ 156.0s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.4, 1)] skp[]
+  @ 10204 t+ 172.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(0.0, 1.1, 1)] skp[]
+  @ 11113 t+ 187.4s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.8, 1)] skp[]
+  @ 12067 t+ 203.3s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.7, 1)] skp[]
+  @ 13023 t+ 219.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.6, 1)] skp[]
+  @ 13986 t+ 235.3s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @ 14948 t+ 251.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 15919 t+ 267.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @ 16876 t+ 283.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 17829 t+ 299.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 18798 t+ 315.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 19758 t+ 331.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.3, 1)] skp[]
+  @ 20711 t+ 347.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @ 21671 t+ 363.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @ 22634 t+ 379.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  @ 23590 t+ 395.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @ 24561 t+ 411.8s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.6, 1)] skp[]
+  @ 25521 t+ 427.8s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 26489 t+ 443.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  @ 27455 t+ 460.0s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @ 28416 t+ 476.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 29383 t+ 492.2s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @ 30345 t+ 508.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @ 31322 t+ 524.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  @ 32219 t+ 539.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 33212 t+ 556.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.0, 1.1, 1)] skp[]
+  @ 34201 t+ 572.6s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @ 35204 t+ 589.3s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 35831 t+ 599.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 2 skip at 35832 (hold+skip pair)
+          held[(-0.8, 0.4, 1)] sup[(-0.8, 0.4, 1)] skp[]
+  @ 35832 t+ 599.8s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          catch-up for the hold at 35831
+          held[(-0.8, 0.4, 1)] sup[(-0.8, 0.4, 1)] skp[]
+  @ 36106 t+ 604.4s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+
+=== s1a-A-50-tc-pacer  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 3 skip 0 tc 0 step 1 band 60.1/5.0 between-steps 1.9 p01-99 1.6 steps 4
+  output: held 3 superseded 1 slots_skipped 0 late_max 0 us stale 0 relocks 0 bursts 0 paint/s 48.54..50.85 late_max growth []
+  renderer: stats lines 1213 late begin-frame lines 20 (max 11223 us, suppressed 0) 1 Hz late max 11223 us
+  @    78 t+   4.0s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.2, 1.0, 1)] sup[] skp[]
+  @  1369 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.6, 0.6, 2)] sup[] skp[]
+  @  1370 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.6, 0.6, 2)] sup[] skp[]
+  @  1373 t+  29.9s sub-period step, dn 1 (step error)   Δ  -40.0 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 40.0 ms)
+          held[(-0.7, 0.5, 2)] sup[] skp[]
+  renderer late begin-frames on the row's clock:
+    t+  -0.1s +5407 us (handled 0 ms, pump 0 ms ago)
+    t+  -0.0s +9049 us (handled 0 ms, pump 0 ms ago)
+    t+  44.8s +11223 us (handled 0 ms, pump 0 ms ago)
+    t+ 164.8s +9230 us (handled 0 ms, pump 0 ms ago)
+    t+ 179.8s +10497 us (handled 0 ms, pump 0 ms ago)
+    t+ 219.9s +9097 us (handled 0 ms, pump 0 ms ago)
+    t+ 279.9s +10207 us (handled 0 ms, pump 0 ms ago)
+    t+ 299.8s +9941 us (handled 0 ms, pump 0 ms ago)
+    t+ 314.9s +5198 us (handled 0 ms, pump 0 ms ago)
+    t+ 329.9s +6466 us (handled 0 ms, pump 0 ms ago)
+    t+ 359.8s +10406 us (handled 0 ms, pump 0 ms ago)
+    t+ 419.9s +6157 us (handled 0 ms, pump 0 ms ago)
+    t+ 439.9s +10348 us (handled 0 ms, pump 0 ms ago)
+    t+ 460.0s +8128 us (handled 0 ms, pump 0 ms ago)
+    t+ 479.8s +9062 us (handled 0 ms, pump 0 ms ago)
+    t+ 535.9s +9838 us (handled 0 ms, pump 0 ms ago)
+    t+ 539.8s +9397 us (handled 0 ms, pump 0 ms ago)
+    t+ 540.0s +8971 us (handled 0 ms, pump 0 ms ago)
+    t+ 599.8s +9060 us (handled 0 ms, pump 0 ms ago)
+    t+ 600.0s +9920 us (handled 0 ms, pump 0 ms ago)
+
+=== s1a-B-50-tc-pacer  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 2 skip 1 tc 0 step 0 band 40.1/25.0 between-steps 0.1 p01-99 0.1 steps 3
+  output: held 2 superseded 2 slots_skipped 0 late_max 1 us stale 0 relocks 0 bursts 0 paint/s 33.98..50.9 late_max growth [(600.5, 1)]
+  renderer: stats lines 1217 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 0 us
+  @  1369 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.0, 0.1, 2)] sup[(-1.0, 0.1, 2)] skp[]
+  @  1370 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 3 skip at 1371 (hold+skip pair)
+          held[(-1.0, 0.1, 2)] sup[(-1.0, 0.1, 2)] skp[]
+  @  1371 t+  29.8s skip (dn 3, −P)                      Δ  -40.1 dn=3 tcP=1.0
+          catch-up for the hold at 1370
+          held[(-1.1, 0.1, 2)] sup[(-1.1, 0.1, 2)] skp[]

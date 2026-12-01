@@ -286,6 +286,104 @@ now carries the renderer's `late begin-frame` lines and its stamped 1 Hz line, a
 `scripts/s1a-attribute.py` lists them per row (`renderer_late`) and per event
 (`renderer_late_within_1_5s`) beside `chromium_stderr_within_1_5s`.
 
+## Reference run 3: M2 Mac mini, 2026-12-01, ADR 0102 switches, pin on/off
+
+Kit `m1-62-ga9d89a2` (PR #7 head a9d89a2), `RUN-S1A.command` (= `REFERENCE=1`,
+`S1A_VARIANTS="tc-pacer+pin tc-pacer"`), Aqua, 10 minutes per row, 8 rows. Results
+`results/m1-timing-m2mini-20261201T202253Z.{json,log}`, attribution
+`results/s1a-attribution-m2mini-20261201T202253Z.{json,txt}`. S7a on the same kit, straight
+after: `results/s7a-m2mini-20261201T221040Z.json`, pass (all 7 kinds 20/20 on the intended
+path, 0 errors; K1 max 28 ms, K2 27, K2g 382, K3a 558, K4 811, cold 364; 18/18 functional
+cases; static scene 600 s, 0 recoveries).
+
+| row | variant | repeats | skips | step errors | band / limit (ms) | timecode | result |
+|---|---|---|---|---|---|---|---|
+| A 59.94 | tc-pacer+pin | 3 | 0 | 7 | 40.0 / 4.2 | 0 | fail |
+| A 59.94 | tc-pacer | 1 | 0 | 0 | 18.4 / 4.2 | 0 | fail |
+| A 50 | tc-pacer+pin | **0** | **0** | **0** | **2.1 / 5.0** | 0 | **pass** |
+| A 50 | tc-pacer | 3 | 0 | 1 | 60.1 / 5.0 | 0 | fail |
+| B 59.94 | tc-pacer+pin | 1 | 39 | 0 | 19.5 / 20.9 | 0 | fail (repeats, skips) |
+| B 59.94 | tc-pacer | 4 | 40 | 0 | 53.6 / 20.9 | 0 | fail |
+| B 50 | tc-pacer+pin | 3 | 1 | 0 | 60.0 / 25.0 | 0 | fail |
+| B 50 | tc-pacer | 2 | 1 | 0 | 40.1 / 25.0 | 0 | fail |
+
+Against run 2 (`qos`/`qos+pin`/`tc-pacer+pin`, 12 rows, no pass) and the 11-28 baseline
+(mode A 59.94: 15 repeats, 8 skips, 205 ms band): `slots_skipped` 0 and `timecode` 0 in all 8
+rows (pacer: solved, as run 2 said), the latency-mode ratchet absent in every row (pin on or
+off: `tc-pacer` alone also shows no ±P ratchet now; the `qos` rows were the ones that had it),
+`on_device_model` 0 lines in every engine.log (ADR 0102's main target, gone), and the first
+clean mode-A row of the series.
+
+### Attribution (every residual event, all 8 rows)
+
+Same method as run 2 (`scripts/s1a-attribute.py`, the output's 1 Hz counters and the
+renderer's stamped late-begin-frame lines on each row's clock). Every event is a renderer
+stall; the output and the selector contribute nothing:
+
+- **When.** Oracle events, row-relative, all 8 rows: t+4.0 s (2 rows, right after warm-up),
+  t+11.3 s (1), t+17.3–17.4 s (1), **t+27.3–29.9 s (6 of 8 rows)**, t+59.6 s (1), and one
+  hold at t+599.8 s (the row's last second, B 59.94 `tc-pacer`). **Nothing else: in 7 of 8 rows
+  there is no event of any kind after t+60 s**, in the 8th none between t+30 s and t+599 s.
+  Across the four mode-A rows that is 36 of 40 minutes with 0 repeats, 0 skips, 0 step errors,
+  and the only clean 10-minute row is the one whose start-up stalls happened to miss a slot
+  boundary (A 50 `tc-pacer+pin`: late begin-frames of 5–9 ms at t−0.2…0 s, nothing at 29.8 s).
+- **t+29.8 s** (the cluster): the renderer logs 2–3 begin-frames 7–8 ms late within 300 ms
+  (A 59.94 +pin: +7.2 ms @29.5 s, +7.0 and +7.8 ms @29.8 s) and the output a 1–2-slot hold with a
+  dn 3–4 catch-up: a paint stall, i.e. the UI thread was held through a whole frame, not only
+  woken late. In the B rows it is the same stall as a hold+skip pair. It happens in both variants
+  and both rates, so it is not the pin and not the pacer; it is the renderer's UI thread, ~30 s
+  after the browser process started (Chromium's deferred start-up work; the exact task is not
+  named yet — the browser stderr is silent here, which is what the trace below is for).
+- **t+179.6 s**: with ADR 0102 the `on_device_model` launch is gone from every log and so is the
+  oracle event that went with it in run 2 (all 12 rows there). A single 5–10 ms late begin-frame
+  is still logged at t+179.6–179.8 s in 4 of 4 A rows, now absorbed (no hold, no step).
+- **The 15 s cadence.** The A rows log one 5–11 ms late begin-frame every 15 s (t+44.8, 59.8,
+  74.8, 89.8, 104.8 … at 50; 59.6, 74.6, 89.6, 104.6, 119.5 … at 59.94), through the whole row.
+  None of them produces an oracle event after t+60 s: a single late issue of ≤ 11 ms is absorbed
+  by the slot; only the ~30 s cluster (several in a row plus a stalled paint) is not. The source
+  is periodic browser-process work (not named yet; same trace).
+- **Mode B skips ≈ 40 at 59.94 are not a rate-matching defect.** 38 of the 39/40 are the
+  declared 60→59.94 conversion skips (one every ~1,000 slots; the row limit is 38 and the
+  selector shows relocks 0, stale 0, a steady lock); the 1–2 over the limit are the catch-up
+  skips paired with the start-up holds above. With those holds gone the B rows at 59.94 sit at
+  the limit, and the B rows at 50 (skips 1, the hold's pair) pass on skips already.
+- **Mode B shows no late begin-frames at all** because in mode B the renderer is not
+  externally begin-frame driven (`external_begin_frame_enabled` only in mode A); its stalls show
+  only as holds at the output. Same stalls, different instrument.
+
+### What this says
+
+- The residual is a **start-up transient of the browser process**, not a steady-state limit:
+  after t+60 s mode A ran 36 minutes without a single repeat on this hardware, at both rates,
+  with and without the pin. It does not support the "CEF OSR on the mini can't meet the
+  zero-repeat bar" reading (PLAN §5.6 fallback); it says the renderer must not be judged, or
+  put on air, in its first minute.
+- The remaining 5–11 ms periodic lateness is real but absorbed; it is the margin, not a
+  failure. It is still worth naming (trace) because it bounds how much page work fits in a slot.
+- No threshold is changed and no default variant is chosen on these numbers (ADR 0085
+  §Decision rule). `tc-pacer+pin` and `tc-pacer` differ by one event in the A rows (one
+  start-up stall each side); the pin decision waits for a run without the transient.
+
+### Proposed next step (Caleb's call; written up as the 2026-12-01 memo on the card)
+
+1. **Settle gate (recommended).** The engine treats a renderer as settled 60 s after its
+   `PageLoaded`; the kit's S1a rows start the judged window after that settle (the
+   10-minute judged window and every threshold stay as they are). On air the renderer has been
+   up for minutes before the first take, and a promoted standby was launched at the previous
+   promotion, so the transient only reaches air on a cold start (already a recovery, with its own
+   accepted disturbance; S7a). This changes *when* S1a judges, not *what*, which is why it is
+   Caleb's decision and not taken here.
+2. **Name the ~30 s and 15 s tasks** with Chromium's own trace (`NOPLAYOUT_CEF_EXTRA_SWITCHES`
+   carries `--trace-startup=…`, diagnostics only, logged on the startup line as `(extra)`), on
+   the dev box from the Aqua Terminal. Then switch/pref them off if a switch exists, as ADR 0102
+   did for the 180 s task. Unknown payoff, one mini run per attempt; runs alongside 1.
+3. **Trace which it was** on each late begin-frame: the line now also carries how long the last
+   `cef.pump()` took (`pump N ms ago took M us`) and the 1 Hz line a `pump max`: a late issue
+   with a long pump was held by a Chromium task on the UI thread; a late issue with a short pump
+   was the thread not being scheduled (the two need different fixes).
+
+Not proposed: widening any threshold, or declaring §5.6 on these numbers.
+
 ## Running it on the M2 mini
 
 `cargo xtask kit` → `target/kit/noplayout-m1-kit-aarch64-apple-darwin.tar.gz`. Copy it over,

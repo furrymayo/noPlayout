@@ -125,6 +125,32 @@ one ignored report and no other). A series' first injection follows the engine s
 by ≈ 1.3 s, later runs by ≥ 10 s, so only run 1 (and a one-run case) can land in the grace: a
 harness-timing artefact, not a detector drift.
 
+## ADR 0102 re-run: M2 Mac mini, 2026-12-01 (PLAN §8.1, renderer change), binding
+
+Kit `m1-62-ga9d89a2` (PR #7 head a9d89a2: ADR 0102 Chromium switches, ADR 0103, renderer
+stats), 2026-12-01 22:10 UTC, `RUN-S7A.command` (`REFERENCE=1`, Aqua), straight after S1a run 3.
+Results: `docs/spikes/results/s7a-m2mini-20261201T221040Z.json`. **Pass**: 18/18 functional
+cases, every kind 20/20 on its intended path, 0 errors, no gap over 100 ms (the kit did not keep
+engine logs for this run, so K3b counts are not asserted); the 600 s
+static-scene control had 0 recoveries (9–10 paints a second, 35,993 slots, no window without a
+dumped slot).
+
+| Kind | Runs | Path | Detect p50 / max (ms) | t0→t1 p50 / p95 / max (ms) | Held slots max | Fail line | Verdict |
+|---|---|---|---|---|---|---|---|
+| K1 | 20/20 | warm ×20 | 9 / 19 | 14 / 26 / 28 | 0 | 500 | **pass** |
+| K2 | 20/20 | warm ×20 | 12 / 14 | 20 / 26 / 27 | 0 | — | recorded |
+| K2g (rAF advancing) | 20/20 | warm ×20 | 359 / 373 | 373 / 381 / 382 | 21 | — | recorded |
+| K2g (rAF stopped) | 20/20 | warm ×20 | 338 / 614 | n/a (static picture) | 0 | — | recorded (run-1 614 ms is the D-026 grace, as on 20261201T105125Z) |
+| K3a | 20/20 | warm ×20 | 511 / 548 | 519 / 558 / 558 | 31 | 1,000 | **pass** |
+| K4 | 20/20 | warm ×20 | 656 / 802 | 659 / 747 / 811 | 47 | 1,000 | **pass** |
+| cold (`NOPLAYOUT_STANDBY=0`) | 20/20 | cold ×20 | 8 / 10 | 308 / 331 / 364 | 19 | — | recorded |
+
+Within a few ms of the 11-28 reference everywhere (K1 max 28 vs 19 ms, inside the 500 ms line;
+the rest equal or better): the ADR 0102 switches and the renderer's stats/late lines cost the
+recovery path nothing measurable. This run predates the merge of main 78160a0 (ADR 0079) into
+the branch; D-027 asks for a fresh mini S7a on the merged head before PR #7 merges (folded into
+RUN-ALL).
+
 ## Provisional numbers: Mac Studio (M4 Max, macOS 26.3, Aqua session from Terminal)
 
 Kit `m0-48-gdb47698`, 2026-11-28, `results.json` label "provisional: not reference hardware, not
