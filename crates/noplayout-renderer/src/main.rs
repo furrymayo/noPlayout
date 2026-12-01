@@ -179,16 +179,73 @@ impl BeginFrameDue {
         }
     }
 
-    /// On the UI thread: take a pending begin-frame, recording how late it is issued.
-    fn take(&self, now_ns: u64) -> bool {
+    /// On the UI thread: take a pending begin-frame, recording how late it is issued. Returns
+    /// the issue lateness (ns after the deadline) when one was pending.
+    fn take(&self, now_ns: u64) -> Option<u64> {
         if !self.due.swap(false, Ordering::AcqRel) {
-            return false;
+            return None;
         }
         let late = now_ns.saturating_sub(self.deadline_ns.load(Ordering::Relaxed));
         self.late_max_ns.fetch_max(late, Ordering::Relaxed);
         self.issued.fetch_add(1, Ordering::Relaxed);
-        true
+        Some(late)
     }
+}
+
+/// `NOPLAYOUT_RENDERER_STATS` evidence (ADR 0102): one stderr line per begin-frame issued more
+/// than P/4 after its deadline, at most [`LateLines::PER_SECOND`] lines in any one-second
+/// window; the rest are counted and reported in the next 1 Hz stats line. P/4 is the mode-A
+/// step check's allowance (PLAN §5.5), so every line is an event the oracle can see.
+struct LateLines {
+    threshold_ns: u64,
+    window_start_ns: u64,
+    in_window: u32,
+    suppressed: u64,
+}
+
+impl LateLines {
+    const PER_SECOND: u32 = 20;
+
+    fn new(period_ns: u64) -> Self {
+        Self {
+            threshold_ns: period_ns / 4,
+            window_start_ns: 0,
+            in_window: 0,
+            suppressed: 0,
+        }
+    }
+
+    /// Whether a begin-frame issued `late_ns` after its deadline gets a line at `now_ns`.
+    fn admit(&mut self, late_ns: u64, now_ns: u64) -> bool {
+        if late_ns <= self.threshold_ns {
+            return false;
+        }
+        if now_ns.saturating_sub(self.window_start_ns) >= 1_000_000_000 {
+            self.window_start_ns = now_ns;
+            self.in_window = 0;
+        }
+        if self.in_window < Self::PER_SECOND {
+            self.in_window += 1;
+            true
+        } else {
+            self.suppressed += 1;
+            false
+        }
+    }
+
+    /// Lines suppressed since the last call (for the 1 Hz stats line).
+    fn take_suppressed(&mut self) -> u64 {
+        std::mem::take(&mut self.suppressed)
+    }
+}
+
+/// Unix time in milliseconds, the wall-clock stamp of the stats lines (`@<utc_ms>`, the form
+/// ADR 0101 uses), so a log reader can place a renderer line beside the engine's timestamps.
+fn utc_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 /// Mode A begin-frame thread (PLAN §2.4, §5.2): deadlines `T_k − lead` from the output epoch,
@@ -358,6 +415,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let stats_every = std::env::var_os("NOPLAYOUT_RENDERER_STATS").map(|_| Duration::from_secs(1));
     let mut last_stats = Instant::now();
     let mut last_probe_seq = 0u64;
+    // Late begin-frame lines (ADR 0102): armed on Configure when the stats are on.
+    let mut late_lines: Option<LateLines> = None;
+    let mut last_handled = Duration::ZERO;
+    let mut last_pump = Instant::now();
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
@@ -377,8 +438,22 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         let woke = wake.recv_timeout(timeout);
         let t_iter = Instant::now();
         // A due begin-frame goes first, whatever woke the loop (ADR 0085).
-        if due.take(clock::mono_ns()) {
+        let now_ns = clock::mono_ns();
+        if let Some(late_ns) = due.take(now_ns) {
             cef.begin_frame();
+            // Formatted only after the begin-frame is on its way (ADR 0102).
+            if let Some(ll) = late_lines.as_mut()
+                && ll.admit(late_ns, now_ns)
+            {
+                eprintln!(
+                    "noplayout-renderer: late begin-frame: +{} us after due @{}, last iteration \
+                     handled {} ms, pump {} ms ago",
+                    late_ns / 1000,
+                    utc_ms(),
+                    last_handled.as_millis(),
+                    last_pump.elapsed().as_millis()
+                );
+            }
         }
         let what = wake_label(&woke);
         match woke {
@@ -408,6 +483,13 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                             cfg.mode,
                             if cfg.active { "active" } else { "standby" }
                         );
+                        if stats_every.is_some() {
+                            let rate = clock::Rate {
+                                num: cfg.format.rate_num,
+                                den: cfg.format.rate_den,
+                            };
+                            late_lines = Some(LateLines::new(rate.period_ns()));
+                        }
                         if cfg.mode == DriveMode::A
                             && let Err(e) = spawn_begin_frames(
                                 &cfg,
@@ -467,9 +549,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break ExitCode::FAILURE,
         }
         let handled = t_iter.elapsed();
+        last_handled = handled;
         if Instant::now() >= next_pump {
             cef.pump();
-            next_pump = Instant::now() + cef_host::PUMP_FALLBACK;
+            last_pump = Instant::now();
+            next_pump = last_pump + cef_host::PUMP_FALLBACK;
         }
         // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.
         if stats_every.is_some_and(|e| last_stats.elapsed() >= e) && cef.has_program() {
@@ -477,7 +561,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             eprintln!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
-                 (late max {} us this second, collapsed {})",
+                 (late max {} us this second, collapsed {}), late lines suppressed {} @{}",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
                 clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
@@ -486,6 +570,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 due.issued.load(Ordering::Relaxed),
                 due.late_max_ns.swap(0, Ordering::Relaxed) / 1000,
                 due.collapsed.load(Ordering::Relaxed),
+                late_lines.as_mut().map_or(0, LateLines::take_suppressed),
+                utc_ms(),
             );
         }
         if cef.has_program() {
@@ -575,17 +661,42 @@ mod tests {
     #[test]
     fn begin_frame_due_collapses_and_measures_issue_lateness() {
         let d = BeginFrameDue::default();
-        assert!(!d.take(10));
+        assert!(d.take(10).is_none());
         d.raise(1_000);
         d.raise(2_000);
         assert_eq!(d.collapsed.load(Ordering::Relaxed), 1);
-        assert!(d.take(2_300));
-        assert!(!d.take(2_400), "taken once");
+        assert_eq!(
+            d.take(2_300),
+            Some(300),
+            "lateness against the raised deadline"
+        );
+        assert!(d.take(2_400).is_none(), "taken once");
         assert_eq!(d.issued.load(Ordering::Relaxed), 1);
         assert_eq!(d.late_max_ns.swap(0, Ordering::Relaxed), 300);
         d.raise(5_000);
-        assert!(d.take(5_010));
+        assert_eq!(d.take(5_010), Some(10));
         assert_eq!(d.late_max_ns.load(Ordering::Relaxed), 10);
+    }
+
+    /// ADR 0102: a late line only past P/4, at most 20 per one-second window, the rest counted.
+    #[test]
+    fn late_lines_apply_the_p4_rule_and_the_20_per_second_limit() {
+        const P: u64 = 16_683_333; // 59.94 Hz
+        let mut ll = LateLines::new(P);
+        assert!(!ll.admit(P / 4, 1_000), "exactly P/4 is not late");
+        assert!(ll.admit(P / 4 + 1, 1_000), "just over P/4 is");
+        assert!(!ll.admit(0, 1_000));
+        // 19 more fill the window (the first admitted one counts), the 21st is suppressed.
+        for i in 0..19 {
+            assert!(ll.admit(P, 2_000 + i), "line {} of 20", i + 2);
+        }
+        assert!(!ll.admit(P, 500_000_000), "21st in the window");
+        assert!(!ll.admit(P, 999_999_999));
+        assert_eq!(ll.take_suppressed(), 2);
+        assert_eq!(ll.take_suppressed(), 0, "reported once");
+        // A new second: lines flow again.
+        assert!(ll.admit(P, 1_000 + 1_000_000_000));
+        assert_eq!(ll.take_suppressed(), 0);
     }
 
     #[test]
