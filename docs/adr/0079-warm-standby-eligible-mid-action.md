@@ -161,7 +161,8 @@ supervisor changes for this.
   journaled action) 800 ms into the `long-intro` fixture's 4 s intro → K3a with the play outstanding
   on both pages, the D-030 watch, the standby beating at the window's end → K3a, warm, onto the
   standby still mid-intro; play 200 at step 0, nothing quarantined. Its detection is ≈ 1.5 s of
-  silence by D-030's design, so no fail line is applied to it. The matchup's intro is too short for
+  silence by D-030's design, so the conformance case asserts no timing; its S7a kind is judged on
+  the mid-action K3a line below. The matchup's intro is too short for
   this case (the standby gets past the action before the window ends; that K3a was warm under the
   old rule too). `recovery/poison-action` unchanged (still K3b).
 - S7a: new kind `kill-mid-intro` (×20 like the others), K2 at the matchup intro start + 800 ms on the
@@ -169,8 +170,16 @@ supervisor changes for this.
   must take the warm path (a cold restore of ≈ 330 ms would otherwise pass a time line), and its fail
   line is the warm K1 line (500 ms, PLAN §2.13.5), since the kind exists to show the warm path is taken.
   The final state is per the frame oracle and the probe. Selectable with `S7A_KINDS` in
-  `m1-timing.command`, run by default. One M2-mini reference run (D-027 gate) is still to be done.
-- Docs in the same PR: PLAN §2.13.3a eligibility paragraph and §2.13.1 K3b budget; `docs/spikes/
+  `m1-timing.command`, run by default. M2-mini reference runs (D-027 gate): 20261130T204303Z and
+  20261201T105125Z (`docs/spikes/results/`).
+- S7a kinds `kill-mid-intro-k1` and `k3a-mid-intro` (selectable, not default): the first is judged like
+  `kill-mid-intro`. `k3a-mid-intro` gets its own line, **2,000 ms** (PLAN §2.13.5 "Warm, K3a mid-action"):
+  D-030 rules K3a at ≈ 1.5 s of active silence plus up to one 100 ms tick, so the steady-state 1,000 ms
+  K3a line cannot apply; the line is the K3a line plus the 1 s window, which is also D-015 Q1's 2 s warm
+  bound. On air this is the cost of the rule: a renderer hang during an outstanding action holds the
+  last frame ≈ 1.5 s instead of ≈ 0.5 s (mini, 20/20 warm: outage p50 1,496 / max 1,565 ms).
+- Docs in the same PR: PLAN §2.13.3a eligibility paragraph, §2.13.1 K3a/K3b budgets and §2.13.5's
+  mid-action K3a column; `docs/spikes/
   S7a-recovery.md`; STATUS.md.
 
 ## Rollback

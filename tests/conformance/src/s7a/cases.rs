@@ -732,7 +732,8 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
         // the interrupted play commits 200 / step 0 from the promoted page, the picture is live.
         // k3a-mid-intro: the active alone stalled 800 ms into a 4 s intro (`long-intro`); D-030's
         // watch ends K3a with the standby beating and still mid-intro, promoted warm, nothing
-        // quarantined. Its detection is ~1.5 s of silence by design: no fail line.
+        // quarantined. Its detection is ~1.5 s of silence by design (S7a line 2,000 ms; cases
+        // assert no timing).
         for (n, k) in [
             ("recovery/kill-mid-intro-k2", Kind::KillMidIntro),
             ("recovery/kill-mid-intro-k1", Kind::KillMidIntroK1),

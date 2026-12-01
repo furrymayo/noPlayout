@@ -577,7 +577,7 @@ arbitrary OGraf package.
 | **K1** | active renderer's CEF browser process exits (crash, `kill -9`, `TerminateProcess`) | engine's child-process handle (tokio `Child::wait`: SIGCHLD/pidfd on Unix, process handle on Windows) | ≤ 20 ms | warm promotion |
 | **K2** | a CEF child of the active renderer exits (render subprocess killed or crashed) | `on_render_process_terminated` → `Event::PageTerminated` | ≤ 50 ms | warm promotion; the old renderer is killed and rebuilt as standby |
 | **K2g** | the active renderer's GPU process crashes or stalls, or paints stop reaching the ring for any other reason (Chromium relaunches the GPU process; paints stop) | output process: a **paint probe** (§2.4, E-057) has been outstanding for 250 ms with no paint newer than the probe in the ring (`PaintStall`). Independent of the scene's damage and of `rafCount`; a static scene answers every probe | ≤ 400 ms from the last paint (100 ms idle before the probe + 250 ms + one slot) | warm promotion; loop guard below |
-| **K3a** | the active page's JS main thread hangs; the standby keeps beating | engine: no `Beat` from the active page for 500 ms (2,000 ms while a `load` is pending on that page, since graphics may do heavy synchronous setup) | ≤ 500 ms (≤ 2 s during load) | warm promotion |
+| **K3a** | the active page's JS main thread hangs; the standby keeps beating | engine: no `Beat` from the active page for 500 ms (2,000 ms while a `load` is pending on that page, since graphics may do heavy synchronous setup) | ≤ 500 ms (≤ 2 s during load); with an action outstanding on both pages, K3a is ruled at the end of D-030's 1 s window (K3b row): ≤ 1.5 s of active silence + one 100 ms tick (ADR 0079; fail line §2.13.5) | warm promotion |
 | **K3b** | **poison action**: an action that hangs every replica (the same graphic bug runs in the standby too) | K3a on the active with an action outstanding that both pages stopped before (the same last-dispatched `seq`); decided at the end of the 1 s window after K3a (the active silent for its beat deadline + 1 s, D-030): the active beating again is no failure, the standby past the action or still beating is K3a, both still silent before it is K3b | ≤ 1.5 s (the 500 ms line + the 1 s window) in the steady state; up to ≈ 2.1 s when the poison lands inside a page's 2 s first-beat allowance (K3a itself is then seen late and the window has already run out; CI saw 1,645 and 1,665 ms; ADR 0079) | cold restore **without** that action (quarantined, §2.13.3) |
 | **K4** | the active renderer's CEF UI thread or whole process hangs (no crash) | control heartbeat every 100 ms; the ipc thread also posts a task to the CEF UI thread every 100 ms and reports its latency. No Pong, or UI-thread latency > 500 ms | ≤ 500 ms | warm promotion; old process killed |
 | **K5** | one NDI sender's `submit_video` blocks (SDK backpressure, a stuck receiver) | output process progress monitor: submit in flight > 250 ms (`SenderStall`); in flight ≥ 2 s (`SenderStuck`) | ≤ 250 ms / 2 s | **slow** (returns within 2 s): that plane misses frames, the other plane and the sender's ownership are untouched, nothing is recreated. **Stuck** (≥ 2 s): the engine recycles the whole output process (kill, respawn, ≈ K6); see §5.4 (E-055) for why and what it costs |
@@ -917,17 +917,27 @@ over the API (D-031 (2)); the §2.13.6 cases cover all three rows before first a
 
 #### 2.13.5 Time budget per stage (estimates until S7 measures them)
 
-| Stage | Warm, K1 | Warm, K3a/K4 | Cold restore |
-|---|---|---|---|
-| Detection | ≤ 20 ms | ≤ 500 ms | per kind |
-| Decide + `Activate`/`Role` messages | ≤ 5 ms | ≤ 5 ms | — |
-| Spawn renderer + CEF initialize | — | — | est. 300–800 ms |
-| Page + host runtime + graphics load (Basketball package: 6 graphics, 4.6 MB on disk, 111 files of which 75 are fonts/images, from loopback HTTP) | — | — | est. 200–1,000 ms |
-| Journal replay with `skipAnimation` | — | — | est. ≤ 1 ms per action (≈ 0.3 s for 257), measured |
-| First fresh paint at full rate | ≤ 3 slots (50 ms) | ≤ 3 slots | ≤ 3 slots |
-| Output picks it up | ≤ 1 slot (17 ms) | ≤ 1 slot | ≤ 1 slot |
-| NDI transport + receiver decode | ≤ 50 ms, measured | ≤ 50 ms | ≤ 50 ms |
-| **Total, target / fail** | **≤ 150 ms / > 500 ms** | **≤ 650 ms / > 1,000 ms** | **≤ 2,000 ms target, not guaranteed** (est. 0.6–2.5 s) |
+| Stage | Warm, K1 | Warm, K3a/K4 | Warm, K3a mid-action (ADR 0079) | Cold restore |
+|---|---|---|---|---|
+| Detection | ≤ 20 ms | ≤ 500 ms | ≤ 1,600 ms (500 ms + D-030's 1 s window + one 100 ms tick) | per kind |
+| Decide + `Activate`/`Role` messages | ≤ 5 ms | ≤ 5 ms | ≤ 5 ms | — |
+| Spawn renderer + CEF initialize | — | — | — | est. 300–800 ms |
+| Page + host runtime + graphics load (Basketball package: 6 graphics, 4.6 MB on disk, 111 files of which 75 are fonts/images, from loopback HTTP) | — | — | — | est. 200–1,000 ms |
+| Journal replay with `skipAnimation` | — | — | — | est. ≤ 1 ms per action (≈ 0.3 s for 257), measured |
+| First fresh paint at full rate | ≤ 3 slots (50 ms) | ≤ 3 slots | ≤ 3 slots | ≤ 3 slots |
+| Output picks it up | ≤ 1 slot (17 ms) | ≤ 1 slot | ≤ 1 slot | ≤ 1 slot |
+| NDI transport + receiver decode | ≤ 50 ms, measured | ≤ 50 ms | ≤ 50 ms | ≤ 50 ms |
+| **Total, target / fail** | **≤ 150 ms / > 500 ms** | **≤ 650 ms / > 1,000 ms** | **≤ 1,750 ms / > 2,000 ms** | **≤ 2,000 ms target, not guaranteed** (est. 0.6–2.5 s) |
+
+**Warm K3a mid-action (ADR 0079).** When the active page hangs while an action is still outstanding on both pages (a
+`play` in a long intro or outro) and the standby keeps beating, D-030 cannot tell a starved page from a poison action at
+the 500 ms K3a tick: it watches both pages for 1 s and only then promotes warm onto the standby, which is still running
+the action. The output holds the last good frame for that whole time, so **on air a renderer hang during an outstanding
+action freezes the picture for about 1.5 s, not about 0.5 s**. The fail line is the K3a line plus that window
+(1,000 + 1,000 ms = 2,000 ms), which is also the 2 s warm bound of D-015 Q1. Measured on the M2 mini (S7a kind
+`k3a-mid-intro`, 2026-12-01, 20/20 warm): outage p50 1,496 / max 1,565 ms. Every other kind keeps its line: a crash (K1,
+K2) or a GPU/UI hang (K2g, K4) during the same intro is promoted at its own speed (measured for the kills on the mini:
+`kill-mid-intro` max 32 ms, `kill-mid-intro-k1` max 25 ms).
 
 The IDEA crash test (one kill mid-show) takes the warm path with an **Exact** standby, so the 2 s same-state bound is met
 with a wide margin if S7 confirms the estimates. The cold path is reached only when the standby is **Not ready** (§2.13.3a):

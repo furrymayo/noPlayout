@@ -140,16 +140,18 @@ impl Kind {
         }
     }
 
-    /// PLAN §2.13.5's fail line, ms (warm K1 > 500, warm K3a/K4 > 1,000). K2/K2g have none of
-    /// their own; the cold path is best effort (D-015 Q1). The kill-mid-intro kinds exist to
-    /// show the warm path is taken, so they are judged on the warm K1 line (ADR 0079).
-    /// `k3a-mid-intro` has none: with the play outstanding on both pages, D-030 rules K3a at
-    /// the end of the 1 s window, about 1.5 s of active silence, by design (ADR 0067); its
-    /// detection is reported, not judged against the 1,000 ms K3a line.
+    /// PLAN §2.13.5's fail line, ms (warm K1 > 500, warm K3a/K4 > 1,000, warm K3a with an
+    /// action outstanding > 2,000). K2/K2g have none of their own; the cold path is best effort
+    /// (D-015 Q1). The kill-mid-intro kinds exist to show the warm path is taken, so they are
+    /// judged on the warm K1 line (ADR 0079). `k3a-mid-intro`: with the play outstanding on
+    /// both pages, D-030 rules K3a at the end of the 1 s window, ≈ 1.5 s of active silence plus
+    /// up to one 100 ms tick, by design (ADR 0067); its line is the K3a line plus that window
+    /// (1,000 + 1,000 ms), which is also the 2 s warm bound D-015 Q1 approved (ADR 0079).
     pub fn fail_line_ms(self) -> Option<f64> {
         match self {
             Kind::K1 | Kind::KillMidIntro | Kind::KillMidIntroK1 => Some(500.0),
             Kind::K3a | Kind::K4 => Some(1000.0),
+            Kind::K3aMidIntro => Some(2000.0),
             _ => None,
         }
     }
@@ -1420,5 +1422,25 @@ mod tests {
         // Reap: both sleeps must be dead (SIGKILL), not still running.
         assert!(!live_a.wait().expect("wait sleep a").success());
         assert!(!live_b.wait().expect("wait sleep b").success());
+    }
+}
+
+#[cfg(test)]
+mod fail_line_tests {
+    use super::Kind;
+
+    /// PLAN §2.13.5: every warm kind that is judged has its line, `k3a-mid-intro` included
+    /// (K3a line + D-030's 1 s window, ADR 0079); K2/K2g/cold are recorded only.
+    #[test]
+    fn each_kind_has_the_plan_fail_line() {
+        let want = |k: Kind| match k {
+            Kind::K1 | Kind::KillMidIntro | Kind::KillMidIntroK1 => Some(500.0),
+            Kind::K3a | Kind::K4 => Some(1000.0),
+            Kind::K3aMidIntro => Some(2000.0),
+            Kind::K2 | Kind::K2g | Kind::K2gStatic | Kind::Cold => None,
+        };
+        for k in Kind::KNOWN {
+            assert_eq!(k.fail_line_ms(), want(k), "{}", k.label());
+        }
     }
 }
