@@ -1,0 +1,3361 @@
+{
+  "s7a": {
+    "cases": [
+      {
+        "failures": [],
+        "info": {
+          "detectedMs": 11.034208,
+          "error": null,
+          "gapsOver100ms": 0,
+          "heldSlots": 0,
+          "interrupted": null,
+          "maxGapMs": 16.683334,
+          "outageMs": 18.811916,
+          "paintsAfterStop": null,
+          "path": "warm",
+          "run": 1,
+          "seamless": false,
+          "standbyEligibility": "exact",
+          "standbyIndicator": "Standby: exact",
+          "trace": null,
+          "wrongSlots": 0
+        },
+        "name": "recovery/k2-render-process-kill"
+      },
+      {
+        "failures": [],
+        "info": {
+          "detectedMs": 13.323875,
+          "error": null,
+          "gapsOver100ms": 0,
+          "heldSlots": 0,
+          "interrupted": {
+            "currentStep": 0,
+            "goneAtKill": [],
+            "instance": {
+              "currentStep": 0,
+              "pending": 0,
+              "phase": "loaded"
+            },
+            "killedPids": [
+              64809,
+              64810
+            ],
+            "listedPids": [
+              {
+                "clientId": "7",
+                "pid": 64809
+              },
+              {
+                "clientId": "6",
+                "pid": 64810
+              }
+            ],
+            "playPendingAtKill": true,
+            "quarantined": 0,
+            "recordsBeforeInjection": [],
+            "standbyBeforeAtKill": true,
+            "statusCode": 200,
+            "statusMessage": null
+          },
+          "maxGapMs": 16.683334,
+          "outageMs": 11.81525,
+          "paintsAfterStop": null,
+          "path": "warm",
+          "run": 1,
+          "seamless": false,
+          "standbyEligibility": "exact",
+          "standbyIndicator": "Standby: exact",
+          "trace": null,
+          "wrongSlots": 0
+        },
+        "name": "recovery/kill-mid-intro-k2"
+      },
+      {
+        "failures": [],
+        "info": {
+          "detectedMs": 9.848667,
+          "error": null,
+          "gapsOver100ms": 0,
+          "heldSlots": 0,
+          "interrupted": {
+            "currentStep": 0,
+            "goneAtKill": [],
+            "instance": {
+              "currentStep": 0,
+              "pending": 0,
+              "phase": "loaded"
+            },
+            "killedPids": [],
+            "listedPids": [],
+            "playPendingAtKill": true,
+            "quarantined": 0,
+            "recordsBeforeInjection": [],
+            "standbyBeforeAtKill": true,
+            "statusCode": 200,
+            "statusMessage": null
+          },
+          "maxGapMs": 16.683334,
+          "outageMs": 16.653334,
+          "paintsAfterStop": null,
+          "path": "warm",
+          "run": 1,
+          "seamless": false,
+          "standbyEligibility": "exact",
+          "standbyIndicator": "Standby: exact",
+          "trace": null,
+          "wrongSlots": 0
+        },
+        "name": "recovery/kill-mid-intro-k1"
+      },
+      {
+        "failures": [],
+        "info": {
+          "detectedMs": 1437.0565,
+          "error": null,
+          "gapsOver100ms": 0,
+          "heldSlots": 84,
+          "interrupted": {
+            "currentStep": 0,
+            "goneAtKill": [],
+            "instance": {
+              "currentStep": 0,
+              "pending": 0,
+              "phase": "loaded"
+            },
+            "killedPids": [],
+            "listedPids": [],
+            "playPendingAtKill": true,
+            "quarantined": 0,
+            "recordsBeforeInjection": [],
+            "standbyBeforeAtKill": true,
+            "statusCode": 200,
+            "statusMessage": null
+          },
+          "maxGapMs": 16.683334,
+          "outageMs": 1447.001208,
+          "paintsAfterStop": null,
+          "path": "warm",
+          "run": 1,
+          "seamless": false,
+          "standbyEligibility": "exact",
+          "standbyIndicator": "Standby: exact",
+          "trace": null,
+          "wrongSlots": 0
+        },
+        "name": "recovery/k3a-mid-intro"
+      },
+      {
+        "failures": [],
+        "info": {
+          "detectedMs": 355.495542,
+          "error": null,
+          "gapsOver100ms": 0,
+          "heldSlots": 21,
+          "interrupted": null,
+          "maxGapMs": 16.683334,
+          "outageMs": 370.274375,
+          "paintsAfterStop": null,
+          "path": "warm",
+          "run": 1,
+          "seamless": false,
+          "standbyEligibility": "exact",
+          "standbyIndicator": "Standby: exact",
+          "trace": null,
+          "wrongSlots": 0
+        },
+        "name": "recovery/k2g-gpu-stall-raf-advancing"
+      },
+      {
+        "failures": [],
+        "info": {
+          "detectedMs": 606.744583,
+          "error": null,
+          "gapsOver100ms": 0,
+          "heldSlots": 0,
+          "interrupted": null,
+          "maxGapMs": 0.0,
+          "outageMs": null,
+          "paintsAfterStop": null,
+          "path": "warm",
+          "run": 1,
+          "seamless": false,
+          "standbyEligibility": "exact",
+          "standbyIndicator": "Standby: exact",
+          "trace": null,
+          "wrongSlots": 0
+        },
+        "name": "recovery/k2g-gpu-stall-raf-stopped"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: exact",
+          "secondKillFlags": []
+        },
+        "name": "recovery/probe-static-declared-exact"
+      },
+      {
+        "failures": [],
+        "info": {
+          "firstKillClockErrorS": -0.13034350000000003,
+          "indicatorAfterRebuild": "Standby: ready — not exact for noPlayout recovery probe (timed) own timing",
+          "replayAgeS": 3.141681541,
+          "secondKillBehindS": 2.343543499999999,
+          "secondKillFlags": [
+            "noPlayout recovery probe (timed) may differ (own timing)"
+          ]
+        },
+        "name": "recovery/probe-timed-undeclared-inexact"
+      },
+      {
+        "failures": [],
+        "info": {
+          "falseDeclarationDetected": true,
+          "firstKillClockErrorS": -0.04851941599999989,
+          "indicatorAfterRebuild": "Standby: exact",
+          "replayAgeS": 3.158916791,
+          "secondKillBehindS": 2.3617194159999997,
+          "secondKillFlags": []
+        },
+        "name": "recovery/probe-timed-false-declaration-caught"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: exact"
+        },
+        "name": "recovery/basketball-case3-data-fed-clock"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: ready — not exact for Basketball – Score Ticker dwell",
+          "secondKillFlags": [
+            "Basketball – Score Ticker dwell may differ"
+          ]
+        },
+        "name": "recovery/basketball-case5-ticker-dwell"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: ready — not exact for Basketball – Scorebug timed message",
+          "secondKill": {
+            "detectedNs": 464034608174875,
+            "failedInc": 2,
+            "flags": [
+              "Basketball – Scorebug timed message may differ"
+            ],
+            "kind": "K1",
+            "newInc": null,
+            "path": "cold",
+            "standby": "ready-inexact",
+            "switchedMs": null
+          },
+          "secondKillAfterPromotionS": 0.40875775,
+          "secondKillAfterReadyMs": 0.174875,
+          "secondKillFlags": [
+            "Basketball – Scorebug timed message may differ"
+          ]
+        },
+        "name": "recovery/basketball-case6-expired-message-immediate"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: ready — not exact for Basketball – Scorebug timed message",
+          "lateJoin": {
+            "afterReadyMs": 0.357834,
+            "flaggedTimers": [
+              "message"
+            ]
+          },
+          "secondKill": {
+            "detectedNs": 464054637899583,
+            "failedInc": 2,
+            "flags": [
+              "Basketball – Scorebug timed message may differ"
+            ],
+            "kind": "K1",
+            "newInc": 3,
+            "path": "warm",
+            "standby": "ready-inexact",
+            "switchedMs": 0.015290999999999999
+          },
+          "secondKillAfterPromotionS": 11.022792708,
+          "secondKillFlags": [
+            "Basketball – Scorebug timed message may differ"
+          ]
+        },
+        "name": "recovery/basketball-case6-expired-message-after-guard"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: exact",
+          "secondKill": {
+            "detectedNs": 464058872453625,
+            "failedInc": 2,
+            "flags": [],
+            "kind": "K1",
+            "newInc": null,
+            "path": "cold",
+            "standby": "exact",
+            "switchedMs": null
+          },
+          "secondKillAfterPromotionS": 0.351848583,
+          "secondKillAfterReadyMs": 0.168958,
+          "secondKillFlags": []
+        },
+        "name": "recovery/basketball-case7-message-control-immediate"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: exact",
+          "lateJoin": {
+            "afterReadyMs": 0.190417,
+            "flaggedTimers": []
+          },
+          "secondKill": {
+            "detectedNs": 464073424157875,
+            "failedInc": 2,
+            "flags": [],
+            "kind": "K1",
+            "newInc": 3,
+            "path": "warm",
+            "standby": "exact",
+            "switchedMs": 0.017374999999999998
+          },
+          "secondKillAfterPromotionS": 11.049946042,
+          "secondKillFlags": []
+        },
+        "name": "recovery/basketball-case7-message-control-after-guard"
+      },
+      {
+        "failures": [],
+        "info": {
+          "record": {
+            "detectedNs": 464085238818041,
+            "failedInc": 1,
+            "flags": [],
+            "kind": "K1",
+            "newInc": 2,
+            "path": "warm",
+            "standby": "exact",
+            "switchedMs": 0.016042
+          },
+          "shows267AfterSwitchMs": 3.334875
+        },
+        "name": "recovery/basketball-addpoints-257-warm"
+      },
+      {
+        "failures": [],
+        "info": {
+          "record": {
+            "detectedNs": 464098938294625,
+            "failedInc": 1,
+            "flags": [],
+            "kind": "K1",
+            "newInc": 2,
+            "path": "cold",
+            "standby": "not-ready",
+            "switchedMs": 141.649416
+          },
+          "shows267AfterSwitchMs": 2.72725
+        },
+        "name": "recovery/basketball-addpoints-257-cold"
+      },
+      {
+        "failures": [],
+        "info": {
+          "clock": [
+            {
+              "atS": 21.079391666,
+              "expected": "38.9",
+              "paintAgeMs": 43.0,
+              "shown": "38.9"
+            },
+            {
+              "atS": 21.780091666,
+              "expected": "38.2",
+              "paintAgeMs": 27.0,
+              "shown": "38.2"
+            },
+            {
+              "atS": 22.480791666,
+              "expected": "37.5",
+              "paintAgeMs": 27.0,
+              "shown": "37.5"
+            }
+          ],
+          "clockBefore": [
+            {
+              "atS": 10.001658333,
+              "expected": "50.0",
+              "paintAgeMs": 43.0,
+              "shown": "50.0"
+            },
+            {
+              "atS": 10.702358333,
+              "expected": "49.3",
+              "paintAgeMs": 61.0,
+              "shown": "49.3"
+            },
+            {
+              "atS": 11.403058333,
+              "expected": "48.6",
+              "paintAgeMs": 60.0,
+              "shown": "48.6"
+            }
+          ],
+          "record": {
+            "detectedNs": 464128781381333,
+            "failedInc": 1,
+            "flags": [],
+            "kind": "K1",
+            "newInc": 2,
+            "path": "warm",
+            "standby": "exact",
+            "switchedMs": 0.011583000000000001
+          },
+          "startClockIssuedMs": 6.449459,
+          "startClockLag": {
+            "activeInc": 1,
+            "pages": [
+              {
+                "inc": 1,
+                "lagMs": 0.0,
+                "lastApplied": 3
+              },
+              {
+                "inc": 2,
+                "lagMs": 0.0,
+                "lastApplied": 3
+              }
+            ],
+            "standbyInc": 2
+          }
+        },
+        "name": "recovery/basketball-startclock-warm"
+      },
+      {
+        "failures": [],
+        "info": {
+          "coldBoundS": 20.298669,
+          "onairFlags": [
+            "Basketball – Scorebug clock may be up to 20 s behind"
+          ],
+          "record": {
+            "detectedNs": 464170871018625,
+            "failedInc": 1,
+            "flags": [],
+            "kind": "K1",
+            "newInc": 2,
+            "path": "cold",
+            "standby": "not-ready",
+            "switchedMs": 131.298833
+          },
+          "startClockIssuedMs": 6.62125
+        },
+        "name": "recovery/basketball-startclock-cold"
+      },
+      {
+        "failures": [],
+        "info": {
+          "clockAfterKill1": [
+            {
+              "atS": 21.031020041,
+              "expected": "9:40",
+              "paintAgeMs": 99.0,
+              "shown": "9:40"
+            },
+            {
+              "atS": 21.731720041,
+              "expected": "9:39",
+              "paintAgeMs": 33.0,
+              "shown": "9:39"
+            },
+            {
+              "atS": 22.432420041,
+              "expected": "9:38",
+              "paintAgeMs": 33.0,
+              "shown": "9:38"
+            }
+          ],
+          "clockAfterKill2": [
+            {
+              "atS": 83.593520041,
+              "expected": "8:57",
+              "paintAgeMs": 16.0,
+              "shown": "8:57"
+            },
+            {
+              "atS": 84.294220041,
+              "expected": "8:57",
+              "paintAgeMs": 66.0,
+              "shown": "8:57"
+            },
+            {
+              "atS": 84.994920041,
+              "expected": "8:56",
+              "paintAgeMs": 115.0,
+              "shown": "8:56"
+            }
+          ],
+          "indicatorAfterRebuild": "Standby: ready — not exact for Basketball – Scorebug clock (up to 20 s)",
+          "indicatorBeforeKill1": "Standby: exact",
+          "indicatorBeforeKill2": "Standby: ready — not exact for Basketball – Scorebug clock (up to 20 s)",
+          "kill2": {
+            "detectedNs": 464261443238416,
+            "failedInc": 2,
+            "flags": [
+              "Basketball – Scorebug clock may be up to 20 s behind"
+            ],
+            "kind": "K1",
+            "newInc": 3,
+            "path": "warm",
+            "standby": "ready-inexact",
+            "switchedMs": 0.015917
+          },
+          "rebuiltAtS": 22.555467291,
+          "standbyBoundBeforeKill2S": 20.255796,
+          "standbyBoundS": 20.255796
+        },
+        "name": "recovery/basketball-case1-self-run-clock"
+      },
+      {
+        "failures": [],
+        "info": {
+          "clockAfterKill1": [
+            {
+              "atS": 21.069134875,
+              "expected": "9:39",
+              "paintAgeMs": 9.0,
+              "shown": "9:39"
+            },
+            {
+              "atS": 21.769834875,
+              "expected": "9:39",
+              "paintAgeMs": 81.0,
+              "shown": "9:39"
+            },
+            {
+              "atS": 22.470534875,
+              "expected": "9:38",
+              "paintAgeMs": 99.0,
+              "shown": "9:38"
+            }
+          ],
+          "clockAfterKill2": [
+            {
+              "atS": 12.046875292,
+              "expected": "9:48",
+              "paintAgeMs": 11.0,
+              "shown": "9:48"
+            },
+            {
+              "atS": 12.747575292,
+              "expected": "9:48",
+              "paintAgeMs": 66.0,
+              "shown": "9:48"
+            },
+            {
+              "atS": 13.431591958,
+              "expected": "9:47",
+              "paintAgeMs": 48.0,
+              "shown": "9:47"
+            }
+          ],
+          "indicatorAfterRebuild": "Standby: ready — not exact for Basketball – Scorebug clock (up to 20 s)",
+          "indicatorBeforeKill1": "Standby: exact",
+          "indicatorBeforeKill2": "Standby: exact",
+          "kill2": {
+            "detectedNs": 464331728640791,
+            "failedInc": 2,
+            "flags": [],
+            "kind": "K1",
+            "newInc": 3,
+            "path": "warm",
+            "standby": "exact",
+            "switchedMs": 0.011542
+          },
+          "rebuiltAtS": 22.58269975
+        },
+        "name": "recovery/basketball-case2-clock-out-and-back"
+      }
+    ],
+    "elapsedS": 1522.489018042,
+    "kinds": [
+      {
+        "kind": "kill-mid-intro",
+        "runs": [
+          {
+            "detectedMs": 13.396583,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63321,
+                63323
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63321
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63323
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 23.265708,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 1,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 11.715375,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63327,
+                63328
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63327
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63328
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 10.99525,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 2,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.572417,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63355,
+                63356
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63355
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63356
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 12.792167,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 3,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.576125,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63380,
+                63381
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63380
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63381
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 24.402834,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 4,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 14.374666,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63404,
+                63405
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63404
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63405
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 13.329208,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 5,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.105208,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63429,
+                63430
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63429
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63430
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 11.199292,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 6,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 14.7895,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63485,
+                63486
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63485
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63486
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 20.351666,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 7,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 14.254625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63509,
+                63510
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63509
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63510
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 18.039083,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 8,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 14.02175,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63546,
+                63547
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63546
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63547
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 14.111,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 9,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 16.068084,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63571,
+                63572
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63571
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63572
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 17.818709,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 10,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 12.6365,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63595,
+                63596
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63595
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63596
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 14.717625,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 11,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 12.333625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63620,
+                63621
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63620
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63621
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 33.366666,
+            "outageMs": 23.355333,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 12,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.045625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63644,
+                63645
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63644
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63645
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 25.036292,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 13,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 15.252542,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63668,
+                63669
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63668
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63669
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 31.645083,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 14,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.433333,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63693,
+                63694
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63693
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63694
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 11.920916,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 15,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.005083,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63717,
+                63718
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63717
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63718
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 23.538333,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 16,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.24275,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63742,
+                63743
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63742
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63743
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 21.005042,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 17,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 16.287791,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63766,
+                63767
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63766
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63767
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 19.223375,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 18,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 12.730875,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63791,
+                63792
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63791
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63792
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 10.850875,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 19,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.412833,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [
+                63815,
+                63816
+              ],
+              "listedPids": [
+                {
+                  "clientId": "7",
+                  "pid": 63815
+                },
+                {
+                  "clientId": "6",
+                  "pid": 63816
+                }
+              ],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 23.150667,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 20,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          }
+        ],
+        "runsWanted": 20,
+        "setupError": null,
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": 16.287791,
+            "p50": 13.433333
+          },
+          "errors": 0,
+          "failLineMs": 500.0,
+          "heldSlotsMax": 0,
+          "outageMs": {
+            "max": 31.645083,
+            "p50": 19.223375,
+            "p95": 25.036292
+          },
+          "paths": [
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "restored": 20,
+          "runs": 20,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "pass",
+          "withinFailLine": 20
+        }
+      },
+      {
+        "kind": "kill-mid-intro-k1",
+        "runs": [
+          {
+            "detectedMs": 11.323708,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 16.729582,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 1,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 7.485833,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 19.179374,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 2,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 9.066834,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 11.03025,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 3,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 11.387375,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 14.259124,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 4,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 11.869459,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 11.787375,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 5,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 9.841667,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 9.340041,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 6,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 11.492792,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 20.876791,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 7,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 9.822125,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 11.044958,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 8,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 13.749083,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 15.949458,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 9,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 8.028833,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 13.501333,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 10,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 11.946333,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 14.165958,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 11,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 12.366459,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 19.928416,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 12,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 12.786375,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 18.253041,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 13,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 8.388625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 12.908374,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 14,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 11.143333,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 11.441333,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 15,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 9.868333,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 17.288166,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 16,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 10.76475,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 24.766166,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 17,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 12.657125,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 13.817166,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 18,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 11.671,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 11.064666,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 19,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 10.991708,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 12.816083,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 20,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing",
+            "trace": null,
+            "wrongSlots": 0
+          }
+        ],
+        "runsWanted": 20,
+        "setupError": null,
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": 13.749083,
+            "p50": 11.323708
+          },
+          "errors": 0,
+          "failLineMs": 500.0,
+          "heldSlotsMax": 0,
+          "outageMs": {
+            "max": 24.766166,
+            "p50": 14.165958,
+            "p95": 20.876791
+          },
+          "paths": [
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "restored": 20,
+          "runs": 20,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "pass",
+          "withinFailLine": 20
+        }
+      },
+      {
+        "kind": "k3a-mid-intro",
+        "runs": [
+          {
+            "detectedMs": 1452.013,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 84,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1450.936,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 1,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1496.236417,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 86,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1500.054417,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 2,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1424.81275,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 83,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1432.869,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 3,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1558.460166,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 91,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 33.366667,
+            "outageMs": 1565.469375,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 4,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1536.86575,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 90,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1549.352333,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 5,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1553.213792,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 91,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1551.582125,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 6,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1450.184084,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 85,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1465.660334,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 7,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1539.916583,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 91,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1553.360625,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 8,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1550.039166,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 91,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1552.189041,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 9,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1502.566458,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 87,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1497.819791,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 10,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1487.436458,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 87,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1495.679792,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 11,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1472.73175,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 86,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1482.52925,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 12,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1486.523167,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 87,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1496.007625,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 13,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1490.220667,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 87,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1500.991875,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 14,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1460.825208,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 85,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 33.366667,
+            "outageMs": 1466.494041,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 15,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1445.36475,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 85,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1460.682209,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 16,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1462.579125,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 86,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1471.8805,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 17,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1463.5195,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 86,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1474.617833,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 18,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1471.185291,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 86,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1481.883625,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 19,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 1488.476292,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 88,
+            "interrupted": {
+              "currentStep": 0,
+              "goneAtKill": [],
+              "instance": {
+                "currentStep": 0,
+                "pending": 0,
+                "phase": "loaded"
+              },
+              "killedPids": [],
+              "listedPids": [],
+              "playPendingAtKill": true,
+              "quarantined": 0,
+              "recordsBeforeInjection": [],
+              "standbyBeforeAtKill": true,
+              "statusCode": 200,
+              "statusMessage": null
+            },
+            "maxGapMs": 16.683334,
+            "outageMs": 1501.410167,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 20,
+            "seamless": false,
+            "standbyEligibility": "ready-inexact",
+            "standbyIndicator": "Standby: ready — not exact for Basketball – Score Ticker dwell, noPlayout frame oracle own timing, noPlayout long-intro own timing",
+            "trace": null,
+            "wrongSlots": 0
+          }
+        ],
+        "runsWanted": 20,
+        "setupError": null,
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": 1558.460166,
+            "p50": 1487.436458
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldSlotsMax": 91,
+          "outageMs": {
+            "max": 1565.469375,
+            "p50": 1496.007625,
+            "p95": 1553.360625
+          },
+          "paths": [
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "restored": 20,
+          "runs": 20,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "K2g-static",
+        "runs": [
+          {
+            "detectedMs": 618.540208,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 1,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 316.912458,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 2,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 283.893208,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 3,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 319.124375,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 4,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 316.701833,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 5,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 286.082666,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 6,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 317.3695,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 7,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 288.153916,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 8,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 264.724041,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 9,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 356.462708,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 10,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 365.548625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 11,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 364.128292,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 12,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 324.369583,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 13,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 279.068834,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 14,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 303.21575,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 15,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 276.8715,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 16,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 297.095375,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 17,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 296.46275,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 18,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 317.376958,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 19,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 301.818625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "run": 20,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          }
+        ],
+        "runsWanted": 20,
+        "setupError": null,
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": 618.540208,
+            "p50": 316.701833
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldSlotsMax": 0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "restored": 0,
+          "runs": 20,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      }
+    ],
+    "label": "reference run",
+    "pending": {
+      "linux": "pending (D-019)",
+      "windows": "pending (D-019)"
+    },
+    "receiver": "output-process slot dump (M1 has no NDI; t1 is the output slot time T_k, not an NDI receiver's arrival)",
+    "reference": true,
+    "staticScene": {
+      "failures": [],
+      "info": "skipped"
+    },
+    "t0": "harness monotonic reading immediately before the injection (before the ctl request for K1/K3a/K4/cold)"
+  }
+}

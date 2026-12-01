@@ -27,13 +27,15 @@ fn main() -> Result<()> {
         Some("cef") => cef(),
         Some("web") => web(),
         Some("bundle") => bundle(release).map(|_| ()),
+        Some("kit") => kit(),
         Some("self-test") => self_test(release).map(|_| ()),
+        Some("conformance") => conformance(release, &args[1..]),
         Some("run") => run(release),
         Some("preflight") => preflight(),
         Some("licences") => licences(),
         _ => {
             eprintln!(
-                "usage: cargo xtask <cef | web | bundle | self-test | run | preflight | licences> [--release]"
+                "usage: cargo xtask <cef | web | bundle | kit | self-test | conformance | run | preflight | licences> [--release]"
             );
             std::process::exit(2);
         }
@@ -172,6 +174,125 @@ fn web() -> Result<()> {
     status(build)
 }
 
+/// `cargo xtask kit`: the M1 timing kit (D-020) for a Mac with no Rust toolchain: release
+/// binaries (with S7a's harness in `noplayout-conformance`), the renderer bundle, the host
+/// runtime, the fixtures and `m1-timing.command` (S1a, S2, memory and S7a in one results
+/// JSON), as
+/// `target/kit/noplayout-m1-kit-<target>/` plus a `.tar.gz` of it. macOS only for now: the
+/// binding timing gates run on macOS (D-019, D-020).
+fn kit() -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        bail!("the M1 timing kit is macOS-only (D-019, D-020)");
+    }
+    let mut build = cargo();
+    build.args([
+        "build",
+        "--release",
+        "--locked",
+        "--package",
+        "noplayout-core",
+        "--package",
+        "noplayout-output",
+        "--package",
+        "noplayout-oracle",
+        "--package",
+        "noplayout-conformance",
+    ]);
+    status(build)?;
+    bundle(true)?;
+    let root = root();
+    if !root.join("web/dist/host/ograf-host.js").exists() {
+        web()?;
+    }
+    let target = host_target();
+    let name = format!("noplayout-m1-kit-{target}");
+    let base = root.join("target").join("kit");
+    let dest = base.join(&name);
+    if dest.exists() {
+        // Keep earlier runs' results: they are evidence, the rest of the kit is rebuilt.
+        let results = dest.join("results");
+        if results.exists() {
+            let keep = base.join("results");
+            std::fs::create_dir_all(&keep)?;
+            for entry in std::fs::read_dir(&results)? {
+                let entry = entry?;
+                std::fs::rename(entry.path(), keep.join(entry.file_name()))?;
+            }
+        }
+        std::fs::remove_dir_all(&dest)?;
+    }
+    let bin = dest.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    // `ditto` keeps the framework's symlinks and the bundles' code signatures.
+    let ditto = |from: &Path, to: &Path| -> Result<()> {
+        let mut c = Command::new("ditto");
+        c.arg(from).arg(to);
+        status(c)
+    };
+    let profile = profile_dir(true);
+    // noplayout-conformance carries S7a's harness (`noplayout-conformance s7a`, task 8).
+    for exe in [
+        "noplayout-engine",
+        "noplayout-output",
+        "noplayout-oracle",
+        "noplayout-conformance",
+    ] {
+        ditto(&profile.join(exe), &bin.join(exe))?;
+    }
+    ditto(
+        &profile.join("noplayout-renderer.app"),
+        &bin.join("noplayout-renderer.app"),
+    )?;
+    ditto(&root.join("web/dist/host"), &bin.join("host"))?;
+    for f in ["frame-oracle", "recovery-probe", "basketball-ograf-package"] {
+        ditto(
+            &root.join("fixtures").join(f),
+            &dest.join("fixtures").join(f),
+        )?;
+    }
+    // The repo-only mid-intro fixture (`k3a-mid-intro`, ADR 0079 × D-030), at its repo path so the
+    // harness's `../tests/conformance/fixtures/long-intro` (relative to `--fixtures`) resolves
+    // from the kit too. A new repo-only mid-intro fixture must be added here as well.
+    ditto(
+        &root.join("tests/conformance/fixtures/long-intro"),
+        &dest.join("tests/conformance/fixtures/long-intro"),
+    )?;
+    let mid_intro = dest.join("fixtures/../tests/conformance/fixtures/long-intro");
+    if !mid_intro.is_dir() {
+        bail!(
+            "kit: the k3a-mid-intro fixture did not land at {} (the harness resolves it relative \
+             to <kit>/fixtures); `recovery/k3a-mid-intro` would not run from this kit",
+            mid_intro.display()
+        );
+    }
+    ditto(
+        &root.join("scripts/dev-oracle-run.sh"),
+        &dest.join("scripts/dev-oracle-run.sh"),
+    )?;
+    ditto(
+        &root.join("scripts/m1-timing.command"),
+        &dest.join("m1-timing.command"),
+    )?;
+    let version = format!(
+        "{} {}\n",
+        git(&["describe", "--tags", "--always", "--dirty"]).unwrap_or_else(|| "unknown".into()),
+        target
+    );
+    std::fs::write(dest.join("VERSION"), version)?;
+    let mut tar = Command::new("tar");
+    tar.arg("-czf")
+        .arg(base.join(format!("{name}.tar.gz")))
+        .arg("-C")
+        .arg(&base)
+        .arg(&name);
+    status(tar)?;
+    eprintln!(
+        "xtask: kit at {} (+ .tar.gz); run m1-timing.command from Terminal on the target Mac",
+        dest.display()
+    );
+    Ok(())
+}
+
 /// Build the renderer and, on macOS, assemble `noplayout-renderer.app` with the CEF framework
 /// and the four helper apps next to the other binaries (spike S5). Returns the renderer path.
 fn bundle(release: bool) -> Result<PathBuf> {
@@ -278,6 +399,54 @@ fn build_headless(release: bool) -> Result<PathBuf> {
     Ok(profile_dir(release).join(format!("noplayout-engine{}", std::env::consts::EXE_SUFFIX)))
 }
 
+/// `cargo xtask conformance [--release] [conformance | negative | pixels | recovery] [--bless] [--only NAME]`: M1
+/// tasks 9 and 10 (`tests/conformance`) against freshly built engine, output and renderer. The
+/// host runtime must be built (`cargo xtask web`); on Linux run it under `xvfb-run`.
+fn conformance(release: bool, rest: &[String]) -> Result<()> {
+    build_headless(release)?;
+    let mut build = cargo();
+    build.args(["build", "--locked", "--package", "noplayout-conformance"]);
+    if release {
+        build.arg("--release");
+    }
+    status(build)?;
+    if !root().join("web/dist/host/renderer.html").exists() {
+        web()?;
+    }
+    // recovery/output-recycle's K5 case needs an output process that can block `submit`
+    // (PLAN §5.4 Tests); it is built apart so the shipped binaries never carry the feature.
+    let fault_dir = profile_dir(release)
+        .parent()
+        .map_or_else(|| root().join("target"), Path::to_path_buf)
+        .join("fault-inject");
+    let mut fault = cargo();
+    fault.args([
+        "build",
+        "--locked",
+        "--package",
+        "noplayout-output",
+        "--features",
+        "fault-inject",
+        "--target-dir",
+    ]);
+    fault.arg(&fault_dir);
+    if release {
+        fault.arg("--release");
+    }
+    status(fault)?;
+    let fault_exe = fault_dir
+        .join(if release { "release" } else { "debug" })
+        .join(format!("noplayout-output{}", std::env::consts::EXE_SUFFIX));
+    let exe = profile_dir(release).join(format!(
+        "noplayout-conformance{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let mut run = Command::new(exe);
+    run.env("NOPLAYOUT_CONFORMANCE_FAULT_OUTPUT", fault_exe);
+    run.args(rest.iter().filter(|a| *a != "--release"));
+    status(run)
+}
+
 /// Build engine, output and renderer, then run the engine's headless self-test.
 fn self_test(release: bool) -> Result<String> {
     let engine = build_headless(release)?;
@@ -340,6 +509,61 @@ fn git(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
+/// One preflight check from the conformance harness's `report.json`: the `pixels/` cases, or
+/// every other case. Pass only with every case ok; the detail names the failing cases, the
+/// `pending` ones and the D-024 re-runs.
+fn harness_check(name: &'static str, report: &serde_json::Value, pixels: bool) -> PreflightCheck {
+    let mine = |n: &str| n.starts_with("pixels/") == pixels;
+    let results: Vec<&serde_json::Value> = report["results"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|r| r["name"].as_str().is_some_and(mine))
+                .collect()
+        })
+        .unwrap_or_default();
+    let failed: Vec<&str> = results
+        .iter()
+        .filter(|r| r["failures"].as_array().is_some_and(|f| !f.is_empty()))
+        .filter_map(|r| r["name"].as_str())
+        .collect();
+    let pending: Vec<&str> = report["pending"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p["name"].as_str())
+                .filter(|n| mine(n))
+                .collect()
+        })
+        .unwrap_or_default();
+    let reruns = report["reruns"].as_array().map_or(0, |a| {
+        a.iter()
+            .filter(|r| r["name"].as_str().is_some_and(mine))
+            .count()
+    });
+    let mut detail = format!(
+        "{} cases, {} failed, {} pending, {reruns} D-024 re-runs",
+        results.len(),
+        failed.len(),
+        pending.len()
+    );
+    if !failed.is_empty() {
+        detail.push_str(&format!("; FAIL: {}", failed.join(", ")));
+    }
+    if !pending.is_empty() {
+        detail.push_str(&format!("; pending: {}", pending.join(", ")));
+    }
+    PreflightCheck {
+        name,
+        result: if results.is_empty() || !failed.is_empty() {
+            "fail"
+        } else {
+            "pass"
+        },
+        detail,
+    }
+}
+
 /// Run the local checks a hosted lane cannot (R13, PLAN §8.2) and record them.
 fn preflight() -> Result<()> {
     let commit = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".into());
@@ -359,19 +583,40 @@ fn preflight() -> Result<()> {
             Err(e) => format!("{e:#}"),
         },
     });
-    // TODO(M1): CEF conformance + pixel goldens. TODO(M2): NDI loopback. TODO(M1): S1 timing.
-    for (name, milestone) in [
-        ("cef-conformance", "M1"),
-        ("pixel-goldens", "M1"),
-        ("ndi-loopback", "M2"),
-        ("timing-s1", "M1"),
-    ] {
-        checks.push(PreflightCheck {
-            name,
-            result: "skipped",
-            detail: format!("not built yet; arrives in {milestone}"),
+    // The real harness, as `cargo xtask conformance --release` runs it; its report.json splits
+    // into the CEF conformance check (conformance, negative controls, recovery) and the pixel
+    // goldens (Windows done-when (a): "by CI or `preflight`").
+    let report_path = root().join("target/conformance/report.json");
+    let _ = std::fs::remove_file(&report_path);
+    let run = conformance(true, &["all".to_owned()]);
+    let report = std::fs::read(&report_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    for (name, pixels) in [("cef-conformance", false), ("pixel-goldens", true)] {
+        checks.push(match &report {
+            Some(r) => harness_check(name, r, pixels),
+            None => PreflightCheck {
+                name,
+                result: "fail",
+                detail: match &run {
+                    Err(e) => format!("the harness did not report: {e:#}"),
+                    Ok(()) => "the harness did not write target/conformance/report.json".into(),
+                },
+            },
         });
     }
+    checks.push(PreflightCheck {
+        name: "ndi-loopback",
+        result: "skipped",
+        detail: "not built yet; arrives in M2".into(),
+    });
+    checks.push(PreflightCheck {
+        name: "timing-s1",
+        result: "skipped",
+        detail: "run the timing kit (scripts/m1-timing.command: S1a, S2, S7a) on the reference \
+                 machine (D-020); preflight does not time"
+            .into(),
+    });
 
     let report = Preflight {
         os: std::env::consts::OS,
@@ -513,5 +758,33 @@ mod tests {
             "cef_windows_x86_64"
         );
         assert!(cef_os_arch("riscv64gc-unknown-linux-gnu").is_err());
+    }
+
+    #[test]
+    fn harness_check_splits_pixels_and_names_failures() {
+        let r = serde_json::json!({
+            "results": [
+                {"name": "conformance/minimal", "failures": []},
+                {"name": "recovery/static-scene", "failures": ["K4"]},
+                {"name": "pixels/shape/alpha-ramp", "failures": []}
+            ],
+            "pending": [{"name": "recovery/k2g-gpu-stall-raf-stopped"}],
+            "reruns": [{"name": "conformance/minimal"}]
+        });
+        let c = harness_check("cef-conformance", &r, false);
+        assert_eq!(c.result, "fail");
+        assert!(
+            c.detail.contains("FAIL: recovery/static-scene"),
+            "{}",
+            c.detail
+        );
+        assert!(c.detail.contains("1 pending") && c.detail.contains("1 D-024 re-runs"));
+        let p = harness_check("pixel-goldens", &r, true);
+        assert_eq!(
+            (p.result, p.detail.as_str()),
+            ("pass", "1 cases, 0 failed, 0 pending, 0 D-024 re-runs")
+        );
+        let none = serde_json::json!({"results": []});
+        assert_eq!(harness_check("pixel-goldens", &none, true).result, "fail");
     }
 }

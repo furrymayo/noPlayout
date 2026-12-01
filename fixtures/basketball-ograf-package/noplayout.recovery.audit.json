@@ -1,0 +1,1185 @@
+{
+ "version": 1,
+ "line_hash": "SHA256 of complete source line as UTF-8 bytes, excluding LF and optional preceding CR; no other trimming",
+ "excluded": {
+  "preview.html": "Development preview only; no OGraf host loads it"
+ },
+ "occurrences": [
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 7,
+   "column": 24,
+   "pattern": "CSS animation",
+   "sha256": "1131470c07cdd99a2cecb3869523075b1a1bab5bf60e94710246c4212b944d87",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 12,
+   "column": 7,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 12,
+   "column": 30,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 13,
+   "column": 12,
+   "pattern": "animate",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 13,
+   "column": 44,
+   "pattern": "CSS animation",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 15,
+   "column": 45,
+   "pattern": "CSS animation",
+   "sha256": "df1c0b7014d9c0b146589f60f91fd4c267f6cc30f267fe633f0bbf2836517ac2",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 245,
+   "column": 16,
+   "pattern": "CSS animation",
+   "sha256": "7f42c8052b16f7eeda9894e204363952beb6d3236fd46df267deb028ebc3466d",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 250,
+   "column": 18,
+   "pattern": "animate",
+   "sha256": "2c2bedff7f21f2ad8ca8b2ab4d8f10479c5232f2c688295f6524e9b81ce37614",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): anim(): one finite Web Animation per call (fixed duration, no iterations); 0 ms under skipAnimation"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 260,
+   "column": 66,
+   "pattern": "CSS animation",
+   "sha256": "3d3fc71108d01e2dcfdee85fcc5c5cab805df54d6ba5ce7e2ad3a9aec2686577",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 261,
+   "column": 92,
+   "pattern": "CSS animation",
+   "sha256": "526553ab063cac27d91f965413cf64d044b69ba3f6d4c44dc3812b0f20eb0529",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 280,
+   "column": 58,
+   "pattern": "CSS animation",
+   "sha256": "d4eb8d2e9adef0b4192777b8a7019c3e78eea11b4c1a711256d67aee7b21d154",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 289,
+   "column": 23,
+   "pattern": "animate",
+   "sha256": "eabd53514d403eda45a73d889866e157e2a437c28edb739b96eab2dd5461422b",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): countUp(): finite driver Web Animation (default 900 ms, no iterations) that bounds the rAF loop; not run under skipAnimation"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 300,
+   "column": 13,
+   "pattern": "requestAnimationFrame",
+   "sha256": "00f98b934399be1e0642ff6c5bf0e7d1e0745f684ce9cd3ce4ec78b95e611542",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 303,
+   "column": 11,
+   "pattern": "requestAnimationFrame",
+   "sha256": "4d9e27890c772b804d1f886ef6045f875caccaa175af7d84dc9b9f90126b46a2",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 313,
+   "column": 26,
+   "pattern": "CSS animation",
+   "sha256": "ce92c3e2ec05ed18e1121f9bcec899a865c42241b9e2d7ad56c6e86d37de150c",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): comment text, not code"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 320,
+   "column": 3,
+   "pattern": "setTimer",
+   "sha256": "1d81eea98b6b960d38192eb55327620595b7a48097d94c1efd7bf6442f01ae15",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): setTimer wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 321,
+   "column": 16,
+   "pattern": "setTimeout",
+   "sha256": "43fd19d69469d5b0da9fef390f6e941a3de5a69c9abef0743ac77768b55b2588",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): setTimeout inside the setTimer wrapper body"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 326,
+   "column": 3,
+   "pattern": "setRepeat",
+   "sha256": "8391591564609ee44c78669cf9079d686318c473d905ccaba313c48937db00c7",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): setRepeat wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 327,
+   "column": 16,
+   "pattern": "setInterval",
+   "sha256": "55c4363a9817b592f5846bd2487e2d8aa4a9cbc8b4718faead7330f8b7fcd50c",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): setInterval inside the setRepeat wrapper body"
+  },
+  {
+   "file": "_dev/shared/ograf-base.mjs",
+   "line": 338,
+   "column": 26,
+   "pattern": "setTimeout",
+   "sha256": "5ccc9b791a532f1886ad23e43b70f76d4c1f6b368894cc543751f793464ed003",
+   "reason": "development source copied into each graphic's lib/ (no host loads _dev/): whenImagesReady(): 3 s bound on waiting for images in load/updateAction; changes no displayed state"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 7,
+   "column": 24,
+   "pattern": "CSS animation",
+   "sha256": "1131470c07cdd99a2cecb3869523075b1a1bab5bf60e94710246c4212b944d87",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 7,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 30,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 12,
+   "pattern": "animate",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 44,
+   "pattern": "CSS animation",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 15,
+   "column": 45,
+   "pattern": "CSS animation",
+   "sha256": "df1c0b7014d9c0b146589f60f91fd4c267f6cc30f267fe633f0bbf2836517ac2",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 245,
+   "column": 16,
+   "pattern": "CSS animation",
+   "sha256": "7f42c8052b16f7eeda9894e204363952beb6d3236fd46df267deb028ebc3466d",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 250,
+   "column": 18,
+   "pattern": "animate",
+   "sha256": "2c2bedff7f21f2ad8ca8b2ab4d8f10479c5232f2c688295f6524e9b81ce37614",
+   "reason": "anim(): one finite Web Animation per call (fixed duration, no iterations); 0 ms under skipAnimation"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 260,
+   "column": 66,
+   "pattern": "CSS animation",
+   "sha256": "3d3fc71108d01e2dcfdee85fcc5c5cab805df54d6ba5ce7e2ad3a9aec2686577",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 261,
+   "column": 92,
+   "pattern": "CSS animation",
+   "sha256": "526553ab063cac27d91f965413cf64d044b69ba3f6d4c44dc3812b0f20eb0529",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 280,
+   "column": 58,
+   "pattern": "CSS animation",
+   "sha256": "d4eb8d2e9adef0b4192777b8a7019c3e78eea11b4c1a711256d67aee7b21d154",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 289,
+   "column": 23,
+   "pattern": "animate",
+   "sha256": "eabd53514d403eda45a73d889866e157e2a437c28edb739b96eab2dd5461422b",
+   "reason": "countUp(): finite driver Web Animation (default 900 ms, no iterations) that bounds the rAF loop; not run under skipAnimation"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 300,
+   "column": 13,
+   "pattern": "requestAnimationFrame",
+   "sha256": "00f98b934399be1e0642ff6c5bf0e7d1e0745f684ce9cd3ce4ec78b95e611542",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 303,
+   "column": 11,
+   "pattern": "requestAnimationFrame",
+   "sha256": "4d9e27890c772b804d1f886ef6045f875caccaa175af7d84dc9b9f90126b46a2",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 313,
+   "column": 26,
+   "pattern": "CSS animation",
+   "sha256": "ce92c3e2ec05ed18e1121f9bcec899a865c42241b9e2d7ad56c6e86d37de150c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 320,
+   "column": 3,
+   "pattern": "setTimer",
+   "sha256": "1d81eea98b6b960d38192eb55327620595b7a48097d94c1efd7bf6442f01ae15",
+   "reason": "setTimer wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 321,
+   "column": 16,
+   "pattern": "setTimeout",
+   "sha256": "43fd19d69469d5b0da9fef390f6e941a3de5a69c9abef0743ac77768b55b2588",
+   "reason": "setTimeout inside the setTimer wrapper body"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 326,
+   "column": 3,
+   "pattern": "setRepeat",
+   "sha256": "8391591564609ee44c78669cf9079d686318c473d905ccaba313c48937db00c7",
+   "reason": "setRepeat wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 327,
+   "column": 16,
+   "pattern": "setInterval",
+   "sha256": "55c4363a9817b592f5846bd2487e2d8aa4a9cbc8b4718faead7330f8b7fcd50c",
+   "reason": "setInterval inside the setRepeat wrapper body"
+  },
+  {
+   "file": "bball-lower-third/lib/ograf-base.mjs",
+   "line": 338,
+   "column": 26,
+   "pattern": "setTimeout",
+   "sha256": "5ccc9b791a532f1886ad23e43b70f76d4c1f6b368894cc543751f793464ed003",
+   "reason": "whenImagesReady(): 3 s bound on waiting for images in load/updateAction; changes no displayed state"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 7,
+   "column": 24,
+   "pattern": "CSS animation",
+   "sha256": "1131470c07cdd99a2cecb3869523075b1a1bab5bf60e94710246c4212b944d87",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 7,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 30,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 12,
+   "pattern": "animate",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 44,
+   "pattern": "CSS animation",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 15,
+   "column": 45,
+   "pattern": "CSS animation",
+   "sha256": "df1c0b7014d9c0b146589f60f91fd4c267f6cc30f267fe633f0bbf2836517ac2",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 245,
+   "column": 16,
+   "pattern": "CSS animation",
+   "sha256": "7f42c8052b16f7eeda9894e204363952beb6d3236fd46df267deb028ebc3466d",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 250,
+   "column": 18,
+   "pattern": "animate",
+   "sha256": "2c2bedff7f21f2ad8ca8b2ab4d8f10479c5232f2c688295f6524e9b81ce37614",
+   "reason": "anim(): one finite Web Animation per call (fixed duration, no iterations); 0 ms under skipAnimation"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 260,
+   "column": 66,
+   "pattern": "CSS animation",
+   "sha256": "3d3fc71108d01e2dcfdee85fcc5c5cab805df54d6ba5ce7e2ad3a9aec2686577",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 261,
+   "column": 92,
+   "pattern": "CSS animation",
+   "sha256": "526553ab063cac27d91f965413cf64d044b69ba3f6d4c44dc3812b0f20eb0529",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 280,
+   "column": 58,
+   "pattern": "CSS animation",
+   "sha256": "d4eb8d2e9adef0b4192777b8a7019c3e78eea11b4c1a711256d67aee7b21d154",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 289,
+   "column": 23,
+   "pattern": "animate",
+   "sha256": "eabd53514d403eda45a73d889866e157e2a437c28edb739b96eab2dd5461422b",
+   "reason": "countUp(): finite driver Web Animation (default 900 ms, no iterations) that bounds the rAF loop; not run under skipAnimation"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 300,
+   "column": 13,
+   "pattern": "requestAnimationFrame",
+   "sha256": "00f98b934399be1e0642ff6c5bf0e7d1e0745f684ce9cd3ce4ec78b95e611542",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 303,
+   "column": 11,
+   "pattern": "requestAnimationFrame",
+   "sha256": "4d9e27890c772b804d1f886ef6045f875caccaa175af7d84dc9b9f90126b46a2",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 313,
+   "column": 26,
+   "pattern": "CSS animation",
+   "sha256": "ce92c3e2ec05ed18e1121f9bcec899a865c42241b9e2d7ad56c6e86d37de150c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 320,
+   "column": 3,
+   "pattern": "setTimer",
+   "sha256": "1d81eea98b6b960d38192eb55327620595b7a48097d94c1efd7bf6442f01ae15",
+   "reason": "setTimer wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 321,
+   "column": 16,
+   "pattern": "setTimeout",
+   "sha256": "43fd19d69469d5b0da9fef390f6e941a3de5a69c9abef0743ac77768b55b2588",
+   "reason": "setTimeout inside the setTimer wrapper body"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 326,
+   "column": 3,
+   "pattern": "setRepeat",
+   "sha256": "8391591564609ee44c78669cf9079d686318c473d905ccaba313c48937db00c7",
+   "reason": "setRepeat wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 327,
+   "column": 16,
+   "pattern": "setInterval",
+   "sha256": "55c4363a9817b592f5846bd2487e2d8aa4a9cbc8b4718faead7330f8b7fcd50c",
+   "reason": "setInterval inside the setRepeat wrapper body"
+  },
+  {
+   "file": "bball-matchup/lib/ograf-base.mjs",
+   "line": 338,
+   "column": 26,
+   "pattern": "setTimeout",
+   "sha256": "5ccc9b791a532f1886ad23e43b70f76d4c1f6b368894cc543751f793464ed003",
+   "reason": "whenImagesReady(): 3 s bound on waiting for images in load/updateAction; changes no displayed state"
+  },
+  {
+   "file": "bball-scorebug/graphic.mjs",
+   "line": 160,
+   "column": 20,
+   "pattern": "performance.now",
+   "sha256": "72cbc0d84e775f4af43fd9d320e732461fc3e3b337456bc3f8a59e8772c02c18",
+   "timer": "bball-scorebug/clock"
+  },
+  {
+   "file": "bball-scorebug/graphic.mjs",
+   "line": 161,
+   "column": 25,
+   "pattern": "setRepeat",
+   "sha256": "51390bcc63b502c0300be3a4169e70f6f8be1661d478af1f437bf4358ad20290",
+   "timer": "bball-scorebug/clock"
+  },
+  {
+   "file": "bball-scorebug/graphic.mjs",
+   "line": 243,
+   "column": 18,
+   "pattern": "performance.now",
+   "sha256": "c0568f9cbeee3e366d43e0887d2caa981d8c8439d13276e261bb1b4eff452791",
+   "timer": "bball-scorebug/clock"
+  },
+  {
+   "file": "bball-scorebug/graphic.mjs",
+   "line": 247,
+   "column": 17,
+   "pattern": "performance.now",
+   "sha256": "5bed0554ff2ab18b624da5ba204959bbbd45eb355e380e3441cc9e47c0e09fb5",
+   "timer": "bball-scorebug/clock"
+  },
+  {
+   "file": "bball-scorebug/graphic.mjs",
+   "line": 266,
+   "column": 67,
+   "pattern": "CSS animation",
+   "sha256": "ca79f67168f6d4e135117e3c88ae39d4e5531bb5bb0549ebfdd987492bc3e59b",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/graphic.mjs",
+   "line": 334,
+   "column": 56,
+   "pattern": "setTimer",
+   "sha256": "811baa388a2ed4d70e1dcdc0ffce97023442798ae1fa355cd18b489f2ec6d4c9",
+   "timer": "bball-scorebug/message"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 7,
+   "column": 24,
+   "pattern": "CSS animation",
+   "sha256": "1131470c07cdd99a2cecb3869523075b1a1bab5bf60e94710246c4212b944d87",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 7,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 30,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 12,
+   "pattern": "animate",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 44,
+   "pattern": "CSS animation",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 15,
+   "column": 45,
+   "pattern": "CSS animation",
+   "sha256": "df1c0b7014d9c0b146589f60f91fd4c267f6cc30f267fe633f0bbf2836517ac2",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 245,
+   "column": 16,
+   "pattern": "CSS animation",
+   "sha256": "7f42c8052b16f7eeda9894e204363952beb6d3236fd46df267deb028ebc3466d",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 250,
+   "column": 18,
+   "pattern": "animate",
+   "sha256": "2c2bedff7f21f2ad8ca8b2ab4d8f10479c5232f2c688295f6524e9b81ce37614",
+   "reason": "anim(): one finite Web Animation per call (fixed duration, no iterations); 0 ms under skipAnimation"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 260,
+   "column": 66,
+   "pattern": "CSS animation",
+   "sha256": "3d3fc71108d01e2dcfdee85fcc5c5cab805df54d6ba5ce7e2ad3a9aec2686577",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 261,
+   "column": 92,
+   "pattern": "CSS animation",
+   "sha256": "526553ab063cac27d91f965413cf64d044b69ba3f6d4c44dc3812b0f20eb0529",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 280,
+   "column": 58,
+   "pattern": "CSS animation",
+   "sha256": "d4eb8d2e9adef0b4192777b8a7019c3e78eea11b4c1a711256d67aee7b21d154",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 289,
+   "column": 23,
+   "pattern": "animate",
+   "sha256": "eabd53514d403eda45a73d889866e157e2a437c28edb739b96eab2dd5461422b",
+   "reason": "countUp(): finite driver Web Animation (default 900 ms, no iterations) that bounds the rAF loop; not run under skipAnimation"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 300,
+   "column": 13,
+   "pattern": "requestAnimationFrame",
+   "sha256": "00f98b934399be1e0642ff6c5bf0e7d1e0745f684ce9cd3ce4ec78b95e611542",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 303,
+   "column": 11,
+   "pattern": "requestAnimationFrame",
+   "sha256": "4d9e27890c772b804d1f886ef6045f875caccaa175af7d84dc9b9f90126b46a2",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 313,
+   "column": 26,
+   "pattern": "CSS animation",
+   "sha256": "ce92c3e2ec05ed18e1121f9bcec899a865c42241b9e2d7ad56c6e86d37de150c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 320,
+   "column": 3,
+   "pattern": "setTimer",
+   "sha256": "1d81eea98b6b960d38192eb55327620595b7a48097d94c1efd7bf6442f01ae15",
+   "reason": "setTimer wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 321,
+   "column": 16,
+   "pattern": "setTimeout",
+   "sha256": "43fd19d69469d5b0da9fef390f6e941a3de5a69c9abef0743ac77768b55b2588",
+   "reason": "setTimeout inside the setTimer wrapper body"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 326,
+   "column": 3,
+   "pattern": "setRepeat",
+   "sha256": "8391591564609ee44c78669cf9079d686318c473d905ccaba313c48937db00c7",
+   "reason": "setRepeat wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 327,
+   "column": 16,
+   "pattern": "setInterval",
+   "sha256": "55c4363a9817b592f5846bd2487e2d8aa4a9cbc8b4718faead7330f8b7fcd50c",
+   "reason": "setInterval inside the setRepeat wrapper body"
+  },
+  {
+   "file": "bball-scorebug/lib/ograf-base.mjs",
+   "line": 338,
+   "column": 26,
+   "pattern": "setTimeout",
+   "sha256": "5ccc9b791a532f1886ad23e43b70f76d4c1f6b368894cc543751f793464ed003",
+   "reason": "whenImagesReady(): 3 s bound on waiting for images in load/updateAction; changes no displayed state"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 7,
+   "column": 24,
+   "pattern": "CSS animation",
+   "sha256": "1131470c07cdd99a2cecb3869523075b1a1bab5bf60e94710246c4212b944d87",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 7,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 30,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 12,
+   "pattern": "animate",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 44,
+   "pattern": "CSS animation",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 15,
+   "column": 45,
+   "pattern": "CSS animation",
+   "sha256": "df1c0b7014d9c0b146589f60f91fd4c267f6cc30f267fe633f0bbf2836517ac2",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 245,
+   "column": 16,
+   "pattern": "CSS animation",
+   "sha256": "7f42c8052b16f7eeda9894e204363952beb6d3236fd46df267deb028ebc3466d",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 250,
+   "column": 18,
+   "pattern": "animate",
+   "sha256": "2c2bedff7f21f2ad8ca8b2ab4d8f10479c5232f2c688295f6524e9b81ce37614",
+   "reason": "anim(): one finite Web Animation per call (fixed duration, no iterations); 0 ms under skipAnimation"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 260,
+   "column": 66,
+   "pattern": "CSS animation",
+   "sha256": "3d3fc71108d01e2dcfdee85fcc5c5cab805df54d6ba5ce7e2ad3a9aec2686577",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 261,
+   "column": 92,
+   "pattern": "CSS animation",
+   "sha256": "526553ab063cac27d91f965413cf64d044b69ba3f6d4c44dc3812b0f20eb0529",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 280,
+   "column": 58,
+   "pattern": "CSS animation",
+   "sha256": "d4eb8d2e9adef0b4192777b8a7019c3e78eea11b4c1a711256d67aee7b21d154",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 289,
+   "column": 23,
+   "pattern": "animate",
+   "sha256": "eabd53514d403eda45a73d889866e157e2a437c28edb739b96eab2dd5461422b",
+   "reason": "countUp(): finite driver Web Animation (default 900 ms, no iterations) that bounds the rAF loop; not run under skipAnimation"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 300,
+   "column": 13,
+   "pattern": "requestAnimationFrame",
+   "sha256": "00f98b934399be1e0642ff6c5bf0e7d1e0745f684ce9cd3ce4ec78b95e611542",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 303,
+   "column": 11,
+   "pattern": "requestAnimationFrame",
+   "sha256": "4d9e27890c772b804d1f886ef6045f875caccaa175af7d84dc9b9f90126b46a2",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 313,
+   "column": 26,
+   "pattern": "CSS animation",
+   "sha256": "ce92c3e2ec05ed18e1121f9bcec899a865c42241b9e2d7ad56c6e86d37de150c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 320,
+   "column": 3,
+   "pattern": "setTimer",
+   "sha256": "1d81eea98b6b960d38192eb55327620595b7a48097d94c1efd7bf6442f01ae15",
+   "reason": "setTimer wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 321,
+   "column": 16,
+   "pattern": "setTimeout",
+   "sha256": "43fd19d69469d5b0da9fef390f6e941a3de5a69c9abef0743ac77768b55b2588",
+   "reason": "setTimeout inside the setTimer wrapper body"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 326,
+   "column": 3,
+   "pattern": "setRepeat",
+   "sha256": "8391591564609ee44c78669cf9079d686318c473d905ccaba313c48937db00c7",
+   "reason": "setRepeat wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 327,
+   "column": 16,
+   "pattern": "setInterval",
+   "sha256": "55c4363a9817b592f5846bd2487e2d8aa4a9cbc8b4718faead7330f8b7fcd50c",
+   "reason": "setInterval inside the setRepeat wrapper body"
+  },
+  {
+   "file": "bball-sponsor-bug/lib/ograf-base.mjs",
+   "line": 338,
+   "column": 26,
+   "pattern": "setTimeout",
+   "sha256": "5ccc9b791a532f1886ad23e43b70f76d4c1f6b368894cc543751f793464ed003",
+   "reason": "whenImagesReady(): 3 s bound on waiting for images in load/updateAction; changes no displayed state"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 7,
+   "column": 24,
+   "pattern": "CSS animation",
+   "sha256": "1131470c07cdd99a2cecb3869523075b1a1bab5bf60e94710246c4212b944d87",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 7,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 30,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 12,
+   "pattern": "animate",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 44,
+   "pattern": "CSS animation",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 15,
+   "column": 45,
+   "pattern": "CSS animation",
+   "sha256": "df1c0b7014d9c0b146589f60f91fd4c267f6cc30f267fe633f0bbf2836517ac2",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 245,
+   "column": 16,
+   "pattern": "CSS animation",
+   "sha256": "7f42c8052b16f7eeda9894e204363952beb6d3236fd46df267deb028ebc3466d",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 250,
+   "column": 18,
+   "pattern": "animate",
+   "sha256": "2c2bedff7f21f2ad8ca8b2ab4d8f10479c5232f2c688295f6524e9b81ce37614",
+   "reason": "anim(): one finite Web Animation per call (fixed duration, no iterations); 0 ms under skipAnimation"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 260,
+   "column": 66,
+   "pattern": "CSS animation",
+   "sha256": "3d3fc71108d01e2dcfdee85fcc5c5cab805df54d6ba5ce7e2ad3a9aec2686577",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 261,
+   "column": 92,
+   "pattern": "CSS animation",
+   "sha256": "526553ab063cac27d91f965413cf64d044b69ba3f6d4c44dc3812b0f20eb0529",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 280,
+   "column": 58,
+   "pattern": "CSS animation",
+   "sha256": "d4eb8d2e9adef0b4192777b8a7019c3e78eea11b4c1a711256d67aee7b21d154",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 289,
+   "column": 23,
+   "pattern": "animate",
+   "sha256": "eabd53514d403eda45a73d889866e157e2a437c28edb739b96eab2dd5461422b",
+   "reason": "countUp(): finite driver Web Animation (default 900 ms, no iterations) that bounds the rAF loop; not run under skipAnimation"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 300,
+   "column": 13,
+   "pattern": "requestAnimationFrame",
+   "sha256": "00f98b934399be1e0642ff6c5bf0e7d1e0745f684ce9cd3ce4ec78b95e611542",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 303,
+   "column": 11,
+   "pattern": "requestAnimationFrame",
+   "sha256": "4d9e27890c772b804d1f886ef6045f875caccaa175af7d84dc9b9f90126b46a2",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 313,
+   "column": 26,
+   "pattern": "CSS animation",
+   "sha256": "ce92c3e2ec05ed18e1121f9bcec899a865c42241b9e2d7ad56c6e86d37de150c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 320,
+   "column": 3,
+   "pattern": "setTimer",
+   "sha256": "1d81eea98b6b960d38192eb55327620595b7a48097d94c1efd7bf6442f01ae15",
+   "reason": "setTimer wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 321,
+   "column": 16,
+   "pattern": "setTimeout",
+   "sha256": "43fd19d69469d5b0da9fef390f6e941a3de5a69c9abef0743ac77768b55b2588",
+   "reason": "setTimeout inside the setTimer wrapper body"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 326,
+   "column": 3,
+   "pattern": "setRepeat",
+   "sha256": "8391591564609ee44c78669cf9079d686318c473d905ccaba313c48937db00c7",
+   "reason": "setRepeat wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 327,
+   "column": 16,
+   "pattern": "setInterval",
+   "sha256": "55c4363a9817b592f5846bd2487e2d8aa4a9cbc8b4718faead7330f8b7fcd50c",
+   "reason": "setInterval inside the setRepeat wrapper body"
+  },
+  {
+   "file": "bball-stat-card/lib/ograf-base.mjs",
+   "line": 338,
+   "column": 26,
+   "pattern": "setTimeout",
+   "sha256": "5ccc9b791a532f1886ad23e43b70f76d4c1f6b368894cc543751f793464ed003",
+   "reason": "whenImagesReady(): 3 s bound on waiting for images in load/updateAction; changes no displayed state"
+  },
+  {
+   "file": "bball-ticker/graphic.mjs",
+   "line": 109,
+   "column": 24,
+   "pattern": "setTimer",
+   "sha256": "ecd09348f953f77490910021e86c36c74b1674c77790ee9b8868e3fc15bf5130",
+   "timer": "bball-ticker/dwell"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 7,
+   "column": 24,
+   "pattern": "CSS animation",
+   "sha256": "1131470c07cdd99a2cecb3869523075b1a1bab5bf60e94710246c4212b944d87",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 7,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 12,
+   "column": 30,
+   "pattern": "CSS animation",
+   "sha256": "0a3188863f8f27c85d7549e3ab34edd280570f36ba89a9e3ab6292ffbf12d32c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 12,
+   "pattern": "animate",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 13,
+   "column": 44,
+   "pattern": "CSS animation",
+   "sha256": "2717578ccc628f995ae401970bef00ab8cefb93acaac27ccdb3610155e6489b1",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 15,
+   "column": 45,
+   "pattern": "CSS animation",
+   "sha256": "df1c0b7014d9c0b146589f60f91fd4c267f6cc30f267fe633f0bbf2836517ac2",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 245,
+   "column": 16,
+   "pattern": "CSS animation",
+   "sha256": "7f42c8052b16f7eeda9894e204363952beb6d3236fd46df267deb028ebc3466d",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 250,
+   "column": 18,
+   "pattern": "animate",
+   "sha256": "2c2bedff7f21f2ad8ca8b2ab4d8f10479c5232f2c688295f6524e9b81ce37614",
+   "reason": "anim(): one finite Web Animation per call (fixed duration, no iterations); 0 ms under skipAnimation"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 260,
+   "column": 66,
+   "pattern": "CSS animation",
+   "sha256": "3d3fc71108d01e2dcfdee85fcc5c5cab805df54d6ba5ce7e2ad3a9aec2686577",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 261,
+   "column": 92,
+   "pattern": "CSS animation",
+   "sha256": "526553ab063cac27d91f965413cf64d044b69ba3f6d4c44dc3812b0f20eb0529",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 280,
+   "column": 58,
+   "pattern": "CSS animation",
+   "sha256": "d4eb8d2e9adef0b4192777b8a7019c3e78eea11b4c1a711256d67aee7b21d154",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 289,
+   "column": 23,
+   "pattern": "animate",
+   "sha256": "eabd53514d403eda45a73d889866e157e2a437c28edb739b96eab2dd5461422b",
+   "reason": "countUp(): finite driver Web Animation (default 900 ms, no iterations) that bounds the rAF loop; not run under skipAnimation"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 300,
+   "column": 13,
+   "pattern": "requestAnimationFrame",
+   "sha256": "00f98b934399be1e0642ff6c5bf0e7d1e0745f684ce9cd3ce4ec78b95e611542",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 303,
+   "column": 11,
+   "pattern": "requestAnimationFrame",
+   "sha256": "4d9e27890c772b804d1f886ef6045f875caccaa175af7d84dc9b9f90126b46a2",
+   "reason": "countUp(): rAF loop bound to the finite driver animation; cancelled when it finishes"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 313,
+   "column": 26,
+   "pattern": "CSS animation",
+   "sha256": "ce92c3e2ec05ed18e1121f9bcec899a865c42241b9e2d7ad56c6e86d37de150c",
+   "reason": "comment text, not code"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 320,
+   "column": 3,
+   "pattern": "setTimer",
+   "sha256": "1d81eea98b6b960d38192eb55327620595b7a48097d94c1efd7bf6442f01ae15",
+   "reason": "setTimer wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 321,
+   "column": 16,
+   "pattern": "setTimeout",
+   "sha256": "43fd19d69469d5b0da9fef390f6e941a3de5a69c9abef0743ac77768b55b2588",
+   "reason": "setTimeout inside the setTimer wrapper body"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 326,
+   "column": 3,
+   "pattern": "setRepeat",
+   "sha256": "8391591564609ee44c78669cf9079d686318c473d905ccaba313c48937db00c7",
+   "reason": "setRepeat wrapper definition; the timers are its call sites in graphic.mjs"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 327,
+   "column": 16,
+   "pattern": "setInterval",
+   "sha256": "55c4363a9817b592f5846bd2487e2d8aa4a9cbc8b4718faead7330f8b7fcd50c",
+   "reason": "setInterval inside the setRepeat wrapper body"
+  },
+  {
+   "file": "bball-ticker/lib/ograf-base.mjs",
+   "line": 338,
+   "column": 26,
+   "pattern": "setTimeout",
+   "sha256": "5ccc9b791a532f1886ad23e43b70f76d4c1f6b368894cc543751f793464ed003",
+   "reason": "whenImagesReady(): 3 s bound on waiting for images in load/updateAction; changes no displayed state"
+  }
+ ]
+}
