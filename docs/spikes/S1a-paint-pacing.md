@@ -266,12 +266,22 @@ catch-up), so the three causes below are read, not inferred:
 
 ### Next run (proposed)
 
-Same head as the switches (ADR 0102) and the renderer stats in the kit, Aqua, `REFERENCE=1`,
-`S1A_VARIANTS="tc-pacer+pin tc-pacer"` (8 rows, about 1 h 25): the pacer is clean in both, so
-the pin is compared on/off without the pacer confound. Must show: `slots_skipped` 0 and
-`timecode` 0 in every row (as in this run); no event at t+179.5 s or t+29.8 s; the renderer's
-`begin-frames … late max` line under P/4 in the seconds the oracle flags, or the stall named by
-the Chromium stderr line beside it.
+Same head as the switches (`docs/adr/0102-renderer-chromium-background-services-off.md`) and
+the renderer stats in the kit, Aqua, `REFERENCE=1`, `S1A_VARIANTS="tc-pacer+pin tc-pacer"`
+(8 rows, about 1 h 25): the pacer is clean in both, so the pin is compared on/off without the
+pacer confound. The kit command line, from the unpacked kit in the `noplayout` user's GUI
+session:
+
+```
+S1A_VARIANTS="tc-pacer+pin tc-pacer" REFERENCE=1 SKIP_S7A=1 SKIP_MEMORY=1 m1-timing.command
+```
+
+Must show: `slots_skipped` 0 and `timecode` 0 in every row (as in this run); no event at
+t+179.5 s or t+29.8 s; the renderer's `begin-frames … late max` line under P/4 in the seconds
+the oracle flags, or the stall named by the Chromium stderr line beside it. The rows' `engine.log`
+now carries the renderer's `late begin-frame` lines and its stamped 1 Hz line, and
+`scripts/s1a-attribute.py` lists them per row (`renderer_late`) and per event
+(`renderer_late_within_1_5s`) beside `chromium_stderr_within_1_5s`.
 
 ## Running it on the M2 mini
 

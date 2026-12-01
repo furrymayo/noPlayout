@@ -11,6 +11,15 @@ without a matched catch-up), begin-frame issued late on the renderer UI thread (
 step), mode-B conversion skip. Nothing here changes a threshold; it reads the oracle's verdict.
 Chromium's own stderr lines (`[pid:tid:mmdd/HHMMSS.uuuuuu:LEVEL:file:line]`, local time) are
 listed per row with the same t+ offset so a stall can be matched to a browser-process event.
+The renderer's own lateness evidence (ADR 0102, `NOPLAYOUT_RENDERER_STATS=1`, exported by the
+oracle run scripts) is read the same way: every `noplayout-renderer: late begin-frame: +<us> us
+after due @<utc_ms>, last iteration handled <ms> ms, pump <ms> ms ago` line is placed on the
+row's clock from its `@<utc_ms>` stamp (row field `renderer_late`: t_rel_s, late_us, handled_ms,
+pump_ago_ms), and each oracle event lists the late begin-frames within ±1.5 s of it
+(`renderer_late_within_1_5s`, like `chromium_stderr_within_1_5s`). The renderer's 1 Hz line
+(`... begin-frames issued N (late max <us> us this second, collapsed C), late lines suppressed S
+@<utc_ms>`) gives the row summary `renderer`: stats lines seen, late lines, their max, lines
+suppressed by the renderer's 20-per-second limit (so "no late line" means none, not "cut").
 
 Usage: scripts/s1a-attribute.py <results-folder> [--json out.json] [--utc-offset -5]  (stdlib only)
 """
@@ -32,6 +41,13 @@ RE_DUMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z\s+WARN .*DumpCompl
 RE_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Chromium's own stderr: [pid:tid:mmdd/HHMMSS.uuuuuu:LEVEL:file(line)] message (local time).
 RE_CEF = re.compile(r"^\[(\d+):(\d+):(\d\d)(\d\d)/(\d\d)(\d\d)(\d\d)\.(\d+):(\w+):([^\]]+)\] (.*)")
+# The renderer's lateness lines (ADR 0102), stamped with Unix ms by the renderer itself.
+RE_LATE = re.compile(
+    r"noplayout-renderer: late begin-frame: \+(\d+) us after due @(\d+), last iteration handled (\d+) ms, "
+    r"pump (\d+) ms ago")
+RE_RSTATS = re.compile(
+    r"noplayout-renderer: stats: .*begin-frames issued (\d+) \(late max (\d+) us this second, collapsed (\d+)\), "
+    r"late lines suppressed (\d+) @(\d+)")
 UTC_OFFSET_H = float(sys.argv[sys.argv.index("--utc-offset") + 1]) if "--utc-offset" in sys.argv else -5.0
 
 
@@ -40,10 +56,20 @@ def ts(s):
 
 
 def parse_log(path):
-    stats, pacer, dump, cef = [], [], None, []
+    stats, pacer, dump, cef, late, rstats = [], [], None, [], [], []
     year = None
     for line in open(path, errors="replace"):
         line = RE_ANSI.sub("", line)
+        m = RE_LATE.search(line)
+        if m:
+            late.append(dict(t=int(m.group(2)) / 1000.0, late_us=int(m.group(1)), handled_ms=int(m.group(3)),
+                             pump_ago_ms=int(m.group(4))))
+            continue
+        m = RE_RSTATS.search(line)
+        if m:
+            rstats.append(dict(t=int(m.group(5)) / 1000.0, issued=int(m.group(1)), late_max_us=int(m.group(2)),
+                               collapsed=int(m.group(3)), suppressed=int(m.group(4))))
+            continue
         m = RE_STATS.search(line)
         if m:
             g = m.groups()
@@ -65,7 +91,7 @@ def parse_log(path):
             local = datetime(year, int(mo), int(da), int(hh), int(mi), int(ss), int(us[:6].ljust(6, "0")),
                              tzinfo=timezone.utc).timestamp() - UTC_OFFSET_H * 3600.0
             cef.append(dict(t=local, pid=int(pid), level=lvl, src=src.split("/")[-1], msg=msg[:160]))
-    return stats, pacer, dump, cef
+    return stats, pacer, dump, cef, late, rstats
 
 
 def increments(stats, key):
@@ -84,7 +110,7 @@ for row in res["s1a"]:
     rep = row["report"]
     num, den = (60000, 1001) if row["rate"].startswith("60000") else (50, 1)
     P = den / num * 1000.0  # ms
-    stats, pacer, dump, cef = parse_log(os.path.join(RUN, name, "engine.log"))
+    stats, pacer, dump, cef, late, rstats = parse_log(os.path.join(RUN, name, "engine.log"))
     judged = rep["frames"]
     if dump is None:
         print(f"=== {name}: no DumpComplete in engine.log (partial row?), skipped", file=sys.stderr)
@@ -176,13 +202,28 @@ for row in res["s1a"]:
     # Chromium stderr events on the row's clock, and which oracle events sit within 1.5 s of one.
     cef_events = [dict(t_rel_s=round(c["t"] - t0, 1), pid=c["pid"], level=c["level"], src=c["src"], msg=c["msg"])
                   for c in cef if t0 - 5 <= c["t"] <= t_end + 1]
+    # The renderer's late begin-frames (ADR 0102) on the row's clock, and which oracle events sit
+    # within 1.5 s of one. Both renderer processes (active and standby) write them; the standby
+    # issues a begin-frame every 6th slot only.
+    renderer_late = [dict(t_rel_s=round(l["t"] - t0, 1), late_us=l["late_us"], handled_ms=l["handled_ms"],
+                          pump_ago_ms=l["pump_ago_ms"]) for l in late if t0 - 5 <= l["t"] <= t_end + 1]
+    renderer = dict(stats_lines=len(rstats), late_lines=len(renderer_late),
+                    late_max_us=max((l["late_us"] for l in renderer_late), default=0),
+                    suppressed=sum(r["suppressed"] for r in rstats),
+                    stats_late_max_us=max((r["late_max_us"] for r in rstats), default=None))
     for e in events:
         near = [c for c in cef_events if abs(c["t_rel_s"] - e["t_rel_s"]) <= 1.5]
         if near:
             e["chromium_stderr_within_1_5s"] = [f"{c['src']}: {c['msg'][:80]}" for c in near[:2]]
+        near = [l for l in renderer_late if abs(l["t_rel_s"] - e["t_rel_s"]) <= 1.5]
+        if near:
+            e["renderer_late_within_1_5s"] = [
+                f"+{l['late_us']} us @t+{l['t_rel_s']}s (handled {l['handled_ms']} ms, pump {l['pump_ago_ms']} ms ago)"
+                for l in near[:4]]
     rows_out.append(dict(
         row=name, mode=row["mode"], rate=row["rate"], variant=row["variant"], P_ms=round(P, 4),
         judged=judged, warmup=warm, dump_frames=dump_frames, chromium_stderr=cef_events,
+        renderer=renderer, renderer_late=renderer_late,
         oracle=dict(repeats=rep["repeats"], skips=rep["skips"], tc_errors=rep["timecodeErrors"],
                     step_errors=rep["stepErrors"], lag_band=rep["lagBandMs"], limit=rep["lagBandLimitMs"],
                     between_steps=rep["lagBandBetweenStepsMs"], p01p99=rep["lagBandP01P99Ms"],
@@ -205,12 +246,26 @@ for r in rows_out:
           f"band {o['lag_band']:.1f}/{o['limit']:.1f} between-steps {o['between_steps']:.1f} p01-99 {o['p01p99']:.1f} steps {o['steps_total']}")
     print(f"  output: held {p['held']} superseded {p['superseded']} slots_skipped {p['slots_skipped']} late_max {p['late_max_us']} us "
           f"stale {p['stale']} relocks {p['relocks']} bursts {p['bursts']} paint/s {p['paint_rate_min']}..{p['paint_rate_max']} late_max growth {p['late_growth']}")
+    rr = r["renderer"]
+    if rr["stats_lines"]:
+        print(f"  renderer: stats lines {rr['stats_lines']} late begin-frame lines {rr['late_lines']} (max {rr['late_max_us']} us, "
+              f"suppressed {rr['suppressed']}) 1 Hz late max {rr['stats_late_max_us']} us")
+    else:
+        print("  renderer: no stats lines (NOPLAYOUT_RENDERER_STATS was not set for this row)")
     for e in r["events"]:
         print(f"  @{e['at']:>6} t+{e['t_rel_s']:>6}s {e['kind']:<36} Δ{e.get('delta_ms', ''):>7} dn={e.get('dn', '-')} tcP={e.get('tc_periods', '-')}"
               f"\n          {e['cause']}\n          held{e['held_inc']} sup{e['superseded_inc']} skp{e['slots_skipped_inc']}")
         if "chromium_stderr_within_1_5s" in e:
             print(f"          chromium: {e['chromium_stderr_within_1_5s']}")
+        if "renderer_late_within_1_5s" in e:
+            print(f"          renderer late: {e['renderer_late_within_1_5s']}")
     if r["chromium_stderr"]:
         print("  chromium stderr on the row's clock:")
         for c in r["chromium_stderr"]:
             print(f"    t+{c['t_rel_s']:>6}s pid {c['pid']} {c['level']} {c['src']}: {c['msg'][:100]}")
+    if r["renderer_late"]:
+        print("  renderer late begin-frames on the row's clock:")
+        for l in r["renderer_late"][:60]:
+            print(f"    t+{l['t_rel_s']:>6}s +{l['late_us']} us (handled {l['handled_ms']} ms, pump {l['pump_ago_ms']} ms ago)")
+        if len(r["renderer_late"]) > 60:
+            print(f"    ... {len(r['renderer_late']) - 60} more")
