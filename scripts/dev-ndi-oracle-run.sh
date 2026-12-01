@@ -4,8 +4,11 @@
 # N frames after a 120-frame warm-up from pixels and timecodes (§5.5) and prints the report.
 # Usage: scripts/dev-ndi-oracle-run.sh [A|B] [frames]   (logs under $TMPDIR/np-ndi-oracle-<mode>)
 # Knobs: NOPLAYOUT_RATE (60000/1001 default), NDI_LAYOUT (fill-alpha | fill-key, default
-# fill-alpha), NDI_FILL (shaped | unshaped; default per layout), PORT, NOPLAYOUT_BIN,
-# NOPLAYOUT_HOST_DIR. Exit: the receiver's (0 pass, 1 fail, 2 error, 3 no NDI runtime).
+# fill-alpha), NDI_FILL (shaped | unshaped; default per layout), ALPHA_REF (a receiver report
+# of a `noplayout-oracle send-ref` run with the same layout, fill, size and rate: the alpha
+# round trip is then judged differentially, D-036 / ADR 0103; unset = the absolute 1 LSB rule),
+# PORT, NOPLAYOUT_BIN, NOPLAYOUT_HOST_DIR. Exit: the receiver's (0 pass, 1 fail, 2 error, 3 no
+# NDI runtime).
 # Timing numbers from a gateway/SSH shell on a Mac with timer coalescing are not evidence; the
 # S1b harness runs this from the kit's m2-timing.command in an Aqua session.
 # Pacing variants (ADR 0085, ADR 0087) pass through the environment like dev-oracle-run.sh:
@@ -36,11 +39,13 @@ PID=$!
 for _ in $(seq 1 150); do grep -q "program page configured" "$D/engine.log" && break; sleep 0.2; done
 ctl() { $E ctl --port "$PORT" "$@"; }
 # The receiver first (it drops the unreadable lead-in while the page loads), then the graphic.
-# `--fill` only when asked (macOS ships bash 3.2, where an empty array trips `set -u`).
+# `--fill` only when asked (macOS ships bash 3.2, where an empty array trips `set -u`); the
+# reference path goes through the positional parameters so it may contain spaces.
 fill_arg=${NDI_FILL:+--fill $NDI_FILL}
+if [ -n "${ALPHA_REF:-}" ]; then set -- --alpha-reference "$ALPHA_REF"; else set --; fi
 # shellcheck disable=SC2086 # $fill_arg is empty or two fixed words
 "$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" $fill_arg --mode "$MODE" --rate "$RATE" \
-  --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 \
+  --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 "$@" \
   >"$D/report.json" 2>"$D/receiver.log" &
 RX=$!
 M=$(ctl import fixtures/frame-oracle | sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
