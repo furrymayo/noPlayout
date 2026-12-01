@@ -56,6 +56,97 @@ pub fn pin_frames_from_env() -> bool {
     )
 }
 
+/// Chromium's background services, off in the browser process (ADR 0102). CEF 156 runs the
+/// Chrome runtime, whose component updater, variations/metrics uploads, sync, domain
+/// reliability and the optimization guide's on-device model all do work on the UI thread at
+/// moments of their own (the on-device model service start 3 minutes after launch is the S1a
+/// event at t+179.5 s on the M2 mini). Every name below is a `chrome/common/chrome_switches.h`
+/// constant in Chromium 156 (`chrome_browser_main.cc` skips `RegisterComponentsForUpdate` on
+/// `disable-component-update`; the variations service takes `disable-background-networking`).
+/// Page networking (the OGraf host page on the engine's loopback port) is untouched.
+pub const QUIET_SWITCHES: &[&str] = &[
+    "disable-background-networking",
+    "disable-component-update",
+    "disable-sync",
+    "disable-default-apps",
+    "disable-domain-reliability",
+    "metrics-recording-only",
+    "no-first-run",
+    "no-default-browser-check",
+];
+
+/// `optimization-guide-performance-class` (`performance_class.cc`,
+/// `kOverridePerformanceClassSwitch`): with a value the `PerformanceClassifier` is complete at
+/// construction and never schedules its 3-minute benchmark, which is what starts the
+/// `on_device_model` service. `8` is `OnDeviceModelPerformanceClass::kGpuBlocked`
+/// (`optimization_guide_enums.h`), the class Chrome for Testing assumes: no model download.
+pub const QUIET_SWITCHES_WITH_VALUE: &[(&str, &str)] =
+    &[("optimization-guide-performance-class", "8")];
+
+/// Features merged into `--disable-features` (never replacing what CEF already put there):
+/// `OptimizationGuideModelExecution` (the on-device model path, `optimization_guide_features.cc`),
+/// `OptimizationHints` (the hints store and fetcher, the `OptimizationHints` cache directory)
+/// and `MediaRouter` (Cast and DIAL sink discovery, mDNS; `media_router_feature.cc`).
+pub const QUIET_DISABLED_FEATURES: &[&str] = &[
+    "OptimizationGuideModelExecution",
+    "OptimizationHints",
+    "MediaRouter",
+];
+
+const DISABLE_FEATURES: &str = "disable-features";
+
+/// Merge rule for `--disable-features`: keep every entry already there (CEF adds its own,
+/// e.g. `GlicActorUi`), add ours once each. An entry is matched by its feature name, before
+/// any `<trial` or `:params` suffix.
+pub fn merge_features(existing: &str, add: &[&str]) -> String {
+    let name = |s: &str| s.split(['<', ':']).next().unwrap_or(s).to_owned();
+    let mut out: Vec<String> = existing
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for f in add {
+        if !out.iter().any(|e| name(e) == *f) {
+            out.push((*f).to_owned());
+        }
+    }
+    out.join(",")
+}
+
+/// Append the quiet switches to the browser process's command line and return the one-line
+/// record of what was appended (logged so the kit's `engine.log` proves what ran).
+fn append_quiet_switches(command_line: &CommandLine) -> String {
+    let mut listed: Vec<String> = Vec::new();
+    for switch in QUIET_SWITCHES {
+        command_line.append_switch(Some(&(*switch).into()));
+        listed.push((*switch).to_owned());
+    }
+    for (switch, value) in QUIET_SWITCHES_WITH_VALUE {
+        command_line.append_switch_with_value(Some(&(*switch).into()), Some(&(*value).into()));
+        listed.push(format!("{switch}={value}"));
+    }
+    let key: CefString = DISABLE_FEATURES.into();
+    let existing = if command_line.has_switch(Some(&key)) != 0 {
+        CefString::from(&command_line.switch_value(Some(&key))).to_string()
+    } else {
+        String::new()
+    };
+    let merged = merge_features(&existing, QUIET_DISABLED_FEATURES);
+    // Chromium reads the last value of a repeated switch; CEF's own merge removes first too.
+    command_line.remove_switch(Some(&key));
+    command_line.append_switch_with_value(Some(&key), Some(&merged.as_str().into()));
+    listed.push(format!(
+        "{DISABLE_FEATURES}={merged} (merged with: {})",
+        if existing.is_empty() {
+            "none"
+        } else {
+            &existing
+        }
+    ));
+    listed.join(", ")
+}
+
 #[cfg(target_os = "macos")]
 fn load_framework(helper: bool) -> Result<library_loader::LibraryLoader, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find own executable: {e}"))?;
@@ -353,7 +444,7 @@ wrap_app! {
     impl App {
         fn on_before_command_line_processing(
             &self,
-            _process_type: Option<&CefStringUtf16>,
+            process_type: Option<&CefStringUtf16>,
             command_line: Option<&mut CommandLine>,
         ) {
             let Some(command_line) = command_line else {
@@ -370,6 +461,12 @@ wrap_app! {
             // processes it launches; the helpers see the same environment and add it too.
             if pin_frames_from_env() {
                 command_line.append_switch(Some(&PIN_SWITCH.into()));
+            }
+            // Background services off (ADR 0102): browser process only (empty process type);
+            // Chromium hands `--disable-features` to the processes it launches itself.
+            if process_type.is_none_or(|t| t.as_slice().is_none()) {
+                let listed = append_quiet_switches(command_line);
+                eprintln!("noplayout-renderer: chromium switches: {listed}");
             }
         }
 
@@ -588,5 +685,45 @@ impl RendererClientBuilder {
             Console::new(shared.clone()),
             Requests::new(shared),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ADR 0102: `--disable-features` is merged, never replaced.
+    #[test]
+    fn disable_features_merge_keeps_existing_entries_and_adds_ours_once() {
+        assert_eq!(
+            merge_features("", QUIET_DISABLED_FEATURES),
+            "OptimizationGuideModelExecution,OptimizationHints,MediaRouter"
+        );
+        assert_eq!(
+            merge_features("GlicActorUi,LensOverlay", QUIET_DISABLED_FEATURES),
+            "GlicActorUi,LensOverlay,OptimizationGuideModelExecution,OptimizationHints,MediaRouter"
+        );
+        // Already present (with a trial or params suffix): kept as it was, not duplicated.
+        assert_eq!(
+            merge_features(
+                "MediaRouter<Trial, OptimizationHints:p/1,",
+                &["MediaRouter", "OptimizationHints", "X"]
+            ),
+            "MediaRouter<Trial,OptimizationHints:p/1,X"
+        );
+    }
+
+    #[test]
+    fn quiet_switches_are_plain_names() {
+        for s in QUIET_SWITCHES
+            .iter()
+            .chain(QUIET_SWITCHES_WITH_VALUE.iter().map(|(s, _)| s))
+        {
+            assert!(
+                s.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'),
+                "{s}: a switch name, no `--`, no value"
+            );
+        }
+        assert!(!QUIET_SWITCHES.contains(&PIN_SWITCH), "the pin stays gated");
     }
 }
