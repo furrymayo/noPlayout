@@ -164,10 +164,10 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
       esac
     fi
     # The row's alpha round-trip reference (D-036); none → the row judges it absolutely.
-    local ref
+    local ref alpha_mode="absolute (no reference)"
     ref=$(alpha_ref_file fill-alpha unshaped "$rate")
-    [ -s "$ref" ] || ref=""
-    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin)${note:+ ($note)}, alpha round trip ${ref:+differential: $ref}${ref:-absolute (no reference)}"
+    if [ -s "$ref" ]; then alpha_mode="differential: ${ref##*/}"; else ref=""; fi
+    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin)${note:+ ($note)}, alpha round trip $alpha_mode"
     export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin
     local R
     R=$(PORT=18690 NDI_LAYOUT=fill-alpha ALPHA_REF="$ref" bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
