@@ -31,7 +31,9 @@ Caleb decided (D-036, 2026-12-01):
 
 1. **The reference sender** is `noplayout-oracle send-ref` (same binary as the receiver: the
    oracle crate already links grafton-ndi and owns the ramp geometry; it contains no noPlayout
-   output code, which is what "plain" means). Its pixels are the ideal frame-oracle picture
+   output code, which is what "plain" means. The one shared piece is `noplayout-ndi`'s runtime
+   wrapper, which the receiver uses too: `submit` hands the bytes, size, FourCC and timecode to
+   grafton's `VideoFrame` builder unchanged, no pixel code of noPlayout's is in it). Its pixels are the ideal frame-oracle picture
    from the oracle's own reference encoder (`layout::paint`), converted to the layout's wire
    rows inside the oracle: straight colour × α for Unshaped, the premultiplied value for
    Shaped; FILL + KEY gives the KEY as R = G = B = A; BGRA for Fill+Alpha, BGRX for FILL and
