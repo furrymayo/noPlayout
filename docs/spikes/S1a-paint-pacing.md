@@ -193,6 +193,86 @@ for the passing variant):
 The default of the compositor pin and of the thread policy moves only on that evidence (ADR
 0085, 0087), with an S7a run on the same head for the renderer change (PLAN §8.1).
 
+## Reference run 2: M2 Mac mini, 2026-12-01, the fix under three variants
+
+Kit `m1-39-ge8ea11e` (PR #7 head e8ea11e + test-only 3fa326b), `REFERENCE=1`, Aqua, 10 minutes
+per row, `S1A_VARIANTS="qos qos+pin tc-pacer+pin"`. Results:
+`docs/spikes/results/m1-timing-m2mini-20261201T111840Z.json`; the per-event attribution
+(`scripts/s1a-attribute.py`, which places every oracle event on the wall clock and reads the
+output's 1 Hz counters and Chromium's stderr at that second):
+`docs/spikes/results/s1a-attribution-m2mini-20261201T111840Z.{json,txt}`. Timer probe clean
+(precise wait p95 0.000 ms late, 1 ms sleep 1.27 ms).
+
+| Row (limit) | qos: rep / skip / tc / step / band | qos+pin | tc-pacer+pin | 11-28 baseline |
+|---|---|---|---|---|
+| A 59.94 (4.2 ms) | 2 / 4 / 3 / 8 / 26.1 | 4 / 9 / 5 / 14 / 26.7 | 6 / 4 / **0** / 23 / 43.1 | 15 / 8 / 5 / 10 / 205 |
+| B 59.94 (20.9) | 7 / 44 / 3 / 0 / 57.4 | 1 / 40 / 1 / 0 / 22.8 | 2 / 39 / **0** / 0 / 33.3 | 214 / 229 / 9 / 0 / 228 |
+| A 50 (5.0) | 3 / 1 / 1 / 3 / 61.2 | 2 / 2 / 2 / 2 / 45.9 | 1 / 1 / **0** / 2 / 29.3 | 16 / 11 / 9 / 5 / 240 |
+| B 50 (25.0) | 1 / 1 / 0 / 0 / 20.1 | 1 / 4 / 3 / 0 / 20.0 | 3 / 1 / **0** / 0 / 60.0 | 425 / 417 / 8 / 0 / 240 |
+
+**No row passes under any variant.** Tears, key mismatches, unreadable patches: 0 everywhere.
+`stale` 0 in every row (no paint aired after its window). Nothing was widened.
+
+### Attribution (every residual event, all 12 rows)
+
+Each event (`lagSteps`, `skipAt`) lands in the same second as the matching counter increment in
+`engine.log` (`held` for a repeat, `slots_skipped` for a pacer slot skip, `superseded` for a
+catch-up), so the three causes below are read, not inferred:
+
+1. **Late pacer wake (the pacer skipped a slot).** Every `timecode` error and every dn 2 skip
+   without a lag step. 1–6 per row under `qos` and `qos+pin` (pacer `late max` 10–21 ms, over
+   P/2). **Under `tc-pacer`: 0 in all four rows, `late max` 0–9 µs.** ADR 0087's variant
+   resolves this cause on the mini; what ADR 0071 saw on 3-vCPU runners does not recur on 8
+   cores (no `PaintStall`, no "UI thread busy" line in any tc-pacer row).
+2. **Compositor latency mode (the ratchet).** `qos` A rows show it (A 59.94 frames 94→97:
+   hold, then a dn 1 step of −P = step error, the ADR 0085 signature). **No `+pin` row has a
+   dn 1 ±P step**; with the pin every hold is followed within 1–2 frames by its catch-up skip and
+   the band stops accumulating (between-steps band 2.5–8.7 ms, p01–p99 1.5–1.6 ms). Resolved
+   as ADR 0085 §4 predicted.
+3. **Renderer stalls (everything else, both modes, every variant).** Repeats are paint stalls
+   of 1–4 slots (dn 2–4 catch-ups: 33–60 ms without a paint); mode-A step errors are sub-period
+   `dn 1` steps in ± pairs of 4.5–10 ms, the begin-frame issued late on the renderer's UI thread
+   (the rAF timestamp carries the issue time, ADR 0085 §3). Their timing is the finding:
+   - **t+179.5 s in all 12 rows**, log-confirmed: both browser processes (active and standby)
+     start Chromium's `on_device_model` service at that moment
+     (`services/on_device_model/ml/gpu_blocklist.cc: Unable to get gpu adapter`, then
+     `service_client.cc: Unexpected on_device_model service disconnect`). A 59.94 `qos+pin`
+     loses 2 holds and 4 step errors to it, `tc-pacer+pin` a step error, B 59.94 `qos` 2 holds.
+   - **t+29.8 s in 10 of 12 rows** and **t+4.8 s** (right after the 2 s warm-up): Chromium's
+     deferred start-up work. The renderer's cache directory fills with `Safe Browsing`,
+     `component_crx_cache`, `OptimizationHints`, `OptimizationGuideModelsManifest`,
+     `PKIMetadata`, `WidevineCdm`, `FirstPartySetsPreloaded`… during the row: CEF 156 runs the
+     Chrome runtime, and the renderer passes none of the switches that turn Chrome's background
+     services off (`--disable-background-networking`, `--disable-component-update`, …; today it
+     passes `no-startup-window`, `noerrdialogs`, `hide-crash-restore-bubble`, `use-mock-keychain`
+     and the pin).
+   - The scattered rest sits mostly on a 30 s cadence (119.5, 269.5, 359.7, 419.6, 479.5 s)
+     plus a few singles (115.7, 147.4, 535.7, 595.8 s). Not attributed yet: the kit ran without
+     `NOPLAYOUT_RENDERER_STATS`, so the renderer's own begin-frame lateness line is absent.
+   - **Mode B shows no selector fault.** `relocks` 0–1 (one at start-up), `bursts` 0–2, `stale`
+     0; the conversion skips at 59.94 run at a steady ~960-slot cadence (37–38 per row against
+     the row's limit of 38); every extra skip is a stall catch-up (dn 3–4) or a pacer slot skip.
+     The B rows fail only on the stalls (repeats) and, at 59.94, on the skips those add.
+
+### What this does and does not say
+
+- The pacer and the selector are not in the residual. What remains is the renderer process's
+  UI thread being busy for 5–60 ms at moments that are Chromium's, not the page's.
+- It does **not** yet say that CEF OSR on this hardware cannot meet the mode-A row: the dominant
+  residual has a specific, standard, untried mitigation (the switches above), and the renderer's
+  lateness line was off. The next run decides that question; PLAN §5.6's fallback is Caleb's
+  call if the A rows still show scattered UI-thread stalls after it.
+- No default-variant decision is taken on these numbers (ADR 0085 §Decision rule, ADR 0087 §4).
+
+### Next run (proposed)
+
+Same head as the switches (ADR 0102) and the renderer stats in the kit, Aqua, `REFERENCE=1`,
+`S1A_VARIANTS="tc-pacer+pin tc-pacer"` (8 rows, about 1 h 25): the pacer is clean in both, so
+the pin is compared on/off without the pacer confound. Must show: `slots_skipped` 0 and
+`timecode` 0 in every row (as in this run); no event at t+179.5 s or t+29.8 s; the renderer's
+`begin-frames … late max` line under P/4 in the seconds the oracle flags, or the stall named by
+the Chromium stderr line beside it.
+
 ## Running it on the M2 mini
 
 `cargo xtask kit` → `target/kit/noplayout-m1-kit-aarch64-apple-darwin.tar.gz`. Copy it over,

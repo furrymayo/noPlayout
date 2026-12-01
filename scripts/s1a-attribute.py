@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Attribute every S1a residual event (repeat / skip / lag step) of a kit run to a cause.
+
+Input: a kit results folder (`results.json` + `s1a-<mode>-<rate>-<variant>/engine.log`). Each
+oracle event (report `lagSteps`, `skipAt`) is placed on the wall clock from the row's
+`DumpComplete` time and the output period, and read against the output process's 1 Hz
+counters in `engine.log` (`held`, `superseded`, `slots_skipped`, `late_max_us`, selector line).
+Causes: late pacer wake (a slot the pacer skipped: timecode error + dn 2 skip with no lag
+step), compositor latency mode (dn 1, ±P, step error; ADR 0085), late paint (hold, with or
+without a matched catch-up), begin-frame issued late on the renderer UI thread (sub-period dn 1
+step), mode-B conversion skip. Nothing here changes a threshold; it reads the oracle's verdict.
+Chromium's own stderr lines (`[pid:tid:mmdd/HHMMSS.uuuuuu:LEVEL:file:line]`, local time) are
+listed per row with the same t+ offset so a stall can be matched to a browser-process event.
+
+Usage: scripts/s1a-attribute.py <results-folder> [--json out.json] [--utc-offset -5]  (stdlib only)
+"""
+import json, re, sys, os
+from datetime import datetime, timezone
+
+RUN = sys.argv[1]
+res = json.load(open(os.path.join(RUN, "results.json")))
+
+RE_STATS = re.compile(
+    r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z\s+DEBUG noplayout_core::supervisor: output stats "
+    r"s=OutputStats \{ slots: (\d+), held: (\d+), superseded: (\d+), slots_skipped: (\d+), "
+    r"submit_blocked: (\d+), pair_partial: (\d+), ring_overwrites: (\d+), late_max_us: (\d+), "
+    r"last_paint_seq: (\d+)")
+RE_PACER = re.compile(
+    r"pacer 1 Hz: slots (\d+) held (\d+) skipped (\d+) stale (\d+) late max (\d+) us \| selector "
+    r"(?:phase (-?[\d.]+) ms|unlocked) cut-off ([\d.]+) ms before T_k, relocks (\d+) bursts (\d+) \| policy")
+RE_DUMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z\s+WARN .*DumpComplete \{ frames: (\d+) \}")
+RE_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Chromium's own stderr: [pid:tid:mmdd/HHMMSS.uuuuuu:LEVEL:file(line)] message (local time).
+RE_CEF = re.compile(r"^\[(\d+):(\d+):(\d\d)(\d\d)/(\d\d)(\d\d)(\d\d)\.(\d+):(\w+):([^\]]+)\] (.*)")
+UTC_OFFSET_H = float(sys.argv[sys.argv.index("--utc-offset") + 1]) if "--utc-offset" in sys.argv else -5.0
+
+
+def ts(s):
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%S.%f").replace(tzinfo=timezone.utc).timestamp()
+
+
+def parse_log(path):
+    stats, pacer, dump, cef = [], [], None, []
+    year = None
+    for line in open(path, errors="replace"):
+        line = RE_ANSI.sub("", line)
+        m = RE_STATS.search(line)
+        if m:
+            g = m.groups()
+            year = year or int(g[0][:4])
+            stats.append(dict(t=ts(g[0]), slots=int(g[1]), held=int(g[2]), superseded=int(g[3]),
+                              slots_skipped=int(g[4]), late_max_us=int(g[8]), last_paint_seq=int(g[9])))
+        m = RE_PACER.search(line)
+        if m:
+            g = m.groups()
+            pacer.append(dict(slots=int(g[0]), held=int(g[1]), skipped=int(g[2]), stale=int(g[3]),
+                              late_max=int(g[4]), phase=g[5], cutoff=float(g[6]), relocks=int(g[7]),
+                              bursts=int(g[8])))
+        m = RE_DUMP.search(line)
+        if m:
+            dump = (ts(m.group(1)), int(m.group(2)))
+        m = RE_CEF.match(line)
+        if m and year:
+            pid, _tid, mo, da, hh, mi, ss, us, lvl, src, msg = m.groups()
+            local = datetime(year, int(mo), int(da), int(hh), int(mi), int(ss), int(us[:6].ljust(6, "0")),
+                             tzinfo=timezone.utc).timestamp() - UTC_OFFSET_H * 3600.0
+            cef.append(dict(t=local, pid=int(pid), level=lvl, src=src.split("/")[-1], msg=msg[:160]))
+    return stats, pacer, dump, cef
+
+
+def increments(stats, key):
+    """[(t_prev, t_now, delta)] where the cumulative counter grew."""
+    out = []
+    for a, b in zip(stats, stats[1:]):
+        d = b[key] - a[key]
+        if d > 0:
+            out.append((a["t"], b["t"], d))
+    return out
+
+
+rows_out = []
+for row in res["s1a"]:
+    name = f"s1a-{row['mode']}-{'60000' if row['rate'].startswith('60000') else '50'}-{row['variant']}"
+    rep = row["report"]
+    num, den = (60000, 1001) if row["rate"].startswith("60000") else (50, 1)
+    P = den / num * 1000.0  # ms
+    stats, pacer, dump, cef = parse_log(os.path.join(RUN, name, "engine.log"))
+    judged = rep["frames"]
+    if dump is None:
+        print(f"=== {name}: no DumpComplete in engine.log (partial row?), skipped", file=sys.stderr)
+        continue
+    t_end, dump_frames = dump
+    warm = dump_frames - judged
+    t0 = t_end - dump_frames * P / 1000.0  # dump frame 0
+
+    def t_of(j):  # judged frame j → wall time
+        return t0 + (j + warm) * P / 1000.0
+
+    def at_second(t, key, win=2.5):
+        """Counter increments whose interval overlaps t±win."""
+        return [(round(a - t, 1), round(b - t, 1), d) for a, b, d in increments(stats, key)
+                if a - win <= t <= b + win]
+
+    # Pacer-side facts
+    slots_skipped = stats[-1]["slots_skipped"] if stats else None
+    held = stats[-1]["held"] if stats else None
+    superseded = stats[-1]["superseded"] if stats else None
+    late_max = stats[-1]["late_max_us"] if stats else None
+    stale = max((p["stale"] for p in pacer), default=None)
+    relocks = max((p["relocks"] for p in pacer), default=None)
+    bursts = max((p["bursts"] for p in pacer), default=None)
+    # paint rate per second (mode B: should be ceil(fps) per second)
+    paint_rates = [(b["last_paint_seq"] - a["last_paint_seq"]) / (b["t"] - a["t"])
+                   for a, b in zip(stats, stats[1:]) if b["t"] > a["t"]]
+    # late_max_us trajectory (cumulative max): when did it grow?
+    late_growth = [(round(b["t"] - t0, 1), b["late_max_us"]) for a, b in zip(stats, stats[1:])
+                   if b["late_max_us"] > a["late_max_us"]]
+
+    steps = rep["lagSteps"]
+    skip_at = set(rep["skipAt"])
+    step_at = {s["at"]: s for s in steps}
+    events = []
+    # 1. lag steps
+    for i, s in enumerate(steps):
+        j, d, dn, tcp = s["at"], s["deltaMs"], s["dn"], s["tcPeriods"]
+        t = t_of(j)
+        nxt = steps[i + 1] if i + 1 < len(steps) else None
+        prv = steps[i - 1] if i > 0 else None
+        kind, cause = "", ""
+        if dn == 0:
+            kind = "repeat (+P, slot held)"
+            # what follows?
+            if nxt and nxt["at"] - j <= 4 and nxt["dn"] == 1 and abs(abs(nxt["deltaMs"]) - P) < P / 4:
+                cause = "late paint → compositor latency-mode entry; exit at %d (dn 1, −P: step error)" % nxt["at"]
+            elif nxt and nxt["at"] - j <= 4 and nxt["dn"] >= 2:
+                cause = "late paint, caught up by a dn %d skip at %d (hold+skip pair)" % (nxt["dn"], nxt["at"])
+            elif nxt and nxt["at"] - j <= 4 and nxt["dn"] == 1 and abs(nxt["deltaMs"] + d) < P / 4:
+                cause = "late paint, lag returns at %d with dn 1 (paint landed late, next on time)" % nxt["at"]
+            else:
+                cause = "late paint, no matched catch-up within 4 frames (offset persists)"
+            if row["mode"] == "B":
+                cause = "mode B hold: " + cause
+        elif dn == 1 and abs(abs(d) - P) < P / 4:
+            kind = "±P step, dn 1 (step error)"
+            if prv and j - prv["at"] <= 4 and prv["dn"] == 0:
+                cause = "compositor latency-mode exit after the hold at %d" % prv["at"]
+            else:
+                cause = "paint content one frame behind (latency mode) without a visible hold"
+        elif dn == 1:
+            kind = "sub-period step, dn 1 (%s)" % ("step error" if abs(d) > P / 4 else "jitter")
+            cause = "begin-frame issued late on the renderer UI thread (rAF timestamp jitter %.1f ms)" % abs(d)
+        elif dn >= 2:
+            kind = "skip (dn %d, −P)" % dn
+            if prv and j - prv["at"] <= 4 and prv["dn"] == 0:
+                cause = "catch-up for the hold at %d" % prv["at"]
+            elif row["mode"] == "B" and den == 1001:
+                cause = "declared 60→59.94 conversion skip" if abs(abs(d) - P) < 2 else "selector/conversion"
+            else:
+                cause = "paint superseded without a hold (two paints in one window)"
+        if abs(tcp - 1) > 0.5:
+            cause += "; tc advanced %.2f periods (pacer slot skipped before this frame)" % tcp
+        ev = dict(at=j, t_rel_s=round(t - t0, 1), kind=kind, dn=dn, delta_ms=round(d, 2), tc_periods=round(tcp, 3),
+                  cause=cause, held_inc=at_second(t, "held"), superseded_inc=at_second(t, "superseded"),
+                  slots_skipped_inc=at_second(t, "slots_skipped"))
+        events.append(ev)
+    # 2. skips not in lag steps: timecode-error frames (pacer slot skips) or beyond the 64-step cap
+    for j in sorted(skip_at):
+        if j in step_at:
+            continue
+        t = t_of(j)
+        events.append(dict(at=j, t_rel_s=round(t - t0, 1), kind="skip (dn ≥ 2) with no lag step",
+                           cause="frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+                           slots_skipped_inc=at_second(t, "slots_skipped"), held_inc=at_second(t, "held"),
+                           superseded_inc=at_second(t, "superseded")))
+    events.sort(key=lambda e: e["at"])
+    # Chromium stderr events on the row's clock, and which oracle events sit within 1.5 s of one.
+    cef_events = [dict(t_rel_s=round(c["t"] - t0, 1), pid=c["pid"], level=c["level"], src=c["src"], msg=c["msg"])
+                  for c in cef if t0 - 5 <= c["t"] <= t_end + 1]
+    for e in events:
+        near = [c for c in cef_events if abs(c["t_rel_s"] - e["t_rel_s"]) <= 1.5]
+        if near:
+            e["chromium_stderr_within_1_5s"] = [f"{c['src']}: {c['msg'][:80]}" for c in near[:2]]
+    rows_out.append(dict(
+        row=name, mode=row["mode"], rate=row["rate"], variant=row["variant"], P_ms=round(P, 4),
+        judged=judged, warmup=warm, dump_frames=dump_frames, chromium_stderr=cef_events,
+        oracle=dict(repeats=rep["repeats"], skips=rep["skips"], tc_errors=rep["timecodeErrors"],
+                    step_errors=rep["stepErrors"], lag_band=rep["lagBandMs"], limit=rep["lagBandLimitMs"],
+                    between_steps=rep["lagBandBetweenStepsMs"], p01p99=rep["lagBandP01P99Ms"],
+                    steps_total=rep["lagStepsTotal"], failures=rep["failures"]),
+        output=dict(held=held, superseded=superseded, slots_skipped=slots_skipped, late_max_us=late_max,
+                    stale=stale, relocks=relocks, bursts=bursts,
+                    paint_rate_min=round(min(paint_rates), 2) if paint_rates else None,
+                    paint_rate_max=round(max(paint_rates), 2) if paint_rates else None,
+                    late_growth=late_growth, stats_lines=len(stats), pacer_lines=len(pacer)),
+        events=events))
+
+out = dict(run=os.path.basename(RUN.rstrip("/")), rows=rows_out)
+if "--json" in sys.argv:
+    json.dump(out, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1)
+
+for r in rows_out:
+    o, p = r["oracle"], r["output"]
+    print(f"\n=== {r['row']}  P={r['P_ms']} ms  judged {r['judged']} (warm-up {r['warmup']})")
+    print(f"  oracle: rep {o['repeats']} skip {o['skips']} tc {o['tc_errors']} step {o['step_errors']} "
+          f"band {o['lag_band']:.1f}/{o['limit']:.1f} between-steps {o['between_steps']:.1f} p01-99 {o['p01p99']:.1f} steps {o['steps_total']}")
+    print(f"  output: held {p['held']} superseded {p['superseded']} slots_skipped {p['slots_skipped']} late_max {p['late_max_us']} us "
+          f"stale {p['stale']} relocks {p['relocks']} bursts {p['bursts']} paint/s {p['paint_rate_min']}..{p['paint_rate_max']} late_max growth {p['late_growth']}")
+    for e in r["events"]:
+        print(f"  @{e['at']:>6} t+{e['t_rel_s']:>6}s {e['kind']:<36} Δ{e.get('delta_ms', ''):>7} dn={e.get('dn', '-')} tcP={e.get('tc_periods', '-')}"
+              f"\n          {e['cause']}\n          held{e['held_inc']} sup{e['superseded_inc']} skp{e['slots_skipped_inc']}")
+        if "chromium_stderr_within_1_5s" in e:
+            print(f"          chromium: {e['chromium_stderr_within_1_5s']}")
+    if r["chromium_stderr"]:
+        print("  chromium stderr on the row's clock:")
+        for c in r["chromium_stderr"]:
+            print(f"    t+{c['t_rel_s']:>6}s pid {c['pid']} {c['level']} {c['src']}: {c['msg'][:100]}")

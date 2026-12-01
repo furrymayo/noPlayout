@@ -1,0 +1,5279 @@
+{
+ "run": "run",
+ "rows": [
+  {
+   "row": "s1a-A-60000-qos",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "qos",
+   "P_ms": 16.6833,
+   "judged": 36444,
+   "warmup": 120,
+   "dump_frames": 36564,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.2,
+     "pid": 66667,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.2,
+     "pid": 65857,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.4,
+     "pid": 66668,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.4,
+     "pid": 65882,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 2,
+    "skips": 4,
+    "tc_errors": 3,
+    "step_errors": 8,
+    "lag_band": 26.1335,
+    "limit": 4.170833333333333,
+    "between_steps": 5.13325,
+    "p01p99": 1.6,
+    "steps_total": 10,
+    "failures": [
+     "repeats",
+     "timecode",
+     "keyTimecode",
+     "stepErrors",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 2,
+    "superseded": 5,
+    "slots_skipped": 6,
+    "late_max_us": 14734,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 0.0,
+    "paint_rate_max": 60.76,
+    "late_growth": [
+     [
+      -0.7,
+      5440
+     ],
+     [
+      0.4,
+      14734
+     ]
+    ],
+    "stats_lines": 549,
+    "pacer_lines": 283
+   },
+   "events": [
+    {
+     "at": 94,
+     "t_rel_s": 3.6,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint \u2192 compositor latency-mode entry; exit at 97 (dn 1, \u2212P: step error)",
+     "held_inc": [
+      [
+       -1.1,
+       0.0,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 97,
+     "t_rel_s": 3.6,
+     "kind": "\u00b1P step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "compositor latency-mode exit after the hold at 94",
+     "held_inc": [
+      [
+       -1.1,
+       -0.0,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1637,
+     "t_rel_s": 29.3,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.42,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1638,
+     "t_rel_s": 29.3,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.38,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 16621,
+     "t_rel_s": 279.3,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.32,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 16622,
+     "t_rel_s": 279.3,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 17820,
+     "t_rel_s": 299.3,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.42,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 17822,
+     "t_rel_s": 299.3,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 17823 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 17823,
+     "t_rel_s": 299.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -7.12,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 17822",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 21648,
+     "t_rel_s": 363.2,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 26593,
+     "t_rel_s": 445.7,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 31391,
+     "t_rel_s": 525.7,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 35802,
+     "t_rel_s": 599.3,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.78,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.8 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1a-B-60000-qos",
+   "mode": "B",
+   "rate": "60000/1001",
+   "variant": "qos",
+   "P_ms": 16.6833,
+   "judged": 36444,
+   "warmup": 120,
+   "dump_frames": 36564,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.4,
+     "pid": 69214,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.4,
+     "pid": 68428,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.7,
+     "pid": 69217,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.7,
+     "pid": 68440,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 7,
+    "skips": 44,
+    "tc_errors": 3,
+    "step_errors": 0,
+    "lag_band": 57.383,
+    "limit": 20.875,
+    "between_steps": 17.3,
+    "p01p99": 16.433,
+    "steps_total": 48,
+    "failures": [
+     "repeats",
+     "timecode",
+     "keyTimecode",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 7,
+    "superseded": 48,
+    "slots_skipped": 3,
+    "late_max_us": 10144,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 2,
+    "paint_rate_min": 59.03,
+    "paint_rate_max": 61.57,
+    "late_growth": [
+     [
+      10.6,
+      10144
+     ]
+    ],
+    "stats_lines": 528,
+    "pacer_lines": 356
+   },
+   "events": [
+    {
+     "at": 167,
+     "t_rel_s": 4.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -1.1,
+       0.0,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.0,
+       2
+      ],
+      [
+       1.2,
+       2.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 168,
+     "t_rel_s": 4.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 3 skip at 169 (hold+skip pair)",
+     "held_inc": [
+      [
+       -1.1,
+       0.0,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.0,
+       2
+      ],
+      [
+       1.2,
+       2.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 169,
+     "t_rel_s": 4.8,
+     "kind": "skip (dn 3, \u2212P)",
+     "dn": 3,
+     "delta_ms": -33.32,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 168",
+     "held_inc": [
+      [
+       -1.1,
+       -0.0,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -1.1,
+       -0.0,
+       2
+      ],
+      [
+       1.1,
+       2.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 288,
+     "t_rel_s": 6.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [
+      [
+       -3.1,
+       -2.0,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -3.1,
+       -2.0,
+       2
+      ],
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 461,
+     "t_rel_s": 9.7,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 1250,
+     "t_rel_s": 22.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1664,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.6,
+       0.5,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1665,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 4 skip at 1666 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.6,
+       0.5,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1666,
+     "t_rel_s": 29.8,
+     "kind": "skip (dn 4, \u2212P)",
+     "dn": 4,
+     "delta_ms": -50.12,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 1665",
+     "held_inc": [
+      [
+       -0.7,
+       0.5,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1667,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.7,
+       0.5,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 2228,
+     "t_rel_s": 39.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 3200,
+     "t_rel_s": 55.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 4160,
+     "t_rel_s": 71.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 5120,
+     "t_rel_s": 87.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 5639,
+     "t_rel_s": 96.1,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 6092,
+     "t_rel_s": 103.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7043,
+     "t_rel_s": 119.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8006,
+     "t_rel_s": 135.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.52,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8956,
+     "t_rel_s": 151.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 9915,
+     "t_rel_s": 167.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 10635,
+     "t_rel_s": 179.4,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 3 skip at 10636 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10636,
+     "t_rel_s": 179.4,
+     "kind": "skip (dn 3, \u2212P)",
+     "dn": 3,
+     "delta_ms": -33.32,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 10635",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10637,
+     "t_rel_s": 179.5,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.9,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       2
+      ]
+     ],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10871,
+     "t_rel_s": 183.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.82,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.1,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 11845,
+     "t_rel_s": 199.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 12751,
+     "t_rel_s": 214.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 13751,
+     "t_rel_s": 231.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 14748,
+     "t_rel_s": 248.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 15679,
+     "t_rel_s": 263.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 16641,
+     "t_rel_s": 279.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 17593,
+     "t_rel_s": 295.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 18542,
+     "t_rel_s": 311.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 19047,
+     "t_rel_s": 319.8,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 19515,
+     "t_rel_s": 327.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 20482,
+     "t_rel_s": 343.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 21446,
+     "t_rel_s": 359.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 22407,
+     "t_rel_s": 375.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.52,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 23368,
+     "t_rel_s": 391.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 24322,
+     "t_rel_s": 407.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 25293,
+     "t_rel_s": 424.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 26247,
+     "t_rel_s": 439.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 27210,
+     "t_rel_s": 456.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28185,
+     "t_rel_s": 472.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 29146,
+     "t_rel_s": 488.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 30093,
+     "t_rel_s": 504.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 31064,
+     "t_rel_s": 520.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 32038,
+     "t_rel_s": 536.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 32982,
+     "t_rel_s": 552.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 33967,
+     "t_rel_s": 568.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 34912,
+     "t_rel_s": 584.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35867,
+     "t_rel_s": 600.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.1,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1a-A-50-qos",
+   "mode": "A",
+   "rate": "50",
+   "variant": "qos",
+   "P_ms": 20.0,
+   "judged": 30480,
+   "warmup": 120,
+   "dump_frames": 30600,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.6,
+     "pid": 71731,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.6,
+     "pid": 70940,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 71734,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 70952,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 3,
+    "skips": 1,
+    "tc_errors": 1,
+    "step_errors": 3,
+    "lag_band": 61.2,
+    "limit": 5.0,
+    "between_steps": 3.2,
+    "p01p99": 1.6,
+    "steps_total": 6,
+    "failures": [
+     "repeats",
+     "timecode",
+     "keyTimecode",
+     "stepErrors",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 3,
+    "superseded": 1,
+    "slots_skipped": 3,
+    "late_max_us": 10345,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 47.81,
+    "paint_rate_max": 50.73,
+    "late_growth": [],
+    "stats_lines": 525,
+    "pacer_lines": 236
+   },
+   "events": [
+    {
+     "at": 78,
+     "t_rel_s": 4.0,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.2,
+       1.0,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1370,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.5,
+       0.7,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1371,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.5,
+       0.7,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1374,
+     "t_rel_s": 29.9,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -39.9,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 39.9 ms)",
+     "held_inc": [
+      [
+       -0.6,
+       0.6,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 4108,
+     "t_rel_s": 84.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -7.6,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.6 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 4109,
+     "t_rel_s": 84.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 7.6,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.6 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 18927,
+     "t_rel_s": 380.9,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "row": "s1a-B-50-qos",
+   "mode": "B",
+   "rate": "50",
+   "variant": "qos",
+   "P_ms": 20.0,
+   "judged": 30480,
+   "warmup": 120,
+   "dump_frames": 30600,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.6,
+     "pid": 74223,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.6,
+     "pid": 73459,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 74226,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 73468,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 1,
+    "skips": 1,
+    "tc_errors": 0,
+    "step_errors": 0,
+    "lag_band": 20.1,
+    "limit": 25.0,
+    "between_steps": 0.101,
+    "p01p99": 0.1,
+    "steps_total": 2,
+    "failures": [
+     "repeats",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 2,
+    "superseded": 2,
+    "slots_skipped": 1,
+    "late_max_us": 14670,
+    "stale": 0,
+    "relocks": 1,
+    "bursts": 0,
+    "paint_rate_min": 47.57,
+    "paint_rate_max": 50.87,
+    "late_growth": [],
+    "stats_lines": 528,
+    "pacer_lines": 386
+   },
+   "events": [
+    {
+     "at": 26667,
+     "t_rel_s": 535.7,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 2 skip at 26668 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 26668,
+     "t_rel_s": 535.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -20.1,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 26667",
+     "held_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1a-A-60000-qos+pin",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "qos+pin",
+   "P_ms": 16.6833,
+   "judged": 36444,
+   "warmup": 120,
+   "dump_frames": 36564,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.5,
+     "pid": 76720,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.5,
+     "pid": 75954,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.7,
+     "pid": 76723,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.7,
+     "pid": 75966,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 4,
+    "skips": 9,
+    "tc_errors": 5,
+    "step_errors": 14,
+    "lag_band": 26.7,
+    "limit": 4.170833333333333,
+    "between_steps": 8.31675,
+    "p01p99": 1.6,
+    "steps_total": 19,
+    "failures": [
+     "repeats",
+     "timecode",
+     "keyTimecode",
+     "stepErrors",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 5,
+    "superseded": 5,
+    "slots_skipped": 8,
+    "late_max_us": 13580,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 58.2,
+    "paint_rate_max": 60.8,
+    "late_growth": [],
+    "stats_lines": 530,
+    "pacer_lines": 276
+   },
+   "events": [
+    {
+     "at": 1660,
+     "t_rel_s": 29.7,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.78,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.8 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7943,
+     "t_rel_s": 134.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.02,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.0 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7944,
+     "t_rel_s": 134.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.48,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.5 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8718,
+     "t_rel_s": 147.4,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -9.82,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.8 ms)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8719,
+     "t_rel_s": 147.5,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 8720 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8720,
+     "t_rel_s": 147.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -6.82,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 8719",
+     "held_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8842,
+     "t_rel_s": 149.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.52,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.5 ms)",
+     "held_inc": [
+      [
+       -3.0,
+       -1.9,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8843,
+     "t_rel_s": 149.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.68,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [
+      [
+       -3.0,
+       -1.9,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 10640,
+     "t_rel_s": 179.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -8.02,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 8.0 ms)",
+     "held_inc": [
+      [
+       -0.7,
+       0.5,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10641,
+     "t_rel_s": 179.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.68,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [
+      [
+       -0.7,
+       0.5,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10648,
+     "t_rel_s": 179.6,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 10649 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.8,
+       0.4,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10649,
+     "t_rel_s": 179.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -23.92,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 10648",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10650,
+     "t_rel_s": 179.7,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 7.38,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.4 ms)",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10662,
+     "t_rel_s": 179.9,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 10663 (hold+skip pair)",
+     "held_inc": [
+      [
+       -1.0,
+       0.1,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 10663,
+     "t_rel_s": 179.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 10662",
+     "held_inc": [
+      [
+       -1.0,
+       0.1,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 11109,
+     "t_rel_s": 187.3,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.4,
+       0.8,
+       1
+      ]
+     ],
+     "held_inc": [
+      [
+       -0.4,
+       0.8,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.8,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 11115,
+     "t_rel_s": 187.4,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -10.12,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 10.1 ms)",
+     "held_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 11116,
+     "t_rel_s": 187.5,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 11117 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 11117,
+     "t_rel_s": 187.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -6.72,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 11116",
+     "held_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 16024,
+     "t_rel_s": 269.3,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.7,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 21429,
+     "t_rel_s": 359.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.88,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.9 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28803,
+     "t_rel_s": 482.5,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 33877,
+     "t_rel_s": 567.2,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -1.2,
+       0.0,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.2,
+       0.0,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 36146,
+     "t_rel_s": 605.0,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "row": "s1a-B-60000-qos+pin",
+   "mode": "B",
+   "rate": "60000/1001",
+   "variant": "qos+pin",
+   "P_ms": 16.6833,
+   "judged": 36444,
+   "warmup": 120,
+   "dump_frames": 36564,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.5,
+     "pid": 79221,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.5,
+     "pid": 78465,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 79222,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 78474,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 1,
+    "skips": 40,
+    "tc_errors": 1,
+    "step_errors": 0,
+    "lag_band": 22.8165,
+    "limit": 20.875,
+    "between_steps": 17.4665,
+    "p01p99": 16.43325,
+    "steps_total": 40,
+    "failures": [
+     "repeats",
+     "timecode",
+     "keyTimecode",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 1,
+    "superseded": 40,
+    "slots_skipped": 3,
+    "late_max_us": 20996,
+    "stale": 0,
+    "relocks": 1,
+    "bursts": 0,
+    "paint_rate_min": 59.1,
+    "paint_rate_max": 61.5,
+    "late_growth": [],
+    "stats_lines": 528,
+    "pacer_lines": 401
+   },
+   "events": [
+    {
+     "at": 431,
+     "t_rel_s": 9.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1364,
+     "t_rel_s": 24.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1665,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 2 skip at 1666 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1666,
+     "t_rel_s": 29.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 1665",
+     "held_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 2326,
+     "t_rel_s": 40.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 3293,
+     "t_rel_s": 56.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 4249,
+     "t_rel_s": 72.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 5225,
+     "t_rel_s": 89.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 6183,
+     "t_rel_s": 105.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7150,
+     "t_rel_s": 121.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8102,
+     "t_rel_s": 137.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 9056,
+     "t_rel_s": 153.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 10025,
+     "t_rel_s": 169.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 10986,
+     "t_rel_s": 185.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.1,
+       1.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 11942,
+     "t_rel_s": 201.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 12914,
+     "t_rel_s": 217.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 13873,
+     "t_rel_s": 233.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 14838,
+     "t_rel_s": 249.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 15246,
+     "t_rel_s": 256.4,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.8,
+       0.4,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.4,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 15792,
+     "t_rel_s": 265.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 16771,
+     "t_rel_s": 281.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.52,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 17735,
+     "t_rel_s": 297.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 18698,
+     "t_rel_s": 313.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 19659,
+     "t_rel_s": 330.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 20615,
+     "t_rel_s": 345.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.1,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 21582,
+     "t_rel_s": 362.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 22546,
+     "t_rel_s": 378.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 23427,
+     "t_rel_s": 392.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.82,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 24428,
+     "t_rel_s": 409.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 25428,
+     "t_rel_s": 426.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 26372,
+     "t_rel_s": 442.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.52,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 27342,
+     "t_rel_s": 458.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28298,
+     "t_rel_s": 474.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 29269,
+     "t_rel_s": 490.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.52,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 30223,
+     "t_rel_s": 506.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 31175,
+     "t_rel_s": 522.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 32170,
+     "t_rel_s": 538.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 33105,
+     "t_rel_s": 554.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 34059,
+     "t_rel_s": 570.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35025,
+     "t_rel_s": 586.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.52,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35991,
+     "t_rel_s": 602.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1a-A-50-qos+pin",
+   "mode": "A",
+   "rate": "50",
+   "variant": "qos+pin",
+   "P_ms": 20.0,
+   "judged": 30480,
+   "warmup": 120,
+   "dump_frames": 30600,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.6,
+     "pid": 81708,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.6,
+     "pid": 80942,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 81711,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 80954,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 2,
+    "skips": 2,
+    "tc_errors": 2,
+    "step_errors": 2,
+    "lag_band": 45.9,
+    "limit": 5.0,
+    "between_steps": 6.401,
+    "p01p99": 1.5,
+    "steps_total": 4,
+    "failures": [
+     "repeats",
+     "timecode",
+     "keyTimecode",
+     "stepErrors",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 2,
+    "superseded": 2,
+    "slots_skipped": 2,
+    "late_max_us": 10728,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 48.78,
+    "paint_rate_max": 50.65,
+    "late_growth": [
+     [
+      108.9,
+      10728
+     ]
+    ],
+    "stats_lines": 524,
+    "pacer_lines": 257
+   },
+   "events": [
+    {
+     "at": 1369,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.3,
+       0.9,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1370,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.3,
+       0.8,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1372,
+     "t_rel_s": 29.8,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -41.0,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 41.0 ms)",
+     "held_inc": [
+      [
+       -0.4,
+       0.8,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 5320,
+     "t_rel_s": 108.8,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 8009,
+     "t_rel_s": 162.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.4,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 29431,
+     "t_rel_s": 591.0,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "row": "s1a-B-50-qos+pin",
+   "mode": "B",
+   "rate": "50",
+   "variant": "qos+pin",
+   "P_ms": 20.0,
+   "judged": 30480,
+   "warmup": 120,
+   "dump_frames": 30600,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.5,
+     "pid": 84221,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.5,
+     "pid": 83453,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 84222,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 83463,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 1,
+    "skips": 4,
+    "tc_errors": 3,
+    "step_errors": 0,
+    "lag_band": 20.0,
+    "limit": 25.0,
+    "between_steps": 0.101,
+    "p01p99": 0.101,
+    "steps_total": 2,
+    "failures": [
+     "repeats",
+     "timecode",
+     "keyTimecode",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 1,
+    "superseded": 4,
+    "slots_skipped": 3,
+    "late_max_us": 11203,
+    "stale": 0,
+    "relocks": 1,
+    "bursts": 0,
+    "paint_rate_min": 49.06,
+    "paint_rate_max": 50.88,
+    "late_growth": [
+     [
+      167.1,
+      10128
+     ],
+     [
+      459.8,
+      11203
+     ]
+    ],
+    "stats_lines": 527,
+    "pacer_lines": 381
+   },
+   "events": [
+    {
+     "at": 1370,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 2 skip at 1371 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1371,
+     "t_rel_s": 29.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -20.0,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 1370",
+     "held_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8213,
+     "t_rel_s": 166.7,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 14294,
+     "t_rel_s": 288.3,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ]
+    },
+    {
+     "at": 22855,
+     "t_rel_s": 459.5,
+     "kind": "skip (dn \u2265 2) with no lag step",
+     "cause": "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
+     "slots_skipped_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ],
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "row": "s1a-A-60000-tc-pacer+pin",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "tc-pacer+pin",
+   "P_ms": 16.6833,
+   "judged": 36444,
+   "warmup": 120,
+   "dump_frames": 36564,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.6,
+     "pid": 86742,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.6,
+     "pid": 85974,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 86745,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 85986,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 6,
+    "skips": 4,
+    "tc_errors": 0,
+    "step_errors": 23,
+    "lag_band": 43.15,
+    "limit": 4.170833333333333,
+    "between_steps": 8.7,
+    "p01p99": 1.6,
+    "steps_total": 30,
+    "failures": [
+     "repeats",
+     "stepErrors",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 6,
+    "superseded": 3,
+    "slots_skipped": 0,
+    "late_max_us": 0,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 58.67,
+    "paint_rate_max": 60.82,
+    "late_growth": [],
+    "stats_lines": 547,
+    "pacer_lines": 287
+   },
+   "events": [
+    {
+     "at": 177,
+     "t_rel_s": 5.0,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.78,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.8 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1649,
+     "t_rel_s": 29.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.72,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1650,
+     "t_rel_s": 29.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 5.48,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.5 ms)",
+     "held_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1664,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 1665 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1665,
+     "t_rel_s": 29.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -17.72,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 1664",
+     "held_inc": [
+      [
+       -0.6,
+       0.4,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 6817,
+     "t_rel_s": 115.7,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.7,
+       0.5,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 6818,
+     "t_rel_s": 115.7,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 6819 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.7,
+       0.4,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 6819,
+     "t_rel_s": 115.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -33.42,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 6818",
+     "held_inc": [
+      [
+       -0.7,
+       0.4,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 6867,
+     "t_rel_s": 116.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -5.22,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.2 ms)",
+     "held_inc": [
+      [
+       -1.5,
+       -0.4,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -1.5,
+       -0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 6868,
+     "t_rel_s": 116.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 5.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.2 ms)",
+     "held_inc": [
+      [
+       -1.5,
+       -0.4,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -1.5,
+       -0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7043,
+     "t_rel_s": 119.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.52,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.5 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7044,
+     "t_rel_s": 119.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.28,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7048,
+     "t_rel_s": 119.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -5.82,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.8 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7049,
+     "t_rel_s": 119.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 5.78,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.8 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7053,
+     "t_rel_s": 119.7,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -4.92,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.9 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7054,
+     "t_rel_s": 119.7,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.98,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.0 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7943,
+     "t_rel_s": 134.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.72,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7944,
+     "t_rel_s": 134.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.68,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 10640,
+     "t_rel_s": 179.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -7.22,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 16035,
+     "t_rel_s": 269.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -7.12,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.1 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 16036,
+     "t_rel_s": 269.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 7.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 21440,
+     "t_rel_s": 359.7,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.88,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.9 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 25028,
+     "t_rel_s": 419.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 7.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28622,
+     "t_rel_s": 479.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.32,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)",
+     "held_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28624,
+     "t_rel_s": 479.5,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 28625 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28625,
+     "t_rel_s": 479.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -5.62,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 28624",
+     "held_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28633,
+     "t_rel_s": 479.7,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.68,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.7 ms)",
+     "held_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35591,
+     "t_rel_s": 595.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35592,
+     "t_rel_s": 595.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 35593 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35593,
+     "t_rel_s": 595.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -32.92,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 35592",
+     "held_inc": [
+      [
+       -0.9,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1a-B-60000-tc-pacer+pin",
+   "mode": "B",
+   "rate": "60000/1001",
+   "variant": "tc-pacer+pin",
+   "P_ms": 16.6833,
+   "judged": 36444,
+   "warmup": 120,
+   "dump_frames": 36564,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.5,
+     "pid": 89213,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.5,
+     "pid": 88452,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 89214,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 88461,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 2,
+    "skips": 39,
+    "tc_errors": 0,
+    "step_errors": 0,
+    "lag_band": 33.31675,
+    "limit": 20.875,
+    "between_steps": 17.28325,
+    "p01p99": 16.38325,
+    "steps_total": 41,
+    "failures": [
+     "repeats",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 4,
+    "superseded": 42,
+    "slots_skipped": 0,
+    "late_max_us": 2,
+    "stale": 0,
+    "relocks": 1,
+    "bursts": 1,
+    "paint_rate_min": 59.07,
+    "paint_rate_max": 61.64,
+    "late_growth": [
+     [
+      243.2,
+      2
+     ]
+    ],
+    "stats_lines": 540,
+    "pacer_lines": 383
+   },
+   "events": [
+    {
+     "at": 92,
+     "t_rel_s": 3.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1045,
+     "t_rel_s": 19.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 2012,
+     "t_rel_s": 35.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.7,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 2974,
+     "t_rel_s": 51.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 3938,
+     "t_rel_s": 67.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 4897,
+     "t_rel_s": 83.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 5860,
+     "t_rel_s": 99.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 6818,
+     "t_rel_s": 115.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7788,
+     "t_rel_s": 131.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 8746,
+     "t_rel_s": 147.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 9704,
+     "t_rel_s": 163.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 10663,
+     "t_rel_s": 179.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.1,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": [],
+     "chromium_stderr_within_1_5s": [
+      "gpu_blocklist.cc:120: Unable to get gpu adapter",
+      "service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa"
+     ]
+    },
+    {
+     "at": 11642,
+     "t_rel_s": 196.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 12606,
+     "t_rel_s": 212.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 13532,
+     "t_rel_s": 227.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 14489,
+     "t_rel_s": 243.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 15484,
+     "t_rel_s": 260.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 16481,
+     "t_rel_s": 277.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.1,
+       1.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 17398,
+     "t_rel_s": 292.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 18350,
+     "t_rel_s": 308.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.5,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 19317,
+     "t_rel_s": 324.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 20279,
+     "t_rel_s": 340.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 21239,
+     "t_rel_s": 356.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.1,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 22197,
+     "t_rel_s": 372.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.3,
+       0.8,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 23164,
+     "t_rel_s": 388.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 24130,
+     "t_rel_s": 404.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 25091,
+     "t_rel_s": 420.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 26051,
+     "t_rel_s": 436.6,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 27021,
+     "t_rel_s": 452.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 27982,
+     "t_rel_s": 468.8,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 28947,
+     "t_rel_s": 484.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -1.0,
+       0.1,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 29916,
+     "t_rel_s": 501.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       1.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 30864,
+     "t_rel_s": 516.9,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.2,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 31829,
+     "t_rel_s": 533.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.5,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 32797,
+     "t_rel_s": 549.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.8,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 33753,
+     "t_rel_s": 565.1,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 34706,
+     "t_rel_s": 581.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35587,
+     "t_rel_s": 595.7,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 3 skip at 35588 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ],
+      [
+       0.2,
+       1.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35588,
+     "t_rel_s": 595.7,
+     "kind": "skip (dn 3, \u2212P)",
+     "dn": 3,
+     "delta_ms": -33.32,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 35587",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ],
+      [
+       0.2,
+       1.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35589,
+     "t_rel_s": 595.7,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ],
+      [
+       0.2,
+       1.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 35665,
+     "t_rel_s": 597.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [
+      [
+       -2.2,
+       -1.1,
+       2
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -2.2,
+       -1.1,
+       2
+      ],
+      [
+       -1.1,
+       0.0,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1a-A-50-tc-pacer+pin",
+   "mode": "A",
+   "rate": "50",
+   "variant": "tc-pacer+pin",
+   "P_ms": 20.0,
+   "judged": 30480,
+   "warmup": 120,
+   "dump_frames": 30600,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.6,
+     "pid": 91711,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.6,
+     "pid": 90935,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 91712,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.8,
+     "pid": 90947,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 1,
+    "skips": 1,
+    "tc_errors": 0,
+    "step_errors": 2,
+    "lag_band": 29.3,
+    "limit": 5.0,
+    "between_steps": 2.5,
+    "p01p99": 1.5,
+    "steps_total": 4,
+    "failures": [
+     "repeats",
+     "stepErrors",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 1,
+    "superseded": 0,
+    "slots_skipped": 0,
+    "late_max_us": 9,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 48.96,
+    "paint_rate_max": 50.82,
+    "late_growth": [
+     [
+      499.9,
+      9
+     ]
+    ],
+    "stats_lines": 527,
+    "pacer_lines": 242
+   },
+   "events": [
+    {
+     "at": 7857,
+     "t_rel_s": 159.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -9.4,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.4 ms)",
+     "held_inc": [
+      [
+       -0.1,
+       1.1,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7858,
+     "t_rel_s": 159.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 9.4,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.4 ms)",
+     "held_inc": [
+      [
+       -0.1,
+       1.1,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7864,
+     "t_rel_s": 159.7,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 7865 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.2,
+       0.9,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 7865,
+     "t_rel_s": 159.7,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -18.7,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 7864",
+     "held_inc": [
+      [
+       -0.2,
+       0.9,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1a-B-50-tc-pacer+pin",
+   "mode": "B",
+   "rate": "50",
+   "variant": "tc-pacer+pin",
+   "P_ms": 20.0,
+   "judged": 30480,
+   "warmup": 120,
+   "dump_frames": 30600,
+   "chromium_stderr": [
+    {
+     "t_rel_s": 179.6,
+     "pid": 94243,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.6,
+     "pid": 93470,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    },
+    {
+     "t_rel_s": 179.9,
+     "pid": 94246,
+     "level": "ERROR",
+     "src": "gpu_blocklist.cc:120",
+     "msg": "Unable to get gpu adapter"
+    },
+    {
+     "t_rel_s": 179.9,
+     "pid": 93482,
+     "level": "ERROR",
+     "src": "service_client.cc:37",
+     "msg": "Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend."
+    }
+   ],
+   "oracle": {
+    "repeats": 3,
+    "skips": 1,
+    "tc_errors": 0,
+    "step_errors": 0,
+    "lag_band": 60.0,
+    "limit": 25.0,
+    "between_steps": 0.101,
+    "p01p99": 0.1,
+    "steps_total": 4,
+    "failures": [
+     "repeats",
+     "lagBand",
+     "skips"
+    ]
+   },
+   "output": {
+    "held": 4,
+    "superseded": 4,
+    "slots_skipped": 0,
+    "late_max_us": 0,
+    "stale": 0,
+    "relocks": 1,
+    "bursts": 1,
+    "paint_rate_min": 49.16,
+    "paint_rate_max": 50.92,
+    "late_growth": [],
+    "stats_lines": 550,
+    "pacer_lines": 392
+   },
+   "events": [
+    {
+     "at": 1370,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.0,
+       1.1,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.1,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1371,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 4 skip at 1372 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.0,
+       1.1,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.1,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1372,
+     "t_rel_s": 29.8,
+     "kind": "skip (dn 4, \u2212P)",
+     "dn": 4,
+     "delta_ms": -60.0,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 1371",
+     "held_inc": [
+      [
+       -0.0,
+       1.1,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.0,
+       1.1,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1373,
+     "t_rel_s": 29.9,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.1,
+       1.0,
+       3
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.1,
+       1.0,
+       3
+      ]
+     ],
+     "slots_skipped_inc": []
+    }
+   ]
+  }
+ ]
+}
