@@ -147,6 +147,7 @@ fn judge(mode: Mode, rate: Rate, aired: &[Aired]) -> Report {
             num: rate.num,
             den: rate.den,
             warmup: WARMUP,
+            first_air: false,
         },
         &obs,
         &key_tcs,

@@ -97,6 +97,29 @@ fault check judge differentially. Deliberate limit: the in-process layer
 (`noplayout-output`'s `ndi_oracle_tests`) has no reference run and still judges absolutely,
 so its clean runs carry the codec finding on the reference machine (`TODO(M2)` there).
 
+**R1 at 1080p59.94, mode A, macOS arm64: partial (D-038, ADR 0104).** Reference run 3 on the
+M2 mini (2026-12-01, kit `m1-62-ga9d89a2`, Aqua, 8 rows × 10 min,
+`docs/spikes/results/m1-timing-m2mini-20261201T202253Z.json`): A 59.94 shows 3 (`tc-pacer+pin`)
+and 1 (`tc-pacer`) single-frame repeats, 0 skips, 0 timecode errors, 0 tears / key mismatches;
+A 50 `tc-pacer+pin` passes outright. Caleb's D-038 ("cap 3, keep zero"): first-air bar for
+that row is ≤ 3 repeats per 10-minute run, each logged with its cause, every other check
+unchanged, zero stays the target. **Every mode-A repeat is attributed to CEF, not the
+engine** (`results/s1a-attribution-m2mini-20261201T202253Z.txt`, D-038 ledger): three are
+compositor paint misses (begin-frame on time, one paint short in that second) and two are the
+~30 s browser UI-thread stall (begin-frames 7–8 ms late), traced on the dev box to Chromium's
+`segmentation_platform` maintenance task, now disabled (ADR 0102's list). The judge carries the
+bar as `RepeatBar::D038FirstAir` (first-air judgments only, `NOPLAYOUT_ORACLE_FIRST_AIR=1` from
+the kit's S1a/S1b rows; mode A, 60000/1001, judged on macOS arm64; `repeatCap`,
+`repeatAt`, `partial` in the report; the same code at the NDI receiver, so S1b is held to it
+too). **Not relaxed:** the lag band; run 3's 18.4 / 40.0 ms bands are those repeats measured a
+second way (P + jitter, 2P + jitter; between steps 5.0–5.5 ms, p01–p99 1.6 ms), so an A 59.94
+row within the cap still fails `lagBand` on the same events as the judge stands — Caleb's call
+whether that row's band is judged between steps (`S1a-paint-pacing.md` §"D-038"). Mode B at
+59.94 not chosen: its 39–40 skips are the 60→59.94 conversion (36.4 declared per 36,444 slots,
+limit 38) plus the 30 s hold's catch-up. A CEF pump guard (`NOPLAYOUT_CEF_PUMP_GUARD_US`, kit
+`+guard`) is in and **off by default**: on the dev box it removed every late begin-frame but
+deferred paint delivery into hold+skip pairs; a mini A/B decides it.
+
 Deliberate limits of part C, each marked in code or in the results:
 - `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
   format is fixed until the settings store) and say so per row; they are rate rows, never a
@@ -566,7 +589,8 @@ renderer that hangs during its own start is caught at 5 s instead of 1–2 s; it
 yet in either case (the output holds the last frame).
 
 M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
-numbers above come from the M2 mini: S7a passes, S1a fails.
+numbers above come from the M2 mini: S7a passes; S1a fails at run 1–2 and at run 3 is partial
+(D-038) for mode A at 59.94 and a pass for A 50 `tc-pacer+pin` (M2 section above, ADR 0104).
 
 Licence gate: the pinned `jsonschema` dependency brings `borrow-or-share` (MIT-0); `deny.toml`
 allows MIT-0 (permissive, no attribution clause). The upstream examples keep their bundled

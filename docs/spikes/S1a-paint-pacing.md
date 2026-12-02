@@ -384,6 +384,74 @@ stall; the output and the selector contribute nothing:
 
 Not proposed: widening any threshold, or declaring §5.6 on these numbers.
 
+## D-038 (Caleb, 2026-12-01): "cap 3, keep zero" — and what run 3's repeats are
+
+Caleb's ruling on §5.6 / R1 for 1080p59.94 (`docs/01-decisions.md` D-038): first-air bar for
+mode A at 59.94 on macOS arm64 is 0 skips, 0 timecode errors, 0 tears or key mismatches and
+**≤ 3 single-frame repeats per 10-minute run, each logged with its cause**; it must hold at the
+receiver (S1b) too; the lag band is not relaxed; status "partial"; zero stays the target
+(CEF #4311 or another fix); mode B at 59.94 is not chosen. Conditional on the repeats being
+CEF's, not the engine's. ADR 0104 carries the implementation; the facts, from run 3:
+
+**Every mode-A repeat is CEF's** (`scripts/s1a-attribute.py`, D-038 ledger in
+`results/s1a-attribution-m2mini-20261201T202253Z.txt`; method in ADR 0104):
+
+| row | repeat | class | renderer stats / lines on the row's clock |
+|---|---|---|---|
+| A 59.94 `tc-pacer+pin` | 918 (t+17.3 s) | cef-paint-miss | t+16.6 s: begin-frames issued 60, paints 59, late max 523 µs |
+| A 59.94 `tc-pacer+pin` | 1668, 1669 (t+29.8 s) | cef-ui-thread-stall | late begin-frames +7154 µs @29.5 s, +7039 / +7847 µs @29.8 s; 2-slot hold, dn 3 |
+| A 59.94 `tc-pacer` | 117 (t+4.0 s) | cef-paint-miss | t+3.7 s: issued 60, paints 59, late max 1513 µs |
+| A 50 `tc-pacer` | 78 (t+4.0 s); 1369, 1370 (t+29.8 s) | cef-paint-miss | t+3.7 s: issued 50, paints 49; t+29.7 s: issued 50, paints 48 |
+
+"Paint miss": the engine's begin-frame thread raised the slot on time and the UI thread issued
+it on time (`late max` ≤ 1.5 ms), and Chromium's compositor produced no frame for it. "UI-thread
+stall": the begin-frame was issued 7–8 ms late by the browser UI thread. In every event the
+output's own counters are clean (`slots_skipped` 0, `late_max` 0–2 µs, `stale` 0). The 7 step
+errors of the `+pin` row are the same t+29.5–29.9 s stall seen through the page's stamp (a late
+begin-frame carries a late `rAF` timestamp: ±6.6, −7.3, −26.1 ms at dn 1) plus the latency-mode
+exit after the hold at 918; the one at t+59.6 s is the 15 s periodic late issue. **No engine
+defect; nothing to fix on the engine side; the zero bar for an engine cause is met.**
+
+**The ~30 s task is named.** Chromium's own trace of a dev-box row (`--trace-startup`, Perfetto
+`TraceProcessor`, browser UI thread `CrBrowserMain`): the only task over 4 ms in 4 minutes is
+`segmentation_platform … StorageService::ExecuteDatabaseMaintenanceTasks` (posted +30 s at
+browser start; 9.7 ms at t+30.098 s); the other 5,318 tasks have p50 1.25 ms / p90 1.43 ms.
+`SegmentationPlatformFeature` is now disabled (ADR 0102's list). The 15 s cadence of 5–8 ms
+late issues is not a task: each sits on a `cef.pump()` that took 10.0 ms, the message pump's
+idle wait on macOS (`pump max` on the 1 Hz line; one second in four). A **pump guard**
+(`NOPLAYOUT_CEF_PUMP_GUARD_US`, kit token `+guard`, ADR 0104) keeps the pump off the
+begin-frame deadline; dev-box A/B rows (not isolated, indicative) took the late begin-frames to
+0 but introduced hold+skip pairs of a new kind (a deferred pump also defers paint delivery), so
+it ships **off**; the mini meets D-038 without it.
+
+**The lag band (18.4 / 40.0 ms against 4.2) is the repeats measured a second way.** Band =
+max − min of (output timecode − paint stamp); steady mode A is 1.6–2.1 ms (A 50 `+pin` 2.1;
+p01–p99 1.58–1.6 in all four A rows). One repeat is one sample +P (16.68 ms): 18.4 = P +
+jitter; 40.0 = 2P + jitter (the back-to-back pair at 1668–1669, a 33 ms hold). Between steps
+the same rows are 5.0–5.5 ms, detrended 1.6 ms. For keyed graphics: fill and key move together
+(key mismatch 0), steady fill-to-air latency unchanged, each allowed repeat is a one-frame
+freeze of the graphic and a jump (a hitch on a crawl or animation; nothing on a static lower
+third); no added latency, no fill/key offset, no tear. **Consequence to know:** as the band is
+defined, an A 59.94 row with 1–3 allowed repeats passes `repeats` and still fails `lagBand`
+(and `stepErrors` of the sub-period kind) on the same events; "partial (D-038)" is read from
+`repeats`/`repeatCap`/`partial` with `lagBandBetweenStepsMs` beside `lagBandMs`. Judging the
+band between steps for that row would make the checks agree; it is a change to the band, so it
+is Caleb's and not made here.
+
+**Mode B at 59.94: 39–40 skips = the rate conversion.** 36,444 judged slots × (1 − 59.94/60)
+= 36.4 declared skips (judge limit `ceil(36444/1000) + 1` = 38; one every ~1,000 slots,
+`relocks` 0, `stale` 0), plus 1–2 catch-up skips paired with the t+29.8 s holds (3 and 4 in
+the two rows; with the 30 s task off they sit at the limit). Not a rate-matching defect; not
+chosen (D-038).
+
+**Judge.** `noplayout-oracle` applies D-038 as `RepeatBar::D038FirstAir` for a first-air
+judgment (`NOPLAYOUT_ORACLE_FIRST_AIR=1`, exported by the kit for its S1a and S1b rows only) of
+mode A at 60000/1001 when the judge runs on macOS arm64, `RepeatBar::Zero` otherwise (every
+fault-detector test and the kit's fault check keep zero): 3 repeats per
+started block of 35,964 judged slots (`repeatCap` in the report; `repeatAt` lists them;
+`partial` = pass with repeats > 0). Same code at the NDI receiver (S1b). Every other check
+is unchanged.
+
 ## Running it on the M2 mini
 
 `cargo xtask kit` → `target/kit/noplayout-m1-kit-aarch64-apple-darwin.tar.gz`. Copy it over,

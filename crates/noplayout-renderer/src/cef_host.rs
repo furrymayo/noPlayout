@@ -85,12 +85,16 @@ pub const QUIET_SWITCHES_WITH_VALUE: &[(&str, &str)] =
 
 /// Features merged into `--disable-features` (never replacing what CEF already put there):
 /// `OptimizationGuideModelExecution` (the on-device model path, `optimization_guide_features.cc`),
-/// `OptimizationHints` (the hints store and fetcher, the `OptimizationHints` cache directory)
-/// and `MediaRouter` (Cast and DIAL sink discovery, mDNS; `media_router_feature.cc`).
+/// `OptimizationHints` (the hints store and fetcher, the `OptimizationHints` cache directory),
+/// `MediaRouter` (Cast and DIAL sink discovery, mDNS; `media_router_feature.cc`) and
+/// `SegmentationPlatformFeature` (`segmentation_platform/public/features.cc`: the service whose
+/// `StorageService::ExecuteDatabaseMaintenanceTasks`, posted with a 30 s delay, held the browser
+/// UI thread 10–14 ms at t+30 s in every traced row and was the t+29.8 s stall of S1a runs 2–3).
 pub const QUIET_DISABLED_FEATURES: &[&str] = &[
     "OptimizationGuideModelExecution",
     "OptimizationHints",
     "MediaRouter",
+    "SegmentationPlatformFeature",
 ];
 
 const DISABLE_FEATURES: &str = "disable-features";
@@ -736,11 +740,11 @@ mod tests {
     fn disable_features_merge_keeps_existing_entries_and_adds_ours_once() {
         assert_eq!(
             merge_features("", QUIET_DISABLED_FEATURES),
-            "OptimizationGuideModelExecution,OptimizationHints,MediaRouter"
+            "OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatformFeature"
         );
         assert_eq!(
             merge_features("GlicActorUi,LensOverlay", QUIET_DISABLED_FEATURES),
-            "GlicActorUi,LensOverlay,OptimizationGuideModelExecution,OptimizationHints,MediaRouter"
+            "GlicActorUi,LensOverlay,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatformFeature"
         );
         // Already present (with a trial or params suffix): kept as it was, not duplicated.
         assert_eq!(

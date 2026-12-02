@@ -196,6 +196,7 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
         num: 60000,
         den: 1001,
         warmup: 5,
+        first_air: false,
     };
     Run {
         report: analyze(&spec, &obs, &key_tcs),

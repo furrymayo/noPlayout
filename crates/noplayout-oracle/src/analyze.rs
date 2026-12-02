@@ -28,9 +28,79 @@ pub struct Spec {
     pub den: u32,
     /// Frames ignored at the start.
     pub warmup: usize,
+    /// Judge against the first-air bar (D-038): the reference runs (the kit's S1a/S1b rows,
+    /// `NOPLAYOUT_ORACLE_FIRST_AIR=1`) set it; the detector tests and CI leave it off, so an
+    /// injected repeat is a `repeats` failure there on every host and rate.
+    pub first_air: bool,
+}
+
+/// `NOPLAYOUT_ORACLE_FIRST_AIR`: the judge binary's switch for [`Spec::first_air`].
+pub const ENV_FIRST_AIR: &str = "NOPLAYOUT_ORACLE_FIRST_AIR";
+
+/// [`Spec::first_air`] from the environment (`1`/`true`/`yes` on; unset or anything else off).
+pub fn first_air_from_env() -> bool {
+    matches!(
+        std::env::var(ENV_FIRST_AIR).as_deref().map(str::trim),
+        Ok("1") | Ok("true") | Ok("yes")
+    )
+}
+
+/// D-038 (Caleb, 2026-12-01, "cap 3, keep zero"): the first-air pacing bar for **mode A at
+/// 1080p59.94 judged on macOS arm64** allows at most this many single-frame repeats per
+/// 10-minute run. Every other bar of the row is unchanged (0 skips, 0 timecode errors, 0 tears
+/// or key mismatches, the lag band, the step rule), every other row keeps zero repeats, and
+/// zero repeats stays the target for this row too (revisited on CEF #4311 or another fix).
+/// The repeats this allows are CEF browser-UI-thread stalls (S1a runs 2–3: 2–3 begin-frames
+/// 7–8 ms late inside 300 ms, then a dn 3–4 catch-up at the output), not engine defects; each
+/// one is listed in `repeat_at` and named by `scripts/s1a-attribute.py` from the renderer log.
+pub const D038_REPEAT_CAP_PER_10_MIN: u32 = 3;
+/// Judged frames in ten minutes at 59.94: the unit the D-038 cap is counted per.
+const D038_SLOTS_PER_10_MIN: usize = 35_964;
+
+/// Which repeat bar the judge applies to a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RepeatBar {
+    /// PLAN §5.5: no repeats.
+    #[default]
+    Zero,
+    /// D-038: `D038_REPEAT_CAP_PER_10_MIN` repeats per 10 minutes, status "partial".
+    D038FirstAir,
 }
 
 impl Spec {
+    /// The repeat bar for this row on this judge: D-038 when the row is judged for first air
+    /// (`first_air`), is mode A at 60000/1001, and the judge (the receiver host in S1a and
+    /// S1b) runs on macOS arm64; zero otherwise.
+    pub fn repeat_bar(&self) -> RepeatBar {
+        self.repeat_bar_on(cfg!(all(target_os = "macos", target_arch = "aarch64")))
+    }
+
+    /// [`Self::repeat_bar`] with the judge host given, for tests on any host.
+    pub fn repeat_bar_on(&self, macos_arm64: bool) -> RepeatBar {
+        if self.first_air
+            && macos_arm64
+            && self.mode == Mode::A
+            && self.num == 60_000
+            && self.den == 1001
+        {
+            RepeatBar::D038FirstAir
+        } else {
+            RepeatBar::Zero
+        }
+    }
+
+    /// Repeats allowed for `frames` judged frames under `bar`: 0, or D-038's 3 per started
+    /// 10-minute block (a 10-minute row has 35,964 judged slots; 36,444 with the warm-up).
+    pub fn repeat_cap(&self, bar: RepeatBar, frames: usize) -> u32 {
+        match bar {
+            RepeatBar::Zero => 0,
+            RepeatBar::D038FirstAir => {
+                D038_REPEAT_CAP_PER_10_MIN * frames.div_ceil(D038_SLOTS_PER_10_MIN).max(1) as u32
+            }
+        }
+    }
+
     pub fn period_us(&self) -> f64 {
         f64::from(self.den) * 1e6 / f64::from(self.num)
     }
@@ -55,6 +125,14 @@ impl Spec {
 pub struct Report {
     pub frames: usize,
     pub repeats: u32,
+    /// Where each repeat was (frame after warm-up, that frame's timecode in µs), so the run's
+    /// renderer log can name its cause (D-038: each allowed repeat is logged with its cause).
+    pub repeat_at: Vec<(usize, i64)>,
+    /// The repeat bar applied and the repeats it allowed for this run length.
+    pub repeat_bar: RepeatBar,
+    pub repeat_cap: u32,
+    /// The row passed only under D-038 (repeats > 0 within the cap): "partial" in §6.1 terms.
+    pub partial: bool,
     pub skips: u32,
     pub backwards: u32,
     pub tears: u32,
@@ -166,7 +244,12 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     r.src_period_ok = (p_hat - spec.nominal_src_us()).abs() <= spec.nominal_src_us() * 0.005;
     for &(j, dn, ds) in &pairs {
         match dn {
-            0 => r.repeats += 1,
+            0 => {
+                r.repeats += 1;
+                if r.repeat_at.len() < 64 {
+                    r.repeat_at.push((j, rows[j].tc_100ns / 10));
+                }
+            }
             d if d < 0 => r.backwards += 1,
             d if d >= 2 => {
                 r.skips += 1;
@@ -269,13 +352,15 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     };
     r.lag_band_limit_ms = limit_us / 1000.0;
 
-    // Thresholds (§5.5 table).
+    // Thresholds (§5.5 table; repeats per the row's bar, D-038 for A 59.94 on macOS arm64).
+    r.repeat_bar = spec.repeat_bar();
+    r.repeat_cap = spec.repeat_cap(r.repeat_bar, r.frames);
     let mut fail = |what: &str, bad: bool| {
         if bad {
             r.failures.push(what.to_owned());
         }
     };
-    fail("repeats", r.repeats > 0);
+    fail("repeats", r.repeats > r.repeat_cap);
     fail("backwards", r.backwards > 0);
     fail("tears", r.tears > 0);
     fail("keyMismatch", r.key_mismatch > 0 || r.ramp_errors > 0);
@@ -298,5 +383,6 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     };
     fail("skips", !skips_ok);
     r.pass = r.failures.is_empty();
+    r.partial = r.pass && r.repeats > 0;
     r
 }

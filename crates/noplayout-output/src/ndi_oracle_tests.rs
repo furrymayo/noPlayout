@@ -99,6 +99,7 @@ fn ndi_run(tag: &str, layout: NdiLayout, fault: Option<Fault>, freeze_at: Option
             num: 60000,
             den: 1001,
             warmup: WARMUP,
+            first_air: false,
         },
         &name,
         o_layout,

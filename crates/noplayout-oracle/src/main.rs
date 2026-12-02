@@ -12,6 +12,11 @@
 //! differential (D-036, ADR 0103). Exit codes as above, and 3 when no NDI runtime is
 //! installed (after printing `skipped: NDI runtime not found (searched …)`).
 //!
+//! `NOPLAYOUT_ORACLE_FIRST_AIR=1` (both paths): judge as a first-air run, which applies D-038
+//! (ADR 0104) to mode A at 60000/1001 on a macOS arm64 judge — up to 3 single-frame repeats
+//! per 35,964 judged slots, `repeatBar`/`repeatCap`/`repeatAt`/`partial` in the report; every
+//! other check is unchanged. Unset (tests, CI, the fault checks): zero repeats everywhere.
+//!
 //! `noplayout-oracle send-ref [--name "NOPLAYOUT Reference"] [--layout fill-alpha|fill-key]
 //! [--fill shaped|unshaped] [--rate n/d] [--size WxH] [--frames N]`: the plain reference
 //! sender (the ideal frame-oracle picture, `tc(k)` on every frame, no noPlayout output code);
@@ -84,6 +89,7 @@ fn run() -> Result<Verdict, String> {
         num: 60000,
         den: 1001,
         warmup: 120,
+        first_air: noplayout_oracle::analyze::first_air_from_env(),
     };
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
@@ -164,6 +170,7 @@ fn receive(args: &[String]) -> Result<Verdict, String> {
         num: 60000,
         den: 1001,
         warmup: 120,
+        first_air: noplayout_oracle::analyze::first_air_from_env(),
     };
     let mut name = None;
     let mut layout = Layout::FillAlpha;
@@ -237,6 +244,7 @@ fn send_reference(args: &[String]) -> Result<Verdict, String> {
                     num: 0,
                     den: 1,
                     warmup: 0,
+                    first_air: false,
                 };
                 parse_rate(&value()?, &mut spec)?;
                 o.rate = Rate {

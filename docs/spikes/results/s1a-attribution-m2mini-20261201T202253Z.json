@@ -80,6 +80,32 @@
      "pump_ago_ms": 0
     }
    ],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 3,
+    "ledger": [
+     {
+      "at": 918,
+      "t_rel_s": 17.3,
+      "cause": "cef-paint-miss",
+      "detail": "t+16.6s issued 60 paints 59 (late max 523 us)"
+     },
+     {
+      "at": 1668,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago); +7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)"
+     },
+     {
+      "at": 1669,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "+7154 us @t+29.5s (handled 0 ms, pump 0 ms ago); +7039 us @t+29.8s (handled 0 ms, pump 0 ms ago)"
+     }
+    ]
+   },
    "oracle": {
     "repeats": 3,
     "skips": 0,
@@ -340,6 +366,20 @@
     "stats_late_max_us": 0
    },
    "renderer_late": [],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 1,
+    "ledger": [
+     {
+      "at": 1662,
+      "t_rel_s": 29.7,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     }
+    ]
+   },
    "oracle": {
     "repeats": 1,
     "skips": 39,
@@ -1275,6 +1315,13 @@
      "pump_ago_ms": 0
     }
    ],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 0,
+    "ledger": []
+   },
    "oracle": {
     "repeats": 0,
     "skips": 0,
@@ -1321,6 +1368,32 @@
     "stats_late_max_us": 0
    },
    "renderer_late": [],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 3,
+    "ledger": [
+     {
+      "at": 1371,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     },
+     {
+      "at": 1372,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     },
+     {
+      "at": 1374,
+      "t_rel_s": 29.9,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     }
+    ]
+   },
    "oracle": {
     "repeats": 3,
     "skips": 1,
@@ -1547,6 +1620,20 @@
      "pump_ago_ms": 0
     }
    ],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 1,
+    "ledger": [
+     {
+      "at": 117,
+      "t_rel_s": 4.0,
+      "cause": "cef-paint-miss",
+      "detail": "t+1.9s issued 154 paints 145 (late max 1536 us); t+3.7s issued 60 paints 59 (late max 1513 us)"
+     }
+    ]
+   },
    "oracle": {
     "repeats": 1,
     "skips": 0,
@@ -1615,6 +1702,38 @@
     "stats_late_max_us": 0
    },
    "renderer_late": [],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 4,
+    "ledger": [
+     {
+      "at": 1664,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     },
+     {
+      "at": 1665,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     },
+     {
+      "at": 1666,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     },
+     {
+      "at": 35831,
+      "t_rel_s": 599.8,
+      "cause": "unattributed",
+      "detail": "mode B: no begin-frame instrument; output hold only"
+     }
+    ]
+   },
    "oracle": {
     "repeats": 4,
     "skips": 40,
@@ -2666,6 +2785,32 @@
      "pump_ago_ms": 0
     }
    ],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 3,
+    "ledger": [
+     {
+      "at": 78,
+      "t_rel_s": 4.0,
+      "cause": "cef-paint-miss",
+      "detail": "t+2.8s issued 170 paints 137 (late max 1525 us); t+3.7s issued 50 paints 49 (late max 1523 us)"
+     },
+     {
+      "at": 1369,
+      "t_rel_s": 29.8,
+      "cause": "cef-paint-miss",
+      "detail": "t+29.7s issued 50 paints 48 (late max 1544 us)"
+     },
+     {
+      "at": 1370,
+      "t_rel_s": 29.8,
+      "cause": "cef-paint-miss",
+      "detail": "t+29.7s issued 50 paints 48 (late max 1544 us)"
+     }
+    ]
+   },
    "oracle": {
     "repeats": 3,
     "skips": 0,
@@ -2789,6 +2934,26 @@
     "stats_late_max_us": 0
    },
    "renderer_late": [],
+   "d038": {
+    "bar": null,
+    "cap": null,
+    "partial": null,
+    "repeats": 2,
+    "ledger": [
+     {
+      "at": 1369,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     },
+     {
+      "at": 1370,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     }
+    ]
+   },
    "oracle": {
     "repeats": 2,
     "skips": 1,

@@ -46,8 +46,8 @@ RE_LATE = re.compile(
     r"noplayout-renderer: late begin-frame: \+(\d+) us after due @(\d+), last iteration handled (\d+) ms, "
     r"pump (\d+) ms ago(?: took (\d+) us)?")
 RE_RSTATS = re.compile(
-    r"noplayout-renderer: stats: .*begin-frames issued (\d+) \(late max (\d+) us this second, collapsed (\d+)\), "
-    r"(?:pump max (\d+) us, )?late lines suppressed (\d+) @(\d+)")
+    r"noplayout-renderer: stats: paints (\d+), dropped (\d+), .*begin-frames issued (\d+) \(late max (\d+) us this second, collapsed (\d+)\), "
+    r"(?:pump max (\d+) us, )?(?:pumps deferred (\d+), )?late lines suppressed (\d+) @(\d+)")
 UTC_OFFSET_H = float(sys.argv[sys.argv.index("--utc-offset") + 1]) if "--utc-offset" in sys.argv else -5.0
 
 
@@ -67,9 +67,10 @@ def parse_log(path):
             continue
         m = RE_RSTATS.search(line)
         if m:
-            rstats.append(dict(t=int(m.group(6)) / 1000.0, issued=int(m.group(1)), late_max_us=int(m.group(2)),
-                               collapsed=int(m.group(3)), pump_max_us=int(m.group(4) or -1),
-                               suppressed=int(m.group(5))))
+            rstats.append(dict(t=int(m.group(9)) / 1000.0, paints=int(m.group(1)), dropped=int(m.group(2)),
+                               issued=int(m.group(3)), late_max_us=int(m.group(4)),
+                               collapsed=int(m.group(5)), pump_max_us=int(m.group(6) or -1),
+                               pumps_deferred=int(m.group(7) or -1), suppressed=int(m.group(8))))
             continue
         m = RE_STATS.search(line)
         if m:
@@ -222,10 +223,71 @@ for row in res["s1a"]:
                 f"+{l['late_us']} us @t+{l['t_rel_s']}s (handled {l['handled_ms']} ms, pump {l['pump_ago_ms']} ms ago"
                 + (f" took {l['pump_took_us']} us" if l.get("pump_took_us", -1) >= 0 else "") + ")"
                 for l in near[:4]]
+    # D-038 ledger: every repeat with its cause class, from the renderer's own counters. The
+    # engine log interleaves the stats streams of both renderer processes; they are separated
+    # by the continuity of `begin-frames issued`, and the active one is the stream at the output
+    # rate (the standby issues one in six). Classes: "cef-ui-thread-stall" (a late begin-frame
+    # line within 1.5 s, or the active stream's 1 Hz late max in that second ≥ 2.5 ms: the
+    # browser UI thread held the begin-frame; steady rows sit at ~1.5 ms), "cef-paint-miss"
+    # (begin-frames on time, but fewer paints than begin-frames in that second: the renderer
+    # process produced no frame for one), "unattributed" (neither; the renderer stats were not
+    # on, or the cause is elsewhere).
+    streams = []
+    for r_ in rstats:
+        best = None
+        for s_ in streams:
+            last = s_[-1]
+            if 0 <= r_["issued"] - last["issued"] <= 200 and 0 < r_["t"] - last["t"] < 3.0 and r_["paints"] >= last["paints"]:
+                if best is None or last["t"] > best[-1]["t"]:
+                    best = s_
+        if best is None:
+            streams.append([r_])
+        else:
+            best.append(r_)
+    active_rs = []
+    if streams:
+        def rate_of(s_):
+            return (s_[-1]["issued"] - s_[0]["issued"]) / max(s_[-1]["t"] - s_[0]["t"], 1e-3) if len(s_) > 1 else 0.0
+        nominal = 1000.0 / P
+        at_rate = [s_ for s_ in streams if rate_of(s_) >= 0.7 * nominal] or streams
+        act = max(at_rate, key=len)
+        active_rs = list(zip(act, act[1:]))
+        if "--debug-streams" in sys.argv:
+            print(f"{name}: {len(streams)} renderer stats streams, rates {[round(rate_of(s_), 1) for s_ in streams][:8]}, "
+                  f"active {len(act)} samples at {round(rate_of(act), 1)}/s t+{round(act[0]['t'] - t0, 1)}..{round(act[-1]['t'] - t0, 1)}s", file=sys.stderr)
+    repeat_ledger = []
+    for e in events:
+        if e.get("dn") != 0:
+            continue
+        t = t0 + e["t_rel_s"]
+        secs = [(round(a["t"] - t0, 1), b["issued"] - a["issued"], b["paints"] - a["paints"], b["late_max_us"])
+                for a, b in active_rs if a["t"] - 1.5 <= t <= b["t"] + 1.5]
+        klass, detail = "unattributed", ""
+        if "renderer_late_within_1_5s" in e:
+            klass, detail = "cef-ui-thread-stall", "; ".join(e["renderer_late_within_1_5s"][:2])
+        elif any(s_[3] >= 2500 for s_ in secs):
+            klass = "cef-ui-thread-stall"
+            detail = "begin-frame late below the line threshold (P/4): " + "; ".join(
+                f"t+{s_[0]}s late max {s_[3]} us (issued {s_[1]} paints {s_[2]})" for s_ in secs if s_[3] >= 2500)
+        elif any(s_[2] < s_[1] for s_ in secs):
+            klass = "cef-paint-miss"
+            detail = "; ".join(f"t+{s_[0]}s issued {s_[1]} paints {s_[2]} (late max {s_[3]} us)" for s_ in secs if s_[2] < s_[1])
+        elif secs:
+            detail = "active renderer in that window: " + "; ".join(f"t+{s_[0]}s issued {s_[1]} paints {s_[2]} late max {s_[3]} us" for s_ in secs[:3])
+        elif row["mode"] == "B" and 27.0 <= e["t_rel_s"] <= 31.0:
+            # Mode B has no begin-frame instrument (the renderer free-runs); the t+29.8 s hold
+            # is the browser's 30 s start-up task seen in every mode-A row's late lines.
+            klass = "cef-ui-thread-stall"
+            detail = "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+        elif row["mode"] == "B":
+            detail = "mode B: no begin-frame instrument; output hold only"
+        repeat_ledger.append(dict(at=e["at"], t_rel_s=e["t_rel_s"], cause=klass, detail=detail))
+    d038 = dict(bar=rep.get("repeatBar"), cap=rep.get("repeatCap"), partial=rep.get("partial"),
+                repeats=rep["repeats"], ledger=repeat_ledger)
     rows_out.append(dict(
         row=name, mode=row["mode"], rate=row["rate"], variant=row["variant"], P_ms=round(P, 4),
         judged=judged, warmup=warm, dump_frames=dump_frames, chromium_stderr=cef_events,
-        renderer=renderer, renderer_late=renderer_late,
+        renderer=renderer, renderer_late=renderer_late, d038=d038,
         oracle=dict(repeats=rep["repeats"], skips=rep["skips"], tc_errors=rep["timecodeErrors"],
                     step_errors=rep["stepErrors"], lag_band=rep["lagBandMs"], limit=rep["lagBandLimitMs"],
                     between_steps=rep["lagBandBetweenStepsMs"], p01p99=rep["lagBandP01P99Ms"],
@@ -254,6 +316,11 @@ for r in rows_out:
               f"suppressed {rr['suppressed']}) 1 Hz late max {rr['stats_late_max_us']} us")
     else:
         print("  renderer: no stats lines (NOPLAYOUT_RENDERER_STATS was not set for this row)")
+    d = r["d038"]
+    if d["repeats"] or d["bar"] == "d038FirstAir":
+        print(f"  D-038 ledger: {d['repeats']} repeat(s), bar {d['bar'] or 'zero (judge predates D-038)'} cap {d['cap']} partial {d['partial']}")
+        for l in d["ledger"]:
+            print(f"    @{l['at']:>6} t+{l['t_rel_s']:>6}s {l['cause']:<20} {l['detail']}")
     for e in r["events"]:
         print(f"  @{e['at']:>6} t+{e['t_rel_s']:>6}s {e['kind']:<36} Δ{e.get('delta_ms', ''):>7} dn={e.get('dn', '-')} tcP={e.get('tc_periods', '-')}"
               f"\n          {e['cause']}\n          held{e['held_inc']} sup{e['superseded_inc']} skp{e['slots_skipped_inc']}")

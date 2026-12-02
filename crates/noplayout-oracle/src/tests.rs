@@ -151,6 +151,7 @@ fn spec(mode: Mode, num: u32, den: u32) -> Spec {
         num,
         den,
         warmup: 120,
+        first_air: false,
     }
 }
 
@@ -206,11 +207,96 @@ fn model_mutations_fail() {
     assert!((r.lag_band_ms - 32.33).abs() < 0.05, "{}", r.lag_band_ms);
 }
 
+/// D-038: the repeat cap is a named bar for mode A at 59.94 judged on macOS arm64 only, and
+/// only when the row is judged for first air (`first_air`); the detector tests keep zero.
+#[test]
+fn d038_repeat_bar_selection() {
+    use crate::analyze::{D038_REPEAT_CAP_PER_10_MIN, RepeatBar};
+    let a5994 = Spec {
+        first_air: true,
+        ..spec(Mode::A, 60000, 1001)
+    };
+    assert_eq!(a5994.repeat_bar_on(true), RepeatBar::D038FirstAir);
+    assert_eq!(a5994.repeat_bar_on(false), RepeatBar::Zero);
+    assert_eq!(
+        spec(Mode::A, 60000, 1001).repeat_bar_on(true),
+        RepeatBar::Zero,
+        "not a first-air judgment"
+    );
+    for s in [
+        spec(Mode::B, 60000, 1001),
+        spec(Mode::A, 50, 1),
+        spec(Mode::A, 60, 1),
+        spec(Mode::A, 30000, 1001),
+    ] {
+        let s = Spec {
+            first_air: true,
+            ..s
+        };
+        assert_eq!(s.repeat_bar_on(true), RepeatBar::Zero, "{s:?}");
+    }
+    assert_eq!(a5994.repeat_cap(RepeatBar::Zero, 35_964), 0);
+    assert_eq!(
+        a5994.repeat_cap(RepeatBar::D038FirstAir, 10_000),
+        D038_REPEAT_CAP_PER_10_MIN
+    );
+    assert_eq!(a5994.repeat_cap(RepeatBar::D038FirstAir, 35_964), 3);
+    // A 20-minute run gets 3 per started 10-minute block.
+    assert_eq!(a5994.repeat_cap(RepeatBar::D038FirstAir, 71_928), 6);
+    assert_eq!(a5994.repeat_cap(RepeatBar::D038FirstAir, 36_000), 6);
+}
+
+/// D-038 in the judge: on the macOS arm64 judge a first-air A 59.94 row with one repeat no
+/// longer fails on `repeats`; the same data fails on `repeats` without `first_air`, at A 50
+/// and in mode B. The repeat's lag step (one output period) still fails `lagBand`, which D-038
+/// does not relax: a real row with an allowed repeat passes `repeats` and is judged on the
+/// band as before.
+#[test]
+fn d038_cap_applies_to_the_repeat_count_only() {
+    let tcs = |f: &[Observed]| f.iter().map(|f| f.tc_100ns).collect::<Vec<_>>();
+    let f = model(60000, 1001, (60000, 1001), (1, 2), Some("repeat"));
+    let first_air = Spec {
+        first_air: true,
+        ..spec(Mode::A, 60000, 1001)
+    };
+    let r = analyze(&first_air, &f, &tcs(&f));
+    assert_eq!(r.repeats, 1, "{r:?}");
+    assert_eq!(r.repeat_at.len(), 1);
+    assert_eq!(r.repeat_at[0].0, 500);
+    let on_macos_arm64 = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    assert_eq!(r.repeat_cap, if on_macos_arm64 { 3 } else { 0 }, "{r:?}");
+    assert_eq!(
+        r.failures.contains(&"repeats".to_owned()),
+        !on_macos_arm64,
+        "{r:?}"
+    );
+    assert!(r.failures.contains(&"lagBand".to_owned()), "{r:?}");
+    assert!((r.lag_band_ms - 16.683).abs() < 0.05, "{}", r.lag_band_ms);
+    assert!(!r.partial);
+
+    let r0 = analyze(&spec(Mode::A, 60000, 1001), &f, &tcs(&f));
+    assert_eq!((r0.repeats, r0.repeat_cap), (1, 0), "{r0:?}");
+    assert!(r0.failures.contains(&"repeats".to_owned()), "{r0:?}");
+
+    let f50 = model(50, 1, (50, 1), (1, 2), Some("repeat"));
+    let r50 = analyze(
+        &Spec {
+            first_air: true,
+            ..spec(Mode::A, 50, 1)
+        },
+        &f50,
+        &tcs(&f50),
+    );
+    assert_eq!((r50.repeats, r50.repeat_cap), (1, 0), "{r50:?}");
+    assert!(r50.failures.contains(&"repeats".to_owned()), "{r50:?}");
+}
+
 #[test]
 fn receiver_side_defects_are_caught() {
     let base = model(50, 1, (50, 1), (0, 1), None);
     let s = Spec {
         warmup: 0,
+        first_air: false,
         ..spec(Mode::A, 50, 1)
     };
     let run = |f: &[Observed]| analyze(&s, f, &f.iter().map(|f| f.tc_100ns).collect::<Vec<_>>());

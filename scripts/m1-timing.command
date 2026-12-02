@@ -13,9 +13,11 @@
 #
 # Knobs (environment): FRAMES (per S1a run; default 10 minutes at each rate, PLAN §5.6), S1A_VARIANTS
 # (space-separated pacing variants to run every S1a row under, ADR 0085/0087; each token is a
-# thread-policy name `qos` | `tc-pacer` | `tc-both` with an optional `+pin` for the compositor
-# pin; default `qos`, the engine's defaults; e.g. `S1A_VARIANTS="qos qos+pin tc-pacer+pin"`
-# triples the S1a time and records `variant`, `rtPolicy`, `cefPin` per row), MEM_SECONDS
+# thread-policy name `qos` | `tc-pacer` | `tc-both` with optional `+pin` for the compositor pin
+# and `+guard` for the renderer's CEF pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US=10500, off by
+# default; dev-box A/B only so far); default `qos`, the engine's defaults; e.g.
+# `S1A_VARIANTS="qos qos+pin tc-pacer+pin"`
+# triples the S1a time and records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuard` per row), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
 # S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600; 0 skips the control), S7A_KINDS
 # (comma list from K1,K2,K2g,K2g-static,K3a,K4,cold,kill-mid-intro, e.g. K2g,kill-mid-intro; default all),
@@ -66,21 +68,26 @@ echo "s2: $S2"
 S1A="[]"
 if [ "${SKIP_S1A:-0}" != 1 ]; then
   rows=()
-  # Each variant token: `<rt-policy>[+pin]` (ADR 0085, ADR 0087). The output and renderer
-  # read NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES and log what they got in engine.log.
+  # Each variant token: `<rt-policy>[+pin][+guard]` (ADR 0085, ADR 0087, ADR 0104). The output
+  # and renderer read NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US
+  # and log what they got in engine.log.
   for variant in ${S1A_VARIANTS:-qos}; do
     rt=${variant%%+*}
-    pin=0
-    case "$variant" in *+pin) pin=1 ;; esac
+    pin=0 guard=0
+    case "$variant" in *+pin*) pin=1 ;; esac
+    case "$variant" in *+guard*) guard=10500 ;; esac
     for rate in 60000/1001 50; do
       for mode in A B; do
         n=${FRAMES:-$([ "$rate" = 50 ] && echo 30000 || echo 35964)}
-        echo "s1a: mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin)"
-        export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin
+        echo "s1a: mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin, pump guard $guard us)"
+        export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard
+        # The S1a rows are first-air judgments (D-038, ADR 0104: A 59.94 on macOS arm64 may
+        # show up to 3 attributed repeats per 10 min); the fault checks and CI keep zero.
+        export NOPLAYOUT_ORACLE_FIRST_AIR=1
         R=$(PORT=18690 bash "$KIT/scripts/dev-oracle-run.sh" "$mode" "$n" | tail -1)
-        unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
+        unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_ORACLE_FIRST_AIR
         case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
-        rows+=("{\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"report\":$R}")
+        rows+=("{\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"report\":$R}")
         mv "$TMPDIR/np-oracle-$mode" "$OUT/s1a-$mode-${rate%%/*}-$variant" 2>/dev/null
         rm -rf "$OUT/s1a-$mode-${rate%%/*}-$variant/dump"
       done

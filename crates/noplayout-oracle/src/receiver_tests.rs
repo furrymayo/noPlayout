@@ -26,6 +26,7 @@ fn spec() -> Spec {
         num: RATE.0,
         den: RATE.1,
         warmup: 5,
+        first_air: false,
     }
 }
 

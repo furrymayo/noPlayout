@@ -19,9 +19,10 @@
 # Knobs (environment): FRAMES (per S1b row; default 10 minutes at each rate, PLAN §5.6),
 # S1B_MODE (A|B, the mode for the eight-format pass; default A), S1B_VARIANTS (space-separated
 # pacing variants to run every S1b row under, ADR 0085/0087, the same tokens as the M1 kit's
-# S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with an optional `+pin`; default `qos`, the
+# S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with optional `+pin` and `+guard` (ADR 0104, the
+# CEF pump guard, off by default); default `qos`, the
 # engine's defaults; e.g. `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and
-# records `variant`, `rtPolicy`, `cefPin` per row; S7b and the fault check always run the
+# records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuardUs` per row; S7b and the fault check always run the
 # default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), SKIP_S7B=1,
 # SKIP_S3=1, SKIP_FAULTS=1, S7B_RUNS (default 20), S7B_KINDS (comma list, e.g. K1,K5; default
 # all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30), REFERENCE=1 (only on the reference machine,
@@ -147,8 +148,8 @@ fi
 # S1B_MODE. Formats are rates here: 1080p/2160p geometry is M4's settings store (TODO(M4): the
 # channel format is 1080p until then, so the 2160p rows run at 1080p geometry and say so).
 S1B="[]"
-# Pacing variants (ADR 0085, ADR 0087). A token is `<rt-policy>[+pin]`; the mapping to
-# NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES is the twin of the S1A_VARIANTS loop in
+# Pacing variants (ADR 0085, ADR 0087, ADR 0104). A token is `<rt-policy>[+pin][+guard]`; the mapping to
+# NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US is the twin of the S1A_VARIANTS loop in
 # m1-timing.command (kept in step by hand: four lines are smaller than a shared helper the kit
 # would have to ship). S7b and the fault check run the default variant (both variables unset:
 # `qos`, no pin) and record it as `variant`/`rtPolicy`/`cefPin` beside their results.
@@ -167,19 +168,23 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     local ref alpha_mode="absolute (no reference)"
     ref=$(alpha_ref_file fill-alpha unshaped "$rate")
     if [ -s "$ref" ]; then alpha_mode="differential: ${ref##*/}"; else ref=""; fi
-    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin)${note:+ ($note)}, alpha round trip $alpha_mode"
-    export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin
+    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin, pump guard $guard us)${note:+ ($note)}, alpha round trip $alpha_mode"
+    export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard
+    # S1b rows are first-air judgments (D-038, ADR 0104: A 59.94 at the receiver on macOS arm64
+    # may show up to 3 attributed repeats per 10 min); the fault check below keeps zero.
+    export NOPLAYOUT_ORACLE_FIRST_AIR=1
     local R
     R=$(PORT=18690 NDI_LAYOUT=fill-alpha ALPHA_REF="$ref" bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
-    unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
+    unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_ORACLE_FIRST_AIR
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"geometryNote\":$(json_str "$note"),\"report\":$R}")
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"geometryNote\":$(json_str "$note"),\"report\":$R}")
     mv "$TMPDIR/np-ndi-oracle-$mode" "$OUT/s1b-${label// /_}-$mode-$variant" 2>/dev/null
   }
   for variant in ${S1B_VARIANTS:-qos}; do
     rt=${variant%%+*}
-    pin=0
-    case "$variant" in *+pin) pin=1 ;; esac
+    pin=0 guard=0
+    case "$variant" in *+pin*) pin=1 ;; esac
+    case "$variant" in *+guard*) guard=10500 ;; esac
     for rate in 60000/1001 50; do
       for mode in A B; do s1b_row "$mode" "$rate" "1080p${rate%%/*}"; done
     done

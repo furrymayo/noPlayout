@@ -165,9 +165,45 @@ fn hang_script(ms: u32) -> String {
 pub struct BeginFrameDue {
     due: AtomicBool,
     deadline_ns: AtomicU64,
+    /// The next slot's deadline (mono ns), published by the begin-frame thread before it waits,
+    /// so the UI loop can keep a `cef.pump()` away from it (see [`PUMP_GUARD`]).
+    next_deadline_ns: AtomicU64,
     pub collapsed: AtomicU64,
     pub late_max_ns: AtomicU64,
     pub issued: AtomicU64,
+    /// Pumps deferred because a begin-frame was due inside [`PUMP_GUARD`].
+    pub pumps_deferred: AtomicU64,
+}
+
+/// Keep `cef.pump()` (`CefDoMessageLoopWork`) this far away from the next begin-frame
+/// deadline when the guard is on. On macOS a pump holds the UI thread for exactly ~10.0 ms in
+/// about one second of four (an idle wait inside the message pump, not a traced task; every
+/// late begin-frame of a traced dev-box row sat on a `pump … took 10 00x us`), and nothing
+/// else in the loop is that long. Deferring the pump by up to this much is inside the
+/// external-pump contract (the application schedules the pump; [`cef_host::PUMP_FALLBACK`] is
+/// 33 ms).
+///
+/// **Off by default** (`NOPLAYOUT_CEF_PUMP_GUARD_US` unset or 0). A deferred pump also
+/// defers paint delivery (`OnAcceleratedPaint` runs inside the pump): a paint that finishes
+/// more than `P − PUMP_GUARD` after its begin-frame is delivered at the next begin-frame and
+/// misses the output's cut-off (hold + skip pair). Dev-box A/B, 4-minute A 59.94 rows, Aqua:
+/// guard off, 9 late begin-frames and 13 held slots; guard on, 0 late begin-frames and 1 and 3
+/// held slots (two rows), all three of the new kind. The mini meets the D-038 repeat cap
+/// without the guard (S1a run 3: 3 and 1), so the default stays off until a mini A/B (kit
+/// variant token `+guard`) says otherwise. `NOPLAYOUT_CEF_PUMP_GUARD_US=10500` turns it on.
+const PUMP_GUARD: Duration = Duration::from_micros(10_500);
+
+fn pump_guard() -> Duration {
+    match std::env::var("NOPLAYOUT_CEF_PUMP_GUARD_US") {
+        Ok(v) => match v.trim().parse::<u64>() {
+            Ok(us) => Duration::from_micros(us),
+            Err(_) => {
+                eprintln!("noplayout-renderer: NOPLAYOUT_CEF_PUMP_GUARD_US={v:?} ignored");
+                Duration::ZERO
+            }
+        },
+        Err(_) => Duration::ZERO,
+    }
 }
 
 impl BeginFrameDue {
@@ -176,6 +212,27 @@ impl BeginFrameDue {
         self.deadline_ns.store(deadline_ns, Ordering::Relaxed);
         if self.due.swap(true, Ordering::AcqRel) {
             self.collapsed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// On the begin-frame thread, before waiting for the next slot: when it is due.
+    fn announce(&self, next_deadline_ns: u64) {
+        self.next_deadline_ns
+            .store(next_deadline_ns, Ordering::Relaxed);
+    }
+
+    /// On the begin-frame thread: the slot being waited for will not be raised (standby), so
+    /// pumps need not keep away from it.
+    fn announce_none(&self) {
+        self.next_deadline_ns.store(0, Ordering::Relaxed);
+    }
+
+    /// On the UI thread: nanoseconds until the next announced deadline (0 when it has passed,
+    /// `u64::MAX` before any was announced).
+    fn until_next(&self, now_ns: u64) -> u64 {
+        match self.next_deadline_ns.load(Ordering::Relaxed) {
+            0 => u64::MAX,
+            d => d.saturating_sub(now_ns),
         }
     }
 
@@ -279,8 +336,17 @@ fn spawn_begin_frames(
             let mut k = clock::k_at_or_after(epoch, clock::mono_ns() + lead, rate);
             while !stop.load(Ordering::Relaxed) {
                 let deadline = clock::t_k(epoch, k, rate).saturating_sub(lead);
+                let raising = active.load(Ordering::Relaxed) || k.is_multiple_of(6);
+                if raising {
+                    // The UI loop keeps pumps away from this deadline (PUMP_GUARD). Only slots
+                    // that will be raised are announced: a standby renderer (one begin-frame in
+                    // six) must keep pumping between its slots.
+                    due.announce(deadline);
+                } else {
+                    due.announce_none();
+                }
                 clock::wait_until(deadline);
-                if active.load(Ordering::Relaxed) || k.is_multiple_of(6) {
+                if raising {
                     due.raise(deadline);
                     if wake.send(Wake::BeginFrame).is_err() {
                         return;
@@ -409,6 +475,19 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut config: Option<proto::RendererConfig> = None;
     let mut orphaned_at: Option<Instant> = None;
     let mut next_pump = Instant::now();
+    let pump_guard = pump_guard();
+    eprintln!(
+        "noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) {}",
+        if pump_guard.is_zero() {
+            "off".to_string()
+        } else {
+            format!(
+                "on: {} us (reference {})",
+                pump_guard.as_micros(),
+                PUMP_GUARD.as_micros()
+            )
+        }
+    );
     let mut last_probe_ns = 0u64;
     let mut probe_gap_logged = u64::MAX;
     // NOPLAYOUT_RENDERER_STATS=1: paint/probe counters every second on stderr (CI diagnosis).
@@ -558,12 +637,23 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         let handled = t_iter.elapsed();
         last_handled = handled;
         if Instant::now() >= next_pump {
-            let t_pump = Instant::now();
-            cef.pump();
-            last_pump = Instant::now();
-            last_pump_took = last_pump - t_pump;
-            pump_max_this_second = pump_max_this_second.max(last_pump_took);
-            next_pump = last_pump + cef_host::PUMP_FALLBACK;
+            // A pump can hold this thread ~10 ms; not with a begin-frame due inside the guard.
+            let until = due.until_next(clock::mono_ns());
+            if until <= pump_guard.as_nanos() as u64
+                && !pump_guard.is_zero()
+                && !due.due.load(Ordering::Relaxed)
+            {
+                due.pumps_deferred.fetch_add(1, Ordering::Relaxed);
+                next_pump =
+                    Instant::now() + Duration::from_nanos(until) + Duration::from_micros(500);
+            } else {
+                let t_pump = Instant::now();
+                cef.pump();
+                last_pump = Instant::now();
+                last_pump_took = last_pump - t_pump;
+                pump_max_this_second = pump_max_this_second.max(last_pump_took);
+                next_pump = last_pump + cef_host::PUMP_FALLBACK;
+            }
         }
         // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.
         if stats_every.is_some_and(|e| last_stats.elapsed() >= e) && cef.has_program() {
@@ -571,8 +661,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             eprintln!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
-                 (late max {} us this second, collapsed {}), pump max {} us, late lines \
-                 suppressed {} @{}",
+                 (late max {} us this second, collapsed {}), pump max {} us, pumps deferred {}, \
+                 late lines suppressed {} @{}",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
                 clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
@@ -582,6 +672,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 due.late_max_ns.swap(0, Ordering::Relaxed) / 1000,
                 due.collapsed.load(Ordering::Relaxed),
                 std::mem::take(&mut pump_max_this_second).as_micros(),
+                due.pumps_deferred.load(Ordering::Relaxed),
                 late_lines.as_mut().map_or(0, LateLines::take_suppressed),
                 utc_ms(),
             );
