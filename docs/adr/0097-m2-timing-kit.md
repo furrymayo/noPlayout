@@ -22,7 +22,12 @@ compare runs.
    `REFERENCE=1`, `results/<host>-<UTC>/results.json` + `log.txt`, `DONE` last). The
    `RUN-*.command` wrappers in `scripts/kit/` (ALL, S1B, S1B-QUICK, S7B, S3-AND-FAULTS) are
    each one double-click: they `cd` to the kit and `exec` the script with the `SKIP_*` preset
-   and `REFERENCE=1` (except QUICK). Nothing else lives in a wrapper.
+   and `REFERENCE=1` (except QUICK). Nothing else lives in a wrapper. Two later wrappers bend
+   that rule on purpose and say so in their header: `RUN-S7A-LOADED.command` (2026-12-02) runs
+   the kill-mid-intro S7a kinds under `yes` CPU hogs it starts and stops itself (`REFERENCE=0`,
+   evidence only); `RUN-BENCH.command` (2026-12-02) is not a measurement at all but the menu
+   that puts the channel's NDI sources on the network for the D-010 switcher check and the
+   interop matrix (steps in the kit's `BENCH.md`), restarting the engine per layout/fill type.
 2. **Aqua rule.** The script records `launchctl managername`. `REFERENCE=1` outside an Aqua
    session is refused as evidence: the machine block's `label` says so, the console warns, and
    S7b runs without `--reference` (provisional). Numbers from an SSH or gateway session are

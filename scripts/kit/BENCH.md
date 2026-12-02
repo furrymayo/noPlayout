@@ -1,0 +1,71 @@
+# noPlayout M2 bench items (Caleb's desk)
+
+Two hands-on checks from PLAN M2 (task 10 and the done-when), both with `RUN-BENCH.command` on
+the mini. Neither is a timing measurement; run them at any time, with or without a show on.
+Write what you saw as a comment on the Kanban card (or tell Rayleigh) — a photo of the switcher's
+program output on the fringe test is worth more than words.
+
+## Setup
+
+1. Double-click `RUN-BENCH.command`. It starts the engine with the kit's renderer and output
+   process on channel "Main" and shows a menu. It comes up in **Separate Fill & Key, Shaped**
+   (D-010's default). The NDI sources are advertised on the mini's network interfaces:
+   - fill-key: `NOPLAYOUT Main FILL` and `NOPLAYOUT Main KEY` (KEY = the alpha as grey)
+   - fill-alpha: `NOPLAYOUT Main` (one BGRA source with alpha)
+2. `g` plays the alpha ramp (16 cells, white at alpha 17·i, plus the counter cells),
+   `l` the Basketball lower third (antialiased text, soft edges), `m` the matchup. `s` stops them.
+   `t`/`T` is the test pattern. `i` prints the NDI runtime state and the channel's sender rows
+   (state, rate, **receivers**).
+3. Switching layout or fill type (`1`–`4`) restarts the engine (a few seconds); play the graphic
+   again afterwards. `q` quits and stops everything. Logs: `results/bench-<UTC>/`.
+
+## A. D-010: Shaped vs Unshaped on the switcher (Separate Fill & Key)
+
+Question: with the switcher's **normal CG key setting** (the way the house CG is keyed today),
+does the default **Shaped** FILL key cleanly, or does **Unshaped** look right instead?
+
+1. Feed `NOPLAYOUT Main FILL` and `NOPLAYOUT Main KEY` to the switcher the same way the house CG
+   fill/key arrives (NDI→SDI converters or the switcher's NDI inputs), as an auto-select /
+   external key, with whatever key mode the CG normally uses. Don't change that mode for the
+   first look — the point is the default that just works.
+2. Menu `1` (Shaped, the default). `g` for the ramp, then `l` for the lower third. Key each over a
+   mid-grey or a busy camera background. Look at the ramp's cell edges and the text's antialiased
+   edges at 100 % on a monitor: **dark fringe** (edges darker than the fill) = fill is
+   premultiplied twice; **bright/light fringe or halo** = the key is being applied to an
+   un-premultiplied fill by a shaped-key setting.
+3. Menu `2` (Unshaped). `g`, `l` again. Same look.
+4. Record, per mode: clean / dark fringe / bright fringe, and the switcher's key mode name
+   (e.g. "Auto Select, Shaped on/off", "Additive/Linear"). If both look clean, Shaped stays the
+   default. If only Unshaped looks right at the normal setting, say so: the default flips before
+   M2 closes and the result goes into the E-009 ADR (PLAN M2 done-when).
+5. Optional: the test pattern (`t`) has hard edges only — a quick check that fill and key line up
+   (no 1-px offset between FILL and KEY).
+
+## B. Interop matrix on a second machine (PLAN task 10)
+
+Second machine with NDI Tools (Studio Monitor) and OBS + DistroAV on the same network.
+
+1. Menu `3` (Fill + Alpha, Unshaped — the default for that layout). `l` for the lower third.
+   - **Studio Monitor**: open `NOPLAYOUT Main`. Enable its alpha/checkerboard view or key it over
+     its background option; the text should sit cleanly on the background with no fringe. Note
+     what Studio Monitor says about the format (BGRA) and frame rate (59.94).
+   - **OBS + DistroAV**: add an NDI Source, pick `NOPLAYOUT Main`, put it over a colour or image
+     source. Clean edges = pass. If edges look wrong, try the source's premultiplied/straight
+     alpha toggle if DistroAV exposes one, and note which setting looked right.
+   - Back on the mini, `i`: each sender's `receivers` count should rise while a receiver is
+     connected and fall when it disconnects (PLAN done-when: the Health block's receiver count).
+2. Menu `1` (Separate Fill & Key, Shaped). `l`. In Studio Monitor open `NOPLAYOUT Main FILL` and
+   `NOPLAYOUT Main KEY` side by side: FILL = graphic over black, KEY = white text on black with
+   soft grey edges, both at 59.94, both moving together. In OBS, if DistroAV offers an external
+   key / fill+key pairing, key FILL with KEY and look for fringe; otherwise note "no fill+key
+   pairing in DistroAV" and move on.
+3. Record: receiver app and version, what rendered cleanly, any setting you had to change, and
+   the `i` receiver counts you saw.
+
+## If something refuses to start
+
+- `i` shows `"runtime":{"state":"missing"}` → the NDI runtime isn't where the output looks
+  (`/usr/local/lib/libndi.dylib` on this mini, 6.3.2 as of 2026-12-01). Tell Rayleigh.
+- The sources don't show up on the second machine → both machines on the same subnet (mDNS)? NDI
+  Access Manager on the receiving side can also pin the mini's address as a manual source.
+- The Terminal window closed → the engine is gone with it; just double-click again.
