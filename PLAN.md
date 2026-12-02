@@ -1205,7 +1205,8 @@ flags that need elapsed times ("startClock 1 min 12 s ago").
   reports `lagMs` (receipt time − `ts`) in its `Beat`, so Health can show per-page lag.
 - Up `Result{seq, instanceId, generation, statusCode, statusMessage?, currentStep?, payload?}`, `Beat{n, rafCount, lagMs,
   lastAppliedSeq, acceptedSeq?, outstanding?}` every 100 ms (the last two together or not at all, ADR 0079: the
-  contiguous accepted `seq` and the ≤ 16 seqs still running), `Synced{seq}`, `PageError{text}`.
+  contiguous accepted `seq` and the ≤ 16 seqs still running; the engine treats an inconsistent pair as neither),
+  `Synced{seq}`, `PageError{text}`.
 - Rev 3 (E-052, E-056): down `Checkpoint{instanceId, generation}` (authoritative page only) → up
   `CheckpointResult{instanceId, generation, frontierSeq, cutTs, state}` or `CheckpointDeferred{instanceId}` (not quiescent).
   A `Snapshot` layer carries `checkpoint?: {state, frontierSeq, cutTs}` and only the journal tail after it; tail and replay
