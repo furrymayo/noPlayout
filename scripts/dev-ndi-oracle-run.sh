@@ -53,16 +53,29 @@ RX=$!
 M=$(ctl import fixtures/frame-oracle | sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
 echo "load: $(ctl load 10 "$M")"
 echo "play: $(ctl play 10)"
-# Wait for the receiver: N + 120 frames at ≥ 50 Hz plus start-up.
-WAIT=$(( (FRAMES + 120) / 50 + 120 ))
+# Wait for the receiver: N + 120 frames at the row's rate plus start-up (a fixed "≥ 50 Hz"
+# budget killed every 25 and 29.97 row of kit run 20261202T170349Z at 422–484 s, 10 500 of
+# 15 120 frames in: four empty report.json). Also an engine watchdog: a shutdown that is not
+# honoured gets a kill, never an open-ended `wait`.
+case "$RATE" in
+  */*) WAIT=$(( (FRAMES + 120) * ${RATE#*/} / ${RATE%/*} + 120 )) ;;
+  *) WAIT=$(( (FRAMES + 120) / RATE + 120 )) ;;
+esac
 for _ in $(seq 1 $((WAIT * 2))); do kill -0 $RX 2>/dev/null || break; sleep 0.5; done
 if kill -0 $RX 2>/dev/null; then
-  echo "dev-ndi-oracle-run: the receiver did not finish within ${WAIT} s; killing it" >&2
+  echo "dev-ndi-oracle-run: the receiver did not finish within ${WAIT} s (rate $RATE, $FRAMES frames); killing it" >&2
   kill $RX 2>/dev/null
 fi
 wait $RX
 RC=$?
 curl -s -X POST -H "x-noplayout-token: oracle" "http://127.0.0.1:$PORT/api/v1/internal/shutdown" >/dev/null
+for _ in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 0.5; done
+if kill -0 $PID 2>/dev/null; then
+  echo "dev-ndi-oracle-run: the engine did not stop within 30 s of shutdown; killing it" >&2
+  kill $PID 2>/dev/null
+  sleep 2
+  kill -9 $PID 2>/dev/null
+fi
 wait $PID
 echo "engine exit $?"
 # The output's last 1 Hz counters, for the counter/oracle agreement check (§5.5).

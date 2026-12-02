@@ -119,7 +119,9 @@ if [ "$NDI_OK" = 1 ] && { [ "${SKIP_S1B:-0}" != 1 ] || [ "${SKIP_FAULTS:-0}" != 
       >"$file" 2>>"$log"
     rc=$?
     exec 7>&-
-    wait $spid
+    for _ in $(seq 1 20); do kill -0 $spid 2>/dev/null || break; sleep 0.5; done
+    kill $spid 2>/dev/null # a sender that outlives its stdin by 10 s is not waited for
+    wait $spid 2>/dev/null
     rm -f "$fifo"
     R=$(tail -1 "$file")
     case "$R" in "{"*) ;; *) echo "reference: $layout $fill $rate: no report (receiver exit $rc)"; rm -f "$file"; R='{}' ;; esac
@@ -242,15 +244,16 @@ if [ "${SKIP_S3:-0}" != 1 ]; then
   S3_SECONDS=${S3_SECONDS:-30}
   BENCH=$("$BIN/noplayout-output" --bench-monitor)
   echo "s3: bench $BENCH"
+  S3_PORT_BASE=18840
   start_channel() { # <index>; sets STARTED_PID
-    local i=$1 port=$((18840 + $1)) d="$TMPDIR/s3-$1"
+    local i=$1 port=$((S3_PORT_BASE + $1)) d="$TMPDIR/s3-$1"
     mkdir -p "$d"
     NOPLAYOUT_DATA_DIR="$d/data" NOPLAYOUT_UI_TOKEN="s3$i" NOPLAYOUT_NDI_NAME="NOPLAYOUT s3 $i $$" \
       RUST_LOG="info,noplayout_core::supervisor=debug" "$BIN/noplayout-engine" --port "$port" >"$d/engine.log" 2>&1 &
     STARTED_PID=$!
   }
   load_on_air_set() { # <index>
-    local port=$((18840 + $1)) d="$TMPDIR/s3-$1" layer=10
+    local port=$((S3_PORT_BASE + $1)) d="$TMPDIR/s3-$1" layer=10
     for _ in $(seq 1 100); do grep -q "PageLoaded" "$d/engine.log" && break; sleep 0.2; done
     sleep 2
     for g in bball-scorebug bball-ticker bball-sponsor-bug; do
@@ -264,7 +267,15 @@ if [ "${SKIP_S3:-0}" != 1 ]; then
     done
   }
   stop_channel() { # <index> <pid> <channels>
-    curl -s -X POST -H "x-noplayout-token: s3$1" "http://127.0.0.1:$((18700 + $1))/api/v1/internal/shutdown" >/dev/null
+    # Kit run 20261202T170349Z hung here for 2 h 46 m: the shutdown went to 18700+i while the
+    # engine listened on 18840+i, and the `wait` had no bound. One port base now, and a kill
+    # after 30 s whatever the reason.
+    curl -s -m 10 -X POST -H "x-noplayout-token: s3$1" "http://127.0.0.1:$((S3_PORT_BASE + $1))/api/v1/internal/shutdown" >/dev/null
+    for _ in $(seq 1 60); do kill -0 "$2" 2>/dev/null || break; sleep 0.5; done
+    if kill -0 "$2" 2>/dev/null; then
+      echo "s3: channel $1 engine did not stop within 30 s of shutdown; killing it"
+      kill "$2" 2>/dev/null; sleep 2; kill -9 "$2" 2>/dev/null
+    fi
     wait "$2" 2>/dev/null
     cp "$TMPDIR/s3-$1/engine.log" "$OUT/s3-$3ch-engine-$1.log" 2>/dev/null
     rm -rf "$TMPDIR/s3-$1"

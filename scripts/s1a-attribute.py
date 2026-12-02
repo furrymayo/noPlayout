@@ -21,13 +21,46 @@ pump_ago_ms), and each oracle event lists the late begin-frames within ±1.5 s o
 @<utc_ms>`) gives the row summary `renderer`: stats lines seen, late lines, their max, lines
 suppressed by the renderer's 20-per-second limit (so "no late line" means none, not "cut").
 
+S1b (receiver) runs are read the same way: when the folder holds `s1b-<format>-<mode>-<variant>/`
+row directories (`report.json` + `engine.log`, written by m2-timing.command; `results.json` may
+be absent after an interrupted run), each row's clock is anchored on the receiver's own wall
+stamps (`repeatAt: [[frame, unix_us], ...]`; the row needs at least one repeat, otherwise it has
+no anchor and only its counters are printed). The output's counters and the renderer's lines
+come from the row's engine.log exactly as for S1a.
+
 Usage: scripts/s1a-attribute.py <results-folder> [--json out.json] [--utc-offset -5]  (stdlib only)
 """
 import json, re, sys, os
 from datetime import datetime, timezone
 
 RUN = sys.argv[1]
-res = json.load(open(os.path.join(RUN, "results.json")))
+
+
+def load_rows(run):
+    """[(name, mode, rate_str, variant, report, anchor)] — anchor: ("dump", None) for S1a rows (the
+    row clock comes from the engine log's DumpComplete), ("receiver", t0_unix_s) for S1b rows."""
+    rows = []
+    rj = os.path.join(run, "results.json")
+    res = json.load(open(rj)) if os.path.exists(rj) else {}
+    for row in res.get("s1a", []):
+        name = f"s1a-{row['mode']}-{'60000' if row['rate'].startswith('60000') else '50'}-{row['variant']}"
+        rows.append((name, row["mode"], row["rate"], row["variant"], row["report"], ("dump", None)))
+    for d in sorted(os.listdir(run)):
+        if not d.startswith("s1b-") or not os.path.isfile(os.path.join(run, d, "report.json")):
+            continue
+        if os.path.getsize(os.path.join(run, d, "report.json")) == 0:
+            print(f"=== {d}: empty report.json (receiver killed before it judged), skipped", file=sys.stderr)
+            continue
+        rep = json.load(open(os.path.join(run, d, "report.json")))
+        # s1b-<format>-<mode>-<variant>: the variant may itself contain '-' (tc-pacer+pin).
+        _, _fmt, mode, variant = d.split("-", 3)
+        rx = rep.get("receiver", {})
+        rate = f"{rx.get('rateNum')}/{rx.get('rateDen')}" if rx.get("rateDen", 1) != 1 else str(rx.get("rateNum"))
+        P = rx["rateDen"] / rx["rateNum"]
+        anchors = [t_us / 1e6 - at * P for at, t_us in rep.get("repeatAt", [])]
+        t0 = sum(anchors) / len(anchors) if anchors else None
+        rows.append((d, mode, rate, variant, rep, ("receiver", t0)))
+    return rows
 
 RE_STATS = re.compile(
     r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z\s+DEBUG noplayout_core::supervisor: output stats "
@@ -107,19 +140,40 @@ def increments(stats, key):
 
 
 rows_out = []
-for row in res["s1a"]:
-    name = f"s1a-{row['mode']}-{'60000' if row['rate'].startswith('60000') else '50'}-{row['variant']}"
-    rep = row["report"]
-    num, den = (60000, 1001) if row["rate"].startswith("60000") else (50, 1)
+for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RUN):
+    row = dict(mode=mode, rate=rate_str, variant=variant)
+    if "/" in rate_str:
+        num, den = (int(x) for x in rate_str.split("/"))
+    else:
+        num, den = int(rate_str), 1
     P = den / num * 1000.0  # ms
     stats, pacer, dump, cef, late, rstats = parse_log(os.path.join(RUN, name, "engine.log"))
     judged = rep["frames"]
-    if dump is None:
-        print(f"=== {name}: no DumpComplete in engine.log (partial row?), skipped", file=sys.stderr)
-        continue
-    t_end, dump_frames = dump
-    warm = dump_frames - judged
-    t0 = t_end - dump_frames * P / 1000.0  # dump frame 0
+    if anchor_kind == "dump":
+        if dump is None:
+            print(f"=== {name}: no DumpComplete in engine.log (partial row?), skipped", file=sys.stderr)
+            continue
+        t_end, dump_frames = dump
+        warm = dump_frames - judged
+        t0 = t_end - dump_frames * P / 1000.0  # dump frame 0
+    else:
+        # Receiver anchor: judged frame 0 at the receiver's clock (NDI transit, a few ms, is
+        # inside every ±1.5 s window used below). t0 = row start = first warm-up frame, so t+
+        # offsets read like the S1a rows'.
+        warm = rep.get("receiver", {}).get("warmup", 120)
+        dump_frames = judged + warm
+        if anchor_t0 is None:
+            # No repeat → no receiver wall stamp. Fall back to the output's first 1 Hz line as an
+            # approximate row start (± a second): good enough to list counters, not to pin events.
+            print(f"=== {name}: no repeat → no receiver wall stamp; row clock approximated from the output's first stats line", file=sys.stderr)
+            if not stats:
+                print(f"=== {name}: no output stats either, skipped", file=sys.stderr)
+                continue
+            t0 = stats[0]["t"]
+            anchor_kind = "approx-output-start"
+        else:
+            t0 = anchor_t0 - warm * P / 1000.0
+        t_end = t0 + dump_frames * P / 1000.0
 
     def t_of(j):  # judged frame j → wall time
         return t0 + (j + warm) * P / 1000.0
@@ -286,12 +340,15 @@ for row in res["s1a"]:
                 repeats=rep["repeats"], ledger=repeat_ledger)
     rows_out.append(dict(
         row=name, mode=row["mode"], rate=row["rate"], variant=row["variant"], P_ms=round(P, 4),
-        judged=judged, warmup=warm, dump_frames=dump_frames, chromium_stderr=cef_events,
+        judged=judged, warmup=warm, dump_frames=dump_frames, clock_anchor=anchor_kind, chromium_stderr=cef_events,
         renderer=renderer, renderer_late=renderer_late, d038=d038,
         oracle=dict(repeats=rep["repeats"], skips=rep["skips"], tc_errors=rep["timecodeErrors"],
+                    key_tc_errors=rep.get("keyTimecodeErrors"),
                     step_errors=rep["stepErrors"], lag_band=rep["lagBandMs"], limit=rep["lagBandLimitMs"],
                     between_steps=rep["lagBandBetweenStepsMs"], p01p99=rep["lagBandP01P99Ms"],
-                    steps_total=rep["lagStepsTotal"], failures=rep["failures"]),
+                    steps_total=rep["lagStepsTotal"], failures=rep["failures"],
+                    arrival_gaps=rep.get("receiver", {}).get("arrivalGaps"),
+                    max_arrival_gap_ms=rep.get("receiver", {}).get("maxArrivalGapMs")),
         output=dict(held=held, superseded=superseded, slots_skipped=slots_skipped, late_max_us=late_max,
                     stale=stale, relocks=relocks, bursts=bursts,
                     paint_rate_min=round(min(paint_rates), 2) if paint_rates else None,
@@ -305,9 +362,11 @@ if "--json" in sys.argv:
 
 for r in rows_out:
     o, p = r["oracle"], r["output"]
-    print(f"\n=== {r['row']}  P={r['P_ms']} ms  judged {r['judged']} (warm-up {r['warmup']})")
+    print(f"\n=== {r['row']}  P={r['P_ms']} ms  judged {r['judged']} (warm-up {r['warmup']})  clock: {r['clock_anchor']}")
     print(f"  oracle: rep {o['repeats']} skip {o['skips']} tc {o['tc_errors']} step {o['step_errors']} "
-          f"band {o['lag_band']:.1f}/{o['limit']:.1f} between-steps {o['between_steps']:.1f} p01-99 {o['p01p99']:.1f} steps {o['steps_total']}")
+          f"band {o['lag_band']:.1f}/{o['limit']:.1f} between-steps {o['between_steps']:.1f} p01-99 {o['p01p99']:.1f} steps {o['steps_total']}"
+          + (f" | receiver: key tc {o['key_tc_errors']} arrival gaps {o['arrival_gaps']} (max {o['max_arrival_gap_ms']:.1f} ms)"
+             if o.get("arrival_gaps") is not None else ""))
     print(f"  output: held {p['held']} superseded {p['superseded']} slots_skipped {p['slots_skipped']} late_max {p['late_max_us']} us "
           f"stale {p['stale']} relocks {p['relocks']} bursts {p['bursts']} paint/s {p['paint_rate_min']}..{p['paint_rate_max']} late_max growth {p['late_growth']}")
     rr = r["renderer"]
