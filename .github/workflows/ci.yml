@@ -81,6 +81,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
+          # ADR 0078: only main saves (~1.3 GB per lane). Branch and PR copies pushed the repo
+          # past GitHub's 10 GB cache limit, and the evictions took the CEF caches with them.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: CEF cache
         id: cef-cache
@@ -89,10 +92,12 @@ jobs:
           path: target/cef
           key: cef-${{ runner.os }}-${{ runner.arch }}-${{ env.CEF_CACHE_VERSION }}
 
+      # ADR 0078: rust-cache's restore of target/ brings back target/cef as empty directories
+      # (its save keeps directories and drops their files). cef-dll-sys then finds
+      # $CEF_PATH/<version> present, skips its download and fails on the missing archive.json.
+      # Clear it so a CEF cache miss always exports into an empty directory.
       - name: Export CEF (cache miss)
         if: steps.cef-cache.outputs.cache-hit != 'true'
-        # rust-cache can restore an empty target/cef/<version>/<os_arch> left by the build
-        # script; cef-dll-sys then neither downloads nor finds archive.json. Start clean.
         run: |
           rm -rf target/cef
           cargo xtask cef

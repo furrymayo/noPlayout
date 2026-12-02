@@ -366,7 +366,15 @@ fn probe_case(p: &Paths, port: u16, name: &'static str, which: Probe) -> Case {
 /// One injection of `kind` through the timing machinery, asserted functionally only.
 fn injected(p: &Paths, kind: Kind, port: u16, name: &'static str) -> Case {
     // Its own engine dir: the kind's series dir would lose its engine log to this run.
-    let s = super::series_in(p, &format!("case-{}", kind.label()), kind, 1, port, false);
+    let s = super::series_in(
+        p,
+        &format!("case-{}", kind.label()),
+        kind,
+        1,
+        port,
+        false,
+        kind == Kind::KillMidIntro,
+    );
     let run = &s["runs"][0];
     if let Some(why) = k2g_not_exercised(run) {
         let mut c = pending(name, &why);
@@ -386,10 +394,16 @@ fn injected(p: &Paths, kind: Kind, port: u16, name: &'static str) -> Case {
     if kind != Kind::K2gStatic && !run["outageMs"].is_f64() {
         f.push(format!("the picture was not restored: {run}"));
     }
+    let mut info = run.clone();
+    if kind == Kind::KillMidIntro && run["record"] == "K2g" {
+        info["acceptedRecord"] = json!(
+            "K2g: the 250 ms paint probe beat the render-process-terminated event (starved runner); judged as K2 on the warm path"
+        );
+    }
     Case {
         name,
         failures: f,
-        info: run.clone(),
+        info,
     }
 }
 
@@ -730,6 +744,9 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
         ));
         // ADR 0079: a kill 800 ms into the matchup's ≈ 1.4 s intro is still a warm promotion,
         // the interrupted play commits 200 / step 0 from the promoted page, the picture is live.
+        // kill-mid-intro-k2 also accepts a K2g record (review S2 of PR #9): on a starved runner
+        // the 250 ms paint probe can beat the render-process-terminated event; the S7a series
+        // stays strict.
         // k3a-mid-intro: the active alone stalled 800 ms into a 4 s intro (`long-intro`); D-030's
         // watch ends K3a with the standby beating and still mid-intro, promoted warm, nothing
         // quarantined. Its detection is ~1.5 s of silence by design (S7a line 2,000 ms; cases

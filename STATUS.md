@@ -151,8 +151,8 @@ are unchanged; a poison action stops the standby's beats, so it is never eligibl
 unit tests (core: eligibility, `in_flight`, promotion mid-action commits the promoted page's own
 200 / `currentStep`; web: the beat fields), by the new conformance cases
 `recovery/kill-mid-intro-{k2,k1}` (K2/K1 800 ms into the matchup intro: warm, play 200 at
-step 0, picture live) and by the new S7a kind `kill-mid-intro` (K2, ×20 in the kit). **Pending
-(D-027):** one M2-mini reference S7a run with the new kind; Windows/Linux injection stays
+step 0, picture live) and by the new S7a kind `kill-mid-intro` (K2, ×20 in the kit).
+Windows/Linux injection stays
 pending (D-019). Watch items from the rework D gate: (3) K3b's worst case on the first-beat
 allowance path (≈ 2.1 s) is now stated in PLAN §2.13.1 and ADR 0079; (4) `k3b_step`'s
 "recovered" wording fixed (`Cleared`, "within its beat deadline again"); (2) rule B not adopted

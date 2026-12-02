@@ -182,6 +182,9 @@ pub struct Env {
 /// What woke the supervisor; pass it to [`Supervisor::handle`].
 pub struct Wake(Woke);
 
+// `Launched` carries a whole `Renderer` (its `ChildHandle` gained `hello_after`, ADR 0078); a
+// wake is built once per select-loop turn and consumed at once, so its size doesn't matter.
+#[allow(clippy::large_enum_variant)]
 enum Woke {
     Tick,
     ActiveExit,

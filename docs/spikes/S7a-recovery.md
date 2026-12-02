@@ -61,7 +61,9 @@ listed helper it still finds and tolerates the missing ones (noted on stderr and
 `goneAtKill` / `killedPids` in the run's `interrupted`); it errors the run only when none was
 left to kill (no injection), and it fails the run as an engine finding when a supervisor record
 arrived between the listing and `t0` (`recordsBeforeInjection`): the active page's renderer
-ended on its own before the injection. From the kit, `S7A_KEEP_LOGS=1` copies each S7a engine's
+ended on its own before the injection. That record check covers all three mid-intro kinds
+(`kill-mid-intro-k1` and `k3a-mid-intro` too; the K3a injection's own record comes ≈ 1.5 s after
+`t0`). From the kit, `S7A_KEEP_LOGS=1` copies each S7a engine's
 log into the results folder (`s7a-engine-<kind>.log`) so such a run can be read back.
 
 Receiver checks (ADR 0068) crop the score and clock regions and compare them with a never-killed
@@ -178,7 +180,7 @@ recovery and no false `PaintStall`. All 16 functional cases below passed.
 | Case | What it checks |
 |---|---|
 | `k2-render-process-kill`, `k2g-gpu-stall-raf-advancing`, `k2g-gpu-stall-raf-stopped` | one warm promotion each, the picture restored (unix only; on linux the two K2g cases are `pending (D-019)`: software OSR answers the probe from its cached frame, D-025 (1), ADR 0069) |
-| `kill-mid-intro-k2`, `kill-mid-intro-k1` | K2 / K1 800 ms into the matchup's ≈ 1.4 s intro: warm, the interrupted `playAction` committed 200 at step 0 by the promoted page, the picture live; the run proves the play was still unanswered at the kill (`playPendingAtKill`) and the standby still before it (unix only; ADR 0079) |
+| `kill-mid-intro-k2`, `kill-mid-intro-k1` | K2 / K1 800 ms into the matchup's ≈ 1.4 s intro: warm, the interrupted `playAction` committed 200 at step 0 by the promoted page, the picture live; the run proves the play was still unanswered at the kill (`playPendingAtKill`) and the standby still before it (unix only; ADR 0079). `kill-mid-intro-k2` also accepts a `K2g` record, flagged as `acceptedRecord` in its info: on a starved runner the 250 ms paint probe can beat the render-process-terminated event (CI macos-x64, review S2 of PR #9); the S7a series stays strict |
 | `k3a-mid-intro` | `hang 3000` on the active alone 800 ms into the `long-intro` fixture's 4 s intro (ADR 0079 × D-030): K3a with the play outstanding on both pages opens the 1 s watch, the standby keeps beating, the watch ends **K3a, warm** onto the standby still mid-intro; play 200 at step 0, nothing quarantined, picture live. Detection ≈ 1.5 s of silence by design (D-030), so the case asserts no timing; the S7a kind `k3a-mid-intro` is judged on the 2,000 ms mid-action K3a line (PLAN §2.13.5). The matchup is too short for this case: at 800 ms in, its standby copy finishes (≈ 1.4 s) before the window ends and K3a is ruled on "standby past the action", which the old rule promoted too (unix only) |
 | `poison-action` (recovery mode) | `[K3b/cold]`, or on a paints-first host `[K2g\|K3a/warm, K3b/cold]` with the K3b failing the promoted copy; `showMessage` on layer 10 quarantined and flagged, the graphic answers, nothing replays (ADR 0067, 0069) |
 | `probe-static-declared-exact` | declared `time: none` → Exact after the rebuild, unflagged second kill |

@@ -122,6 +122,8 @@ pub struct ChildHandle {
     pub kind: Kind,
     pub pid: Option<u32>,
     pub hello: Hello,
+    /// Time from spawn to a valid `Hello` (start-up margin against `Kind::hello_timeout`).
+    pub hello_after: Duration,
     cmd: mpsc::Sender<Cmd>,
     events: std::sync::Mutex<Option<mpsc::UnboundedReceiver<noplayout_proto::Event>>>,
     exited: tokio::sync::watch::Receiver<bool>,
@@ -271,7 +273,18 @@ pub async fn launch(
     spec: Launch,
     slot: Arc<RwLock<ChildHealth>>,
 ) -> Result<ChildHandle, LaunchError> {
-    let result = launch_inner(&spec, &slot).await;
+    let hello_timeout = spec.kind.hello_timeout();
+    launch_within(spec, slot, hello_timeout).await
+}
+
+/// [`launch`] with a `Hello` bound other than the kind's. Only the self-test's cold-start check
+/// uses it (ADR 0078); the supervisor always launches with [`Kind::hello_timeout`].
+pub async fn launch_within(
+    spec: Launch,
+    slot: Arc<RwLock<ChildHealth>>,
+    hello_timeout: Duration,
+) -> Result<ChildHandle, LaunchError> {
+    let result = launch_inner(&spec, &slot, hello_timeout).await;
     if let Err(e) = &result {
         let state = match e {
             LaunchError::Missing { .. } => ChildState::Missing,
@@ -290,6 +303,7 @@ pub async fn launch(
 async fn launch_inner(
     spec: &Launch,
     slot: &Arc<RwLock<ChildHealth>>,
+    hello_timeout: Duration,
 ) -> Result<ChildHandle, LaunchError> {
     let kind = spec.kind.label();
     if !spec.exe.is_file() {
@@ -329,10 +343,10 @@ async fn launch_inner(
         .kill_on_drop(true)
         .spawn()
         .map_err(|source| LaunchError::Spawn { kind, source })?;
+    let spawned = Instant::now();
     let pid = process.id();
     tracing::info!(kind, pid, exe = %spec.exe.display(), "launched");
 
-    let hello_timeout = spec.kind.hello_timeout();
     let connected = tokio::select! {
         r = tokio::time::timeout(hello_timeout, accept_hello(&listener, &token, kind)) => match r {
             Ok(r) => r?,
@@ -344,6 +358,7 @@ async fn launch_inner(
         }
     };
     drop(listener);
+    let hello_after = spawned.elapsed();
     let (stream, hello) = connected;
 
     health::update(slot, |h| {
@@ -383,6 +398,7 @@ async fn launch_inner(
         kind: spec.kind,
         pid,
         hello,
+        hello_after,
         cmd: cmd_tx,
         events: std::sync::Mutex::new(Some(events_rx)),
         exited: exit_rx,
