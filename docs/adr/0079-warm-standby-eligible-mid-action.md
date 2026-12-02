@@ -186,3 +186,36 @@ supervisor changes for this.
 
 Revert the PR. Older pages already fall back to today's rule, so a partial rollback (engine only) is
 also safe.
+
+## Corrections after the merge (2026-12-01)
+
+PR #9 merged this ADR, so the text above is not rewritten; two statements in it are corrected here
+(cold review of PR #9, findings S1 and N2). Code read: `supervisor.rs` on main at 17192d6 (`check`,
+`k3b_step`, `fail`, `poison`, `promotable`, `LOOP_WINDOW`, `COLD_BACKOFF`).
+
+- **"Risk accepted" (K3a, K3b and D-030): the double-fault timeline is longer than that bullet says.**
+  A poison action that freezes the standby a little later than the active goes like this:
+  1. The active freezes. The standby still beats at the end of D-030's window, so the watch ends K3a
+     and the standby is promoted warm, ≈ 1.5 s into the active's silence.
+  2. `fail()` resets the promoted renderer's `since` (`sb.since = Instant::now()`), and `check`'s
+     `stalled` needs `BEAT_DEADLINE_LOADING` (2 s) since then: the first-beat allowance applies again.
+     When the poison freezes the new active, K3a cannot be ruled on it for ≈ 2 s after the promotion,
+     and K4 does not see a JS-thread hang.
+  3. The stall is seen ≈ 2 s after the promotion. If the fresh standby's page is on the bus and has
+     not applied the action, D-030's watch opens again (up to 1 s more); otherwise it is K3a at once.
+     A K3a there repeats the promoted kind inside `LOOP_WINDOW` (10 s), so the loop guard sends it cold
+     after its first back-off (`COLD_BACKOFF[0]`, 2 s), without quarantine. A K3b ruling from that
+     second watch goes cold at once with the action quarantined (`poison`; K3b is not the kind that
+     was promoted, so the loop guard does not hold it back).
+
+  So the output holds the last frame ≈ 1.5 s (D-030's window) + ≈ 2 s (the allowance) + the cold
+  restore, plus the 2 s back-off on a K3a ruling and up to 1 s if the second watch opens; under the old
+  rule it was ≈ 1.5 s + the cold restore (≈ 0.33 s on the mini). The trade stands: the alternative,
+  refusing warm promotion during any long animation, costs ≈ 300 ms of outage on every real crash in
+  an intro, which is far more common than a delayed poison.
+- **Consequences, `k3a-mid-intro` bullet: the 1.5 s is D-030's, not this rule's.** "On air this is the
+  cost of the rule … ≈ 1.5 s instead of ≈ 0.5 s" reads as if this ADR added a second. It did not. Read
+  it as: on air this is the cost of D-030's window, which this rule turns into a warm promotion: a
+  renderer hang during an outstanding action holds the last frame ≈ 1.5 s (the old rule waited the
+  same window out and then went cold) (mini, 20/20 warm: outage p50 1,496 / max 1,565 ms). PLAN
+  §2.13.5 already attributes the ≈ 1.5 s to D-030's watch and is unchanged.
