@@ -858,6 +858,8 @@ pub struct RunResult {
     /// The kill-mid-intro kinds: the interrupted `play`'s committed result (`statusCode`,
     /// `currentStep`) and the matchup instance's state afterwards, as the engine reports them.
     pub interrupted: Option<Value>,
+    /// The kind of the supervisor record the run observed (`K2`, `K2g`, …), if any.
+    pub record: Option<String>,
 }
 
 /// The dumped slots around an injection (see [`RunResult::trace`]).
@@ -892,6 +894,7 @@ impl RunResult {
             "error": self.error,
             "paintsAfterStop": self.paints_after_stop,
             "interrupted": self.interrupted,
+            "record": self.record,
             "trace": self.trace,
         })
     }
@@ -1011,8 +1014,8 @@ pub fn ready_for(ch: &mut Channel, kind: Kind, last: Option<Instant>) -> Result<
     }
 }
 
-/// One injection and its measurement.
-pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
+/// One injection and its measurement. `k2g_ok`: see [`record_matches`].
+pub fn run_once(ch: &mut Channel, kind: Kind, k2g_ok: bool) -> RunResult {
     let mut r = RunResult::default();
     let before = ch.sup();
     r.indicator = before["standbyIndicator"].as_str().unwrap_or("").to_owned();
@@ -1028,15 +1031,30 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
             return r;
         }
     };
-    measure(ch, kind, t0, stopped, &mut r);
+    measure(ch, kind, t0, stopped, k2g_ok, &mut r);
     if let Some(i) = interrupted {
         judge_mid_intro(ch, kind, &mut r, i, t0);
     }
     r
 }
 
+/// Whether a supervisor record of kind `rec` answers an injection of `kind`: the kind's own
+/// record, or (`k2g_ok`, the `recovery/kill-mid-intro-k2` case only) `K2g` for
+/// `kill-mid-intro`, since on a starved runner the 250 ms paint probe can beat the
+/// render-process-terminated event. The S7a series passes `false` and stays strict.
+fn record_matches(kind: Kind, rec: &str, k2g_ok: bool) -> bool {
+    rec == kind.record() || (k2g_ok && kind == Kind::KillMidIntro && rec == "K2g")
+}
+
 /// The record, then 2 s of correct picture after the restore (≤ 15 s for a cold restore).
-fn measure(ch: &mut Channel, kind: Kind, t0: u64, stopped: Option<u32>, r: &mut RunResult) {
+fn measure(
+    ch: &mut Channel,
+    kind: Kind,
+    t0: u64,
+    stopped: Option<u32>,
+    k2g_ok: bool,
+    r: &mut RunResult,
+) {
     let n = ch.sup()["records"].as_array().map_or(0, |a| {
         a.iter()
             .filter(|x| x["detectedNs"].as_u64() < Some(t0))
@@ -1066,7 +1084,8 @@ fn measure(ch: &mut Channel, kind: Kind, t0: u64, stopped: Option<u32>, r: &mut 
         }
         return;
     }
-    if rec["kind"] != kind.record() {
+    r.record = rec["kind"].as_str().map(str::to_owned);
+    if !record_matches(kind, r.record.as_deref().unwrap_or(""), k2g_ok) {
         r.error = Some(format!("expected a {} record, got {rec}", kind.record()));
     }
     r.path = rec["path"].as_str().map(str::to_owned);
@@ -1114,11 +1133,13 @@ pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) ->
         runs,
         port,
         reference,
+        false,
     )
 }
 
 /// [`series`] with the engine in `p.work/<sub>`: a case's one-run series must not share the
-/// kind's series dir, or its engine log replaces the series' (`S7A_KEEP_LOGS`).
+/// kind's series dir, or its engine log replaces the series' (`S7A_KEEP_LOGS`). `k2g_ok`: see
+/// [`record_matches`] (`true` only for the `recovery/kill-mid-intro-k2` case).
 pub fn series_in(
     p: &Paths,
     sub: &str,
@@ -1126,6 +1147,7 @@ pub fn series_in(
     runs: usize,
     port: u16,
     reference: bool,
+    k2g_ok: bool,
 ) -> Value {
     let mut rows = Vec::new();
     let mut results = Vec::new();
@@ -1142,7 +1164,7 @@ pub fn series_in(
                         setup_error = Some(e);
                         break;
                     }
-                    let r = run_once(&mut ch, kind);
+                    let r = run_once(&mut ch, kind, k2g_ok);
                     last = Some(Instant::now());
                     eprintln!(
                         "s7a: {} run {}/{runs}: detected {:?} ms, outage {:?} ms, path {:?}{}",
@@ -1427,7 +1449,35 @@ mod tests {
 
 #[cfg(test)]
 mod fail_line_tests {
-    use super::Kind;
+    use super::{Kind, record_matches};
+
+    /// Review S2 (PR #9): `kill-mid-intro`'s conformance case accepts a `K2g` record (the paint
+    /// probe beat the render-process-terminated event); the S7a series and every other kind stay
+    /// strict.
+    #[test]
+    fn record_matching_accepts_k2g_only_for_the_kill_mid_intro_case() {
+        for k in Kind::KNOWN {
+            for ok in [false, true] {
+                assert!(
+                    record_matches(k, k.record(), ok),
+                    "{} own record",
+                    k.label()
+                );
+                assert!(!record_matches(k, "K9", ok), "{} unknown record", k.label());
+            }
+        }
+        assert!(record_matches(Kind::KillMidIntro, "K2g", true));
+        assert!(
+            !record_matches(Kind::KillMidIntro, "K2g", false),
+            "the S7a series stays strict"
+        );
+        assert!(
+            !record_matches(Kind::K2, "K2g", true),
+            "plain K2 stays strict"
+        );
+        assert!(!record_matches(Kind::KillMidIntroK1, "K2g", true));
+        assert!(!record_matches(Kind::KillMidIntro, "K1", true));
+    }
 
     /// PLAN §2.13.5: every warm kind that is judged has its line, `k3a-mid-intro` included
     /// (K3a line + D-030's 1 s window, ADR 0079); K2/K2g/cold are recorded only.
