@@ -160,7 +160,8 @@ pub enum HostUp {
         /// ADR 0079: the page's contiguous accepted seq (`lastAppliedSeq` while it replays a
         /// snapshot), with `outstanding`: the seqs in `(lastAppliedSeq, acceptedSeq]` whose method
         /// has not resolved (ascending, at most 16). Both or neither: an older page, or one with
-        /// more than 16 outstanding, sends neither and gets the applied-seq rule.
+        /// more than 16 outstanding, sends neither and gets the applied-seq rule; the engine
+        /// treats an inconsistent pair as neither.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         accepted_seq: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

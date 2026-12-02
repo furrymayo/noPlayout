@@ -911,3 +911,54 @@ fn promotion_mid_action_commits_the_promoted_pages_live_result() {
     s.remove_incarnation(a);
     assert_eq!(lost_seqs(&out), vec![p]);
 }
+
+fn beat(applied: u64, accepted: Option<u64>, outstanding: Option<Vec<u64>>) -> HostUp {
+    HostUp::Beat {
+        n: 1,
+        raf_count: 1,
+        lag_ms: 0.0,
+        last_applied_seq: applied,
+        accepted_seq: accepted,
+        outstanding,
+    }
+}
+
+/// ADR 0079, review S3 of PR #9: a beat's `(acceptedSeq, outstanding)` is stored only when it is
+/// consistent with its `lastAppliedSeq`; an inconsistent pair is stored as neither, which gives
+/// the applied-seq rule (as for an older page).
+#[test]
+fn an_inconsistent_beat_progress_pair_is_stored_as_neither() {
+    let mut s = ch();
+    active(&mut s, 1);
+    let mut stored = |applied: u64, accepted: u64, outstanding: Vec<u64>| {
+        s.page(1, beat(applied, Some(accepted), Some(outstanding)));
+        let p = s.pages().into_iter().find(|p| p.conn_id == 1).unwrap();
+        p.accepted_seq.zip(p.outstanding)
+    };
+    assert_eq!(stored(5, 8, vec![6, 8]), Some((8, vec![6, 8])));
+    assert_eq!(
+        stored(5, 5, vec![]),
+        Some((5, vec![])),
+        "nothing outstanding, accepted == applied"
+    );
+    let max = OUTSTANDING_MAX as u64;
+    let full: Vec<u64> = (6..6 + max).collect();
+    assert_eq!(
+        stored(5, 5 + max, full.clone()),
+        Some((5 + max, full)),
+        "16 outstanding is allowed"
+    );
+    let bad: [(&str, u64, u64, Vec<u64>); 6] = [
+        ("acceptedSeq < lastAppliedSeq", 5, 4, vec![]),
+        ("17 outstanding", 5, 6 + max, (6..7 + max).collect()),
+        ("not ascending", 5, 8, vec![8, 6]),
+        ("a duplicate", 5, 8, vec![6, 6]),
+        ("a seq ≤ lastAppliedSeq", 5, 8, vec![5, 6]),
+        ("a seq > acceptedSeq", 5, 8, vec![6, 9]),
+    ];
+    for (why, applied, accepted, outstanding) in bad {
+        // A consistent beat first, so `None` shows the bad one replaced it.
+        assert!(stored(5, 6, vec![6]).is_some());
+        assert_eq!(stored(applied, accepted, outstanding), None, "{why}");
+    }
+}

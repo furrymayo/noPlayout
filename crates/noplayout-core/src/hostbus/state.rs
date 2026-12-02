@@ -173,6 +173,22 @@ pub const DEADLINE_ACTION: std::time::Duration = std::time::Duration::from_secs(
 pub const LOST_STATUS: u16 = 504;
 pub const LOST_MESSAGE: &str = "renderer lost before result";
 
+/// ADR 0079: the most `outstanding` seqs a beat carries (the page's `OUTSTANDING_MAX`).
+pub const OUTSTANDING_MAX: usize = 16;
+
+/// Whether a beat's `(acceptedSeq, outstanding)` pair is consistent with its `lastAppliedSeq`
+/// (review S3 of PR #9): `acceptedSeq ≥ lastAppliedSeq`, at most [`OUTSTANDING_MAX`] seqs,
+/// strictly ascending, each in `(lastAppliedSeq, acceptedSeq]`. An inconsistent pair is stored
+/// as neither, which gives the applied-seq rule (the same as an older page).
+fn valid_progress(last_applied: u64, accepted: u64, outstanding: &[u64]) -> bool {
+    accepted >= last_applied
+        && outstanding.len() <= OUTSTANDING_MAX
+        && outstanding.windows(2).all(|w| w[0] < w[1])
+        && outstanding
+            .iter()
+            .all(|&s| last_applied < s && s <= accepted)
+}
+
 /// Side effects the actor performs after a state step.
 #[derive(Debug, Default)]
 pub struct Out {
@@ -1232,8 +1248,11 @@ impl ChannelState {
             } => {
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.last_beat = Some((n, lag_ms, last_applied_seq));
-                    // Both fields or neither (ADR 0079); a beat with one of them is an older rule.
-                    c.progress = accepted_seq.zip(outstanding);
+                    // Both fields or neither (ADR 0079); a beat with one of them is an older rule,
+                    // and an inconsistent pair is treated as neither too (`valid_progress`).
+                    c.progress = accepted_seq
+                        .zip(outstanding)
+                        .filter(|(a, o)| valid_progress(last_applied_seq, *a, o));
                     c.beat_at = std::time::Instant::now();
                 }
             }
@@ -1513,7 +1532,9 @@ pub struct PageView {
     pub last_applied_seq: Option<u64>,
     /// ADR 0079: the last beat's `acceptedSeq` and `outstanding` seqs, when it carried them (both
     /// or neither). `acceptedSeq` is the contiguous seq the page has accepted live; `outstanding`
-    /// the ones in `(lastAppliedSeq, acceptedSeq]` whose method has not resolved.
+    /// the ones in `(lastAppliedSeq, acceptedSeq]` whose method has not resolved. An inconsistent
+    /// pair (more than 16, not ascending, a seq outside `(lastAppliedSeq, acceptedSeq]`, or
+    /// `acceptedSeq < lastAppliedSeq`) is stored as neither.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accepted_seq: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
