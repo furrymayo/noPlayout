@@ -20,7 +20,7 @@
 # S1B_MODE (A|B, the mode for the eight-format pass; default A), S1B_VARIANTS (space-separated
 # pacing variants to run every S1b row under, ADR 0085/0087, the same tokens as the M1 kit's
 # S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with optional `+pin` and `+guard` (ADR 0104, the
-# CEF pump guard, off by default); default `qos`, the
+# CEF pump guard, off by default); default `tc-pacer+pin`, the variant S1a run 3 chose (0 slot skips, 0 timecode in all 8 rows; the engine's own default stays `qos`, not decided here); `S1B_VARIANTS=qos` runs the
 # engine's defaults; e.g. `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and
 # records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuardUs` per row; S7b and the fault check always run the
 # default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), SKIP_S7B=1,
@@ -182,7 +182,7 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"geometryNote\":$(json_str "$note"),\"report\":$R}")
     mv "$TMPDIR/np-ndi-oracle-$mode" "$OUT/s1b-${label// /_}-$mode-$variant" 2>/dev/null
   }
-  for variant in ${S1B_VARIANTS:-qos}; do
+  for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     rt=${variant%%+*}
     pin=0 guard=0
     case "$variant" in *+pin*) pin=1 ;; esac

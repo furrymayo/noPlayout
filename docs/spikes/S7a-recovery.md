@@ -153,6 +153,57 @@ recovery path nothing measurable. This run predates the merge of main 78160a0 (A
 the branch; D-027 asks for a fresh mini S7a on the merged head before PR #7 merges (folded into
 RUN-ALL).
 
+## D-027 run on the merged head: M2 Mac mini, 2026-12-02, binding for the kinds that completed
+
+Kit `m1-91-g12fa36a` (PR #7 head 12fa36a: main 78160a0 / ADR 0079 merged, ADR 0104), 2026-12-02
+16:11 UTC, first step of `RUN-ALL.command` (`REFERENCE=1`, Aqua, `S7A_KEEP_LOGS=1`). Results:
+`docs/spikes/results/s7a-m2mini-20261202T161131Z.json`; engine logs kept at
+`~/OrgWork/engineering/t_39294c1e/` (not in the repo). 18/18 functional cases, no gap over
+100 ms anywhere, the 600 s static-scene control 0 recoveries (9–10 paints a second, 36,015 slots).
+
+| Kind | Runs | Path | Detect p50 / max (ms) | t0→t1 p50 / p95 / max (ms) | Held slots max | Fail line | Verdict |
+|---|---|---|---|---|---|---|---|
+| K1 | 20/20 | warm ×20 | 10 / 13 | 14 / 20 / 24 | 0 | 500 | **pass** |
+| K2 | 20/20 | warm ×20 | 11 / 16 | 21 / 25 / 26 | 0 | — | recorded |
+| K2g (rAF advancing) | 20/20 | warm ×20 | 360 / 369 | 372 / 378 / 378 | 21 | — | recorded |
+| K2g (rAF stopped) | 20/20 | warm ×20 | 347 / 606 | n/a (static picture) | 0 | — | recorded (run-1 606 ms = the D-026 grace, as before) |
+| K3a | 20/20 | warm ×20 | 509 / 558 | 514 / 561 / 564 | 31 | 1,000 | **pass** |
+| K4 | 20/20 | warm ×20 | 614 / 765 | 619 / 736 / 778 | 45 | 1,000 | **pass** |
+| cold (`NOPLAYOUT_STANDBY=0`) | 20/20 | cold ×20 | 7 / 13 | 303 / 315 / 315 | 18 | — | recorded |
+| kill-mid-intro (ADR 0079) | 19/20 | warm ×19, **1 error** | 13 / 16 | 16 / 27 / 28 | 0 | 500 | **FAIL (1 error)** |
+
+Every kind within a few ms of 20261201T221040Z. **The kill-mid-intro error is attributed from the
+kept series log** (`s7a-engine-s7a-kill-mid-intro.log`); an error of this shape was seen before
+(the t_8ef3c83e investigation) with no log kept:
+
+- Run 1 of the series, the first `play` of the matchup graphic in a renderer launched 5 s
+  earlier. The harness listed the active renderer's render helpers (pids 29118/29119 under
+  29111) before the `play`, waited `MID_INTRO` (800 ms), then found nothing to kill: "every
+  listed render pid had exited before the kill; 0 process(es) under pid 29111".
+- The engine log says why: at 16:41:51.935, before the harness's kill, the output reported
+  `PaintStall inc 1 probe 11: oldest unanswered 255 ms ago, last paint 368 ms ago, slots
+  skipped 2` and the supervisor fired **K2g on its own** ("paints stopped reaching the ring
+  inc=1"), promoted the standby warm (`new_inc=2`) and killed renderer 29111 (no grace, SIGKILL).
+  Runs 2–20 then kill a renderer that has already played the graphic once: K2 ×19, all warm,
+  max 28 ms.
+- So the error is not a harness race or an ADR 0079 commit-path fault: it is a **~370 ms paint
+  stall on a cold renderer's first play of the matchup intro**, long enough for K2g (probe
+  unanswered > 250 ms), and the engine recovered warm. The likeliest stall is the page decoding
+  the package's assets at `play` (not traced; a renderer trace of a first play would settle it).
+  On air this reads as a short freeze at the first play after a start plus a warm promotion
+  (~370 ms of held slots). Not a fail-line change: the kind's line stands at 500 ms and runs
+  2–20 are inside it.
+- Options, for Caleb (PLAN §8.1, this is the renderer's first-load behaviour, not an engine
+  defect): (1) harness: a priming `play`/`stop` of the matchup before run 1 of every kind, so
+  the series measures the steady state (the cold first-play then needs its own named check);
+  (2) engine: pre-render on `load`, i.e. have the page run the intro's first frame off-air when
+  a graphic is loaded, so `play` finds decoded assets; (3) accept and document the first-play
+  stall as a known cold-start cost. Recommendation: (1) now, (2) as an M3 candidate; no
+  threshold change.
+
+The S1b/faults/S3/S7b part of this RUN-ALL was interrupted (S1b report, S3 hang): see
+`S1b-receiver-pacing.md` §"Reference run 1".
+
 ## Loaded check: the kill-mid-intro kinds under CPU load (planned, evidence only)
 
 Why: since ADR 0079 landed, 7 of 14 macos-x64 CI attempts failed a `kill-mid-intro*` case, in

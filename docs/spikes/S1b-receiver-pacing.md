@@ -1,6 +1,8 @@
 # S1b: receiver-level pacing, mode A vs mode B through NDI (PLAN §5.6, M2 task 8)
 
-Status: **harness built; results pending the reference run.** The binding runs are 10 minutes
+Status: **harness built; reference run 1 (2026-12-02, variant `qos`) interrupted: 7 of 12 rows
+reported, every residual event attributed (§"Reference results"), harness defects fixed; the
+binding run under `tc-pacer+pin` is pending.** The binding runs are 10 minutes
 per row on the M2 Mac mini (D-020) from the kit's `RUN-S1B.command` in Caleb's Aqua session.
 A 2-minute function check from an SSH session on the mini is below; its timing numbers are
 not evidence (PLAN §5.7, AGENTS.md: headless shells coalesce timers). Windows and Linux:
@@ -39,7 +41,7 @@ reference runs the absolute rule, and its report says so.
 
 Rows (ADR 0097): A and B at 59.94 and 50, 10 minutes each (35,964 / 30,000 frames), then the
 eight formats of §2.10.1 in `S1B_MODE` (default A), the whole set once per pacing variant in
-`S1B_VARIANTS` (default `qos` only; ADR 0087 §3). Until M4's settings store the channel
+`S1B_VARIANTS` (default `tc-pacer+pin` since reference run 1: the variant S1a run 3 chose; `qos` is still the engine default, ADR 0087 §3). Until M4's settings store the channel
 format is 1080p, so the 2160p rows run at 1080p geometry and say so (`geometryNote`,
 `TODO(M4)`); they are information about the rate, never a 2160p pass.
 
@@ -50,7 +52,7 @@ format is 1080p, so the 2160p rows run at 1080p geometry and say so (`geometryNo
 scripts/dev-ndi-oracle-run.sh B 6000`, with `ALPHA_REF=<ref report>` for the differential
 round trip.
 
-`S1B_VARIANTS` (default `qos`): the pacing variants of ADRs 0085–0087, the same tokens and the
+`S1B_VARIANTS` (default `tc-pacer+pin`; the S7b and fault rows stay on the engine default `qos`): the pacing variants of ADRs 0085–0087, the same tokens and the
 same mapping as the M1 kit's `S1A_VARIANTS` (`qos` | `tc-pacer` | `tc-both`, each with an optional
 `+pin`; `<rt-policy>` → `NOPLAYOUT_RT_POLICY`, `+pin` → `NOPLAYOUT_CEF_PIN_FRAMES=1`). Every S1b
 row (the four A/B rows and the eight-format pass) runs once per token and records `variant`,
@@ -108,7 +110,95 @@ the top level. The injected-fault tests still set the row aside so detectors sta
 
 ## Reference results
 
-Pending the reference run (`RUN-S1B.command` on the M2 mini, Aqua, `REFERENCE=1`). The S1a
-lag-band finding (the paint-to-air pipeline depth ratchets at unpaired holds and skips, S1a
-report) is expected to show at the receiver too until the proposed fixes land; this harness
-will measure it where §5.6 says the final decision is made.
+### Reference run 1: M2 Mac mini, 2026-12-02 (interrupted), kit `m1-91-g12fa36a`, variant `qos`
+
+`RUN-ALL.command` 20261202T170349Z in Caleb's Aqua session (PR #7 head 12fa36a; S7a first, see
+`S7a-recovery.md`), interrupted by Ctrl-C after 2 h 46 m in S3. **Of the 12 S1b rows, 7 have a
+report**; the 25 and 29.97 rows (4) have an empty `report.json`, the faults step exited 101
+twice, S3 hung, S7b never ran. No `results.json`. Results in `results/`:
+`s1b-rows-m2mini-20261202T170349Z.json` (the 11 per-row reports as the kit wrote them),
+`s1b-attribution-m2mini-20261202T170349Z.{json,txt}` (`scripts/s1a-attribute.py`, which now
+handles receiver-anchored rows), `m2-timing-m2mini-20261202T170349Z.log`,
+`faults-{inprocess,e2e}-m2mini-20261202T170349Z.log`. Engine and receiver logs kept at
+`~/OrgWork/engineering/t_39294c1e/` (not in the repo).
+
+**The rows ran the kit's S1b default variant `qos`**, not the `tc-pacer+pin` that S1a run 3 chose
+(the only variant with a passing row and 0 slot skips / 0 timecode errors). That is the first
+finding, and the reason the rows look worse than S1a run 3 at the receiver.
+
+| Row (mode, rate) | Repeats | Skips | Timecode | Step errors | Lag band / limit (ms) | Receiver rows | Verdict |
+|---|---|---|---|---|---|---|---|
+| 1080p59.94 A (A/B block) | 4 | 2 | 1 | 6 | 50.2 / 4.2 | 1 arrival gap (48.7 ms), 1 key tc | FAIL |
+| 1080p59.94 A (formats block) | 2 | 1 | 1 | 11 | 33.9 / 4.2 | 1 arrival gap (45.1 ms), 1 key tc | FAIL |
+| 1080p59.94 B | 5 | 40 (38 declared conversion) | 0 | 0 | 53.0 / 20.9 | clean | FAIL (repeats, band, skips 40 > 37) |
+| 1080p50 A | 4 | 2 | 1 | 4 | 60.1 / 5.0 | 1 arrival gap (49.3 ms), 1 key tc | FAIL |
+| **1080p50 B** | **0** | **0** | **0** | **0** | **0.1 / 25.0** | **clean** | **PASS** |
+| 2160p50 A (1080p geometry) | 3 | 1 | 1 | 1 | 60.1 / 5.0 | 1 arrival gap (61.2 ms), 1 key tc | FAIL |
+| 2160p59.94 A (1080p geometry) | 1 | 0 | 0 | 3 | 18.4 / 4.2 | clean | FAIL (lag band; repeats 1 ≤ 3 under D-038) |
+| 1080p29.97 A, 1080p25 A, 2160p29.97 A, 2160p25 A | — | — | — | — | — | receiver killed at 422–484 s with 10,500 of 15,120 frames in | no report |
+
+Alpha round trip: `differential` in every row with a report, 0 errors, max 2.667 LSB (the codec's
+own offset, carried by the reference). `submit_blocked` 0, `disconnects` 0, `unpaired` 0,
+`fillKeyTcMismatch` 0 in every row: **the NDI send path and the receiver added nothing.**
+
+**Every residual event classified** (`scripts/s1b-causes.py` over the attribution JSON; the
+per-event evidence is in the `.txt`: oracle index → receiver wall time → the output's 1 Hz
+counters and the renderer's late-begin-frame lines in the same second):
+
+| Row | (a) late paint (CEF) | (b) late pacer wake | (c) mode-B selector | unattributed |
+|---|---|---|---|---|
+| 1080p59.94 A (A/B) | 11: 4 repeats, 6 sub-period steps, 1 catch-up skip | 1: skip dn 3 + the timecode error | 0 | 0 |
+| 1080p59.94 A (formats) | 13: 2 repeats, 1 ±P step, 10 sub-period steps | 1: skip dn 3 + the timecode error | 0 | 0 |
+| 1080p59.94 B | 7: 5 holds, 2 catch-up skips | 0 | 38 declared 60→59.94 conversion skips | 0 |
+| 1080p50 A | 9: 4 repeats, 2 ±P, 2 sub-period steps, 1 catch-up skip | 1: skip + the timecode error | 0 | 0 |
+| 1080p50 B | 0 | 0 | 0 | 0 |
+| 2160p50 A | 4: 3 repeats, 1 sub-period step | 1: skip + the timecode error | 0 | 0 |
+| 2160p59.94 A | 4: 1 repeat, 3 sub-period steps | 0 | 0 | 0 |
+
+- **(b) is the headline: every skip and every timecode error in the A rows is one late wake of
+  the `qos` pacer**, one per 10-minute row (4 of the 5 A rows; the fifth had its late wakes in
+  the warm-up). Evidence per row: the output's `slots_skipped` steps up (by 1–2) and `late max`
+  jumps to 17.7–26.7 ms in the same second as the oracle's dn ≥ 2 skip "entered by a wrong tc
+  step" (t+374.3 / 416.4 / 332.2 / 164.7 s against counter steps at 374.5 / 416.9 / 332.5 /
+  165.1 s), and the receiver's single arrival gap of 45–61 ms (2–3 periods) is that same slot;
+  the `keyTimecode` error is the same frame on the KEY lane. S1a run 2 (12 rows) showed this
+  cause at 1–6 per row under `qos` and `qos+pin` and **0 in all 4 `tc-pacer` rows (late max
+  0–9 µs)**; run 3 confirmed 0 skips / 0 timecode in all 8 `tc-pacer*` rows. The receiver sees
+  what the dump saw. Fix: run S1b under `tc-pacer+pin` (the kit's S1b default is now that
+  variant; the engine's own default is unchanged, that decision is not made here).
+- **(a) is the rest, and it is the S1a picture again**: repeats are CEF paint misses and
+  UI-thread stalls (renderer late begin-frames of 5–11 ms, 16–29 per A row, holds in the same
+  second; the t+29.0–29.7 s cluster is in all 5 A rows, as in runs 2 and 3 — ADR 0102's
+  SegmentationPlatform switch is in this kit, so that task is not the whole of the 30 s event),
+  the step errors are begin-frame issue lateness of 4.3–6.5 ms (sub-period ± pairs). Under
+  D-038 the 59.94 A rows' repeats (4, 2) are over the cap of 3 in one row and under it in the
+  other; `tc-pacer+pin` in run 3 had 3. Zero remains the target.
+- **(c): mode B at 59.94 is the 60→59.94 conversion**, 38 declared skips against the ideal 36
+  per 35,964 (a page rAF rate of 60.003 Hz against 59.94, `paint/s` 58.98–61.6) plus 2 hold+skip
+  catch-up pairs from late paints; the limit is 37, so the row fails `skips` by one and the band
+  (53 ms) on the 5 holds. No selector fault (relocks 1 at start, stale 0, bursts 2).
+- **Why 1080p50 B passed clean**: at 50 Hz there is no rate conversion (CEF's compositor runs at
+  the output rate, so no declared skips), mode B's selector absorbs paint jitter as long as a
+  paint lands in every 20 ms slot (it did: `held` 0, the renderer's paint rate 48.9–50.9/s), and
+  this row's `qos` pacer happened to have no late wake in its 10 minutes (`slots_skipped` 0; the
+  other B row had 3, all in warm-up). Mode A at 50 fails on the same CEF paint misses as at
+  59.94. For §5.6 this says: at 50 Hz mode B is a clean candidate on this kit, and a
+  `tc-pacer+pin` B 50 row would remove the one source of luck in this pass; mode A at 50 passed
+  once under `tc-pacer+pin` in S1a run 3 (0/0/0, band 2.1). Note the B rows' "0 late
+  begin-frames" is a non-measurement: in mode B the engine issues none (`begin-frames issued 0`).
+- **The 4 empty rows** are the harness, not the engine: `dev-ndi-oracle-run.sh` waited
+  `(N + 120) / 50 + 120` s for every rate and killed the receiver at 422 s (25 Hz: 10,500 of
+  15,120 frames in, 724 s needed). Fixed in this PR (wait scaled to the rate; engine watchdog).
+- **Faults 101 ×2 and the S3 hang** are harness/test defects fixed in this PR: the in-process
+  clean runs judged the alpha round trip absolutely (now differential against an in-process
+  reference, 0 errors on the mini); the `tc-bump` fault added a period instead of taking the
+  next slot's exact timecode, so the receiver's pairing never collided (`keyMismatch` 0 → 1);
+  the `block-key` fault's one-shot fired on the output's fixed counting lane, so the NDI KEY
+  sender never blocked (now one shot per lane: `unpaired` 17, 318 ms KEY gap on the mini); S3's
+  `stop_channel` sent the shutdown to port 18700+i while the engine listened on 18840+i, and
+  `wait` had no bound.
+
+Pending: the full S1b under `tc-pacer+pin` (12 rows), S7b, S3, the fault check — one RUN-ALL on
+the next kit. The S1a lag-band finding (the paint-to-air pipeline depth ratchets at unpaired
+holds and skips) showed at the receiver as expected: 18–60 ms bands on the A rows, all from the
+events above.
