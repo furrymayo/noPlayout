@@ -153,6 +153,30 @@ recovery path nothing measurable. This run predates the merge of main 78160a0 (A
 the branch; D-027 asks for a fresh mini S7a on the merged head before PR #7 merges (folded into
 RUN-ALL).
 
+## Loaded check: the kill-mid-intro kinds under CPU load (planned, evidence only)
+
+Why: since ADR 0079 landed, 7 of 14 macos-x64 CI attempts failed a `kill-mid-intro*` case, in
+the shape "K1 warm promotion → K2g on the promoted renderer 40–60 ms after the replacement
+standby comes up → standby `NotReady` → cold → pending `play` 504" or "K1 straight to cold"
+(both the active's paint and the standby's beat ~920 ms stale). arm64 and linux: 14/14 ok; the
+mini: never. The reading is runner starvation during the replacement standby's launch (a fresh
+Chromium competing with the just-promoted active on 4 vCPUs), with the cold restore and the 504
+the designed outcome (ADR 0062/0079); the contention is partly self-inflicted, since the engine
+relaunches the standby immediately after a warm promotion.
+
+What the kit runs: `RUN-S7A-LOADED.command` (last step of `RUN-ALL.command`, `SKIP_LOADED=1`
+leaves it out): `(cores − 1)` `yes` hogs at default priority for the whole series,
+`kill-mid-intro` and `kill-mid-intro-k1` 20 runs each, no static control, no cases, engine logs
+kept, `REFERENCE=0` (the rows are labelled provisional: an artificial load is not a D-020
+reference condition). Results land in `results/<host>-<UTC>-loaded/` with `load.txt` (hog
+count, load averages before/during/after).
+
+How it is read: per run, the record (`K1`/`K2` warm vs `K2g`/cold) and, in the kept engine logs,
+whether a second fault follows the warm promotion inside the replacement standby's start-up.
+Any K2g-after-promotion on the mini = a product issue on loaded hosts → a design card (defer or
+de-prioritise the standby relaunch after a warm promotion); 40/40 warm = x64-runner-only, and
+x64 conformance stays informational. No threshold moves on this evidence.
+
 ## Provisional numbers: Mac Studio (M4 Max, macOS 26.3, Aqua session from Terminal)
 
 Kit `m0-48-gdb47698`, 2026-11-28, `results.json` label "provisional: not reference hardware, not

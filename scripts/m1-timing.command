@@ -20,9 +20,11 @@
 # triples the S1a time and records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuard` per row), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
 # S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600; 0 skips the control), S7A_KINDS
-# (comma list from K1,K2,K2g,K2g-static,K3a,K4,cold,kill-mid-intro, e.g. K2g,kill-mid-intro; default all),
+# (comma list from K1,K2,K2g,K2g-static,K3a,K4,cold,kill-mid-intro,kill-mid-intro-k1,k3a-mid-intro,
+# e.g. K2g,kill-mid-intro; default all),
 # S7A_CASES=0 (skip the cases), S7A_KEEP_LOGS=1 (keep each S7a engine's log as
 # results/<run>/s7a-engine-<engine dir>.log; the rest of the S7a work dir is still removed),
+# RUN_TAG (suffix on the results folder, e.g. `loaded` -> results/<host>-<UTC>-loaded),
 # REFERENCE=1 (only on the reference
 # machine, D-020: S7a then reports pass/FAIL against the fail lines instead of "provisional").
 # Run it between shows only: with the defaults it loads the machine for about 1 h 40 min
@@ -34,7 +36,7 @@ BIN="$KIT/bin"
 export NOPLAYOUT_BIN="$BIN" NOPLAYOUT_HOST_DIR="$BIN/host"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 HOST=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
-OUT="$KIT/results/$HOST-$STAMP"
+OUT="$KIT/results/$HOST-$STAMP${RUN_TAG:+-$RUN_TAG}"
 mkdir -p "$OUT"
 LOG="$OUT/log.txt"
 exec > >(tee -a "$LOG") 2>&1
