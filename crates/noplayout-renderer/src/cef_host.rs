@@ -344,7 +344,7 @@ wrap_app! {
             // No keychain prompts from a headless renderer on macOS.
             if cfg!(target_os = "macos") {
                 command_line.append_switch(Some(&"use-mock-keychain".into()));
-                // No bundle copy in $TMPDIR/../X per launch (ADR 0104). Merge into any
+                // No bundle copy in $TMPDIR/../X per launch (ADR 0105). Merge into any
                 // --disable-features already given: the last copy of a switch wins.
                 let name = CefString::from("disable-features");
                 let given = CefStringUtf16::from(&command_line.switch_value(Some(&name)));

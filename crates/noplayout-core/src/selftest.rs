@@ -1,7 +1,7 @@
 //! `noplayout-engine --self-test`: launch an output process and a renderer, check their `Hello`,
 //! a heartbeat round trip, the renderer's first CEF paint and a clean `Shutdown` (PLAN §7 M0:
 //! the headless smoke on lanes without a desktop), and on macOS that the renderer made no
-//! Chromium bundle clone (ADR 0104). Needs no lock, port or data directory.
+//! Chromium bundle clone (ADR 0105). Needs no lock, port or data directory.
 
 use crate::children::{self, Kind, Launch};
 use crate::health::ChildHealth;
@@ -192,7 +192,7 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
             (Ok(0), Ok(0)) => Ok(CLONE_CHECK_OK.into()),
             (Ok(r), Ok(a)) => Err(format!(
                 "{r} new bundle clone(s) while running, {a} left after exit, in {}; Chromium's \
-                 MacAppCodeSignClone is not disabled (ADR 0104), or another renderer started \
+                 MacAppCodeSignClone is not disabled (ADR 0105), or another renderer started \
                  meanwhile",
                 clone_dir().map_or_else(|| "?".into(), |d| d.display().to_string())
             )),
@@ -202,7 +202,7 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
 }
 
 #[cfg(target_os = "macos")]
-const CLONE_CHECK_OK: &str = "none made, none left (ADR 0104)";
+const CLONE_CHECK_OK: &str = "none made, none left (ADR 0105)";
 #[cfg(not(target_os = "macos"))]
 const CLONE_CHECK_OK: &str = "not applicable (macOS only)";
 
