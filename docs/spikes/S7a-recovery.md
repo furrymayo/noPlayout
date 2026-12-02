@@ -61,7 +61,9 @@ listed helper it still finds and tolerates the missing ones (noted on stderr and
 `goneAtKill` / `killedPids` in the run's `interrupted`); it errors the run only when none was
 left to kill (no injection), and it fails the run as an engine finding when a supervisor record
 arrived between the listing and `t0` (`recordsBeforeInjection`): the active page's renderer
-ended on its own before the injection. From the kit, `S7A_KEEP_LOGS=1` copies each S7a engine's
+ended on its own before the injection. That record check covers all three mid-intro kinds
+(`kill-mid-intro-k1` and `k3a-mid-intro` too; the K3a injection's own record comes ≈ 1.5 s after
+`t0`). From the kit, `S7A_KEEP_LOGS=1` copies each S7a engine's
 log into the results folder (`s7a-engine-<kind>.log`) so such a run can be read back.
 
 Receiver checks (ADR 0068) crop the score and clock regions and compare them with a never-killed
