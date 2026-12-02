@@ -255,9 +255,6 @@ fn failures(tag: &str, r: &ReceiverReport) -> Vec<String> {
 /// [`failures`] for a fault case: the alpha round trip is a property of the codec on this
 /// runtime (the clean runs measure and assert it, STATUS.md "alpha round trip"), the same in
 /// every run, never an injection's detector; it is printed and set aside here only.
-// TODO(M2): this layer judges the round trip absolutely; the differential rule (D-036, ADR
-// 0103) needs a `send-ref` reference run, which the end-to-end test and the kit make. See
-// STATUS.md "Alpha round trip through SpeedHQ".
 fn fault_failures(tag: &str, r: &ReceiverReport) -> Vec<String> {
     let mut f = failures(tag, r);
     if let Some(i) = f.iter().position(|x| x == "alphaRoundTrip") {

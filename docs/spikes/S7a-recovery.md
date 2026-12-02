@@ -200,6 +200,12 @@ kept series log** (`s7a-engine-s7a-kill-mid-intro.log`); an error of this shape 
   a graphic is loaded, so `play` finds decoded assets; (3) accept and document the first-play
   stall as a known cold-start cost. Recommendation: (1) now, (2) as an M3 candidate; no
   threshold change.
+- Supporting observation (Background SSH session, **not evidence**): the kit `m1-113-gbbd3996`
+  S3 function check on the mini (`S3_SECONDS=5`) showed the same shape — K2g at the first play
+  of the basketball set in the 1-channel engine (`last paint 361 ms ago`), and with 4 engines
+  starting at once two `load`s came back `504 renderer lost before result` (K2g → promotion →
+  loop guard, the standby not yet ready). The Aqua S3 of 20261202T170349Z had no PaintStall at
+  all, so the Aqua number for the first-play stall is the S7a one above (~370 ms).
 
 The S1b/faults/S3/S7b part of this RUN-ALL was interrupted (S1b report, S3 hang): see
 `S1b-receiver-pacing.md` §"Reference run 1".

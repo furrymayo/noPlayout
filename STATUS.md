@@ -93,9 +93,27 @@ the re-premultiplied ramp is off by up to 1.58 LSB (FILL + KEY Unshaped), 1.67 (
 codec, and `receive --alpha-reference <its report>` bounds every sample by the reference's
 mean error at that step + 1 LSB; without a reference the absolute 1 LSB rule is unchanged, as
 is the dump path. The kit runs the references first and every S1b row and the end-to-end
-fault check judge differentially. Deliberate limit: the in-process layer
-(`noplayout-output`'s `ndi_oracle_tests`) has no reference run and still judges absolutely,
-so its clean runs carry the codec finding on the reference machine (`TODO(M2)` there).
+fault check judge differentially. The in-process layer (`noplayout-output`'s
+`ndi_oracle_tests`) now runs the plain reference sender in-process before each clean run and
+judges differentially too (`AlphaReference::from_report`); verified on the mini, 0 errors of
+4,425 cells per layout.
+
+**S1b reference run 1 (2026-12-02, kit `m1-91-g12fa36a`, Aqua, interrupted; variant `qos`):
+7 of 12 rows reported, every residual event attributed, no engine defect at the receiver**
+(`docs/spikes/S1b-receiver-pacing.md` §"Reference run 1", `results/s1b-*-20261202T170349Z.*`).
+Every skip and timecode error in the A rows is one late wake of the `qos` pacer per 10-minute
+row (the receiver's single 45–61 ms arrival gap is that slot); repeats are CEF paint misses /
+UI-thread stalls as in S1a; mode B 59.94 skips are the 60→59.94 conversion (38 vs 36 ideal);
+1080p50 B passed clean. The NDI send path and the receiver added nothing (`submit_blocked` 0,
+differential alpha 0 errors every row). The rows ran `qos` because that was the kit's S1b
+default; the kit's S1b default is now `tc-pacer+pin` (S1a run 3's winner; the engine default is
+unchanged). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
+fixed 50 Hz receiver wait (four empty 25/29.97 rows), and three fault-test defects (absolute
+alpha in-process, `tc-bump` 100 ns short of the next slot, `block-key` firing on the counting
+lane). S7a on the merged head (20261202T161131Z): 18/18, all kinds within a few ms of 11-28,
+kill-mid-intro 19/20 — the error is a ~370 ms first-play paint stall the engine recovered from
+on its own (K2g, warm) before the harness's kill (`S7a-recovery.md` §"D-027 run"; options for
+Caleb, no threshold change). Pending: RUN-ALL on kit `m1-113-gbbd3996`.
 
 **R1 at 1080p59.94, mode A, macOS arm64: partial (D-038, ADR 0104).** Reference run 3 on the
 M2 mini (2026-12-01, kit `m1-62-ga9d89a2`, Aqua, 8 rows × 10 min,

@@ -78,9 +78,9 @@ Caleb decided (D-036, 2026-12-01):
   120-frame warm-up) and runs on the same machine, so a kit run grows by under a minute.
 - The fault cases keep setting the round-trip row aside (ADR 0094 §7: it is never an
   injection's detector) but now judge and report it differentially like every other run.
-- The in-process layer in `noplayout-output` (`ndi_oracle_tests`) still judges absolutely: it
-  has no reference run, and the clean runs there carry the codec finding until a reference is
-  wired in (`TODO(M2)`, STATUS.md "alpha round trip").
+- The in-process layer in `noplayout-output` (`ndi_oracle_tests`) runs the plain reference
+  sender in-process before each clean run (`AlphaReference::from_report`) and judges
+  differentially too; its fault cases set the round trip aside as before.
 - The `send-ref` pacing is unjudged by design; a reference run whose own `arrivalGaps` are
   large still yields valid alpha means (every judged cell is one sample), which is why the
   rule uses the mean, not the worst sample.
