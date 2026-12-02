@@ -8,9 +8,11 @@
 //! Arrival gaps are the one receiver check measured on the wall clock: a loaded host can stall
 //! the receiver thread past two periods on a clean run, so a stray `arrivalGaps` is printed and
 //! set aside, never counted as the fault's detector (and never as a pass). The alpha round
-//! trip is asserted by the clean runs (M2 mini, NDI 6.3.2.0: white reads back 254.33 on BGRX
-//! and 252.33 on BGRA, so the re-premultiplied ramp misses 1 LSB by up to 1.6 / 2.7 LSB; the
-//! threshold is not widened here, STATUS.md) and set aside in the fault cases only.
+//! trip is asserted by the clean runs **differentially** (D-036, ADR 0103): each clean run is
+//! preceded by a plain reference sender on the same runtime (M2 mini, NDI 6.3.2.0: white reads
+//! back 254.33 on BGRX and 252.33 on BGRA, so the re-premultiplied ramp misses the ideal by up
+//! to 1.6 / 2.7 LSB — the codec's offset, which the reference carries and noPlayout must not
+//! add to). The fault cases set the round trip aside.
 
 use super::*;
 use crate::fault::{Fault, Kind};
@@ -19,7 +21,8 @@ use crate::oracle_tests::Virtual;
 use crate::sink::Lane;
 use noplayout_ndi::{Grafton, skipped_line};
 use noplayout_oracle::analyze::{Mode, Spec};
-use noplayout_oracle::receiver::{self, Layout, Options, ReceiverReport};
+use noplayout_oracle::receiver::{self, AlphaReference, Layout, Options, ReceiverReport};
+use noplayout_oracle::send_ref::{self, SendOptions};
 use noplayout_proto::{DriveMode, FillType, NdiConfig, NdiLayout};
 use std::time::Instant;
 
@@ -42,9 +45,83 @@ struct Run {
     stats: noplayout_proto::OutputStats,
 }
 
+/// The receiver's options for one judged run of `FRAMES` frames at 59.94 mode A on the dump
+/// tests' geometry. The senders run the Unshaped row; the oracle judges the declared type.
+fn receiver_options(name: &str, layout: Layout) -> Options {
+    let mut opts = Options::new(
+        Spec {
+            mode: Mode::A,
+            num: 60000,
+            den: 1001,
+            warmup: WARMUP,
+            first_air: false,
+        },
+        name,
+        layout,
+    );
+    opts.frames = FRAMES;
+    opts.fill = receiver::Fill::Unshaped;
+    opts.width = crate::oracle_tests::W;
+    opts.height = crate::oracle_tests::H;
+    opts.find_timeout = Duration::from_secs(20);
+    opts.lead_in_timeout = Duration::from_secs(30);
+    opts.frame_timeout = Duration::from_secs(5);
+    opts
+}
+
+/// D-036 / ADR 0103: the plain reference sender (`noplayout_oracle::send_ref`, no noPlayout
+/// output code in the path) on this host's runtime, judged by the same receiver with the same
+/// geometry, rate and fill type, so a clean run's alpha round trip is held to
+/// `err ≤ ref_mean[step] + 1 LSB` instead of the absolute 1 LSB the codec cannot meet.
+fn alpha_reference(tag: &str, layout: Layout) -> AlphaReference {
+    let name = format!("NOPLAYOUT oracle ref {tag} {}", std::process::id());
+    let opts = receiver_options(&name, layout);
+    let send = SendOptions {
+        name: name.clone(),
+        layout,
+        fill: receiver::Fill::Unshaped,
+        rate: Rate::P5994,
+        width: crate::oracle_tests::W,
+        height: crate::oracle_tests::H,
+        // The receiver's find + connect (a few seconds) come out of this margin.
+        frames: (WARMUP + FRAMES) as u64 + 15 * 60,
+    };
+    let sender = std::thread::spawn(move || send_ref::run(&send));
+    let report = match receiver::run(&opts) {
+        Ok(r) => r,
+        Err(e) => panic!("{tag}: reference receiver: {e}"),
+    };
+    match sender.join().unwrap() {
+        Ok(_) => {}
+        Err(e) => panic!("{tag}: reference sender: {e}"),
+    }
+    assert!(
+        report.receiver.stopped_early.is_none(),
+        "{tag}: reference run stopped early: {:?}",
+        report.receiver.stopped_early
+    );
+    eprintln!(
+        "{tag}: reference {layout:?}: {} judged frames, alpha round trip max {:.3} LSB, by step {:?}",
+        report.report.frames,
+        report.receiver.alpha_round_trip_max_err,
+        report.receiver.alpha_round_trip_by_step
+    );
+    match AlphaReference::from_report(&format!("in-process send-ref {tag}"), &report, &opts) {
+        Ok(r) => r,
+        Err(e) => panic!("{tag}: {e}"),
+    }
+}
+
 /// One run: the pacer sends the painter's slots through `NdiSink` lanes named `name` until the
-/// receiver has judged `FRAMES` frames after its warm-up.
-fn ndi_run(tag: &str, layout: NdiLayout, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
+/// receiver has judged `FRAMES` frames after its warm-up. With `alpha_ref` the receiver judges
+/// the alpha round trip differentially against it (D-036, ADR 0103).
+fn ndi_run(
+    tag: &str,
+    layout: NdiLayout,
+    fault: Option<Fault>,
+    freeze_at: Option<u64>,
+    alpha_ref: Option<AlphaReference>,
+) -> Run {
     let ring = format!("npn{tag}{:x}", std::process::id());
     let name = format!("NOPLAYOUT oracle {tag} {}", std::process::id());
     let epoch = clock::mono_ns();
@@ -93,25 +170,8 @@ fn ndi_run(tag: &str, layout: NdiLayout, fault: Option<Fault>, freeze_at: Option
         NdiLayout::FillAlpha => Layout::FillAlpha,
         NdiLayout::FillKey => Layout::FillKey,
     };
-    let mut opts = Options::new(
-        Spec {
-            mode: Mode::A,
-            num: 60000,
-            den: 1001,
-            warmup: WARMUP,
-            first_air: false,
-        },
-        &name,
-        o_layout,
-    );
-    opts.frames = FRAMES;
-    // The senders run the Unshaped row (set above); the oracle judges the declared type.
-    opts.fill = receiver::Fill::Unshaped;
-    opts.width = crate::oracle_tests::W;
-    opts.height = crate::oracle_tests::H;
-    opts.find_timeout = Duration::from_secs(20);
-    opts.lead_in_timeout = Duration::from_secs(30);
-    opts.frame_timeout = Duration::from_secs(5);
+    let mut opts = receiver_options(&name, o_layout);
+    opts.alpha_reference = alpha_ref;
     let rx_thread = std::thread::spawn(move || receiver::run(&opts));
 
     // Send nothing until every sender reports the receiver (M2-D3's 1 Hz poll), so the fault
@@ -234,19 +294,22 @@ fn clean_runs_pass_the_mode_a_row_at_the_receiver() {
         return;
     }
     let mut bad = Vec::new();
-    for (tag, layout) in [
-        ("clean-fk", NdiLayout::FillKey),
-        ("clean-fa", NdiLayout::FillAlpha),
+    for (tag, layout, o_layout) in [
+        ("clean-fk", NdiLayout::FillKey, Layout::FillKey),
+        ("clean-fa", NdiLayout::FillAlpha, Layout::FillAlpha),
     ] {
+        // D-036: the reference first, on the same runtime, geometry, rate and fill type.
+        let reference = alpha_reference(tag, o_layout);
         let Run {
             report: r,
             events,
             stats,
-        } = ndi_run(tag, layout, None, None);
+        } = ndi_run(tag, layout, None, None, Some(reference));
         let x = &r.receiver;
         eprintln!(
-            "{tag}: failures {:?}; alpha round trip: {} errors of {} cells, max {:.3} LSB, by step {:?}; ramp errors {}",
+            "{tag}: failures {:?}; alpha round trip ({:?}): {} errors of {} cells, max {:.3} LSB, by step {:?}; ramp errors {}",
             r.report.failures,
+            x.alpha_round_trip_mode,
             x.alpha_round_trip_errors,
             x.alpha_round_trip_checked,
             x.alpha_round_trip_max_err,
@@ -275,10 +338,20 @@ fn clean_runs_pass_the_mode_a_row_at_the_receiver() {
             format!("fillKeyTcMismatch {}", x.fill_key_tc_mismatch),
         );
         check(
+            x.alpha_round_trip_mode == receiver::AlphaMode::Differential,
+            format!(
+                "alpha round trip judged {:?}, not differentially",
+                x.alpha_round_trip_mode
+            ),
+        );
+        check(
             x.alpha_round_trip_errors == 0,
             format!(
-                "alpha round trip: {} errors, max {:.3} LSB, by step {:?}",
-                x.alpha_round_trip_errors, x.alpha_round_trip_max_err, x.alpha_round_trip_by_step
+                "alpha round trip ({:?}): {} errors, max {:.3} LSB, by step {:?}",
+                x.alpha_round_trip_mode,
+                x.alpha_round_trip_errors,
+                x.alpha_round_trip_max_err,
+                x.alpha_round_trip_by_step
             ),
         );
         check(
@@ -344,7 +417,7 @@ fn every_injected_fault_fails_at_the_receiver() {
             report: r,
             events,
             stats,
-        } = ndi_run(tag, NdiLayout::FillKey, f, freeze);
+        } = ndi_run(tag, NdiLayout::FillKey, f, freeze, None);
         let mut check = |ok: bool, what: String| {
             if !ok {
                 bad.push(format!("{tag}: {what}"));

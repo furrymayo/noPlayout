@@ -534,8 +534,11 @@ fn run(
                 Kind::Skip => delay = delay.saturating_sub(1),
                 Kind::Backwards => delay += 3,
                 Kind::TcBump => {
-                    tc += i64::try_from((u64::from(rate.den) * 10_000_000) / u64::from(rate.num))
-                        .unwrap_or(0);
+                    // Exactly the next slot's timecode (`tc_k` floors, so `tc(k) + P` can miss
+                    // `tc(k + 1)` by one 100 ns unit and the receiver's pairing by timecode
+                    // would not collide): this frame then carries its neighbour's stamp,
+                    // `timecode`/`keyTimecode` on the steps and `keyMismatch` on the pair.
+                    tc = clock::tc_k(cfg.u0_100ns, k + 1, rate);
                 }
                 Kind::KeyPrev | Kind::Tear => {}
                 Kind::Block(..) => block_k.store(k, Ordering::Relaxed),

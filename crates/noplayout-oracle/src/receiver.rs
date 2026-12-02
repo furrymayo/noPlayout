@@ -194,15 +194,61 @@ impl AlphaReference {
         let file: ReferenceFile = serde_json::from_str(line)
             .map_err(|e| format!("alpha reference {}: {e}", path.display()))?;
         let r = file.receiver;
+        Self::from_parts(
+            &path.display().to_string(),
+            r.layout,
+            r.fill_type,
+            (r.width, r.height),
+            (r.rate_num, r.rate_den),
+            &r.alpha_round_trip_by_step,
+            opts,
+        )
+    }
+
+    /// The same reference, from a reference run's report held in memory (an in-process
+    /// harness that ran `send_ref` itself, ADR 0103). `label` stands in for the file path in
+    /// the reference's `path` and in error text.
+    pub fn from_report(
+        label: &str,
+        report: &ReceiverReport,
+        opts: &Options,
+    ) -> Result<AlphaReference, String> {
+        let r = &report.receiver;
+        Self::from_parts(
+            label,
+            r.layout,
+            r.fill_type,
+            (r.width, r.height),
+            (r.rate_num, r.rate_den),
+            &r.alpha_round_trip_by_step,
+            opts,
+        )
+    }
+
+    fn from_parts(
+        path: &str,
+        layout: Option<Layout>,
+        fill_type: Option<Fill>,
+        (width, height): (u32, u32),
+        (rate_num, rate_den): (u32, u32),
+        alpha_round_trip_by_step: &[RampStep],
+        opts: &Options,
+    ) -> Result<AlphaReference, String> {
         let want_size = format!("{}x{}", opts.width, opts.height);
         let want_rate = format!("{}/{}", opts.spec.num, opts.spec.den);
-        let size = format!("{}x{}", r.width, r.height);
-        let rate = format!("{}/{}", r.rate_num, r.rate_den);
+        let size = format!("{width}x{height}");
+        let rate = format!("{rate_num}/{rate_den}");
         let mismatch = |what: &str, got: String, want: String| {
-            format!(
-                "alpha reference {}: its {what} is {got}, this run's is {want}",
-                path.display()
-            )
+            format!("alpha reference {path}: its {what} is {got}, this run's is {want}")
+        };
+        let r = ReferenceReceiver {
+            layout,
+            fill_type,
+            width,
+            height,
+            rate_num,
+            rate_den,
+            alpha_round_trip_by_step: alpha_round_trip_by_step.to_vec(),
         };
         if r.layout != Some(opts.layout) {
             return Err(mismatch(
@@ -226,8 +272,7 @@ impl AlphaReference {
         }
         if r.alpha_round_trip_by_step.len() != STEPS {
             return Err(format!(
-                "alpha reference {}: {} ramp steps, not {STEPS}",
-                path.display(),
+                "alpha reference {path}: {} ramp steps, not {STEPS}",
                 r.alpha_round_trip_by_step.len()
             ));
         }
@@ -243,23 +288,20 @@ impl AlphaReference {
         for (i, s) in by_step.iter().enumerate() {
             if s.nominal != 17 * i as u32 {
                 return Err(format!(
-                    "alpha reference {}: step {i} is nominal {}, not {}",
-                    path.display(),
+                    "alpha reference {path}: step {i} is nominal {}, not {}",
                     s.nominal,
                     17 * i
                 ));
             }
             if judged_step(i) && s.samples < REFERENCE_MIN_SAMPLES {
                 return Err(format!(
-                    "alpha reference {}: step {i} (a = {}) has {} samples, fewer than {REFERENCE_MIN_SAMPLES}",
-                    path.display(),
-                    s.nominal,
-                    s.samples
+                    "alpha reference {path}: step {i} (a = {}) has {} samples, fewer than {REFERENCE_MIN_SAMPLES}",
+                    s.nominal, s.samples
                 ));
             }
         }
         Ok(AlphaReference {
-            path: path.display().to_string(),
+            path: path.to_owned(),
             layout: opts.layout,
             fill: opts.fill,
             size,

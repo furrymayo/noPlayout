@@ -764,7 +764,9 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
             .into_iter()
             .filter(|x| x != "alphaRoundTrip")
             .collect();
-        let fired = *freeze || run.engine_log.contains("fault-inject");
+        // The pacer's own line (`fault-inject <Kind> at slot k`), not the fault-inject output
+        // binary's path in the engine's launch line.
+        let fired = *freeze || run.engine_log.contains("fault-inject ");
         eprintln!("{tag}: failures {f:?}; injection fired: {fired}");
         if !fired {
             bad.push(format!(
@@ -777,8 +779,19 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         if !f.iter().any(|x| x == detector) {
             bad.push(format!("{tag}: {detector} not among {f:?}"));
         }
-        if *tag == "block" && !run.engine_log.contains("SenderStall") {
-            bad.push(format!("{tag}: no SenderStall in the engine log"));
+        if *tag == "block" {
+            // Both KEY lanes must have blocked: the fixed counting lane and the NDI sender's
+            // (the hook is one shot per lane; the counting lane alone was the kit-run false
+            // pass), and K5 must name a stalled sender.
+            let blocked = run.engine_log.matches("blocking KEY submit").count();
+            if blocked < 2 {
+                bad.push(format!(
+                    "{tag}: {blocked} KEY lane(s) blocked, expected the counting lane and the NDI sender"
+                ));
+            }
+            if !run.engine_log.contains("SenderStall") {
+                bad.push(format!("{tag}: no SenderStall in the engine log"));
+            }
         }
         if strict
             && f != strict_set
