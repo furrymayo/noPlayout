@@ -1943,7 +1943,7 @@ GitHub Actions, GitHub-hosted standard runners (free and unlimited on public rep
 | linux | `ubuntu-latest` (Ubuntu 26.04) | x86_64-unknown-linux-gnu | fmt, clippy, test, build --release, cargo-deny, npm check/test, CEF conformance + pixel tests under Xvfb |
 | windows | `windows-latest` (Server 2025) | x86_64-pc-windows-msvc | clippy, test, build --release, npm; CEF tests once S4/R13 prove them |
 | macos-arm64 | `macos-latest` (macOS 26, M1) | aarch64-apple-darwin | clippy, test, build --release, npm, renderer self-test; CEF conformance + pixel tests informational (D-027) |
-| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test; CEF conformance + pixel tests informational |
+| macos-x64 | `macos-15-intel` (available until August 2027) | x86_64-apple-darwin | clippy, test, build --release, renderer self-test (cold-start launch, then the 10 s Hello check; ADR 0078); CEF conformance + pixel tests informational |
 
 - **Required vs informational (D-027, ADR 0076).** Every step of every lane gates the job except
   the conformance step on an informational lane (windows until S4/R13, macos-x64, macos-arm64).
@@ -1987,7 +1987,8 @@ other private repo, so the figures below are gross and nothing is assumed to be 
 - Nightly: Linux only, full CEF test set, and only if `main` moved since the last nightly (a first job compares SHAs and
   exits). At most 30/month; with 6 merges usually ≤ 6.
 - Milestone tags and release builds: run on demand, approval-gated (tags are Caleb's).
-- Caches: rust-cache + CEF cache per lane as in §8.1 (about 1 GB total of the 10 GB free per repo; 7-day idle eviction means a
+- Caches: rust-cache + CEF cache per lane as in §8.1; rust-cache saves on main only (ADR 0078: branch copies had filled the
+  10 GB and evictions broke CEF restores) (about 1 GB total of the 10 GB free per repo; 7-day idle eviction means a
   cold macOS cache after a quiet week, about +10 min on that run). Artifacts: test reports and dumps with `retention-days: 3`;
   installers only on tags. Artifact storage pricing is not in Robin's report; a question for her before the switch (§9).
 

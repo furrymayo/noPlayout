@@ -2,6 +2,12 @@
 //! a heartbeat round trip, the renderer's first CEF paint and a clean `Shutdown` (PLAN §7 M0:
 //! the headless smoke on lanes without a desktop), and on macOS that the renderer made no
 //! Chromium bundle clone (ADR 0105). Needs no lock, port or data directory.
+//!
+//! The renderer is launched twice (ADR 0078). The first launch is the cold start: Chromium's
+//! first initialise on a machine (fonts, frameworks, system services) can take several seconds
+//! on a CI runner, so it has its own bound, [`COLD_START_BOUND`]. The second launch is checked
+//! against the PLAN §4.2 10 s `Hello` bound, then pinged, painted and shut down.
+//! Both are gated: a renderer that never says hello fails the cold start.
 
 use crate::children::{self, Kind, Launch};
 use crate::health::ChildHealth;
@@ -12,6 +18,11 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
+
+/// Bound on the self-test's first renderer launch (ADR 0078). The macos-x64 runner has been
+/// measured at up to 6.7 s on a fresh runner and over 10 s on a loaded build runner. A
+/// renderer that hasn't said hello by then has failed.
+pub const COLD_START_BOUND: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Check {
@@ -46,7 +57,9 @@ pub async fn run(output_exe: PathBuf, renderer_exe: PathBuf, cache_root: &Path) 
         checks: Vec::new(),
     };
     check_output(&mut report, output_exe).await;
-    check_renderer(&mut report, renderer_exe, cache_root).await;
+    if cold_start_renderer(&mut report, &renderer_exe, cache_root).await {
+        check_renderer(&mut report, renderer_exe, cache_root).await;
+    }
     report.ok = report.checks.iter().all(|c| c.ok);
     report
 }
@@ -71,8 +84,11 @@ async fn check_output(report: &mut Report, exe: PathBuf) {
     };
     let hello = match &child.hello {
         Hello::Output(h) => Ok(format!(
-            "pid {} version {} epoch utc_100ns {}",
-            h.pid, h.version, h.epoch.utc_100ns
+            "pid {} version {} epoch utc_100ns {} after {} ms",
+            h.pid,
+            h.version,
+            h.epoch.utc_100ns,
+            child.hello_after.as_millis()
         )),
         other => Err(format!("wrong hello kind: {other:?}")),
     };
@@ -81,6 +97,43 @@ async fn check_output(report: &mut Report, exe: PathBuf) {
     report.push("output: ping", ping.map(|p| format!("pong seq {}", p.seq)));
     let exit = child.shutdown().await;
     report.push("output: shutdown", exit_ok(exit));
+}
+
+/// First renderer launch, bounded by [`COLD_START_BOUND`] instead of the 10 s `Hello` bound:
+/// `Hello`, then a clean `Shutdown`. `false` if it failed; the checks after it are then skipped.
+async fn cold_start_renderer(report: &mut Report, exe: &Path, cache_root: &Path) -> bool {
+    let launch = Launch {
+        kind: Kind::Renderer,
+        exe: exe.to_path_buf(),
+        args: vec![
+            "--channel".into(),
+            "selftest".into(),
+            "--slot".into(),
+            "a".into(),
+            OsString::from("--cache-dir"),
+            cache_root.join("cef-cache-cold").into_os_string(),
+        ],
+        env_remove: vec![],
+    };
+    let child = match children::launch_within(launch, slot(), COLD_START_BOUND).await {
+        Ok(c) => c,
+        Err(e) => {
+            report.push("renderer: cold start", Err(e.to_string()));
+            return false;
+        }
+    };
+    let hello = match &child.hello {
+        Hello::Renderer(_) => Ok(format!(
+            "hello after {} ms (bound {} s, ADR 0078)",
+            child.hello_after.as_millis(),
+            COLD_START_BOUND.as_secs()
+        )),
+        other => Err(format!("wrong hello kind: {other:?}")),
+    };
+    let hello_ok = report.push("renderer: cold start", hello);
+    let exit = child.shutdown().await;
+    let down_ok = report.push("renderer: cold-start shutdown", exit_ok(exit));
+    hello_ok && down_ok
 }
 
 async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
@@ -108,8 +161,11 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
     };
     let hello = match &child.hello {
         Hello::Renderer(h) => Ok(format!(
-            "pid {} CEF {} (Chromium {})",
-            h.pid, h.cef_version, h.chromium_version
+            "pid {} CEF {} (Chromium {}) after {} ms",
+            h.pid,
+            h.cef_version,
+            h.chromium_version,
+            child.hello_after.as_millis()
         )),
         other => Err(format!("wrong hello kind: {other:?}")),
     };
@@ -249,5 +305,91 @@ fn exit_ok(r: Result<std::process::ExitStatus, String>) -> Result<String, String
         Ok(s) if s.success() => Ok("exited cleanly".into()),
         Ok(s) => Err(format!("exited with {s}")),
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A stand-in renderer that starts and then neither connects nor says `Hello`. Written while
+    /// no other test can fork (a child forked with the script open for writing would make its
+    /// exec fail with ETXTBSY on Linux); the guard returned lets other spawning tests run.
+    async fn silent_renderer() -> (PathBuf, PathBuf, tokio::sync::RwLockReadGuard<'static, ()>) {
+        use std::os::unix::fs::PermissionsExt;
+        let no_forks = crate::FORK_GUARD.write().await;
+        let root = std::env::temp_dir().join(format!("noplayout-silent-{}", crate::new_token()));
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = root.join("silent-renderer");
+        std::fs::write(&exe, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (root, exe, no_forks.downgrade())
+    }
+
+    fn check<'a>(report: &'a Report, name: &str) -> Option<&'a Check> {
+        report.checks.iter().find(|c| c.name == name)
+    }
+
+    /// ADR 0078: the warm launch is still held to the PLAN §4.2 10 s `Hello` bound, with no
+    /// grace and no retry.
+    #[tokio::test]
+    async fn the_warm_launch_fails_a_silent_renderer_at_10_s() {
+        assert_eq!(Kind::Renderer.hello_timeout(), Duration::from_secs(10));
+        let (root, renderer, _forks) = silent_renderer().await;
+        let mut report = Report {
+            ok: false,
+            checks: Vec::new(),
+        };
+
+        let started = Instant::now();
+        check_renderer(&mut report, renderer, &root).await;
+        let elapsed = started.elapsed();
+        let _ = std::fs::remove_dir_all(&root);
+
+        let hello = check(&report, "renderer: hello").expect("no renderer: hello check");
+        assert!(!hello.ok);
+        assert_eq!(hello.detail, "the renderer did not say hello within 10 s");
+        assert!(
+            check(&report, "renderer: ping + first paint").is_none(),
+            "the self-test went on past a failed hello"
+        );
+        assert!(
+            elapsed >= Duration::from_secs(10),
+            "gave up after {elapsed:?}, before the 10 s bound"
+        );
+        assert!(
+            elapsed < Duration::from_secs(15),
+            "took {elapsed:?}: something waits longer than the 10 s bound"
+        );
+    }
+
+    /// ADR 0078: the cold start can't turn a renderer that never says hello into a pass. The
+    /// self-test fails at the cold-start bound and runs nothing after it.
+    #[tokio::test]
+    async fn a_renderer_that_never_says_hello_fails_the_self_test_at_the_cold_start() {
+        assert_eq!(COLD_START_BOUND, Duration::from_secs(30));
+        let (root, renderer, _forks) = silent_renderer().await;
+
+        let started = Instant::now();
+        let report = run(root.join("no-output-here"), renderer, &root).await;
+        let elapsed = started.elapsed();
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(!report.ok, "the self-test passed with a silent renderer");
+        let cold = check(&report, "renderer: cold start").expect("no cold-start check");
+        assert!(!cold.ok);
+        assert_eq!(cold.detail, "the renderer did not say hello within 30 s");
+        assert!(
+            check(&report, "renderer: hello").is_none(),
+            "the warm launch ran after a failed cold start"
+        );
+        assert!(
+            elapsed >= COLD_START_BOUND,
+            "gave up after {elapsed:?}, before the cold-start bound"
+        );
+        assert!(
+            elapsed < COLD_START_BOUND + Duration::from_secs(5),
+            "took {elapsed:?}: something waits longer than the cold-start bound"
+        );
     }
 }

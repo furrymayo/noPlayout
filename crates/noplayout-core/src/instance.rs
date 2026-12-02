@@ -95,6 +95,8 @@ mod tests {
 
     #[test]
     fn second_acquire_is_refused_until_the_first_is_dropped() {
+        // No child may be forked while the lock file is open (see FORK_GUARD).
+        let _no_forks = crate::FORK_GUARD.blocking_write();
         let dir = temp_dir("second");
         let mut first = InstanceLock::acquire(&dir).expect("first lock");
         first.record(8686).unwrap();
