@@ -153,6 +153,17 @@ against that row's band and step rule is Caleb's call (memo on the card). The ki
 rows now write a per-frame `frames.csv` (`NOPLAYOUT_ORACLE_FRAMES_OUT`) so re-judges are exact.
 D-041: the mini's planning number is 2 channels (S3 runs 1/2/4 with memory).
 
+**Kit m1-130 runs (Caleb, 2026-12-03; `S1b-receiver-pacing.md` §"Run 3 (quick)",
+`S3-monitor-cost.md`).** The D-038 row (1080p59.94 A, `tc-pacer+pin`) **passed a 60 s quick row
+outright** at the receiver: 0 repeats / 0 skips / 0 tc / 0 step errors, band 3.97 ≤ 4.17 ms,
+differential alpha 0 errors — the first clean pass of that row, decided exactly under D-039/D-040
+(no event); the 10-minute row is still owed. 1080p50 B passed again; 1080p50 A caught the
+launch-locked ~27 s stall (2 repeats). Both fault checks exit 0 on the real receiver. S3 at
+1/2/4 channels: outputs 47/100/215 % CPU, renderers 1.4/2.8/4.4 GB, no swap, 0 load failures
+(run 2's 504s were intermittent CPU starvation, not memory) — D-041 stands. Two trace rows put
+every event on the renderer's late begin-frames (t+29.5–29.9 s stall, 15 s cadence); the task
+names wait on the trace files' permissions (0600, GUI user; the kit now chmods them).
+
 Deliberate limits of part C, each marked in code or in the results:
 - `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
   format is fixed until the settings store) and say so per row; they are rate rows, never a
