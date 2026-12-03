@@ -865,6 +865,18 @@ fn monitor_tap_sends_under_credits_and_counts_drops() {
     // which has no view from here, so frames are offered until one is sent: a frame offered
     // before the credit has landed is dropped and counted, and the next k is tried.
     proto::write_frame(&mut tx, &MonitorDown::Credit { n: 1 }).unwrap();
+    // From here a reader thread drains the socket, as the engine's relay does. Without one the
+    // tap's `write_frame` can wait for a reader on Windows named pipes (byte mode, no buffer to
+    // absorb the frame), so `monitor_sent` never moves while this thread polls it.
+    let (frames_tx, frames) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut rx = &stream;
+        while let Ok(msg) = proto::read_frame::<_, MonitorUp>(&mut rx) {
+            if frames_tx.send(msg).is_err() {
+                break;
+            }
+        }
+    });
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut k = 6;
     loop {
@@ -886,7 +898,7 @@ fn monitor_tap_sends_under_credits_and_counts_drops() {
         );
         k += 1;
     }
-    match proto::read_frame::<_, MonitorUp>(&mut rx).unwrap() {
+    match frames.recv_timeout(Duration::from_secs(5)).unwrap() {
         MonitorUp::Frame(f) => assert_eq!(f.k, k),
         other => panic!("expected Frame, got {other:?}"),
     }
