@@ -28,6 +28,11 @@ compare runs.
    evidence only); `RUN-BENCH.command` (2026-12-02) is not a measurement at all but the menu
    that puts the channel's NDI sources on the network for the D-010 switcher check and the
    interop matrix (steps in the kit's `BENCH.md`), restarting the engine per layout/fill type.
+   A third, `RUN-TRACE.command` (2026-12-03), is diagnosis only: one or two S1a-style A rows
+   under the S1b variant with Chromium's startup trace of the renderer's browser process
+   (`NOPLAYOUT_CEF_EXTRA_SWITCHES`, ADR 0102), so the Chromium tasks at the late begin-frames
+   can be named off-box (`scripts/trace-tasks.py`); its reports are not kit results and no
+   measurement row ever carries the trace switches.
 2. **Aqua rule.** The script records `launchctl managername`. `REFERENCE=1` outside an Aqua
    session is refused as evidence: the machine block's `label` says so, the console warns, and
    S7b runs without `--reference` (provisional). Numbers from an SSH or gateway session are

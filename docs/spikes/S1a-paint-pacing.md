@@ -359,8 +359,10 @@ followed this run; listed so the run-2 table and the actions taken read together
   B 59.94 `tc-pacer`; the run-3 section's "every residual event … inside t+60 s" holds for the
   A rows only). Still open: S1b run 1 shows the ~29 s cluster in all five A rows with that switch in
   place, so it isn't the whole 30 s event. Proposed experiment: a Chromium startup trace on the
-  mini (Aqua, `NOPLAYOUT_CEF_EXTRA_SWITCHES` with `--trace-startup`, first 60 s of a row) to name
-  the rest, plus the pump-guard A/B already in the kit (`tc-pacer+pin+guard`). Add instrumentation
+  mini (Aqua, `NOPLAYOUT_CEF_EXTRA_SWITCHES` with `--trace-startup`; in the kit since 2026-12-03 as
+  `RUN-TRACE.command`: two 230 s A 59.94 rows under `tc-pacer+pin`, read with
+  `scripts/trace-tasks.py`) to name the rest, plus the pump-guard A/B already in the kit
+  (`tc-pacer+pin+guard`). Add instrumentation
   (2) above before that run so (a1) margins come back in ms.
 - **(b) 18** is solved by the `tc-pacer` variant: 0 in the four `tc-pacer+pin` rows here, 0 in
   all eight run-3 rows; all 4 S1b run-1 (b) events are in rows that ran `qos`. The kit's S1b

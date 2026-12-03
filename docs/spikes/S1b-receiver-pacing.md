@@ -347,5 +347,6 @@ by design (`REFERENCE=0`); the x64 double fault of t_8ef3c83e does not reproduce
 (cores − 1) hogs.
 
 Pending: Caleb's rulings on the D-038 hold+skip count and the lag band (ADR 0104 §Consequences);
-the 29 s and 15 s task names (two short traces on the mini); the blocked-send instrumentation;
-a 2-channel S3 row; the D-010 switcher check and second-machine interop (bench items).
+the 29 s and 15 s task names (two short traces on the mini: kit `RUN-TRACE.command`); the
+blocked-send instrumentation; the 2-channel S3 row with the memory sample (in the kit since
+2026-12-03, `S3_CHANNELS`); the D-010 switcher check and second-machine interop (bench items).
