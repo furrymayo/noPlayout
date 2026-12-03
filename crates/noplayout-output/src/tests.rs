@@ -333,6 +333,87 @@ fn newest_wins_and_partial_pairs_are_counted() {
     // Two displaced from this plane only (the other plane "sent" them): two partial pairs.
     assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
     assert_eq!(counters.pair_partial.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced.load(Ordering::Relaxed), 2);
+}
+
+/// A send call that holds the lane's thread while later slots arrive is a blocked send: the
+/// lane counts what it displaced during that one `submit` (the line it logs carries the
+/// duration, lane, slot and that count) and carries on with the newest slot afterwards.
+#[test]
+fn a_blocked_send_is_counted_against_the_submit_that_held_the_lane() {
+    struct Slow {
+        first: Arc<AtomicBool>,
+        sent: Arc<Mutex<Vec<u64>>>,
+    }
+    impl FrameSink for Slow {
+        fn submit(&mut self, _plane: Plane, s: &Snapshot) -> std::io::Result<()> {
+            if self.first.swap(false, Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            self.sent.lock().unwrap().push(s.k);
+            Ok(())
+        }
+    }
+    let counters = Arc::new(Counters::default());
+    let lane = Arc::new(Lane::new("ndi-fill-test"));
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let first = Arc::new(AtomicBool::new(true));
+    let h = lane
+        .spawn(
+            Plane::Fill,
+            Box::new(Slow {
+                first: first.clone(),
+                sent: sent.clone(),
+            }),
+            None,
+        )
+        .unwrap();
+    let meta = PaintMeta {
+        inc: 1,
+        paint_seq: 1,
+        painted_at_ns: 0,
+        width: 1,
+        height: 1,
+        stride: 4,
+    };
+    let px = pacer::single_row(Converted {
+        fill: vec![0; 4],
+        key: Some(vec![0]),
+    });
+    let snap = |k| {
+        Arc::new(Snapshot::new(
+            k,
+            0,
+            meta,
+            false,
+            px.clone(),
+            1,
+            counters.clone(),
+        ))
+    };
+    lane.offer(snap(0), &counters);
+    // Wait until the sender is inside the slow submit, then offer three more slots: the first
+    // two are displaced by the next, the third waits.
+    while first.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(Duration::from_millis(5));
+    for k in 1..=3 {
+        lane.offer(snap(k), &counters);
+    }
+    let t = std::time::Instant::now();
+    while sent.lock().unwrap().len() < 2 && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    lane.stop();
+    h.join().unwrap().unwrap();
+    assert_eq!(*sent.lock().unwrap(), vec![0, 3]);
+    assert_eq!(lane.displaced.load(Ordering::Relaxed), 2);
+    assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
+    assert_eq!(
+        crate::sink::blocked_send_line("ndi-fill-test", Plane::Fill, 0, 123_400_000, 2),
+        "noplayout-output: blocked send: lane ndi-fill-test plane fill slot 0 took 123.4 ms, 2 frames displaced"
+    );
 }
 
 const MS: u64 = 1_000_000;

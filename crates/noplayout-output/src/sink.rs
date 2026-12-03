@@ -185,6 +185,24 @@ pub struct Lane {
     /// The monitor reports it if its sampling missed the submit while in flight.
     pub slow_done: Mutex<Option<(u64, u64)>>,
     pub k5: Mutex<K5State>,
+    /// Snapshots this lane displaced from its own queue (newest wins) — the per-lane share of
+    /// `Counters::submit_blocked`. The sender thread reads it across each `submit` to log a
+    /// blocked send with its duration and the frames it cost.
+    pub displaced: AtomicU64,
+    /// `mono_ns` of the last blocked-send line, so a wedged sink logs once a second, not per slot.
+    blocked_log_ns: AtomicU64,
+}
+
+/// A blocked send: the SDK's send call held the lane's thread while at least one later slot
+/// was offered and displaced (S1b run 2: ~50–65 ms, 3 frames, in 2160p59.94 A and 1080p59.94 B).
+/// Logged by the sender thread; `blocked_send_line` is the text so tests can read it.
+pub fn blocked_send_line(label: &str, plane: Plane, k: u64, took_ns: u64, dropped: u64) -> String {
+    format!(
+        "noplayout-output: blocked send: lane {label} plane {} slot {k} took {:.1} ms, {dropped} frame{} displaced",
+        plane.label(),
+        took_ns as f64 / 1e6,
+        if dropped == 1 { "" } else { "s" },
+    )
 }
 
 #[derive(Debug, Default)]
@@ -213,6 +231,7 @@ impl Lane {
         let mut q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(old) = q.next.replace(snap) {
             counters.submit_blocked.fetch_add(1, Ordering::Relaxed);
+            self.displaced.fetch_add(1, Ordering::Relaxed);
             old.dropped.fetch_add(1, Ordering::Relaxed);
         }
         self.cv.notify_one();
@@ -280,14 +299,33 @@ impl Lane {
                 };
                 let since = noplayout_frames::clock::mono_ns().max(1);
                 lane.in_flight_since.store(since, Ordering::Release);
+                let displaced_before = lane.displaced.load(Ordering::Relaxed);
                 if let Some(h) = &hook {
                     h(plane, snap.k);
                 }
                 let r = sink.submit(plane, &snap);
                 lane.in_flight_since.store(0, Ordering::Release);
-                let took = noplayout_frames::clock::mono_ns().saturating_sub(since);
+                let now = noplayout_frames::clock::mono_ns();
+                let took = now.saturating_sub(since);
                 if took >= crate::pacer::SENDER_SLOW_NS {
                     *lane.slow_done.lock().unwrap_or_else(|p| p.into_inner()) = Some((since, took));
+                }
+                // A blocked send: later slots were offered and displaced while this `submit`
+                // held the thread. Log it with the duration, the lane and what it cost, at most
+                // once a second per lane (the 1 Hz counters carry the rest).
+                let dropped = lane
+                    .displaced
+                    .load(Ordering::Relaxed)
+                    .saturating_sub(displaced_before);
+                if dropped > 0 {
+                    let last = lane.blocked_log_ns.load(Ordering::Relaxed);
+                    if now.saturating_sub(last) >= 1_000_000_000 {
+                        lane.blocked_log_ns.store(now, Ordering::Relaxed);
+                        eprintln!(
+                            "{}",
+                            blocked_send_line(&lane.label, plane, snap.k, took, dropped)
+                        );
+                    }
                 }
                 lane.last_submit_k.store(snap.k, Ordering::Relaxed);
                 lane.submitted.fetch_add(1, Ordering::Relaxed);
