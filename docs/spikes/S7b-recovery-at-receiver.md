@@ -55,7 +55,16 @@ stalling in the slow case / the picture not back within 25 s).
 
 ## Results
 
-Pending the reference run. Expected from S7a: the K1–K4 outages plus the receiver's own
+### Reference run: M2 Mac mini, 2026-12-03, kit `m1-115-g56a0cef`, binding
+
+Run 20261203T023049Z (the S7b step of `RUN-ALL.command`, Caleb's Aqua session, PR #7 head 56a0cef),
+`docs/spikes/results/s7b-m2mini-20261203T023049Z.json`. **PASS at the receiver**: K1, K2, K2g, K3a,
+K4 `pass`, K2g-static and cold `recorded`, 20/20 each with 0 errors, every run on its designed path.
+Receiver outage max per kind: K1 33 ms, K2 36 ms, K2g 394 ms, K3a 587 ms, K4 761 ms, cold 360 ms
+(detected max 10 / 13 / 368 / 572 / 744 / 13 ms); K5 slow (block-fill 300 ms), K5 stuck and K6
+(kill-output) with no failures. Linux and Windows rows pending (D-019).
+
+Expected from S7a before the run: the K1–K4 outages plus the receiver's own
 pipeline (SDK receive and decode, a few ms on loopback); for K5 stuck and K6, §5.4's estimate
 is 1–3 s for receivers to rediscover and reconnect after the sources vanish and reappear,
 which is the number this harness measures.

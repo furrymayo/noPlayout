@@ -210,6 +210,15 @@ kept series log** (`s7a-engine-s7a-kill-mid-intro.log`); an error of this shape 
 The S1b/faults/S3/S7b part of this RUN-ALL was interrupted (S1b report, S3 hang): see
 `S1b-receiver-pacing.md` §"Reference run 1".
 
+## D-027 run on the merged head: M2 Mac mini, 2026-12-03, binding
+
+Run 20261203T013835Z (kit `m1-115-g56a0cef` = PR #7 head 56a0cef, Caleb's Aqua session, first step
+of `RUN-ALL.command`), `docs/spikes/results/s7a-m2mini-20261203T013835Z.json`; engine logs kept at
+`~/OrgWork/engineering/t_39294c1e/s7a-20261203T013835Z.tar.gz`. **PASS**: K1, K3a, K4 and
+`kill-mid-intro` `pass`, K2 / K2g / K2g-static / cold `recorded`, 20/20 each with 0 errors; 21 cases,
+0 failures; static control 0 recoveries. `kill-mid-intro` 20/20 warm (max 29 ms): the first-play
+K2g stall of 20261202T161131Z is gone with the harness priming (Rayleigh's call, test only).
+
 ## Loaded check: the kill-mid-intro kinds under CPU load (planned, evidence only)
 
 Why: since ADR 0079 landed, 7 of 14 macos-x64 CI attempts failed a `kill-mid-intro*` case, in
@@ -233,6 +242,11 @@ whether a second fault follows the warm promotion inside the replacement standby
 Any K2g-after-promotion on the mini = a product issue on loaded hosts → a design card (defer or
 de-prioritise the standby relaunch after a warm promotion); 40/40 warm = x64-runner-only, and
 x64 conformance stays informational. No threshold moves on this evidence.
+
+Result, run 20261203T051337Z-loaded (last step of the same RUN-ALL, 7 `yes` hogs on the 8-core M2,
+`docs/spikes/results/s7a-loaded-m2mini-20261203T051337Z.json`): **40/40 warm, 0 errors, 0 cold**
+(`kill-mid-intro` max 53 ms, `kill-mid-intro-k1` max 16 ms), rows labelled `provisional` by design.
+The x64 double fault does not reproduce on the mini under CPU load: runner-only (t_8ef3c83e closes).
 
 ## Provisional numbers: Mac Studio (M4 Max, macOS 26.3, Aqua session from Terminal)
 

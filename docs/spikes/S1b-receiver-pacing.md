@@ -202,3 +202,150 @@ Pending: the full S1b under `tc-pacer+pin` (12 rows), S7b, S3, the fault check �
 the next kit. The S1a lag-band finding (the paint-to-air pipeline depth ratchets at unpaired
 holds and skips) showed at the receiver as expected: 18–60 ms bands on the A rows, all from the
 events above.
+
+### Reference run 2: M2 Mac mini, 2026-12-03, kit `m1-115-g56a0cef`, variant `tc-pacer+pin` (all 12 rows)
+
+`RUN-ALL.command` 20261203T023049Z in Caleb's Aqua session (PR #7 head 56a0cef; S7a first, run
+20261203T013835Z, see `S7a-recovery.md`; the CPU-loaded kill-mid-intro check last, run
+20261203T051337Z-loaded). The whole suite completed: all 12 S1b rows with a report, the reference
+block (6 references), faults in-process + e2e, S3 (1 and 4 channels), S7b. The kit wrote 11 row
+folders: the A/B block and the formats block both judge 1080p50 A under the same folder name, and
+`mv` nested the second inside the first (`…/np-ndi-oracle-A`); `results.json` has both rows, the
+copy below has the nested row as `s1b-1080p50-A-tc-pacer+pin-2`, and the kit now suffixes a repeated
+row name.
+Results in `results/`: `m2-timing-m2mini-20261203T023049Z.{json,log}` (the kit's `results.json`
+had the `":.3"` bc defect fixed in fc97ce7; repaired on the copy), `s1b-attribution-…{json,txt}`,
+`s7b-m2mini-…json`, `faults-{inprocess,e2e}-m2mini-…log`, `s7a-m2mini-20261203T013835Z.json`,
+`s7a-loaded-m2mini-20261203T051337Z.json`. Engine and receiver logs kept at
+`~/OrgWork/engineering/t_39294c1e/engine-logs-20261203T023049Z.tar.gz` (not in the repo).
+
+| Row (mode, rate) | Repeats | Skips | Timecode | Step errors | Lag band / limit (ms) | Output counters | Receiver | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| 1080p59.94 A (A/B block) | 1 (D-038 ≤ 3) | 1 | 0 | 5 | 24.0 / 4.2 | held 1, skipped 0, blocked 0 | 1 arrival gap 43.7 ms | FAIL: skips, lag band, step errors |
+| 1080p59.94 A (formats block) | 3 (D-038 ≤ 3) | 1 | 0 | 17 | 58.6 / 4.2 | held 5, skipped 0, blocked 0 | clean | FAIL: skips, lag band, step errors |
+| 1080p59.94 B | 3 | 40 (37 declared conversion) | 1 | 0 | 33.3 / 20.9 | held 5, skipped 0, **blocked 3** | 1 arrival gap 64.0 ms, 1 key tc | FAIL |
+| 1080p50 A (A/B block) | 0 | 0 | 0 | 2 | 9.8 / 5.0 | held 0, skipped 0, blocked 0 | clean | FAIL: lag band, step errors |
+| 1080p50 A (formats block) | 2 | 0 | 0 | 2 | 42.4 / 5.0 | held 2, skipped 0, blocked 0 | clean | FAIL: repeats, lag band, step errors |
+| **1080p50 B** | **0** | **0** | **0** | **0** | **0.1 / 25.0** | held 1 | clean | **PASS** |
+| 1080p29.97 A | 1 | 0 | 0 | 1 | 38.9 / 8.3 | held 1 | clean | FAIL: repeats, lag band |
+| 1080p25 A | 1 | 0 | 0 | 11 | 51.1 / 10.0 | held 1 | clean | FAIL: repeats, lag band, step errors |
+| 2160p59.94 A (1080p geometry) | 5 | 3 | 1 | 3 | 56.8 / 4.2 | held 5, skipped 0, **blocked 3** | 1 arrival gap 81.1 ms, 1 key tc | FAIL |
+| 2160p50 A (1080p geometry) | 1 | 0 | 0 | 1 | 23.2 / 5.0 | held 1 | clean | FAIL: repeats, lag band |
+| **2160p29.97 A** | **0** | **0** | **0** | **0** | **1.7 / 8.3** | held 0 | clean | **PASS** |
+| 2160p25 A | 0 | 0 | 0 | 9 | 11.5 / 10.0 | held 1 | clean | FAIL: lag band, step errors |
+
+Alpha round trip: `differential` in all 12 rows, 0 errors (judged one-sided by this kit; the
+two-sided rule of cde1e86 re-judges run 1 within 1.8e-12 LSB and is in the next kit). `disconnects`
+0, `unpaired` 0, `fillKeyTcMismatch` 0 everywhere. **`slots_skipped` is 0 in every row and the
+pacer's `late max` is 0–2 µs: cause (b) is gone at the receiver under `tc-pacer+pin`**, as S1a
+runs 2 and 3 predicted.
+
+**Every residual event classified** (`scripts/s1b-causes.py`, which now has a fourth column; the
+attribution script classifies a "skip with no lag step" from the output's counters in that second
+and no longer assumes the pacer):
+
+| Row | (a) late paint (CEF) | (b) late pacer wake | (c) mode-B selector | (d) NDI send path | unattributed |
+|---|---|---|---|---|---|
+| 1080p59.94 A (A/B) | 7: 1 repeat + its catch-up skip, 5 sub-period steps | 0 | 0 | 0 | 0 |
+| 1080p59.94 A (formats) | 20: 3 repeats + 1 catch-up skip (dn 2, −51.6 ms), 16 sub-period steps | 0 | 0 | 0 | 0 |
+| 1080p59.94 B | 5: 3 holds, 2 catch-up skips | 0 | 37 declared 60→59.94 conversion skips | 1: skip + the timecode error | 0 |
+| 1080p50 A (A/B) | 2 sub-period steps | 0 | 0 | 0 | 0 |
+| 1080p50 A (formats) | 4: 2 repeats (t+29.3 s), 2 sub-period steps | 0 | 0 | 0 | 0 |
+| 1080p50 B | 0 | 0 | 0 | 0 | 0 |
+| 1080p29.97 A | 2: 1 repeat, 1 ±P step | 0 | 0 | 0 | 0 |
+| 1080p25 A | 12: 1 repeat, 11 sub-period steps | 0 | 0 | 0 | 0 |
+| 2160p59.94 A | 8: 5 repeats, 2 catch-up skips, 1 sub-period step | 0 | 0 | 1: skip + the timecode error | 0 |
+| 2160p50 A | 2: 1 repeat, 1 ±P step | 0 | 0 | 0 | 0 |
+| 2160p29.97 A | 0 | 0 | 0 | 0 | 0 |
+| 2160p25 A | 9 sub-period steps | 0 | 0 | 0 | 0 |
+
+What the run says, per cause:
+
+- **(d) is new at the receiver: the NDI send path dropped frames twice in the run**, once in each
+  of two 59.94 rows. The output's `submit_blocked` steps 0 → 3 in the same second as the oracle's
+  "skip (dn ≥ 2) with no lag step" + timecode error (2160p59.94 A: counters at 04:00:42.9–44.0 UTC,
+  event at t+482.7 s; 1080p59.94 B at 02:50:53). `submit_blocked` counts a snapshot offered to a
+  lane whose NDI send call was still in flight (`sink.rs` `Lane::offer`, newest wins): the SDK's
+  send blocked for 3 slots (50–65 ms), the queued frames were dropped at the sender, the receiver
+  saw an arrival gap of 64 / 81 ms (4–5 periods) and one timecode step on both planes. The pacer
+  was on time (`slots_skipped` 0, `late max` 1–2 µs), the renderer painted (no hold in that
+  second), so this is neither the pacer nor CEF. What blocked the SDK call is not in the logs:
+  the output stamps no per-event line for a blocked send and does not record the in-flight time.
+  Run 1 had `submit_blocked` 0 in all 7 rows. Next step (instrumentation, not a fix): one line per
+  blocked submit with the lane, the in-flight duration and the UTC stamp, and the lane's
+  `in_flight_since` histogram in the 1 Hz line; then decide whether a queue depth of 2 on the NDI
+  lane (one frame of latency instead of a drop when the SDK blocks once) is worth an ADR. Both
+  events are on the same mini that also runs the receiver (loopback); a second-machine receiver
+  (the interop bench item) separates the SDK's send path from the receiver's load.
+- **(a) is the rest, in two shapes, both timed, neither random.** (1) **The ~29 s start-up
+  stall is still there** (ADR 0102's SegmentationPlatform switch is in this kit): a 3-slot paint
+  stall at t+29.1–29.3 s in 1080p59.94 A (formats) and 2160p59.94 A, each 3 repeats + one
+  catch-up skip of 3 frames (−51.6 / −50.1 ms), a 2-slot stall at t+29.3 s in 1080p50 A
+  (formats: both of that row's repeats), and a 1-slot hold at t+29.3 s in the B row; the
+  renderer's begin-frame was 4.9–6.2 ms late at 29.1 s with `pump 0 ms ago`, so the UI thread was
+  not held by a long task, the paint itself did not arrive. The task is not named yet: the
+  `--trace-startup` hook (`NOPLAYOUT_CEF_EXTRA_SWITCHES`, 478990d) exists for a one-row 60 s run
+  on the mini. (2) **A 15-second cadence of late begin-frames**, phase-locked to the row's start
+  (t ≡ 14.1 mod 15 s in both 1080p59.94 A rows: 14.1, 104.1, 119.1, …, 599.1 s), normally
+  +4.9 ms (below any effect), sometimes +8.3–8.7 ms, and then the rAF stamp jumps (a sub-period
+  ± step pair) or, at +8.7 ms (t+479.1 s, A/B row), the paint misses the cut-off and the slot is
+  held (the row's one repeat). `pump 0 ms ago, handled 0 ms` on every one of them: the UI thread
+  was idle, the begin-frame timer itself woke late. The same phase in two rows started minutes
+  apart says it is a timer inside the renderer process (Chromium's or ours), not a system-wide
+  one; a Perfetto trace of the renderer with `base`/`toplevel` categories over 45 s names it.
+  The B rows and the 29.97 rows show 0 late begin-frames: in mode B the engine issues none (a
+  non-measurement), at 29.97 P/4 = 8.3 ms so a 4.9 ms wake is not logged.
+- **Under `+pin` every late paint costs a repeat *and* a catch-up skip.** The pin pairs each hold
+  with a matched skip so the paint-to-air depth does not ratchet (ADR 0085; run 2 of S1a showed
+  the ratchet without it). So the two 59.94 A rows meet D-038's repeat cap (1 and 3 ≤ 3) and
+  fail its `skips 0` bar on exactly the catch-up skips of those repeats — one skip per hold event,
+  no skip without a hold. The viewer sees one freeze-and-jump either way; without the pin the
+  same event is a freeze with a permanent +1 frame of latency. How D-038 counts a hold+skip pair
+  is Caleb's call (see the card memo); this kit changes nothing.
+- **The lag band is the repeats, measured a second way.** Band = P + jitter (24 ms) for one
+  hold, 3P + jitter (58.6 ms) for the 3-slot stall; between-steps band 5.3–8.4 ms and p01–p99
+  1.6 ms in every A row, so the steady latency jitter at the receiver is 1.6 ms and the band is
+  made entirely of the hold/skip events and the rAF-stamp step pairs. For keyed graphics fill and
+  key move together (`fillKeyTcMismatch` 0), so a repeat is a one-frame freeze and jump on both
+  planes with no fill/key offset and no added steady latency. 1080p50 A (0 repeats, band 9.8 vs
+  5.0) and 2160p25 A (0 repeats, 11.5 vs 10.0) fail the band on rAF-stamp step pairs alone (an
+  11 ms late begin-frame at 50 Hz), which is cause (a) without a hold.
+- **(c): mode B at 59.94** is again the 60→59.94 conversion: 37 declared skips (ideal 36 per
+  35,964; `paint/s` 59.2–61.5), plus 2 catch-up skips and the one (d) event = 40 > 37. Repeats 3
+  (zero bar in B, by design). Nothing to fix in the selector (relocks 1 at start, stale 0).
+- **1080p50 B passed clean again** (held 1 in warm-up, 0 events) and **2160p29.97 A passed**
+  (0 events, band 1.7 ms): the first clean mode-A row at the receiver. 1080p50 A is 0/0/0 and
+  fails only the band on two step pairs.
+
+**Faults.** In-process: 2 passed, 0 failed (the kit's "exit 0 (0 ok)" counted `^test .* ok$`
+lines, which `--nocapture` splits; the kit now prints the harness's own `test result` line). The
+e2e `block` case fired (KEY arrival gap 322 ms, `unpaired` 17, `keyTimecode` 1, `SenderStall`
+raised) and **failed on its own assertion**: it counted `"blocking KEY submit"` in the engine log
+while the hook prints `Plane::label()` in lower case (`blocking key submit`), so it read 0 lanes
+blocked; fixed in this PR. The e2e engine runs the output's default variant (`qos`): its timing
+rows are not asserted outside `NOPLAYOUT_ORACLE_STRICT`, so this does not change its verdicts;
+the default variant itself is the formats ADR's question, not this spike's.
+
+**S3.** 1 channel: outputs 56 % CPU, `slots_skipped` 1, `submit_blocked` 0, no recovery event. 4
+channels on the 8 GB M2 mini: outputs 202 % CPU mean, every one of the four pacers skipped 82–96
+slots and had 61–78 blocked sends in ~62 s with `late max` 66–111 ms, and the `bball-ticker` load
+stalled the active renderer's paint for 379 / 383 ms on channels 2 and 4 (`PaintStall` → K2g warm
+promotion at 04:41:15 and 04:41:27, 9 and 21 s after start), so the in-flight load answered 504
+"renderer lost before result" (ADR 0062/0079's designed outcome under a K2g). The two other
+channels loaded without a stall. Memory was not sampled (the kit has no memory row), so "memory
+pressure" is not shown; what is shown is CPU starvation of all four outputs. `held` is not a
+quality signal in S3 (the Basketball set is static between actions: 70 % of slots held at 1
+channel too). Read: 4 × 1080p59.94 channels with 8 renderers is over this machine's line; 2 is the
+number to measure next (a `S3_CHANNELS` row and a memory sample belong in the kit).
+
+**S7a (D-027, merged head, 20261203T013835Z): PASS** — K1, K3a, K4, kill-mid-intro `pass`, K2 /
+K2g / K2g-static / cold `recorded`, 20/20 each with 0 errors, 21 cases with 0 failures; the
+first-play K2g stall of run 20261202T161131Z is gone with the harness priming. **S7b at the
+receiver: PASS** (K1, K2, K2g, K3a, K4 `pass`, K2g-static and cold `recorded`). **CPU-loaded
+kill-mid-intro ×20 + k1 ×20: 40/40 warm, 0 errors** (max 53 / 16 ms), labelled `provisional`
+by design (`REFERENCE=0`); the x64 double fault of t_8ef3c83e does not reproduce on the mini under
+(cores − 1) hogs.
+
+Pending: Caleb's rulings on the D-038 hold+skip count and the lag band (ADR 0104 §Consequences);
+the 29 s and 15 s task names (two short traces on the mini); the blocked-send instrumentation;
+a 2-channel S3 row; the D-010 switcher check and second-machine interop (bench items).
