@@ -25,7 +25,7 @@
 # records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuardUs` per row; S7b and the fault check always run the
 # default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), SKIP_S7B=1,
 # SKIP_S3=1, SKIP_FAULTS=1, S7B_RUNS (default 20), S7B_KINDS (comma list, e.g. K1,K5; default
-# all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30), REFERENCE=1 (only on the reference machine,
+# all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30), S3_CHANNELS (default "1 2 4"), REFERENCE=1 (only on the reference machine,
 # D-020: verdicts against the fail lines instead of "provisional"; refused outside an Aqua
 # session), KEEP_TMP=1.
 # With the defaults it loads the machine for about 2 h 30 min (S1b 4 × 10 min + 8 × 10 min,
@@ -240,10 +240,10 @@ elif [ "${SKIP_FAULTS:-0}" != 1 ]; then
   FAULTS='{"skipped":"no NDI runtime"}'
 fi
 
-# --- S3: monitor JPEG + IPC cost at 4 channels ----------------------------------------------
+# --- S3: monitor JPEG + IPC cost at 1, 2 and 4 channels ----------------------------------------------
 # The program tap runs in every output process (every 4th slot → 480×270 JPEG q80 → the engine's
 # monitor socket, under credits). Measured: per-process CPU (ps %cpu, sampled) of the engine and
-# the output processes with 1 and 4 channels on the Basketball on-air set, the taps' sent/dropped
+# the output processes with 1, 2 and 4 channels (S3_CHANNELS) on the Basketball on-air set, the taps' sent/dropped
 # counters from each engine's 1 Hz output stats, and the encode cost of one monitor frame from
 # `noplayout-output --bench-monitor`, reported once more as the stand-in for a second 480×270
 # stream (the preview browser does not exist yet, M2-D6 / D-031: TODO(M3)).
@@ -269,7 +269,9 @@ if [ "${SKIP_S3:-0}" != 1 ]; then
       m=$(NOPLAYOUT_UI_TOKEN="s3$1" "$BIN/noplayout-engine" ctl --port "$port" import "$KIT/fixtures/basketball-ograf-package/$g" |
         sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
       r=$(NOPLAYOUT_UI_TOKEN="s3$1" "$BIN/noplayout-engine" ctl --port "$port" load $layer "$m")
-      case "$r" in *'"statusCode":200'*) ;; *) echo "s3: load $g on channel $1 FAILED: $r" ;; esac
+      # Kit run 20261203T023049Z: 2 of 4 ticker loads came back 504 at 4 channels (the active
+      # renderer stalled 379–383 ms under 202 % output CPU → K2g promotion). Counted per row.
+      case "$r" in *'"statusCode":200'*) ;; *) echo "s3: load $g on channel $1 FAILED: $r"; S3_LOAD_FAILURES=$((S3_LOAD_FAILURES + 1)) ;; esac
       NOPLAYOUT_UI_TOKEN="s3$1" "$BIN/noplayout-engine" ctl --port "$port" play $layer >/dev/null
       layer=$((layer + 10))
     done
@@ -302,21 +304,49 @@ if [ "${SKIP_S3:-0}" != 1 ]; then
         for (i = 1; i <= NR; i++) if ((pid[i] in keep) && cmd[i] ~ pat) total += cpu[i]
         printf "%.1f", total + 0 }'
   }
+  # Resident set (MiB, summed) of the same process tree, per pattern. Kit run 20261203T023049Z
+  # found the 4-channel row CPU-starved (outputs 202 %) and could not say anything about memory
+  # (8 GB mini): sampled now, with the kernel's memory level (kern.memorystatus_level, % of
+  # memory the kernel counts as available; 0 = critical) and swap in use.
+  rss_of() { # <pattern> <pids…>
+    local pat=$1; shift
+    ps -A -o pid=,ppid=,rss=,command= | awk -v roots="$*" -v pat="$pat" '
+      { pid[NR]=$1; ppid[NR]=$2; rss[NR]=$3; $1=$2=$3=""; cmd[NR]=$0 }
+      END {
+        n = split(roots, r, " "); for (i = 1; i <= n; i++) keep[r[i]] = 1
+        do { added = 0
+          for (i = 1; i <= NR; i++) if (!(pid[i] in keep) && (ppid[i] in keep)) { keep[pid[i]] = 1; added = 1 }
+        } while (added)
+        for (i = 1; i <= NR; i++) if ((pid[i] in keep) && cmd[i] ~ pat) total += rss[i]
+        printf "%d", total / 1024 }'
+  }
+  mem_level() { sysctl -n kern.memorystatus_level 2>/dev/null || echo null; }
+  swap_used_mb() { sysctl -n vm.swapusage 2>/dev/null | sed -n 's/.*used = \([0-9.]*\)M.*/\1/p' | sed 's/^\./0./'; }
   rows=()
-  for channels in 1 4; do
+  # S3_CHANNELS: the channel counts to measure (default 1 2 4; 2 is the mini's proposed planning
+  # number after the 4-channel row of kit run 20261203T023049Z, S1b doc §"Reference run 2").
+  for channels in ${S3_CHANNELS:-1 2 4}; do
     echo "s3: $channels channel(s), Basketball on-air set, ${S3_SECONDS}s"
     pids=()
+    S3_LOAD_FAILURES=0
     for i in $(seq 1 "$channels"); do start_channel "$i"; pids+=("$STARTED_PID"); done
     for i in $(seq 1 "$channels"); do load_on_air_set "$i"; done
     sleep 3
     eng=0 out=0 rnd=0 n=0
+    rss_eng=0 rss_out=0 rss_rnd=0 lvl_min=100 lvl0=$(mem_level) swap0=$(swap_used_mb)
     for _ in $(seq 1 "$S3_SECONDS"); do
       sleep 1
       eng=$(echo "$eng + $(cpu_of 'noplayout-engine' "${pids[@]}")" | bc)
       out=$(echo "$out + $(cpu_of 'noplayout-output' "${pids[@]}")" | bc)
       rnd=$(echo "$rnd + $(cpu_of 'noplayout-renderer|Helper' "${pids[@]}")" | bc)
       n=$((n + 1))
+      # Memory: the window's peak resident set per group and the lowest kernel memory level.
+      v=$(rss_of 'noplayout-engine' "${pids[@]}"); [ "$v" -gt "$rss_eng" ] && rss_eng=$v
+      v=$(rss_of 'noplayout-output' "${pids[@]}"); [ "$v" -gt "$rss_out" ] && rss_out=$v
+      v=$(rss_of 'noplayout-renderer|Helper' "${pids[@]}"); [ "$v" -gt "$rss_rnd" ] && rss_rnd=$v
+      v=$(mem_level); case "$v" in [0-9]*) [ "$v" -lt "$lvl_min" ] && lvl_min=$v ;; esac
     done
+    swap1=$(swap_used_mb)
     taps=()
     for i in $(seq 1 "$channels"); do
       line=$(grep "output stats" "$TMPDIR/s3-$i/engine.log" | tail -1)
@@ -327,10 +357,10 @@ if [ "${SKIP_S3:-0}" != 1 ]; then
     for i in $(seq 1 "$channels"); do stop_channel "$i" "${pids[$((i - 1))]}" "$channels"; done
     # bc prints 0.3 as ".3", which is not JSON: give means under 1 their leading zero.
     mean1() { echo "scale=1; $1 / $2" | bc | sed 's/^\./0./; s/^-\./-0./'; }
-    rows+=("{\"channels\":$channels,\"seconds\":$n,\"cpuPercentMean\":{\"engines\":$(mean1 "$eng" "$n"),\"outputs\":$(mean1 "$out" "$n"),\"renderers\":$(mean1 "$rnd" "$n")},\"taps\":[$(IFS=,; echo "${taps[*]}")]}")
+    rows+=("{\"channels\":$channels,\"seconds\":$n,\"loadFailures\":$S3_LOAD_FAILURES,\"cpuPercentMean\":{\"engines\":$(mean1 "$eng" "$n"),\"outputs\":$(mean1 "$out" "$n"),\"renderers\":$(mean1 "$rnd" "$n")},\"memory\":{\"rssMiBPeak\":{\"engines\":$rss_eng,\"outputs\":$rss_out,\"renderers\":$rss_rnd},\"memoryLevelBefore\":${lvl0:-null},\"memoryLevelMin\":$lvl_min,\"swapUsedMiB\":{\"before\":${swap0:-null},\"after\":${swap1:-null}}},\"taps\":[$(IFS=,; echo "${taps[*]}")]}")
     echo "s3: ${rows[${#rows[@]}-1]}"
   done
-  S3="{\"bench\":$BENCH,\"channels\":[$(IFS=,; echo "${rows[*]}")],\"secondStream\":{\"standIn\":true,\"note\":\"the preview tap has no publisher yet (TODO(M3)); its cost is one more bench.encode per tapped slot per channel, on the standby's paints\"},\"notes\":\"one engine per channel (upper bound for the engine column); %cpu is ps's per-process mean over the window; NDI senders on, no receiver connected\"}"
+  S3="{\"bench\":$BENCH,\"channels\":[$(IFS=,; echo "${rows[*]}")],\"secondStream\":{\"standIn\":true,\"note\":\"the preview tap has no publisher yet (TODO(M3)); its cost is one more bench.encode per tapped slot per channel, on the standby's paints\"},\"notes\":\"one engine per channel (upper bound for the engine column); %cpu is ps's per-process mean over the window; rssMiBPeak is the window's peak summed resident set per group; memoryLevel is kern.memorystatus_level (% available, 0 = critical); loadFailures counts on-air set loads that did not return 200 (504 = renderer lost, ADR 0062/0079); NDI senders on, no receiver connected\"}"
 fi
 
 # --- S7b: recovery at the receiver -----------------------------------------------------------
