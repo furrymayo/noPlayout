@@ -384,5 +384,7 @@ stamp (6.5–7.1 ms late, Δn 1, frame on air in its slot) — see ADR 0104's am
 numbers and the question that leaves for Caleb.
 
 Pending: the 29 s and 15 s task names (two short traces on the mini: kit `RUN-TRACE.command`); the
-blocked-send instrumentation; the 2-channel S3 row with the memory sample (in the kit since
-2026-12-03, `S3_CHANNELS`); the D-010 switcher check and second-machine interop (bench items).
+2-channel S3 row with the memory sample (in the kit since 2026-12-03, `S3_CHANNELS`); the D-010
+switcher check and second-machine interop (bench items). Done since run 2: the blocked-send line
+in the output (`blocked send: lane … took … ms, n frames displaced`, 33e2993), so the next run
+names cause (d) events directly.
