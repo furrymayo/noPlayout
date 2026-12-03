@@ -53,6 +53,25 @@ sampled in that kit. Read: 4 × 1080p59.94 with 8 renderers is over this machine
 2-channel row (next run) is the proposed planning number for the mini. Kits since this commit
 record `loadFailures` and the memory sample per row.
 
+**Kit run 20261203T182144Z (M2 mini, 8 GB, Aqua, kit m1-130, 1 / 2 / 4 channels, 30 s each,
+no receiver connected; `m2-timing-m2mini-20261203T182144Z.json`):**
+
+| channels | outputs CPU mean | renderers CPU | renderers RSS peak | outputs RSS peak | `memorystatus_level` before → min | swap | load failures | pacer `slots_skipped` / `late max` per engine |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 47 % | 5 % | 1.4 GB | 255 MB | 71 → 67 | 0 | 0 | 2 / 16 ms |
+| 2 | 100 % | 19 % | 2.8 GB | 514 MB | 70 → 54 | 0 | 0 | 46–49 / 300–308 ms |
+| 4 | 215 % | 35 % | 4.4 GB | 971 MB | 57 → 47 | 0 | 0 | 20–28 / 54–61 ms, `submit_blocked` 3–17 |
+
+Read: memory is not the limit at any of the three rows (no swap, `memorystatus_level` never below
+47 of 100, renderer RSS ≈ 1.1 GB per channel + 0.3 GB), and this run had **0** 504s at 4 channels
+where run 2 had 2 of 12 — the 504 is intermittent, a CPU-starvation symptom at the paint-stall
+margin, not a memory wall. The S3 rows run under the default pacer with the page loads inside
+the 30 s window and no receiver, so their pacer counters are load-phase numbers, not S1b
+measurements; they still show 2 channels is where the outputs' own CPU reaches one core
+(100 %) and 4 channels is over two cores with blocked sends. **D-041's planning number of 2
+channels stands on this data** (Caleb, 2026-12-03); 4 is possible for a short window on
+CPU/memory headroom but sits at the margin where run 2 lost renderers.
+
 Part A's bench (`cargo bench -p noplayout-pixels`, Apple Silicon,
 release): monitor 2.2 ms p50 per 1080p frame; the kit's `--bench-monitor` is the same helper
 measured in the shipped output binary, so the two numbers should agree within noise.

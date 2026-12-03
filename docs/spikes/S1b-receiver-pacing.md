@@ -383,8 +383,65 @@ cause (d). The rows still fail `lagBand` and `stepErrors` on the 15 s phase-lock
 stamp (6.5–7.1 ms late, Δn 1, frame on air in its slot) — see ADR 0104's amendment for the
 numbers and the question that leaves for Caleb.
 
-Pending: the 29 s and 15 s task names (two short traces on the mini: kit `RUN-TRACE.command`); the
-2-channel S3 row with the memory sample (in the kit since 2026-12-03, `S3_CHANNELS`); the D-010
-switcher check and second-machine interop (bench items). Done since run 2: the blocked-send line
-in the output (`blocked send: lane … took … ms, n frames displaced`, 33e2993), so the next run
-names cause (d) events directly.
+### Run 3 (quick), trace rows and the S3/faults run: M2 Mac mini, 2026-12-03, kit `m1-130-g9ab8b4d`
+
+Three short runs by Caleb from the Aqua session, mini otherwise idle. Results:
+`m2-timing-m2mini-20261203T184853Z.{json,log}` (S1b quick: four 60 s rows, 3,600 frames each, `tc-pacer+pin`,
+both D-036 references), `s1b-attribution-m2mini-20261203T184853Z.{json,txt}`,
+`m2-timing-m2mini-20261203T182144Z.{json,log}` + `faults-{inprocess,e2e}-m2mini-20261203T182144Z.log`
+(S3 at 1/2/4 channels with the memory sample, both fault checks),
+`trace-m2mini-20261203T172836Z{,-row1,-row2}.{log,json}` + `s1a-attribution-m2mini-20261203T172836Z-trace.*`
+(two 240 s A 59.94 `tc-pacer+pin` rows with Chromium's startup trace). The kit judged one-sided
+alpha and pre-D-039 skips; the re-judge below is `scripts/rejudge-d039.py` on the reports.
+
+**S1b quick rows, re-judged under D-039 / D-040** (the first row is the D-038 row):
+
+| row | repeats (cap) | skips: paired / unpaired | events (matched) | band whole → between events ≥, ms (limit) | stepErr (on catch-ups) | tc | failures before → after | verdict |
+|---|---|---|---|---|---|---|---|---|
+| S1b 1080p60000 A tc-pacer+pin | 0 (3) | 0: 0 / 0 | 0 (0) | 4.0 → 3.97 exact (4.17) | 0 (0) | 0 | — → — | PASS → PASS |
+| S1b 1080p60000 B tc-pacer+pin | 1 (0) | 5: 1 / 4 | 1 (1) | 21.7 → n/a (whole row) (20.88) | 0 (0) | 0 | repeats, lagBand, skips → same | FAIL → FAIL |
+| ↳ hold @1631 x1 → catch-up @1632 dn 2 back 1 → matched; unpaired skips @378/1345/2306/3267 = declared 60→59.94 conversion skips (cause c) | | | | | | | | |
+| S1b 1080p50 A tc-pacer+pin | 2 (0) | 0: 0 / 0 | 1 (1) | 44.4 → n/a (whole row) (5.00) | 1 (1) | 0 | repeats, stepErrors, lagBand → same | FAIL → FAIL |
+| ↳ hold @1343 x2 → catch-up @1346 dn 1 back 2 → matched (t+26.9 s: the launch-locked stall, cause a, renderer late begin-frames 5, max 6.6 ms, output `held` 2) | | | | | | | | |
+| S1b 1080p50 B tc-pacer+pin | 0 (0) | 0: 0 / 0 | 0 (0) | 0.1 → n/a (whole row) (25.00) | 0 (0) | 0 | — → — | PASS → PASS |
+
+Read, plainly: **the D-038 row passed this 60 s run outright** — 0 repeats, 0 skips, 0 timecode
+errors, 0 step errors, whole-row band 3.97 ms ≤ 4.17 (p01–p99 band smaller still), the
+differential alpha round trip 0 errors with max deviation ≈ 1e-14 LSB from the reference. With no
+event, the D-040 between-events band is the whole-row band exactly, so the re-judge is decided
+without `frames.csv`. It is a 60 s row (3,600 frames): the 10-minute bar (35,964 slots) is still
+owed, and the run shows what the row looks like when the launch-locked ~27–30 s stall does not
+land inside it (the 59.94 A row had no late begin-frame > 4.5 ms at all; the 50 A row, launched
+next, caught it at t+26.9 s). The 1080p50 B row passed clean again; 59.94 B is the conversion
+cadence as before plus one hold. The alpha references ran, `ndiRuntime` in `results.json` read
+"not found" because the 1 s probe prints no version line when it finds no source — the log line
+says found; fixed in the kit (the field now comes from the first connected row).
+
+**Trace rows** (diagnosis only, 240 s A 59.94, `tc-pacer+pin`, trace on; not measurement rows):
+row 1 0 repeats / 0 skips, 8 step errors, band 7.4 (between steps 4.1); row 2 3 repeats (476,
+1667/1668), 1 skip (477), 13 step errors, band 43.3 (between steps 8.3). The attribution places
+every event on the renderer's own late begin-frame lines: row 2's repeats are the UI-thread
+stall at t+9.9 s (+9.9 ms) and the launch-locked stall at **t+29.5–29.9 s** (+7.1, +7.0, +4.6,
++9.3 ms, `pump 0 ms ago` → timer woke late, UI thread idle); every sub-period step in both rows
+sits on a late begin-frame of the **15 s cadence** (t+14.6, 29.5, 59.7/59.8, 89.6, 104.6, 119.5,
+134.5, 209.5, 239.5 s; +4.5–8.3 ms). The task names are still owed: Chromium wrote each
+`chrome-trace.json` (120 MB) mode 0600 as the GUI user, so the dev box cannot read them over SSH
+until they are `chmod a+r` (one command for Caleb, in the memo); `RUN-TRACE.command` now does
+that itself. Pairing note for the judge: row 2's hold @476 and its dn 2 catch-up @477 are
+adjacent, but the lag return is split with the sub-period step at 475 (−9.4, +16.7, −6.6 ms:
+net +0.7), so `pair_events` (per-step m = round(−Δlag/P) = 0) calls the skip unpaired. The
+hold and its catch-up are physically one event; whether the pairing should sum the return over
+the event window is a D-039 question for Caleb, not changed here.
+
+**Faults** (`…182144Z`): in-process exit 0 (2 passed: `block` and the clean cases, differential
+alpha; "0 ok" earlier was the cargo summary of a filtered run, not a count of checks), end-to-end
+exit 0 (1 passed, 304 s; injection fired, `block` detected with unpaired 17 / 319 ms KEY gap,
+`keyMismatch` 0 under the fixed `tc-bump`). The fixed fault harness is therefore verified on the
+real receiver. **S3** is in `S3-monitor-cost.md` §Results (0 load failures at 4 channels this run).
+
+Pending: the 29 s and 15 s task names (traces written, unreadable until `chmod a+r`; run 3 above);
+the 10-minute D-038 row under D-039/D-040 with `frames.csv` (next full S1b); the D-010 switcher
+check and second-machine interop (bench items). Done since run 2: the 2-channel S3 row with the
+memory sample (`S3-monitor-cost.md`), the fault harness verified on the receiver, and the
+blocked-send line in the output (`blocked send: lane … took … ms, n frames displaced`, 33e2993),
+so the next run names cause (d) events directly.
