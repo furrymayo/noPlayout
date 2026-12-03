@@ -72,7 +72,7 @@ fn receiver_options(name: &str, layout: Layout) -> Options {
 /// D-036 / ADR 0103: the plain reference sender (`noplayout_oracle::send_ref`, no noPlayout
 /// output code in the path) on this host's runtime, judged by the same receiver with the same
 /// geometry, rate and fill type, so a clean run's alpha round trip is held to
-/// `err ≤ ref_mean[step] + 1 LSB` instead of the absolute 1 LSB the codec cannot meet.
+/// `|err − ref_mean[step]| ≤ 1 LSB` instead of the absolute 1 LSB the codec cannot meet.
 fn alpha_reference(tag: &str, layout: Layout) -> AlphaReference {
     let name = format!("NOPLAYOUT oracle ref {tag} {}", std::process::id());
     let opts = receiver_options(&name, layout);

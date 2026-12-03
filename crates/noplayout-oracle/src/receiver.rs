@@ -11,9 +11,10 @@
 //!
 //! The alpha round trip is **differential** when `--alpha-reference FILE` names this
 //! receiver's own report of a run against the plain reference sender (`send-ref`,
-//! [`crate::send_ref`]; D-036, ADR 0103): each sample must be within 1 LSB of the reference's
-//! mean error at the same ramp step, so the codec's own level error is measured, not assumed.
-//! Without a reference the rule is the absolute 1 LSB, unchanged.
+//! [`crate::send_ref`]; D-036, ADR 0103): each sample's error must be within 1 LSB of the
+//! reference's mean error at the same ramp step, either side (`|err − ref_mean| ≤ 1`), so the
+//! codec's own level error is measured, not assumed. Without a reference the rule is the
+//! absolute 1 LSB, unchanged (the same rule with a reference mean of 0).
 //!
 //! `--stream FILE` (S7b) writes one JSON line per received frame of either plane with its
 //! arrival time, timecode and decoded patches (A, B, the probe, the alpha patch), plus
@@ -35,8 +36,9 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 /// The alpha round trip's bound, in LSB: absolute (`err ≤ 1`) without a reference, relative
-/// to the reference sender's mean error at the step (`err ≤ ref_mean + 1`) with one (D-036).
-/// The same constant in both rules; not configurable.
+/// to the reference sender's mean error at the step (`|err − ref_mean| ≤ 1`) with one (D-036:
+/// "within 1 LSB of the reference sender's error, per sample"). The same constant in both
+/// rules; not configurable.
 pub const ROUND_TRIP_LSB: f64 = 1.0;
 
 /// Judged steps need this many reference samples each (D-036: 300 frames is the kit's run).
@@ -129,7 +131,7 @@ pub enum AlphaMode {
     /// `err ≤ 1` LSB per sample.
     #[default]
     Absolute,
-    /// `err ≤ ref_mean[step] + 1` LSB per sample, the reference being a plain sender's run
+    /// `|err − ref_mean[step]| ≤ 1` LSB per sample, the reference being a plain sender's run
     /// through the same codec.
     Differential,
 }
@@ -310,10 +312,18 @@ impl AlphaReference {
         })
     }
 
-    /// The bound one sample at ramp step `i` must meet: the reference mean plus
-    /// [`ROUND_TRIP_LSB`].
-    pub fn bound(&self, i: usize) -> f64 {
-        self.by_step[i].mean_err + ROUND_TRIP_LSB
+    /// How far one sample's error `err` at ramp step `i` is from the reference's mean error
+    /// there, either side, in LSB (D-036 judges this against [`ROUND_TRIP_LSB`]).
+    pub fn deviation(&self, i: usize, err: f64) -> f64 {
+        (err - self.by_step[i].mean_err).abs()
+    }
+
+    /// Whether one sample's error `err` at ramp step `i` is within [`ROUND_TRIP_LSB`] of the
+    /// reference's mean error there (D-036). Two-sided: a sample better than the reference by
+    /// more than 1 LSB means noPlayout's pixels differ from the plain sender's, which is the
+    /// conversion fault the check exists to find, so it fails too.
+    pub fn admits(&self, i: usize, err: f64) -> bool {
+        self.deviation(i, err) <= ROUND_TRIP_LSB
     }
 }
 
@@ -469,12 +479,15 @@ pub struct ReceiverFields {
     pub key_max_arrival_gap_ms: f64,
     /// Judged KEY frames whose `(n, tc)` has no FILL frame with the same `(n, tc)`.
     pub fill_key_tc_mismatch: u32,
-    /// Ramp cells (`a ≥ 16`, judged frames) whose re-premultiplied value is off nominal by
-    /// more than the bound (1 LSB absolute, or the reference mean + 1 LSB at that step); how
-    /// many were checked; the largest error seen.
+    /// Ramp cells (`a ≥ 16`, judged frames) that fail the rule (error > 1 LSB absolute, or
+    /// more than 1 LSB either side of the reference mean at that step); how many were checked;
+    /// the largest error seen.
     pub alpha_round_trip_errors: u32,
     pub alpha_round_trip_checked: u32,
     pub alpha_round_trip_max_err: f64,
+    /// Differential runs only (D-036): the largest `|err − ref_mean[step]|` over every judged
+    /// sample, the number the 1 LSB rule is applied to. `null` when judged absolutely.
+    pub alpha_round_trip_max_ref_dev: Option<f64>,
     /// Per ramp step (16 entries, `a = 17·i`): the largest round-trip error seen, and the mean
     /// colour and alpha read back at that worst frame, so a codec finding is attributable;
     /// plus the step's mean error and sample count (what a reference run supplies, D-036).
@@ -488,8 +501,10 @@ pub struct ReceiverFields {
     pub stopped_early: Option<String>,
 }
 
-/// One ramp step's round trip: the worst sample (diagnostic) and the mean over all samples
-/// (what a reference run supplies).
+/// One ramp step's round trip: the worst sample (diagnostic), the mean over all samples
+/// (what a reference run supplies) and the best sample (with `maxErr`, enough to re-judge a
+/// report against the two-sided differential rule offline: every sample is in
+/// `[minErr, maxErr]`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RampStep {
@@ -501,6 +516,8 @@ pub struct RampStep {
     pub mean_err: f64,
     #[serde(default)]
     pub samples: u32,
+    #[serde(default)]
+    pub min_err: f64,
 }
 
 /// The dump path's report plus the receiver fields (same JSON keys at the top level).
@@ -637,8 +654,9 @@ pub fn judge(
             .count() as u32;
     }
 
-    // Alpha round trip on the ramp (judged frames, a ≥ 16). The bound per sample is 1 LSB, or
-    // the reference sender's mean error at the step plus 1 LSB (D-036).
+    // Alpha round trip on the ramp (judged frames, a ≥ 16). Per sample: error ≤ 1 LSB, or,
+    // with a reference, error within 1 LSB of the reference sender's mean error at the step,
+    // either side (D-036).
     let key_ramp: HashMap<i64, [Option<f64>; STEPS]> =
         keys.iter().map(|k| (k.tc_100ns, k.ramp_alpha)).collect();
     fields.alpha_round_trip_by_step = (0..STEPS)
@@ -674,16 +692,24 @@ pub fn judge(
                 Fill::Shaped => c,
             };
             let err = (premul - nominal).abs();
-            let bound = opts
-                .alpha_reference
-                .as_ref()
-                .map_or(ROUND_TRIP_LSB, |r| r.bound(i));
+            let ok = match &opts.alpha_reference {
+                Some(r) => {
+                    let dev = r.deviation(i, err);
+                    let max = fields.alpha_round_trip_max_ref_dev.get_or_insert(0.0);
+                    *max = max.max(dev);
+                    r.admits(i, err)
+                }
+                None => err <= ROUND_TRIP_LSB,
+            };
             fields.alpha_round_trip_checked += 1;
             fields.alpha_round_trip_max_err = fields.alpha_round_trip_max_err.max(err);
-            if err > bound {
+            if !ok {
                 fields.alpha_round_trip_errors += 1;
             }
             let step = &mut fields.alpha_round_trip_by_step[i];
+            if step.samples == 0 || err < step.min_err {
+                step.min_err = err;
+            }
             step.samples += 1;
             err_sum[i] += err;
             if err >= step.max_err {

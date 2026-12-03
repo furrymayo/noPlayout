@@ -305,17 +305,34 @@ fn offset_step(frames: &mut [FillFrame], at: usize, i: usize, off: f64) {
     frames[at].ramp_alpha[i] = Some(17.0 * i as f64 + off);
 }
 
+/// A clean Fill+Alpha run whose ramp step `i` reads back `off` LSB from nominal in every
+/// frame, as a lossy codec does to a plain sender's ramp (D-036).
+fn codec_frames(slots: u64, i: usize, off: f64) -> Vec<FillFrame> {
+    let mut frames = fill_alpha_frames(slots);
+    for k in 0..frames.len() {
+        offset_step(&mut frames, k, i, off);
+    }
+    frames
+}
+
 #[test]
-fn differential_rule_bounds_each_sample_by_the_reference_mean_plus_one_lsb() {
+fn differential_rule_holds_each_sample_within_one_lsb_of_the_reference_mean() {
     let mut o = opts(Layout::FillAlpha, 50);
     o.alpha_reference = Some(reference(&o, 8, 2.5));
-    // The reference's mean at step 8 is 2.5 LSB: a sample at 3.4 passes, one at 3.6 fails.
-    let mut frames = fill_alpha_frames(55);
+    // The codec moves step 8 by 2.5 LSB in every frame and the reference measured 2.5: the
+    // run passes with no deviation, where the absolute rule would fail all 50 samples.
+    let frames = codec_frames(55, 8, 2.5);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert_eq!(failures(&r), Vec::<&str>::new(), "{r:?}");
+    assert_eq!(r.receiver.alpha_round_trip_max_ref_dev, Some(0.0));
+    // A sample at 3.4 (0.9 above the reference) passes, one at 3.6 (1.1 above) fails.
+    let mut frames = codec_frames(55, 8, 2.5);
     offset_step(&mut frames, 20, 8, 3.4);
     let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
     assert_eq!(failures(&r), Vec::<&str>::new(), "{r:?}");
     assert_eq!(r.receiver.alpha_round_trip_errors, 0);
     assert!((r.receiver.alpha_round_trip_max_err - 3.4).abs() < 1e-9);
+    assert!((r.receiver.alpha_round_trip_max_ref_dev.unwrap() - 0.9).abs() < 1e-9);
     assert_eq!(r.receiver.alpha_round_trip_mode, AlphaMode::Differential);
     let v: serde_json::Value = serde_json::to_value(&r).unwrap();
     assert_eq!(v["receiver"]["alphaRoundTripMode"], "differential");
@@ -327,19 +344,37 @@ fn differential_rule_bounds_each_sample_by_the_reference_mean_plus_one_lsb() {
     assert_eq!(x["byStep"][8]["meanErr"], 2.5);
     assert_eq!(x["byStep"][8]["samples"], 300);
 
-    let mut frames = fill_alpha_frames(55);
+    let mut frames = codec_frames(55, 8, 2.5);
     offset_step(&mut frames, 20, 8, 3.6);
     let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
     assert_eq!(failures(&r), ["alphaRoundTrip"], "{r:?}");
     assert_eq!(r.receiver.alpha_round_trip_errors, 1);
 
+    // Two-sided ("within 1 LSB of", D-036): a sample *better* than the reference by more than
+    // 1 LSB means the pixels sent differ from the plain sender's, so 1.4 (1.1 below) fails and
+    // 1.6 (0.9 below) passes. Every sample at 0 against the 2.5 reference fails all 50.
+    let mut frames = codec_frames(55, 8, 2.5);
+    offset_step(&mut frames, 20, 8, 1.4);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert_eq!(failures(&r), ["alphaRoundTrip"], "{r:?}");
+    assert_eq!(r.receiver.alpha_round_trip_errors, 1);
+    assert!((r.receiver.alpha_round_trip_max_ref_dev.unwrap() - 1.1).abs() < 1e-9);
+    assert!((r.receiver.alpha_round_trip_by_step[8].min_err - 1.4).abs() < 1e-9);
+    let mut frames = codec_frames(55, 8, 2.5);
+    offset_step(&mut frames, 20, 8, 1.6);
+    let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
+    assert!(r.report.pass, "{r:?}");
+    let r = receiver::judge(&o, &fill_alpha_frames(55), &[], ReceiverFields::default());
+    assert_eq!(failures(&r), ["alphaRoundTrip"], "{r:?}");
+    assert_eq!(r.receiver.alpha_round_trip_errors, 50);
+
     // A step where the reference is exact (mean 0) keeps the absolute rule: 1.1 LSB fails,
     // 0.9 passes, at step 12.
-    let mut frames = fill_alpha_frames(55);
+    let mut frames = codec_frames(55, 8, 2.5);
     offset_step(&mut frames, 20, 12, 1.1);
     let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
     assert_eq!(failures(&r), ["alphaRoundTrip"]);
-    let mut frames = fill_alpha_frames(55);
+    let mut frames = codec_frames(55, 8, 2.5);
     offset_step(&mut frames, 20, 12, 0.9);
     let r = receiver::judge(&o, &frames, &[], ReceiverFields::default());
     assert!(r.report.pass, "{r:?}");
@@ -352,9 +387,11 @@ fn differential_rule_bounds_each_sample_by_the_reference_mean_plus_one_lsb() {
     assert_eq!(failures(&r), ["alphaRoundTrip"]);
     assert_eq!(r.receiver.alpha_round_trip_mode, AlphaMode::Absolute);
     assert_eq!(r.receiver.alpha_round_trip_reference, None);
+    assert_eq!(r.receiver.alpha_round_trip_max_ref_dev, None);
     let v: serde_json::Value = serde_json::to_value(&r).unwrap();
     assert_eq!(v["receiver"]["alphaRoundTripMode"], "absolute");
     assert!(v["receiver"]["alphaRoundTripReference"].is_null());
+    assert!(v["receiver"]["alphaRoundTripMaxRefDev"].is_null());
 }
 
 #[test]
@@ -373,6 +410,7 @@ fn every_run_writes_the_mean_error_and_sample_count_per_step() {
     }
     assert!((steps[8].mean_err - 0.06).abs() < 1e-9, "{:?}", steps[8]);
     assert_eq!(steps[8].max_err, 2.0);
+    assert_eq!(steps[8].min_err, 0.0);
     assert_eq!(steps[9].mean_err, 0.0);
     let v: serde_json::Value = serde_json::to_value(&r).unwrap();
     assert_eq!(v["receiver"]["alphaRoundTripByStep"][8]["samples"], 50);
@@ -402,7 +440,8 @@ fn alpha_reference_loads_a_matching_report_and_refuses_the_rest() {
     assert_eq!(r.by_step.len(), 16);
     assert_eq!((r.by_step[1].samples, r.by_step[1].mean_err), (70, 0.0));
     assert_eq!(r.by_step[0].samples, 0);
-    assert_eq!(r.bound(5), 1.0);
+    assert!(r.admits(5, 1.0) && !r.admits(5, 1.1));
+    assert_eq!(r.deviation(5, 0.25), 0.25);
 
     let err = |o: &Options, p: &std::path::Path| AlphaReference::load(p, o).unwrap_err();
     assert!(err(&o, &dir.join("missing.json")).contains("missing.json"));
