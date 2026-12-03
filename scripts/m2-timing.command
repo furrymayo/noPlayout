@@ -180,7 +180,12 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_ORACLE_FIRST_AIR
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
     rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"geometryNote\":$(json_str "$note"),\"report\":$R}")
-    mv "$TMPDIR/np-ndi-oracle-$mode" "$OUT/s1b-${label// /_}-$mode-$variant" 2>/dev/null
+    # A row dir per judged row. The A/B block and the formats block both judge 1080p50 A: with
+    # the same name `mv` nests the second run inside the first (kit run 20261203T023049Z:
+    # s1b-1080p50-A-…/np-ndi-oracle-A), so a repeated name gets a `-2`, `-3`… suffix.
+    local rowdir="$OUT/s1b-${label// /_}-$mode-$variant" k=2
+    while [ -e "$rowdir" ]; do rowdir="$OUT/s1b-${label// /_}-$mode-$variant-$k"; k=$((k + 1)); done
+    mv "$TMPDIR/np-ndi-oracle-$mode" "$rowdir" 2>/dev/null
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     rt=${variant%%+*}
@@ -217,7 +222,10 @@ if [ "${SKIP_FAULTS:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   echo "faults: in-process (NdiSink + receiver oracle)"
   "$BIN/tests/noplayout-output-tests" ndi_oracle_tests --test-threads=1 --nocapture >"$OUT/faults-inprocess.log" 2>&1
   F1=$?
-  echo "faults: in-process exit $F1 ($(grep -c '^test .* ok$' "$OUT/faults-inprocess.log") ok)"
+  # With --nocapture the test's own output lands between `test …` and `ok`, so a `^test .* ok$`
+  # count reads 0 for a passing run (kit run 20261203T023049Z: "exit 0 (0 ok)" with 2 passed).
+  # The harness's own summary line is the count.
+  echo "faults: in-process exit $F1 ($(sed -n 's/^test result: [a-zA-Z]*\. \([0-9]*\) passed; \([0-9]*\) failed.*/\1 passed, \2 failed/p' "$OUT/faults-inprocess.log" | tail -1))"
   echo "faults: end-to-end (engine + renderer + fault-inject output + receiver; alpha references from $OUT)"
   NOPLAYOUT_FAULT_OUTPUT="$BIN/fault-inject/noplayout-output" NOPLAYOUT_FIXTURES="$KIT/fixtures" \
     NOPLAYOUT_NDI_ORACLE_REQUIRE=1 NOPLAYOUT_NDI_ORACLE_FRAMES="${FAULT_FRAMES:-1800}" \

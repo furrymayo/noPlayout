@@ -782,8 +782,11 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
         if *tag == "block" {
             // Both KEY lanes must have blocked: the fixed counting lane and the NDI sender's
             // (the hook is one shot per lane; the counting lane alone was the kit-run false
-            // pass), and K5 must name a stalled sender.
-            let blocked = run.engine_log.matches("blocking KEY submit").count();
+            // pass), and K5 must name a stalled sender. The hook prints `Plane::label()`,
+            // which is lower-case (`blocking key submit`); kit run 20261203T023049Z failed
+            // this case on an upper-case needle that matched nothing while the receiver saw
+            // the 322 ms KEY gap.
+            let blocked = run.engine_log.matches("blocking key submit").count();
             if blocked < 2 {
                 bad.push(format!(
                     "{tag}: {blocked} KEY lane(s) blocked, expected the counting lane and the NDI sender"
