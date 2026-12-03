@@ -45,7 +45,10 @@ ctl() { $E ctl --port "$PORT" "$@"; }
 # reference path goes through the positional parameters so it may contain spaces.
 fill_arg=${NDI_FILL:+--fill $NDI_FILL}
 if [ -n "${ALPHA_REF:-}" ]; then set -- --alpha-reference "$ALPHA_REF"; else set --; fi
+# `frames.csv`: every judged frame (frame, tc, n, paint stamp, lag) so the row can be re-judged
+# offline under a later rule exactly (D-039/D-040 had to be re-read from the report's lag steps).
 # shellcheck disable=SC2086 # $fill_arg is empty or two fixed words
+NOPLAYOUT_ORACLE_FRAMES_OUT="$D/frames.csv" \
 "$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" $fill_arg --mode "$MODE" --rate "$RATE" \
   --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 "$@" \
   >"$D/report.json" 2>"$D/receiver.log" &

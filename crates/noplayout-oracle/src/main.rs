@@ -131,6 +131,12 @@ fn run() -> Result<Verdict, String> {
     frames.drain(..lead_in);
     let report = analyze(&spec, &frames, &key_tcs);
     eprintln!("noplayout-oracle: {lead_in} lead-in slots dropped");
+    match noplayout_oracle::analyze::write_frames_sidecar(&frames[spec.warmup.min(frames.len())..])
+    {
+        Ok(Some(p)) => eprintln!("noplayout-oracle: judged frames written to {p}"),
+        Ok(None) => {}
+        Err(e) => eprintln!("noplayout-oracle: frames sidecar not written: {e}"),
+    }
     println!(
         "{}",
         serde_json::to_string(&report).map_err(|e| e.to_string())?

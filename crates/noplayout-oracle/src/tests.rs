@@ -527,6 +527,67 @@ fn d039_d040_apply_to_the_d038_row_only() {
     assert!(has(&r, "repeats") && has(&r, "lagBand"), "{r:?}");
 }
 
+/// The per-frame sidecar: one CSV line per judged frame, the lag the band is made of, empty
+/// columns for an unreadable frame. (`ENV_FRAMES_OUT` is process-wide: set and cleared here
+/// only; every other test leaves it unset.)
+#[test]
+fn frames_sidecar_writes_one_line_per_judged_frame() {
+    use crate::analyze::{ENV_FRAMES_OUT, write_frames_sidecar};
+    let mut f = model(60000, 1001, (60000, 1001), (1, 2), Some("repeat"));
+    f[130].a = None;
+    let judged = &f[120..];
+    assert_eq!(
+        write_frames_sidecar(judged).unwrap(),
+        None,
+        "unset: nothing written"
+    );
+    let dir = std::env::temp_dir().join(format!("noplayout-oracle-sidecar-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("frames.csv");
+    // SAFETY: single-threaded use of a variable no other test reads; cleared below.
+    unsafe { std::env::set_var(ENV_FRAMES_OUT, &path) };
+    let written = write_frames_sidecar(judged);
+    unsafe { std::env::remove_var(ENV_FRAMES_OUT) };
+    assert_eq!(written.unwrap().as_deref(), path.to_str());
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "frame,tcUs,n,sUs,lagUs");
+    assert_eq!(lines.len(), judged.len() + 1);
+    let cols: Vec<&str> = lines[1].split(',').collect();
+    assert_eq!(cols[0], "0");
+    assert_eq!(cols[1], (judged[0].tc_100ns / 10).to_string());
+    let (n, s) = judged[0].a.unwrap();
+    assert_eq!(cols[2], n.to_string());
+    assert_eq!(cols[3], s.to_string());
+    assert_eq!(
+        cols[4],
+        ((judged[0].tc_100ns / 10) as f64 - s as f64).to_string()
+    );
+    assert!(lines[11].ends_with(",,,"), "{}", lines[11]);
+    // The held frame (500) reads one period of lag above its neighbours.
+    let lag = |i: usize| {
+        lines[i + 1]
+            .rsplit(',')
+            .next()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap()
+    };
+    assert!(
+        (lag(500) - lag(499) - 16683.0).abs() < 50.0,
+        "{} {}",
+        lag(499),
+        lag(500)
+    );
+    assert!(
+        (lag(501) - lag(499)).abs() < 50.0,
+        "{} {}",
+        lag(499),
+        lag(501)
+    );
+}
+
 #[test]
 fn receiver_side_defects_are_caught() {
     let base = model(50, 1, (50, 1), (0, 1), None);

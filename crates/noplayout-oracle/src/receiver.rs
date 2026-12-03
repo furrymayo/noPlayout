@@ -742,6 +742,11 @@ pub fn judge(
     fail("incomplete", fields.stopped_early.is_some());
     fail("frames", opts.frames > 0 && report.frames < opts.frames);
     report.pass = report.failures.is_empty();
+    match crate::analyze::write_frames_sidecar(&observed[spec.warmup.min(observed.len())..]) {
+        Ok(Some(p)) => eprintln!("noplayout-oracle: judged frames written to {p}"),
+        Ok(None) => {}
+        Err(e) => eprintln!("noplayout-oracle: frames sidecar not written: {e}"),
+    }
     ReceiverReport {
         report,
         receiver: fields,

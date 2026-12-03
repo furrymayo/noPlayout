@@ -37,6 +37,40 @@ pub struct Spec {
 /// `NOPLAYOUT_ORACLE_FIRST_AIR`: the judge binary's switch for [`Spec::first_air`].
 pub const ENV_FIRST_AIR: &str = "NOPLAYOUT_ORACLE_FIRST_AIR";
 
+/// `NOPLAYOUT_ORACLE_FRAMES_OUT=<path>`: both judge paths also write every judged frame as one
+/// CSV line, `frame,tcUs,n,sUs,lagUs` (`n`, `sUs`, `lagUs` empty when patch A is unreadable), so
+/// a run can be re-judged offline under a later rule exactly (D-039/D-040 were re-read from
+/// the reports' first 64 lag steps, a bound rather than the statistic). The kit sets it next to
+/// each row's `report.json`.
+pub const ENV_FRAMES_OUT: &str = "NOPLAYOUT_ORACLE_FRAMES_OUT";
+
+/// Write the per-frame sidecar for `frames` (warm-up already applied by the caller) if
+/// [`ENV_FRAMES_OUT`] names a path; returns the path written.
+pub fn write_frames_sidecar(frames: &[Observed]) -> std::io::Result<Option<String>> {
+    let Some(path) = std::env::var(ENV_FRAMES_OUT)
+        .ok()
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+    else {
+        return Ok(None);
+    };
+    use std::io::Write;
+    let mut w = std::io::BufWriter::new(std::fs::File::create(&path)?);
+    writeln!(w, "frame,tcUs,n,sUs,lagUs")?;
+    for (j, f) in frames.iter().enumerate() {
+        let tc_us = f.tc_100ns / 10;
+        match f.a {
+            Some((n, s)) => {
+                let lag = tc_us as f64 - s as f64;
+                writeln!(w, "{j},{tc_us},{n},{s},{lag}")?;
+            }
+            None => writeln!(w, "{j},{tc_us},,,")?,
+        }
+    }
+    w.flush()?;
+    Ok(Some(path))
+}
+
 /// [`Spec::first_air`] from the environment (`1`/`true`/`yes` on; unset or anything else off).
 pub fn first_air_from_env() -> bool {
     matches!(
