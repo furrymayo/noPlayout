@@ -143,3 +143,64 @@ Chromium's compositor (`cc`) with the begin-frame on time.
 - Not changed: PLAN §5.5 thresholds for every other row, the default variant (ADR 0085's
   decision rule; the pin decision still waits for a run without the start-up transient), the
   settle-gate proposal (memo on the card, Caleb's call).
+
+## Amendment 2026-12-03: D-039 and D-040 (Caleb, main d843926)
+
+Caleb ruled the two open questions above:
+
+- **D-039 (a): a hold and its matched catch-up are one event.** The pin (ADR 0085) holds a
+  late paint one slot and catches up on the next; counting that catch-up as a skip against
+  "0 skips" would fail every allowed repeat on its own catch-up. The judge now pairs them
+  (`analyze::pair_events`): a hold is Δn 0 (consecutive holds extend one event); its catch-up
+  is a frame within `D039_CATCH_UP_WINDOW = 4` judged frames of the last held slot whose lag
+  comes back by `m ≥ 1` periods (`m = round(−Δlag / P)`, at most the slots still held). The
+  catch-up has two shapes in the runs, both paired: a **Δn ≥ 2 skip** when the page kept
+  painting through the hold (the output aired the newest paint and dropped the ones between:
+  run 2 formats row, hold @28617, Δn 2 −16.8 ms @28618), and a **Δn 1 frame whose stamp jumps
+  (held + 1) periods** when the UI thread stalled and painted nothing (run 3, hold @918, Δn 1
+  −16.7 ms @920; run 2 A/B row, three holds @1632–1634, Δn 2 −51.6 ms @1635 = 3 slots back). A
+  skip pairs only if it dropped no more than it caught up (`Δn − 1 ≤ m`). Everything else is
+  **unpaired**: a pacer slot skip or an NDI send-path drop (Δn ≥ 2 with the lag not moving: run
+  2's 2160p59.94 A @28814), a skip with no hold, an over-catch-up, a catch-up outside the
+  window. On the D-038 row the `skips` check is `skipsUnpaired == 0`; `repeats` stays the held
+  slot count (a three-slot hold is three against the cap); every other row keeps `skips == 0`
+  or the mode-B rule. Report: `skipsPaired`, `skipsUnpaired`, `events` (first 64: `holdAt`,
+  `heldSlots`, `catchUpAt` = (frame, Δn, slots back), `matched`), `eventsTotal`.
+- **D-040: the D-038 row's band is judged between events.** `lagBandRule: betweenEvents` on
+  that row only: the same max − min with the held frames of each **matched** event left out
+  (`lagBandBetweenEventsMs`, judged as `lagBandJudgedMs`); every other row stays `wholeRow`.
+  An unmatched hold, a sub-period step, a drift and `fillKeyTcMismatch` stay in; no limit
+  changed. The §5.5 step rule is also unchanged: a Δn 1 stall exit is still a `stepErrors`
+  count; `stepErrorsInEvents` says how many of a row's step errors sit on an event's own
+  catch-up, so that question can be put with a number.
+- **Re-judge of runs 2 and 3** (`scripts/rejudge-d039.py` over the committed reports; the
+  between-events band is a lower bound from `lagBandBetweenStepsMs` and the non-held
+  `lagWorst` frames, enough to decide every row; from this change on the kit writes the
+  per-frame `frames.csv`, `NOPLAYOUT_ORACLE_FRAMES_OUT`, so later re-judges are exact):
+
+  | row | repeats (cap) | skips paired / unpaired | events | band whole → between events (limit) | stepErrors (on catch-ups) | before → after |
+  |---|---|---|---|---|---|---|
+  | S1a run 3, A 59.94 `tc-pacer+pin` | 3 (6, 20-min row) | 0 / 0 | 2 matched (@918 ×1, @1668 ×2) | 40.0 → ≥ 6.6 (4.17) | 7 (2) | repeats, stepErrors, lagBand → **stepErrors, lagBand** |
+  | S1a run 3, A 59.94 `tc-pacer` | 1 (6) | 0 / 0 | 1 unmatched (@117, lead-in; offset persists) | 18.4 → ≥ 16.8 (4.17) | 0 | repeats, lagBand → **lagBand** |
+  | S1b run 2, 1080p59.94 A (A/B block) | 3 (3) | 1 / 0 | 1 matched (@1632 ×3) | 58.6 → ≥ 7.1 (4.17) | 17 (1) | stepErrors, lagBand, skips → **stepErrors, lagBand** |
+  | S1b run 2, 1080p59.94 A (formats) | 1 (3) | 1 / 0 | 1 matched (@28617 ×1) | 24.0 → ≥ 8.4 (4.17) | 5 (0) | stepErrors, lagBand, skips, arrivalGaps → **stepErrors, lagBand, arrivalGaps** |
+  | S1b run 2, 2160p59.94 A | 5 (3) | 2 / **1** | 2 matched + 1 unpaired (NDI send-path drop @28814) | 56.8 → ≥ 8.4 (4.17) | 3 (2) | 7 checks → repeats, skips, timecode, keyTimecode, stepErrors, lagBand, arrivalGaps |
+
+  **D-039 does what it was meant to:** every skip in the two 1080p59.94 A rows is a paired
+  catch-up, so `skips` clears and `repeats` (1, 3) is within the cap. **The rows still fail
+  `lagBand` and `stepErrors`, now on one remaining cause: the 15 s phase-locked late paint
+  stamp.** With the events out, the band is 6.6–8.4 ms against 4.17 because of single frames
+  whose `rAF` stamp is 6.5–7.1 ms late and the next on time (Δn 1, −7 ms then +7 ms; A/B row at
+  t+117.1, 252.1, 372.1, 417.1, 492.1 s; formats row at 402.1, 417.1, 477.1, 597.1 s; 2160p at
+  357.2 s — all ≡ 12.1 s mod 15 after warm-up, the lateness the renderer logs as `pump 0 ms
+  ago`, timer woke late). Each such frame is two `stepErrors` (the late stamp and the return);
+  that is 16 of the A/B row's 17 (13 from the 15 s lateness, 3 the ±4.4–4.7 ms steps at
+  t+27.1 s just ahead of the start-up hold) and all 5 of the formats row's. The frame itself aired in
+  its slot with the right content (no repeat, no skip): the band failure is the meter reading
+  CEF's timer lateness, not a visible artefact — but the same lateness, when it exceeds the
+  pin's cut-off, is what makes the holds. Naming that 15 s task is what `RUN-TRACE.command`
+  on the mini is for; no threshold is changed here, and whether a 7 ms late stamp with the
+  frame on air on time should count against the D-038 row's band and step rule is a question
+  for Caleb, put in the card memo with these numbers.
+- **D-041:** the mini's planning number is 2 channels (M6-Mac's memory gate is judged at 2);
+  the kit's S3 block runs 1, 2 and 4 channels with the memory sample (kit 3f92fe4).

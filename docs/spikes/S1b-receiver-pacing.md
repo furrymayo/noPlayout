@@ -346,7 +346,43 @@ kill-mid-intro ×20 + k1 ×20: 40/40 warm, 0 errors** (max 53 / 16 ms), labelled
 by design (`REFERENCE=0`); the x64 double fault of t_8ef3c83e does not reproduce on the mini under
 (cores − 1) hogs.
 
-Pending: Caleb's rulings on the D-038 hold+skip count and the lag band (ADR 0104 §Consequences);
-the 29 s and 15 s task names (two short traces on the mini: kit `RUN-TRACE.command`); the
+### Re-judge of runs 2 and 3 under D-039 / D-040 (Caleb, 2026-12-03; ADR 0104 amendment)
+
+`scripts/rejudge-d039.py <results json> --md` applies the judge's D-039 pairing to the committed
+reports and bounds the D-040 band from below (between-steps band and the non-held `lagWorst`
+frames; exact from the next run on, which writes `frames.csv` per row). Only the D-038 row
+(1080p59.94 A) changes bar; every other row's verdict is unchanged.
+
+Run 2 (this run, `m2-timing-m2mini-20261203T023049Z.json`), the three 59.94 A rows:
+
+| row | repeats (cap) | skips: paired / unpaired | events (matched) | band whole → between events ≥, ms (limit) | stepErr (on catch-ups) | tc | failures before → after | verdict |
+|---|---|---|---|---|---|---|---|---|
+| S1b 1080p60000 A tc-pacer+pin | 3 (3) | 1: 1 / 0 | 1 (1) | 58.6 → ≥ 7.10 (4.17) | 17 (1) | 0 | stepErrors, lagBand, skips → stepErrors, lagBand | FAIL → FAIL |
+| ↳ hold @1632 x3 → catch-up @1635 dn 2 back 3 → matched | | | | | | | | |
+| S1b 1080p59.94 A tc-pacer+pin | 1 (3) | 1: 1 / 0 | 1 (1) | 24.0 → ≥ 8.40 (4.17) | 5 (0) | 0 | stepErrors, lagBand, skips, arrivalGaps → stepErrors, arrivalGaps, lagBand | FAIL → FAIL |
+| ↳ hold @28617 x1 → catch-up @28618 dn 2 back 1 → matched | | | | | | | | |
+| S1b 2160p59.94 A tc-pacer+pin | 5 (3) | 3: 2 / 1 | 2 (2) | 56.8 → ≥ 8.37 (4.17) | 3 (2) | 1 | repeats, timecode, keyTimecode, stepErrors, lagBand, skips, arrivalGaps → timecode, keyTimecode, stepErrors, arrivalGaps, repeats, skips, lagBand | FAIL → FAIL |
+| ↳ hold @1636 x3 → catch-up @1639 dn 2 back 3 → matched | | | | | | | | |
+| ↳ hold @8589 x2 → catch-up @8591 dn 2 back 2 → matched | | | | | | | | |
+| ↳ unpaired skip @28814 dn 2 Δlag +0.0 ms (no lag step: wrong-tc frame or send-side drop) | | | | | | | | |
+
+Run 3 of S1a (`m1-timing-m2mini-20261201T202253Z.json`), the two A 59.94 rows (20-minute rows,
+cap 6):
+
+| row | repeats (cap) | skips: paired / unpaired | events (matched) | band whole → between events ≥, ms (limit) | stepErr (on catch-ups) | tc | failures before → after | verdict |
+|---|---|---|---|---|---|---|---|---|
+| S1a A 60000/1001 tc-pacer+pin | 3 (6) | 0: 0 / 0 | 2 (2) | 40.0 → ≥ 6.60 (4.17) | 7 (2) | 0 | repeats, stepErrors, lagBand → stepErrors, lagBand | FAIL → FAIL |
+| ↳ hold @918 x1 → catch-up @920 dn 1 back 1 → matched | | | | | | | | |
+| ↳ hold @1668 x2 → catch-up @1671 dn 1 back 2 → matched | | | | | | | | |
+| S1a A 60000/1001 tc-pacer | 1 (6) | 0: 0 / 0 | 1 (0) | 18.4 → ≥ 16.80 (4.17) | 0 (0) | 0 | repeats, lagBand → lagBand | FAIL → FAIL |
+| ↳ hold @117 x1 → catch-up none within 4 → UNMATCHED | | | | | | | | |
+
+Read: D-039 clears `skips` on both 1080p59.94 A rows (every skip is a paired catch-up) and
+`repeats` is within the cap; the unpaired skip in the 2160p row is the NDI send-path drop of
+cause (d). The rows still fail `lagBand` and `stepErrors` on the 15 s phase-locked late paint
+stamp (6.5–7.1 ms late, Δn 1, frame on air in its slot) — see ADR 0104's amendment for the
+numbers and the question that leaves for Caleb.
+
+Pending: the 29 s and 15 s task names (two short traces on the mini: kit `RUN-TRACE.command`); the
 blocked-send instrumentation; the 2-channel S3 row with the memory sample (in the kit since
 2026-12-03, `S3_CHANNELS`); the D-010 switcher check and second-machine interop (bench items).

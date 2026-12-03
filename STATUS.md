@@ -139,6 +139,20 @@ limit 38) plus the 30 s hold's catch-up. A CEF pump guard (`NOPLAYOUT_CEF_PUMP_G
 `+guard`) is in and **off by default**: on the dev box it removed every late begin-frame but
 deferred paint delivery into hold+skip pairs; a mini A/B decides it.
 
+**D-039 / D-040 / D-041 (Caleb, 2026-12-03; ADR 0104 amendment).** The judge pairs each hold
+with its matched catch-up (a Δn ≥ 2 skip or a Δn 1 stall exit whose lag comes back) as one
+D-038 event: on the D-038 row `skips` is now `skipsUnpaired == 0`, and the lag band is judged
+between events (`lagBandRule: betweenEvents`, held frames of matched events left out); every
+other row, limit and the step rule unchanged. **Re-judged (`scripts/rejudge-d039.py`), runs 2
+and 3 still fail the 1080p59.94 A rows**, now on one cause: every skip is a paired catch-up
+and `repeats` (1, 3) is within the cap, but the between-events band is ≥ 6.6–8.4 ms against
+4.17 and `stepErrors` 5–17, both from single frames whose paint stamp is 6.5–7.1 ms late every
+15 s (≡ 12.1 s mod 15 after warm-up), on air in their slot with the right content. Naming that
+task is `RUN-TRACE.command`'s job; whether a late stamp with the frame on air on time counts
+against that row's band and step rule is Caleb's call (memo on the card). The kit's receiver
+rows now write a per-frame `frames.csv` (`NOPLAYOUT_ORACLE_FRAMES_OUT`) so re-judges are exact.
+D-041: the mini's planning number is 2 channels (S3 runs 1/2/4 with memory).
+
 Deliberate limits of part C, each marked in code or in the results:
 - `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
   format is fixed until the settings store) and say so per row; they are rate rows, never a
