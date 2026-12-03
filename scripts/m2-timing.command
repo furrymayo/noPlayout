@@ -87,7 +87,6 @@ case "$NDI" in
 esac
 # The dylib's own version string, for the record (the receiver reports grafton's runtime info).
 NDI_VERSION=$(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1 | sed 's/NDI runtime //')
-[ -n "$NDI_VERSION" ] || NDI_VERSION="not found"
 
 # --- Alpha round-trip reference (D-036, ADR 0103) -------------------------------------------
 # For each layout / fill / rate the S1b rows and the fault check use: `noplayout-oracle
@@ -383,6 +382,10 @@ elif [ "${SKIP_S7B:-0}" != 1 ]; then
 fi
 
 # s7b is the conformance tool's own JSON; the variant it ran under sits beside it (s7bVariant).
+# The 1 s probe finds no source, so it prints no runtime line; take the version from the first
+# receiver row that connected (its receiver.log) rather than recording "not found" next to a found runtime.
+[ -n "$NDI_VERSION" ] || NDI_VERSION=$(grep -rho 'NDI runtime [^)]*' "$OUT" 2>/dev/null | head -1 | sed 's/NDI runtime //')
+[ -n "$NDI_VERSION" ] || NDI_VERSION=$([ "$NDI_OK" = 1 ] && echo "found (version not reported)" || echo "not found")
 printf '{"kit":"noplayout-m2-timing","stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"alphaReference":%s,"s1b":%s,"s1bFormatsMode":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
   "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$ALPHA_REFS" "$S1B" "$S1B_MODE" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" >"$OUT/results.json"
 [ "${KEEP_TMP:-0}" = 1 ] || rm -rf "$TMPDIR"

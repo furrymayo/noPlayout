@@ -115,7 +115,13 @@ def rejudge(row, rep, label):
             fails.append("repeats")
         if unpaired:
             fails.append("skips")
-        if lo > limit + 0.001:
+        if not any(e["matched"] for e in events):
+            # No matched event: no held frame is left out, so the between-events band is the
+            # whole-row band, which the report carries exactly.
+            lo = rep["lagBandMs"]
+            if lo > limit + 0.001:
+                fails.append("lagBand")
+        elif lo > limit + 0.001:
             fails.append("lagBand")
         else:
             fails.append("lagBand?")  # not decidable from the report: needs frames.csv

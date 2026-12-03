@@ -56,6 +56,8 @@ for i in $(seq 1 "$ROWS"); do
   cp "$TMPDIR/np-oracle-$MODE/engine.log" "$ROW/engine.log" 2>/dev/null
   rm -rf "$TMPDIR/np-oracle-$MODE"
   if [ -s "$ROW/chrome-trace.json" ]; then
+    # Chromium writes the trace 0600 as the GUI user; the dev box reads it over SSH as another user.
+    chmod a+r "$ROW/chrome-trace.json" 2>/dev/null || true
     echo "trace: row $i trace $(du -h "$ROW/chrome-trace.json" | cut -f1), late begin-frame lines $(grep -ac 'late begin-frame' "$ROW/engine.log" 2>/dev/null || echo 0), extra switches logged $(grep -ac '(extra)' "$ROW/engine.log" 2>/dev/null || echo 0)"
   else
     echo "trace: row $i wrote NO trace file (check the renderer's 'chromium switches' line in engine.log)"
