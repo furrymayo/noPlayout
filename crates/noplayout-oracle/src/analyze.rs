@@ -57,6 +57,16 @@ pub const D038_REPEAT_CAP_PER_10_MIN: u32 = 3;
 /// Judged frames in ten minutes at 59.94: the unit the D-038 cap is counted per.
 const D038_SLOTS_PER_10_MIN: usize = 35_964;
 
+/// D-039 (Caleb, 2026-12-03, option a): under the pin (ADR 0085) a late paint is held one
+/// slot and paired with one catch-up skip, so the judge counts the hold and its matched
+/// catch-up as **one event**: the held slot is the repeat (`repeats`, counted against the
+/// D-038 cap), the catch-up is `skips_paired` and not a skip against the bar. D-038's "0 skips"
+/// is `skips_unpaired == 0`: a skip is unpaired when no hold precedes it within this many
+/// judged frames, or when it skips more slots than that hold held (an over-catch-up dropped a
+/// frame beyond the hold). The window is the one `scripts/s1a-attribute.py` pairs with; the
+/// pin catches up at the next paint, normally the very next slot.
+pub const D039_CATCH_UP_WINDOW: usize = 4;
+
 /// Which repeat bar the judge applies to a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,7 +143,23 @@ pub struct Report {
     pub repeat_cap: u32,
     /// The row passed only under D-038 (repeats > 0 within the cap): "partial" in §6.1 terms.
     pub partial: bool,
+    /// Every Δn ≥ 2 step (all rows, as before), split by D-039: `skips_paired` are catch-ups
+    /// matched to a hold within `D039_CATCH_UP_WINDOW`, `skips_unpaired` the rest (a pacer slot
+    /// skip, an NDI send-path drop, a skip with no hold, an over-catch-up). Under the D-038 bar
+    /// the `skips` check is `skips_unpaired == 0`; every other row keeps `skips == 0` (mode A)
+    /// or the B rule on `skips`.
     pub skips: u32,
+    pub skips_paired: u32,
+    pub skips_unpaired: u32,
+    /// D-039 events (first 64): each hold with the catch-up that matched it, if one did.
+    pub events: Vec<Event>,
+    pub events_total: usize,
+    /// D-040: which band the `lagBand` check judged — the whole row, or the row between D-039
+    /// events (the held slots of each matched event left out, D-038 first-air row only) — and
+    /// that band's value. `lag_band_ms` is always the whole row.
+    pub lag_band_rule: LagBandRule,
+    pub lag_band_judged_ms: f64,
+    pub lag_band_between_events_ms: f64,
     pub backwards: u32,
     pub tears: u32,
     pub key_mismatch: u32,
@@ -180,6 +206,83 @@ pub struct LagStep {
     /// previous judged frame.
     pub dn: i64,
     pub tc_periods: f64,
+}
+
+/// A D-039 event: a hold of `held_slots` consecutive repeated frames starting at `hold_at`
+/// (frames after warm-up), and the catch-up skips that matched it. `matched` when the skips
+/// within the window caught up exactly the held slots; otherwise the offset persists (the
+/// ratchet ADR 0085 removed) and the held frames stay in the D-040 band.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    pub hold_at: usize,
+    pub held_slots: u32,
+    /// The matched catch-up skips: (frame, Δn).
+    pub catch_up_at: Vec<(usize, i64)>,
+    pub matched: bool,
+}
+
+/// D-040: the band the `lagBand` check is judged on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LagBandRule {
+    /// PLAN §5.5: max − min of the lag over the whole judged row.
+    #[default]
+    WholeRow,
+    /// D-040 (D-038 first-air row only): the same, with the held frames of each matched D-039
+    /// event left out. Everything else stays in: an unmatched hold, a sub-period step, a
+    /// drift.
+    BetweenEvents,
+}
+
+/// D-039 pairing over the Δn sequence (`pairs`: judged frame, Δn): holds (Δn = 0) and the
+/// catch-up skips (Δn ≥ 2) within `D039_CATCH_UP_WINDOW` frames of the hold's last held slot.
+/// Returns the events and the unpaired skip count; `skips_paired = skips − unpaired`.
+fn pair_events(pairs: &[(usize, i64, f64)]) -> (Vec<Event>, u32) {
+    let mut events: Vec<Event> = Vec::new();
+    let mut unpaired = 0u32;
+    // The open hold: index into `events`, slots still to catch up, frame of the last held slot.
+    let mut open: Option<(usize, u32, usize)> = None;
+    for &(j, dn, _) in pairs {
+        match dn {
+            0 => match open {
+                Some((i, left, last)) if j - last <= D039_CATCH_UP_WINDOW && left > 0 => {
+                    events[i].held_slots += 1;
+                    open = Some((i, left + 1, j));
+                }
+                _ => {
+                    events.push(Event {
+                        hold_at: j,
+                        held_slots: 1,
+                        ..Event::default()
+                    });
+                    open = Some((events.len() - 1, 1, j));
+                }
+            },
+            d if d >= 2 => {
+                let excess = (d - 1) as u32;
+                match open {
+                    Some((i, left, last)) if j - last <= D039_CATCH_UP_WINDOW && excess <= left => {
+                        events[i].catch_up_at.push((j, d));
+                        if excess == left {
+                            events[i].matched = true;
+                            open = None;
+                        } else {
+                            open = Some((i, left - excess, last));
+                        }
+                    }
+                    _ => unpaired += 1,
+                }
+            }
+            _ => {}
+        }
+        if let Some((_, _, last)) = open
+            && j - last > D039_CATCH_UP_WINDOW
+        {
+            open = None;
+        }
+    }
+    (events, unpaired)
 }
 
 /// Analyse FILL frames in arrival order plus the KEY plane's timecodes in arrival order.
@@ -264,6 +367,24 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
             r.ds_nonpositive += 1;
         }
     }
+    // D-039: pair each hold with its catch-up skip(s).
+    let (events, unpaired) = pair_events(&pairs);
+    r.skips_unpaired = unpaired;
+    r.skips_paired = r.skips - unpaired;
+    r.events_total = events.len();
+    // Frames inside a matched event: the held slot(s) up to (not including) the last catch-up,
+    // which is the frame the lag is back on. D-040 leaves these out of the judged band.
+    let mut in_event = vec![false; rows.len()];
+    for e in &events {
+        if e.matched
+            && let Some(&(end, _)) = e.catch_up_at.last()
+        {
+            for f in in_event.iter_mut().take(end).skip(e.hold_at) {
+                *f = true;
+            }
+        }
+    }
+    r.events = events.into_iter().take(64).collect();
 
     // Lag band in µs: tc − s, constant offset irrelevant.
     let lags: Vec<f64> = (0..rows.len())
@@ -278,6 +399,17 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
         _ => 0.0,
     };
     r.lag_band_ms = band / 1000.0;
+    // D-040: the same statistic over the frames outside every matched D-039 event.
+    let between = (0..rows.len())
+        .filter(|&j| !bad_tc[j] && !in_event[j])
+        .filter_map(|j| ns[j].map(|(_, s)| rows[j].tc_100ns as f64 / 10.0 - s))
+        .fold((f64::MAX, f64::MIN), |(lo, hi), l| (lo.min(l), hi.max(l)));
+    let band_between = if between.1 >= between.0 {
+        between.1 - between.0
+    } else {
+        0.0
+    };
+    r.lag_band_between_events_ms = band_between / 1000.0;
     // Where the band comes from (diagnostic): jumps between consecutive judged frames.
     let mut prev: Option<(usize, f64)> = None;
     let (mut seg_lo, mut seg_hi, mut seg_band) = (f64::MAX, f64::MIN, 0.0f64);
@@ -370,16 +502,30 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     fail("stepErrors", r.step_errors > 0);
     fail("unreadable", r.unreadable > 0);
     fail("sourcePeriod", !r.src_period_ok);
-    fail("lagBand", band > limit_us + 1.0);
-    let skips_ok = match spec.mode {
-        Mode::A => r.skips == 0,
-        Mode::B if spec.fractional() => {
+    // D-040: on the D-038 first-air row the band is judged between D-039 events; every other
+    // row on the whole row, as written in §5.5.
+    r.lag_band_rule = match r.repeat_bar {
+        RepeatBar::D038FirstAir => LagBandRule::BetweenEvents,
+        RepeatBar::Zero => LagBandRule::WholeRow,
+    };
+    let judged_band = match r.lag_band_rule {
+        LagBandRule::WholeRow => band,
+        LagBandRule::BetweenEvents => band_between,
+    };
+    r.lag_band_judged_ms = judged_band / 1000.0;
+    fail("lagBand", judged_band > limit_us + 1.0);
+    let skips_ok = match (spec.mode, r.repeat_bar) {
+        // D-039: "0 skips" on the D-038 row is 0 unpaired skips; a matched catch-up is part
+        // of its hold's event, already counted in `repeats`.
+        (Mode::A, RepeatBar::D038FirstAir) => r.skips_unpaired == 0,
+        (Mode::A, RepeatBar::Zero) => r.skips == 0,
+        (Mode::B, _) if spec.fractional() => {
             let max = r.frames.div_ceil(1000) as u32 + 1;
             let all_two = pairs.iter().filter(|p| p.1 >= 2).all(|p| p.1 == 2);
             let spaced = r.skip_at.windows(2).all(|w| w[1] - w[0] >= 900);
             r.skips <= max && all_two && spaced
         }
-        Mode::B => r.skips == 0,
+        (Mode::B, _) => r.skips == 0,
     };
     fail("skips", !skips_ok);
     r.pass = r.failures.is_empty();

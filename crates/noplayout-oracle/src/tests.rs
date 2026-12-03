@@ -1,4 +1,4 @@
-use crate::analyze::{Mode, Observed, Spec, analyze};
+use crate::analyze::{Event, LagBandRule, Mode, Observed, Spec, analyze};
 use crate::decode::{self, Plane};
 use crate::layout;
 
@@ -129,6 +129,47 @@ fn model(
             rows[warm + 500].1 = rows[warm + 499].1;
             rows[warm + 500].2 = rows[warm + 499].2;
         }
+        // Two held slots then one dn 3 catch-up (run 3's 1668–1669).
+        Some("hold2") => {
+            for k in [500, 501] {
+                rows[warm + k].1 = rows[warm + 499].1;
+                rows[warm + k].2 = rows[warm + 499].2;
+            }
+        }
+        // One held slot, then the output skips one frame more than it held (dn 3).
+        Some("over") => {
+            rows[warm + 500].1 = rows[warm + 499].1;
+            rows[warm + 500].2 = rows[warm + 499].2;
+            let (_, i, s) = rows[warm + 502];
+            rows[warm + 501].1 = i;
+            rows[warm + 501].2 = s;
+            rows.remove(warm + 502);
+        }
+        // A frame dropped at the sender with the timecode continuous: dn 2 with no hold, and
+        // the lag one period lower from there on.
+        Some("drop") => {
+            for k in (warm + 500)..rows.len() - 1 {
+                let (_, i, s) = rows[k + 1];
+                rows[k].1 = i;
+                rows[k].2 = s;
+            }
+            rows.pop();
+        }
+        // One paint stamped 6 ms late with its frame on air on time: a sub-period step, not a
+        // hold (the renderer's late begin-frame seen through the rAF stamp).
+        Some("late-stamp") => {
+            rows[warm + 500].2 += 6_000_000;
+        }
+        // A hold whose catch-up comes 6 frames later: outside the D-039 window.
+        Some("late-catch-up") => {
+            for k in (500..506).rev() {
+                let (_, i, s) = rows[warm + k - 1];
+                rows[warm + k].1 = i;
+                rows[warm + k].2 = s;
+            }
+            // Frames 500..=505 now carry 499..=504's content: one hold at 500 and the lag a
+            // period high until 506, where the original content resumes (dn 2 at 506).
+        }
         _ => {}
     }
     rows.iter()
@@ -248,9 +289,10 @@ fn d038_repeat_bar_selection() {
 
 /// D-038 in the judge: on the macOS arm64 judge a first-air A 59.94 row with one repeat no
 /// longer fails on `repeats`; the same data fails on `repeats` without `first_air`, at A 50
-/// and in mode B. The repeat's lag step (one output period) still fails `lagBand`, which D-038
-/// does not relax: a real row with an allowed repeat passes `repeats` and is judged on the
-/// band as before.
+/// and in mode B. The model's repeat is the pin's shape (one held slot, then its dn 2
+/// catch-up), so under D-039 the catch-up is a paired skip and under D-040 the held frame is
+/// out of the judged band: the row passes as "partial". Off the macOS arm64 judge the same
+/// data fails `repeats`, `skips` and `lagBand` (whole-row band = one period).
 #[test]
 fn d038_cap_applies_to_the_repeat_count_only() {
     let tcs = |f: &[Observed]| f.iter().map(|f| f.tc_100ns).collect::<Vec<_>>();
@@ -263,20 +305,34 @@ fn d038_cap_applies_to_the_repeat_count_only() {
     assert_eq!(r.repeats, 1, "{r:?}");
     assert_eq!(r.repeat_at.len(), 1);
     assert_eq!(r.repeat_at[0].0, 500);
-    let on_macos_arm64 = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-    assert_eq!(r.repeat_cap, if on_macos_arm64 { 3 } else { 0 }, "{r:?}");
     assert_eq!(
-        r.failures.contains(&"repeats".to_owned()),
-        !on_macos_arm64,
+        (r.skips, r.skips_paired, r.skips_unpaired),
+        (1, 1, 0),
         "{r:?}"
     );
-    assert!(r.failures.contains(&"lagBand".to_owned()), "{r:?}");
     assert!((r.lag_band_ms - 16.683).abs() < 0.05, "{}", r.lag_band_ms);
-    assert!(!r.partial);
+    assert!(r.lag_band_between_events_ms < 1.0, "{r:?}");
+    let on_macos_arm64 = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    assert_eq!(r.repeat_cap, if on_macos_arm64 { 3 } else { 0 }, "{r:?}");
+    if on_macos_arm64 {
+        assert_eq!(r.lag_band_rule, LagBandRule::BetweenEvents);
+        assert!(r.pass, "{r:?}");
+        assert!(r.partial, "{r:?}");
+        assert!((r.lag_band_judged_ms - r.lag_band_between_events_ms).abs() < 1e-9);
+    } else {
+        assert_eq!(r.lag_band_rule, LagBandRule::WholeRow);
+        for what in ["repeats", "skips", "lagBand"] {
+            assert!(r.failures.contains(&what.to_owned()), "{what}: {r:?}");
+        }
+        assert!(!r.partial);
+    }
 
     let r0 = analyze(&spec(Mode::A, 60000, 1001), &f, &tcs(&f));
     assert_eq!((r0.repeats, r0.repeat_cap), (1, 0), "{r0:?}");
-    assert!(r0.failures.contains(&"repeats".to_owned()), "{r0:?}");
+    assert_eq!(r0.lag_band_rule, LagBandRule::WholeRow);
+    for what in ["repeats", "skips", "lagBand"] {
+        assert!(r0.failures.contains(&what.to_owned()), "{what}: {r0:?}");
+    }
 
     let f50 = model(50, 1, (50, 1), (1, 2), Some("repeat"));
     let r50 = analyze(
@@ -289,6 +345,186 @@ fn d038_cap_applies_to_the_repeat_count_only() {
     );
     assert_eq!((r50.repeats, r50.repeat_cap), (1, 0), "{r50:?}");
     assert!(r50.failures.contains(&"repeats".to_owned()), "{r50:?}");
+    assert!(r50.failures.contains(&"skips".to_owned()), "{r50:?}");
+    assert!(r50.failures.contains(&"lagBand".to_owned()), "{r50:?}");
+}
+
+/// D-039 pairing is the same on every host and rate (only the bar that reads it is gated):
+/// a hold and its catch-up within the window pair; two held slots and a dn 3 pair as one
+/// event of two repeats; an over-catch-up, a drop with no hold and a catch-up outside the
+/// window are unpaired skips.
+#[test]
+fn d039_pairs_holds_with_their_catch_up_skips() {
+    use crate::analyze::D039_CATCH_UP_WINDOW;
+    let tcs = |f: &[Observed]| f.iter().map(|f| f.tc_100ns).collect::<Vec<_>>();
+    let s = spec(Mode::A, 60000, 1001);
+    let run = |m: &str| {
+        let f = model(60000, 1001, (60000, 1001), (1, 2), Some(m));
+        analyze(&s, &f, &tcs(&f))
+    };
+
+    let r = run("repeat");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (1, 1, 1, 0),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 1);
+    assert_eq!(
+        r.events[0],
+        Event {
+            hold_at: 500,
+            held_slots: 1,
+            catch_up_at: vec![(501, 2)],
+            matched: true,
+        }
+    );
+
+    let r = run("hold2");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (2, 1, 1, 0),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 1);
+    assert_eq!(
+        r.events[0],
+        Event {
+            hold_at: 500,
+            held_slots: 2,
+            catch_up_at: vec![(502, 3)],
+            matched: true,
+        }
+    );
+    assert!(
+        (r.lag_band_ms - 2.0 * 16.683).abs() < 0.1,
+        "{}",
+        r.lag_band_ms
+    );
+    assert!(r.lag_band_between_events_ms < 1.0, "{r:?}");
+
+    let r = run("over");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (1, 1, 0, 1),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 1);
+    assert!(!r.events[0].matched, "{r:?}");
+    assert!(r.events[0].catch_up_at.is_empty(), "{r:?}");
+
+    let r = run("drop");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (0, 1, 0, 1),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 0);
+    assert!(
+        (r.lag_band_between_events_ms - 16.683).abs() < 0.05,
+        "{r:?}"
+    );
+
+    let r = run("late-catch-up");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (1, 1, 0, 1),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 1);
+    assert!(!r.events[0].matched, "{r:?}");
+    assert_eq!(r.events[0].hold_at, 500);
+    // The catch-up at 506 is 6 frames after the hold, outside the window.
+    const { assert!(506 - 500 > D039_CATCH_UP_WINDOW) };
+    // The unmatched hold's frames stay in the between-events band (the ratchet shows).
+    assert!(
+        (r.lag_band_between_events_ms - 16.683).abs() < 0.05,
+        "{r:?}"
+    );
+}
+
+/// D-039/D-040 at the bar: on the macOS arm64 judge the D-038 first-air row passes with
+/// paired catch-ups and the band between events; an unpaired skip of any kind still fails
+/// `skips`, and a hold that never catches up, a dropped frame or a late paint stamp (no event)
+/// still fails `lagBand`. Every other row is judged exactly as before.
+#[test]
+fn d039_d040_apply_to_the_d038_row_only() {
+    let tcs = |f: &[Observed]| f.iter().map(|f| f.tc_100ns).collect::<Vec<_>>();
+    let first_air = Spec {
+        first_air: true,
+        ..spec(Mode::A, 60000, 1001)
+    };
+    let run = |m: &str| {
+        let f = model(60000, 1001, (60000, 1001), (1, 2), Some(m));
+        analyze(&first_air, &f, &tcs(&f))
+    };
+    let on_macos_arm64 = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let has = |r: &crate::analyze::Report, what: &str| r.failures.contains(&what.to_owned());
+
+    let r = run("hold2");
+    assert_eq!(on_macos_arm64, r.pass && r.partial, "{r:?}");
+    assert_eq!(on_macos_arm64, !has(&r, "skips"), "{r:?}");
+    assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{r:?}");
+
+    // Unpaired skips fail `skips` under every bar.
+    for m in ["over", "drop", "late-catch-up"] {
+        let r = run(m);
+        assert!(has(&r, "skips"), "{m}: {r:?}");
+        assert!(!r.pass, "{m}: {r:?}");
+    }
+    // A persisting offset (unmatched hold, drop) fails the band under both rules.
+    for m in ["drop", "late-catch-up"] {
+        let r = run(m);
+        assert!(has(&r, "lagBand"), "{m}: {r:?}");
+        assert!(r.lag_band_judged_ms > r.lag_band_limit_ms, "{m}: {r:?}");
+    }
+    // A late paint stamp is not an event: it stays in the judged band on either rule.
+    let r = run("late-stamp");
+    assert_eq!((r.repeats, r.skips, r.events_total), (0, 0, 0), "{r:?}");
+    assert!((r.lag_band_between_events_ms - 6.0).abs() < 0.6, "{r:?}");
+    assert!(
+        (r.lag_band_between_events_ms - r.lag_band_ms).abs() < 1e-9,
+        "{r:?}"
+    );
+    assert!(has(&r, "lagBand"), "{r:?}");
+    assert!(has(&r, "stepErrors"), "{r:?}");
+
+    // Other rows: the whole-row band and literal skips, first_air or not.
+    for s in [spec(Mode::A, 50, 1), spec(Mode::A, 60, 1)] {
+        let f = model(
+            s.num,
+            s.den,
+            (i128::from(s.num), i128::from(s.den)),
+            (1, 2),
+            Some("repeat"),
+        );
+        let r = analyze(
+            &Spec {
+                first_air: true,
+                ..s
+            },
+            &f,
+            &tcs(&f),
+        );
+        assert_eq!(r.lag_band_rule, LagBandRule::WholeRow, "{s:?}");
+        assert_eq!((r.skips_paired, r.skips_unpaired), (1, 0), "{s:?} {r:?}");
+        for what in ["repeats", "skips", "lagBand"] {
+            assert!(has(&r, what), "{s:?} {what}: {r:?}");
+        }
+    }
+    // Mode B at 59.94 keeps its conversion-skip rule on `skips`; pairing is only reported.
+    let f = model(60000, 1001, (60, 1), (1, 2), Some("repeat"));
+    let r = analyze(
+        &Spec {
+            first_air: true,
+            ..spec(Mode::B, 60000, 1001)
+        },
+        &f,
+        &tcs(&f),
+    );
+    assert_eq!(r.lag_band_rule, LagBandRule::WholeRow, "{r:?}");
+    assert_eq!((r.skips, r.skips_paired), (11, 1), "{r:?}");
+    assert!(has(&r, "repeats") && has(&r, "lagBand"), "{r:?}");
 }
 
 #[test]
