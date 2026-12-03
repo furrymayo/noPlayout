@@ -136,6 +136,18 @@ fn model(
                 rows[warm + k].2 = rows[warm + 499].2;
             }
         }
+        // A UI-thread stall: the page paints nothing for two slots (the output holds twice),
+        // then paints once with the stamp three periods on; the counter never increments for
+        // the two missed paints. Δn 1 with Δs = 3P at the exit: a step error, not a skip.
+        Some("stall-exit") => {
+            for k in [500, 501] {
+                rows[warm + k].1 = rows[warm + 499].1;
+                rows[warm + k].2 = rows[warm + 499].2;
+            }
+            for r in &mut rows[warm + 502..] {
+                r.1 -= 2;
+            }
+        }
         // One held slot, then the output skips one frame more than it held (dn 3).
         Some("over") => {
             rows[warm + 500].1 = rows[warm + 499].1;
@@ -375,7 +387,7 @@ fn d039_pairs_holds_with_their_catch_up_skips() {
         Event {
             hold_at: 500,
             held_slots: 1,
-            catch_up_at: vec![(501, 2)],
+            catch_up_at: vec![(501, 2, 1)],
             matched: true,
         }
     );
@@ -392,7 +404,7 @@ fn d039_pairs_holds_with_their_catch_up_skips() {
         Event {
             hold_at: 500,
             held_slots: 2,
-            catch_up_at: vec![(502, 3)],
+            catch_up_at: vec![(502, 3, 2)],
             matched: true,
         }
     );
@@ -401,6 +413,29 @@ fn d039_pairs_holds_with_their_catch_up_skips() {
         "{}",
         r.lag_band_ms
     );
+    assert!(r.lag_band_between_events_ms < 1.0, "{r:?}");
+    assert_eq!((r.step_errors, r.step_errors_in_events), (0, 0), "{r:?}");
+
+    // The UI-stall shape of run 3 (918, 1668–1669) and run 2 (1632–1634): the lag comes back
+    // on a Δn 1 frame, so there is no skip to pair; the hold is still the event, matched by
+    // the lag's return, and the exit stays a step error (counted as the event's own).
+    let r = run("stall-exit");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (2, 0, 0, 0),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 1);
+    assert_eq!(
+        r.events[0],
+        Event {
+            hold_at: 500,
+            held_slots: 2,
+            catch_up_at: vec![(502, 1, 2)],
+            matched: true,
+        }
+    );
+    assert_eq!((r.step_errors, r.step_errors_in_events), (1, 1), "{r:?}");
     assert!(r.lag_band_between_events_ms < 1.0, "{r:?}");
 
     let r = run("over");
@@ -465,6 +500,16 @@ fn d039_d040_apply_to_the_d038_row_only() {
     assert_eq!(on_macos_arm64, r.pass && r.partial, "{r:?}");
     assert_eq!(on_macos_arm64, !has(&r, "skips"), "{r:?}");
     assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{r:?}");
+
+    // A UI-stall event: repeats within the cap, no skip, band between events clean, but the
+    // exit is a step error, and the §5.5 step rule is not relaxed by D-039/D-040.
+    let r = run("stall-exit");
+    assert_eq!(on_macos_arm64, !has(&r, "repeats"), "{r:?}");
+    assert!(!has(&r, "skips"), "{r:?}");
+    assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{r:?}");
+    assert!(has(&r, "stepErrors"), "{r:?}");
+    assert_eq!(r.step_errors_in_events, 1, "{r:?}");
+    assert!(!r.pass, "{r:?}");
 
     // Unpaired skips fail `skips` under every bar.
     for m in ["over", "drop", "late-catch-up"] {

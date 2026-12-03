@@ -188,6 +188,9 @@ pub struct Report {
     /// D-039 events (first 64): each hold with the catch-up that matched it, if one did.
     pub events: Vec<Event>,
     pub events_total: usize,
+    /// Of `step_errors`, those on an event's own catch-up frame (diagnostic: the §5.5 step rule
+    /// is not changed by D-039/D-040, so a UI-stall exit is still a step error).
+    pub step_errors_in_events: u32,
     /// D-040: which band the `lagBand` check judged — the whole row, or the row between D-039
     /// events (the held slots of each matched event left out, D-038 first-air row only) — and
     /// that band's value. `lag_band_ms` is always the whole row.
@@ -243,16 +246,19 @@ pub struct LagStep {
 }
 
 /// A D-039 event: a hold of `held_slots` consecutive repeated frames starting at `hold_at`
-/// (frames after warm-up), and the catch-up skips that matched it. `matched` when the skips
-/// within the window caught up exactly the held slots; otherwise the offset persists (the
-/// ratchet ADR 0085 removed) and the held frames stay in the D-040 band.
+/// (frames after warm-up), and the catch-up(s) that brought the lag back. `matched` when the
+/// catch-ups within the window returned exactly the held slots; otherwise the offset persists
+/// (the ratchet ADR 0085 removed) and the held frames stay in the D-040 band.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub hold_at: usize,
     pub held_slots: u32,
-    /// The matched catch-up skips: (frame, Δn).
-    pub catch_up_at: Vec<(usize, i64)>,
+    /// The catch-ups: (frame, Δn, slots the lag came back by). Δn ≥ 2 is a skip (the page kept
+    /// painting through the hold: the output aired the newest paint and dropped the ones
+    /// between); Δn 1 with the stamp jumping several periods is the exit from a UI-thread stall
+    /// (the page painted nothing while held, so nothing was skipped: a step error, §5.5).
+    pub catch_up_at: Vec<(usize, i64, u32)>,
     pub matched: bool,
 }
 
@@ -269,18 +275,25 @@ pub enum LagBandRule {
     BetweenEvents,
 }
 
-/// D-039 pairing over the Δn sequence (`pairs`: judged frame, Δn): holds (Δn = 0) and the
-/// catch-up skips (Δn ≥ 2) within `D039_CATCH_UP_WINDOW` frames of the hold's last held slot.
-/// Returns the events and the unpaired skip count; `skips_paired = skips − unpaired`.
-fn pair_events(pairs: &[(usize, i64, f64)]) -> (Vec<Event>, u32) {
+/// D-039 pairing over the per-frame sequence `pairs` = (judged frame, Δn, Δs, Δlag in µs):
+/// a hold is Δn 0 (consecutive holds extend it); a catch-up is a frame within
+/// `D039_CATCH_UP_WINDOW` frames of the hold's last held slot whose lag comes back by `m ≥ 1`
+/// periods (`m = round(−Δlag / P)`), `m` at most the slots still held; a skip (Δn ≥ 2) pairs
+/// only if it dropped no more frames than the slots it caught up (`Δn − 1 ≤ m`). A skip that
+/// pairs is `skips_paired`; every other Δn ≥ 2 is unpaired (a pacer slot skip or an NDI
+/// send-path drop: the lag does not move; a skip with no hold; an over-catch-up). Returns the
+/// events and the unpaired skip count.
+fn pair_events(pairs: &[(usize, i64, f64, f64)], period_us: f64) -> (Vec<Event>, u32) {
     let mut events: Vec<Event> = Vec::new();
     let mut unpaired = 0u32;
     // The open hold: index into `events`, slots still to catch up, frame of the last held slot.
     let mut open: Option<(usize, u32, usize)> = None;
-    for &(j, dn, _) in pairs {
-        match dn {
-            0 => match open {
-                Some((i, left, last)) if j - last <= D039_CATCH_UP_WINDOW && left > 0 => {
+    for &(j, dn, _, dlag) in pairs {
+        let came_back = (-dlag / period_us).round().max(0.0) as u32;
+        let in_window = |last: usize| j - last <= D039_CATCH_UP_WINDOW;
+        if dn == 0 {
+            match open {
+                Some((i, left, last)) if in_window(last) => {
                     events[i].held_slots += 1;
                     open = Some((i, left + 1, j));
                 }
@@ -292,26 +305,33 @@ fn pair_events(pairs: &[(usize, i64, f64)]) -> (Vec<Event>, u32) {
                     });
                     open = Some((events.len() - 1, 1, j));
                 }
-            },
-            d if d >= 2 => {
-                let excess = (d - 1) as u32;
-                match open {
-                    Some((i, left, last)) if j - last <= D039_CATCH_UP_WINDOW && excess <= left => {
-                        events[i].catch_up_at.push((j, d));
-                        if excess == left {
-                            events[i].matched = true;
-                            open = None;
-                        } else {
-                            open = Some((i, left - excess, last));
-                        }
-                    }
-                    _ => unpaired += 1,
-                }
             }
-            _ => {}
+            continue;
+        }
+        let skipped = if dn >= 2 { (dn - 1) as u32 } else { 0 };
+        let paired = match open {
+            Some((i, left, last))
+                if in_window(last)
+                    && came_back >= 1
+                    && came_back <= left
+                    && skipped <= came_back =>
+            {
+                events[i].catch_up_at.push((j, dn, came_back));
+                if came_back == left {
+                    events[i].matched = true;
+                    open = None;
+                } else {
+                    open = Some((i, left - came_back, last));
+                }
+                true
+            }
+            _ => false,
+        };
+        if dn >= 2 && !paired {
+            unpaired += 1;
         }
         if let Some((_, _, last)) = open
-            && j - last > D039_CATCH_UP_WINDOW
+            && !in_window(last)
         {
             open = None;
         }
@@ -363,10 +383,14 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     let keys: Vec<i64> = key_tcs.iter().copied().skip(spec.warmup).collect();
     r.key_timecode_errors = keys.windows(2).filter(|w| !tc_ok(w[1] - w[0])).count() as u32;
 
-    // Δn classes and the source period.
-    let pairs: Vec<(usize, i64, f64)> = (1..rows.len())
+    // Δn classes and the source period. Per consecutive readable pair: (frame, Δn, Δs, Δlag),
+    // Δlag = Δtc − Δs in µs (the lag's jump into this frame; D-039 reads the catch-ups off it).
+    let pairs: Vec<(usize, i64, f64, f64)> = (1..rows.len())
         .filter_map(|j| match (ns[j - 1], ns[j]) {
-            (Some((n0, s0)), Some((n1, s1))) => Some((j, n1 - n0, s1 - s0)),
+            (Some((n0, s0)), Some((n1, s1))) => {
+                let dtc = (rows[j].tc_100ns - rows[j - 1].tc_100ns) as f64 / 10.0;
+                Some((j, n1 - n0, s1 - s0, dtc - (s1 - s0)))
+            }
             _ => None,
         })
         .collect();
@@ -379,7 +403,8 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     let p_hat = ratios.get(ratios.len() / 2).copied().unwrap_or(0.0);
     r.src_period_us = p_hat;
     r.src_period_ok = (p_hat - spec.nominal_src_us()).abs() <= spec.nominal_src_us() * 0.005;
-    for &(j, dn, ds) in &pairs {
+    let mut step_error_at: Vec<usize> = Vec::new();
+    for &(j, dn, ds, _) in &pairs {
         match dn {
             0 => {
                 r.repeats += 1;
@@ -396,13 +421,14 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
         }
         if dn >= 1 && (ds - dn as f64 * p_hat).abs() > p_hat / 4.0 {
             r.step_errors += 1;
+            step_error_at.push(j);
         }
         if dn >= 1 && ds <= 0.0 {
             r.ds_nonpositive += 1;
         }
     }
-    // D-039: pair each hold with its catch-up skip(s).
-    let (events, unpaired) = pair_events(&pairs);
+    // D-039: pair each hold with its catch-up(s).
+    let (events, unpaired) = pair_events(&pairs, p_hat);
     r.skips_unpaired = unpaired;
     r.skips_paired = r.skips - unpaired;
     r.events_total = events.len();
@@ -411,13 +437,24 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     let mut in_event = vec![false; rows.len()];
     for e in &events {
         if e.matched
-            && let Some(&(end, _)) = e.catch_up_at.last()
+            && let Some(&(end, _, _)) = e.catch_up_at.last()
         {
             for f in in_event.iter_mut().take(end).skip(e.hold_at) {
                 *f = true;
             }
         }
     }
+    // Diagnostic (not judged): step errors that are an event's own catch-up (a Δn 1 exit from
+    // a UI-thread stall has Δs = (held + 1)·P; a skip with Δs ≠ Δn·P likewise). The step rule
+    // itself is unchanged by D-039/D-040.
+    r.step_errors_in_events = step_error_at
+        .iter()
+        .filter(|&&j| {
+            events
+                .iter()
+                .any(|e| e.catch_up_at.iter().any(|&(at, _, _)| at == j))
+        })
+        .count() as u32;
     r.events = events.into_iter().take(64).collect();
 
     // Lag band in µs: tc − s, constant offset irrelevant.
