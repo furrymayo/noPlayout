@@ -317,7 +317,9 @@ if [ "${SKIP_S3:-0}" != 1 ]; then
       taps+=("{\"channel\":$i,\"monitorSent\":${sent:-null},\"monitorDropped\":${dropped:-null}}")
     done
     for i in $(seq 1 "$channels"); do stop_channel "$i" "${pids[$((i - 1))]}" "$channels"; done
-    rows+=("{\"channels\":$channels,\"seconds\":$n,\"cpuPercentMean\":{\"engines\":$(echo "scale=1; $eng / $n" | bc),\"outputs\":$(echo "scale=1; $out / $n" | bc),\"renderers\":$(echo "scale=1; $rnd / $n" | bc)},\"taps\":[$(IFS=,; echo "${taps[*]}")]}")
+    # bc prints 0.3 as ".3", which is not JSON: give means under 1 their leading zero.
+    mean1() { echo "scale=1; $1 / $2" | bc | sed 's/^\./0./; s/^-\./-0./'; }
+    rows+=("{\"channels\":$channels,\"seconds\":$n,\"cpuPercentMean\":{\"engines\":$(mean1 "$eng" "$n"),\"outputs\":$(mean1 "$out" "$n"),\"renderers\":$(mean1 "$rnd" "$n")},\"taps\":[$(IFS=,; echo "${taps[*]}")]}")
     echo "s3: ${rows[${#rows[@]}-1]}"
   done
   S3="{\"bench\":$BENCH,\"channels\":[$(IFS=,; echo "${rows[*]}")],\"secondStream\":{\"standIn\":true,\"note\":\"the preview tap has no publisher yet (TODO(M3)); its cost is one more bench.encode per tapped slot per channel, on the standby's paints\"},\"notes\":\"one engine per channel (upper bound for the engine column); %cpu is ps's per-process mean over the window; NDI senders on, no receiver connected\"}"
