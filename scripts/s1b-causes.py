@@ -7,6 +7,8 @@ Buckets every event into exactly one of the card's three causes:
   (b) late pacer wake    — the output pacer skipped a slot (slots_skipped), the frame entered by a
                            wrong tc step: the oracle's `timecode` error and the dn ≥ 2 skip
   (c) mode-B selector    — declared 60→59.94 conversion skips (by design), relocks, stale
+  (d) NDI send path      — the lane's NDI send call was still in flight when the next snapshot was
+                           offered (`submit_blocked`), the queued frames were dropped at the sender
 plus `unattributed`.
 Usage: s1b-causes.py attrib.json [--md]
 """
@@ -16,6 +18,8 @@ import sys
 
 def bucket(cause: str) -> str:
     c = cause.lower()
+    if "ndi send blocked" in c or "ndi send path" in c:
+        return "d"
     if "pacer slot skipped" in c or "late pacer wake" in c:
         return "b"
     if "conversion skip" in c or "relock" in c or "stale" in c:
@@ -40,15 +44,15 @@ def main() -> None:
     d = json.load(open(path))
     rows = d["rows"] if isinstance(d, dict) else d
     hdr = (
-        "| row | rep | skip | tc | step | (a) late paint | (b) late pacer wake | (c) mode-B selector | unattributed | evidence |"
+        "| row | rep | skip | tc | step | (a) late paint | (b) late pacer wake | (c) mode-B selector | (d) NDI send path | unattributed | evidence |"
     )
     if md:
         print(hdr)
-        print("|---|---|---|---|---|---|---|---|---|---|")
+        print("|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         ev = r.get("events", [])
-        n = {"a": 0, "b": 0, "c": 0, "u": 0}
-        kinds = {"a": {}, "b": {}, "c": {}, "u": {}}
+        n = {"a": 0, "b": 0, "c": 0, "d": 0, "u": 0}
+        kinds = {"a": {}, "b": {}, "c": {}, "d": {}, "u": {}}
         for e in ev:
             b = bucket(e.get("cause", ""))
             n[b] += 1
@@ -68,10 +72,14 @@ def main() -> None:
             )
         if n["c"]:
             evidence.append(f"output superseded {out.get('superseded')} relocks {out.get('relocks')}")
+        if n["d"]:
+            evidence.append(
+                f"output submit_blocked {out.get('submit_blocked')} (pacer slots_skipped {out.get('slots_skipped')}); receiver arrival gaps {o.get('arrival_gaps')} (max {o.get('max_arrival_gap_ms')} ms), key tc {o.get('key_tc_errors')}"
+            )
         fmt = lambda b: ", ".join(f"{v} {k}" for k, v in kinds[b].items()) or "0"  # noqa: E731
         line = (
             f"| {r['row']} | {o.get('repeats')} | {o.get('skips')} | {o.get('tc_errors')} | {o.get('step_errors')} "
-            f"| {n['a']}: {fmt('a')} | {n['b']}: {fmt('b')} | {n['c']}: {fmt('c')} | {n['u']} | {'; '.join(evidence)} |"
+            f"| {n['a']}: {fmt('a')} | {n['b']}: {fmt('b')} | {n['c']}: {fmt('c')} | {n['d']}: {fmt('d')} | {n['u']} | {'; '.join(evidence)} |"
         )
         print(line if md else line.replace(" | ", "  "))
         if not md:

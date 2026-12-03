@@ -52,8 +52,10 @@ def load_rows(run):
             print(f"=== {d}: empty report.json (receiver killed before it judged), skipped", file=sys.stderr)
             continue
         rep = json.load(open(os.path.join(run, d, "report.json")))
-        # s1b-<format>-<mode>-<variant>: the variant may itself contain '-' (tc-pacer+pin).
+        # s1b-<format>-<mode>-<variant>[-N]: the variant may itself contain '-' (tc-pacer+pin); a
+        # trailing -N is the kit's suffix for a repeated row name (the formats block's 1080p50 A).
         _, _fmt, mode, variant = d.split("-", 3)
+        variant = re.sub(r"-\d+$", "", variant)
         rx = rep.get("receiver", {})
         rate = f"{rx.get('rateNum')}/{rx.get('rateDen')}" if rx.get("rateDen", 1) != 1 else str(rx.get("rateNum"))
         P = rx["rateDen"] / rx["rateNum"]
@@ -110,7 +112,8 @@ def parse_log(path):
             g = m.groups()
             year = year or int(g[0][:4])
             stats.append(dict(t=ts(g[0]), slots=int(g[1]), held=int(g[2]), superseded=int(g[3]),
-                              slots_skipped=int(g[4]), late_max_us=int(g[8]), last_paint_seq=int(g[9])))
+                              slots_skipped=int(g[4]), submit_blocked=int(g[5]), late_max_us=int(g[8]),
+                              last_paint_seq=int(g[9])))
         m = RE_PACER.search(line)
         if m:
             g = m.groups()
@@ -185,6 +188,7 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
 
     # Pacer-side facts
     slots_skipped = stats[-1]["slots_skipped"] if stats else None
+    submit_blocked = stats[-1].get("submit_blocked") if stats else None
     held = stats[-1]["held"] if stats else None
     superseded = stats[-1]["superseded"] if stats else None
     late_max = stats[-1]["late_max_us"] if stats else None
@@ -250,9 +254,22 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
         if j in step_at:
             continue
         t = t_of(j)
-        events.append(dict(at=j, t_rel_s=round(t - t0, 1), kind="skip (dn ≥ 2) with no lag step",
-                           cause="frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake",
-                           slots_skipped_inc=at_second(t, "slots_skipped"), held_inc=at_second(t, "held"),
+        # The receiver saw the frame counter jump with a wrong tc step. Which side dropped the
+        # frames comes from the output's counters in that second, never assumed: `slots_skipped`
+        # = the pacer woke late and skipped the slot; `submit_blocked` = the NDI lane's send call
+        # was still in flight when the next snapshot was offered (newest wins, the queued frame
+        # dropped: sink.rs `Lane::offer`), so the frames never left the sender = NDI send path.
+        skp, blk = at_second(t, "slots_skipped"), at_second(t, "submit_blocked")
+        if skp:
+            cause = "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake"
+        elif blk:
+            cause = ("frame entered by a wrong tc step (excluded from lag): NDI send blocked, submit_blocked +%d "
+                     "(lane send call in flight, queued frames dropped) = NDI send path; pacer slots_skipped 0"
+                     % sum(n for _, _, n in blk))
+        else:
+            cause = "frame entered by a wrong tc step (excluded from lag): no pacer skip and no blocked send in this second"
+        events.append(dict(at=j, t_rel_s=round(t - t0, 1), kind="skip (dn ≥ 2) with no lag step", cause=cause,
+                           slots_skipped_inc=skp, submit_blocked_inc=blk, held_inc=at_second(t, "held"),
                            superseded_inc=at_second(t, "superseded")))
     events.sort(key=lambda e: e["at"])
     # Chromium stderr events on the row's clock, and which oracle events sit within 1.5 s of one.
@@ -349,7 +366,8 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
                     steps_total=rep["lagStepsTotal"], failures=rep["failures"],
                     arrival_gaps=rep.get("receiver", {}).get("arrivalGaps"),
                     max_arrival_gap_ms=rep.get("receiver", {}).get("maxArrivalGapMs")),
-        output=dict(held=held, superseded=superseded, slots_skipped=slots_skipped, late_max_us=late_max,
+        output=dict(held=held, superseded=superseded, slots_skipped=slots_skipped, submit_blocked=submit_blocked,
+                    late_max_us=late_max,
                     stale=stale, relocks=relocks, bursts=bursts,
                     paint_rate_min=round(min(paint_rates), 2) if paint_rates else None,
                     paint_rate_max=round(max(paint_rates), 2) if paint_rates else None,
@@ -367,7 +385,8 @@ for r in rows_out:
           f"band {o['lag_band']:.1f}/{o['limit']:.1f} between-steps {o['between_steps']:.1f} p01-99 {o['p01p99']:.1f} steps {o['steps_total']}"
           + (f" | receiver: key tc {o['key_tc_errors']} arrival gaps {o['arrival_gaps']} (max {o['max_arrival_gap_ms']:.1f} ms)"
              if o.get("arrival_gaps") is not None else ""))
-    print(f"  output: held {p['held']} superseded {p['superseded']} slots_skipped {p['slots_skipped']} late_max {p['late_max_us']} us "
+    print(f"  output: held {p['held']} superseded {p['superseded']} slots_skipped {p['slots_skipped']} "
+          f"submit_blocked {p.get('submit_blocked')} late_max {p['late_max_us']} us "
           f"stale {p['stale']} relocks {p['relocks']} bursts {p['bursts']} paint/s {p['paint_rate_min']}..{p['paint_rate_max']} late_max growth {p['late_growth']}")
     rr = r["renderer"]
     if rr["stats_lines"]:
@@ -382,7 +401,7 @@ for r in rows_out:
             print(f"    @{l['at']:>6} t+{l['t_rel_s']:>6}s {l['cause']:<20} {l['detail']}")
     for e in r["events"]:
         print(f"  @{e['at']:>6} t+{e['t_rel_s']:>6}s {e['kind']:<36} Δ{e.get('delta_ms', ''):>7} dn={e.get('dn', '-')} tcP={e.get('tc_periods', '-')}"
-              f"\n          {e['cause']}\n          held{e['held_inc']} sup{e['superseded_inc']} skp{e['slots_skipped_inc']}")
+              f"\n          {e['cause']}\n          held{e['held_inc']} sup{e['superseded_inc']} skp{e['slots_skipped_inc']} blk{e.get('submit_blocked_inc', [])}")
         if "chromium_stderr_within_1_5s" in e:
             print(f"          chromium: {e['chromium_stderr_within_1_5s']}")
         if "renderer_late_within_1_5s" in e:
