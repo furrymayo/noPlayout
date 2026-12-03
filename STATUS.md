@@ -90,8 +90,9 @@ the re-premultiplied ramp is off by up to 1.58 LSB (FILL + KEY Unshaped), 1.67 (
 2.67 (Fill+Alpha Unshaped), growing with `a` (ADR 0094 §Consequences). The threshold was
 **not widened**: at the receiver the rule is now differential: `noplayout-oracle send-ref`
 (the plain reference sender, no noPlayout output code) sends the same ramp through the same
-codec, and `receive --alpha-reference <its report>` bounds every sample by the reference's
-mean error at that step + 1 LSB; without a reference the absolute 1 LSB rule is unchanged, as
+codec, and `receive --alpha-reference <its report>` holds every sample within 1 LSB of the
+reference's mean error at that step, either side (`|err − ref_mean| ≤ 1`, two-sided since
+t_bbf8a157); without a reference the absolute 1 LSB rule is unchanged, as
 is the dump path. The kit runs the references first and every S1b row and the end-to-end
 fault check judge differentially. The in-process layer (`noplayout-output`'s
 `ndi_oracle_tests`) now runs the plain reference sender in-process before each clean run and
