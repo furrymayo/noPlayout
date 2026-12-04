@@ -15,8 +15,14 @@
 # "NOPLAYOUT Main FILL/KEY" from a bench engine are never picked), FIRST_AIR judgement (D-038,
 # D-039/040/042/044) with `frames.csv` (`arrivalUs` per frame) for an exact offline re-judge
 # (the repo's scripts/rejudge-d039.py --frames-dir; not shipped in the kit). Start THIS first, then the sender; it waits up to FIND
-# seconds for each source. Results: results/<host>-<UTC>-d043-receiver/ (report.json,
-# receiver.log, frames.csv, ref.json, results.json); the window prints the verdict and DONE.
+# seconds for each source. Results: ONE self-contained folder, results/<host>-<UTC>-d043-receiver/
+# (log.txt, ref.json, ref.log, report.json, receiver.log, frames.csv, results.json, ~5 MB), made by
+# this script: nothing already under results/ is read or needed, so the kit folder can be copied
+# over without it. At DONE the folder is revealed in Finder for AirDrop back to the M2 mini.
+# The kit folder usually arrives here by AirDrop or a USB stick, which can quarantine the files
+# (Gatekeeper then kills the ad-hoc-signed oracle) and may drop the execute bit: this script
+# clears both on the one program it runs, bin/noplayout-oracle, before anything else; the
+# .command itself needs `chmod +x` once (BENCH.md §C step 1) or Finder will not run it.
 # Double-click in Finder, Aqua session (a gateway/SSH shell coalesces timers: not evidence).
 # Knobs: NAME (default "NOPLAYOUT D043", the sender's default), FRAMES (default 35964), FIND
 # (default 600 s for the row), REF_FIND (default 900 s for the reference), REFERENCE (default 1).
@@ -66,6 +72,19 @@ MACHINE=$(printf '{"model":%s,"cpu":%s,"memBytes":%s,"os":%s,"build":%s,"session
   "$(json_str "$LABEL")")
 echo "machine: $MACHINE"
 
+# --- The copied kit: quarantine + execute bit on the one program this script runs ---------------
+# AirDrop / USB copies carry com.apple.quarantine (Gatekeeper kills the ad-hoc-signed oracle with
+# "killed" or a "cannot be opened" dialog) and may lose the execute bit. Both fixed here, once.
+ORACLE="$BIN/noplayout-oracle"
+[ -f "$ORACLE" ] || { echo "kit incomplete: $ORACLE is missing (copy the whole kit folder, bin/ included)"; echo DONE; exit 4; }
+if xattr -p com.apple.quarantine "$ORACLE" >/dev/null 2>&1; then
+  xattr -d com.apple.quarantine "$ORACLE" 2>/dev/null && echo "kit: cleared the quarantine mark on bin/noplayout-oracle (copied kit)"
+fi
+if [ ! -x "$ORACLE" ]; then
+  chmod +x "$ORACLE" 2>/dev/null && echo "kit: restored the execute bit on bin/noplayout-oracle (copied kit)"
+fi
+[ -x "$ORACLE" ] || { echo "kit: $ORACLE is not executable and chmod +x failed; run: chmod +x $ORACLE"; echo DONE; exit 4; }
+
 # --- NDI runtime -------------------------------------------------------------------------------
 NDI=$("$BIN/noplayout-oracle" receive --name "NOPLAYOUT probe $$" --find-timeout 1 --frames 1 2>&1 | head -5)
 case "$NDI" in
@@ -75,6 +94,12 @@ case "$NDI" in
     printf '{"kit":"noplayout-d043-receiver","stamp":"%s","machine":%s,"ndiRuntime":"not found","reference":{"skipped":"no NDI runtime"},"row":{"skipped":"no NDI runtime"}}\n' \
       "$STAMP" "$MACHINE" >"$OUT/results.json"
     echo DONE; exit 3 ;;
+  ""|*"Permission denied"*|*"Killed"*|*"killed"*|*"cannot be opened"*|*"Operation not permitted"*|*"Bad CPU type"*)
+    echo "ndi: the oracle did not run (${NDI:-no output}); a quarantined or non-executable kit copy looks like this."
+    echo "In Terminal on this Mac: xattr -cr $KIT; chmod +x $KIT/*.command $ORACLE   then double-click again"
+    printf '{"kit":"noplayout-d043-receiver","stamp":"%s","machine":%s,"ndiRuntime":"probe failed","probe":%s,"reference":{"skipped":"oracle did not run"},"row":{"skipped":"oracle did not run"}}\n' \
+      "$STAMP" "$MACHINE" "$(json_str "$NDI")" >"$OUT/results.json"
+    echo DONE; exit 4 ;;
   *) NDI_VERSION=$(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1 | sed 's/NDI runtime //')
      echo "ndi: runtime found${NDI_VERSION:+ ($NDI_VERSION)}" ;;
 esac
@@ -149,5 +174,10 @@ esac
 printf '{"kit":"noplayout-d043-receiver","stamp":"%s","machine":%s,"ndiRuntime":%s,"reference":%s,"row":%s}\n' \
   "$STAMP" "$MACHINE" "$(json_str "${NDI_VERSION:-found (version not reported)}")" "$REFJ" "$ROWJ" >"$OUT/results.json"
 echo "results: $OUT/results.json"
+# One self-contained folder to send back to the M2 mini (AirDrop → its results/ folder). Revealed
+# in Finder when there is a desktop session; harmless elsewhere.
+echo "send back: the whole folder $OUT"
+echo "  (right-click it in Finder → Share → AirDrop → the M2 mini; there, move it into /Users/Shared/noplayout-kit-m2/results/)"
+[ "$SESSION" = Aqua ] && open -R "$OUT" 2>/dev/null
 echo DONE
 exit $RC

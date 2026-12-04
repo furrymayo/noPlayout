@@ -76,16 +76,28 @@ What you need: the second Mac mini (Apple silicon; the NDI runtime at `/usr/loca
 the one OBS's NDI plugin uses, is enough) on the same network as the M2 mini. No build: the kit's
 own programs run there.
 
-1. **Copy the kit folder to the second mini**, to the same place, `/Users/Shared/noplayout-kit-m2`.
-   The `results/` folder is not needed. Cleanest, in Terminal on the second mini (replace
-   `<you>@<m2-mini>` with your account and the M2 mini's name; Remote Login must be on there):
+1. **Copy the kit folder to the second mini.** AirDrop works (the M2 mini's Remote Login only
+   admits the `noplayout` account, so `rsync`/`scp` from your account will not): on the M2 mini,
+   in Finder, open `/Users/Shared`, right-click `noplayout-kit-m2` → Share → AirDrop → the second
+   mini (about 700 MB with the `results/` folder; a few minutes on Wi-Fi). It lands in that mini's
+   Downloads (if it arrives as `noplayout-kit-m2.zip`, double-click it once to unpack). Then, in
+   Terminal on the second mini (the three commands move it to the usual place,
+   clear the "downloaded" mark macOS puts on every copied file, and make the scripts runnable
+   again; without them Finder refuses the `.command` files and Gatekeeper kills the programs):
 
-       rsync -a --exclude results/ <you>@<m2-mini>.local:/Users/Shared/noplayout-kit-m2/ /Users/Shared/noplayout-kit-m2/
+       mv ~/Downloads/noplayout-kit-m2 /Users/Shared/
+       xattr -cr /Users/Shared/noplayout-kit-m2
+       chmod +x /Users/Shared/noplayout-kit-m2/*.command
 
-   Any other way works too (Finder file sharing, AirDrop, a USB stick), but then macOS marks the
-   files as downloaded and refuses to open them; clear that once, in Terminal on the second mini:
-
-       xattr -cr /Users/Shared/noplayout-kit-m2; chmod +x /Users/Shared/noplayout-kit-m2/*.command
+   `RUN-D043-RECEIVER.command` also clears the mark and the execute bit on the one program it runs
+   itself, so a copy that skipped the `xattr`/`chmod` step still works once Finder opens the
+   `.command`. Run the three commands **before** double-clicking anything: a copied program opened
+   while still marked gets a "cannot be opened / Apple could not verify" dialog, and macOS holds
+   every later start of that same file until the dialog is answered. If you see one, click Done,
+   run the commands, double-click again. Nothing the receiver does reads the copied `results/`
+   folder; it writes its own folder there (and creates `results/` if the copy left it out). A USB
+   stick or Finder file sharing works the same way; the folder can also sit anywhere else with any
+   name (the scripts find their own folder).
 
 2. **On the second mini, double-click `RUN-D043-RECEIVER.command` first.** It checks the NDI runtime,
    then prints `reference: waiting … for "NOPLAYOUT D043 Reference"`. Leave it.
@@ -99,11 +111,16 @@ own programs run there.
 4. **Read the receiver window**: `verdict: pass …; failures […]`, then `arrivalGaps N, max arrival
    gap … ms, at […]`. `arrivalGaps 0` is the D-043 verdict the row still owes; a gap there is real and
    its time is listed. Pass on that window means the first-air row is passed, D-043 included.
-5. **Send the results back.** The receiver's folder is
+5. **Send the results back.** The receiver leaves everything in one folder,
    `/Users/Shared/noplayout-kit-m2/results/<second-mini>-<UTC>-d043-receiver/` on the second mini
-   (report.json, frames.csv, receiver.log, ref.json, results.json, about 5 MB); copy it into the M2
-   mini's `results/` folder (same `rsync`, the other way round, or any other way) so it can be
-   pulled from there with the sender's folder, `…-d043-sender/`, which is already on the M2 mini.
+   (log.txt, report.json, frames.csv, receiver.log, ref.json, results.json, about 5 MB), and shows
+   it in Finder at `DONE`. Right-click that folder → Share → AirDrop → the M2 mini. On the M2 mini
+   it lands in Downloads; move it into the kit's results folder so it is pulled with the sender's
+   folder (`…-d043-sender/`, already there). In Terminal on the M2 mini:
+
+       mv ~/Downloads/*-d043-receiver /Users/Shared/noplayout-kit-m2/results/
+
+   Then tell Rayleigh both are there.
 
 If the receiver prints `source "NOPLAYOUT D043" not found within 600s`: both machines on the same
 subnet (mDNS)? NDI Access Manager on the second mini can pin the M2 mini's address as a manual
