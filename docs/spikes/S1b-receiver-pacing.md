@@ -447,9 +447,95 @@ exit 0 (1 passed, 304 s; injection fired, `block` detected with unpaired 17 / 31
 `keyMismatch` 0 under the fixed `tc-bump`). The fixed fault harness is therefore verified on the
 real receiver. **S3** is in `S3-monitor-cost.md` §Results (0 load failures at 4 channels this run).
 
-Pending: the 29 s and 15 s task names (traces written, unreadable until `chmod a+r`; run 3 above);
-the 10-minute D-038 row under D-039/D-040 with `frames.csv` (next full S1b); the D-010 switcher
-check and second-machine interop (bench items). Done since run 2: the 2-channel S3 row with the
-memory sample (`S3-monitor-cost.md`), the fault harness verified on the receiver, and the
+Pending: the D-010 switcher check and second-machine interop (bench items); the pump-guard A/B on
+the D-038 row (`RUN-S1B-GUARD-AB.command`, below). Done since run 2: the 2-channel S3 row with
+the memory sample (`S3-monitor-cost.md`), the fault harness verified on the receiver, the
 blocked-send line in the output (`blocked send: lane … took … ms, n frames displaced`, 33e2993),
-so the next run names cause (d) events directly.
+the 10-minute D-038 row under D-042 with `frames.csv` (run 4, below) and the two Chromium task
+names (below).
+
+### Reference run 4: M2 Mac mini, 2026-12-04, kit `m1-141-g62041f7`, variant `tc-pacer+pin` (all 12 rows, `frames.csv`)
+
+`docs/spikes/results/m2-timing-m2mini-20261204T011318Z.{json,log}`,
+`s1b-attribution-m2mini-20261204T011318Z.{json,txt}` (`scripts/s1a-attribute.py` +
+`s1b-causes.py`), `s1b-rejudge-d042-m2mini-20261204T011318Z.md` (`scripts/rejudge-d039.py
+--all-rows --frames-dir`, exact from each row's `frames.csv`), and the D-038 row's frames
+themselves, `s1b-frames-m2mini-20261204T011318Z-1080p59.94-A.csv.gz` (35,964 rows). Aqua, no
+show running, references on, 10 minutes per row, ~1 h 50. Engine and receiver logs with the
+`frames.csv` of every row are card evidence (`~/OrgWork/engineering/t_39294c1e/runs/`).
+
+**The D-038 row (1080p59.94 A, first row of the A/B block), judged exactly under D-039/D-040/D-042
+from `frames.csv`:** 35,964 frames, **2 repeats (cap 3)** in **one matched event** (hold @1666 ×2 →
+catch-up @1669 dn 2, net return 2 periods), **0 unpaired skips, 0 timecode errors, 0 key
+mismatches, 0 tears, 0 arrival gaps, alpha round trip 0 errors of 539,460 cells** (max deviation
+2e-14 LSB). It fails on two checks only: **`stepErrors` 6** (1 of them on the event's own
+catch-up) and the **between-events band 8.28 ms against 4.17**. Those are three ±4.5–7.8 ms
+step pairs at frames 3454/3455, 7054/7055 and 28629 (t+57.6, 117.7, 477.6 s of the row =
+launch+62.2, 122.3, 482.2 s), and each coincides with one of the active renderer's late
+begin-frame lines (+4574, +8232, +7274 µs; `pump took` 10001–10002 µs) — the 15 s cadence.
+Both 1080p59.94 A rows and the 2160p59.94 A row (0 events, 3 step errors, band 8.28 exact)
+show the same thing: **with no stall at all the row still fails the band and the step rule on
+the 15 s late stamps alone.** The second 1080p59.94 A row (formats block): 3 repeats in 2
+matched events, 1 paired skip, band 8.47, 6 step errors. Every other verdict: unchanged by the
+exact re-judge (12 of 12 rows FAIL before and after; the full table is the `.md` above).
+
+**The one event is the ~30 s task.** The hold @1666 is at launch+32.40 s. In that second the
+active renderer's 1 Hz line shows `pump max 11757 us` with the begin-frame on time (`late max`
+532 µs) and one paint fewer than begin-frames issued (59 of 60): a `cef.pump()` that ran an
+11.8 ms Chromium task right after a begin-frame delivered that slot's paint after the cut-off,
+cause (a) late paint. The standby renderer (launched 2.29 s after the active) logged the same
+pump, `late begin-frame +4263 us … pump took 11747 us`, 30.2 s after its own launch. Both are
+the task named below.
+
+**Attribution (per-cause table, `s1b-causes.py`):** 0 unattributed in all 12 rows. (a) late
+paint carries every A-row repeat, paired skip and step pair (renderer late begin-frames 0–41 per
+row, max 8.2–25.3 ms); (b) late pacer wake 0 in all rows (`slots_skipped` 0, pacer `late max`
+0–2 µs); (c) mode-B selector 37 of the 1080p59.94 B row's 39 skips (the 60 → 59.94 conversion
+cadence, dn 2 every ~960 frames, Δlag −16.7 ms each: the cap of 38 holds); the 1080p50 B row's
+2 repeats and 3 skips (2 paired, 1 unpaired) are late paints, (a); (d) **1080p59.94 B, one skip with a timecode error at @1629–1633: `submit_blocked` 0 → 3
+in that second, pacer clean, receiver arrival gap 67.4 ms — but no `blocked send` line.** The
+line (33e2993) fires only when the displaced slots fell inside a `submit`; here they fell while
+the sender thread was *between* submits, so the SDK did not hold it: the thread did not run for
+~3 periods (a scheduling hole, not an NDI block). The output now counts the two apart
+(`displaced_in_submit` / `displaced_waiting`, per lane on the 1 Hz line as `displaced
+in-submit/waiting fill n/m, key n/m`) and logs the second kind as `late lane wake: lane … slot k
+waited … ms, n frames displaced before take` (≤ 1/s per lane, like the blocked-send line);
+`s1a-attribute.py` reads both and says when a kit predates them. In mode B the hold ×3 at @1629
+was matched with its catch-up (@1631 dn 4, @1633 dn 1) under D-042.
+
+**The two Chromium tasks are named** (`scripts/trace-tasks.py` on the two 230 s traces of run 3's
+`RUN-TRACE`, `docs/spikes/results/trace-m2mini-20261203T172836Z-row{1,2}-tasks.txt`; the
+120 MB traces themselves are card evidence):
+
+- **~30 s: `components/segmentation_platform/internal/database/storage_service.cc:192
+  ExecuteDatabaseMaintenanceTasks`, posted with a 30 s delay (`task_delay_us` 30,000,000),
+  10.6 ms (row 1, t+30.17 s) and 10.9 ms (row 2, t+30.13 s) on `CrBrowserMain`,** the only task
+  over 4 ms on that thread in either 230 s row apart from start-up (row 1: 4 slices ≥ 3 ms, two
+  of them in the first 0.2 s; row 2: 7, five of them mojo `simple_watcher.cc:Notify` ≤ 4.2 ms).
+  In row 2 the four late begin-frames at launch+30.15–30.52 s (two with `pump took` 17.2–17.4 ms)
+  sit on it; the trace's own `segmentation_platform` slices show the whole service alive
+  (`ukm_database_impl.cc:InitDatabase` at t+0.06 s, `shopping_user_model.cc:ExecuteModelWithInput`
+  at t+5.1 s, the maintenance at t+30.1 s, 39 slices per row). **Both traced rows ran with
+  `--disable-features=…,SegmentationPlatformFeature` on the browser command line** (the renderer's
+  `chromium switches:` line and the trace's own `cr-command_line` metadata agree), so **ADR 0104's
+  decision 4 did not remove the task on CEF 156 (`156.0.8078.100`)**: the feature name is either
+  gone in this Chromium or does not gate the service. The ADR carries the correction; which
+  switch does stop the service is a research question (Robin), not decided here. Until then the
+  task costs the D-038 row one 2-slot event per launch, inside the cap.
+- **15 s: not a task.** Every other late begin-frame in both rows (4 of 5 in row 1 at
+  launch+7.1, 62.3, 92.1, 107.1 s; 9 of 13 in row 2 at 10.6, 15.2, 60.3, 120.2, 135.2, 210.2 and
+  three at 240.1–240.2 s) has **nothing ≥ 1.5 ms on any thread of any Chromium process within
+  ±0.3 s** (tracing service excluded), and each sits on a `pump took 10000–10010 us`: the message
+  pump's idle wait on macOS landing on the begin-frame, as the S1a doc says, now shown per line.
+  Something fires on a 15 s timer with no traced work; what wakes the pump is beside the point,
+  the pump wait is. The engineering answer is the **pump guard** (ADR 0104 point 5, ships off);
+  `RUN-S1B-GUARD-AB.command` runs the D-038 row twice, `tc-pacer+pin` then `tc-pacer+pin+guard`,
+  so the next mini session answers it on the real row (~25 min).
+
+**What this means for the D-038 bar (for Caleb):** the row meets D-038's repeat cap and D-039's
+zero unpaired skips; the two checks it fails measure the same three ±4.5–7.8 ms stamp steps on
+frames that aired in their slots. Options, not decided here: (i) the pump guard removes the late
+stamps (A/B above) and the row passes as written; (ii) if it does not, Caleb rules on the step
+rule and the band for the D-038 row as the D-039/D-040 memo asked (count a sub-period step pair
+whose frame aired on time, or not); (iii) the row fails as written. No threshold is widened in
+this PR.

@@ -275,3 +275,31 @@ phase-locked late stamps (`stepErrors`, and the band between events ≥ 8.35 / 7
 4.17), the open question above. The kit on the mini at the time of this change (`m1-141`)
 judges the first D-039 cut; its rows write `frames.csv`, so they are re-judged exactly under
 D-042 offline (`--frames-dir`) and the next kit carries the rule.
+
+## Correction 2026-12-04: decision 4 did not remove the ~30 s task (S1b run 4, trace task names)
+
+**Decision 4 (`SegmentationPlatformFeature` off) is ineffective on CEF 156 (`156.0.8078.100`).**
+Both 230 s traces of `RUN-TRACE` (kit `m1-130`, which carries the switch) ran with
+`--disable-features=…,SegmentationPlatformFeature` on the browser command line — the renderer's
+`chromium switches:` line and the trace's own `cr-command_line` metadata agree — and
+`storage_service.cc:192 ExecuteDatabaseMaintenanceTasks` still ran on `CrBrowserMain` 10.6 /
+10.9 ms at t+30.17 / 30.13 s, with the rest of the service alive around it (39
+`segmentation_platform` slices per row: `ukm_database_impl.cc:InitDatabase` at t+0.06 s,
+`shopping_user_model.cc:ExecuteModelWithInput` at t+5.1 s). The feature name is either gone in
+this Chromium or does not gate the service. S1b run 4's D-038 row shows the cost on the mini: one
+2-slot hold at launch+32.4 s inside an 11.8 ms `cef.pump()`, matched catch-up, so one D-038
+event per launch, inside the cap (`S1b-receiver-pacing.md` §"Reference run 4";
+`scripts/trace-tasks.py` output in `docs/spikes/results/trace-m2mini-20261203T172836Z-row*-tasks.txt`).
+The `QUIET_DISABLED_FEATURES` entry stays (harmless) until the switch that does stop the service
+is known — a research question, not decided here.
+
+**The 15 s cadence is confirmed not to be a Chromium task, per line:** 13 of the 18 late
+begin-frames in the two traced rows (every one not on the 30 s task) have nothing ≥ 1.5 ms on
+any thread of any Chromium process within ±0.3 s, and each sits on a `pump took 10.00x ms` —
+the pump's idle wait, as diagnosed above. In run 4 the D-038 row (10 minutes, 35,964 frames,
+2 repeats in one matched event, 0 unpaired skips, 0 tc, alpha 0 errors) fails **only** on three
+±4.5–7.8 ms step pairs on those late begin-frames (`stepErrors` 6, between-events band 8.28 vs
+4.17); the 2160p59.94 A row fails the same two checks with no event at all. The A/B of decision
+5's pump guard on the real row is the next kit run (`RUN-S1B-GUARD-AB.command`); if the guard
+does not take the late stamps out, the step rule and the band for the D-038 row are Caleb's
+call (the open question of the first amendment), and the row fails as written until then.

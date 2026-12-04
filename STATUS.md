@@ -164,6 +164,18 @@ launch-locked ~27 s stall (2 repeats). Both fault checks exit 0 on the real rece
 every event on the renderer's late begin-frames (t+29.5–29.9 s stall, 15 s cadence); the task
 names wait on the trace files' permissions (0600, GUI user; the kit now chmods them).
 
+**Kit m1-141 run 4 (Caleb, 2026-12-04; `S1b-receiver-pacing.md` §"Reference run 4", ADR 0104
+§Correction).** The 10-minute D-038 row, judged exactly under D-042 from `frames.csv`: 2 repeats
+(cap 3) in one matched event, 0 unpaired skips, 0 tc, 0 key mismatch, alpha 0 errors; it fails
+only `stepErrors` (6) and the between-events band (8.28 vs 4.17), all three step pairs on the
+15 s late begin-frames. The traces name the tasks: the ~30 s stall is
+`segmentation_platform … ExecuteDatabaseMaintenanceTasks` and **it still runs with
+`SegmentationPlatformFeature` disabled** (ADR 0104 decision 4 is inert on CEF 156; the right
+switch is open); the 15 s cadence has no Chromium task behind it (pump idle wait, per line). The
+output now tells a blocked send from a late lane wake (run 4's one mode-B `submit_blocked` skip
+was the latter). Next mini run: `RUN-S1B-GUARD-AB.command` (D-038 row with and without the pump
+guard, ~25 min), then the bench items.
+
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last
 held slot where the lag is back to its pre-event level within P/4, summing every frame's step

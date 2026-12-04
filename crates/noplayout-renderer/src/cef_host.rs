@@ -90,6 +90,9 @@ pub const QUIET_SWITCHES_WITH_VALUE: &[(&str, &str)] =
 /// `SegmentationPlatformFeature` (`segmentation_platform/public/features.cc`: the service whose
 /// `StorageService::ExecuteDatabaseMaintenanceTasks`, posted with a 30 s delay, held the browser
 /// UI thread 10–14 ms at t+30 s in every traced row and was the t+29.8 s stall of S1a runs 2–3).
+/// The last entry is inert on CEF 156: the mini traces of 2026-12-03 show the service alive and
+/// the task running with the switch on the command line (ADR 0104 §Correction 2026-12-04). It
+/// stays until the switch that does stop the service is known.
 pub const QUIET_DISABLED_FEATURES: &[&str] = &[
     "OptimizationGuideModelExecution",
     "OptimizationHints",

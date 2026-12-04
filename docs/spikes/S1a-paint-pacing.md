@@ -534,7 +534,9 @@ defect; nothing to fix on the engine side; the zero bar for an engine cause is m
 `TraceProcessor`, browser UI thread `CrBrowserMain`): the only task over 4 ms in 4 minutes is
 `segmentation_platform … StorageService::ExecuteDatabaseMaintenanceTasks` (posted +30 s at
 browser start; 9.7 ms at t+30.098 s); the other 5,318 tasks have p50 1.25 ms / p90 1.43 ms.
-`SegmentationPlatformFeature` is now disabled (ADR 0102's list). The 15 s cadence of 5–8 ms
+`SegmentationPlatformFeature` is in ADR 0102's disabled list, **but the mini traces of 2026-12-03
+show the task still running with that switch on the command line** (ADR 0104 §Correction
+2026-12-04; S1b doc §"Reference run 4"): the switch is inert on CEF 156. The 15 s cadence of 5–8 ms
 late issues is not a task: each sits on a `cef.pump()` that took 10.0 ms, the message pump's
 idle wait on macOS (`pump max` on the 1 Hz line; one second in four). A **pump guard**
 (`NOPLAYOUT_CEF_PUMP_GUARD_US`, kit token `+guard`, ADR 0104) keeps the pump off the
