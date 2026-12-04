@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Re-judge kit rows under D-039/D-040/D-042 from their report.json, or exactly from frames.csv
-(card t_39294c1e).
+"""Re-judge kit rows under D-039/D-040/D-042/D-044 from their report.json, or exactly from
+frames.csv (card t_39294c1e).
 
 The judge (crates/noplayout-oracle/src/analyze.rs, `pair_events`) pairs each hold (Δn 0; holds
 within the window extend one event) with the frames that bring the lag back: the event is matched
@@ -11,7 +11,10 @@ P/4 < |Δlag| < P, when the frames from the hold on do not return by themselves)
 matched window is paired only if the window's skips together dropped no more than the slots held.
 On the D-038 first-air row (mode A, 60000/1001, first air, macOS arm64 judge) the skips check is
 "0 unpaired skips" (D-039) and the lag band is judged with the frames of each matched event left
-out (D-040: lead frame and held slots up to the frame the lag is back on).
+out (D-040: lead frame and held slots up to the frame the lag is back on), and the step-error
+count is judged with a counted event's own step errors left out (D-044: stepErrors −
+stepErrorsInEvents; a step error outside an event still fails the row). Every other row is
+judged as written in §5.5.
 
 Reports written before those rules carry every lag step (first 64; the runs here have ≤ 20), every
 skip index, the whole-row and between-steps bands and the eight frames furthest from the median
@@ -238,12 +241,17 @@ def rejudge(row, rep, label, frames_csv=None):
                 step_errors_in_events += 1
     paired = rep["skips"] - len(unpaired)
     fails_before = list(rep.get("failures", []))
+    step_errors = rep.get("stepErrors", 0)
+    # D-044: on the D-038 row a counted event's own step errors are the event, not counted again.
+    step_errors_judged = step_errors - step_errors_in_events if is_d038 else step_errors
     if is_d038:
-        fails = [f for f in fails_before if f not in ("repeats", "skips", "lagBand")]
+        fails = [f for f in fails_before if f not in ("repeats", "skips", "lagBand", "stepErrors")]
         if rep["repeats"] > cap:
             fails.append("repeats")
         if unpaired:
             fails.append("skips")
+        if step_errors_judged > 0:
+            fails.append("stepErrors")
         if exact_band:
             if lo > limit + 0.001:
                 fails.append("lagBand")
@@ -275,7 +283,8 @@ def rejudge(row, rep, label, frames_csv=None):
         repeats=rep["repeats"], cap=cap, skips=rep["skips"], paired=paired, unpaired=len(unpaired),
         events=len(events), matched=sum(1 for e in events if e["matched"]),
         band=rep["lagBandMs"], between_steps=rep.get("lagBandBetweenStepsMs"), lo=lo, exact=exact_band, limit=limit,
-        step_errors=rep.get("stepErrors"), step_errors_in_events=step_errors_in_events, tc=rep.get("timecodeErrors"),
+        step_errors=step_errors, step_errors_in_events=step_errors_in_events, step_errors_judged=step_errors_judged,
+        tc=rep.get("timecodeErrors"),
         fails_before=fails_before, fails=fails, pass_before=rep.get("pass"), verdict=verdict, notes=notes,
     )
 
@@ -329,7 +338,7 @@ def main():
         d = json.load(open(sys.argv[1]))
         results = [rejudge(row, rep, label, fr) for label, row, rep, fr in load_rows(d, arg("--frames-dir"))]
     if md:
-        print("| row | repeats (cap) | skips: paired / unpaired | events (matched) | band whole → between events, ms (limit) | stepErr (on event frames) | tc | failures before → after | verdict |")
+        print("| row | repeats (cap) | skips: paired / unpaired | events (matched) | band whole → between events, ms (limit) | stepErr (on event frames) → judged | tc | failures before → after | verdict |")
         print("|---|---|---|---|---|---|---|---|---|")
     for r in results:
         if not (r["d038"] or all_rows):
@@ -338,7 +347,7 @@ def main():
         before = "PASS" if r["pass_before"] else "FAIL"
         line = (
             f"| {r['label']} | {r['repeats']} ({r['cap']}) | {r['skips']}: {r['paired']} / {r['unpaired']} | {r['events']} ({r['matched']}) "
-            f"| {r['band']:.1f} → {be} ({r['limit']:.2f}) | {r['step_errors']} ({r['step_errors_in_events']}) | {r['tc']} "
+            f"| {r['band']:.1f} → {be} ({r['limit']:.2f}) | {r['step_errors']} ({r['step_errors_in_events']}) → {r['step_errors_judged']} | {r['tc']} "
             f"| {', '.join(r['fails_before']) or '—'} → {', '.join(r['fails']) or '—'} | {before} → {r['verdict']} |"
         )
         print(line if md else line.replace(" | ", "  "))

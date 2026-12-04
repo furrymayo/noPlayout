@@ -4,7 +4,7 @@
   (main 17192d6, "cap 3, keep zero")
 - **Date:** 2026-12-02
 - **Deciders:** Franky (t_39294c1e); the bar is Caleb's (D-038)
-- **Related:** PLAN.md §5.5, §5.6, §6.1 (R1); `docs/01-decisions.md` D-038, D-036; ADR 0085,
+- **Related:** PLAN.md §5.5, §5.6, §6.1 (R1); `docs/01-decisions.md` D-038, D-036, D-039–D-044; ADR 0085,
   0087 (variants, the decision rule), 0102 (Chromium background services off, the renderer's
   lateness lines); `docs/spikes/S1a-paint-pacing.md` §"Reference run 3" and §"D-038";
   `docs/spikes/results/s1a-attribution-m2mini-20261201T202253Z.{json,txt}`;
@@ -349,3 +349,52 @@ by 0 events. D-040 already leaves "each counted event's own step" out of the ban
 step-rule *count* on the D-038 row follows it (`stepErrors − stepErrorsInEvents`, every other row as
 written) is put to Caleb in the card memo. Nothing is changed by this note. Numbers in
 `S1b-receiver-pacing.md` §"Reference run 6".
+
+## Amendment 2026-12-04: D-044, the step-rule count follows D-040 on the D-038 row (Caleb, main 72baa14)
+
+**Decision (Caleb, option a of the run-6 memo).** On the D-038 first-air row a step error on a counted
+event's own frames — its hold, its D-042 lead frame, its catch-up — *is* the event, already counted
+against the ≤ 3 repeat cap, and is not counted again: the `stepErrors` check judges
+`stepErrorsJudged = stepErrors − stepErrorsInEvents`. A step error outside every event still fails the
+row. Every other row keeps the §5.5 step rule as written. **What a step error is does not change**
+(|Δs − Δn·P| > P/4 on a Δn ≥ 1 frame): `stepErrors` still carries the full count, so a UI-stall exit or
+a late lead stamp is still visible as a step error in every report and attribution.
+
+**In the judge** (`analyze.rs`, dfb3ebf): `Report::step_rule` is `StepRule::OutsideEvents` on the
+D-038 bar (`RepeatBar::D038FirstAir`: first air, mode A, 60000/1001, macOS arm64 judge) and
+`StepRule::Written` everywhere else; `Report::step_errors_judged` is what `fail("stepErrors")` reads.
+`stepErrorsInEvents` is unchanged: a *matched* event's lead frame and catch-up frames (a held slot is
+Δn 0, so it is never a step error). An unmatched hold has no catch-up frames, so nothing of it is
+excluded — and its row fails `skips` or `lagBand` anyway. `scripts/rejudge-d039.py` mirrors the rule
+(`stepErr (on event frames) → judged` column) and agrees with the judge on all twelve model shapes.
+
+**Tests** (`tests.rs`, `d039_d040_apply_to_the_d038_row_only`): `stall-exit` (a 2-slot UI stall, its
+Δn 1 exit stamped 3P on) and the D-042 split shapes `split-lead` / `split-trail` now **pass (partial)**
+on the macOS arm64 judge — `stepErrors` 1 (1) → judged 0 and 2 (2) → 0 — and still fail `stepErrors`
+on every other judge; the new shape `stall-exit+late-stamp` (the same event plus one 6 ms late stamp
+2,500 frames away, no hold) fails `stepErrors` everywhere, judged 2 on the D-038 bar and 3 elsewhere;
+`late-stamp` (no event) is unchanged; A 50, A 60 and B 59.94 rows report `StepRule::Written` and a
+stall exit's step error counts on them.
+
+**Re-judge of runs 2–6 under D-044** (offline, `scripts/rejudge-d039.py`; runs 4–6 exactly from the
+committed `frames.csv`; files `docs/spikes/results/s1b-rejudge-d044-m2mini-<stamp>.md`):
+
+| run (kit) | D-038 row | repeats (cap 3) | skips paired / unpaired | events | stepErrors (own) → judged | band between events (4.17) | before → after |
+|---|---|---|---|---|---|---|---|
+| 2, `m1-115` (20261203T023049Z) | 1080p59.94 A row 1 | 3 | 1 / 0 | 1 matched | 17 (1) → 16 | ≥ 7.10 | FAIL → **FAIL** (stepErrors, lagBand) |
+| 2 | 1080p59.94 A row 2 | 1 | 1 / 0 | 1 matched | 5 (0) → 5 | ≥ 8.40 | FAIL → **FAIL** (arrivalGaps, stepErrors, lagBand) |
+| 2 | 2160p59.94 A | 5 | 2 / 1 | 2 matched | 3 (2) → 1 | ≥ 8.37 | FAIL → **FAIL** (tc, repeats, skips, stepErrors, lagBand) |
+| 3 QUICK, `m1-130` (20261203T184853Z) | 1080p59.94 A (60 s) | 0 | 0 / 0 | 0 | 0 (0) → 0 | 3.97 exact | PASS → **PASS** |
+| 4, `m1-141` (20261204T011318Z) | 1080p59.94 A row 1 (10 min) | 2 | 1 / 0 | 1 matched | 6 (1) → 5 | 8.28 exact | FAIL → **FAIL** (stepErrors, lagBand: the 15 s cadence) |
+| 4 | 1080p59.94 A row 2 | 3 | 1 / 0 | 2 matched | 6 (2) → 4 | ≥ 8.47 | FAIL → **FAIL** (stepErrors, lagBand) |
+| 4 | 2160p59.94 A | 0 | 0 / 0 | 0 | 3 (0) → 3 | 8.28 exact | FAIL → **FAIL** (arrivalGaps, stepErrors, lagBand) |
+| 5 guard off, `m1-152` (20261204T110805Z) | 1080p59.94 A (10 min) | 0 | 0 / 0 | 0 | 6 (0) → 6 | 7.13 exact | FAIL → **FAIL** (arrivalGaps, stepErrors, lagBand) |
+| 5 guard on | 1080p59.94 A (10 min) | 0 | 0 / 0 | 0 | 0 (0) → 0 | 1.72 exact | FAIL → **FAIL** (arrivalGaps only, same host) |
+| **6, `m1-157` (20261204T145544Z)** | **1080p59.94 A (10 min, defaults)** | **2** | **0 / 0** | **1 matched** | **1 (1) → 0** | **1.73 exact** | **FAIL → PASS (partial, D-038)** |
+
+Runs 2–5 keep every verdict: their D-038 rows fail on step errors *outside* events (the 15 s late
+begin-frames, gone with the guard) or on the same-host `arrivalGaps` row (D-043). Run 6 is the first
+10-minute D-038 row that passes outright under the rules as ruled — 2 repeats in one event, 0
+unpaired skips, 0 tc, 0 tears, 0 key mismatch, band 1.73 ms between events, alpha clean, 0 arrival
+gaps on the same host — **pending the second-machine arrival-gap verdict (D-043, `RUN-BENCH`
+interop row)**. Every non-D-038 row in those runs is unchanged (`StepRule::Written`).

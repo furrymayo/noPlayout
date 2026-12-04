@@ -209,6 +209,14 @@ row) is Caleb's call, in the card memo; no rule changed. D-043 (Caleb, 2026-12-0
 `arrivalGaps` stays as written; the D-038 row's arrival-gap verdict comes from the `RUN-BENCH`
 second-machine interop row, still owed.
 
+**D-044 (Caleb, 2026-12-04, main 72baa14; ADR 0104 third amendment).** On the D-038 row the step-rule
+count follows D-040: a counted event's own step errors (hold, lead, catch-up) are the event and are not
+counted again, `stepErrorsJudged = stepErrors − stepErrorsInEvents`; a step error outside an event still
+fails the row; every other row as written; what a step error is unchanged. Judge (`StepRule`,
+`stepErrorsJudged` in the report), tests and `scripts/rejudge-d039.py` updated; runs 2–6 re-judged
+offline (`s1b-rejudge-d044-m2mini-*.md`): runs 2–5 keep every verdict, **run 6's 10-minute D-038 row
+passes (partial, D-038)** — the first to do so — pending the D-043 second-machine arrival-gap verdict.
+
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last
 held slot where the lag is back to its pre-event level within P/4, summing every frame's step

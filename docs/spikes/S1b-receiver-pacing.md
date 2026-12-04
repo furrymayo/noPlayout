@@ -647,3 +647,11 @@ at 10,500 µs, `PUMP_STARVED` 66 ms), D-036 references first. Results
 - **Arrival gaps:** 0 in ten minutes on the same host (max gap 21.6 ms = 1.3 periods), with the new
   placement in force (`arrivalGapAt []`). Per D-043 the D-038 row's `arrivalGaps` verdict is taken
   from the `RUN-BENCH` second-machine interop row, still owed.
+- **D-044 (Caleb, 2026-12-04, main 72baa14; ADR 0104 third amendment): the row passes.** The
+  step-rule count follows D-040 on the D-038 row: `stepErrorsJudged = stepErrors − stepErrorsInEvents`
+  = 1 − 1 = 0, so `stepErrors` clears and nothing else was failing — **PASS (partial, D-038)**, the
+  first 10-minute D-038 row to pass outright (`s1b-rejudge-d044-m2mini-20261204T145544Z.md`, exact from
+  `frames.csv`; the judge's own tests cover the shape as `stall-exit`). Runs 2–5 keep every verdict
+  under the same re-judge (`s1b-rejudge-d044-m2mini-*.md`): their D-038 rows fail on step errors outside
+  events (the 15 s cadence) or on same-host `arrivalGaps`. What is still owed for the row is the
+  second-machine arrival-gap verdict (D-043).
