@@ -382,6 +382,83 @@ fn a_changed_config_replaces_the_senders_and_off_removes_them() {
     });
 }
 
+/// "Check again" on a healthy runtime keeps the live senders (kit `RUN-BENCH` on `m1-159`:
+/// `ctl ndi-check` after start re-created both senders while their names were still registered,
+/// the SDK refused the second `NDIlib_send_create`, and the output went off NDI with both rows
+/// in `error`). The fake refuses a live duplicate name the same way, so this test fails on the
+/// old create-then-drop order. A same-name replacement that is wanted (a changed fill type) drops
+/// the old sender before creating the new one.
+#[test]
+fn check_again_on_a_healthy_runtime_keeps_the_senders() {
+    let mut rig = Rig::start(FakeApi::found(), None);
+    rig.ndi
+        .configure(Some(cfg("NOPLAYOUT Main", NdiLayout::FillKey)));
+    rig.wait_for(Duration::from_secs(20), "frames on Main KEY", |api| {
+        api.log.frames_for("NOPLAYOUT Main KEY").len() >= 3
+    });
+    let lanes_before = rig.pacer.lanes.get();
+    for _ in 0..3 {
+        let events = rig.ndi.check_again();
+        assert!(matches!(
+            events.as_slice(),
+            [Event::NdiRuntime(NdiRuntime::Found { .. })]
+        ));
+    }
+    // Nothing created, nothing dropped, the same lanes, both rows still sending.
+    assert_eq!(
+        *rig.api.log.created.lock().unwrap(),
+        vec!["NOPLAYOUT Main FILL", "NOPLAYOUT Main KEY"]
+    );
+    assert!(rig.api.log.dropped.lock().unwrap().is_empty());
+    let lanes_after = rig.pacer.lanes.get();
+    assert_eq!(lanes_before.len(), lanes_after.len());
+    for (b, a) in lanes_before.iter().zip(lanes_after.iter()) {
+        assert!(
+            Arc::ptr_eq(&b.lane, &a.lane),
+            "lane replaced by check again"
+        );
+    }
+    let n = rig.api.log.frames_for("NOPLAYOUT Main KEY").len();
+    rig.wait_for(Duration::from_secs(20), "KEY still sending", |api| {
+        api.log.frames_for("NOPLAYOUT Main KEY").len() > n + 2
+    });
+    let st = rig.stats();
+    assert_eq!(st.ndi.len(), 2);
+    assert!(
+        st.ndi.iter().all(|s| s.state != SenderState::Error),
+        "{st:?}"
+    );
+    // A wanted same-name replacement (fill type changes, names do not): the old senders are
+    // dropped first, so the new ones create — no error row.
+    let mut shaped = cfg("NOPLAYOUT Main", NdiLayout::FillKey);
+    shaped.fill_type = match shaped.fill_type {
+        FillType::Shaped => FillType::Unshaped,
+        FillType::Unshaped => FillType::Shaped,
+    };
+    rig.ndi.configure(Some(shaped));
+    assert_eq!(
+        *rig.api.log.created.lock().unwrap(),
+        vec![
+            "NOPLAYOUT Main FILL",
+            "NOPLAYOUT Main KEY",
+            "NOPLAYOUT Main FILL",
+            "NOPLAYOUT Main KEY"
+        ]
+    );
+    assert_eq!(rig.api.log.dropped.lock().unwrap().len(), 2);
+    let st = rig.stats();
+    assert!(
+        st.ndi.iter().all(|s| s.state != SenderState::Error),
+        "{st:?}"
+    );
+    let n = rig.api.log.frames_for("NOPLAYOUT Main FILL").len();
+    rig.wait_for(
+        Duration::from_secs(20),
+        "FILL sending after replace",
+        |api| api.log.frames_for("NOPLAYOUT Main FILL").len() > n + 2,
+    );
+}
+
 #[test]
 fn a_held_paint_is_derived_for_a_new_sender_row() {
     // A static graphic: one paint, then the sender set changes to a different row.

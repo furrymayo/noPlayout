@@ -111,6 +111,20 @@ impl Runtime for FakeRuntime {
                 why: "the fake refuses this name".into(),
             });
         }
+        // Like the SDK: one live sender per name on a host. `NDIlib_send_create` returns null
+        // for a name that is still registered, so a create-before-drop replacement fails.
+        {
+            let created = self.log.created.lock().unwrap_or_else(|p| p.into_inner());
+            let dropped = self.log.dropped.lock().unwrap_or_else(|p| p.into_inner());
+            let live = created.iter().filter(|n| *n == &cfg.name).count()
+                > dropped.iter().filter(|n| *n == &cfg.name).count();
+            if live {
+                return Err(NdiError::CreateSender {
+                    name: cfg.name.clone(),
+                    why: "The NDI SDK did not perform NDIlib_send_create (fake: a sender with this name is still live)".into(),
+                });
+            }
+        }
         self.log
             .created
             .lock()

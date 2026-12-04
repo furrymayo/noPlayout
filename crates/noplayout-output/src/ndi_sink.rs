@@ -22,6 +22,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const POLL_EVERY: Duration = Duration::from_secs(1);
 /// Owned frames per sender: one in the SDK, one queued, one being filled (§5.4).
 pub const FRAMES_PER_SENDER: usize = 3;
+/// How long `rebuild` waits for the old sender threads to finish (and drop their SDK senders)
+/// before creating the new ones: a lane leaves on its next `take` once stopped, so a healthy
+/// lane is gone in well under one slot; a blocked `submit` (K5) is what the bound is for.
+pub const REBUILD_DRAIN: Duration = Duration::from_millis(1500);
 
 /// One sender's live numbers, written by its lane thread, read by the 1 Hz report.
 #[derive(Debug)]
@@ -295,10 +299,24 @@ impl NdiState {
         }
     }
 
-    /// `Down::NdiCheckAgain` (M2-D4): detect again in this process; if the runtime is now
-    /// found and NDI is configured, the senders start.
+    /// `Down::NdiCheckAgain` (M2-D4): detect again in this process. The senders are rebuilt only
+    /// when that changes something: the runtime newly found (they could not start before) or a
+    /// configured sender not running. On a healthy runtime with every configured sender live
+    /// this is a no-op for the senders: the SDK refuses a second sender with a live sender's
+    /// name on the same host (`NDIlib_send_create` returns null), so re-creating them would
+    /// take the output off NDI (kit `RUN-BENCH` on `m1-159`: every `ctl ndi-check` after start
+    /// left both senders in `error`).
     pub fn check_again(&mut self) -> Vec<Event> {
+        let had_runtime = self.runtime.is_some();
         let ev = self.detect();
+        let live = self.ndi_lanes.len();
+        let configured = self.config.as_ref().map_or(0, |c| c.senders().len());
+        if had_runtime && self.runtime.is_some() && live == configured {
+            eprintln!(
+                "noplayout-output: check again: runtime present, {live} of {configured} configured NDI sender(s) running, senders kept"
+            );
+            return vec![ev];
+        }
         self.rebuild();
         vec![ev]
     }
@@ -322,14 +340,38 @@ impl NdiState {
         events
     }
 
-    /// Stop the current NDI lanes and start the configured ones (if the runtime is there).
+    /// Stop the current NDI lanes and start the configured ones (if the runtime is there). The
+    /// old lanes are given `REBUILD_DRAIN` to finish and drop their senders *before* the new
+    /// ones are created: the SDK refuses a sender whose name is still live on this host, so a
+    /// create-then-drop order fails every same-name sender. A lane still stuck after that (a
+    /// blocked `submit`, K5's business) is reaped in the background and its name may fail to
+    /// create, which the report then says.
     fn rebuild(&mut self) {
         for e in self.ndi_lanes.drain(..) {
             e.lane.stop();
         }
-        // Let the old threads finish off their sinks without holding the control thread (a
+        let mut joins = std::mem::take(&mut self.joins);
+        let deadline = std::time::Instant::now() + REBUILD_DRAIN;
+        while !joins.is_empty() && std::time::Instant::now() < deadline {
+            let (done, pending): (Vec<_>, Vec<_>) =
+                joins.into_iter().partition(|j| j.is_finished());
+            for j in done {
+                let _ = j.join();
+            }
+            joins = pending;
+            if !joins.is_empty() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        if !joins.is_empty() {
+            eprintln!(
+                "noplayout-output: {} NDI sender thread(s) still running after {:?}; reaping in the background",
+                joins.len(),
+                REBUILD_DRAIN
+            );
+        }
+        // Let the stuck threads finish off their sinks without holding the control thread (a
         // stuck one is K5's business, not ours).
-        let joins = std::mem::take(&mut self.joins);
         if !joins.is_empty() {
             let _ = std::thread::Builder::new()
                 .name("sender-reaper".into())
