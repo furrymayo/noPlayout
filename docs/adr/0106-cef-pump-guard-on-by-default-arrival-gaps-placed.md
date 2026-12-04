@@ -147,3 +147,36 @@ whose meaning on a same-host run ADR 0094 itself qualifies.
 - The guard-off row of run 5 remains the attributed reference for what the guard removes
   (`s1b-attribution-m2mini-20261204T110805Z.txt`: four late begin-frames, each `pump 0 ms ago
   took 10 00x us`, six sub-period step errors on them).
+
+## Amendment (2026-12-04): D-043 ruled option (a); the second-machine row is its own kit pair
+
+Caleb ruled decision 6 as **(a)**, recorded on main as D-043: same-host `arrivalGaps` stays as ADR
+0094 wrote it, and the D-038 row's arrival-gap verdict is taken from a receiver on a second machine,
+where a gap is the sender's or the network's and counts. `RUN-BENCH.command` is visual only, so the
+measured row is a kit pair, both in `scripts/kit/` and described for Caleb in `BENCH.md` §C:
+
+- `RUN-D043-SENDER.command` (the M2 mini): the plain reference sender (`send-ref`, D-036) as
+  `NOPLAYOUT D043 Reference` for 60 s, then the engine + renderer + output playing
+  `fixtures/frame-oracle` in mode A at 1080p59.94 as the one BGRA source `NOPLAYOUT D043`
+  (Fill + Alpha, Unshaped, the S1b row's layout) under the kit's default variant `tc-pacer+pin` with
+  the renderer's defaults (guard on), for 780 s. No local receiver, no `ndi-check`. `engine.log`
+  (counters, blocked-send / late-lane-wake / late-begin-frame lines) and `sender.json` (UTC phase
+  bounds) are the sender-side evidence for attributing anything the receiver places.
+- `RUN-D043-RECEIVER.command` (the second Apple-silicon Mac, the same kit folder copied over; the
+  kit's own arm64 `noplayout-oracle` runs there against its NDI runtime): receives the reference
+  (300 judged frames; its report is the row's `--alpha-reference`, so the alpha round trip is judged
+  differentially over the real network path), then the row: `receive --name "NOPLAYOUT D043"` (exact
+  match on `<host> (NOPLAYOUT D043)`: OBS or Studio Monitor on that host and a bench engine's
+  `NOPLAYOUT Main` are never picked), `NOPLAYOUT_ORACLE_FIRST_AIR=1`, 120 warm-up + 35,964 judged
+  frames, `frames.csv` with `arrivalUs`. Receiver first, then sender; if the sender was started
+  first the receiver skips the reference (the row source is already visible) and judges the alpha
+  round trip absolutely, saying so, rather than missing the row.
+- **The verdict D-043 takes from this row is `arrivalGaps` (0 passes; a gap is placed by
+  `arrivalGapAt` and attributed against the sender's `engine.log` second).** The receiver judges the
+  whole D-038 bar there as well (repeats ≤ 3, `skipsUnpaired 0`, tc, tears, key mismatch,
+  `stepErrorsJudged` per D-044, between-events band); those checks are the same judgement as the
+  same-host row, now over a real network hop, and are reported beside the same-host run 6 verdict,
+  not in place of it. The base name is `NOPLAYOUT D043`, not `NOPLAYOUT Main`, so that nothing left
+  running from `RUN-BENCH` can be mistaken for the sender under test.
+- No threshold, rule or row changes. The same-host S1b rows keep reporting and failing on
+  `arrivalGaps` as written.

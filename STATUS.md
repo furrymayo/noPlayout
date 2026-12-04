@@ -216,6 +216,11 @@ fails the row; every other row as written; what a step error is unchanged. Judge
 `stepErrorsJudged` in the report), tests and `scripts/rejudge-d039.py` updated; runs 2–6 re-judged
 offline (`s1b-rejudge-d044-m2mini-*.md`): runs 2–5 keep every verdict, **run 6's 10-minute D-038 row
 passes (partial, D-038)** — the first to do so — pending the D-043 second-machine arrival-gap verdict.
+That verdict's row is the kit pair `RUN-D043-SENDER.command` (M2 mini: D-036 reference sender, then
+the engine as `NOPLAYOUT D043`, no local receiver) + `RUN-D043-RECEIVER.command` (second
+Apple-silicon mini, the kit's own oracle, exact-name match, first-air judgement, `frames.csv`);
+`BENCH.md` §C has Caleb's copy-and-run steps, ADR 0106's amendment the design. `arrivalGaps 0` there
+closes the row; the receiver reports the whole D-038 bar beside it.
 
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last

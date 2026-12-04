@@ -654,4 +654,7 @@ at 10,500 µs, `PUMP_STARVED` 66 ms), D-036 references first. Results
   `frames.csv`; the judge's own tests cover the shape as `stall-exit`). Runs 2–5 keep every verdict
   under the same re-judge (`s1b-rejudge-d044-m2mini-*.md`): their D-038 rows fail on step errors outside
   events (the 15 s cadence) or on same-host `arrivalGaps`. What is still owed for the row is the
-  second-machine arrival-gap verdict (D-043).
+  second-machine arrival-gap verdict (D-043): the kit pair `RUN-D043-SENDER.command` (M2 mini) +
+  `RUN-D043-RECEIVER.command` (second Apple-silicon mini, the kit's own oracle), `BENCH.md` §C, ADR
+  0106 amendment. Its receiver judges the full D-038 bar over a real network hop with `frames.csv`;
+  `arrivalGaps 0` there closes the row.
