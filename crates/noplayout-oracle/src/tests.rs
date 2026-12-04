@@ -1,4 +1,4 @@
-use crate::analyze::{Event, LagBandRule, Mode, Observed, Spec, analyze};
+use crate::analyze::{Event, LagBandRule, Mode, Observed, Spec, StepRule, analyze};
 use crate::decode::{self, Plane};
 use crate::layout;
 
@@ -147,6 +147,20 @@ fn model(
             for r in &mut rows[warm + 502..] {
                 r.1 -= 2;
             }
+        }
+        // D-044's counter-case: the same UI-thread stall (one counted event, its exit a step
+        // error) plus one paint stamped 6 ms late far outside the event (two sub-period steps,
+        // no hold: not an event). The event's own step error is the event; the late stamp's two
+        // are not, so the row still fails `stepErrors` on the D-038 bar.
+        Some("stall-exit+late-stamp") => {
+            for k in [500, 501] {
+                rows[warm + k].1 = rows[warm + 499].1;
+                rows[warm + k].2 = rows[warm + 499].2;
+            }
+            for r in &mut rows[warm + 502..] {
+                r.1 -= 2;
+            }
+            rows[warm + 3000].2 += 6_000_000;
         }
         // One held slot, then the output skips one frame more than it held (dn 3).
         Some("over") => {
@@ -656,14 +670,36 @@ fn d039_d040_apply_to_the_d038_row_only() {
     assert_eq!(on_macos_arm64, !has(&r, "skips"), "{r:?}");
     assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{r:?}");
 
-    // A UI-stall event: repeats within the cap, no skip, band between events clean, but the
-    // exit is a step error, and the §5.5 step rule is not relaxed by D-039/D-040.
+    // A UI-stall event: repeats within the cap, no skip, band between events clean; the exit
+    // is a step error on the event's own frame. D-044: on the D-038 bar that step error is the
+    // event and is not counted again, so the row passes (partial); the §5.5 step rule itself
+    // is unchanged (`step_errors` still 1), and off the bar it still fails `stepErrors`.
     let r = run("stall-exit");
     assert_eq!(on_macos_arm64, !has(&r, "repeats"), "{r:?}");
     assert!(!has(&r, "skips"), "{r:?}");
     assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{r:?}");
+    assert_eq!((r.step_errors, r.step_errors_in_events), (1, 1), "{r:?}");
+    if on_macos_arm64 {
+        assert_eq!(r.step_rule, StepRule::OutsideEvents, "{r:?}");
+        assert_eq!(r.step_errors_judged, 0, "{r:?}");
+        assert!(!has(&r, "stepErrors"), "{r:?}");
+        assert!(r.pass && r.partial, "{r:?}");
+    } else {
+        assert_eq!(r.step_rule, StepRule::Written, "{r:?}");
+        assert_eq!(r.step_errors_judged, 1, "{r:?}");
+        assert!(has(&r, "stepErrors"), "{r:?}");
+        assert!(!r.pass, "{r:?}");
+    }
+    // D-044's limit: a step error outside every event still fails the row on either bar, with
+    // the event's own one left out of the judged count on the D-038 bar only.
+    let r = run("stall-exit+late-stamp");
+    assert_eq!((r.step_errors, r.step_errors_in_events), (3, 1), "{r:?}");
+    assert_eq!(
+        r.step_errors_judged,
+        if on_macos_arm64 { 2 } else { 3 },
+        "{r:?}"
+    );
     assert!(has(&r, "stepErrors"), "{r:?}");
-    assert_eq!(r.step_errors_in_events, 1, "{r:?}");
     assert!(!r.pass, "{r:?}");
 
     // Unpaired skips fail `skips` under every bar.
@@ -693,19 +729,25 @@ fn d039_d040_apply_to_the_d038_row_only() {
     }
     // D-042: the split returns are one event each: `repeats`, `skips` and `lagBand` clear on
     // the D-038 row (elsewhere the paired catch-up skip still counts: the pairing rule is the
-    // D-038 row's); the late stamps are still step errors (the step rule is not relaxed), so
-    // the row does not pass on them.
+    // D-038 row's); the late stamps are still step errors (the step rule is not relaxed), and
+    // under D-044 both are the event's own, so the D-038 row passes (partial) on them and
+    // every other judge still fails `stepErrors`.
     for m in ["split-lead", "split-trail"] {
         let r = run(m);
         assert_eq!(on_macos_arm64, !has(&r, "repeats"), "{m}: {r:?}");
         assert_eq!(on_macos_arm64, !has(&r, "skips"), "{m}: {r:?}");
         assert_eq!(r.skips_unpaired, 0, "{m}: {r:?}");
         assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{m}: {r:?}");
-        assert!(has(&r, "stepErrors"), "{m}: {r:?}");
-        assert_eq!(r.step_errors_in_events, 2, "{m}: {r:?}");
-        assert!(!r.pass, "{m}: {r:?}");
+        assert_eq!(
+            (r.step_errors, r.step_errors_in_events),
+            (2, 2),
+            "{m}: {r:?}"
+        );
+        assert_eq!(on_macos_arm64, !has(&r, "stepErrors"), "{m}: {r:?}");
+        assert_eq!(on_macos_arm64, r.pass && r.partial, "{m}: {r:?}");
     }
-    // A late paint stamp is not an event: it stays in the judged band on either rule.
+    // A late paint stamp is not an event: it stays in the judged band on either rule, and its
+    // step errors count on either rule (D-044 leaves out an event's own frames only).
     let r = run("late-stamp");
     assert_eq!((r.repeats, r.skips, r.events_total), (0, 0, 0), "{r:?}");
     assert!((r.lag_band_between_events_ms - 6.0).abs() < 0.6, "{r:?}");
@@ -714,7 +756,8 @@ fn d039_d040_apply_to_the_d038_row_only() {
         "{r:?}"
     );
     assert!(has(&r, "lagBand"), "{r:?}");
-    assert!(has(&r, "stepErrors"), "{r:?}");
+    assert_eq!(r.step_errors_judged, r.step_errors, "{r:?}");
+    assert!(r.step_errors > 0 && has(&r, "stepErrors"), "{r:?}");
 
     // Other rows: the whole-row band and literal skips, first_air or not.
     for s in [spec(Mode::A, 50, 1), spec(Mode::A, 60, 1)] {
@@ -734,10 +777,34 @@ fn d039_d040_apply_to_the_d038_row_only() {
             &tcs(&f),
         );
         assert_eq!(r.lag_band_rule, LagBandRule::WholeRow, "{s:?}");
+        assert_eq!(r.step_rule, StepRule::Written, "{s:?}");
         assert_eq!((r.skips_paired, r.skips_unpaired), (1, 0), "{s:?} {r:?}");
         for what in ["repeats", "skips", "lagBand"] {
             assert!(has(&r, what), "{s:?} {what}: {r:?}");
         }
+        // D-044 is the D-038 row's: elsewhere a stall exit's step error counts as written.
+        let f = model(
+            s.num,
+            s.den,
+            (i128::from(s.num), i128::from(s.den)),
+            (1, 2),
+            Some("stall-exit"),
+        );
+        let r = analyze(
+            &Spec {
+                first_air: true,
+                ..s
+            },
+            &f,
+            &tcs(&f),
+        );
+        assert_eq!(
+            (r.step_errors, r.step_errors_in_events),
+            (1, 1),
+            "{s:?} {r:?}"
+        );
+        assert_eq!(r.step_errors_judged, 1, "{s:?} {r:?}");
+        assert!(has(&r, "stepErrors"), "{s:?} {r:?}");
     }
     // Mode B at 59.94 keeps its conversion-skip rule on `skips`; pairing is only reported.
     let f = model(60000, 1001, (60, 1), (1, 2), Some("repeat"));
@@ -750,6 +817,7 @@ fn d039_d040_apply_to_the_d038_row_only() {
         &tcs(&f),
     );
     assert_eq!(r.lag_band_rule, LagBandRule::WholeRow, "{r:?}");
+    assert_eq!(r.step_rule, StepRule::Written, "{r:?}");
     assert_eq!((r.skips, r.skips_paired), (11, 1), "{r:?}");
     assert!(has(&r, "repeats") && has(&r, "lagBand"), "{r:?}");
 }

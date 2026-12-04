@@ -215,9 +215,14 @@ pub struct Report {
     /// D-039 events (first 64): each hold with the catch-up that matched it, if one did.
     pub events: Vec<Event>,
     pub events_total: usize,
-    /// Of `step_errors`, those on an event's own catch-up frame (diagnostic: the §5.5 step rule
-    /// is not changed by D-039/D-040, so a UI-stall exit is still a step error).
+    /// Of `step_errors`, those on a matched event's own frames (lead, catch-ups). D-044: on the
+    /// D-038 first-air row these are the event, already counted against the repeat cap, and the
+    /// `stepErrors` check judges `step_errors_judged = step_errors − step_errors_in_events`
+    /// (`StepRule::OutsideEvents`); every other row judges `step_errors` as written in §5.5
+    /// (`StepRule::Written`). The step rule itself (what a step error is) is unchanged.
     pub step_errors_in_events: u32,
+    pub step_rule: StepRule,
+    pub step_errors_judged: u32,
     /// D-040: which band the `lagBand` check judged — the whole row, or the row between D-039
     /// events (the held slots of each matched event left out, D-038 first-air row only) — and
     /// that band's value. `lag_band_ms` is always the whole row.
@@ -308,6 +313,19 @@ pub enum LagBandRule {
     /// event left out. Everything else stays in: an unmatched hold, a sub-period step, a
     /// drift.
     BetweenEvents,
+}
+
+/// D-044: how the `stepErrors` check counts on a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepRule {
+    /// PLAN §5.5: every step error counts.
+    #[default]
+    Written,
+    /// D-044 (D-038 first-air row only): a step error on a counted event's own frames (hold,
+    /// lead, catch-up) is the event, already counted against the ≤ 3 cap, and is not counted
+    /// again; a step error outside an event still fails the row.
+    OutsideEvents,
 }
 
 /// D-039/D-042 pairing over the per-frame sequence `pairs` = (judged frame, Δn, Δs, Δlag in
@@ -538,9 +556,10 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
             }
         }
     }
-    // Diagnostic (not judged): step errors that are an event's own frame other than a hold (a
-    // Δn 1 exit from a UI-thread stall has Δs = (held + 1)·P; a skip with Δs ≠ Δn·P likewise;
-    // the D-042 lead frame's late stamp). The step rule itself is unchanged by D-039/D-040/D-042.
+    // Step errors that are a matched event's own frame other than a hold (a Δn 1 exit from a
+    // UI-thread stall has Δs = (held + 1)·P; a skip with Δs ≠ Δn·P likewise; the D-042 lead
+    // frame's late stamp). What a step error is (§5.5) is unchanged by D-039/D-040/D-042/D-044;
+    // D-044 decides below whether these count on the D-038 row.
     r.step_errors_in_events = step_error_at
         .iter()
         .filter(|&&j| {
@@ -664,7 +683,18 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     fail("unpaired", r.unpaired > 0);
     fail("timecode", r.timecode_errors > 0);
     fail("keyTimecode", r.key_timecode_errors > 0);
-    fail("stepErrors", r.step_errors > 0);
+    // D-044: on the D-038 first-air row a step error on a counted event's own frames is the
+    // event (already counted in `repeats`) and is not counted again; every other row counts
+    // every step error, as written in §5.5. A step error outside an event fails either way.
+    r.step_rule = match r.repeat_bar {
+        RepeatBar::D038FirstAir => StepRule::OutsideEvents,
+        RepeatBar::Zero => StepRule::Written,
+    };
+    r.step_errors_judged = match r.step_rule {
+        StepRule::Written => r.step_errors,
+        StepRule::OutsideEvents => r.step_errors - r.step_errors_in_events,
+    };
+    fail("stepErrors", r.step_errors_judged > 0);
     fail("unreadable", r.unreadable > 0);
     fail("sourcePeriod", !r.src_period_ok);
     // D-040: on the D-038 first-air row the band is judged between D-039 events; every other
