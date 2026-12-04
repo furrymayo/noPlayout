@@ -86,18 +86,29 @@ pub const QUIET_SWITCHES_WITH_VALUE: &[(&str, &str)] =
 /// Features merged into `--disable-features` (never replacing what CEF already put there):
 /// `OptimizationGuideModelExecution` (the on-device model path, `optimization_guide_features.cc`),
 /// `OptimizationHints` (the hints store and fetcher, the `OptimizationHints` cache directory),
-/// `MediaRouter` (Cast and DIAL sink discovery, mDNS; `media_router_feature.cc`) and
-/// `SegmentationPlatformFeature` (`segmentation_platform/public/features.cc`: the service whose
-/// `StorageService::ExecuteDatabaseMaintenanceTasks`, posted with a 30 s delay, held the browser
-/// UI thread 10–14 ms at t+30 s in every traced row and was the t+29.8 s stall of S1a runs 2–3).
-/// The last entry is inert on CEF 156: the mini traces of 2026-12-03 show the service alive and
-/// the task running with the switch on the command line (ADR 0104 §Correction 2026-12-04). It
-/// stays until the switch that does stop the service is known.
+/// `MediaRouter` (Cast and DIAL sink discovery, mDNS; `media_router_feature.cc`),
+/// `SegmentationPlatform` (`segmentation_platform/public/features.cc`: with it off the factory
+/// returns `DummySegmentationPlatformService`, so there is no `StorageService` and its
+/// `ExecuteDatabaseMaintenanceTasks`, posted with a 30 s delay, which held the browser UI thread
+/// 10–14 ms at t+30 s in every traced row and was the t+29.8 s stall of S1a runs 2–3, is never
+/// posted) and `SegmentationPlatformUkmEngine` (the service's separate UKM SQLite database:
+/// `InitDatabase` at start-up and a UI-posted cleanup task at t+120 s).
+///
+/// Every entry is a feature's **registered name**, not its C++ identifier: `--disable-features`
+/// ignores unknown names without a word. A 2-argument `BASE_FEATURE(kFoo, …)` registers `Foo`;
+/// the 3-argument form registers the string it is given, which is how
+/// `kSegmentationPlatformFeature` is `"SegmentationPlatform"` and why the entry
+/// `SegmentationPlatformFeature` (kits m1-91 … m1-150) did nothing (ADR 0104 §Correction
+/// 2026-12-04). Audited at Chromium `156.0.8078.100`: `kOptimizationGuideModelExecution`,
+/// `kOptimizationHints` (`optimization_guide_features.cc`), `kMediaRouter`
+/// (`media_router_feature.cc`), `kSegmentationPlatformUkmEngine` and `kMacAppCodeSignClone`
+/// (`code_sign_clone_manager.mm`, ADR 0105) are all 2-argument declarations.
 pub const QUIET_DISABLED_FEATURES: &[&str] = &[
     "OptimizationGuideModelExecution",
     "OptimizationHints",
     "MediaRouter",
-    "SegmentationPlatformFeature",
+    "SegmentationPlatform",
+    "SegmentationPlatformUkmEngine",
 ];
 
 const DISABLE_FEATURES: &str = "disable-features";
@@ -765,11 +776,11 @@ mod tests {
     fn disable_features_merge_keeps_existing_entries_and_adds_ours_once() {
         assert_eq!(
             merge_features("", QUIET_DISABLED_FEATURES),
-            "OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatformFeature"
+            "OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine"
         );
         assert_eq!(
             merge_features("GlicActorUi,LensOverlay", QUIET_DISABLED_FEATURES),
-            "GlicActorUi,LensOverlay,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatformFeature"
+            "GlicActorUi,LensOverlay,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine"
         );
         // Already present (with a trial or params suffix): kept as it was, not duplicated.
         assert_eq!(
@@ -779,6 +790,26 @@ mod tests {
             ),
             "MediaRouter<Trial,OptimizationHints:p/1,X"
         );
+    }
+
+    /// ADR 0104 §Correction: the segmentation platform is disabled by its registered feature
+    /// name. `SegmentationPlatformFeature` is the C++ identifier and was a silent no-op on CEF 156
+    /// (the t+30 s `ExecuteDatabaseMaintenanceTasks` ran with it on the command line).
+    #[test]
+    fn disabled_features_use_registered_names_not_identifiers() {
+        assert!(QUIET_DISABLED_FEATURES.contains(&"SegmentationPlatform"));
+        assert!(QUIET_DISABLED_FEATURES.contains(&"SegmentationPlatformUkmEngine"));
+        assert!(!QUIET_DISABLED_FEATURES.contains(&"SegmentationPlatformFeature"));
+        for f in QUIET_DISABLED_FEATURES {
+            assert!(
+                !f.starts_with('k') || f.len() < 2 || !f.as_bytes()[1].is_ascii_uppercase(),
+                "{f}: a `kName` C++ identifier, not a registered feature name"
+            );
+            assert!(
+                f.bytes().all(|b| b.is_ascii_alphanumeric()),
+                "{f}: one plain feature name, no trial or params suffix"
+            );
+        }
     }
 
     #[test]

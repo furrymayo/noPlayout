@@ -79,6 +79,28 @@ print("\nby task:")
 for n, c in names.most_common(40):
     print(f"  {c:4d}  {n}")
 
+# ADR 0104 §Correction acceptance: with `SegmentationPlatform,SegmentationPlatformUkmEngine` in
+# `--disable-features` the factory hands out the Dummy service, so no task posted from a
+# `segmentation_platform/` source file runs on any thread (the t+0.06 s `ukm_database_impl.cc:
+# InitDatabase`, t+5.1 s `shopping_user_model.cc`, t+30 s `storage_service.cc:192`, t+120 s UKM
+# cleanup). Judged on the trace's slices, not on the command line echoed in its metadata: Chromium
+# ignores an unknown feature name without a word, which is how `SegmentationPlatformFeature` was
+# a no-op for five kits.
+seg = q(f"""select s.ts, s.dur, {ARGS.format(s='s')} as src
+    from slice s where s.arg_set_id in (select arg_set_id from args where key like '%posted_from%'
+    and string_value like '%segmentation_platform/%') order by s.ts""")
+print(f"\nsegmentation_platform slices (any process, any thread): {len(seg)}"
+      + ("  -> service disabled (expected with the registered feature names)" if not seg
+         else "  -> SERVICE ALIVE: --disable-features did not reach it"))
+seg_by = Counter()
+for s in seg:
+    m = re.search(r"file_name=(\S+) .*?function_name=(\S+)", s.src or "")
+    seg_by[f"{m.group(1).split('/')[-1]}:{m.group(2)}" if m else "?"] += 1
+for n, c in seg_by.most_common(12):
+    print(f"  {c:4d}  {n}")
+if seg:
+    print(f"  first t+{(seg[0].ts - t0)/1e9:.3f} s, last t+{(seg[-1].ts - t0)/1e9:.3f} s")
+
 # late begin-frame lines on the launch clock, with every thread's work in the window
 RE_LATE = re.compile(r"late begin-frame: \+(\d+) us after due @(\d+), last iteration handled (\d+) ms, pump (\d+) ms ago(?: took (\d+) us)?")
 RE_TS = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z")
