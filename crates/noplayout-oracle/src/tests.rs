@@ -692,12 +692,14 @@ fn d039_d040_apply_to_the_d038_row_only() {
         assert!(r.lag_band_judged_ms > r.lag_band_limit_ms, "{m}: {r:?}");
     }
     // D-042: the split returns are one event each: `repeats`, `skips` and `lagBand` clear on
-    // the D-038 row; the late stamps are still step errors (the step rule is not relaxed), so
+    // the D-038 row (elsewhere the paired catch-up skip still counts: the pairing rule is the
+    // D-038 row's); the late stamps are still step errors (the step rule is not relaxed), so
     // the row does not pass on them.
     for m in ["split-lead", "split-trail"] {
         let r = run(m);
         assert_eq!(on_macos_arm64, !has(&r, "repeats"), "{m}: {r:?}");
-        assert!(!has(&r, "skips"), "{m}: {r:?}");
+        assert_eq!(on_macos_arm64, !has(&r, "skips"), "{m}: {r:?}");
+        assert_eq!(r.skips_unpaired, 0, "{m}: {r:?}");
         assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{m}: {r:?}");
         assert!(has(&r, "stepErrors"), "{m}: {r:?}");
         assert_eq!(r.step_errors_in_events, 2, "{m}: {r:?}");
