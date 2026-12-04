@@ -210,6 +210,16 @@ fn receiver_only_detectors_each_trip_on_their_defect() {
     assert_eq!(failures(&r), ["arrivalGaps"]);
     assert_eq!(r.receiver.arrival_gaps, 1);
     assert!((r.receiver.max_arrival_gap_ms - 4.0 * 16.683).abs() < 0.01);
+    // The gap is placed: it ended at judged frame 30 (frame 30 of the judged slice is the
+    // first late arrival), 30 periods after the first judged arrival plus the 3 late periods.
+    assert_eq!(r.receiver.arrival_gap_at.len(), 1);
+    let g = &r.receiver.arrival_gap_at[0];
+    assert_eq!(g.frame, 30 - o.spec.warmup, "{g:?}");
+    assert_eq!(g.tc_us, late[30].tc_100ns / 10);
+    assert!((g.gap_ms - 4.0 * 16.683).abs() < 0.01, "{g:?}");
+    let expect_s = (33 - o.spec.warmup) as f64 * 16.683e-3;
+    assert!((g.at_s - expect_s).abs() < 1e-3, "{g:?} vs {expect_s}");
+    assert!(r.receiver.key_arrival_gap_at.is_empty());
 
     // The run ended early, and with fewer frames than asked.
     let r = receiver::judge(

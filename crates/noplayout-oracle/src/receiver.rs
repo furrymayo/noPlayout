@@ -477,6 +477,14 @@ pub struct ReceiverFields {
     pub max_arrival_gap_ms: f64,
     pub key_arrival_gaps: u32,
     pub key_max_arrival_gap_ms: f64,
+    /// Where each FILL arrival gap sits (the first [`ARRIVAL_GAPS_LISTED`], in run order), so a
+    /// gap can be set against the sender's log and the renderer's stats for that second: the
+    /// judged frame the gap ended at, its timecode, the gap, and the time since the first
+    /// judged frame's arrival. Empty when `arrivalGaps` is 0.
+    #[serde(default)]
+    pub arrival_gap_at: Vec<ArrivalGap>,
+    #[serde(default)]
+    pub key_arrival_gap_at: Vec<ArrivalGap>,
     /// Judged KEY frames whose `(n, tc)` has no FILL frame with the same `(n, tc)`.
     pub fill_key_tc_mismatch: u32,
     /// Ramp cells (`a ≥ 16`, judged frames) that fail the rule (error > 1 LSB absolute, or
@@ -499,6 +507,23 @@ pub struct ReceiverFields {
     pub disconnects: u32,
     /// Why the run ended before `frames` were judged, if it did.
     pub stopped_early: Option<String>,
+}
+
+/// How many arrival gaps per plane the report lists with their position.
+pub const ARRIVAL_GAPS_LISTED: usize = 16;
+
+/// One arrival gap: consecutive arrivals of a plane more than 2 periods apart (ADR 0094 §4).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ArrivalGap {
+    /// Index of the judged frame the gap ended at (the late arrival; `frame` in `frames.csv`).
+    pub frame: usize,
+    /// That frame's timecode, µs (`tcUs` in `frames.csv`).
+    pub tc_us: i64,
+    /// The gap on the receiver's monotonic clock, ms.
+    pub gap_ms: f64,
+    /// The late arrival's time since the first judged frame's arrival, s.
+    pub at_s: f64,
 }
 
 /// One ramp step's round trip: the worst sample (diagnostic), the mean over all samples
@@ -613,29 +638,48 @@ pub fn judge(
         && fills.iter().all(|f| f.fourcc == want_fourcc)
         && keys.iter().all(|k| k.fourcc == PixelFormat::Bgrx.fourcc());
 
-    // Arrival gaps after warm-up, per plane.
-    let gaps = |times: &[u64]| -> (u32, f64) {
+    // Arrival gaps after warm-up, per plane, each one placed (frame, tc, size, time since the
+    // first judged arrival) so it can be set against the sender's and renderer's logs.
+    let gaps = |times: &[(u64, i64)]| -> (u32, f64, Vec<ArrivalGap>) {
         let mut n = 0;
         let mut max = 0.0f64;
-        for w in times.windows(2) {
-            let g = w[1].saturating_sub(w[0]) as f64;
+        let mut at = Vec::new();
+        let t0 = times.first().map_or(0, |t| t.0);
+        for (i, w) in times.windows(2).enumerate() {
+            let g = w[1].0.saturating_sub(w[0].0) as f64;
             max = max.max(g);
             if g > 2.0 * period_ns {
                 n += 1;
+                if at.len() < ARRIVAL_GAPS_LISTED {
+                    at.push(ArrivalGap {
+                        frame: i + 1,
+                        tc_us: w[1].1 / 10,
+                        gap_ms: g / 1e6,
+                        at_s: w[1].0.saturating_sub(t0) as f64 / 1e9,
+                    });
+                }
             }
         }
-        (n, max / 1e6)
+        (n, max / 1e6, at)
     };
-    let fill_times: Vec<u64> = judged.iter().map(|f| f.arrival_ns).collect();
-    (fields.arrival_gaps, fields.max_arrival_gap_ms) = gaps(&fill_times);
+    let fill_times: Vec<(u64, i64)> = judged.iter().map(|f| (f.arrival_ns, f.tc_100ns)).collect();
+    (
+        fields.arrival_gaps,
+        fields.max_arrival_gap_ms,
+        fields.arrival_gap_at,
+    ) = gaps(&fill_times);
     if opts.layout == Layout::FillKey {
         let from = judged.first().map_or(i64::MAX, |f| f.tc_100ns);
-        let key_times: Vec<u64> = keys
+        let key_times: Vec<(u64, i64)> = keys
             .iter()
             .filter(|k| k.tc_100ns >= from)
-            .map(|k| k.arrival_ns)
+            .map(|k| (k.arrival_ns, k.tc_100ns))
             .collect();
-        (fields.key_arrival_gaps, fields.key_max_arrival_gap_ms) = gaps(&key_times);
+        (
+            fields.key_arrival_gaps,
+            fields.key_max_arrival_gap_ms,
+            fields.key_arrival_gap_at,
+        ) = gaps(&key_times);
 
         // FILL/KEY timecode equality for the same paint: every judged KEY (n, tc) must be a
         // FILL (n, tc) too. (The other direction is `keyMismatch`/`unpaired` above.)
@@ -742,7 +786,20 @@ pub fn judge(
     fail("incomplete", fields.stopped_early.is_some());
     fail("frames", opts.frames > 0 && report.frames < opts.frames);
     report.pass = report.failures.is_empty();
-    match crate::analyze::write_frames_sidecar(&observed[spec.warmup.min(observed.len())..]) {
+    for (plane, at) in [
+        ("fill", &fields.arrival_gap_at),
+        ("key", &fields.key_arrival_gap_at),
+    ] {
+        for g in at {
+            eprintln!(
+                "noplayout-oracle: arrival gap: {plane} judged frame {} tc {} us, {:.1} ms, t+{:.1} s",
+                g.frame, g.tc_us, g.gap_ms, g.at_s
+            );
+        }
+    }
+    let arrivals: Vec<u64> = fills.iter().map(|f| f.arrival_ns).collect();
+    let from = spec.warmup.min(observed.len());
+    match crate::analyze::write_frames_sidecar(&observed[from..], Some(&arrivals[from..])) {
         Ok(Some(p)) => eprintln!("noplayout-oracle: judged frames written to {p}"),
         Ok(None) => {}
         Err(e) => eprintln!("noplayout-oracle: frames sidecar not written: {e}"),

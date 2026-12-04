@@ -38,15 +38,20 @@ pub struct Spec {
 pub const ENV_FIRST_AIR: &str = "NOPLAYOUT_ORACLE_FIRST_AIR";
 
 /// `NOPLAYOUT_ORACLE_FRAMES_OUT=<path>`: both judge paths also write every judged frame as one
-/// CSV line, `frame,tcUs,n,sUs,lagUs` (`n`, `sUs`, `lagUs` empty when patch A is unreadable), so
-/// a run can be re-judged offline under a later rule exactly (D-039/D-040 were re-read from
-/// the reports' first 64 lag steps, a bound rather than the statistic). The kit sets it next to
-/// each row's `report.json`.
+/// CSV line, `frame,tcUs,n,sUs,lagUs,arrivalUs` (`n`, `sUs`, `lagUs` empty when patch A is
+/// unreadable; `arrivalUs`, the receiver's monotonic clock at the frame's arrival, empty on the
+/// dump path), so a run can be re-judged offline under a later rule exactly (D-039/D-040 were
+/// re-read from the reports' first 64 lag steps, a bound rather than the statistic) and an
+/// `arrivalGaps` finding can be placed in time. The kit sets it next to each row's `report.json`.
 pub const ENV_FRAMES_OUT: &str = "NOPLAYOUT_ORACLE_FRAMES_OUT";
 
 /// Write the per-frame sidecar for `frames` (warm-up already applied by the caller) if
-/// [`ENV_FRAMES_OUT`] names a path; returns the path written.
-pub fn write_frames_sidecar(frames: &[Observed]) -> std::io::Result<Option<String>> {
+/// [`ENV_FRAMES_OUT`] names a path; returns the path written. `arrivals` (ns, one per frame,
+/// same slice) fills the `arrivalUs` column; `None` leaves it empty.
+pub fn write_frames_sidecar(
+    frames: &[Observed],
+    arrivals: Option<&[u64]>,
+) -> std::io::Result<Option<String>> {
     let Some(path) = std::env::var(ENV_FRAMES_OUT)
         .ok()
         .map(|p| p.trim().to_owned())
@@ -56,15 +61,18 @@ pub fn write_frames_sidecar(frames: &[Observed]) -> std::io::Result<Option<Strin
     };
     use std::io::Write;
     let mut w = std::io::BufWriter::new(std::fs::File::create(&path)?);
-    writeln!(w, "frame,tcUs,n,sUs,lagUs")?;
+    writeln!(w, "frame,tcUs,n,sUs,lagUs,arrivalUs")?;
     for (j, f) in frames.iter().enumerate() {
         let tc_us = f.tc_100ns / 10;
+        let arrival = arrivals
+            .and_then(|a| a.get(j))
+            .map_or(String::new(), |ns| (ns / 1000).to_string());
         match f.a {
             Some((n, s)) => {
                 let lag = tc_us as f64 - s as f64;
-                writeln!(w, "{j},{tc_us},{n},{s},{lag}")?;
+                writeln!(w, "{j},{tc_us},{n},{s},{lag},{arrival}")?;
             }
-            None => writeln!(w, "{j},{tc_us},,,")?,
+            None => writeln!(w, "{j},{tc_us},,,,{arrival}")?,
         }
     }
     w.flush()?;

@@ -764,7 +764,7 @@ fn frames_sidecar_writes_one_line_per_judged_frame() {
     f[130].a = None;
     let judged = &f[120..];
     assert_eq!(
-        write_frames_sidecar(judged).unwrap(),
+        write_frames_sidecar(judged, None).unwrap(),
         None,
         "unset: nothing written"
     );
@@ -773,13 +773,16 @@ fn frames_sidecar_writes_one_line_per_judged_frame() {
     let path = dir.join("frames.csv");
     // SAFETY: single-threaded use of a variable no other test reads; cleared below.
     unsafe { std::env::set_var(ENV_FRAMES_OUT, &path) };
-    let written = write_frames_sidecar(judged);
+    // Arrival times for the first three judged frames only: the column is per frame, empty
+    // past the slice given (and on the whole dump path, which passes `None`).
+    let arrivals: Vec<u64> = (0..3).map(|i| 5_000_000_000 + i * 16_683_000).collect();
+    let written = write_frames_sidecar(judged, Some(&arrivals));
     unsafe { std::env::remove_var(ENV_FRAMES_OUT) };
     assert_eq!(written.unwrap().as_deref(), path.to_str());
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "frame,tcUs,n,sUs,lagUs");
+    assert_eq!(lines[0], "frame,tcUs,n,sUs,lagUs,arrivalUs");
     assert_eq!(lines.len(), judged.len() + 1);
     let cols: Vec<&str> = lines[1].split(',').collect();
     assert_eq!(cols[0], "0");
@@ -791,12 +794,19 @@ fn frames_sidecar_writes_one_line_per_judged_frame() {
         cols[4],
         ((judged[0].tc_100ns / 10) as f64 - s as f64).to_string()
     );
-    assert!(lines[11].ends_with(",,,"), "{}", lines[11]);
+    assert_eq!(cols[5], "5000000", "arrival in µs");
+    assert!(lines[2].ends_with(",5016683"), "{}", lines[2]);
+    assert!(
+        lines[4].ends_with(','),
+        "no arrival past the slice: {}",
+        lines[4]
+    );
+    assert!(lines[11].ends_with(",,,,"), "{}", lines[11]);
     // The held frame (500) reads one period of lag above its neighbours.
     let lag = |i: usize| {
         lines[i + 1]
-            .rsplit(',')
-            .next()
+            .split(',')
+            .nth(4)
             .unwrap()
             .parse::<f64>()
             .unwrap()

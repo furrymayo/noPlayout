@@ -137,14 +137,17 @@ def band_lower_bound(rep, events):
 
 
 def read_frames(path):
-    """frames.csv → [(frame, tcUs, n, sUs, lagUs) or (frame, tcUs, None, None, None)]."""
+    """frames.csv → [(frame, tcUs, n, sUs, lagUs) or (frame, tcUs, None, None, None)].
+
+    The sidecar gained a sixth column, `arrivalUs` (the receiver's clock at arrival, there to
+    place `arrivalGaps` in time); it is not part of the pacing judge and is ignored here."""
     out = []
     with open(path, newline="") as f:
         r = csv.reader(f)
         head = next(r)
-        assert head == ["frame", "tcUs", "n", "sUs", "lagUs"], f"{path}: unexpected header {head}"
+        assert head[:5] == ["frame", "tcUs", "n", "sUs", "lagUs"], f"{path}: unexpected header {head}"
         for row in r:
-            j, tc, n, s, lag = row
+            j, tc, n, s, lag = row[:5]
             if n == "":
                 out.append((int(j), int(tc), None, None, None))
             else:
