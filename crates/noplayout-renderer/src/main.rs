@@ -183,26 +183,38 @@ pub struct BeginFrameDue {
 /// external-pump contract (the application schedules the pump; [`cef_host::PUMP_FALLBACK`] is
 /// 33 ms).
 ///
-/// **Off by default** (`NOPLAYOUT_CEF_PUMP_GUARD_US` unset or 0). A deferred pump also
-/// defers paint delivery (`OnAcceleratedPaint` runs inside the pump): a paint that finishes
-/// more than `P − PUMP_GUARD` after its begin-frame is delivered at the next begin-frame and
-/// misses the output's cut-off (hold + skip pair). Dev-box A/B, 4-minute A 59.94 rows, Aqua:
-/// guard off, 9 late begin-frames and 13 held slots; guard on, 0 late begin-frames and 1 and 3
-/// held slots (two rows), all three of the new kind. The mini meets the D-038 repeat cap
-/// without the guard (S1a run 3: 3 and 1), so the default stays off until a mini A/B (kit
-/// variant token `+guard`) says otherwise. `NOPLAYOUT_CEF_PUMP_GUARD_US=10500` turns it on.
+/// **On by default** (ADR 0106; `NOPLAYOUT_CEF_PUMP_GUARD_US` unset → this value, `0` → off,
+/// another value → that guard). A deferred pump also defers paint delivery
+/// (`OnAcceleratedPaint` runs inside the pump): a paint that finishes more than
+/// `P − PUMP_GUARD` after its begin-frame is delivered at the next begin-frame and misses the
+/// output's cut-off (hold + skip pair). Dev-box A/B, 4-minute A 59.94 rows, Aqua: guard off, 9
+/// late begin-frames and 13 held slots; guard on, 0 late begin-frames and 1 and 3 held slots
+/// (two rows), all three of the new kind. Mini A/B on the D-038 row (S1b run 5, two 10-minute
+/// 1080p59.94 A rows under `tc-pacer+pin`, kit m1-152): guard off, 4 late begin-frames
+/// (+4.3–7.0 ms, the 15 s cadence) → 6 step errors and a 7.13 ms lag band; guard on, 0 late
+/// begin-frames, 0 step errors, band 1.72 ms, 0 held slots, 0 events. The kit's variant token
+/// `+noguard` turns it off for an A/B (`+guard` stays as the explicit on).
 const PUMP_GUARD: Duration = Duration::from_micros(10_500);
 
 fn pump_guard() -> Duration {
-    match std::env::var("NOPLAYOUT_CEF_PUMP_GUARD_US") {
-        Ok(v) => match v.trim().parse::<u64>() {
+    pump_guard_from(std::env::var("NOPLAYOUT_CEF_PUMP_GUARD_US").ok().as_deref())
+}
+
+/// `NOPLAYOUT_CEF_PUMP_GUARD_US` → the guard: unset → [`PUMP_GUARD`]; a number → that many
+/// µs (0 = off); anything else → the default, with a note.
+fn pump_guard_from(value: Option<&str>) -> Duration {
+    match value {
+        Some(v) => match v.trim().parse::<u64>() {
             Ok(us) => Duration::from_micros(us),
             Err(_) => {
-                eprintln!("noplayout-renderer: NOPLAYOUT_CEF_PUMP_GUARD_US={v:?} ignored");
-                Duration::ZERO
+                eprintln!(
+                    "noplayout-renderer: NOPLAYOUT_CEF_PUMP_GUARD_US={v:?} ignored, default {} us",
+                    PUMP_GUARD.as_micros()
+                );
+                PUMP_GUARD
             }
         },
-        Err(_) => Duration::ZERO,
+        None => PUMP_GUARD,
     }
 }
 
@@ -740,6 +752,19 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// ADR 0106: the pump guard is on by default; `0` turns it off, a number sets it, junk
+    /// falls back to the default rather than silently disabling it.
+    #[test]
+    fn pump_guard_is_on_by_default_and_zero_turns_it_off() {
+        assert_eq!(pump_guard_from(None), PUMP_GUARD);
+        assert_eq!(pump_guard_from(Some("0")), Duration::ZERO);
+        assert_eq!(
+            pump_guard_from(Some(" 8000 ")),
+            Duration::from_micros(8_000)
+        );
+        assert_eq!(pump_guard_from(Some("ten")), PUMP_GUARD);
     }
 
     #[test]

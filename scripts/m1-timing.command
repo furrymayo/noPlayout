@@ -14,8 +14,8 @@
 # Knobs (environment): FRAMES (per S1a run; default 10 minutes at each rate, PLAN §5.6), S1A_VARIANTS
 # (space-separated pacing variants to run every S1a row under, ADR 0085/0087; each token is a
 # thread-policy name `qos` | `tc-pacer` | `tc-both` with optional `+pin` for the compositor pin
-# and `+guard` for the renderer's CEF pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US=10500, off by
-# default; dev-box A/B only so far); default `qos`, the engine's defaults; e.g.
+# and `+noguard` to turn the renderer's CEF pump guard off (ADR 0106: on by default, NOPLAYOUT_CEF_PUMP_GUARD_US=10500;
+# `+guard` is the explicit on); default `qos`, the engine's defaults; e.g.
 # `S1A_VARIANTS="qos qos+pin tc-pacer+pin"`
 # triples the S1a time and records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuard` per row), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
@@ -70,14 +70,14 @@ echo "s2: $S2"
 S1A="[]"
 if [ "${SKIP_S1A:-0}" != 1 ]; then
   rows=()
-  # Each variant token: `<rt-policy>[+pin][+guard]` (ADR 0085, ADR 0087, ADR 0104). The output
+  # Each variant token: `<rt-policy>[+pin][+guard|+noguard]` (ADR 0085, ADR 0087, ADR 0106). The output
   # and renderer read NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US
   # and log what they got in engine.log.
   for variant in ${S1A_VARIANTS:-qos}; do
     rt=${variant%%+*}
-    pin=0 guard=0
+    pin=0 guard=10500
     case "$variant" in *+pin*) pin=1 ;; esac
-    case "$variant" in *+guard*) guard=10500 ;; esac
+    case "$variant" in *+noguard*) guard=0 ;; esac
     for rate in 60000/1001 50; do
       for mode in A B; do
         n=${FRAMES:-$([ "$rate" = 50 ] && echo 30000 || echo 35964)}

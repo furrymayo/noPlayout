@@ -33,9 +33,9 @@ VARIANT=${TRACE_VARIANT:-tc-pacer+pin}
 RATE=${TRACE_RATE:-60000/1001}
 MODE=${TRACE_MODE:-A}
 rt=${VARIANT%%+*}
-pin=0 guard=0
+pin=0 guard=10500
 case "$VARIANT" in *+pin*) pin=1 ;; esac
-case "$VARIANT" in *+guard*) guard=10500 ;; esac
+case "$VARIANT" in *+noguard*) guard=0 ;; esac
 # Frames for the row: the trace length plus 10 s, at the row's rate (the oracle drops the lead-in).
 if [ "$RATE" = 50 ]; then FRAMES=$(( (SECS + 10) * 50 )); else FRAMES=$(( (SECS + 10) * 60 )); fi
 # toplevel = every scheduled task with its posted-from location; sequence_manager/base = the task

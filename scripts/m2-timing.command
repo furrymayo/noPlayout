@@ -19,8 +19,8 @@
 # Knobs (environment): FRAMES (per S1b row; default 10 minutes at each rate, PLAN §5.6),
 # S1B_MODE (A|B, the mode for the eight-format pass; default A), S1B_VARIANTS (space-separated
 # pacing variants to run every S1b row under, ADR 0085/0087, the same tokens as the M1 kit's
-# S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with optional `+pin` and `+guard` (ADR 0104, the
-# CEF pump guard, off by default); default `tc-pacer+pin`, the variant S1a run 3 chose (0 slot skips, 0 timecode in all 8 rows; the engine's own default stays `qos`, not decided here); `S1B_VARIANTS=qos` runs the
+# S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with optional `+pin` and `+noguard` (ADR 0106: the
+# CEF pump guard is on by default, `+noguard` turns it off for an A/B, `+guard` is the explicit on); default `tc-pacer+pin`, the variant S1a run 3 chose (0 slot skips, 0 timecode in all 8 rows; the engine's own default stays `qos`, not decided here); `S1B_VARIANTS=qos` runs the
 # engine's defaults; e.g. `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and
 # records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuardUs` per row; S7b and the fault check always run the
 # default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), S1B_ROWS=d038
@@ -150,7 +150,7 @@ fi
 # S1B_MODE. Formats are rates here: 1080p/2160p geometry is M4's settings store (TODO(M4): the
 # channel format is 1080p until then, so the 2160p rows run at 1080p geometry and say so).
 S1B="[]"
-# Pacing variants (ADR 0085, ADR 0087, ADR 0104). A token is `<rt-policy>[+pin][+guard]`; the mapping to
+# Pacing variants (ADR 0085, ADR 0087, ADR 0104). A token is `<rt-policy>[+pin][+guard|+noguard]`; the mapping to
 # NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US is the twin of the S1A_VARIANTS loop in
 # m1-timing.command (kept in step by hand: four lines are smaller than a shared helper the kit
 # would have to ship). S7b and the fault check run the default variant (both variables unset:
@@ -189,9 +189,9 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     rt=${variant%%+*}
-    pin=0 guard=0
+    pin=0 guard=10500
     case "$variant" in *+pin*) pin=1 ;; esac
-    case "$variant" in *+guard*) guard=10500 ;; esac
+    case "$variant" in *+noguard*) guard=0 ;; esac
     for rate in 60000/1001 50; do
       for mode in A B; do
         # S1B_ROWS=d038: only the D-038 first-air row (1080p59.94 A) of the A/B block, for a
