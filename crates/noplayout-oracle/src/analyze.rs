@@ -101,6 +101,24 @@ const D038_SLOTS_PER_10_MIN: usize = 35_964;
 /// pin catches up at the next paint, normally the very next slot.
 pub const D039_CATCH_UP_WINDOW: usize = 4;
 
+/// D-042 (Caleb, 2026-12-03, option b): the pairing reads the **net** lag return across the
+/// event's window, not one catch-up frame's own step. The window is the held slot(s), the
+/// frames after them up to the one the lag is back on (within [`D039_CATCH_UP_WINDOW`] of the
+/// last held slot) and, when that alone does not return, at most this many frames **before**
+/// the first held slot — a late-stamped neighbour: a Δn 1 frame whose own lag step is a
+/// sub-period step (`P/4 < |Δlag| < P`), immediately before the hold, not used by another
+/// matched event. Trace row 2 (2026-12-03): −9.4 ms @475 (late `rAF` stamp), hold +16.7 @476,
+/// Δn 2 catch-up −6.6 @477: per step the catch-up came back 0 slots; across 475–477 the lag is
+/// back within +0.7 ms, so it is one event. Nothing else is loosened: a skip with no hold in
+/// its window, an over-catch-up (dropped more frames than were held), or a window whose net
+/// return stays outside [`D042_RETURN_TOLERANCE_PERIODS`] stays unpaired.
+pub const D042_LEAD_FRAMES: usize = 1;
+/// The per-frame tolerance the net return is judged against, in periods: a quarter period,
+/// the same threshold as the §5.5 step rule and the lag-step diagnostic. A catch-up that per
+/// step rounded to one slot (`|Δlag + P| < P/2`) under the first D-039 cut now has to bring the
+/// lag back to within P/4 of its pre-event level: a tightening, never a loosening.
+pub const D042_RETURN_TOLERANCE_PERIODS: f64 = 0.25;
+
 /// Which repeat bar the judge applies to a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,11 +195,12 @@ pub struct Report {
     pub repeat_cap: u32,
     /// The row passed only under D-038 (repeats > 0 within the cap): "partial" in §6.1 terms.
     pub partial: bool,
-    /// Every Δn ≥ 2 step (all rows, as before), split by D-039: `skips_paired` are catch-ups
-    /// matched to a hold within `D039_CATCH_UP_WINDOW`, `skips_unpaired` the rest (a pacer slot
-    /// skip, an NDI send-path drop, a skip with no hold, an over-catch-up). Under the D-038 bar
-    /// the `skips` check is `skips_unpaired == 0`; every other row keeps `skips == 0` (mode A)
-    /// or the B rule on `skips`.
+    /// Every Δn ≥ 2 step (all rows, as before), split by D-039/D-042: `skips_paired` are
+    /// catch-ups inside a matched event (the lag back to its pre-event level across the window,
+    /// within `D039_CATCH_UP_WINDOW` of the last held slot), `skips_unpaired` the rest (a pacer
+    /// slot skip, an NDI send-path drop, a skip with no hold, an over-catch-up, a window that
+    /// never returns). Under the D-038 bar the `skips` check is `skips_unpaired == 0`; every
+    /// other row keeps `skips == 0` (mode A) or the B rule on `skips`.
     pub skips: u32,
     pub skips_paired: u32,
     pub skips_unpaired: u32,
@@ -247,17 +266,25 @@ pub struct LagStep {
 
 /// A D-039 event: a hold of `held_slots` consecutive repeated frames starting at `hold_at`
 /// (frames after warm-up), and the catch-up(s) that brought the lag back. `matched` when the
-/// catch-ups within the window returned exactly the held slots; otherwise the offset persists
-/// (the ratchet ADR 0085 removed) and the held frames stay in the D-040 band.
+/// lag is back to its pre-event level, within the per-frame tolerance, across the event's
+/// window (D-042); otherwise the offset persists (the ratchet ADR 0085 removed) and the held
+/// frames stay in the D-040 band.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub hold_at: usize,
     pub held_slots: u32,
-    /// The catch-ups: (frame, Δn, slots the lag came back by). Δn ≥ 2 is a skip (the page kept
-    /// painting through the hold: the output aired the newest paint and dropped the ones
-    /// between); Δn 1 with the stamp jumping several periods is the exit from a UI-thread stall
-    /// (the page painted nothing while held, so nothing was skipped: a step error, §5.5).
+    /// D-042: the late-stamped neighbour frame before the hold whose sub-period step is part
+    /// of the net return, when the window needed it (`None` when the frames from the hold on
+    /// return by themselves). It is an event frame: out of the D-040 band with the held slots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lead_at: Option<usize>,
+    /// The catch-ups: (frame, Δn, slots the lag has come back by *so far*, net across the
+    /// window). Δn ≥ 2 is a skip (the page kept painting through the hold: the output aired the
+    /// newest paint and dropped the ones between); Δn 1 with the stamp jumping several periods
+    /// is the exit from a UI-thread stall (the page painted nothing while held, so nothing was
+    /// skipped: a step error, §5.5). Every frame after the last held slot with a lag step of its
+    /// own or a skip is listed, and the last entry is the frame the lag is back on.
     pub catch_up_at: Vec<(usize, i64, u32)>,
     pub matched: bool,
 }
@@ -275,66 +302,123 @@ pub enum LagBandRule {
     BetweenEvents,
 }
 
-/// D-039 pairing over the per-frame sequence `pairs` = (judged frame, Δn, Δs, Δlag in µs):
-/// a hold is Δn 0 (consecutive holds extend it); a catch-up is a frame within
-/// `D039_CATCH_UP_WINDOW` frames of the hold's last held slot whose lag comes back by `m ≥ 1`
-/// periods (`m = round(−Δlag / P)`), `m` at most the slots still held; a skip (Δn ≥ 2) pairs
-/// only if it dropped no more frames than the slots it caught up (`Δn − 1 ≤ m`). A skip that
-/// pairs is `skips_paired`; every other Δn ≥ 2 is unpaired (a pacer slot skip or an NDI
-/// send-path drop: the lag does not move; a skip with no hold; an over-catch-up). Returns the
-/// events and the unpaired skip count.
+/// D-039/D-042 pairing over the per-frame sequence `pairs` = (judged frame, Δn, Δs, Δlag in
+/// µs): a hold is Δn 0 (holds within the window extend one event); the event is matched at the
+/// first frame, within `D039_CATCH_UP_WINDOW` frames of the last held slot, where the lag is
+/// back to its pre-event level within `D042_RETURN_TOLERANCE_PERIODS` of a period — summing
+/// every frame's Δlag from the first held slot (D-042: or from the one late-stamped frame
+/// before it, `D042_LEAD_FRAMES`, when the frames from the hold on do not return by
+/// themselves). A skip (Δn ≥ 2) in a matched window is `skips_paired` only if the window's
+/// skips together dropped no more frames than the slots held (`Σ(Δn − 1) ≤ held`); every other
+/// Δn ≥ 2 is unpaired (a pacer slot skip or an NDI send-path drop: the lag does not move; a
+/// skip with no hold; an over-catch-up; a window that never returns). Returns the events and
+/// the unpaired skip count.
 fn pair_events(pairs: &[(usize, i64, f64, f64)], period_us: f64) -> (Vec<Event>, u32) {
+    let tol = period_us * D042_RETURN_TOLERANCE_PERIODS;
+    // The open event: index into `events`, frame of the last held slot, Σ Δlag over the held
+    // slots, the lead candidate (frame, Δlag) and the non-held frames since the first hold.
+    struct Open {
+        i: usize,
+        last_held: usize,
+        hold_sum: f64,
+        lead: Option<(usize, f64)>,
+        tail: Vec<(usize, i64, f64)>,
+    }
     let mut events: Vec<Event> = Vec::new();
     let mut unpaired = 0u32;
-    // The open hold: index into `events`, slots still to catch up, frame of the last held slot.
-    let mut open: Option<(usize, u32, usize)> = None;
+    let mut open: Option<Open> = None;
+    // The previous pair, and the last frame whose Δlag a matched event used (a frame's step
+    // counts in at most one event).
+    let mut prev: Option<(usize, i64, f64)> = None;
+    let mut consumed_through: Option<usize> = None;
+    let unmatched = |o: Open, unpaired: &mut u32| {
+        *unpaired += o.tail.iter().filter(|t| t.1 >= 2).count() as u32;
+    };
     for &(j, dn, _, dlag) in pairs {
-        let came_back = (-dlag / period_us).round().max(0.0) as u32;
-        let in_window = |last: usize| j - last <= D039_CATCH_UP_WINDOW;
+        // The window ends D039_CATCH_UP_WINDOW frames after the last held slot.
+        if open
+            .as_ref()
+            .is_some_and(|o| j - o.last_held > D039_CATCH_UP_WINDOW)
+            && let Some(o) = open.take()
+        {
+            unmatched(o, &mut unpaired);
+        }
         if dn == 0 {
-            match open {
-                Some((i, left, last)) if in_window(last) => {
-                    events[i].held_slots += 1;
-                    open = Some((i, left + 1, j));
+            match &mut open {
+                Some(o) => {
+                    events[o.i].held_slots += 1;
+                    o.hold_sum += dlag;
+                    o.last_held = j;
                 }
-                _ => {
+                None => {
+                    let lead = prev
+                        .filter(|&(pj, pdn, pdlag)| {
+                            j - pj <= D042_LEAD_FRAMES
+                                && pdn == 1
+                                && pdlag.abs() > tol
+                                && pdlag.abs() < period_us
+                                && consumed_through.is_none_or(|c| pj > c)
+                        })
+                        .map(|(pj, _, pdlag)| (pj, pdlag));
                     events.push(Event {
                         hold_at: j,
                         held_slots: 1,
                         ..Event::default()
                     });
-                    open = Some((events.len() - 1, 1, j));
+                    open = Some(Open {
+                        i: events.len() - 1,
+                        last_held: j,
+                        hold_sum: dlag,
+                        lead,
+                        tail: Vec::new(),
+                    });
                 }
             }
+            prev = Some((j, dn, dlag));
             continue;
         }
-        let skipped = if dn >= 2 { (dn - 1) as u32 } else { 0 };
-        let paired = match open {
-            Some((i, left, last))
-                if in_window(last)
-                    && came_back >= 1
-                    && came_back <= left
-                    && skipped <= came_back =>
-            {
-                events[i].catch_up_at.push((j, dn, came_back));
-                if came_back == left {
-                    events[i].matched = true;
-                    open = None;
-                } else {
-                    open = Some((i, left - came_back, last));
+        match &mut open {
+            None => {
+                if dn >= 2 {
+                    unpaired += 1;
                 }
-                true
             }
-            _ => false,
-        };
-        if dn >= 2 && !paired {
-            unpaired += 1;
+            Some(o) => {
+                o.tail.push((j, dn, dlag));
+                let strict = o.hold_sum + o.tail.iter().map(|t| t.2).sum::<f64>();
+                let lead = if strict.abs() <= tol {
+                    None
+                } else {
+                    o.lead.filter(|l| (strict + l.1).abs() <= tol)
+                };
+                if strict.abs() <= tol || lead.is_some() {
+                    let dropped: u32 = o.tail.iter().map(|t| (t.1 - 1).max(0) as u32).sum();
+                    let e = &mut events[o.i];
+                    if dropped <= e.held_slots {
+                        e.lead_at = lead.map(|l| l.0);
+                        let mut returned = -lead.map_or(0.0, |l| l.1);
+                        for &(tj, tdn, tdlag) in &o.tail {
+                            returned -= tdlag;
+                            if tdn >= 2 || tdlag < -tol || tj == j {
+                                let slots = (returned / period_us).round().max(0.0) as u32;
+                                e.catch_up_at.push((tj, tdn, slots));
+                            }
+                        }
+                        e.matched = true;
+                        consumed_through = Some(j);
+                        open = None;
+                    } else if let Some(o) = open.take() {
+                        // The lag is back, but a skip dropped more than was held: an
+                        // over-catch-up, unpaired.
+                        unmatched(o, &mut unpaired);
+                    }
+                }
+            }
         }
-        if let Some((_, _, last)) = open
-            && !in_window(last)
-        {
-            open = None;
-        }
+        prev = Some((j, dn, dlag));
+    }
+    if let Some(o) = open {
+        unmatched(o, &mut unpaired);
     }
     (events, unpaired)
 }
@@ -432,27 +516,29 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     r.skips_unpaired = unpaired;
     r.skips_paired = r.skips - unpaired;
     r.events_total = events.len();
-    // Frames inside a matched event: the held slot(s) up to (not including) the last catch-up,
-    // which is the frame the lag is back on. D-040 leaves these out of the judged band.
+    // Frames inside a matched event: from the lead frame (D-042) or the first held slot up to
+    // (not including) the last catch-up, which is the frame the lag is back on. D-040 leaves
+    // these out of the judged band.
     let mut in_event = vec![false; rows.len()];
     for e in &events {
         if e.matched
             && let Some(&(end, _, _)) = e.catch_up_at.last()
         {
-            for f in in_event.iter_mut().take(end).skip(e.hold_at) {
+            let start = e.lead_at.unwrap_or(e.hold_at);
+            for f in in_event.iter_mut().take(end).skip(start) {
                 *f = true;
             }
         }
     }
-    // Diagnostic (not judged): step errors that are an event's own catch-up (a Δn 1 exit from
-    // a UI-thread stall has Δs = (held + 1)·P; a skip with Δs ≠ Δn·P likewise). The step rule
-    // itself is unchanged by D-039/D-040.
+    // Diagnostic (not judged): step errors that are an event's own frame other than a hold (a
+    // Δn 1 exit from a UI-thread stall has Δs = (held + 1)·P; a skip with Δs ≠ Δn·P likewise;
+    // the D-042 lead frame's late stamp). The step rule itself is unchanged by D-039/D-040/D-042.
     r.step_errors_in_events = step_error_at
         .iter()
         .filter(|&&j| {
             events
                 .iter()
-                .any(|e| e.catch_up_at.iter().any(|&(at, _, _)| at == j))
+                .any(|e| e.lead_at == Some(j) || e.catch_up_at.iter().any(|&(at, _, _)| at == j))
         })
         .count() as u32;
     r.events = events.into_iter().take(64).collect();

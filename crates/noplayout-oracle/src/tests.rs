@@ -182,6 +182,46 @@ fn model(
             // Frames 500..=505 now carry 499..=504's content: one hold at 500 and the lag a
             // period high until 506, where the original content resumes (dn 2 at 506).
         }
+        // Trace row 2's 475/476/477 (D-042): the paint before the hold is stamped 9.4 ms late
+        // (a Δn 1 frame, lag −9.4), it is held once (+P, the same late stamp), then a dn 2
+        // catch-up to the next on-time paint (−P + 9.4). Per step the catch-up comes back 0
+        // slots; across 499–501 the lag is back exactly.
+        Some("split-lead") => {
+            rows[warm + 499].2 += 9_400_000;
+            rows[warm + 500].1 = rows[warm + 499].1;
+            rows[warm + 500].2 = rows[warm + 499].2;
+        }
+        // The split on the other side: one hold, then a dn 2 catch-up to a paint stamped 9.4 ms
+        // late (over-returns by 9.4), then the next on-time paint (+9.4): back at 502.
+        Some("split-trail") => {
+            rows[warm + 500].1 = rows[warm + 499].1;
+            rows[warm + 500].2 = rows[warm + 499].2;
+            rows[warm + 501].2 += 9_400_000;
+        }
+        // A hold whose dn 2 catch-up brings the lag back only `back` ms of the period and the
+        // offset stays: no net return within the window. 8 ms (plainly half) and 12 ms (per
+        // step this rounded to one slot under the first D-039 cut; the residual 4.68 ms is over
+        // the P/4 tolerance).
+        Some("half-return") | Some("short-return") => {
+            let back = if mutate == Some("half-return") {
+                8_000_000
+            } else {
+                12_000_000
+            };
+            rows[warm + 500].1 = rows[warm + 499].1;
+            rows[warm + 500].2 = rows[warm + 499].2;
+            let period_ns = 1_000_000_000i128 * i128::from(den) / i128::from(num);
+            for r in &mut rows[warm + 501..] {
+                r.2 -= period_ns - back;
+            }
+        }
+        // A dropped frame directly before a hold: the lag is at its level again after the hold,
+        // but the frame before the hold is a skip, not a late-stamped neighbour, so D-042's lead
+        // does not apply: the skip is unpaired, the hold unmatched.
+        Some("drop-then-hold") => {
+            rows[warm + 499].1 = rows[warm + 500].1;
+            rows[warm + 499].2 = rows[warm + 500].2;
+        }
         _ => {}
     }
     rows.iter()
@@ -386,6 +426,7 @@ fn d039_pairs_holds_with_their_catch_up_skips() {
         r.events[0],
         Event {
             hold_at: 500,
+            lead_at: None,
             held_slots: 1,
             catch_up_at: vec![(501, 2, 1)],
             matched: true,
@@ -403,6 +444,7 @@ fn d039_pairs_holds_with_their_catch_up_skips() {
         r.events[0],
         Event {
             hold_at: 500,
+            lead_at: None,
             held_slots: 2,
             catch_up_at: vec![(502, 3, 2)],
             matched: true,
@@ -430,6 +472,7 @@ fn d039_pairs_holds_with_their_catch_up_skips() {
         r.events[0],
         Event {
             hold_at: 500,
+            lead_at: None,
             held_slots: 2,
             catch_up_at: vec![(502, 1, 2)],
             matched: true,
@@ -478,6 +521,118 @@ fn d039_pairs_holds_with_their_catch_up_skips() {
     );
 }
 
+/// D-042 (Caleb, main db5ddd3): the pairing reads the net lag return across the event window.
+/// Trace row 2's 475/476/477 shape — a late-stamped neighbour before the hold splits the
+/// return — pairs as one event, with the lead frame in it; a split on the trailing side pairs
+/// at the frame the lag is back on; a lone skip, a skip whose window never returns to the
+/// pre-event level (8 ms of 16.7 back; 12 ms back, which the first cut's per-step rounding
+/// paired) and a drop directly before a hold stay unpaired.
+#[test]
+fn d042_pairs_on_the_net_lag_return_across_the_event_window() {
+    use crate::analyze::{D042_LEAD_FRAMES, D042_RETURN_TOLERANCE_PERIODS};
+    let tcs = |f: &[Observed]| f.iter().map(|f| f.tc_100ns).collect::<Vec<_>>();
+    let s = spec(Mode::A, 60000, 1001);
+    let run = |m: &str| {
+        let f = model(60000, 1001, (60000, 1001), (1, 2), Some(m));
+        analyze(&s, &f, &tcs(&f))
+    };
+    const { assert!(D042_LEAD_FRAMES == 1) };
+    assert!((D042_RETURN_TOLERANCE_PERIODS - 0.25).abs() < 1e-12);
+
+    // 475/476/477: −9.4 (Δn 1), +P (hold), −P + 9.4 (Δn 2). Per step the catch-up came back 0
+    // slots; the strict window (from the hold) is +9.4 ms off; with the lead frame it is 0.
+    let r = run("split-lead");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (1, 1, 1, 0),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 1);
+    assert_eq!(
+        r.events[0],
+        Event {
+            hold_at: 500,
+            lead_at: Some(499),
+            held_slots: 1,
+            catch_up_at: vec![(501, 2, 1)],
+            matched: true,
+        }
+    );
+    // The lead frame and the held slot are the event's frames: out of the between-events band.
+    assert!((r.lag_band_ms - 16.683).abs() < 0.05, "{}", r.lag_band_ms);
+    assert!(r.lag_band_between_events_ms < 1.0, "{r:?}");
+    // The late stamp (499) and the catch-up (501) are both step errors, both the event's own:
+    // the §5.5 step rule is not relaxed.
+    assert_eq!((r.step_errors, r.step_errors_in_events), (2, 2), "{r:?}");
+
+    // Trailing split: hold, dn 2 to a late-stamped paint (−P − 9.4), then on time (+9.4).
+    let r = run("split-trail");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (1, 1, 1, 0),
+        "{r:?}"
+    );
+    assert_eq!(
+        r.events[0],
+        Event {
+            hold_at: 500,
+            lead_at: None,
+            held_slots: 1,
+            catch_up_at: vec![(501, 2, 2), (502, 1, 1)],
+            matched: true,
+        }
+    );
+    assert!(r.lag_band_between_events_ms < 1.0, "{r:?}");
+    assert_eq!((r.step_errors, r.step_errors_in_events), (2, 2), "{r:?}");
+
+    // A lone skip (no hold in its window) stays unpaired.
+    let r = run("drop");
+    assert_eq!(
+        (r.skips, r.skips_unpaired, r.events_total),
+        (1, 1, 0),
+        "{r:?}"
+    );
+
+    // A skip whose window never brings the lag back to its pre-event level stays unpaired and
+    // the hold unmatched: half way back, and 12 ms back (round(12 / 16.7) = 1 slot per step,
+    // which the first D-039 cut paired; the 4.68 ms residual is over the P/4 tolerance).
+    for m in ["half-return", "short-return"] {
+        let r = run(m);
+        assert_eq!(
+            (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+            (1, 1, 0, 1),
+            "{m}: {r:?}"
+        );
+        assert_eq!(r.events_total, 1, "{m}");
+        assert!(!r.events[0].matched, "{m}: {r:?}");
+        assert!(r.events[0].catch_up_at.is_empty(), "{m}: {r:?}");
+        // The offset persists (and the hold is in): the band shows it under both rules.
+        assert!(
+            (r.lag_band_between_events_ms - 16.683).abs() < 0.05,
+            "{m}: {r:?}"
+        );
+        let left = if m == "half-return" { 8.683 } else { 4.683 };
+        assert!((r.lag_band_p01_p99_ms - left).abs() < 0.05, "{m}: {r:?}");
+    }
+
+    // A drop directly before a hold: the lag is back at its level after the hold, but the frame
+    // before the hold is a skip, not a late-stamped Δn 1 neighbour, so it is no lead; the skip
+    // is unpaired and the hold has no catch-up.
+    let r = run("drop-then-hold");
+    assert_eq!(
+        (r.repeats, r.skips, r.skips_paired, r.skips_unpaired),
+        (1, 1, 0, 1),
+        "{r:?}"
+    );
+    assert_eq!(r.events_total, 1);
+    assert!(!r.events[0].matched, "{r:?}");
+    assert_eq!(r.events[0].lead_at, None, "{r:?}");
+    assert!(
+        (r.lag_band_between_events_ms - 16.683).abs() < 0.05,
+        "{r:?}"
+    );
+}
+
 /// D-039/D-040 at the bar: on the macOS arm64 judge the D-038 first-air row passes with
 /// paired catch-ups and the band between events; an unpaired skip of any kind still fails
 /// `skips`, and a hold that never catches up, a dropped frame or a late paint stamp (no event)
@@ -512,16 +667,41 @@ fn d039_d040_apply_to_the_d038_row_only() {
     assert!(!r.pass, "{r:?}");
 
     // Unpaired skips fail `skips` under every bar.
-    for m in ["over", "drop", "late-catch-up"] {
+    for m in [
+        "over",
+        "drop",
+        "late-catch-up",
+        "half-return",
+        "short-return",
+        "drop-then-hold",
+    ] {
         let r = run(m);
         assert!(has(&r, "skips"), "{m}: {r:?}");
         assert!(!r.pass, "{m}: {r:?}");
     }
     // A persisting offset (unmatched hold, drop) fails the band under both rules.
-    for m in ["drop", "late-catch-up"] {
+    for m in [
+        "drop",
+        "late-catch-up",
+        "half-return",
+        "short-return",
+        "drop-then-hold",
+    ] {
         let r = run(m);
         assert!(has(&r, "lagBand"), "{m}: {r:?}");
         assert!(r.lag_band_judged_ms > r.lag_band_limit_ms, "{m}: {r:?}");
+    }
+    // D-042: the split returns are one event each: `repeats`, `skips` and `lagBand` clear on
+    // the D-038 row; the late stamps are still step errors (the step rule is not relaxed), so
+    // the row does not pass on them.
+    for m in ["split-lead", "split-trail"] {
+        let r = run(m);
+        assert_eq!(on_macos_arm64, !has(&r, "repeats"), "{m}: {r:?}");
+        assert!(!has(&r, "skips"), "{m}: {r:?}");
+        assert_eq!(on_macos_arm64, !has(&r, "lagBand"), "{m}: {r:?}");
+        assert!(has(&r, "stepErrors"), "{m}: {r:?}");
+        assert_eq!(r.step_errors_in_events, 2, "{m}: {r:?}");
+        assert!(!r.pass, "{m}: {r:?}");
     }
     // A late paint stamp is not an event: it stays in the judged band on either rule.
     let r = run("late-stamp");
