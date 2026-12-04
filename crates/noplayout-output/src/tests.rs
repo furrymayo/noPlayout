@@ -410,9 +410,73 @@ fn a_blocked_send_is_counted_against_the_submit_that_held_the_lane() {
     assert_eq!(*sent.lock().unwrap(), vec![0, 3]);
     assert_eq!(lane.displaced.load(Ordering::Relaxed), 2);
     assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_in_submit.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_waiting.load(Ordering::Relaxed), 0);
     assert_eq!(
         crate::sink::blocked_send_line("ndi-fill-test", Plane::Fill, 0, 123_400_000, 2),
         "noplayout-output: blocked send: lane ndi-fill-test plane fill slot 0 took 123.4 ms, 2 frames displaced"
+    );
+}
+
+/// Slots displaced while the lane's thread is NOT in `submit` (it has not run since its last
+/// one: a late wake) are counted apart from a blocked send, so a run's counters say whether the
+/// SDK held the sender or the sender did not get the CPU (S1b run 4, 1080p59.94 B: 3 displaced,
+/// no blocked-send line). Here the thread does not exist yet when three slots arrive.
+#[test]
+fn slots_displaced_before_the_lane_takes_are_a_late_wake_not_a_blocked_send() {
+    struct Fast(Arc<Mutex<Vec<u64>>>);
+    impl FrameSink for Fast {
+        fn submit(&mut self, _plane: Plane, s: &Snapshot) -> std::io::Result<()> {
+            self.0.lock().unwrap().push(s.k);
+            Ok(())
+        }
+    }
+    let counters = Arc::new(Counters::default());
+    let lane = Arc::new(Lane::new("ndi-fill-test"));
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let meta = PaintMeta {
+        inc: 1,
+        paint_seq: 1,
+        painted_at_ns: 0,
+        width: 1,
+        height: 1,
+        stride: 4,
+    };
+    let px = pacer::single_row(Converted {
+        fill: vec![0; 4],
+        key: Some(vec![0]),
+    });
+    for k in 0..3 {
+        lane.offer(
+            Arc::new(Snapshot::new(
+                k,
+                0,
+                meta,
+                false,
+                px.clone(),
+                1,
+                counters.clone(),
+            )),
+            &counters,
+        );
+    }
+    let h = lane
+        .spawn(Plane::Fill, Box::new(Fast(sent.clone())), None)
+        .unwrap();
+    let t = std::time::Instant::now();
+    while sent.lock().unwrap().is_empty() && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    lane.stop();
+    h.join().unwrap().unwrap();
+    assert_eq!(*sent.lock().unwrap(), vec![2]);
+    assert_eq!(lane.displaced.load(Ordering::Relaxed), 2);
+    assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_waiting.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_in_submit.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        crate::sink::late_wake_line("ndi-fill-test", Plane::Fill, 2, 51_200_000, 2),
+        "noplayout-output: late lane wake: lane ndi-fill-test plane fill slot 2 waited 51.2 ms, 2 frames displaced before take"
     );
 }
 

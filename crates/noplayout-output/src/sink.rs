@@ -191,6 +191,13 @@ pub struct Lane {
     pub displaced: AtomicU64,
     /// `mono_ns` of the last blocked-send line, so a wedged sink logs once a second, not per slot.
     blocked_log_ns: AtomicU64,
+    /// Of `displaced`: the share that happened while this lane's thread was inside `submit`
+    /// (the SDK's send call held it) …
+    pub displaced_in_submit: AtomicU64,
+    /// … and the share that happened while the thread was between submits, waiting in `take`
+    /// (it was not blocked; it was not running: a scheduling hole or a late wake). S1b run 4's
+    /// 1080p59.94 B row displaced 3 slots with no blocked-send line, so the two are told apart.
+    pub displaced_waiting: AtomicU64,
 }
 
 /// A blocked send: the SDK's send call held the lane's thread while at least one later slot
@@ -201,6 +208,19 @@ pub fn blocked_send_line(label: &str, plane: Plane, k: u64, took_ns: u64, droppe
         "noplayout-output: blocked send: lane {label} plane {} slot {k} took {:.1} ms, {dropped} frame{} displaced",
         plane.label(),
         took_ns as f64 / 1e6,
+        if dropped == 1 { "" } else { "s" },
+    )
+}
+
+/// A late lane wake: slots were offered and displaced while the lane's thread was between
+/// submits (in `take`), so the sender was not in the SDK; `waited_ns` is the time from the end
+/// of its previous submit to this take. Logged by the sender thread, rate-limited with the
+/// blocked-send line.
+pub fn late_wake_line(label: &str, plane: Plane, k: u64, waited_ns: u64, dropped: u64) -> String {
+    format!(
+        "noplayout-output: late lane wake: lane {label} plane {} slot {k} waited {:.1} ms, {dropped} frame{} displaced before take",
+        plane.label(),
+        waited_ns as f64 / 1e6,
         if dropped == 1 { "" } else { "s" },
     )
 }
@@ -288,6 +308,10 @@ impl Lane {
         };
         std::thread::Builder::new().name(name).spawn(move || {
             noplayout_frames::clock::elevate_current_thread();
+            let mut idle_from = noplayout_frames::clock::mono_ns();
+            // `displaced` as of the end of this thread's last submit (0 before the first: slots
+            // displaced before the thread ever ran were displaced while it was not running).
+            let mut displaced_idle = 0u64;
             loop {
                 let snap = match lane.take(IDLE_POLL) {
                     Take::Snap(s) => s,
@@ -300,12 +324,35 @@ impl Lane {
                 let since = noplayout_frames::clock::mono_ns().max(1);
                 lane.in_flight_since.store(since, Ordering::Release);
                 let displaced_before = lane.displaced.load(Ordering::Relaxed);
+                // Slots displaced while this thread was between submits (waiting in `take`):
+                // the sender was not held by the SDK, it was not running. Counted and logged
+                // apart from a blocked send so a run's counters say which one it was.
+                let dropped_waiting = displaced_before.saturating_sub(displaced_idle);
+                if dropped_waiting > 0 {
+                    lane.displaced_waiting
+                        .fetch_add(dropped_waiting, Ordering::Relaxed);
+                    let last = lane.blocked_log_ns.load(Ordering::Relaxed);
+                    if since.saturating_sub(last) >= 1_000_000_000 {
+                        lane.blocked_log_ns.store(since, Ordering::Relaxed);
+                        eprintln!(
+                            "{}",
+                            late_wake_line(
+                                &lane.label,
+                                plane,
+                                snap.k,
+                                since.saturating_sub(idle_from),
+                                dropped_waiting
+                            )
+                        );
+                    }
+                }
                 if let Some(h) = &hook {
                     h(plane, snap.k);
                 }
                 let r = sink.submit(plane, &snap);
                 lane.in_flight_since.store(0, Ordering::Release);
                 let now = noplayout_frames::clock::mono_ns();
+                idle_from = now;
                 let took = now.saturating_sub(since);
                 if took >= crate::pacer::SENDER_SLOW_NS {
                     *lane.slow_done.lock().unwrap_or_else(|p| p.into_inner()) = Some((since, took));
@@ -317,7 +364,10 @@ impl Lane {
                     .displaced
                     .load(Ordering::Relaxed)
                     .saturating_sub(displaced_before);
+                displaced_idle = displaced_before + dropped;
                 if dropped > 0 {
+                    lane.displaced_in_submit
+                        .fetch_add(dropped, Ordering::Relaxed);
                     let last = lane.blocked_log_ns.load(Ordering::Relaxed);
                     if now.saturating_sub(last) >= 1_000_000_000 {
                         lane.blocked_log_ns.store(now, Ordering::Relaxed);

@@ -703,9 +703,25 @@ fn monitor(
                 u64::MAX => "unlocked".to_owned(),
                 us => format!("phase {:.2} ms", us as f64 / 1000.0),
             };
+            // Per lane, the two halves of `submit_blocked`: displaced while the sender was in
+            // the SDK (a blocked send) and displaced while it waited between submits (a late
+            // lane wake); the kit's attribution reads which one a skip was.
+            let displaced: Vec<String> = lanes
+                .get()
+                .iter()
+                .map(|e| {
+                    format!(
+                        "{} {}/{}",
+                        e.plane.label(),
+                        r(&e.lane.displaced_in_submit),
+                        r(&e.lane.displaced_waiting)
+                    )
+                })
+                .collect();
             eprintln!(
                 "noplayout-output: pacer 1 Hz: slots {} held {} skipped {} stale {} late max {} us \
-                 | selector {lock} cut-off {:.2} ms before T_k, relocks {} bursts {} | policy {}",
+                 | selector {lock} cut-off {:.2} ms before T_k, relocks {} bursts {} | policy {} \
+                 | displaced in-submit/waiting {}",
                 r(&stats.slots),
                 r(&stats.held),
                 r(&stats.slots_skipped),
@@ -719,6 +735,7 @@ fn monitor(
                     1 => "time-constraint",
                     _ => "refused",
                 },
+                displaced.join(", "),
             );
         }
     }
