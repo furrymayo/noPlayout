@@ -579,7 +579,7 @@ decision this run drove.
   `report.json`, an `arrival gap:` line in `receiver.log`, `arrivalUs` in `frames.csv`), so the
   next same-host row can be set against `engine.log` for that second. Whether same-host
   `arrivalGaps` counts against the first-air row, and how to separate the receiver host from the
-  sender (the kit's second-machine `RUN-BENCH` interop row), is put to Caleb in ADR 0106 §Decision 5
+  sender (the kit's second-machine `RUN-BENCH` interop row), is put to Caleb in ADR 0106 §Decision 6
   and the card memo; no rule is changed here.
 - **Verdict for the D-038 row as written:** every D-038 bar and every §5.5 A-row threshold is met
   on the guard row (0 repeats, 0 unpaired skips, 0 tc, 0 tears/key mismatch, 0 step errors, band

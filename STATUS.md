@@ -191,7 +191,7 @@ meets every D-038 bar and every §5.5 A-row threshold; its one remaining failure
 the receiver now does (`arrivalGapAt` in `report.json`, `arrival gap:` in `receiver.log`,
 `arrivalUs` in `frames.csv`); whether a same-host arrival gap counts against the first-air row, and
 the second-machine bench (`RUN-BENCH.command`) as the way to separate receiver host from sender, are
-Caleb's call (ADR 0106 §Decision 5; no rule changed). Next mini runs: `RUN-D038-ROW.command` (the
+Caleb's call (ADR 0106 §Decision 6; no rule changed). Next mini runs: `RUN-D038-ROW.command` (the
 10-minute row under the defaults, ~13 min) and `RUN-BENCH.command` when the switcher and a second
 machine are free.
 

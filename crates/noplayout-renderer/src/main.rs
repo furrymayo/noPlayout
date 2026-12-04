@@ -173,7 +173,16 @@ pub struct BeginFrameDue {
     pub issued: AtomicU64,
     /// Pumps deferred because a begin-frame was due inside [`PUMP_GUARD`].
     pub pumps_deferred: AtomicU64,
+    /// Pumps run inside the guard anyway because the last pump was [`PUMP_STARVED`] ago
+    /// (a loaded host; 0 on a healthy row).
+    pub pumps_forced: AtomicU64,
 }
+
+/// The guard never defers a pump past this since the last one: twice the external-pump
+/// fallback (`PUMP_FALLBACK` 33 ms), so paint delivery (inside the pump) is bounded on a host
+/// whose begin-frame thread runs chronically late. On a healthy row a deferral delays a pump by
+/// at most the guard + 0.5 ms, so the bound never fires (`pumps forced` stays 0).
+const PUMP_STARVED: Duration = Duration::from_millis(66);
 
 /// Keep `cef.pump()` (`CefDoMessageLoopWork`) this far away from the next begin-frame
 /// deadline when the guard is on. On macOS a pump holds the UI thread for exactly ~10.0 ms in
@@ -650,15 +659,22 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         last_handled = handled;
         if Instant::now() >= next_pump {
             // A pump can hold this thread ~10 ms; not with a begin-frame due inside the guard.
+            // The guard yields to the external-pump contract: a pump is never deferred past
+            // PUMP_STARVED since the last one (a late begin-frame thread on a loaded host
+            // otherwise keeps `until` at 0 and starves paint delivery — the conformance static
+            // scene's false K2g on the dev box, ADR 0106).
             let until = due.until_next(clock::mono_ns());
-            if until <= pump_guard.as_nanos() as u64
+            let inside_guard = until <= pump_guard.as_nanos() as u64
                 && !pump_guard.is_zero()
-                && !due.due.load(Ordering::Relaxed)
-            {
+                && !due.due.load(Ordering::Relaxed);
+            if inside_guard && last_pump.elapsed() < PUMP_STARVED {
                 due.pumps_deferred.fetch_add(1, Ordering::Relaxed);
                 next_pump =
                     Instant::now() + Duration::from_nanos(until) + Duration::from_micros(500);
             } else {
+                if inside_guard {
+                    due.pumps_forced.fetch_add(1, Ordering::Relaxed);
+                }
                 let t_pump = Instant::now();
                 cef.pump();
                 last_pump = Instant::now();
@@ -673,7 +689,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             eprintln!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
-                 (late max {} us this second, collapsed {}), pump max {} us, pumps deferred {}, \
+                 (late max {} us this second, collapsed {}), pump max {} us, pumps deferred {} forced {}, \
                  late lines suppressed {} @{}",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
@@ -685,6 +701,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 due.collapsed.load(Ordering::Relaxed),
                 std::mem::take(&mut pump_max_this_second).as_micros(),
                 due.pumps_deferred.load(Ordering::Relaxed),
+                due.pumps_forced.load(Ordering::Relaxed),
                 late_lines.as_mut().map_or(0, LateLines::take_suppressed),
                 utc_ms(),
             );

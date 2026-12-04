@@ -102,21 +102,32 @@ whose meaning on a same-host run ADR 0094 itself qualifies.
 
 1. **`PUMP_GUARD` is on by default.** `NOPLAYOUT_CEF_PUMP_GUARD_US` unset → 10,500 µs; `0` → off;
    another number → that guard; junk → the default with a note (before: junk silently turned the
-   guard off). The 1 Hz stats line keeps `pumps deferred`.
-2. **Kit tokens:** `+noguard` turns the guard off for an A/B; `+guard` stays as the explicit on
+   guard off). The 1 Hz stats line keeps `pumps deferred` and gains `forced`.
+2. **The guard yields to the external-pump contract: `PUMP_STARVED` = 66 ms** (twice
+   `PUMP_FALLBACK`). A pump is never deferred past 66 ms since the last one, whatever the guard
+   says. Found by the conformance lanes on the dev box the first time the default flipped:
+   `recovery/static-scene` raised a false K2g (last paint 366 ms ago, probe unanswered 260 ms)
+   while every lane's pacer ran 55–76 ms late under the four parallel lanes. With a chronically
+   late begin-frame thread the announced deadline is already past, `until` reads 0 for the whole
+   lateness, and the unbounded guard deferred every pump — and paint delivery with it. On a
+   healthy row a deferral delays a pump by at most the guard + 0.5 ms (last pump ≤ 44 ms old), so
+   the bound never fires; `pumps forced` in the stats line counts when it does, and a non-zero
+   count on a measurement row is itself a finding (the host was starving the renderer).
+3. **Kit tokens:** `+noguard` turns the guard off for an A/B; `+guard` stays as the explicit on
    (so earlier results' variant labels still read correctly, and every row's `cefPumpGuardUs`
    records what ran). `RUN-S1B-GUARD-AB.command` runs `tc-pacer+pin+noguard` then
    `tc-pacer+pin+guard`. New `RUN-D038-ROW.command`: the D-038 row alone under the defaults, ~13
    minutes, the cheapest evidence row after a build change.
-3. **The receiver places every arrival gap** (option 4). No threshold, rule or row changes;
+4. **The receiver places every arrival gap** (option 4). No threshold, rule or row changes;
    `rejudge-d039.py` ignores the new column.
-4. **Pass criteria for this ADR** (what the next mini run must show, under the defaults): the D-038
+5. **Pass criteria for this ADR** (what the next mini run must show, under the defaults): the D-038
    row (10 minutes, 35,964 judged frames) with `repeats ≤ 3` (target 0), `skipsUnpaired 0`,
    `timecodeErrors 0`, `tears 0`, `keyMismatch 0`, `stepErrors 0`, `lagBandBetweenEventsMs ≤ 4.17`,
    `alphaRoundTripErrors 0`, and no held slot of the new kind (a hold with the begin-frame on time
    and `paints = issued`, ADR 0104 decision 5). If `arrivalGaps` is non-zero, its `arrivalGapAt`
-   entries name the time and the attribution says what else happened in that second.
-5. **Not decided here:** whether same-host `arrivalGaps` counts against the first-air row. Caleb's
+   entries name the time and the attribution says what else happened in that second. The
+   renderer's `pumps forced` stays 0 for the row (the starvation bound never fired).
+6. **Not decided here:** whether same-host `arrivalGaps` counts against the first-air row. Caleb's
    options: (a) keep the row as ADR 0094 wrote it and use the second-machine bench to separate the
    receiver host from the sender (recommended; no rule changes); (b) same-host S1b rows report
    `arrivalGaps` as informational, as the fault tests do (a rule change for Caleb); (c) option 6.

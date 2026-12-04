@@ -89,7 +89,7 @@ RE_LATE = re.compile(
     r"pump (\d+) ms ago(?: took (\d+) us)?")
 RE_RSTATS = re.compile(
     r"noplayout-renderer: stats: paints (\d+), dropped (\d+), .*begin-frames issued (\d+) \(late max (\d+) us this second, collapsed (\d+)\), "
-    r"(?:pump max (\d+) us, )?(?:pumps deferred (\d+), )?late lines suppressed (\d+) @(\d+)")
+    r"(?:pump max (\d+) us, )?(?:pumps deferred (\d+)(?: forced \d+)?, )?late lines suppressed (\d+) @(\d+)")
 UTC_OFFSET_H = float(sys.argv[sys.argv.index("--utc-offset") + 1]) if "--utc-offset" in sys.argv else -5.0
 
 
