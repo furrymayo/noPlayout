@@ -337,3 +337,15 @@ the pump's idle wait, as diagnosed above. In run 4 the D-038 row (10 minutes, 35
 5's pump guard on the real row is the next kit run (`RUN-S1B-GUARD-AB.command`); if the guard
 does not take the late stamps out, the step rule and the band for the D-038 row are Caleb's
 call (the open question of the first amendment), and the row fails as written until then.
+
+**Run 6 (kit `m1-157`, the D-038 row under the ADR 0106 defaults, 2026-12-04) sharpens the open
+question:** the row meets every bar D-038/D-039/D-040/D-042 name (2 repeats in one matched event, 0
+unpaired skips, 0 tc, between-events band 1.73 ms, 0 arrival gaps, alpha clean) and fails **only** on
+`stepErrors` 1 = `stepErrorsInEvents` 1, the counted event's own catch-up. A catch-up out of a hold
+is a §5.5 step error by construction when the lag returns in one frame (Δs − Δn·P = held·P > P/4),
+whichever shape it takes (run 4's Δn 2 skip @1669, run 6's Δn 1 stamp jump @546), so with the count
+as written a D-038 event fails the row through the step rule and the ≤ 3 cap is in practice met only
+by 0 events. D-040 already leaves "each counted event's own step" out of the band; whether the
+step-rule *count* on the D-038 row follows it (`stepErrors − stepErrorsInEvents`, every other row as
+written) is put to Caleb in the card memo. Nothing is changed by this note. Numbers in
+`S1b-receiver-pacing.md` §"Reference run 6".

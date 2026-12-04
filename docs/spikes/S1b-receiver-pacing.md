@@ -585,3 +585,65 @@ decision this run drove.
   on the guard row (0 repeats, 0 unpaired skips, 0 tc, 0 tears/key mismatch, 0 step errors, band
   1.72 ≤ 4.17, alpha clean); it fails the one ADR 0094 receiver-only row (`arrivalGaps`). The
   10-minute row under the new defaults is `RUN-D038-ROW.command` (~13 min).
+
+### Reference run 6 (`RUN-D038-ROW`): M2 Mac mini, 2026-12-04, kit `m1-157-g312f2ab`, the D-038 row under the defaults
+
+`RUN-D038-ROW.command`, Aqua, `REFERENCE=1`, 2026-12-04T14:55Z (results folder
+`<host>-20261204T145544Z`, mini booted 17 minutes earlier): the D-038 row (1080p59.94 A, 10 minutes,
+35,964 judged frames) under `tc-pacer+pin` with the renderer's defaults after ADR 0106 (pump guard on
+at 10,500 µs, `PUMP_STARVED` 66 ms), D-036 references first. Results
+`m2-timing-m2mini-20261204T145544Z.{json,log}`, attribution
+`s1b-attribution-m2mini-20261204T145544Z.{json,txt}`, exact re-judge from `frames.csv`
+`s1b-rejudge-d042-m2mini-20261204T145544Z.md`, the row's `frames.csv` (gzip, with `arrivalUs`).
+
+| row | repeats (cap 3) | skips paired / unpaired | events | tc | step errors (on event frames) | band whole → between events (4.17) | arrival gaps (max) | alpha | output | renderer | failures |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `tc-pacer+pin` (guard on) | **2** | 0 / 0 | 1 matched (hold @543 ×2 → catch-up @546, Δn 1, lag back 2 periods) | 0 | **1 (1)** | 34.5 → **1.73** | **0** (21.6 ms) | 0 errors of 539,460, ref deviation 2e-14 LSB | held 2, superseded 1, skipped 0, blocked 0, displaced 0/0, late max 7 µs | 0 late begin-frame lines (1 Hz late max 1.59 ms), 36,058 begin-frames / 36,045 paints, pumps deferred 548 forced 0, pump max 10.1 ms | **stepErrors only** |
+
+- **The one event, placed.** Wall clock 14:56:20.2Z, active renderer launch+13.7 s, page+11.1 s,
+  judged frame 543 (9.1 s into the judged window). `frames.csv`: slot 542 carries page frame 665
+  (stamp 11240.3 ms); 543 and 544 hold 665 (lag +16.7, +33.4 ms); 545 carries 666 (stamp 11256.9 ms,
+  one period after 665, so its `rAF` ran on time and the frame reached `OnPaint` two slots late, lag
+  still +33.4); 546 carries 667 (stamp 11306.5 ms, **three periods** after 666: no `rAF` ran for the
+  two begin-frames issued while 666 was in flight) and the lag is back (−32.9 ms, Δn 1). The judge
+  reads 546 as the event's catch-up (D-042 net return 2 periods, matched) and, by the §5.5 step rule
+  as written, as a `stepErrors` count (Δn 1 with Δs = 3P): `stepErrorsInEvents` 1 = `stepErrors` 1.
+- **Cause: (a) late paint inside Chromium's pipeline; nothing on our side moved.** For the second
+  containing the hold the active renderer's stats line reads `begin-frames issued 718 (+60, late max
+  529 µs this second)`, `paints 705 (+58)`, `pump max 10048 µs`, `pumps deferred 48 (+1) forced 0`:
+  sixty begin-frames went out on time, fifty-eight paints came back. The pacer: `late max 0 µs`,
+  `skipped 0`, `submit_blocked 0`. The engine log has no other line in that second (no probe, no
+  blocked send, no lane wake, standby renderer at its 10 paints/s). The attribution's four cause
+  columns: 3 late paint (the two held slots and their catch-up) / 0 / 0 / 0, 0 unattributed.
+  Compare run 4's event: the same two-slot hold on the now-removed t+30 s maintenance task, caught
+  up by a Δn 2 skip (the page painted through the hold); that row failed on the 15 s cadence as well.
+  This one is at page+11.1 s, a time no earlier row has an
+  event at (run 5's guard row: 0 events in 10 minutes), and this run has no Chromium trace, so the task
+  is not named. Not the 15 s cadence (page+11.1 ≠ 14.1 mod 15, and the guard row has no late
+  begin-frame at all) and not the 30 s task.
+- **The guard did not cause the miss.** A deferral re-arms the pump at `until + 500 µs`, i.e. just
+  after the begin-frame it was protecting, so one deferral can delay a paint's delivery by at most the
+  guard window (≤ 11 ms, well under one slot) and never by two slots (33 ms); the row's 548 deferrals
+  (about one per second, the loop's natural `PUMP_FALLBACK` beat against the 16.7 ms begin-frame
+  grid) produced 0 held slots in the other 599 seconds, and the hold second's count (+1) is the quiet
+  seconds' rate; `forced 0` says the `PUMP_STARVED` bound never engaged, so paint delivery was never
+  starved. What the stats cannot do is timestamp that one deferral against frame 543 (the counter is
+  cumulative, printed at 1 Hz); the bound argument stands on its own. If a per-deferral timestamp is
+  wanted it is a one-line addition to the renderer's late-lines channel, not done here.
+- **Every bar D-038 / D-039 / D-040 / D-042 / D-043 name is met:** repeats 2 ≤ 3 in one event, 0
+  unpaired skips, 0 tc, 0 tears, 0 key mismatch, 0 `fillKeyTcMismatch`, alpha 0 errors, between-events
+  band 1.73 ≤ 4.17, 0 arrival gaps on this (same-host) row, 0 disconnects. **The row fails as written
+  on `stepErrors` 1, and that one step error is the counted event's own catch-up frame** (`stepErrorsInEvents`
+  1). D-040 excludes "each counted event's own step" from the band; the §5.5 step-rule *count* was left
+  as written (ADR 0104 first amendment, flagged there as the open question). Whether the count follows
+  the band on the D-038 row is Caleb's call, put in the card memo with these numbers; no rule is changed
+  here. The point the question turns on: **a catch-up out of a hold is a §5.5 step error by
+  construction whenever the lag returns in one frame** (the page stamp advanced `held` periods more
+  than the output did: Δs − Δn·P = held·P ≥ P > P/4), whichever shape it takes — run 4's Δn 2 skip
+  @1669 (`stepErrorsInEvents` 1 of 6) and run 6's Δn 1 stamp jump @546 (1 of 1) both count. So with the
+  step-rule count as written, a D-038 event whose return lands in one frame fails the row through
+  `stepErrors`, and the ≤ 3 cap can in practice only be met by a row with 0 events; run 6 is the first
+  row where that is the *only* failing check.
+- **Arrival gaps:** 0 in ten minutes on the same host (max gap 21.6 ms = 1.3 periods), with the new
+  placement in force (`arrivalGapAt []`). Per D-043 the D-038 row's `arrivalGaps` verdict is taken
+  from the `RUN-BENCH` second-machine interop row, still owed.

@@ -195,6 +195,20 @@ Caleb's call (ADR 0106 §Decision 6; no rule changed). Next mini runs: `RUN-D038
 10-minute row under the defaults, ~13 min) and `RUN-BENCH.command` when the switcher and a second
 machine are free.
 
+**Kit m1-157 run 6, `RUN-D038-ROW` (Caleb, 2026-12-04; `S1b-receiver-pacing.md` §"Reference run 6").**
+The D-038 row, 10 minutes under the defaults (guard on): **2 repeats in one matched event** (hold @543
+×2 at page+11.1 s → Δn 1 catch-up @546, stamp jumped 3 periods), 0 unpaired skips, 0 tc, 0 tears, 0
+key mismatch, between-events band 1.73 ms, **0 arrival gaps**, alpha 0 errors of 539,460. The event is a
+late paint inside Chromium (60 begin-frames issued on time that second, 58 paints back; pacer, lane and
+send clean; `pumps forced 0`, one deferral at the quiet seconds' rate, so the guard did not cause it;
+no trace, task not named). **The row fails as written on `stepErrors` 1 only, and that step error is the
+counted event's own catch-up frame** — a catch-up out of a hold is a §5.5 step error by construction
+when the lag returns in one frame, so with the count as written the ≤ 3 cap is in practice reachable
+only with 0 events. Whether the §5.5 step-rule count follows D-040 (judged between events on the D-038
+row) is Caleb's call, in the card memo; no rule changed. D-043 (Caleb, 2026-12-04): same-host
+`arrivalGaps` stays as written; the D-038 row's arrival-gap verdict comes from the `RUN-BENCH`
+second-machine interop row, still owed.
+
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last
 held slot where the lag is back to its pre-event level within P/4, summing every frame's step
