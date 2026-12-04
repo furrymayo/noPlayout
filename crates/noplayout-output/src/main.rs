@@ -298,7 +298,9 @@ fn run() -> Result<ExitCode, String> {
     }
 
     // NDI (M2-D3, M2-D4): detect the runtime now and report it; senders come with
-    // `ConfigureOutput`.
+    // `ConfigureOutput`. Written straight to the up channel, not through the event forwarder
+    // thread, so the report is on the wire before the first Pong (the engine and the control
+    // test read it at start; through the forwarder it could land after Pongs on a loaded host).
     let mut ndi = ndi_sink::NdiState::new(
         Arc::new(noplayout_ndi::Grafton::new()),
         opts.rate,
@@ -308,7 +310,7 @@ fn run() -> Result<ExitCode, String> {
         fault,
         pacer.block_k.clone(),
     );
-    let _ = ev_tx.send(ndi.detect());
+    let _ = up_tx.send(Up::Event(ndi.detect()));
 
     let mut rx = &*stream;
     let mut last_ping = std::time::Instant::now();
