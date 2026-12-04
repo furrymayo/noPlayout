@@ -71,7 +71,14 @@ RE_STATS = re.compile(
     r"last_paint_seq: (\d+)")
 RE_PACER = re.compile(
     r"pacer 1 Hz: slots (\d+) held (\d+) skipped (\d+) stale (\d+) late max (\d+) us \| selector "
-    r"(?:phase (-?[\d.]+) ms|unlocked) cut-off ([\d.]+) ms before T_k, relocks (\d+) bursts (\d+) \| policy")
+    r"(?:phase (-?[\d.]+) ms|unlocked) cut-off ([\d.]+) ms before T_k, relocks (\d+) bursts (\d+) \| policy"
+    r"(?: [a-z-]+ \| displaced in-submit/waiting ([^\n]*))?")
+# The output lane's own account of a `submit_blocked` increment (sink.rs): the SDK's send call
+# held the thread (blocked send) or the thread was between submits and did not run (late lane
+# wake). Both ≤ 1/s per lane; kits before m1-142 write neither and no 1 Hz split.
+RE_LANE = re.compile(
+    r"noplayout-output: (blocked send|late lane wake): lane (\S+) plane (\w+) "
+    r"slot (\d+) (?:took|waited) ([\d.]+) ms, (\d+) frames? displaced")
 RE_DUMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z\s+WARN .*DumpComplete \{ frames: (\d+) \}")
 RE_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Chromium's own stderr: [pid:tid:mmdd/HHMMSS.uuuuuu:LEVEL:file(line)] message (local time).
@@ -91,10 +98,16 @@ def ts(s):
 
 
 def parse_log(path):
-    stats, pacer, dump, cef, late, rstats = [], [], None, [], [], []
+    stats, pacer, dump, cef, late, rstats, lane = [], [], None, [], [], [], []
     year = None
     for line in open(path, errors="replace"):
         line = RE_ANSI.sub("", line)
+        m = RE_LANE.search(line)
+        if m:
+            # Unstamped stderr; placed at the latest `output stats` stamp seen before it (≤ 1 s early).
+            lane.append(dict(t=stats[-1]["t"] if stats else None, kind=m.group(1), lane=m.group(2),
+                             plane=m.group(3), slot=int(m.group(4)), ms=float(m.group(5)), dropped=int(m.group(6))))
+            continue
         m = RE_LATE.search(line)
         if m:
             late.append(dict(t=int(m.group(2)) / 1000.0, late_us=int(m.group(1)), handled_ms=int(m.group(3)),
@@ -119,7 +132,7 @@ def parse_log(path):
             g = m.groups()
             pacer.append(dict(slots=int(g[0]), held=int(g[1]), skipped=int(g[2]), stale=int(g[3]),
                               late_max=int(g[4]), phase=g[5], cutoff=float(g[6]), relocks=int(g[7]),
-                              bursts=int(g[8])))
+                              bursts=int(g[8]), displaced=(g[9] or "").strip() or None))
         m = RE_DUMP.search(line)
         if m:
             dump = (ts(m.group(1)), int(m.group(2)))
@@ -129,7 +142,7 @@ def parse_log(path):
             local = datetime(year, int(mo), int(da), int(hh), int(mi), int(ss), int(us[:6].ljust(6, "0")),
                              tzinfo=timezone.utc).timestamp() - UTC_OFFSET_H * 3600.0
             cef.append(dict(t=local, pid=int(pid), level=lvl, src=src.split("/")[-1], msg=msg[:160]))
-    return stats, pacer, dump, cef, late, rstats
+    return stats, pacer, dump, cef, late, rstats, lane
 
 
 def increments(stats, key):
@@ -150,7 +163,7 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
     else:
         num, den = int(rate_str), 1
     P = den / num * 1000.0  # ms
-    stats, pacer, dump, cef, late, rstats = parse_log(os.path.join(RUN, name, "engine.log"))
+    stats, pacer, dump, cef, late, rstats, lane_lines = parse_log(os.path.join(RUN, name, "engine.log"))
     judged = rep["frames"]
     if anchor_kind == "dump":
         if dump is None:
@@ -260,17 +273,29 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
         # was still in flight when the next snapshot was offered (newest wins, the queued frame
         # dropped: sink.rs `Lane::offer`), so the frames never left the sender = NDI send path.
         skp, blk = at_second(t, "slots_skipped"), at_second(t, "submit_blocked")
+        # The lane's own line for that increment, when the kit writes one (m1-142+): "blocked
+        # send" = the SDK's send call held the thread; "late lane wake" = the thread was between
+        # submits and did not run (not the SDK, the host's scheduling of the sender thread).
+        lane_near = [ln for ln in lane_lines if ln["t"] is not None and abs(ln["t"] - t) <= 2.5]
         if skp:
             cause = "frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake"
+        elif blk and lane_near:
+            kinds = ", ".join(f"{ln['kind']} {ln['plane']} slot {ln['slot']} {ln['ms']:.1f} ms {ln['dropped']} displaced"
+                              for ln in lane_near)
+            where = "NDI send path" if any(ln["kind"] == "blocked send" for ln in lane_near) else \
+                "late lane wake (sender thread not scheduled; not the SDK)"
+            cause = (f"frame entered by a wrong tc step (excluded from lag): submit_blocked +{sum(n for _, _, n in blk)}, "
+                     f"lane says: {kinds} = {where}; pacer slots_skipped 0")
         elif blk:
             cause = ("frame entered by a wrong tc step (excluded from lag): NDI send blocked, submit_blocked +%d "
-                     "(lane send call in flight, queued frames dropped) = NDI send path; pacer slots_skipped 0"
+                     "(lane send call in flight, queued frames dropped) = NDI send path; pacer slots_skipped 0; "
+                     "no lane line (kit before m1-142: blocked send and late lane wake not told apart)"
                      % sum(n for _, _, n in blk))
         else:
             cause = "frame entered by a wrong tc step (excluded from lag): no pacer skip and no blocked send in this second"
         events.append(dict(at=j, t_rel_s=round(t - t0, 1), kind="skip (dn ≥ 2) with no lag step", cause=cause,
                            slots_skipped_inc=skp, submit_blocked_inc=blk, held_inc=at_second(t, "held"),
-                           superseded_inc=at_second(t, "superseded")))
+                           superseded_inc=at_second(t, "superseded"), lane_lines=lane_near))
     events.sort(key=lambda e: e["at"])
     # Chromium stderr events on the row's clock, and which oracle events sit within 1.5 s of one.
     cef_events = [dict(t_rel_s=round(c["t"] - t0, 1), pid=c["pid"], level=c["level"], src=c["src"], msg=c["msg"])
@@ -369,6 +394,11 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
         output=dict(held=held, superseded=superseded, slots_skipped=slots_skipped, submit_blocked=submit_blocked,
                     late_max_us=late_max,
                     stale=stale, relocks=relocks, bursts=bursts,
+                    # m1-142+: per lane "<plane> <in-submit>/<waiting>" at the last 1 Hz line, and the
+                    # lane's own blocked-send / late-lane-wake lines (None/[] on earlier kits).
+                    displaced_split=pacer[-1].get("displaced") if pacer else None,
+                    lane_lines=[dict(t_rel_s=round(ln["t"] - t0, 1) if ln["t"] is not None else None,
+                                     **{k: v for k, v in ln.items() if k != "t"}) for ln in lane_lines],
                     paint_rate_min=round(min(paint_rates), 2) if paint_rates else None,
                     paint_rate_max=round(max(paint_rates), 2) if paint_rates else None,
                     late_growth=late_growth, stats_lines=len(stats), pacer_lines=len(pacer)),
