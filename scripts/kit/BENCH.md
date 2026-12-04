@@ -1,7 +1,8 @@
 # noPlayout M2 bench items (Caleb's desk)
 
 Two hands-on checks from PLAN M2 (task 10 and the done-when), both with `RUN-BENCH.command` on
-the mini. Neither is a timing measurement; run them at any time, with or without a show on.
+the mini, and one measured row, C, on a second Mac (D-043). A and B are not timing measurements;
+run them at any time, with or without a show on.
 Write what you saw as a comment on the Kanban card (or tell Rayleigh) — a photo of the switcher's
 program output on the fringe test is worth more than words.
 
@@ -61,6 +62,52 @@ Second machine with NDI Tools (Studio Monitor) and OBS + DistroAV on the same ne
    pairing in DistroAV" and move on.
 3. Record: receiver app and version, what rendered cleanly, any setting you had to change, and
    the `i` receiver counts you saw.
+
+## C. D-043: the first-air row judged from a second Mac (arrival gaps)
+
+Why: the 10-minute first-air row (1080p59.94, mode A) now passes on the M2 mini, except that its
+receiver ran on the same mini, so a late arrival there could be the mini's own scheduling as
+much as the sender's. Caleb ruled (D-043): the row's arrival-gap verdict comes from a receiver on
+a second machine, where a gap can only be the sender's or the network's. This is that row: the M2
+mini sends, the second Mac mini receives and judges. About 15 minutes, between shows (the sender
+side is a timing measurement: nothing else heavy on the M2 mini while it runs).
+
+What you need: the second Mac mini (Apple silicon; the NDI runtime at `/usr/local/lib/libndi.dylib`,
+the one OBS's NDI plugin uses, is enough) on the same network as the M2 mini. No build: the kit's
+own programs run there.
+
+1. **Copy the kit folder to the second mini**, to the same place, `/Users/Shared/noplayout-kit-m2`.
+   The `results/` folder is not needed. Cleanest, in Terminal on the second mini (replace
+   `<you>@<m2-mini>` with your account and the M2 mini's name; Remote Login must be on there):
+
+       rsync -a --exclude results/ <you>@<m2-mini>.local:/Users/Shared/noplayout-kit-m2/ /Users/Shared/noplayout-kit-m2/
+
+   Any other way works too (Finder file sharing, AirDrop, a USB stick), but then macOS marks the
+   files as downloaded and refuses to open them; clear that once, in Terminal on the second mini:
+
+       xattr -cr /Users/Shared/noplayout-kit-m2; chmod +x /Users/Shared/noplayout-kit-m2/*.command
+
+2. **On the second mini, double-click `RUN-D043-RECEIVER.command` first.** It checks the NDI runtime,
+   then prints `reference: waiting … for "NOPLAYOUT D043 Reference"`. Leave it.
+3. **On the M2 mini, double-click `RUN-D043-SENDER.command`.** It sends the alpha reference for a
+   minute, then starts the engine and plays the test page for 13 minutes. Nothing to do on either
+   machine until both windows print `DONE`. Don't open the `NOPLAYOUT D043` source in OBS or Studio
+   Monitor while it runs (the oracle should be its only receiver; OBS receiving other sources is
+   fine). The receiver picks its source by exact name, so OBS's own output and a bench engine's
+   `NOPLAYOUT Main` are never mistaken for it. If you started the sender first by mistake, the
+   receiver notices, skips the reference and still judges the row (it says so).
+4. **Read the receiver window**: `verdict: pass …; failures […]`, then `arrivalGaps N, max arrival
+   gap … ms, at […]`. `arrivalGaps 0` is the D-043 verdict the row still owes; a gap there is real and
+   its time is listed. Pass on that window means the first-air row is passed, D-043 included.
+5. **Send the results back.** The receiver's folder is
+   `/Users/Shared/noplayout-kit-m2/results/<second-mini>-<UTC>-d043-receiver/` on the second mini
+   (report.json, frames.csv, receiver.log, ref.json, results.json, about 5 MB); copy it into the M2
+   mini's `results/` folder (same `rsync`, the other way round, or any other way) so it can be
+   pulled from there with the sender's folder, `…-d043-sender/`, which is already on the M2 mini.
+
+If the receiver prints `source "NOPLAYOUT D043" not found within 600s`: both machines on the same
+subnet (mDNS)? NDI Access Manager on the second mini can pin the M2 mini's address as a manual
+source. If the sender window says `no NDI runtime`, the runtime moved; tell Rayleigh.
 
 ## If something refuses to start
 
