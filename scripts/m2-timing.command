@@ -23,7 +23,8 @@
 # CEF pump guard, off by default); default `tc-pacer+pin`, the variant S1a run 3 chose (0 slot skips, 0 timecode in all 8 rows; the engine's own default stays `qos`, not decided here); `S1B_VARIANTS=qos` runs the
 # engine's defaults; e.g. `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and
 # records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuardUs` per row; S7b and the fault check always run the
-# default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), SKIP_S7B=1,
+# default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), S1B_ROWS=d038
+# (only the D-038 row, 1080p59.94 A, of the A/B block: a variant A/B on that row), SKIP_S7B=1,
 # SKIP_S3=1, SKIP_FAULTS=1, S7B_RUNS (default 20), S7B_KINDS (comma list, e.g. K1,K5; default
 # all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30), S3_CHANNELS (default "1 2 4"), REFERENCE=1 (only on the reference machine,
 # D-020: verdicts against the fail lines instead of "provisional"; refused outside an Aqua
@@ -192,7 +193,12 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     case "$variant" in *+pin*) pin=1 ;; esac
     case "$variant" in *+guard*) guard=10500 ;; esac
     for rate in 60000/1001 50; do
-      for mode in A B; do s1b_row "$mode" "$rate" "1080p${rate%%/*}"; done
+      for mode in A B; do
+        # S1B_ROWS=d038: only the D-038 first-air row (1080p59.94 A) of the A/B block, for a
+        # variant A/B on that row alone (RUN-S1B-GUARD-AB.command; pair with SKIP_FORMATS=1).
+        case "${S1B_ROWS:-all}" in d038) [ "$rate $mode" = "60000/1001 A" ] || continue ;; esac
+        s1b_row "$mode" "$rate" "1080p${rate%%/*}"
+      done
     done
     if [ "${SKIP_FORMATS:-0}" != 1 ]; then
       # The eight formats of PLAN §2.10.1 in the chosen mode (1080p and 2160p × 59.94, 50, 29.97, 25).
