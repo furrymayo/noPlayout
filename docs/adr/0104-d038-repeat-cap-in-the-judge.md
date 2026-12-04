@@ -108,7 +108,9 @@ Chromium's compositor (`cc`) with the begin-frame on time.
    begin-frame on time and `paints = issued`): a deferred pump also defers paint delivery
    (`OnAcceleratedPaint` runs inside the pump), and a paint finishing in the last 10.5 ms of
    the slot then misses the cut-off. The mini meets D-038 without the guard; it stays off until
-   a mini A/B says otherwise.
+   a mini A/B says otherwise. **Superseded 2026-12-04 by ADR 0106:** the mini A/B (S1b run 5,
+   two 10-minute D-038 rows) cleared the 15 s late begin-frames with no held slot, and the guard
+   is now on by default (`+noguard` is the kit's off token).
 
 ## Consequences
 

@@ -136,7 +136,7 @@ row within the cap still fails `lagBand` on the same events as the judge stands 
 whether that row's band is judged between steps (`S1a-paint-pacing.md` §"D-038"). Mode B at
 59.94 not chosen: its 39–40 skips are the 60→59.94 conversion (36.4 declared per 36,444 slots,
 limit 38) plus the 30 s hold's catch-up. A CEF pump guard (`NOPLAYOUT_CEF_PUMP_GUARD_US`, kit
-`+guard`) is in and **off by default**: on the dev box it removed every late begin-frame but
+`+guard`) is in and was **off by default** (now on, ADR 0106, after run 5): on the dev box it removed every late begin-frame but
 deferred paint delivery into hold+skip pairs; a mini A/B decides it.
 
 **D-039 / D-040 / D-041 (Caleb, 2026-12-03; ADR 0104 amendment).** The judge pairs each hold
@@ -175,8 +175,25 @@ identifier; the registered names `SegmentationPlatform,SegmentationPlatformUkmEn
 list since 2026-12-04, Robin's research, dev-box trace before/after in the S1a doc; the mini
 confirms on its next row); the 15 s cadence has no Chromium task behind it (pump idle wait, per line). The
 output now tells a blocked send from a late lane wake (run 4's one mode-B `submit_blocked` skip
-was the latter). Next mini run: `RUN-S1B-GUARD-AB.command` (D-038 row with and without the pump
-guard, ~25 min), then the bench items.
+was the latter). Next mini run was `RUN-S1B-GUARD-AB.command` (below), then the bench items.
+
+**Kit m1-152 run 5, the guard A/B (Caleb, 2026-12-04; `S1b-receiver-pacing.md` §"Reference run
+5", ADR 0106).** The D-038 row twice, 10 minutes each, `tc-pacer+pin`: guard off → 0 repeats,
+0 skips, 0 tc, **6 step errors, between-events band 7.13 ms** (four late begin-frames of
++4.3–7.0 ms, each on the pump's 10 ms idle wait, the 15 s cadence); **guard on → 0 / 0 / 0, 0
+step errors, band 1.72 ms, 0 held slots, 0 events, alpha 0 errors of 539,460.** No launch+30 s
+event in either row (the `SegmentationPlatform` fix holds on the mini). **ADR 0106: the pump guard
+is on by default** (`NOPLAYOUT_CEF_PUMP_GUARD_US=0` / kit `+noguard` turns it off). The guard row
+meets every D-038 bar and every §5.5 A-row threshold; its one remaining failure is the receiver-only
+`arrivalGaps` row (ADR 0094): one 36.7 ms gap between consecutive FILL arrivals in ten minutes
+(40.1 ms in the guard-off row), every frame in its slot, sender counters clean for the judged window
+(pacer late max 4 µs, held 0, blocked 0, displaced 0). The run could not place the gap in time, so
+the receiver now does (`arrivalGapAt` in `report.json`, `arrival gap:` in `receiver.log`,
+`arrivalUs` in `frames.csv`); whether a same-host arrival gap counts against the first-air row, and
+the second-machine bench (`RUN-BENCH.command`) as the way to separate receiver host from sender, are
+Caleb's call (ADR 0106 §Decision 5; no rule changed). Next mini runs: `RUN-D038-ROW.command` (the
+10-minute row under the defaults, ~13 min) and `RUN-BENCH.command` when the switcher and a second
+machine are free.
 
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last

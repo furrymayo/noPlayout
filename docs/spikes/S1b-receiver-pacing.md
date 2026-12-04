@@ -540,3 +540,48 @@ stamps (A/B above) and the row passes as written; (ii) if it does not, Caleb rul
 rule and the band for the D-038 row as the D-039/D-040 memo asked (count a sub-period step pair
 whose frame aired on time, or not); (iii) the row fails as written. No threshold is widened in
 this PR.
+
+### Reference run 5 (guard A/B): M2 Mac mini, 2026-12-04, kit `m1-152-g00c2773`, the D-038 row twice
+
+`RUN-S1B-GUARD-AB.command`, Aqua, `REFERENCE=1`, 2026-12-04T11:08Z (results folder
+`<host>-20261204T110805Z`): the D-038 row (1080p59.94 A, 10 minutes, 35,964 judged frames) under
+`tc-pacer+pin`, pump guard off then on, with the D-036 references first. Results
+`m2-timing-m2mini-20261204T110805Z.{json,log}`, attribution
+`s1b-attribution-m2mini-20261204T110805Z.{json,txt}`, exact re-judge from `frames.csv`
+`s1b-rejudge-d042-m2mini-20261204T110805Z.md`, both rows' `frames.csv` (gzip). ADR 0106 is the
+decision this run drove.
+
+| row | repeats (cap 3) | skips paired / unpaired | events | tc | step errors | band whole → between events (4.17) | arrival gaps | output | renderer | failures |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `tc-pacer+pin` (guard off) | 0 | 0 / 0 | 0 | 0 | **6** | 7.1 → **7.13** | 1 (40.1 ms) | held 0, skipped 0, blocked 0 in the judged window, late max 8 µs | 4 late begin-frames: +7.0 / +4.3 / +6.6 / +6.8 ms at t+29.9 / 30.1 / 134.9 / 359.9 s, each `pump 0 ms ago took 10 00x us` | stepErrors, lagBand, arrivalGaps |
+| `tc-pacer+pin+guard` | 0 | 0 / 0 | 0 | 0 | **0** | 1.7 → **1.72** | 1 (36.7 ms) | held 0, skipped 0, blocked 0, displaced 0/0, late max 4 µs | 0 late begin-frames (1 Hz late max 1.6 ms), pumps deferred | **arrivalGaps only** |
+
+- **The guard clears the 15 s cadence.** Every one of the guard-off row's six step errors is a
+  ±6.3–6.8 ms stamp pair on a late begin-frame whose iteration shows `pump 0 ms ago took
+  10 00x us` (the attribution's four cause columns: 6 late paint / 0 / 0 / 0, 0 unattributed).
+  With the guard on there is no late begin-frame in ten minutes, and ADR 0104 decision 5's risk
+  (a deferred pump holding a paint past the cut-off) did not appear: `held 0`, 0 events. **ADR
+  0106 makes the guard the renderer's default** (`+noguard` for an A/B).
+- **No launch+30 s event in either row**: the `SegmentationPlatform` fix (ADR 0104 §Correction)
+  holds on the mini. The guard-off row's t+29.9/30.1 s late begin-frames are the pump idle-wait
+  shape with nothing held, the 15 s cadence's second tick, not the 10–12 ms maintenance task.
+- **The alpha round trip** passed both rows against the reference (0 errors of 539,460, max
+  deviation 2e-14 LSB), and `fillKeyTcMismatch` 0, tears 0, disconnects 0.
+- **The one remaining failure, `arrivalGaps` (1 per row, 36.7 and 40.1 ms = 2.2–2.4 periods), is
+  not placed in time by this run.** The receiver reported the count and the maximum only;
+  `frames.csv` had no arrival column and `receiver.log` no gap line. What the run does rule out for
+  the judged window of both rows: the pacer (`late max` 4–8 µs, `slots_skipped 0`), the renderer
+  (every frame in its slot, timecode steps clean), the lane (`held 0`, `displaced 0/0`) and the
+  SDK send call (`submit_blocked 0`; the guard-off row's one `blocked send` of 34 ms at slot 165 is
+  before the page loaded, inside the receiver's lead-in). Left: the NDI SDK's own threads on
+  either side of the loopback, or the oracle's capture thread scheduled late — the same-host
+  question ADR 0094 §8 names. **Since this run the receiver places every gap** (`arrivalGapAt` in
+  `report.json`, an `arrival gap:` line in `receiver.log`, `arrivalUs` in `frames.csv`), so the
+  next same-host row can be set against `engine.log` for that second. Whether same-host
+  `arrivalGaps` counts against the first-air row, and how to separate the receiver host from the
+  sender (the kit's second-machine `RUN-BENCH` interop row), is put to Caleb in ADR 0106 §Decision 5
+  and the card memo; no rule is changed here.
+- **Verdict for the D-038 row as written:** every D-038 bar and every §5.5 A-row threshold is met
+  on the guard row (0 repeats, 0 unpaired skips, 0 tc, 0 tears/key mismatch, 0 step errors, band
+  1.72 ≤ 4.17, alpha clean); it fails the one ADR 0094 receiver-only row (`arrivalGaps`). The
+  10-minute row under the new defaults is `RUN-D038-ROW.command` (~13 min).
