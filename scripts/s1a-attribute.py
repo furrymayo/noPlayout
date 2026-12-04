@@ -228,8 +228,14 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
         kind, cause = "", ""
         if dn == 0:
             kind = "repeat (+P, slot held)"
-            # what follows?
-            if nxt and nxt["at"] - j <= 4 and nxt["dn"] == 1 and abs(abs(nxt["deltaMs"]) - P) < P / 4:
+            # what follows? (look past the other held slots of the same hold)
+            nxt = next((s2 for s2 in steps[i + 1:] if s2["dn"] != 0 and s2["at"] - j <= 4), None)
+            periods = round(abs(nxt["deltaMs"]) / P) if nxt else 0
+            if nxt and nxt["dn"] == 1 and periods >= 2 and abs(abs(nxt["deltaMs"]) - periods * P) < P / 4:
+                cause = ("late paint, Δn 1 catch-up at %d whose stamp jumps %d periods (lag back %d; "
+                         "no rAF through the hold; the catch-up is a §5.5 step error, the event's own)"
+                         % (nxt["at"], periods + 1, periods))
+            elif nxt and nxt["dn"] == 1 and abs(abs(nxt["deltaMs"]) - P) < P / 4:
                 cause = "late paint → compositor latency-mode entry; exit at %d (dn 1, −P: step error)" % nxt["at"]
             elif nxt and nxt["at"] - j <= 4 and nxt["dn"] >= 2:
                 cause = "late paint, caught up by a dn %d skip at %d (hold+skip pair)" % (nxt["dn"], nxt["at"])
@@ -247,7 +253,14 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
                 cause = "paint content one frame behind (latency mode) without a visible hold"
         elif dn == 1:
             kind = "sub-period step, dn 1 (%s)" % ("step error" if abs(d) > P / 4 else "jitter")
-            cause = "begin-frame issued late on the renderer UI thread (rAF timestamp jitter %.1f ms)" % abs(d)
+            periods = round(abs(d) / P)
+            hold = next((s2 for s2 in reversed(steps[:i]) if s2["dn"] == 0 and j - s2["at"] <= 4), None)
+            if hold and d < 0 and periods >= 2 and abs(abs(d) - periods * P) < P / 4:
+                cause = ("Δn 1 catch-up out of the hold at %d: stamp jumped %d periods, lag back %d (nothing "
+                         "painted through the hold); a §5.5 step error on the event's own frame"
+                         % (hold["at"], periods + 1, periods))
+            else:
+                cause = "begin-frame issued late on the renderer UI thread (rAF timestamp jitter %.1f ms)" % abs(d)
         elif dn >= 2:
             kind = "skip (dn %d, −P)" % dn
             if prv and j - prv["at"] <= 4 and prv["dn"] == 0:
