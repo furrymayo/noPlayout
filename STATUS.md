@@ -164,6 +164,19 @@ launch-locked ~27 s stall (2 repeats). Both fault checks exit 0 on the real rece
 every event on the renderer's late begin-frames (t+29.5–29.9 s stall, 15 s cadence); the task
 names wait on the trace files' permissions (0600, GUI user; the kit now chmods them).
 
+**D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
+return across the event window**: an event is matched at the first frame within 4 of the last
+held slot where the lag is back to its pre-event level within P/4, summing every frame's step
+from the hold on — or, when that alone does not return, from the one late-stamped Δn 1 neighbour
+right before the hold (`leadAt`; bounded to 1 frame, a sub-period step, never a skip, used by
+one event at most). Trace row 2's hold @476 + catch-up @477 with the −9.4 ms stamp @475 is now
+one event (`skips` clears on that row); a lone skip, a window that never returns (8 or 12 ms of
+16.7 back: the per-step `round()` of the first cut paired 12 ms, this rule does not) and a drop
+directly before a hold stay unpaired. Runs 2 and 3 keep every verdict. `scripts/rejudge-d039.py`
+follows the judge (same results on twelve model shapes from `frames.csv`) and now judges rows
+exactly from the kit's `frames.csv` (`--frames-dir <kit run>`); kit m1-141 on the mini judges
+the first cut, so its S1b run is re-judged offline under D-042 and the next kit carries it.
+
 Deliberate limits of part C, each marked in code or in the results:
 - `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
   format is fixed until the settings store) and say so per row; they are rate rows, never a

@@ -381,7 +381,11 @@ Read: D-039 clears `skips` on both 1080p59.94 A rows (every skip is a paired cat
 `repeats` is within the cap; the unpaired skip in the 2160p row is the NDI send-path drop of
 cause (d). The rows still fail `lagBand` and `stepErrors` on the 15 s phase-locked late paint
 stamp (6.5–7.1 ms late, Δn 1, frame on air in its slot) — see ADR 0104's amendment for the
-numbers and the question that leaves for Caleb.
+numbers and the question that leaves for Caleb. **Under D-042** (net return across the event
+window, ADR 0104 second amendment) every pairing and verdict in both tables stands; the script
+now also lists an event's intermediate sub-period frames among its catch-ups (`@1346 dn 1 back
+0; @1347 dn 1 back 2`), so "stepErr (on event frames)" reads 3 for run 3's `tc-pacer+pin` row,
+2 for run 2's 1080p50 A and 1080p25 A.
 
 ### Run 3 (quick), trace rows and the S3/faults run: M2 Mac mini, 2026-12-03, kit `m1-130-g9ab8b4d`
 
@@ -429,9 +433,13 @@ sits on a late begin-frame of the **15 s cadence** (t+14.6, 29.5, 59.7/59.8, 89.
 until they are `chmod a+r` (one command for Caleb, in the memo); `RUN-TRACE.command` now does
 that itself. Pairing note for the judge: row 2's hold @476 and its dn 2 catch-up @477 are
 adjacent, but the lag return is split with the sub-period step at 475 (−9.4, +16.7, −6.6 ms:
-net +0.7), so `pair_events` (per-step m = round(−Δlag/P) = 0) calls the skip unpaired. The
-hold and its catch-up are physically one event; whether the pairing should sum the return over
-the event window is a D-039 question for Caleb, not changed here.
+net +0.7), so the first D-039 cut (per-step m = round(−Δlag/P) = 0) called the skip unpaired.
+Caleb ruled **D-042** (main db5ddd3): the pairing reads the net return across the event window,
+bounded to one late-stamped Δn 1 frame before the hold (ADR 0104, second amendment). Re-judged
+under D-042 (`scripts/rejudge-d039.py --report … --mode A --rate 60000/1001`): row 2 is 2 matched
+events (@476 ×1 with lead @475; @1667 ×2), 1 paired / 0 unpaired skips, `skips` clears; both
+rows still fail `stepErrors` and `lagBand` (between events ≥ 8.35 / 7.35 exact ms against 4.17)
+on the 15 s late stamps.
 
 **Faults** (`…182144Z`): in-process exit 0 (2 passed: `block` and the clean cases, differential
 alpha; "0 ok" earlier was the cargo summary of a filtered run, not a count of checks), end-to-end

@@ -204,3 +204,74 @@ Caleb ruled the two open questions above:
   for Caleb, put in the card memo with these numbers.
 - **D-041:** the mini's planning number is 2 channels (M6-Mac's memory gate is judged at 2);
   the kit's S3 block runs 1, 2 and 4 channels with the memory sample (kit 3f92fe4).
+
+## Amendment 2026-12-03 (later): D-042, pairing on the net lag return (Caleb, main db5ddd3)
+
+**The case.** Trace row 2 of 2026-12-03 (240 s A 59.94 `tc-pacer+pin`, diagnosis row) has a
+hold @476 and a Δn 2 catch-up @477, adjacent, with the lag return split by the frame before the
+hold: −9.4 ms @475 (the paint's `rAF` stamp 9.4 ms late, the frame on air in its slot), +16.7 @476
+(the late paint held once, the same stamp), −6.6 @477 (the next on-time paint, one paint
+skipped). Per step, the first D-039 cut read the catch-up as `m = round(6.6 / 16.68) = 0` slots
+back and called the skip unpaired; across 475–477 the lag is back within +0.7 ms, and the hold
+and its catch-up are physically one event. Caleb ruled **(b): pair on the net lag return across
+the event window** (D-042; memo 2026-12-03, options a/b).
+
+**The rule** (`analyze::pair_events`, mirrored by `scripts/rejudge-d039.py`):
+
+- An event opens at a hold (Δn 0); holds within the window extend it (`heldSlots`).
+- The event is **matched at the first frame, within `D039_CATCH_UP_WINDOW = 4` judged frames of
+  the last held slot, where the net lag change since before the event is within the per-frame
+  tolerance** `D042_RETURN_TOLERANCE_PERIODS = 0.25` periods (P/4 = 4.17 ms at 59.94: the §5.5
+  step rule's and the lag-step diagnostic's threshold). The net is the sum of every judged
+  frame's Δlag from the first held slot through the frame in question (the **strict window**).
+- **Lead frame (the bounded part D-042 asked for):** when the strict window does not return, the
+  sum may include at most `D042_LEAD_FRAMES = 1` frame *before* the first held slot, and only a
+  **late-stamped neighbour**: the immediately preceding judged frame, Δn 1, whose own lag step is
+  a sub-period step (`P/4 < |Δlag| < P`), not already used by another matched event (a frame's
+  step counts in at most one event). The lead frame is then an event frame (`leadAt` in the
+  report) and, with the held slots, is left out of the D-040 between-events band up to the frame
+  the lag is back on. A skip (Δn ≥ 2) before a hold is never a lead: the two defects stay a drop
+  and an unmatched hold even when the lag is at its level again.
+- A Δn ≥ 2 skip inside a matched window is **paired** only if the window's skips together
+  dropped no more frames than the slots held (`Σ(Δn − 1) ≤ heldSlots`); otherwise the event is
+  an over-catch-up: unmatched, its skips unpaired.
+- **Nothing else is loosened.** Unpaired, and failing `skips` on the D-038 row as before: a
+  skip with no hold in its window (a pacer slot skip, an NDI send-path drop, a drop before a
+  hold); a window whose net return stays outside P/4 (half way back and the offset persists;
+  12 ms of 16.7 back, which the first cut's per-step `round()` paired and this rule does
+  not — the tolerance went from P/2 per step to P/4 net, a tightening); a catch-up outside the
+  window. The §5.5 step rule is unchanged: the late stamp at 475 and the catch-up at 477 are
+  both still `stepErrors` (now counted in `stepErrorsInEvents`, which lists step errors on an
+  event's own frames: lead and catch-ups).
+- Report: `events[].leadAt` (when used), `catchUpAt` = (frame, Δn, slots back *so far*, net
+  across the window; every frame after the last held slot with its own lag step or a skip, and
+  the frame the lag is back on last).
+
+**Tests** (`tests.rs`, model shapes): `split-lead` (the 475/476/477 shape: one event, lead
+@499, skip paired, band between events clean, 2 step errors both the event's own);
+`split-trail` (the split on the trailing side: hold, Δn 2 to a late-stamped paint, then on time;
+matched at the third frame); `drop` (a lone skip stays unpaired); `half-return` and
+`short-return` (8 and 12 ms of the period back, no net return: unpaired, unmatched, `lagBand`
+fails under both rules); `drop-then-hold` (the lag at its level again, but the skip is no lead:
+unpaired); the D-039 shapes unchanged. On the D-038 bar the split shapes clear `repeats`,
+`skips` and `lagBand` and still fail `stepErrors`. `scripts/rejudge-d039.py` gives the same
+events, counts and bands as the judge on all twelve shapes from `frames.csv` (exact path, new:
+`--frames-dir <kit run>` / `--report … --frames …`).
+
+**Re-judge under D-042** (`scripts/rejudge-d039.py`, reports only; the trace rows via
+`--report`): runs 2 and 3 keep every verdict and every pairing of the table above (their
+catch-ups returned within P/4 per step already); `stepErrorsInEvents` rises by one where a
+matched event's window holds an intermediate sub-period step that is now listed as the event's
+own (run 3 A 59.94 `tc-pacer+pin` 2 → 3; run 2 1080p50 A 1 → 2; 1080p25 A 1 → 2). The trace
+rows (diagnosis rows, not measurement):
+
+| row | repeats (cap) | skips paired / unpaired | events | band whole → between events (limit) | stepErrors (on event frames) | before → after |
+|---|---|---|---|---|---|---|
+| trace row 1 | 0 (3) | 0 / 0 | 0 | 7.4 → 7.35 exact (4.17) | 8 (0) | stepErrors, lagBand → **stepErrors, lagBand** |
+| trace row 2 | 3 (3) | 1 / 0 | 2 matched (@476 ×1 with lead @475; @1667 ×2) | 43.3 → ≥ 8.35 (4.17) | 13 (4) | stepErrors, lagBand, skips → **stepErrors, lagBand** |
+
+The 476/477 skip is paired (`skips` clears on row 2); both rows still fail on the 15 s
+phase-locked late stamps (`stepErrors`, and the band between events ≥ 8.35 / 7.35 ms against
+4.17), the open question above. The kit on the mini at the time of this change (`m1-141`)
+judges the first D-039 cut; its rows write `frames.csv`, so they are re-judged exactly under
+D-042 offline (`--frames-dir`) and the next kit carries the rule.
