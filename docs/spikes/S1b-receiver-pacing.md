@@ -447,7 +447,8 @@ exit 0 (1 passed, 304 s; injection fired, `block` detected with unpaired 17 / 31
 `keyMismatch` 0 under the fixed `tc-bump`). The fixed fault harness is therefore verified on the
 real receiver. **S3** is in `S3-monitor-cost.md` §Results (0 load failures at 4 channels this run).
 
-Pending: the D-010 switcher check and second-machine interop (bench items); the pump-guard A/B on
+Pending (as of run 4; the bench items closed 2026-12-04 as D-045, ADR 0009 bench result, and the
+guard A/B ran as run 5): the D-010 switcher check and second-machine interop (bench items); the pump-guard A/B on
 the D-038 row (`RUN-S1B-GUARD-AB.command`, below). Done since run 2: the 2-channel S3 row with
 the memory sample (`S3-monitor-cost.md`), the fault harness verified on the receiver, the
 blocked-send line in the output (`blocked send: lane … took … ms, n frames displaced`, 33e2993),

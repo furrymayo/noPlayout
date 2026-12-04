@@ -4,6 +4,16 @@
 
 ## M2 (in progress)
 
+**Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:
+Separate Fill & Key keyed correctly in both Shaped and Unshaped on Caleb's switcher, **Shaped stays the
+default** (ADR 0009 bench result). Sources appear after the check-again fix (5f951b5). Second-machine
+interop (NDI Studio Monitor, OBS + DistroAV on the second Mac mini) worked. **Post-M2 bench item (not a
+noPlayout item, does not gate M2):** an NDI→SDI path through one Magewell Pro Convert into an ATEM
+*luma* key cannot key (SDI carries no alpha); the ATEM path is FILL and KEY on two converters into a
+linear DSK, Pre Multiplied Key on for Shaped. Caleb is sourcing a second converter; re-run `BENCH.md`
+§A on that path after M2. Still owed for M2: the D-043 second-machine row (`RUN-D043-SENDER` /
+`RUN-D043-RECEIVER`, `BENCH.md` §C; the second mini receives NDI directly, no converter needed).
+
 **Part B, engine + UI (t_2d28b380, branch `m2/b-engine-ui`; ADRs 0090–0093).** The engine builds
 the channel's `OutputConfig` from `NOPLAYOUT_NDI`, `NOPLAYOUT_NDI_NAME`, `NOPLAYOUT_NDI_LAYOUT`,
 `NOPLAYOUT_NDI_FILL` (M2-D2) and sends `ConfigureOutput` after the output's `Hello` and after
