@@ -170,8 +170,10 @@ names wait on the trace files' permissions (0600, GUI user; the kit now chmods t
 only `stepErrors` (6) and the between-events band (8.28 vs 4.17), all three step pairs on the
 15 s late begin-frames. The traces name the tasks: the ~30 s stall is
 `segmentation_platform … ExecuteDatabaseMaintenanceTasks` and **it still runs with
-`SegmentationPlatformFeature` disabled** (ADR 0104 decision 4 is inert on CEF 156; the right
-switch is open); the 15 s cadence has no Chromium task behind it (pump idle wait, per line). The
+`SegmentationPlatformFeature` disabled** (ADR 0104 decision 4 was inert on CEF 156: that is the C++
+identifier; the registered names `SegmentationPlatform,SegmentationPlatformUkmEngine` are in the
+list since 2026-12-04, Robin's research, dev-box trace before/after in the S1a doc; the mini
+confirms on its next row); the 15 s cadence has no Chromium task behind it (pump idle wait, per line). The
 output now tells a blocked send from a late lane wake (run 4's one mode-B `submit_blocked` skip
 was the latter). Next mini run: `RUN-S1B-GUARD-AB.command` (D-038 row with and without the pump
 guard, ~25 min), then the bench items.

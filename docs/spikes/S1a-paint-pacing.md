@@ -536,7 +536,20 @@ defect; nothing to fix on the engine side; the zero bar for an engine cause is m
 browser start; 9.7 ms at t+30.098 s); the other 5,318 tasks have p50 1.25 ms / p90 1.43 ms.
 `SegmentationPlatformFeature` is in ADR 0102's disabled list, **but the mini traces of 2026-12-03
 show the task still running with that switch on the command line** (ADR 0104 §Correction
-2026-12-04; S1b doc §"Reference run 4"): the switch is inert on CEF 156. The 15 s cadence of 5–8 ms
+2026-12-04; S1b doc §"Reference run 4"): the switch is inert on CEF 156. **Resolved 2026-12-04:**
+`SegmentationPlatformFeature` is the C++ identifier, the registered feature name is
+`SegmentationPlatform` (3-argument `BASE_FEATURE`), and an unknown name is ignored without a word
+(Robin, `2026-12-03-chromium156-segmentation-platform-disable.md`). The list now carries
+`SegmentationPlatform,SegmentationPlatformUkmEngine`. Dev-box before/after, same box, 45 s A 59.94
+rows, `scripts/trace-tasks.py` counting every slice posted from a `segmentation_platform/` source
+on any thread: kit `m1-150` (old name) **29 slices** (`InitDatabase` t+0.05 s … the 8.6 ms
+`ExecuteDatabaseMaintenanceTasks` at t+30.13 s, the row's one late begin-frame at launch+29.7 s
+on it); build with the registered names, 150 s row (covers the t+120 s UKM cleanup): **0 slices**,
+and the browser UI thread's only tasks over 3 ms in 150 s are two mojo `simple_watcher.cc:Notify`
+(3.3 / 3.0 ms, t+0.06 / 95.3 s) — nothing at t+30 s (`results/trace-devbox-20261204T05*-tasks.txt`;
+the rows themselves are not evidence: no NDI runtime on the dev box). The mini confirms it on
+its next traced or S1b row.
+The 15 s cadence of 5–8 ms
 late issues is not a task: each sits on a `cef.pump()` that took 10.0 ms, the message pump's
 idle wait on macOS (`pump max` on the 1 Hz line; one second in four). A **pump guard**
 (`NOPLAYOUT_CEF_PUMP_GUARD_US`, kit token `+guard`, ADR 0104) keeps the pump off the

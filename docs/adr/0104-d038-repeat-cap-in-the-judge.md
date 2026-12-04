@@ -94,7 +94,9 @@ Chromium's compositor (`cc`) with the begin-frame on time.
 2. **Each allowed repeat is logged with its cause** by `scripts/s1a-attribute.py`'s D-038
    ledger (above), from the row's `engine.log`; the kit keeps those logs.
 3. **The lag band is not touched** (`P/4` in mode A). See "Consequences" for what this means.
-4. **`SegmentationPlatformFeature` off** in the browser process (ADR 0102 list).
+4. **The segmentation platform off** in the browser process (ADR 0102 list). First written as
+   `SegmentationPlatformFeature`, which is the C++ identifier and did nothing; the registered
+   names are `SegmentationPlatform` and `SegmentationPlatformUkmEngine` (§Correction 2026-12-04).
 5. **The CEF pump guard exists and is off by default.** `PUMP_GUARD` (10.5 ms): the UI loop
    defers `cef.pump()` when the next announced begin-frame deadline is inside the guard, so
    the 10 ms pump idle wait cannot land on a begin-frame. `NOPLAYOUT_CEF_PUMP_GUARD_US`
@@ -292,6 +294,36 @@ event per launch, inside the cap (`S1b-receiver-pacing.md` §"Reference run 4";
 `scripts/trace-tasks.py` output in `docs/spikes/results/trace-m2mini-20261203T172836Z-row*-tasks.txt`).
 The `QUIET_DISABLED_FEATURES` entry stays (harmless) until the switch that does stop the service
 is known — a research question, not decided here.
+
+**Resolved 2026-12-04 (Robin, `~/OrgWork/research/2026-12-03-chromium156-segmentation-platform-disable.md`;
+Chromium `156.0.8078.100` read at the tag).** The feature exists and still gates the factory
+(`segmentation_platform_service_factory.cc:157`: disabled → `DummySegmentationPlatformService`,
+which builds no `StorageService`, so the 30 s maintenance task is never posted). The name passed
+was never the feature's name: `kSegmentationPlatformFeature` is declared with the 3-argument
+`BASE_FEATURE(kSegmentationPlatformFeature, "SegmentationPlatform", …)`, so its registered name is
+**`SegmentationPlatform`**, and `--disable-features` ignores an unknown name without a word.
+Decision 4 is now **`SegmentationPlatform,SegmentationPlatformUkmEngine`** in
+`QUIET_DISABLED_FEATURES`: the second (2-argument declaration, name = identifier minus `k`) also
+stops the service's separate UKM SQLite database (`ukm_database_impl.cc:InitDatabase` at t+0.06 s
+and a UI-posted cleanup task at **t+120 s**, which a first-air row reaches and the 230 s traces
+show the start of). Neither flag is maintenance-only; the 30 s delay is a hard-coded constant, so
+the service goes, not the task.
+
+*Audit of the rest of the list (same tag):* `kOptimizationGuideModelExecution`, `kOptimizationHints`
+(`optimization_guide_features.cc:60/98`), `kMediaRouter` (`chrome/browser/media/router/
+media_router_feature.cc:47`) and ADR 0105's `kMacAppCodeSignClone`
+(`chrome/browser/mac/code_sign_clone_manager.mm:513`) are all 2-argument declarations, so the
+names in use are the registered ones. Only the segmentation entry was wrong. The unit test
+`disabled_features_use_registered_names_not_identifiers` rejects a `kName` entry.
+
+*Acceptance:* judged on the trace, not on the command line echoed in its metadata.
+`scripts/trace-tasks.py` now counts the slices posted from `segmentation_platform/` sources on any
+thread; the bar is **0** through the whole trace (no `InitDatabase`, no `shopping_user_model`, no
+`storage_service.cc:192`, no UKM cleanup at t+120 s). Dev-box before/after on the same box, same
+day: kit `m1-150` (old name) vs the build with the registered names — see `S1a-paint-pacing.md`
+§"The ~30 s task is named" for the numbers. The mini's confirmation is the next `RUN-TRACE` or any
+S1b row's `engine.log` (the renderer's `chromium switches:` line shows the new names; the stall at
+launch+30 s should be gone from the row's events).
 
 **The 15 s cadence is confirmed not to be a Chromium task, per line:** 13 of the 18 late
 begin-frames in the two traced rows (every one not on the 30 s task) have nothing ≥ 1.5 ms on

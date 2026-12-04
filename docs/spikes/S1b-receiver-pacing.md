@@ -518,10 +518,11 @@ was matched with its catch-up (@1631 dn 4, @1633 dn 1) under D-042.
   at t+5.1 s, the maintenance at t+30.1 s, 39 slices per row). **Both traced rows ran with
   `--disable-features=…,SegmentationPlatformFeature` on the browser command line** (the renderer's
   `chromium switches:` line and the trace's own `cr-command_line` metadata agree), so **ADR 0104's
-  decision 4 did not remove the task on CEF 156 (`156.0.8078.100`)**: the feature name is either
-  gone in this Chromium or does not gate the service. The ADR carries the correction; which
-  switch does stop the service is a research question (Robin), not decided here. Until then the
-  task costs the D-038 row one 2-slot event per launch, inside the cap.
+  decision 4 did not remove the task on CEF 156 (`156.0.8078.100`)**: the name was the C++
+  identifier, not the registered feature name `SegmentationPlatform` (resolved 2026-12-04, Robin;
+  ADR 0104 §Correction, S1a doc §"The ~30 s task is named" for the dev-box before/after). The next
+  kit carries `SegmentationPlatform,SegmentationPlatformUkmEngine`; until a mini row confirms it,
+  the task costs the D-038 row one 2-slot event per launch, inside the cap.
 - **15 s: not a task.** Every other late begin-frame in both rows (4 of 5 in row 1 at
   launch+7.1, 62.3, 92.1, 107.1 s; 9 of 13 in row 2 at 10.6, 15.2, 60.3, 120.2, 135.2, 210.2 and
   three at 240.1–240.2 s) has **nothing ≥ 1.5 ms on any thread of any Chromium process within
