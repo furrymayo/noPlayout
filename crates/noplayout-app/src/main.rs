@@ -116,17 +116,6 @@ struct Engine {
     error: Option<String>,
 }
 
-/// The launch token for the engine this app starts: a fresh one, unless `NOPLAYOUT_UI_TOKEN`
-/// is already set and non-empty in the app's environment (ADR 0112 §4: the native evidence kit
-/// pre-sets it so it can drive the control routes of the engine the app launched; the engine
-/// reads the same variable for its own `ctl`). The webview still gets it through
-/// `engine_status`, as before.
-fn ui_token(preset: Option<String>) -> String {
-    preset
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(noplayout_core::new_token)
-}
-
 fn engine_exe() -> PathBuf {
     if let Some(p) = std::env::var_os(ENV_ENGINE) {
         return PathBuf::from(p);
@@ -153,7 +142,7 @@ fn start_or_attach(port: u16) -> Engine {
         };
     }
     let exe = engine_exe();
-    let token = ui_token(std::env::var(noplayout_core::ENV_UI_TOKEN).ok());
+    let token = noplayout_core::new_token();
     let spawned = Command::new(&exe)
         .args(["--port", &port.to_string()])
         .env(noplayout_core::ENV_UI_TOKEN, &token)
@@ -284,16 +273,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{external_url_allowed, ui_token};
-
-    #[test]
-    fn a_preset_ui_token_is_used_otherwise_a_fresh_one() {
-        assert_eq!(ui_token(Some("kit-native".into())), "kit-native");
-        let fresh = ui_token(None);
-        assert_eq!(fresh.len(), 32);
-        assert_ne!(ui_token(Some(String::new())), "");
-        assert_ne!(ui_token(None), fresh);
-    }
+    use super::external_url_allowed;
 
     #[test]
     fn only_ndi_links_open_in_the_browser() {
