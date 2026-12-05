@@ -81,9 +81,23 @@ fn parse_options(args: &[String], env: impl Fn(&str) -> Option<String>) -> Resul
         phase_ns: None,
         generation: 0,
     };
-    if let Some(r) = env("NOPLAYOUT_RATE") {
-        o.rate = parse_rate(&r)?;
+    // ADR 0111: the same parser as the engine's `format_from_env`, so the two processes never
+    // disagree about `NOPLAYOUT_RATE` (junk warned and ignored) or `NOPLAYOUT_SIZE` (an
+    // unsupported size is refused here too; the engine has already refused to start on it).
+    // Geometry itself reaches this process with each paint (the ring's `PaintMeta`), so only
+    // the rate is taken from the format.
+    let (format, warnings) = proto::Format::with_overrides(
+        env(proto::Format::ENV_RATE).as_deref(),
+        env(proto::Format::ENV_SIZE).as_deref(),
+    )
+    .map_err(|e| e.to_string())?;
+    for w in warnings {
+        eprintln!("noplayout-output: {w}");
     }
+    o.rate = Rate {
+        num: format.rate_num,
+        den: format.rate_den,
+    };
     if let Some(n) = env("NOPLAYOUT_DUMP_FRAMES") {
         o.frames = Some(
             n.parse()

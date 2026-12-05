@@ -144,6 +144,41 @@ If the receiver prints `source "NOPLAYOUT D043" not found within 600s`: both mac
 subnet (mDNS)? NDI Access Manager on the second mini can pin the M2 mini's address as a manual
 source. If the sender window says `no NDI runtime`, the runtime moved; tell Rayleigh.
 
+## D. The eight-format matrix (`RUN-FORMATS.command`, ADR 0111)
+
+Why: PLAN §6.2 wants every one of the eight formats (1080p and 2160p × 59.94, 50, 29.97, 25) judged
+at the receiver for 10 minutes on the reference Mac. Until this kit the "2160p" rows ran at 1080p
+geometry and said so; they were rate rows, never a 2160p pass. Now each row sets the engine's
+geometry (`NOPLAYOUT_SIZE`) and tells the receiver what to expect (`--size`), and a row that does not
+arrive at the requested geometry is `pass:false` with `invalid:"geometry mismatch"`, whatever else it
+measured.
+
+1. Double-click `RUN-FORMATS.command` on the M2 mini, Aqua session, between shows; hands off the
+   mini (screen, mouse, keyboard) until the window prints `DONE`. About 1 h 40 min: the D-036 alpha
+   references at both geometries first (a few minutes), then the eight 10-minute rows in mode A
+   under the engine's own first-air timing profile (ADR 0109; the row records the engine log's
+   `timing profile:` line rather than assuming it).
+2. Read `results/<host>-<UTC>/results.json`: `s1b[]` has one row per format with `label`,
+   `requestedSize`, `receivedSize`, `pass`, `invalid`, `timingProfile`, `ndiRuntime`, `kit`,
+   `session` and the receiver's `report`. `pass:true` with `receivedSize` equal to `requestedSize`
+   is the row's pass; anything else is not, and a failing rate goes to Caleb under PLAN §6.1 (a
+   `TODO` is not a deferral).
+3. Nothing in this run touches D-038's exception: it is the 1080p59.94 A row's alone (ADR 0104); the
+   2160 rows are judged with the written thresholds.
+
+## Before committing any kit result (ADR 0112)
+
+Kit results carry the machine's name (NDI advertises every source as `<host> (<name>)`, the results
+folder is named after the host) and engine logs carry each child's launch token. Run the repo's
+scanner over the folder and let it rewrite what it finds before anything is committed:
+
+    python3 scripts/evidence-scan.py --redact <the results folder>
+    python3 scripts/evidence-scan.py <the results folder>      # must print nothing and exit 0
+
+It looks inside `.gz` too. The CI linux lane runs the same scanner over the tracked `docs/` and
+`scripts/` trees and fails on any finding. Rename result files to the `m2mini`/`m4mini` style labels
+the existing results use, never the real host name.
+
 ## If something refuses to start
 
 - `i` shows `"runtime":{"state":"missing"}` → the NDI runtime isn't where the output looks
