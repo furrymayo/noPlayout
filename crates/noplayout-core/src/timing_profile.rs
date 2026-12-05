@@ -1,14 +1,21 @@
-//! The engine's first-air timing profile for its children (ADR 0109).
+//! The engine's first-air timing profile for its children (ADR 0109, amended by D-048).
 //!
 //! The D-043 two-mini pass (2026-12-05, 35,964 frames, 0 repeats / skips / arrival gaps) ran
 //! the output process and the renderer under `NOPLAYOUT_RT_POLICY=tc-pacer` and
-//! `NOPLAYOUT_CEF_PIN_FRAMES=1`, exported by the kit. The children's own parse defaults are
-//! `qos` and pin off (ADR 0087, ADR 0085), so an ordinary engine or app launch did not run the
-//! proven profile (post-merge review R1). This module is the one place that decides what the
-//! engine puts in a child's environment, and [`crate::children`] applies it on every launch:
+//! `NOPLAYOUT_CEF_PIN_FRAMES=1`, exported by the kit. The children's own parse default for the
+//! policy is `qos` (ADR 0087), so an ordinary engine or app launch did not run that policy
+//! (post-merge review R1). This module is the one place that decides what the engine puts in a
+//! child's environment, and [`crate::children`] applies it on every launch.
+//!
+//! The first-air profile is **`tc-pacer` with the compositor pin OFF** (D-048, Caleb,
+//! 2026-12-05): under the pin a graphic's `play` that awaits Web Animations `finished` never
+//! returns (504 at the host's 5 s method timeout, reproduced on the S7a/S7b recovery suites), and
+//! the canvas frame-oracle graphic behind D-043 cannot show that. The engine still sets the pin
+//! knob (`0`) on the child so the child's environment states the profile; an explicit `1` is
+//! honoured for diagnostics.
 //!
 //! - **macOS arm64 (the first-air platform, D-017, D-038):** a knob that is *absent* on the
-//!   engine side (unset, or empty / whitespace-only) is set to the proven value; a knob with
+//!   engine side (unset, or empty / whitespace-only) is set to the first-air value; a knob with
 //!   any explicit non-empty value is inherited unchanged and parsed by the child exactly as
 //!   before (`qos`, `tc-both`, `0`, `1`, junk alike). The two knobs are independent.
 //! - **Every other platform** (macOS x86_64, Windows, Linux): nothing is injected; the children
@@ -26,10 +33,11 @@ use noplayout_frames::clock::{ENV_RT_POLICY, RtPolicy};
 /// engine never links the renderer, E-040, so the name is repeated here).
 pub const ENV_CEF_PIN_FRAMES: &str = "NOPLAYOUT_CEF_PIN_FRAMES";
 
-/// The proven first-air policy variant (D-043 run 3).
+/// The first-air policy variant (D-043 run 3; D-048 keeps it).
 pub const FIRST_AIR_RT_POLICY: RtPolicy = RtPolicy::TcPacer;
-/// The proven first-air compositor pin (D-043 run 3): on.
-pub const FIRST_AIR_PIN_FRAMES: &str = "1";
+/// The first-air compositor pin: off (D-048). The pin makes Web-Animations graphics' `play`
+/// time out; `NOPLAYOUT_CEF_PIN_FRAMES=1` set explicitly still turns it on for diagnostics.
+pub const FIRST_AIR_PIN_FRAMES: &str = "0";
 /// What a child reads when the pin knob is absent (the bare parse default: off).
 const BARE_PIN_FRAMES: &str = "0";
 
@@ -209,7 +217,7 @@ mod tests {
             sets(&p),
             vec![
                 (ENV_RT_POLICY, "tc-pacer".to_owned()),
-                (ENV_CEF_PIN_FRAMES, "1".to_owned()),
+                (ENV_CEF_PIN_FRAMES, "0".to_owned()),
             ]
         );
         assert_eq!(
@@ -218,7 +226,7 @@ mod tests {
         );
         assert_eq!(
             p.log_line(),
-            "timing profile: rt=tc-pacer (default) pin=1 (default)"
+            "timing profile: rt=tc-pacer (default) pin=0 (default)"
         );
     }
 
@@ -228,7 +236,7 @@ mod tests {
             let p = child_env(MAC_ARM, env(&[(ENV_RT_POLICY, v), (ENV_CEF_PIN_FRAMES, v)]));
             assert_eq!(sets(&p).len(), 2, "{v:?} must count as absent");
             assert_eq!(p.rt_policy.effective, "tc-pacer");
-            assert_eq!(p.pin_frames.effective, "1");
+            assert_eq!(p.pin_frames.effective, "0");
         }
     }
 
@@ -254,6 +262,29 @@ mod tests {
     }
 
     #[test]
+    fn explicit_pin_on_is_honoured_for_diagnostics() {
+        // D-048: the default is pin off, but an explicit `1` still reaches the child unchanged
+        // (the diagnostic `+pin` kit variants), with the policy still defaulted.
+        let p = child_env(MAC_ARM, env(&[(ENV_CEF_PIN_FRAMES, "1")]));
+        assert_eq!(sets(&p), vec![(ENV_RT_POLICY, "tc-pacer".to_owned())]);
+        assert_eq!(
+            (p.pin_frames.effective.as_str(), p.pin_frames.source),
+            ("1", Source::Explicit)
+        );
+        assert_eq!(
+            p.log_line(),
+            "timing profile: rt=tc-pacer (default) pin=1 (explicit)"
+        );
+    }
+
+    #[test]
+    fn the_first_air_pin_default_is_off() {
+        // D-048 (Caleb, 2026-12-05): pin=1 makes Web-Animations graphics' `play` time out.
+        assert_eq!(FIRST_AIR_PIN_FRAMES, "0");
+        assert_eq!(FIRST_AIR_RT_POLICY, RtPolicy::TcPacer);
+    }
+
+    #[test]
     fn explicit_tc_both_and_junk_are_preserved_verbatim() {
         let p = child_env(
             MAC_ARM,
@@ -269,10 +300,10 @@ mod tests {
     fn knobs_are_independent() {
         // Explicit policy, absent pin: only the pin is defaulted.
         let p = child_env(MAC_ARM, env(&[(ENV_RT_POLICY, "qos")]));
-        assert_eq!(sets(&p), vec![(ENV_CEF_PIN_FRAMES, "1".to_owned())]);
+        assert_eq!(sets(&p), vec![(ENV_CEF_PIN_FRAMES, "0".to_owned())]);
         assert_eq!(
             p.log_line(),
-            "timing profile: rt=qos (explicit) pin=1 (default)"
+            "timing profile: rt=qos (explicit) pin=0 (default)"
         );
         // Absent policy, explicit pin: only the policy is defaulted.
         let p = child_env(MAC_ARM, env(&[(ENV_CEF_PIN_FRAMES, "0")]));

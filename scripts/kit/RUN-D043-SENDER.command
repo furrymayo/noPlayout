@@ -10,18 +10,25 @@
 #      judges the alpha round trip differentially (D-036, ADR 0103) against the real network path;
 #   2. row: the engine with the kit's renderer and output process plays fixtures/frame-oracle in
 #      mode A at 1080p59.94 as NDI source "<NAME>" (one BGRA source, Fill + Alpha, Unshaped, the
-#      S1b row's layout) under the kit's default variant `tc-pacer+pin` with the renderer's
-#      defaults (CEF pump guard on, ADR 0106), for SEND_SECONDS (default 780 s = 13 min: the
-#      receiver's 120-frame warm-up + 35,964 judged frames is 602 s, the rest is its find and
-#      lead-in). Return in this window stops the row early.
+#      S1b row's layout) under the kit's default variant `tc-pacer` (pin 0: the first-air profile,
+#      D-048) with the renderer's defaults (CEF pump guard on, ADR 0106), for SEND_SECONDS (default
+#      780 s = 13 min: the receiver's 120-frame warm-up + 35,964 judged frames is 602 s, the rest is
+#      its find and lead-in). Return in this window stops the row early;
+#   3. real graphic (D-048): after the send window, when the receiver is done, the SAME engine
+#      imports the Basketball scorebug (its intro awaits Web Animations `finished`, which the
+#      canvas oracle page never uses), loads it on layer 20, plays and stops it. `play` must answer
+#      200; a 504 / timeout means this profile cannot play real graphics (the pin=1 failure of
+#      2026-12-05), and the row is NOT first-air evidence whatever the receiver says
+#      (`realGraphic.pass` in sender.json, exit 5).
 # No local receiver, no `ndi-check`. The base name is "NOPLAYOUT D043" (not "NOPLAYOUT Main"), so
 # a RUN-BENCH engine left running cannot be mistaken for this sender by the receiver's exact
 # name match. Do not open "<NAME>" in Studio Monitor or OBS during the row: the oracle is to be
 # its only receiver. Logs (engine.log carries the output's 1 Hz counters, the blocked-send and
 # late-lane-wake lines, the renderer's stats) and sender.json go to
 # results/<host>-<UTC>-d043-sender/. Double-click in Finder, Aqua session; the window prints DONE.
-# Knobs: NAME, REF_SECONDS, SEND_SECONDS, PORT (default 18693), S1B_VARIANT (default tc-pacer+pin;
-# the same tokens as S1B_VARIANTS in m2-timing.command).
+# Knobs: NAME, REF_SECONDS, SEND_SECONDS, PORT (default 18693), S1B_VARIANT (default tc-pacer;
+# the same tokens as S1B_VARIANTS in m2-timing.command), REAL_GRAPHIC=0 skips phase 3 (not
+# first-air evidence then).
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"
 cd "$KIT" || exit 1
@@ -65,7 +72,7 @@ REF_END=$(now)
 echo "reference: sender exit $REF_RC at $REF_END ($(tail -1 "$OUT/send-ref.log" | cut -c1-200))"
 
 # --- Phase 2: the engine, the D-038 row's sender ----------------------------------------------
-variant=${S1B_VARIANT:-tc-pacer+pin}
+variant=${S1B_VARIANT:-tc-pacer}
 rt=${variant%%+*}
 pin=0 guard=10500 lead=1.25
 case "$variant" in *+pin*) pin=1 ;; esac
@@ -118,6 +125,37 @@ else
   ROW_RC=0
 fi
 ROW_END=$(now)
+
+# --- Phase 3: a real graphic plays under this profile (D-048) ----------------------------------
+# Same engine, after the receiver's window (its DONE comes about 1.5 min before this point), so
+# the scorebug never overlays a judged oracle frame. `ctl play` waits for the graphic's own result;
+# the host answers 504 after 5 s if the page never resolves it.
+RG_FIX=fixtures/basketball-ograf-package/bball-scorebug
+RG_PASS=false RG_NOTE="" RG_LOAD='"not run"' RG_PLAY='"not run"' RG_STOP='"not run"' RG_SECS=null
+if [ "${REAL_GRAPHIC:-1}" != 1 ]; then
+  RG_NOTE="skipped (REAL_GRAPHIC=0): this row is not first-air evidence"
+elif [ "$ROW_RC" != 0 ] || ! kill -0 "$PID" 2>/dev/null; then
+  RG_NOTE="engine not running"
+else
+  RG_M=$(ctl import "$RG_FIX" | sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
+  RG_LOAD=$(ctl load 20 "$RG_M" 2>&1)
+  rg0=$(date +%s)
+  RG_PLAY=$(ctl play 20 2>&1)
+  RG_SECS=$(( $(date +%s) - rg0 ))
+  RG_STOP=$(ctl stop 20 2>&1)
+  ctl dispose 20 >/dev/null 2>&1
+  case "$RG_PLAY" in
+    *'"result":{'*'"statusCode":200'*) RG_PASS=true; RG_NOTE="play 200 in ${RG_SECS}s" ;;
+    *) RG_NOTE="play did not answer 200 (${RG_SECS}s): $(printf '%s' "$RG_PLAY" | grep -o '"statusCode":[0-9]*\|"statusMessage":"[^"]*"' | tr '\n' ' ')" ;;
+  esac
+fi
+if [ "$RG_PASS" = true ]; then
+  echo "real graphic: PASS: bball-scorebug $RG_NOTE (load $(printf '%s' "$RG_LOAD" | grep -o '"statusCode":[0-9]*' | tail -1))"
+else
+  echo "real graphic: FAIL: bball-scorebug $RG_NOTE"
+  echo "FIRST-AIR ROW NOT VALID: a real (Web Animations) graphic did not play under this profile; the receiver's verdict does not make this row first-air evidence."
+fi
+RG_J="{\"fixture\":\"basketball-ograf-package/bball-scorebug\",\"layer\":20,\"pass\":$RG_PASS,\"playSeconds\":$RG_SECS,\"note\":$(json_str "$RG_NOTE"),\"load\":$(json_str "$RG_LOAD"),\"play\":$(json_str "$RG_PLAY"),\"stop\":$(json_str "$RG_STOP")}"
 curl -s -m 10 -X POST -H "x-noplayout-token: d043" "http://127.0.0.1:$PORT/api/v1/internal/shutdown" >/dev/null
 for _ in $(seq 1 60); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$PID" 2>/dev/null; then
@@ -134,12 +172,14 @@ PROFILE=$(grep -ao 'timing profile: rt=[^ ]* ([a-z]*) pin=[^ ]* ([a-z]*)' "$OUT/
 echo "timing profile (engine log): ${PROFILE:-unknown}"
 # `host` is a label, never this Mac's name (ADR 0112: evidence carries no machine identifiers;
 # HOST_LABEL overrides, e.g. m2mini).
-printf '{"kit":"noplayout-d043-sender","stamp":"%s","kitVersion":%s,"host":%s,"session":%s,"name":%s,"reference":{"source":%s,"seconds":%s,"frames":%s,"start":"%s","end":"%s","exit":%s},"row":{"source":%s,"mode":"A","rate":"%s","size":"1920x1080","layout":"fill-alpha","variant":"%s","rtPolicy":"%s","cefPin":%s,"cefPumpGuardUs":%s,"beginFrameLeadPeriods":%s,"timingProfile":%s,"seconds":%s,"start":"%s","end":"%s","load":%s,"play":%s,"exit":%s,"lastCounters":%s}}\n' \
+printf '{"kit":"noplayout-d043-sender","stamp":"%s","kitVersion":%s,"host":%s,"session":%s,"name":%s,"reference":{"source":%s,"seconds":%s,"frames":%s,"start":"%s","end":"%s","exit":%s},"row":{"source":%s,"mode":"A","rate":"%s","size":"1920x1080","layout":"fill-alpha","variant":"%s","rtPolicy":"%s","cefPin":%s,"cefPumpGuardUs":%s,"beginFrameLeadPeriods":%s,"timingProfile":%s,"seconds":%s,"start":"%s","end":"%s","load":%s,"play":%s,"exit":%s,"lastCounters":%s},"realGraphic":%s}\n' \
   "$STAMP" "$(json_str "$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)")" "$(json_str "${HOST_LABEL:-sender}")" \
   "$(json_str "$(launchctl managername 2>/dev/null || echo unknown)")" "$(json_str "$NAME")" \
   "$(json_str "$NAME Reference")" "$REF_SECONDS" "$REF_FRAMES" "$REF_START" "$REF_END" "$REF_RC" \
   "$(json_str "$NAME")" "$RATE" "$variant" "$rt" "$([ "$pin" = 1 ] && echo true || echo false)" "$guard" "$lead" "$(json_str "${PROFILE:-unknown}")" \
-  "$SEND_SECONDS" "$ROW_START" "$ROW_END" "$(json_str "$LOAD")" "$(json_str "$PLAY")" "$ROW_RC" "$(json_str "$STATS")" >"$OUT/sender.json"
+  "$SEND_SECONDS" "$ROW_START" "$ROW_END" "$(json_str "$LOAD")" "$(json_str "$PLAY")" "$ROW_RC" "$(json_str "$STATS")" "$RG_J" >"$OUT/sender.json"
 rm -rf "$OUT/data"
 echo "results: $OUT/sender.json (engine.log beside it)"
+echo "real graphic (D-048): $([ "$RG_PASS" = true ] && echo PASS || echo "FAIL: not first-air evidence")"
 echo DONE
+[ "$RG_PASS" = true ] || exit 5

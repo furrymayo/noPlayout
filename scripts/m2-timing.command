@@ -21,11 +21,12 @@
 # pacing variants to run every S1b row under, ADR 0085/0087, the same tokens as the M1 kit's
 # S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with optional `+pin` and `+noguard` (ADR 0106: the
 # CEF pump guard is on by default, `+noguard` turns it off for an A/B, `+guard` is the explicit
-# on), or `default` = the ENGINE's own profile with both variables unset (ADR 0109: tc-pacer +
-# pin on macOS arm64; the row records what the engine log says it ran). An explicit token
+# on), or `default` = the ENGINE's own profile with both variables unset (ADR 0109 / D-048:
+# tc-pacer, pin off on macOS arm64; the row records what the engine log says it ran). An explicit token
 # exports BOTH NOPLAYOUT_RT_POLICY and NOPLAYOUT_CEF_PIN_FRAMES (`qos` = rt qos AND pin 0),
-# because unset no longer means qos/pin-off. Default `tc-pacer+pin`, the first-air profile; e.g.
-# `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and records `variant`,
+# because unset no longer means qos/pin-off. Default `tc-pacer` (pin 0), the first-air profile
+# (D-048: the pin makes Web-Animations graphics' `play` time out); e.g.
+# `S1B_VARIANTS="qos tc-pacer tc-pacer+pin"` triples the S1b time and records `variant`,
 # `rtPolicy`, `cefPin`, `cefPumpGuardUs` and the engine's `timingProfile` per row; S7b and the
 # fault check always run the engine default and record it from the engine logs), SKIP_S1B=1,
 # SKIP_FORMATS=1 (only the four A/B rows), S1B_ROWS=d038 (only the D-038 row, 1080p59.94 A, of
@@ -98,17 +99,17 @@ jv() { printf '%s' "$2" | grep -o "\"$1\":\(\[[^]]*\]\|\"[^\"]*\"\|[^,}]*\)" | h
 # The effective timing profile from engine logs (ADR 0109): the engine's own
 # `timing profile: rt=<v> (<default|explicit>) pin=<v> (<default|explicit>)` line, one per child
 # launch; distinct values joined with `;`, `unknown` when no log carries it. Read, never assumed.
-EXPECTED_PROFILE="rt=tc-pacer (default) pin=1 (default)"
+EXPECTED_PROFILE="rt=tc-pacer (default) pin=0 (default)"
 profile_from_logs() { # <engine.log…>
   local p
   p=$(cat "$@" 2>/dev/null | grep -ao 'timing profile: rt=[^ ]* ([a-z]*) pin=[^ ]* ([a-z]*)' | sed 's/^timing profile: //' | sort -u | paste -sd';' -)
   if [ -n "$p" ]; then printf '%s' "$p"; else printf 'unknown'; fi
 }
-# "first-air profile (engine default, ADR 0109): rt=tc-pacer pin=1" when the logs say exactly
+# "first-air profile (engine default, ADR 0109 / D-048): rt=tc-pacer pin=0" when the logs say exactly
 # that; otherwise what they said (or unknown), labelled so.
 profile_line() { # <profile string>
   if [ "$1" = "$EXPECTED_PROFILE" ]; then
-    printf 'first-air profile (engine default, ADR 0109): rt=tc-pacer pin=1'
+    printf 'first-air profile (engine default, ADR 0109 / D-048): rt=tc-pacer pin=0'
   else
     printf 'timing profile from the engine logs: %s (NOT the first-air default %s)' "$1" "$EXPECTED_PROFILE"
   fi
@@ -279,7 +280,7 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     echo "s1b: $label: pass $pass, requested $size, received ${received:-none}, timing profile $profile"
     rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
   }
-  for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
+  for variant in ${S1B_VARIANTS:-tc-pacer}; do
     if [ "$variant" = default ]; then
       rt="" pin=""
     else
@@ -485,7 +486,7 @@ if [ "${SKIP_S7B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   kinds=""
   if [ -n "${S7B_KINDS:-}" ]; then kinds="--kinds $S7B_KINDS"; fi
   # S7b runs the ENGINE's default timing profile (ADR 0109: both diagnostic variables unset, so
-  # the engine sets tc-pacer + pin on macOS arm64 itself); the profile is read back from the
+  # the engine sets tc-pacer, pin 0 on macOS arm64 itself); the profile is read back from the
   # engine logs, which are kept beside s7b.json (NOPLAYOUT_S7B_KEEP), never assumed.
   unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
   export NOPLAYOUT_SIZE=1920x1080 NOPLAYOUT_S7B_KEEP=1

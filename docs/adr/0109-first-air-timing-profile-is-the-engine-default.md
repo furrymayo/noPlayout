@@ -1,9 +1,10 @@
-# 0109. The proven first-air timing profile (`tc-pacer` + compositor pin) is the engine's default for its children on macOS arm64
+# 0109. The first-air timing profile (`tc-pacer`, compositor pin off) is the engine's default for its children on macOS arm64
 
-- **Status:** proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b on
-  this head passes). Supersedes **only the default clauses** of ADR 0085 decision 4 ("default off" for
-  the compositor pin) and ADR 0087 decisions 1 and 4 ("default `qos`"); every other clause of both ADRs
-  stands, and ADR 0106 (pump guard on) and ADR 0107 (lead 1.25) are unchanged.
+- **Status:** proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b and
+  the two-mini D-043 row at pin 0 on this head pass). Supersedes **only the default clauses** of ADR
+  0087 decisions 1 and 4 ("default `qos`"); every other clause of ADR 0087 stands. ADR 0085's "default
+  off" for the compositor pin **stands** (D-048; this ADR first proposed moving it, see "Amendment").
+  ADR 0106 (pump guard on) and ADR 0107 (lead 1.25) are unchanged.
 - **Date:** 2026-12-05
 - **Deciders:** fix-up worker (Claude Fable 5.1) on Franky's direction (card t_03812d23), from the
   independent post-merge review's finding R1 (Codex, card t_dea3084b); Caleb approves or declines
@@ -47,8 +48,9 @@ child-environment propagation tested on the initial launch and on a respawn, and
    (`default` / `explicit`) and whether the engine sets it on the child. `Platform { os, arch }` is
    `std::env::consts::{OS, ARCH}` in production and a literal in tests.
 2. **The rule, per knob and independent.** On **macOS arm64** a knob that is *absent* on the engine
-   side — unset, or empty / whitespace-only — is set on the child to the proven value:
-   `NOPLAYOUT_RT_POLICY=tc-pacer`, `NOPLAYOUT_CEF_PIN_FRAMES=1`. A knob with **any explicit non-empty
+   side — unset, or empty / whitespace-only — is set on the child to the first-air value:
+   `NOPLAYOUT_RT_POLICY=tc-pacer`, `NOPLAYOUT_CEF_PIN_FRAMES=0` (pin off, D-048; set explicitly so the
+   child's environment states the profile). A knob with **any explicit non-empty
    value** (`qos`, `tc-both`, `0`, `1`, junk alike) is inherited unchanged and parsed by the child
    exactly as before. Explicit policy with absent pin defaults only the pin, and vice versa. On
    **every other platform** (macOS x86_64, Windows, Linux) nothing is injected: the children keep
@@ -76,21 +78,49 @@ child-environment propagation tested on the initial launch and on a respawn, and
 7. **Effective after the gate.** The code default flips with this PR; the ADR's status becomes
    accepted when Caleb approves it, and the default is *proven for first air* only when the fresh
    D-027 S7a (recovery on the Aqua mini) and S7b (receiver, same actual profile) on this head pass
-   (review finding R2, separate card). Until then STATUS.md describes it as pending that evidence.
+   (review finding R2), and, because D-043 run 3 ran with the pin on, a two-mini D-043 row at pin 0
+   passes with the kit's real-graphic check (amendment §3). Until then STATUS.md describes it as
+   pending that evidence.
+
+## Amendment (D-048, Caleb, 2026-12-05): the pin stays off
+
+This ADR as first written (commit 08da337) defaulted the pin **on** (`1`), the D-043 run 3 profile.
+The R2 recovery proof on that build (kit m1-200-g0d69a1a, M2 mini, Aqua, 2026-12-05) failed: S7a 17 of
+21 cases and S7b K5 slow / K5 stuck / K6 kill-output, almost all at setup with `play` answering 504
+"Graphic method timed out after 5000 ms". An A/B on the build Mac reproduced it as the pin alone:
+the Basketball scorebug and sponsor bug answer `play` 504 under pin 1 with either `tc-pacer` or `qos`,
+and 200 in about 1 s under pin 0 (the S7a K2 harness: 4 of 4 pin-1 attempts fail at `play`, 4 of 4
+pin-0 attempts run). The fixtures' `playAction` awaits Web Animations `Animation.finished`; the
+frame-oracle graphic behind S1a/S1b/D-043 draws on a canvas from `requestAnimationFrame` and has no
+Web Animations, so no earlier pin-1 row ever played a real graphic. That `finished` never resolves
+under the pin is inferred from the code path, not instrumented. Caleb chose option A (D-048):
+
+1. **First-air pin default: off.** `FIRST_AIR_PIN_FRAMES = "0"`; `tc-pacer` stays the policy default;
+   ADR 0106 and ADR 0107 are unchanged. An explicit `NOPLAYOUT_CEF_PIN_FRAMES=1` is still honoured
+   (diagnostic `+pin` kit variants).
+2. **D-043 run 3's pass stands** for the profile it ran (pin on, canvas oracle graphic); it is not
+   evidence for the pin-off default, which must re-earn S7a, S7b and a two-mini D-043 row.
+3. **Real-graphic check on the first-air row.** `scripts/kit/RUN-D043-SENDER.command` (default
+   variant now `tc-pacer`, pin 0) plays the Basketball scorebug on the same engine after the
+   receiver's window; `play` must answer 200 or the row is not first-air evidence (`realGraphic` in
+   sender.json, exit 5). The canvas oracle can no longer hide this class of failure.
+4. Making the pin work with Web Animations (option B) is a later item if pin-0 timing falls short.
 
 ## Consequences
 
 - An ordinary `cargo xtask run`, the Tauri app and the headless engine on a macOS arm64 host now run
-  the configuration D-043 run 3 passed under; a kit row that exports the knobs runs exactly what it
-  exports, as before. Rollback is `NOPLAYOUT_RT_POLICY=qos` / `NOPLAYOUT_CEF_PIN_FRAMES=0` in the
-  engine's environment, or reverting `timing_profile::child_env`'s first-air arm.
+  `tc-pacer` with the pin off; a kit row that exports the knobs runs exactly what it exports, as
+  before. Rollback is `NOPLAYOUT_RT_POLICY=qos` in the engine's environment, or reverting
+  `timing_profile::child_env`'s first-air arm.
+- Without the pin a late paint ratchets latency instead of hold-plus-catch-up (the D-039 trade-off),
+  so the D-038 row may come back worse at pin 0; that is what the fresh two-mini row measures.
 - Tests: `timing_profile` unit tests (absent → defaults; empty → defaults; explicit `qos` / `0`
-  kept; explicit `tc-both` and junk kept verbatim; per-knob mix; macOS x86_64 / Windows / Linux
-  inject nothing) and the integration test `crates/noplayout-core/tests/launch_env.rs`, which
+  kept; explicit `tc-both` and junk kept verbatim; explicit pin `1` honoured; per-knob mix; macOS
+  x86_64 / Windows / Linux inject nothing) and the integration test `crates/noplayout-core/tests/launch_env.rs`, which
   launches a real child (the test executable itself) through `children::launch` twice — once as the
   initial launch, once as a respawn-shaped relaunch of a clone of the same `Launch` with extra
-  arguments — and reads the environment the child saw: on macOS arm64 the proven values, elsewhere
-  nothing injected, explicit values preserved everywhere. On the baseline (829162c) that test fails
+  arguments — and reads the environment the child saw: on macOS arm64 `tc-pacer` / pin `0`,
+  elsewhere nothing injected, explicit values (including pin `1`) preserved everywhere. On the baseline (829162c) that test fails
   with the child seeing both knobs absent (the review's finding reproduced), the xtask test fails on
   the missing CI lines.
 - Documentation that still says "default pacing variant `qos`" in the kit scripts

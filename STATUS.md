@@ -10,11 +10,11 @@ below marked *evidence pending* come back and the independent re-review passes.
 
 | # | Finding | Code / tests on this branch | Evidence still owed |
 |---|---|---|---|
-| R1 | App launch used `qos`/pin-off, D-043 passed on `tc-pacer`+pin | Engine sets `tc-pacer`+pin for its children on macOS arm64 when absent, explicit knobs win, CI `qos`/`0` explicit (ADR 0109); RED→GREEN | Profile effective only after R2 passes on this head |
-| R2 | No D-027 S7a/S7b at the final renderer/profile | Kit S7a/S7b run the engine default profile and record it | *Evidence pending:* fresh Aqua S7a + S7b on the mini |
+| R1 | App launch used `qos`/pin-off, D-043 passed on `tc-pacer`+pin | Engine sets the first-air profile for its children on macOS arm64 when absent, explicit knobs win, CI `qos`/`0` explicit (ADR 0109); RED→GREEN. **Profile is `tc-pacer` + pin 0 (D-048, Caleb 2026-12-05):** pin 1 made every Web-Animations graphic's `play` time out (504) | Profile effective only after R2 and a two-mini D-043 row at pin 0 (with the real-graphic check) pass on this head |
+| R2 | No D-027 S7a/S7b at the final renderer/profile | Kit S7a/S7b run the engine default profile and record it | **Kit m1-200 (pin 1), 2026-12-05: FAIL** — S7a 17/21 and S7b K5/K6 failed at `play` 504 (cause: the pin, reproduced; ADR 0109 amendment). *Evidence pending:* S7a + S7b + two-mini D-043 row at pin 0 |
 | R3 | S7b judged FILL gaps only | Both-plane verdict, matched-pair t1, open-interval gaps (ADR 0110 §2); RED→GREEN | Part of R2 |
 | R4 | D-038/040/044 exceptions leaked to 2160p | `Spec` row identity, exact 1920×1080 A 59.94 macOS arm64 (ADR 0110 §1); reviewer probe kept, RED→GREEN | none |
-| R5 | "2160p" rows were HD geometry | `NOPLAYOUT_SIZE` (ADR 0111), requested vs received geometry, mismatch never passes | *Evidence pending:* eight-format Mac matrix (`RUN-FORMATS.command`); Windows/Linux pending (D-019) |
+| R5 | "2160p" rows were HD geometry | `NOPLAYOUT_SIZE` (ADR 0111), requested vs received geometry, mismatch never passes; kit results.json pin field fixed for bash 3.2 (b3cdb75) | **Kit m1-200 (pin 1), 2026-12-05:** 1080p59.94/29.97/25 pass, **1080p50 A fail** (3986 repeats/skips, band 20.4 ms); **all four 2160p rows fail** (received 0×0: the frame-oracle pattern does not decode at 3840×2160; the engine and dump are 3840×2160). Both open for Caleb's PLAN §6.1 disposition after the pin-0 runs; Windows/Linux pending (D-019) |
 | R6 | Launch tokens / machine names in tracked evidence | Fail-closed scanner incl. `.gz`, tracked evidence redacted, CI step (ADR 0112); token-carrying proto types print `token: "<redacted>"` in `Debug` (approved by Caleb 2026-12-05) | none. History (Caleb 2026-12-05): **leave history** — per-process tokens of finished processes, tree redacted, no rewrite/force-push |
 | R7 | No native M2 surface evidence | Per-process missing-runtime facility, app in kit, `RUN-M2-NATIVE.command`; the app honours a pre-set `NOPLAYOUT_UI_TOKEN` for the engine it starts (approved by Caleb 2026-12-05) | *Evidence pending:* native run (`RUN-M2-NATIVE.command`) after the formats run |
 | R8 | Receiver watchdog ignored a stalled FILL | Per-plane watchdog (ADR 0110 §3); RED→GREEN | none |
@@ -150,9 +150,10 @@ row (the receiver's single 45–61 ms arrival gap is that slot); repeats are CEF
 UI-thread stalls as in S1a; mode B 59.94 skips are the 60→59.94 conversion (38 vs 36 ideal);
 1080p50 B passed clean. The NDI send path and the receiver added nothing (`submit_blocked` 0,
 differential alpha 0 errors every row). The rows ran `qos` because that was the kit's S1b
-default; the kit's S1b default is now `tc-pacer+pin` (S1a run 3's winner; since ADR 0109 the
-engine gives its children that same profile on macOS arm64 when the knobs are absent, pending
-the fresh D-027 S7a/S7b on that head). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
+default; the kit's S1b default is now `tc-pacer` with the pin off (D-048: S1a run 3 chose
+`tc-pacer+pin`, but the pin makes Web-Animations graphics' `play` time out; since ADR 0109 the
+engine gives its children `tc-pacer` / pin 0 on macOS arm64 when the knobs are absent, pending
+the fresh D-027 S7a/S7b and a two-mini D-043 row at pin 0 on that head). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
 fixed 50 Hz receiver wait (four empty 25/29.97 rows), and three fault-test defects (absolute
 alpha in-process, `tc-bump` 100 ns short of the next slot, `block-key` firing on the counting
 lane). S7a on the merged head (20261202T161131Z): 18/18, all kinds within a few ms of 11-28,
@@ -554,9 +555,9 @@ the compositor pin (`NOPLAYOUT_CEF_PIN_FRAMES=1`, Chromium's
 `--run-all-compositor-stages-before-draw`, the only place mode A's depth can be pinned: the
 ratchet is Blink's main-thread high-latency mode, invisible to arrival times) and the
 timing-thread policy (`NOPLAYOUT_RT_POLICY=tc-pacer|tc-both`). Both default off in the bare
-parse; since ADR 0109 (post-merge fix-up, on the D-043 run 3 evidence) the engine sets
-`tc-pacer` + pin for its children on macOS arm64 when the knobs are absent, CI keeps `qos` / off
-explicitly. The deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
+parse; since ADR 0109 (post-merge fix-up) the engine sets `tc-pacer` for its children on macOS
+arm64 when the knob is absent and keeps the pin off (D-048: pin 1 breaks Web-Animations `play`),
+CI keeps `qos` / off explicitly. The deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
 B-row flap on the pre-fix rule and passes the §5.5 rows on the new one. **Reference re-run
 pending** (`S1A_VARIANTS="qos qos+pin tc-pacer+pin"`, Aqua, `REFERENCE=1`); the defaults move
 on that evidence plus an S7a run on the same head. S2 on

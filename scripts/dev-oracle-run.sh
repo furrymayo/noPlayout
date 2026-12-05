@@ -6,7 +6,7 @@
 # S1a harness runs this from a Terminal .command (scripts/m1-timing.command).
 # Pacing variants (ADR 0085, ADR 0087) pass through the environment: NOPLAYOUT_RT_POLICY=qos|
 # tc-pacer|tc-both (timing-thread policy) and NOPLAYOUT_CEF_PIN_FRAMES=0|1 (the compositor
-# pin). Unset is the ENGINE's default (ADR 0109: tc-pacer + pin on macOS arm64, qos + no pin
+# pin). Unset is the ENGINE's default (ADR 0109 / D-048: tc-pacer, pin off on macOS arm64, qos + no pin
 # elsewhere and in CI); a kit row that wants a specific profile exports both values. engine.log
 # shows what each process got ("thread policy variant", "compositor pin", the engine's
 # `timing profile:` line) and the pacer's 1 Hz selector line (held, stale, lock, cut-off, relocks).

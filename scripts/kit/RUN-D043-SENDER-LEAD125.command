@@ -8,4 +8,4 @@
 # sender.json's `beginFrameLeadPeriods` say what ran. Double-click in Finder, Aqua session, hands
 # off both Macs until both windows print DONE (BENCH.md §C).
 cd "$(dirname "$0")" || exit 1
-S1B_VARIANT="${S1B_VARIANT:-tc-pacer+pin}+lead125" exec bash ./RUN-D043-SENDER.command
+S1B_VARIANT="${S1B_VARIANT:-tc-pacer}+lead125" exec bash ./RUN-D043-SENDER.command
