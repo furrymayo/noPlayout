@@ -59,8 +59,21 @@ pub fn write_frames_sidecar(
     else {
         return Ok(None);
     };
+    write_frames_sidecar_to(frames, arrivals, &path)?;
+    Ok(Some(path))
+}
+
+/// [`write_frames_sidecar`] with the path given: creates (truncates) `path` and writes the header
+/// plus one line per frame. Split out so the test writes its own file instead of setting the
+/// process-wide [`ENV_FRAMES_OUT`], which raced with any sibling test that judged a dump while the
+/// variable was set (the CI macos-x64 lane once read 9,007 of 10,001 lines).
+pub fn write_frames_sidecar_to(
+    frames: &[Observed],
+    arrivals: Option<&[u64]>,
+    path: &str,
+) -> std::io::Result<()> {
     use std::io::Write;
-    let mut w = std::io::BufWriter::new(std::fs::File::create(&path)?);
+    let mut w = std::io::BufWriter::new(std::fs::File::create(path)?);
     writeln!(w, "frame,tcUs,n,sUs,lagUs,arrivalUs")?;
     for (j, f) in frames.iter().enumerate() {
         let tc_us = f.tc_100ns / 10;
@@ -75,8 +88,7 @@ pub fn write_frames_sidecar(
             None => writeln!(w, "{j},{tc_us},,,,{arrival}")?,
         }
     }
-    w.flush()?;
-    Ok(Some(path))
+    w.flush()
 }
 
 /// [`Spec::first_air`] from the environment (`1`/`true`/`yes` on; unset or anything else off).
