@@ -101,7 +101,9 @@ own programs run there.
 
 2. **On the second mini, double-click `RUN-D043-RECEIVER.command` first.** It checks the NDI runtime,
    then prints `reference: waiting … for "NOPLAYOUT D043 Reference"`. Leave it.
-3. **On the M2 mini, double-click `RUN-D043-SENDER.command`.** It sends the alpha reference for a
+3. **On the M2 mini, double-click `RUN-D043-SENDER.command`** — or **`RUN-D043-SENDER-LEAD125.command`**
+   when the row is to run with the begin-frame lead at 1.25 periods (ADR 0107, proposed after
+   `RUN-LEAD-AB`; the receiver side is the same either way). It sends the alpha reference for a
    minute, then starts the engine and plays the test page for 13 minutes. Nothing to do on either
    machine until both windows print `DONE`. Don't open the `NOPLAYOUT D043` source in OBS or Studio
    Monitor while it runs (the oracle should be its only receiver; OBS receiving other sources is

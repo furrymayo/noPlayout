@@ -78,7 +78,7 @@ export NOPLAYOUT_NDI_NAME="$NAME" NOPLAYOUT_NDI_LAYOUT=fill-alpha
 export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}" NOPLAYOUT_RENDERER_STATS=1
 E="$BIN/noplayout-engine"
 ROW_START=$(now)
-echo "row: engine mode A rate $RATE, source \"$NAME\" fill-alpha, variant $variant (rt $rt, pin $pin, pump guard $guard us), ${SEND_SECONDS}s from $ROW_START"
+echo "row: engine mode A rate $RATE, source \"$NAME\" fill-alpha, variant $variant (rt $rt, pin $pin, pump guard $guard us, begin-frame lead $lead periods), ${SEND_SECONDS}s from $ROW_START"
 "$E" --port "$PORT" >"$OUT/engine.log" 2>&1 &
 PID=$!
 for _ in $(seq 1 150); do grep -q "program page configured" "$OUT/engine.log" && break; sleep 0.2; done
@@ -127,11 +127,11 @@ echo "row: engine exit $? at $(now) (row ended $ROW_END)"
 STATS=$(grep "output stats" "$OUT/engine.log" | tail -1 | sed 's/.*OutputStats/OutputStats/' | cut -c1-400)
 echo "counters: $STATS"
 echo "blocked sends: $(grep -c 'blocked send' "$OUT/engine.log"); late lane wakes: $(grep -c 'late lane wake' "$OUT/engine.log"); late begin-frames: $(grep -c 'late begin-frame' "$OUT/engine.log")"
-printf '{"kit":"noplayout-d043-sender","stamp":"%s","kitVersion":%s,"host":%s,"session":%s,"name":%s,"reference":{"source":%s,"seconds":%s,"frames":%s,"start":"%s","end":"%s","exit":%s},"row":{"source":%s,"mode":"A","rate":"%s","layout":"fill-alpha","variant":"%s","rtPolicy":"%s","cefPin":%s,"cefPumpGuardUs":%s,"seconds":%s,"start":"%s","end":"%s","load":%s,"play":%s,"exit":%s,"lastCounters":%s}}\n' \
+printf '{"kit":"noplayout-d043-sender","stamp":"%s","kitVersion":%s,"host":%s,"session":%s,"name":%s,"reference":{"source":%s,"seconds":%s,"frames":%s,"start":"%s","end":"%s","exit":%s},"row":{"source":%s,"mode":"A","rate":"%s","layout":"fill-alpha","variant":"%s","rtPolicy":"%s","cefPin":%s,"cefPumpGuardUs":%s,"beginFrameLeadPeriods":%s,"seconds":%s,"start":"%s","end":"%s","load":%s,"play":%s,"exit":%s,"lastCounters":%s}}\n' \
   "$STAMP" "$(json_str "$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)")" "$(json_str "$HOST")" \
   "$(json_str "$(launchctl managername 2>/dev/null || echo unknown)")" "$(json_str "$NAME")" \
   "$(json_str "$NAME Reference")" "$REF_SECONDS" "$REF_FRAMES" "$REF_START" "$REF_END" "$REF_RC" \
-  "$(json_str "$NAME")" "$RATE" "$variant" "$rt" "$([ "$pin" = 1 ] && echo true || echo false)" "$guard" \
+  "$(json_str "$NAME")" "$RATE" "$variant" "$rt" "$([ "$pin" = 1 ] && echo true || echo false)" "$guard" "$lead" \
   "$SEND_SECONDS" "$ROW_START" "$ROW_END" "$(json_str "$LOAD")" "$(json_str "$PLAY")" "$ROW_RC" "$(json_str "$STATS")" >"$OUT/sender.json"
 rm -rf "$OUT/data"
 echo "results: $OUT/sender.json (engine.log beside it)"
