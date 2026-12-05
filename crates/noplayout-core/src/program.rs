@@ -31,8 +31,9 @@ pub const ENV_SIZE: &str = Format::ENV_SIZE;
 /// 2160p label.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FormatEnvError {
+    // Not `#[from]`/`#[source]`: anyhow's `{:#}` would print the inner message a second time.
     #[error("refusing to start: {0}")]
-    Size(#[from] noplayout_proto::FormatOverrideError),
+    Size(noplayout_proto::FormatOverrideError),
 }
 
 /// The channel format from `NOPLAYOUT_RATE` and `NOPLAYOUT_SIZE` (M4 C0 reconciles the settings
@@ -47,7 +48,8 @@ pub fn format_from_vars(
     rate: Option<String>,
     size: Option<String>,
 ) -> Result<Format, FormatEnvError> {
-    let (f, warnings) = Format::with_overrides(rate.as_deref(), size.as_deref())?;
+    let (f, warnings) =
+        Format::with_overrides(rate.as_deref(), size.as_deref()).map_err(FormatEnvError::Size)?;
     for w in warnings {
         tracing::warn!("{w}");
     }
