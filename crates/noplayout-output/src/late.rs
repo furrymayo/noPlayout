@@ -18,6 +18,21 @@
 
 use noplayout_frames::PaintMeta;
 use std::fmt;
+use std::io::Write;
+
+/// Writes one stderr line in a single `write(2)`. The engine's children inherit its stderr
+/// (the kit's `engine.log`), and the engine's own tracing lines land on the same file: an
+/// `eprintln!` is several writes (one per formatted piece), so a tracing line written at the
+/// same instant lands inside it. D-043 run 1 lost 180 of 689 pacer 1 Hz lines to that (the
+/// supervisor logs `output stats` the moment the pacer prints its line). A pre-formatted
+/// buffer with its newline goes out whole; the tracing line can only land before or after.
+pub fn whole_line(line: String) {
+    let mut buf = line.into_bytes();
+    buf.push(b'\n');
+    let stderr = std::io::stderr();
+    let mut lock = stderr.lock();
+    let _ = lock.write_all(&buf);
+}
 
 /// One resolved hold: the held slot(s), the cut-off they were judged at, and the paint that
 /// arrived after it.

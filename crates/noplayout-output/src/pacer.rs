@@ -4,7 +4,7 @@
 //! (K2g, E-057).
 
 use crate::fault::{Fault, Kind};
-use crate::late::HoldTrace;
+use crate::late::{HoldTrace, whole_line};
 use crate::ndi_sink::NdiReport;
 use crate::select::Selector;
 use crate::sink::{
@@ -479,7 +479,7 @@ fn run(
                     if stats.late_lines_this_second.fetch_add(1, Ordering::Relaxed)
                         < LATE_LINES_PER_SECOND
                     {
-                        eprintln!("noplayout-output: {lp}");
+                        whole_line(format!("noplayout-output: {lp}"));
                     } else {
                         stats.late_lines_suppressed.fetch_add(1, Ordering::Relaxed);
                     }
@@ -757,7 +757,7 @@ fn monitor(
                     )
                 })
                 .collect();
-            eprintln!(
+            whole_line(format!(
                 "noplayout-output: pacer 1 Hz: slots {} held {} skipped {} stale {} late max {} us \
                  | selector {lock} cut-off {:.2} ms before T_k, relocks {} bursts {} | policy {} \
                  | displaced in-submit/waiting {} | paint margin min {} this second, late paints {} \
@@ -782,7 +782,7 @@ fn monitor(
                 },
                 r(&stats.late_paints),
                 r(&stats.late_lines_suppressed),
-            );
+            ));
             stats.late_lines_this_second.store(0, Ordering::Relaxed);
         }
     }

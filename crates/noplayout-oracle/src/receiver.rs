@@ -986,6 +986,19 @@ pub fn run(opts: &Options) -> Result<ReceiverReport, RunError> {
                 if !c {
                     fields.disconnects += 1;
                 }
+                // Wall time too, so a loss can be set against the sender's own log (D-043
+                // run 1: the receiver went 16 s without frames and the sender saw its receiver
+                // count fall 1 → 0 → 1; which side let go needs both clocks).
+                let wall = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                eprintln!(
+                    "noplayout-oracle: connection: {label} {} at mono {} ns, wall {}.{:03} s UTC (unix)",
+                    if c { "connected" } else { "disconnected" },
+                    at,
+                    wall / 1000,
+                    wall % 1000
+                );
                 if let Some(s) = &mut stream {
                     let _ = writeln!(
                         s,

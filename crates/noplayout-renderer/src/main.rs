@@ -686,11 +686,13 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.
         if stats_every.is_some_and(|e| last_stats.elapsed() >= e) && cef.has_program() {
             last_stats = Instant::now();
-            eprintln!(
+            // One write(2): the engine's tracing lines share this stderr (see
+            // noplayout-output's `late::whole_line`); `eprintln!` would let one land mid-line.
+            let line = format!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
                  (late max {} us this second, collapsed {}), pump max {} us, pumps deferred {} forced {}, \
-                 late lines suppressed {} @{}",
+                 late lines suppressed {} @{}\n",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
                 clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
@@ -705,6 +707,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 late_lines.as_mut().map_or(0, LateLines::take_suppressed),
                 utc_ms(),
             );
+            let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
         }
         if cef.has_program() {
             let now = clock::mono_ns();
