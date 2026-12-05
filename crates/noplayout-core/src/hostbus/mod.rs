@@ -14,8 +14,8 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use state::{ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, Out};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use wire::{HostDown, HostUp, PageResult, Register, close};
@@ -63,6 +63,7 @@ enum Msg {
     Quarantine(u64, oneshot::Sender<Option<state::Quarantined>>),
     SlotClock(Option<crate::time::SlotClock>),
     Inspect(oneshot::Sender<ChannelView>),
+    Stop(oneshot::Sender<()>),
 }
 
 /// Health/test view of a channel.
@@ -154,8 +155,12 @@ impl ChannelHandle {
 /// All channels of the engine.
 #[derive(Clone, Debug)]
 pub struct HostBus {
-    channels: Arc<HashMap<String, ChannelHandle>>,
+    channels: Arc<RwLock<HashMap<String, ChannelHandle>>>,
     next_conn: Arc<AtomicU64>,
+    time: TimeSource,
+    onair: Option<onair::OnAirLog>,
+    events: Option<mpsc::UnboundedSender<BusEvent>>,
+    library: Option<crate::library::Library>,
 }
 
 impl HostBus {
@@ -176,33 +181,67 @@ impl HostBus {
         events: Option<mpsc::UnboundedSender<BusEvent>>,
         library: Option<crate::library::Library>,
     ) -> Self {
-        let mut map = HashMap::new();
+        let bus = Self {
+            channels: Arc::new(RwLock::new(HashMap::new())),
+            next_conn: Arc::new(AtomicU64::new(1)),
+            time,
+            onair,
+            events,
+            library,
+        };
         for ch in channels {
-            let (tx, rx) = mpsc::channel(1024);
-            let actor = Actor {
-                state: ChannelState::new(*ch, time.clone()),
+            bus.add_channel(ch);
+        }
+        bus
+    }
+
+    /// Add one channel actor. Existing state is never replaced.
+    pub fn add_channel(&self, id: &str) -> bool {
+        let mut map = self.channels.write().unwrap_or_else(|p| p.into_inner());
+        if map.contains_key(id) {
+            return false;
+        }
+        let (tx, rx) = mpsc::channel(1024);
+        tokio::spawn(
+            Actor {
+                state: ChannelState::new(id, self.time.clone()),
                 pages: HashMap::new(),
                 waiters: HashMap::new(),
-                onair: onair.clone(),
-                events: events.clone(),
-            };
-            tokio::spawn(actor.run(rx));
-            map.insert(
-                (*ch).to_string(),
-                ChannelHandle {
-                    tx,
-                    library: library.clone(),
-                },
-            );
-        }
-        Self {
-            channels: Arc::new(map),
-            next_conn: Arc::new(AtomicU64::new(1)),
-        }
+                onair: self.onair.clone(),
+                events: self.events.clone(),
+            }
+            .run(rx),
+        );
+        map.insert(
+            id.to_owned(),
+            ChannelHandle {
+                tx,
+                library: self.library.clone(),
+            },
+        );
+        true
+    }
+
+    /// Unpublish the route and stop the actor, even if callers retained handles.
+    pub async fn remove_channel(&self, id: &str) -> bool {
+        let handle = self
+            .channels
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(id);
+        let Some(handle) = handle else {
+            return false;
+        };
+        let _ = handle.ask(Msg::Stop).await;
+        true
     }
 
     pub fn channel(&self, ch: &str) -> Option<ChannelHandle> {
-        self.channels.get(ch).cloned()
+        self.channels
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(ch)
+            .cloned()
     }
 
     /// Serve one page socket: `Register` first, then up messages until it closes.
@@ -285,6 +324,13 @@ impl Actor {
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
+                    Some(Msg::Stop(reply)) => {
+                        for (_, page) in self.pages.drain() {
+                            let _ = page.try_send(Outbound::Close(close::NO_CHANNEL, "unknown channel".into()));
+                        }
+                        let _ = reply.send(());
+                        break;
+                    }
                     Some(m) => self.handle(m),
                     None => break,
                 },
@@ -370,6 +416,7 @@ impl Actor {
                 self.apply(out);
                 let _ = reply.send(q);
             }
+            Msg::Stop(_) => unreachable!("handled by actor loop"),
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
             Msg::Inspect(reply) => {
                 let now = std::time::Instant::now();
