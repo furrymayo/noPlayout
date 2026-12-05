@@ -1,9 +1,9 @@
 # 0112. Evidence publication: fail-closed scan and redaction before anything is committed (compressed payloads included); the per-process missing-runtime test facility for native M2 evidence
 
-- **Status:** proposed (accepted when Caleb approves the PR). The companion change to secret/auth
-  logging (redacting tokens from `Debug` output) is **prepared, not applied**: it waits for Caleb's
-  explicit approval (review t_dea3084b R6); the patch and its proposal are on the card, not on the
-  branch.
+- **Status:** proposed (accepted when Caleb approves the PR). The two auth-gated parts were approved
+  by Caleb on 2026-12-05 (relayed on card t_03812d23: "approved R6", "approved R7", "leave
+  history") and are applied on this branch: token redaction in `Debug` output (§3), the app's
+  pre-set `NOPLAYOUT_UI_TOKEN` (§4); history is left as is (§2).
 - **Date:** 2026-12-05
 - **Deciders:** franky (card t_03812d23, M2 post-merge fix-up part B), on the independent review's R6
   and R7
@@ -73,18 +73,21 @@ literally.
 Commit `fix(R6)` on this branch applies `--redact` to the tracked tree: 21 `token` and 66 `host`
 findings in 35 files (counts only; the values are not in this ADR, the commit message or the card).
 The pre-redaction bytes remain in git history (`197da93` and later). Rewriting history, rotating
-anything or changing the repository's visibility is **not authorized here**; that disposition is
-Caleb's, with the review's note that these are per-process tokens of finished processes, not
-account credentials.
+anything or changing the repository's visibility is **not authorized here**. **Disposition (Caleb,
+2026-12-05): leave history.** The values are per-process IPC tokens of processes long finished (not
+account credentials); the tree is redacted and there is no rewrite or force-push.
 
-### 3. Token logging: prepared, gated
+### 3. Token logging: gated, approved, applied
 
 The source of the token lines is `children.rs`'s `tracing::info!(kind, pid, ?hello, "hello")` and
 the `?other` fallbacks (children.rs, monitor.rs). The minimal fix is a manual `Debug` for
 `OutputHello`, `RendererHello`, `MonitorUp` and `RendererConfig` printing `token: "<redacted>"`
-(wire format, comparison and generation untouched), with a test. It is prepared as a patch file with
-a What/Why/diff/blast-radius/rollback note on the card and is **not applied** until Caleb approves
-(review R6). Until then the scanner's rewrite is the only thing between a kit result and the repo.
+(wire format, comparison and generation untouched), with a test (`debug_output_never_shows_a_token`: a seeded fake
+token never appears in the `Debug` of the four types or their `Up`/`Hello`/`Down` wrappers, the
+other fields still do, and the wire encoding round-trips unchanged). Prepared with a
+What/Why/diff/blast-radius/rollback note on the card under the review's R6 gate, **approved by
+Caleb 2026-12-05 and applied as written**. The scanner stays the fail-closed gate for anything else
+a kit result may carry.
 
 ### 4. Native M2 evidence: a per-process missing-runtime facility
 
@@ -101,10 +104,10 @@ the oracle and `send-ref` do not read it (they need the real runtime to judge).
 `cargo xtask kit` now ships the release `noplayout-app` (with the web UI embedded) beside the kit's
 engine, so a native run uses the fix-up revision. `RUN-M2-NATIVE.command` records kit VERSION,
 `launchctl managername`, macOS version and runtime presence; launches the app normally; loads the
-test pattern on Program (through the engine's control route: this needs the app to honour a pre-set
-`NOPLAYOUT_UI_TOKEN`, a change to how the app chooses its engine's launch token that is **held for
-Caleb's approval** and not on the branch; until it is approved and applied, the control steps fail
-as recorded steps); captures health (receiver count 0) and
+test pattern on Program (through the engine's control route: the app honours a pre-set `NOPLAYOUT_UI_TOKEN` in its own
+environment for the engine it starts, otherwise it generates a fresh one as before; a change to how
+an auth token is chosen, **approved by Caleb 2026-12-05**; a normal Finder/Dock launch has no such
+variable and is unchanged); captures health (receiver count 0) and
 a screenshot; runs `noplayout-oracle receive` against the Program sender for ~10 s (count ≥ 1,
 screenshot), stops it (count 0, screenshot); quits; relaunches with `NOPLAYOUT_NDI_LIBRARY` at a
 missing path (health: runtime missing with searched list and install link, screenshot), calls
@@ -125,11 +128,11 @@ reported, not papered over.
   to find every possible encoding; a new shape gets a regex and a seeded test here.
 - The redaction changed 35 tracked files; every number in them is unchanged (only names and tokens
   were replaced), so no result, verdict or attribution moved.
-- Caleb decides: (a) whether to apply the token-logging patch (recommended; it is small and only
-  changes what `Debug` prints), (b) the disposition of the historical copies in git history.
+- Caleb decided (2026-12-05): (a) apply the token-logging patch (applied; it only changes what
+  `Debug` prints), (b) leave the historical copies in git history.
 - The missing-runtime facility is a test knob and documented as such on `Grafton::from_env`; an
   operator never needs it.
-- Caleb also decides (c) whether the app may take a pre-set `NOPLAYOUT_UI_TOKEN` for the engine it
-  starts (the mechanism the engine already uses for its own `ctl` and the kit scripts; without the
-  variable the app would behave as before). It is an auth-related change, so it is prepared, not
-  applied; the native kit's control steps depend on it.
+- Caleb also decided (c), 2026-12-05: the app may take a pre-set `NOPLAYOUT_UI_TOKEN` for the
+  engine it starts (the mechanism the engine already uses for its own `ctl` and the kit scripts;
+  without the variable the app behaves as before). Applied with a unit test; the native kit's
+  control steps depend on it.

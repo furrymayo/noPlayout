@@ -15,8 +15,8 @@ below marked *evidence pending* come back and the independent re-review passes.
 | R3 | S7b judged FILL gaps only | Both-plane verdict, matched-pair t1, open-interval gaps (ADR 0110 §2); RED→GREEN | Part of R2 |
 | R4 | D-038/040/044 exceptions leaked to 2160p | `Spec` row identity, exact 1920×1080 A 59.94 macOS arm64 (ADR 0110 §1); reviewer probe kept, RED→GREEN | none |
 | R5 | "2160p" rows were HD geometry | `NOPLAYOUT_SIZE` (ADR 0111), requested vs received geometry, mismatch never passes | *Evidence pending:* eight-format Mac matrix (`RUN-FORMATS.command`); Windows/Linux pending (D-019) |
-| R6 | Launch tokens / machine names in tracked evidence | Fail-closed scanner incl. `.gz`, tracked evidence redacted, CI step (ADR 0112) | *Caleb:* token-logging patch approval; disposition of copies in git history |
-| R7 | No native M2 surface evidence | Per-process missing-runtime facility, app in kit, `RUN-M2-NATIVE.command` | *Caleb:* approve the app's preset UI token (control steps need it); then native run |
+| R6 | Launch tokens / machine names in tracked evidence | Fail-closed scanner incl. `.gz`, tracked evidence redacted, CI step (ADR 0112); token-carrying proto types print `token: "<redacted>"` in `Debug` (approved by Caleb 2026-12-05) | none. History (Caleb 2026-12-05): **leave history** — per-process tokens of finished processes, tree redacted, no rewrite/force-push |
+| R7 | No native M2 surface evidence | Per-process missing-runtime facility, app in kit, `RUN-M2-NATIVE.command`; the app honours a pre-set `NOPLAYOUT_UI_TOKEN` for the engine it starts (approved by Caleb 2026-12-05) | *Evidence pending:* native run (`RUN-M2-NATIVE.command`) after the formats run |
 | R8 | Receiver watchdog ignored a stalled FILL | Per-plane watchdog (ADR 0110 §3); RED→GREEN | none |
 
 **Post-merge fix-up, part B (t_03812d23, branch `fix/m2-cold-review-b`, 2026-12-05; review
@@ -30,8 +30,9 @@ Evidence hygiene (ADR 0112): `scripts/evidence-scan.py` (fail-closed, looks insi
 ran over the tracked evidence; CI runs it. Native M2 evidence facility: `NOPLAYOUT_NDI_LIBRARY`
 (per-process missing-runtime path), the app ships in the kit, `RUN-M2-NATIVE.command` captures the
 health/screenshot sequence. **Not done here:** the fresh Aqua S7a/S7b, the eight-format matrix and
-the native run themselves (Caleb runs the kit; results are evidence only when they come back), and
-the token-logging change (prepared as a patch, awaiting Caleb's approval).
+the native run themselves (Caleb runs the kit; results are evidence only when they come back). The
+token-logging change and the app's preset UI token were approved by Caleb on 2026-12-05 and applied
+(ADR 0112 §3/§4); the historical copies in git history stay (Caleb: "leave history").
 
 **Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:
 Separate Fill & Key keyed correctly in both Shaped and Unshaped on Caleb's switcher, **Shaped stays the
