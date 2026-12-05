@@ -89,15 +89,26 @@ else
   LOAD=$(ctl load 10 "$M"); echo "load: $LOAD"
   PLAY=$(ctl play 10); echo "play: $PLAY"
   echo "row: sending; the receiver on the other Mac judges. Return here stops early; otherwise ${SEND_SECONDS}s."
+  echo "row: leave this window alone until it prints DONE (the receiver's DONE comes first, about a minute and a half earlier)."
   t=0
   step=60; [ "$step" -gt "$SEND_SECONDS" ] && step=$SEND_SECONDS
+  ROW_T0=$(date +%s)
   while [ "$t" -lt "$SEND_SECONDS" ]; do
-    # Return stops early (rc 0); a timeout is rc > 128; EOF (no terminal, e.g. a scripted smoke
-    # run with stdin from /dev/null) is rc 1 and must not race through the window: plain sleep.
-    read -r -t "$step" _; rc=$?
-    if [ "$rc" -eq 0 ]; then echo "row: stopped by hand at ${t}s"; break; fi
-    [ "$rc" -gt 128 ] || sleep "$step"
-    t=$((t + step))
+    # Return stops early (rc 0). On a terminal, `read -t` times out; on /bin/bash 3.2 (what
+    # the minis run) that timeout is rc 1, the same as EOF, so the two cannot be told apart by
+    # rc (run 1's stats lines came every 120 s labelled 60, 120, …: a timeout rc 1 fell
+    # through to the sleep). Without a terminal (a scripted smoke run with stdin from
+    # /dev/null) `read` would return EOF at once and race through the window: plain sleep.
+    if [ -t 0 ]; then
+      it0=$(date +%s)
+      read -r -t "$step" _; rc=$?
+      if [ "$rc" -eq 0 ]; then echo "row: stopped by hand at $(( $(date +%s) - ROW_T0 ))s"; break; fi
+      # Ctrl-D on the terminal is also rc 1 and returns at once: finish the step asleep.
+      d=$(( $(date +%s) - it0 )); [ "$d" -lt "$step" ] && sleep $((step - d))
+    else
+      sleep "$step"
+    fi
+    t=$(( $(date +%s) - ROW_T0 ))
     [ "$t" -lt "$SEND_SECONDS" ] && echo "row: ${t}s $(grep "output stats" "$OUT/engine.log" | tail -1 | sed 's/.*OutputStats/OutputStats/' | cut -c1-160)"
   done
   ROW_RC=0

@@ -108,6 +108,22 @@ own programs run there.
    fine). The receiver picks its source by exact name, so OBS's own output and a bench engine's
    `NOPLAYOUT Main` are never mistaken for it. If you started the sender first by mistake, the
    receiver notices, skips the reference and still judges the row (it says so).
+
+   **Hands off both Macs for the 15 minutes, the M2 mini's screen included.** Run 1 (2026-12-04)
+   put 48 of its 51 repeats in the sender's first two minutes, in bursts 16.7 s apart — the beat of
+   a 60.00 Hz clock against the 59.94 Hz programme, and the only 60.00 Hz clock on a Mac mini is
+   its display — then three single misses in the following eight minutes, while the renderer itself
+   stayed on time all along. The reading that fits is the screen being redrawn during those two minutes (an AirDrop or
+   Finder copy in progress and its progress bar, Screen Sharing into the mini, the mouse moving,
+   windows updating) contending with the renderer's frame on the GPU; the sender's log now
+   measures each miss (`late paint:` lines, `paint margin min` every second), so run 2 settles it.
+   So: copy and AirDrop the kit **before** starting (and give Spotlight a few minutes to finish
+   indexing a fresh copy), start the sender, then leave the M2 mini alone — screen, mouse and
+   keyboard — until its window prints `DONE`. The receiver's `DONE` comes first (about 1½ minutes
+   before the sender's); leave the sender window open until it prints its own `DONE`, then close
+   it. A wired (Ethernet) second mini is preferred: run 1's receiver lost the stream for 14 s at
+   t+611 s while the sender kept sending the whole time (its own receiver count dropped
+   1 → 0 → 1), which only a receiver-side or network cause can do.
 4. **Read the receiver window**: `verdict: pass …; failures […]`, then `arrivalGaps N, max arrival
    gap … ms, at […]`. `arrivalGaps 0` is the D-043 verdict the row still owes; a gap there is real and
    its time is listed. Pass on that window means the first-air row is passed, D-043 included.
