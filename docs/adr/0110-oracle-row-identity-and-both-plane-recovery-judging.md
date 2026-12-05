@@ -38,7 +38,61 @@ that never returned was not a gap. The reviewer's probe fed the exact verdict bl
 run with `key_max_gap_ms = 500` and got `pass`. The Dec 3 historical S7b runs are not affected (their
 KEY maxima were under 40 ms); the finding is about what the harness could have missed.
 
-(The R3 section is added by its own commit on this branch.)
+## Decision 2 (R3): S7b judges both required planes; t1 needs the matched, correct pair
+
+S7b's runs send Separate Fill & Key (`--layout fill-key`, ADR 0096 §2), so **KEY is a required
+plane of every S7b run**. In `tests/conformance/src/s7b.rs`:
+
+1. **Pure functions.** `judge_run(fill, key, t0, period, stay, want) -> RunJudgement` judges one
+   injection from the receiver's two streams; `plane_gaps(arrivals, from, to)` is one plane's gaps
+   over a window; `series_verdict(line, gap_rule, reference, runs, records) -> (verdict, runs with
+   gaps)` is the series verdict over per-run records. `run_once` and `series` call them; nothing
+   else about the harness (injection, spacing, readiness, the K5/K6 cases) changes.
+2. **t1 is the matched pair.** t1 is the arrival of the first FILL frame after which the FILL shows
+   the expected probe state **and** a KEY frame with the **same timecode** has arrived whose alpha
+   patch is the **same paint** as the FILL's (`alphaN == a`, the receiver stream's decoded patches),
+   and the pair stays matched and correct for the existing stability interval (`STAY`, 2 s —
+   §2.13.1; no new threshold). A stale KEY (the previous paint's content under this timecode, as
+   injection 4 produces), a wrong KEY or a missing KEY does not establish t1: the FILL frame is
+   `wrong` in the outage exactly as a FILL with the wrong state is. Implemented by feeding
+   `dump::outage_timed` the pair judgement in place of the FILL probe, so the fresh / continuity /
+   stays logic S7a and S7b share is unchanged.
+3. **Gaps per required plane, including absence.** FILL gaps stay `outage_timed`'s over
+   `[t0, t1 + stay]`. KEY gaps are `plane_gaps` over the same window: consecutive KEY arrivals from
+   the last one at or before t0, **plus the open interval from KEY's last arrival to the window
+   end** — a plane that stops and never returns before the window ends is a gap of the rest of the
+   window, not nothing. `keyGapsOver100ms` is recorded per run beside `keyMaxGapMs` (kept; now the
+   open-interval-aware maximum), and the summary gains `keyMaxGapMs`.
+4. **Verdict.** For the kinds under the done-when's source-gap rule (K1, K2, K2g, K3a, K4), a run
+   with a gap over 100 ms on **either** plane counts against the series exactly as a FILL gap did
+   (`runsWithGapsOver100ms`; `sourceGapRule` names both planes). The fail lines (K1 ≤ 500 ms,
+   K3a/K4 ≤ 1,000 ms), their texts, `recorded (no fail line)` and `provisional …` are unchanged
+   (PLAN §2.13.5).
+5. **Tests** (synthetic arrival sequences, synthetic clock, no receiver, no sleeping): healthy both
+   planes → t1 within two periods of the restore, 0 gaps, `pass`; KEY-only loss of 500 ms with FILL
+   healthy → KEY gap counted, `FAIL`; KEY stopping 300 ms after the injection and returning 2.2 s
+   later → `FAIL`; KEY never returning → no t1, `FAIL`; stale KEY and wrong KEY content with FILL
+   healthy → no t1, `FAIL` (the matched KEY of the same paints is the control); the FILL-gap negative
+   still fails; `plane_gaps` includes the open interval, the pre-window arrival and the empty
+   window; the series verdict reads both planes and keeps every other outcome (over the line,
+   missing run, off reference, no fail line). **RED, honestly stated:** `run_once` needs an engine
+   and a receiver, so the baseline's t1 and verdict expressions were first extracted verbatim into
+   `judge_run` / `series_verdict` (the reviewer's probe did the same for the verdict block) and the
+   tests run against them: with FILL clean, the extracted verdict passed a run whose KEY maximum
+   was 517 ms; FILL-only t1 stood with the KEY stale, wrong or absent. The bodies were then replaced
+   by the rules above. One test's synthetic scene was lengthened from 5 s to 8 s after the RED run
+   so a KEY returning 2.5 s after the injection has its 2 s stay inside the data (the harness polls
+   for up to 15 s); no assertion changed.
+6. **History.** The Dec 3 S7b runs are not re-labelled: their KEY maxima were under 40 ms, so the
+   new rule would have judged them the same. The fresh S7b on this head (R2, separate card) is the
+   first run judged under it.
+
+## Consequences (R3)
+
+- A recovery that restores FILL and leaves KEY stale, wrong or absent is an outage until KEY is
+  right too; a KEY-only loss over 100 ms fails a K1–K4 series as a FILL loss does.
+- Per-run JSON gains `keyGapsOver100ms`; the summary gains `keyMaxGapMs`; `sourceGapRule` and the
+  `receiver` description name both planes. Nothing is removed.
 
 ## Decision 3 (R8): the receiver's watchdog is per required plane
 

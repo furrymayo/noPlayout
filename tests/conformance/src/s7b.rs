@@ -9,8 +9,11 @@
 //! NDI (`NOPLAYOUT s7b …`, no dump), and the receiver is a separate process on the same
 //! machine, `noplayout-oracle receive --stream` (ADR 0096): one JSON line per received FILL and
 //! KEY frame with its arrival on the shared monotonic clock and the decoded patches. **t1** is
-//! the arrival of the first FILL frame whose pixels decode to the expected state and stay so
-//! for 2 s (§2.13.1); held frames and arrival gaps > 100 ms are from the same stream. Plus:
+//! the arrival of the first FILL frame whose pixels decode to the expected state **and whose KEY
+//! (same timecode, same paint's alpha patch) is present**, both staying so for 2 s (§2.13.1;
+//! ADR 0110: a stale, wrong or missing KEY does not restore a keyed picture); held frames and
+//! arrival gaps > 100 ms are judged on **both planes**, the KEY's including its absence until the
+//! window ends. Plus:
 //!
 //! - **K5 slow** (`block-fill@…:300`, fault-inject output build): the FILL plane's gap at the
 //!   receiver, KEY untouched, `SenderStall` in the engine, Health's `slow` row if seen.
@@ -29,6 +32,7 @@ use crate::s7a::dump::{self, Frame, Outage};
 use crate::s7a::{self, BUMPS, Kind, PROBE_DATA, PROBE_LAYER, Paths, Scene, expected, now_ns, pct};
 use noplayout_oracle::decode::Probe;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -382,6 +386,8 @@ pub struct RunResult {
     pub error: Option<String>,
     /// KEY arrival gap over the same window, ms (the other plane of the pair).
     pub key_max_gap_ms: f64,
+    /// KEY gaps over 100 ms in the same window (judged like the FILL plane's).
+    pub key_gaps_over_100ms: u32,
 }
 
 impl RunResult {
@@ -395,6 +401,7 @@ impl RunResult {
             "wrongFrames": self.outage.wrong,
             "maxGapMs": self.outage.max_gap_ms,
             "keyMaxGapMs": self.key_max_gap_ms,
+            "keyGapsOver100ms": self.key_gaps_over_100ms,
             "gapsOver100ms": self.outage.gaps_over_100ms,
             "seamless": self.outage.seamless,
             "standbyIndicator": self.indicator,
@@ -418,6 +425,155 @@ fn max_gap(frames: &[RxFrame], from: u64, to: u64) -> f64 {
         prev = Some(f.arrival_ns);
     }
     max
+}
+
+/// One run's judgement at the receiver (ADR 0110 §2): the outage judged on the **matched pair**
+/// (a FILL frame showing the expected state *and* its KEY of the same timecode with the same
+/// paint's alpha patch, both staying so for `stay`), the FILL plane's gaps from
+/// [`dump::outage_timed`], and the KEY plane's gaps over the same window `[t0, t1 + stay]`,
+/// including the open interval from KEY's last arrival to the window end.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RunJudgement {
+    pub outage: Outage,
+    pub key_max_gap_ms: f64,
+    pub key_gaps_over_100ms: u32,
+}
+
+/// Arrival gaps of one plane over `[from, to]`: consecutive arrivals (starting from the last
+/// arrival at or before `from`, else from `from` itself) **and the open interval from the last
+/// arrival to `to`** — a plane that stops and never returns before the window ends is a gap of
+/// the rest of the window, not nothing. Returns `(largest gap ms, gaps over 100 ms)`.
+pub fn plane_gaps(arrivals: &[u64], from: u64, to: u64) -> (f64, u32) {
+    let mut prev = arrivals
+        .iter()
+        .copied()
+        .filter(|t| *t <= from)
+        .max()
+        .unwrap_or(from);
+    let mut max = 0.0f64;
+    let mut over = 0u32;
+    let mut note = |gap_ns: u64| {
+        let ms = gap_ns as f64 / 1e6;
+        max = max.max(ms);
+        if ms > 100.0 {
+            over += 1;
+        }
+    };
+    for &t in arrivals.iter().filter(|t| **t > from && **t <= to) {
+        note(t.saturating_sub(prev));
+        prev = t;
+    }
+    note(to.saturating_sub(prev));
+    (max, over)
+}
+
+/// Judge one injection from the receiver's FILL and KEY streams: `t0` the injection, `period_ns`
+/// the channel period, `stay_ns` how long the restored picture must stay, `want` the probe state.
+///
+/// **t1** is the arrival of the first FILL frame after which the picture is a restored *keyed*
+/// picture: the FILL shows `want`, a KEY frame with the **same timecode** has arrived and its
+/// alpha patch is the **same paint** as the FILL's (`alphaN == a`), and the pair stays matched
+/// and correct for `stay_ns` (the existing FILL stability interval, [`STAY`]). A stale KEY (the
+/// previous paint's content under this timecode), a wrong KEY or a missing KEY does not
+/// establish t1; the FILL frame counts as `wrong` in the outage, as a wrong FILL does.
+pub fn judge_run(
+    fill: &[RxFrame],
+    key: &[RxFrame],
+    t0: u64,
+    period_ns: f64,
+    stay_ns: u64,
+    want: &Probe,
+) -> RunJudgement {
+    // The KEY of each timecode (the first one received), as a switcher pairs them (ADR 0094 §3).
+    let mut key_by_tc: HashMap<i64, &RxFrame> = HashMap::new();
+    for k in key {
+        key_by_tc.entry(k.tc).or_insert(k);
+    }
+    let key_matches = |f: &RxFrame| {
+        key_by_tc
+            .get(&f.tc)
+            .is_some_and(|k| k.alpha_n.is_some() && k.alpha_n == f.a)
+    };
+    // `probe` carries the pair judgement into `outage_timed`: `None` when the KEY is missing,
+    // stale or wrong, so the frame is "wrong" there exactly as a FILL with the wrong state.
+    let frames: Vec<Frame> = fill
+        .iter()
+        .enumerate()
+        .map(|(i, f)| Frame {
+            k: i as u64,
+            b: f.b,
+            probe: f.probe.filter(|_| key_matches(f)),
+            paint_seq: 0,
+            t_ns: f.arrival_ns,
+        })
+        .collect();
+    let good = |f: &Frame| f.probe.as_ref() == Some(want);
+    let outage = dump::outage_timed(&frames, |f| f.t_ns, period_ns, t0, good, stay_ns);
+    let (key_max_gap_ms, key_gaps_over_100ms) = match outage.t1_ns {
+        Some(t1) => {
+            let arrivals: Vec<u64> = key.iter().map(|k| k.arrival_ns).collect();
+            plane_gaps(&arrivals, t0, t1 + stay_ns)
+        }
+        None => (0.0, 0),
+    };
+    RunJudgement {
+        outage,
+        key_max_gap_ms,
+        key_gaps_over_100ms,
+    }
+}
+
+/// What the series verdict reads per run.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RunRecord {
+    pub error: bool,
+    pub outage_ms: Option<f64>,
+    pub fill_gaps_over_100ms: u32,
+    pub key_gaps_over_100ms: u32,
+}
+
+impl RunRecord {
+    fn of(r: &RunResult) -> RunRecord {
+        RunRecord {
+            error: r.error.is_some(),
+            outage_ms: r.outage_ms,
+            fill_gaps_over_100ms: r.outage.gaps_over_100ms,
+            key_gaps_over_100ms: r.key_gaps_over_100ms,
+        }
+    }
+}
+
+/// The series verdict over the runs' records (ADR 0110 §2): `pass` under `--reference` when every
+/// run is clean, within the fail line, present, and — for the kinds with the done-when's source-gap
+/// rule — no run saw a gap over 100 ms on **either required plane** (FILL or KEY). Returns the
+/// verdict and how many runs had such a gap. The fail lines and their texts are unchanged.
+pub fn series_verdict(
+    line: Option<f64>,
+    gap_rule: bool,
+    reference: bool,
+    runs: usize,
+    records: &[RunRecord],
+) -> (String, usize) {
+    let outages: Vec<f64> = records.iter().filter_map(|r| r.outage_ms).collect();
+    let within = line.map(|l| outages.iter().filter(|o| **o <= l).count());
+    let clean = records.iter().all(|r| !r.error);
+    let gaps = records
+        .iter()
+        .filter(|r| r.fill_gaps_over_100ms > 0 || r.key_gaps_over_100ms > 0)
+        .count();
+    let verdict = match (line.is_some() || gap_rule, reference) {
+        (false, _) => "recorded (no fail line)".to_owned(),
+        (true, false) => "provisional (not reference hardware; not a pass)".to_owned(),
+        (true, true) => {
+            let within_ok = line.is_none() || within == Some(runs);
+            if clean && within_ok && records.len() == runs && (!gap_rule || gaps == 0) {
+                "pass".to_owned()
+            } else {
+                "FAIL".to_owned()
+            }
+        }
+    };
+    (verdict, gaps)
 }
 
 /// One injection of an S7a kind, measured at the receiver.
@@ -472,27 +628,26 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
         return r;
     }
     let want = expected();
-    let good = |f: &Frame| f.probe == Some(want);
     let t_end = Instant::now() + Duration::from_secs(15);
     let period = period_ns();
     while Instant::now() < t_end {
         ch.until_arrival(now_ns(), Duration::from_millis(500));
-        let frames = ch.rx.fill_frames();
-        let o = dump::outage_timed(
-            &frames,
-            |f| f.t_ns,
-            period,
+        let j = judge_run(
+            &ch.rx.fill,
+            &ch.rx.key,
             t0,
-            good,
+            period,
             STAY.as_nanos() as u64,
+            &want,
         );
-        if let Some(t1) = o.t1_ns {
+        if let Some(t1) = j.outage.t1_ns {
             r.outage_ms = Some((t1 as f64 - t0 as f64) / 1e6);
-            r.key_max_gap_ms = max_gap(&ch.rx.key, t0, t1 + STAY.as_nanos() as u64);
-            r.outage = o;
+            r.key_max_gap_ms = j.key_max_gap_ms;
+            r.key_gaps_over_100ms = j.key_gaps_over_100ms;
+            r.outage = j.outage;
             return r;
         }
-        r.outage = o;
+        r.outage = j.outage;
         std::thread::sleep(Duration::from_millis(200));
     }
     r.error
@@ -549,25 +704,10 @@ pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) ->
     let detections: Vec<f64> = results.iter().filter_map(|r| r.detected_ms).collect();
     let line = kind.fail_line_ms();
     let within = line.map(|l| outages.iter().filter(|o| **o <= l).count());
-    let clean = results.iter().all(|r| r.error.is_none());
     // The done-when: no source gap > 100 ms at the receiver for K1–K4.
     let gap_rule = matches!(kind, Kind::K1 | Kind::K2 | Kind::K2g | Kind::K3a | Kind::K4);
-    let gaps = results
-        .iter()
-        .filter(|r| r.outage.gaps_over_100ms > 0)
-        .count();
-    let verdict = match (line.is_some() || gap_rule, reference) {
-        (false, _) => "recorded (no fail line)".to_owned(),
-        (true, false) => "provisional (not reference hardware; not a pass)".to_owned(),
-        (true, true) => {
-            let within_ok = line.is_none() || within == Some(runs);
-            if clean && within_ok && results.len() == runs && (!gap_rule || gaps == 0) {
-                "pass".to_owned()
-            } else {
-                "FAIL".to_owned()
-            }
-        }
-    };
+    let records: Vec<RunRecord> = results.iter().map(RunRecord::of).collect();
+    let (verdict, gaps) = series_verdict(line, gap_rule, reference, runs, &records);
     json!({
         "kind": kind.label(),
         "standby": kind.standby(),
@@ -582,8 +722,9 @@ pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) ->
             "detectionMs": {"p50": pct(&detections, 50.0), "max": pct(&detections, 100.0)},
             "heldFramesMax": results.iter().map(|r| r.outage.held).max(),
             "maxGapMs": results.iter().map(|r| r.outage.max_gap_ms).fold(0.0, f64::max),
+            "keyMaxGapMs": results.iter().map(|r| r.key_max_gap_ms).fold(0.0, f64::max),
             "runsWithGapsOver100ms": gaps,
-            "sourceGapRule": if gap_rule { "no arrival gap > 100 ms (PLAN §7 M2 done-when)" } else { "none" },
+            "sourceGapRule": if gap_rule { "no arrival gap > 100 ms on FILL or KEY (PLAN §7 M2 done-when; ADR 0110)" } else { "none" },
             "paths": results.iter().filter_map(|r| r.path.clone()).collect::<Vec<_>>(),
             "failLineMs": line,
             "withinFailLine": within,
@@ -1119,7 +1260,7 @@ pub fn main(p: &Paths, args: &[String]) -> Result<bool, String> {
         "s7b": {
             "reference": a.reference,
             "label": if a.reference { "reference run" } else { "provisional: not reference hardware, not a pass" },
-            "receiver": "noplayout-oracle receive --stream: a separate NDI receiver process on the same machine; t1 is the arrival (shared monotonic clock) of the first FILL frame whose pixels decode to the expected state and stay so for 2 s",
+            "receiver": "noplayout-oracle receive --stream: a separate NDI receiver process on the same machine; t1 is the arrival (shared monotonic clock) of the first FILL frame whose pixels decode to the expected state with its KEY (same timecode, same paint) present, both staying so for 2 s (ADR 0110)",
             "t0": "harness monotonic reading immediately before the injection (K5: the last KEY/FILL arrival before the block)",
             "ndiRuntime": runtime,
             "layout": "fill-key (NOPLAYOUT s7b … FILL / KEY)",
@@ -1185,5 +1326,245 @@ mod tests {
         );
         assert_eq!(gap_after(&frames, 401_000_000, 150_000_000), None);
         assert!((max_gap(&frames, 0, 500_000_000) - 350.0).abs() < 1e-6);
+    }
+
+    // ---- Both-plane judging (ADR 0110 §2, post-merge review R3): synthetic arrival
+    // sequences on a synthetic clock; no receiver, no sleeping. ----
+
+    const P_NS: u64 = 16_683_333;
+    const T0: u64 = 1_000_000_000;
+    const STAY_NS: u64 = 2_000_000_000;
+    const RESTORED: u64 = T0 + 200_000_000;
+    const WANT: Probe = Probe {
+        counter: 3,
+        hash: 7,
+        step: Some(0),
+    };
+    const OLD: Probe = Probe {
+        counter: 2,
+        hash: 7,
+        step: Some(0),
+    };
+
+    /// FILL slot `k`: arrival `k·P`, timecode `k`, paint `n = k`; the probe shows the new state
+    /// from [`RESTORED`] on.
+    fn fill_at(k: u64) -> RxFrame {
+        let t = k * P_NS;
+        RxFrame {
+            plane: "fill".into(),
+            arrival_ns: t,
+            tc: k as i64,
+            a: Some(k as u32),
+            b: Some(k as u32),
+            probe: Some(if t >= RESTORED { WANT } else { OLD }),
+            alpha_n: None,
+        }
+    }
+
+    /// KEY for slot `k`, 300 µs after its FILL: timecode `k + tc_off`, alpha patch `k + n_off`
+    /// (0, 0 = the matching KEY of the same paint).
+    fn key_at(k: u64, tc_off: i64, n_off: u32) -> RxFrame {
+        RxFrame {
+            plane: "key".into(),
+            arrival_ns: k * P_NS + 300_000,
+            tc: k as i64 + tc_off,
+            a: None,
+            b: None,
+            probe: None,
+            alpha_n: Some(k as u32 + n_off),
+        }
+    }
+
+    /// Eight seconds of both planes, matched (room for a late return plus the 2 s stay).
+    fn scene() -> (Vec<RxFrame>, Vec<RxFrame>) {
+        let slots = 8_000_000_000 / P_NS;
+        (
+            (0..slots).map(fill_at).collect(),
+            (0..slots).map(|k| key_at(k, 0, 0)).collect(),
+        )
+    }
+
+    fn judged(fill: &[RxFrame], key: &[RxFrame]) -> RunJudgement {
+        judge_run(fill, key, T0, P_NS as f64, STAY_NS, &WANT)
+    }
+
+    fn verdict_of(j: &RunJudgement) -> String {
+        let rec = RunRecord {
+            error: j.outage.t1_ns.is_none(),
+            outage_ms: j.outage.t1_ns.map(|t1| (t1 as f64 - T0 as f64) / 1e6),
+            fill_gaps_over_100ms: j.outage.gaps_over_100ms,
+            key_gaps_over_100ms: j.key_gaps_over_100ms,
+        };
+        series_verdict(Some(500.0), true, true, 1, &[rec]).0
+    }
+
+    #[test]
+    fn healthy_both_planes_establish_t1_and_pass() {
+        let (fill, key) = scene();
+        let j = judged(&fill, &key);
+        let t1 = j.outage.t1_ns.expect("restored");
+        assert!((RESTORED..RESTORED + 2 * P_NS).contains(&t1), "t1 {t1}");
+        assert_eq!(j.outage.gaps_over_100ms, 0);
+        assert_eq!(j.key_gaps_over_100ms, 0);
+        assert!(j.key_max_gap_ms < 20.0, "{}", j.key_max_gap_ms);
+        assert_eq!(verdict_of(&j), "pass");
+    }
+
+    #[test]
+    fn key_only_loss_over_100ms_with_healthy_fill_fails_the_run() {
+        let (fill, mut key) = scene();
+        // KEY absent for 500 ms, FILL untouched.
+        key.retain(|k| !(T0 + 500_000_000..T0 + 1_000_000_000).contains(&k.arrival_ns));
+        let j = judged(&fill, &key);
+        assert_eq!(j.outage.gaps_over_100ms, 0, "FILL is healthy: {j:?}");
+        assert!(j.key_gaps_over_100ms >= 1, "the KEY loss must count: {j:?}");
+        assert!(j.key_max_gap_ms > 400.0, "{j:?}");
+        assert_eq!(verdict_of(&j), "FAIL");
+    }
+
+    #[test]
+    fn key_stopping_and_returning_late_fails_the_run() {
+        let (fill, mut key) = scene();
+        // KEY stops 300 ms after the injection and only returns 2.5 s later.
+        key.retain(|k| !(T0 + 300_000_000..T0 + 2_500_000_000).contains(&k.arrival_ns));
+        let j = judged(&fill, &key);
+        assert_eq!(j.outage.gaps_over_100ms, 0, "FILL is healthy: {j:?}");
+        assert!(j.key_gaps_over_100ms >= 1, "{j:?}");
+        assert_eq!(verdict_of(&j), "FAIL");
+    }
+
+    #[test]
+    fn key_never_returning_does_not_establish_t1() {
+        let (fill, mut key) = scene();
+        key.retain(|k| k.arrival_ns < T0 + 300_000_000);
+        let j = judged(&fill, &key);
+        assert_eq!(
+            j.outage.t1_ns, None,
+            "a FILL-only picture is not a restored keyed picture: {j:?}"
+        );
+        assert_eq!(verdict_of(&j), "FAIL");
+    }
+
+    #[test]
+    fn stale_or_wrong_key_with_healthy_fill_does_not_establish_t1() {
+        let (fill, _) = scene();
+        let slots = fill.len() as u64;
+        // Stale: every KEY after the injection carries the previous paint's content under the
+        // next timecode (a KEY one paint behind its FILL).
+        let stale: Vec<RxFrame> = (0..slots)
+            .map(|k| {
+                if k * P_NS > T0 {
+                    key_at(k, -1, 0)
+                } else {
+                    key_at(k, 0, 0)
+                }
+            })
+            .collect();
+        let j = judged(&fill, &stale);
+        assert_eq!(j.outage.t1_ns, None, "stale KEY: {j:?}");
+        assert_eq!(verdict_of(&j), "FAIL");
+        // Wrong content: the KEY's timecode matches, its alpha patch is another paint's.
+        let wrong: Vec<RxFrame> = (0..slots)
+            .map(|k| {
+                if k * P_NS > T0 {
+                    key_at(k, 0, 1)
+                } else {
+                    key_at(k, 0, 0)
+                }
+            })
+            .collect();
+        let j = judged(&fill, &wrong);
+        assert_eq!(j.outage.t1_ns, None, "wrong KEY content: {j:?}");
+        assert_eq!(verdict_of(&j), "FAIL");
+        // Control: the matched KEY of the same paints establishes t1.
+        let (_, key) = scene();
+        assert!(judged(&fill, &key).outage.t1_ns.is_some());
+    }
+
+    #[test]
+    fn fill_gap_negative_still_fails() {
+        let (mut fill, key) = scene();
+        fill.retain(|f| !(T0 + 500_000_000..T0 + 900_000_000).contains(&f.arrival_ns));
+        let j = judged(&fill, &key);
+        assert!(j.outage.gaps_over_100ms >= 1, "{j:?}");
+        assert_eq!(verdict_of(&j), "FAIL");
+    }
+
+    /// A plane's gaps include the open interval to the window end: a plane that stops and never
+    /// returns is a gap of the rest of the window, and a plane absent from the start counts from
+    /// the window start.
+    #[test]
+    fn plane_gaps_include_the_open_interval_to_the_window_end() {
+        let ms = |v: u64| v * 1_000_000;
+        // Arrivals every 16 ms until 1.3 s, window [1.0 s, 4.0 s]: the open 2.7 s is a gap.
+        let arrivals: Vec<u64> = (0..82).map(|k| ms(16) * k).collect();
+        let (max, over) = plane_gaps(&arrivals, ms(1_000), ms(4_000));
+        assert_eq!(over, 1);
+        assert!((max - (4_000.0 - 1_296.0)).abs() < 1e-6, "{max}");
+        // Healthy through the window: no gap over 100 ms, the largest one period.
+        let arrivals: Vec<u64> = (0..300).map(|k| ms(16) * k).collect();
+        let (max, over) = plane_gaps(&arrivals, ms(1_000), ms(4_000));
+        assert_eq!(over, 0);
+        assert!((max - 16.0).abs() < 1e-6, "{max}");
+        // Nothing at all in the window: one gap of the whole window.
+        assert_eq!(plane_gaps(&[], ms(1_000), ms(4_000)), (3_000.0, 1));
+        // The last arrival before the window start bounds the first interval.
+        let arrivals = [ms(990), ms(1_050), ms(1_066)];
+        let (max, over) = plane_gaps(&arrivals, ms(1_000), ms(1_100));
+        assert_eq!(over, 0, "{max}");
+        assert!((max - 60.0).abs() < 1e-6, "{max}");
+    }
+
+    /// The reviewer's probe shape (one clean, within-line FILL run; a KEY gap recorded): the
+    /// series verdict must read the KEY plane.
+    #[test]
+    fn series_verdict_reads_both_planes() {
+        let clean = RunRecord {
+            error: false,
+            outage_ms: Some(100.0),
+            fill_gaps_over_100ms: 0,
+            key_gaps_over_100ms: 0,
+        };
+        assert_eq!(
+            series_verdict(Some(500.0), true, true, 1, std::slice::from_ref(&clean)),
+            ("pass".to_owned(), 0)
+        );
+        let key_gap = RunRecord {
+            key_gaps_over_100ms: 1,
+            ..clean.clone()
+        };
+        assert_eq!(
+            series_verdict(Some(500.0), true, true, 1, &[key_gap]),
+            ("FAIL".to_owned(), 1)
+        );
+        let fill_gap = RunRecord {
+            fill_gaps_over_100ms: 1,
+            ..clean.clone()
+        };
+        assert_eq!(
+            series_verdict(Some(500.0), true, true, 1, &[fill_gap]),
+            ("FAIL".to_owned(), 1)
+        );
+        // Over the line, a missing run, an error: FAIL as before; off reference: provisional.
+        let late = RunRecord {
+            outage_ms: Some(600.0),
+            ..clean.clone()
+        };
+        assert_eq!(
+            series_verdict(Some(500.0), true, true, 1, &[late]).0,
+            "FAIL"
+        );
+        assert_eq!(
+            series_verdict(Some(500.0), true, true, 2, std::slice::from_ref(&clean)).0,
+            "FAIL"
+        );
+        assert_eq!(
+            series_verdict(Some(500.0), true, false, 1, &[clean]).0,
+            "provisional (not reference hardware; not a pass)"
+        );
+        assert_eq!(
+            series_verdict(None, false, true, 1, &[]).0,
+            "recorded (no fail line)"
+        );
     }
 }
