@@ -571,7 +571,18 @@ pub fn judge(
     keys: &[KeyFrame],
     mut fields: ReceiverFields,
 ) -> ReceiverReport {
-    let spec = &opts.spec;
+    // Row identity (ADR 0110): the geometry actually received, and only when every frame of
+    // every plane is the size this run was told to measure (`--size`); otherwise the row's
+    // geometry is unknown and the judge stays strict (no D-038 exception). Never assumed.
+    let want_size = (opts.width, opts.height);
+    let resolution_ok = !fills.is_empty()
+        && fills.iter().all(|f| (f.width, f.height) == want_size)
+        && keys.iter().all(|k| (k.width, k.height) == want_size);
+    let spec = &Spec {
+        width: resolution_ok.then_some(opts.width),
+        height: resolution_ok.then_some(opts.height),
+        ..opts.spec
+    };
     let period_ns = f64::from(spec.den) * 1e9 / f64::from(spec.num);
     fields.layout = Some(opts.layout);
     fields.fill_type = Some(opts.fill);
@@ -620,13 +631,7 @@ pub fn judge(
         Layout::FillAlpha => PixelFormat::Bgra.fourcc(),
         Layout::FillKey => PixelFormat::Bgrx.fourcc(),
     };
-    fields.resolution_ok = !fills.is_empty()
-        && fills
-            .iter()
-            .all(|f| (f.width, f.height) == (opts.width, opts.height))
-        && keys
-            .iter()
-            .all(|k| (k.width, k.height) == (opts.width, opts.height));
+    fields.resolution_ok = resolution_ok;
     fields.frame_rate_ok = !fills.is_empty()
         && fills
             .iter()

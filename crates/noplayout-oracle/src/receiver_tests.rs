@@ -27,6 +27,9 @@ fn spec() -> Spec {
         den: RATE.1,
         warmup: 5,
         first_air: false,
+        // `judge` fills the geometry in from the received frames (ADR 0110).
+        width: None,
+        height: None,
     }
 }
 

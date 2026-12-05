@@ -1,0 +1,77 @@
+# 0110. Oracle row identity (D-038 bound to the exact 1920 × 1080 row), both-plane S7b recovery judging, and the receiver's per-plane watchdog
+
+- **Status:** proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b on
+  this head passes). Refines, without superseding, ADR 0104 §1 (the D-038 bar's selection rule gains
+  the row's geometry), ADR 0094 §4 (`incomplete`: the per-plane watchdog) and ADR 0096 §3/§5 (S7b's
+  t1 and the source-gap verdict judge both required planes). No threshold, fail line or cap changes.
+- **Date:** 2026-12-05
+- **Deciders:** fix-up worker (Claude Fable 5.1) on Franky's direction (card t_03812d23), from the
+  independent post-merge review's findings R3, R4 and R8 (Codex, card t_dea3084b); Caleb approves or
+  declines
+- **Related:** ADR 0094 (receiver-side oracle), ADR 0096 (S7b), ADR 0104 (D-038 in the judge, with the
+  D-039/D-040/D-042/D-044 amendments), ADR 0106 (arrival gaps placed); D-038, D-039, D-040, D-042,
+  D-044 (`docs/01-decisions.md`); PLAN §2.13.1, §2.13.5, §5.5, §7 M2 done-when;
+  `crates/noplayout-oracle/src/analyze.rs` (`Spec::first_air_row`), `receiver.rs`,
+  `crates/noplayout-oracle/tests/cold_review.rs` (the reviewer's reproduction, kept),
+  `scripts/rejudge-d039.py`, `tests/conformance/src/s7b.rs`
+
+## Context
+
+D-038, D-040 and D-044 are written for one row: **1080p59.94, mode A, first air, at the receiver**
+(D-038: "for first air, mode A at 1080p59.94 on macOS arm64 may show at most 3 single-frame repeats
+per 10-minute run"). ADR 0104 §1 put the bar in the judge as `Spec::repeat_bar()`, selected by
+`first_air`, mode, rate and the judge host — **not by geometry**, because `Spec` had none. The
+post-merge review (R4) reproduced the consequence with synthetic frames: a 3840 × 2160 59.94 mode-A
+row with one paired hold fails strictly, and **passes under `first_air`** (`repeatCap` 3, no failure).
+The receiver's `judge` passed its `Spec` to the analyzer without the geometry it had in
+`Options.width/height` and in every received frame; the dump path never knew it; the offline re-judge
+script gated on mode and rate alone. R5's rows labelled 2160p that actually received 1920 × 1080 make
+the point sharper: a label is not an identity, the judged frames are.
+
+(Sections for R3 and R8 are added by their own commits on this branch.)
+
+## Decision 1 (R4): the row identity is explicit, and one predicate carries every exception
+
+1. **`Spec` carries the judged geometry:** `width: Option<u32>`, `height: Option<u32>`; `None` means
+   unknown. `analyze::FIRST_AIR_ROW_SIZE = (1920, 1080)`.
+2. **One predicate.** `Spec::first_air_row()` (`first_air_row_on(macos_arm64)` for tests) is
+   `first_air && width == Some(1920) && height == Some(1080) && mode == A && 60000/1001 && the judge
+   is macOS arm64`. `Spec::repeat_bar()` is `D038FirstAir` iff that predicate holds and `Zero`
+   otherwise, and the D-039 skip pairing rule, the D-040 between-events band and the D-044 step
+   rule are all selected from `repeat_bar` as before — so every D-038/D-040/D-044 exception goes
+   through the one predicate, and **unknown identity is strict**. No cap, limit or rule value changes.
+3. **All three judging paths populate it.**
+   - **Dump / analyze CLI** (`noplayout-oracle <dump-dir>`): from the dump's own FILL frame lines
+     (`dump::geometry`: every frame agrees → that size; empty or mixed → unknown). `--size WxH` may
+     state it, and is **refused** when the dump's frames disagree. Never assumed to be 1080.
+   - **Receiver** (`receiver::judge`): the geometry actually received, and only when every frame of
+     every plane is the size the run was told to measure (`--size`, `Options.width/height`);
+     otherwise unknown (and `resolution` fails anyway).
+   - **Offline re-judge** (`scripts/rejudge-d039.py`): the report's `receiver.width/height`, checked
+     against the row label's `<height>p` where there is one — a row labelled 2160p whose report says
+     1920 × 1080 is **not** the row (the two disagree → unknown → exception withheld, and the row says
+     so in its notes); a dump-path report takes the label's geometry; neither → strict. `first_air`
+     is the report's `repeatBar` when present. `--self-test` runs the predicate's checks.
+4. **Tests.** The reviewer's probe is kept as `crates/noplayout-oracle/tests/cold_review.rs` (adapted
+   only for the explicit geometry and `cargo fmt`; its 1080 positive control asserts the pass on the
+   macOS arm64 judge and strict elsewhere, so it runs on every CI lane); on the baseline (829162c) its
+   `d038_must_not_relax_2160_row` fails with `pass=true repeats=1 cap=3 bar=D038FirstAir`. New:
+   `first_air_row_is_bound_to_1920x1080_a5994_on_macos_arm64` — UHD, unknown and half-known
+   geometry, 1080 + mode B, 1080 + 50/60/29.97, not-first-air, and the 1080 row off macOS arm64 are all
+   strict on the predicate, on the bar and on the verdict of the pin's repeat shape; the 1080 row on
+   macOS arm64 is the positive control. The fault-detector tests keep `first_air: false`.
+5. **Re-judge of committed rows.** The 1080 A 59.94 rows of runs 2–6 keep every verdict of ADR 0104's
+   tables (their reports say 1920 × 1080 and their labels agree). Run 4's row labelled `2160p59.94`
+   (which received 1920 × 1080, R5) is now judged as written — it already failed (`stepErrors`,
+   `lagBand`, `arrivalGaps`), so no historical verdict flips; what changes is that the script says
+   the exception was withheld and why.
+
+## Consequences (R4)
+
+- `report.json` is unchanged in shape; a row whose geometry is unknown or not 1920 × 1080 reports
+  `repeatBar: zero`, `stepRule: written`, `lagBandRule: wholeRow` even under
+  `NOPLAYOUT_ORACLE_FIRST_AIR=1`.
+- When Caleb authorises another row (the eight-format matrix, R5 / D-019), it is one more arm of the
+  one predicate, not a new flag.
+- `Spec` constructions in tests gained the two fields (mechanical; the output crate's detector tests
+  pass `None`, the model rows in `tests.rs` pass 1920 × 1080 with `first_air: false`).

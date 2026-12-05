@@ -56,6 +56,17 @@ fn lines(dir: &Path, plane: &str) -> io::Result<Vec<Line>> {
     Ok(out)
 }
 
+/// The dump's FILL geometry when every FILL frame line agrees on one; `None` when the dump is
+/// empty or its frames differ (the judge then has no row identity and stays strict, ADR 0110).
+pub fn geometry(dir: &Path) -> io::Result<Option<(u32, u32)>> {
+    let fills = lines(dir, "fill")?;
+    let mut it = fills.iter().map(|f| (f.width, f.height));
+    let Some(first) = it.next() else {
+        return Ok(None);
+    };
+    Ok(it.all(|g| g == first).then_some(first))
+}
+
 /// Decode a dump directory: FILL frames in order (with the KEY of the same timecode) and the
 /// KEY plane's timecodes in order.
 pub fn read(dir: &Path) -> io::Result<(Vec<Observed>, Vec<i64>)> {
