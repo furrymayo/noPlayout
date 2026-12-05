@@ -46,10 +46,538 @@ fn specs_with_env(env: impl Fn(&str) -> Option<String>) -> Vec<ChannelSpec> {
         .collect()
 }
 
+use crate::children::{self, Kind, Launch};
+use crate::health::HealthState;
+use crate::hostbus::{
+    HostBus,
+    state::{Command, Target},
+};
+use crate::monitor::Hub;
+use crate::supervisor::{self, Supervisor};
+use std::{collections::BTreeMap, path::PathBuf};
+use tokio::sync::{mpsc, oneshot};
+
+type OpResult = Result<(), ChannelOpError>;
+type Reply<T> = oneshot::Sender<Result<T, ChannelOpError>>;
+
+/// A resource and operation named in plain words (UI.md §4.1).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct ChannelOpError {
+    pub message: String,
+}
+impl ChannelOpError {
+    fn new(resource: &str, operation: &str, reason: impl std::fmt::Display) -> Self {
+        tracing::error!(resource, operation, %reason, "channel operation failed");
+        Self {
+            message: format!("{resource}, {operation}: {reason}"),
+        }
+    }
+    fn stopped() -> Self {
+        Self::new(
+            "Channels",
+            "applying settings",
+            "the channel manager stopped",
+        )
+    }
+}
+
+/// The settings package's lifecycle seam. TODO(M4-A): adapt to the settings actor's trait at
+/// integration if its signatures differ (STATUS.md); no settings document is owned here.
+pub trait ChannelOps: Send + Sync {
+    fn add(&self, spec: ChannelSpec) -> impl std::future::Future<Output = OpResult> + Send;
+    fn remove(&self, id: &str) -> impl std::future::Future<Output = OpResult> + Send;
+    fn reconfigure_output(
+        &self,
+        spec: ChannelSpec,
+    ) -> impl std::future::Future<Output = OpResult> + Send;
+    fn restart(&self, spec: ChannelSpec) -> impl std::future::Future<Output = OpResult> + Send;
+    fn onair_count(
+        &self,
+        id: &str,
+    ) -> impl std::future::Future<Output = Result<usize, ChannelOpError>> + Send;
+}
+
+/// Engine-wide services, shared by otherwise independent per-channel supervisors.
+#[derive(Clone)]
+pub struct Context {
+    pub bus: HostBus,
+    pub health: HealthState,
+    pub monitor: Hub,
+    pub data: PathBuf,
+    pub run: String,
+    pub port: u16,
+    pub rings: noplayout_frames::shm::Registry,
+    pub mode: noplayout_proto::DriveMode,
+    pub output_exe: PathBuf,
+    pub renderer_exe: PathBuf,
+}
+
+enum Msg {
+    Add(ChannelSpec, Reply<()>),
+    Remove(String, Reply<()>),
+    Reconfigure(ChannelSpec, Reply<()>),
+    Restart(ChannelSpec, Reply<()>),
+    Count(String, Reply<usize>),
+    Specs(Reply<Vec<ChannelSpec>>),
+    Output(String, noplayout_proto::Down, Reply<()>),
+    Fault(crate::ctl::Fault, Reply<()>),
+    KillIncarnation(String, u64, Reply<()>),
+    Shutdown(Reply<()>),
+}
+
+/// One actor serializes settings steps across all channels. Supervisor tasks keep detecting
+/// and recovering failures while another channel is starting/stopping/configuring.
+#[derive(Clone)]
+pub struct ChannelManager {
+    tx: mpsc::Sender<Msg>,
+}
+impl ChannelManager {
+    pub fn start(context: Context) -> Self {
+        let (tx, rx) = mpsc::channel(32);
+        tokio::spawn(
+            Manager {
+                context,
+                running: BTreeMap::new(),
+            }
+            .run(rx),
+        );
+        Self { tx }
+    }
+    async fn ask<T>(&self, f: impl FnOnce(Reply<T>) -> Msg) -> Result<T, ChannelOpError> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .send(f(tx))
+            .await
+            .map_err(|_| ChannelOpError::stopped())?;
+        rx.await.map_err(|_| ChannelOpError::stopped())?
+    }
+    pub async fn add(&self, spec: ChannelSpec) -> OpResult {
+        self.ask(|r| Msg::Add(spec, r)).await
+    }
+    pub async fn remove(&self, id: &str) -> OpResult {
+        self.ask(|r| Msg::Remove(id.into(), r)).await
+    }
+    pub async fn reconfigure_output(&self, spec: ChannelSpec) -> OpResult {
+        self.ask(|r| Msg::Reconfigure(spec, r)).await
+    }
+    pub async fn restart(&self, spec: ChannelSpec) -> OpResult {
+        self.ask(|r| Msg::Restart(spec, r)).await
+    }
+    pub async fn onair_count(&self, id: &str) -> Result<usize, ChannelOpError> {
+        self.ask(|r| Msg::Count(id.into(), r)).await
+    }
+    pub async fn specs(&self) -> Result<Vec<ChannelSpec>, ChannelOpError> {
+        self.ask(Msg::Specs).await
+    }
+    pub async fn send_output(&self, id: &str, msg: noplayout_proto::Down) -> OpResult {
+        self.ask(|r| Msg::Output(id.into(), msg, r)).await
+    }
+    pub async fn fault(&self, f: crate::ctl::Fault) -> OpResult {
+        self.ask(|r| Msg::Fault(f, r)).await
+    }
+    pub async fn kill_incarnation(&self, id: &str, inc: u64) -> OpResult {
+        self.ask(|r| Msg::KillIncarnation(id.into(), inc, r)).await
+    }
+    pub async fn shutdown(&self) -> OpResult {
+        self.ask(Msg::Shutdown).await
+    }
+}
+impl ChannelOps for ChannelManager {
+    async fn add(&self, spec: ChannelSpec) -> OpResult {
+        ChannelManager::add(self, spec).await
+    }
+    async fn remove(&self, id: &str) -> OpResult {
+        ChannelManager::remove(self, id).await
+    }
+    async fn reconfigure_output(&self, spec: ChannelSpec) -> OpResult {
+        ChannelManager::reconfigure_output(self, spec).await
+    }
+    async fn restart(&self, spec: ChannelSpec) -> OpResult {
+        ChannelManager::restart(self, spec).await
+    }
+    async fn onair_count(&self, id: &str) -> Result<usize, ChannelOpError> {
+        ChannelManager::onair_count(self, id).await
+    }
+}
+
+enum RunCmd {
+    Reconfigure(OutputConfig, oneshot::Sender<Result<(), String>>),
+    Output(noplayout_proto::Down, oneshot::Sender<Result<(), String>>),
+    Fault(crate::ctl::Fault),
+    Kill(u64),
+    Stop,
+}
+struct Running {
+    spec: ChannelSpec,
+    tx: mpsc::Sender<RunCmd>,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Running {
+    async fn stop(self) {
+        let _ = self.tx.send(RunCmd::Stop).await;
+        if let Err(e) = self.task.await {
+            tracing::error!("channel supervisor stopped: {e}");
+        }
+    }
+    async fn configure(&self, config: OutputConfig) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .send(RunCmd::Reconfigure(config, tx))
+            .await
+            .map_err(|_| "the supervisor stopped")?;
+        rx.await.map_err(|_| "the supervisor stopped")?
+    }
+}
+async fn run_supervisor(mut sup: Supervisor, mut rx: mpsc::Receiver<RunCmd>) {
+    loop {
+        tokio::select! {
+            cmd = rx.recv() => match cmd {
+                Some(RunCmd::Reconfigure(c,r)) => { let _ = r.send(sup.reconfigure_output(c).await); }
+                Some(RunCmd::Output(m,r)) => { let _ = r.send(sup.send_output(m).await); }
+                Some(RunCmd::Fault(f)) => sup.fault(f).await,
+                Some(RunCmd::Kill(inc)) => sup.kill_incarnation(inc).await,
+                Some(RunCmd::Stop) | None => break,
+            },
+            w = sup.wait() => sup.handle(w).await,
+        }
+    }
+    sup.shutdown().await;
+}
+struct Manager {
+    context: Context,
+    running: BTreeMap<String, Running>,
+}
+impl Manager {
+    async fn run(mut self, mut rx: mpsc::Receiver<Msg>) {
+        while let Some(msg) = rx.recv().await {
+            match msg {
+                Msg::Add(s, r) => {
+                    let _ = r.send(self.add(s).await);
+                }
+                Msg::Remove(id, r) => {
+                    let _ = r.send(self.remove(&id).await);
+                }
+                Msg::Reconfigure(s, r) => {
+                    let _ = r.send(self.reconfigure(s).await);
+                }
+                Msg::Restart(s, r) => {
+                    let _ = r.send(self.restart(s).await);
+                }
+                Msg::Count(id, r) => {
+                    let result = match self
+                        .context
+                        .bus
+                        .channel(&id)
+                        .filter(|_| self.running.contains_key(&id))
+                    {
+                        Some(ch) => ch
+                            .inspect()
+                            .await
+                            .map(|v| v.instances.iter().filter(|i| !i.cued).count())
+                            .map_err(|e| ChannelOpError::new(&id, "counting graphics", e)),
+                        None => Err(ChannelOpError::new(
+                            &id,
+                            "counting graphics",
+                            "the channel is not running",
+                        )),
+                    };
+                    let _ = r.send(result);
+                }
+                Msg::Specs(r) => {
+                    let _ = r.send(Ok(self.running.values().map(|r| r.spec.clone()).collect()));
+                }
+                Msg::Output(id, m, r) => {
+                    let result = async {
+                        let ch = self.get(&id)?;
+                        let (tx, rx) = oneshot::channel();
+                        ch.tx
+                            .send(RunCmd::Output(m, tx))
+                            .await
+                            .map_err(|_| ChannelOpError::stopped())?;
+                        rx.await
+                            .map_err(|_| ChannelOpError::stopped())?
+                            .map_err(|e| {
+                                ChannelOpError::new(&ch.spec.name, "contacting the output", e)
+                            })
+                    }
+                    .await;
+                    let _ = r.send(result);
+                }
+                Msg::Fault(f, r) => {
+                    let id = match &f {
+                        crate::ctl::Fault::KillRenderer { channel }
+                        | crate::ctl::Fault::KillOutput { channel }
+                        | crate::ctl::Fault::Hang { channel, .. }
+                        | crate::ctl::Fault::HangUi { channel, .. } => channel.clone(),
+                    };
+                    let result = self.forward(&id, RunCmd::Fault(f)).await;
+                    let _ = r.send(result);
+                }
+                Msg::KillIncarnation(id, inc, r) => {
+                    let _ = r.send(self.forward(&id, RunCmd::Kill(inc)).await);
+                }
+                Msg::Shutdown(r) => {
+                    self.stop_all().await;
+                    let _ = r.send(Ok(()));
+                    return;
+                }
+            }
+        }
+        self.stop_all().await;
+    }
+    fn get(&self, id: &str) -> Result<&Running, ChannelOpError> {
+        self.running.get(id).ok_or_else(|| {
+            ChannelOpError::new(id, "applying settings", "the channel is not running")
+        })
+    }
+    async fn forward(&self, id: &str, cmd: RunCmd) -> OpResult {
+        self.get(id)?
+            .tx
+            .send(cmd)
+            .await
+            .map_err(|_| ChannelOpError::stopped())
+    }
+    fn validate(&self, s: &ChannelSpec) -> OpResult {
+        let reason = if !crate::channelspec::CHANNEL_IDS.contains(&s.id.as_str()) {
+            Some("choose a channel slot from 1 to 4")
+        } else if !(1..=crate::channelspec::MAX_LAYERS).contains(&s.layers) {
+            Some("choose between 1 and 998 layers")
+        } else if s.format.width == 0
+            || s.format.height == 0
+            || s.format.rate_num == 0
+            || s.format.rate_den == 0
+        {
+            Some("choose a valid video format")
+        } else if s.name.trim().is_empty() {
+            Some("enter a channel name")
+        } else if self
+            .running
+            .values()
+            .any(|r| r.spec.id != s.id && r.spec.name.to_lowercase() == s.name.to_lowercase())
+        {
+            Some("another channel already uses that name")
+        } else if s
+            .output
+            .ndi
+            .as_ref()
+            .is_some_and(|n| n.name.trim().is_empty() || n.name.contains('\0'))
+        {
+            Some("enter a valid NDI source name")
+        } else {
+            None
+        };
+        reason.map_or(Ok(()), |why| {
+            Err(ChannelOpError::new(&s.name, "checking settings", why))
+        })
+    }
+    async fn launch(&self, spec: ChannelSpec) -> Result<Running, ChannelOpError> {
+        let c = &self.context;
+        c.bus.add_channel(&spec.id); // Existing actor on restart: keep state and the journal.
+        let mut outputs =
+            crate::outputs::ChannelOutputs::new(&spec.id, spec.format, spec.output.clone());
+        outputs.set_name(&spec.name);
+        c.health.add_channel(outputs);
+        let tap = c
+            .monitor
+            .listen(&spec.id)
+            .map_err(|e| ChannelOpError::new(&spec.name, "starting the program monitor", e))?;
+        let mut args = vec!["--channel".into(), spec.id.clone().into()];
+        // Keep channel 1's original M2 argv and environment exactly on its startup format.
+        // Other formats must set the output clock explicitly; renderers receive Configure.
+        if spec.format != crate::program::format_from_env() {
+            args.extend([
+                "--rate".into(),
+                format!("{}/{}", spec.format.rate_num, spec.format.rate_den).into(),
+            ]);
+        }
+        let output_spec = Launch {
+            kind: Kind::Output,
+            exe: c.output_exe.clone(),
+            args,
+            env_remove: vec![],
+            monitor: Some(tap),
+        };
+        let health = c.health.channel_scope(&spec.id);
+        let output = children::launch(output_spec.clone(), health.output())
+            .await
+            .map_err(|e| ChannelOpError::new(&spec.name, "starting the output process", e))?;
+        let noplayout_proto::Hello::Output(h) = &output.hello else {
+            let _ = output.shutdown().await;
+            return Err(ChannelOpError::new(
+                &spec.name,
+                "starting the output process",
+                "the wrong process connected",
+            ));
+        };
+        let epoch_mono_ns = h.epoch.mono_ns;
+        if let Some(ch) = c.bus.channel(&spec.id) {
+            ch.set_slot_clock(Some(crate::time::SlotClock {
+                epoch_mono_ns,
+                rate: noplayout_frames::clock::Rate {
+                    num: spec.format.rate_num,
+                    den: spec.format.rate_den,
+                },
+            }))
+            .await;
+        }
+        let mut sup = Supervisor::new(
+            supervisor::Env {
+                channel: spec.id.clone(),
+                run: c.run.clone(),
+                port: c.port,
+                data: c.data.clone(),
+                format: spec.format,
+                mode: c.mode,
+                epoch_mono_ns,
+                bus: c.bus.clone(),
+                rings: c.rings.clone(),
+                output: Some(output_spec),
+                output_config: spec.output.clone(),
+                renderer_exe: c.renderer_exe.clone(),
+            },
+            health,
+            Some(output),
+        );
+        if let Err(e) = sup.start().await {
+            sup.shutdown().await;
+            return Err(ChannelOpError::new(
+                &spec.name,
+                "starting the program renderer",
+                e,
+            ));
+        }
+        let (tx, rx) = mpsc::channel(16);
+        let task = tokio::spawn(run_supervisor(sup, rx));
+        Ok(Running { spec, tx, task })
+    }
+    fn clean_outputs(&self, id: &str) {
+        self.context.monitor.remove_channel(id);
+        self.context.health.remove_channel(id);
+    }
+    async fn add(&mut self, s: ChannelSpec) -> OpResult {
+        self.validate(&s)?;
+        if self.running.contains_key(&s.id) {
+            return Err(ChannelOpError::new(
+                &s.name,
+                "adding the channel",
+                "the channel already exists",
+            ));
+        }
+        let id = s.id.clone();
+        match self.launch(s).await {
+            Ok(r) => {
+                self.running.insert(id, r);
+                Ok(())
+            }
+            Err(e) => {
+                self.clean_outputs(&id);
+                self.context.bus.remove_channel(&id).await;
+                Err(e)
+            }
+        }
+    }
+    async fn remove(&mut self, id: &str) -> OpResult {
+        let name = self.get(id)?.spec.name.clone();
+        if self.running.len() == 1 {
+            return Err(ChannelOpError::new(
+                &name,
+                "removing the channel",
+                "the last channel cannot be removed",
+            ));
+        }
+        if let Some(ch) = self.context.bus.channel(id) {
+            let view = ch
+                .inspect()
+                .await
+                .map_err(|e| ChannelOpError::new(&name, "clearing graphics", e))?;
+            for i in view.instances {
+                ch.command(Command::Dispose {
+                    target: if i.cued {
+                        Target::Cued
+                    } else {
+                        Target::Layer(i.layer)
+                    },
+                })
+                .await
+                .map_err(|e| ChannelOpError::new(&name, "clearing graphics", e))?;
+            }
+        }
+        if let Some(r) = self.running.remove(id) {
+            r.stop().await;
+        }
+        self.context.bus.remove_channel(id).await;
+        self.clean_outputs(id);
+        Ok(())
+    }
+    async fn reconfigure(&mut self, s: ChannelSpec) -> OpResult {
+        self.validate(&s)?;
+        let r = self.get(&s.id)?;
+        if r.spec.change_to(&s) == crate::channelspec::ChannelChange::Restart {
+            return Err(ChannelOpError::new(
+                &s.name,
+                "changing the output",
+                "this change needs a channel restart",
+            ));
+        }
+        r.configure(s.output.clone())
+            .await
+            .map_err(|e| ChannelOpError::new(&s.name, "starting the NDI sender", e))?;
+        self.context
+            .health
+            .configure_channel(&s.id, &s.name, s.output.clone());
+        let running = self.running.get_mut(&s.id).expect("serialized channel");
+        running.spec = s;
+        Ok(())
+    }
+    async fn restart(&mut self, s: ChannelSpec) -> OpResult {
+        self.validate(&s)?;
+        let old = self.get(&s.id)?.spec.clone();
+        if let Some(r) = self.running.remove(&s.id) {
+            r.stop().await;
+        }
+        self.clean_outputs(&s.id);
+        match self.launch(s).await {
+            Ok(r) => {
+                self.running.insert(r.spec.id.clone(), r);
+                Ok(())
+            }
+            Err(e) => {
+                self.clean_outputs(&old.id);
+                match self.launch(old.clone()).await {
+                    Ok(r) => {
+                        self.running.insert(old.id, r);
+                        Err(e)
+                    }
+                    Err(undo) => {
+                        self.clean_outputs(&old.id);
+                        Err(ChannelOpError::new(
+                            &old.name,
+                            "restarting the channel",
+                            format!("{e}; the previous channel could not be restored: {undo}"),
+                        ))
+                    }
+                }
+            }
+        }
+    }
+    async fn stop_all(&mut self) {
+        for (id, r) in std::mem::take(&mut self.running) {
+            r.stop().await;
+            self.context.bus.remove_channel(&id).await;
+            self.clean_outputs(&id);
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "channels_tests.rs"]
+mod process_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{channelspec::*, outputs::*};
+    use crate::outputs::*;
     use noplayout_proto::{FillType, Format, MonitorConfig, NdiLayout};
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {

@@ -284,11 +284,14 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
             rings: rings.clone(),
             output: respawn,
             output_config,
+            renderer_exe: children::default_exe(Kind::Renderer),
         },
         health.clone(),
         output,
     );
-    sup.start().await;
+    if let Err(e) = sup.start().await {
+        tracing::error!("cannot start the program renderer: {e}");
+    }
 
     let term = terminate_signal();
     tokio::pin!(term);

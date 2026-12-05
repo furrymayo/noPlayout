@@ -132,6 +132,31 @@ impl HealthState {
         self.outputs_mut(|o| o.add_channel(c));
     }
 
+    /// Legacy top-level process fields belong to channel 1. Other supervisors share the
+    /// channel output table, but never overwrite channel 1's recovery view.
+    pub fn channel_scope(&self, id: &str) -> Self {
+        if id == "1" {
+            return self.clone();
+        }
+        Self {
+            outputs: self.outputs.clone(),
+            ..Self::new()
+        }
+    }
+
+    pub fn remove_channel(&self, id: &str) {
+        self.outputs_mut(|o| o.remove_channel(id));
+    }
+
+    pub fn configure_channel(&self, id: &str, name: &str, config: noplayout_proto::OutputConfig) {
+        self.outputs_mut(|o| {
+            if let Some(c) = o.channel_mut(id) {
+                c.set_name(name);
+                c.set_config(config);
+            }
+        });
+    }
+
     /// The output process's `Event::NdiRuntime` (M2-D4).
     pub fn ndi_runtime(&self, channel: &str, r: noplayout_proto::NdiRuntime) {
         self.outputs_mut(|o| o.ndi_runtime(channel, r));
@@ -222,6 +247,38 @@ pub fn update(slot: &Arc<RwLock<ChildHealth>>, f: impl FnOnce(&mut ChildHealth))
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_health_names_order_and_removal_follow_specs() {
+        let h = HealthState::new();
+        let mut c = crate::outputs::ChannelOutputs::new(
+            "2",
+            noplayout_proto::Format::HD1080P5994,
+            crate::outputs::output_config("2", |_| None),
+        );
+        c.set_name("Video Board");
+        h.add_channel(c);
+        h.add_channel(crate::outputs::ChannelOutputs::new(
+            "1",
+            noplayout_proto::Format::HD1080P5994,
+            crate::outputs::output_config("1", |_| None),
+        ));
+        assert_eq!(
+            h.snapshot()
+                .channels
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["1", "2"]
+        );
+        assert_eq!(h.channel_name("2").as_deref(), Some("Video Board"));
+        let other = h.channel_scope("2");
+        update(&other.output(), |v| v.pid = Some(42));
+        assert_eq!(h.snapshot().output.pid, None);
+        h.remove_channel("2");
+        assert_eq!(h.snapshot().channels.len(), 1);
+        assert_eq!(h.channel_name("2"), None);
+    }
 
     #[test]
     fn snapshot_serialises_with_snake_case_states() {

@@ -177,6 +177,8 @@ pub struct Env {
     pub output: Option<Launch>,
     /// Sent to the output process after its `Hello` and after every respawn (M2-D2).
     pub output_config: noplayout_proto::OutputConfig,
+    /// Renderer executable selected once by the manager (also enables isolated test children).
+    pub renderer_exe: PathBuf,
 }
 
 /// What woke the supervisor; pass it to [`Supervisor::handle`].
@@ -223,7 +225,7 @@ async fn launch(env: Env, slot: &'static str, active: bool) -> Result<Renderer, 
     let handle = children::launch(
         Launch {
             kind: Kind::Renderer,
-            exe: children::default_exe(Kind::Renderer),
+            exe: env.renderer_exe.clone(),
             args: vec![
                 "--channel".into(),
                 env.channel.clone().into(),
@@ -280,6 +282,10 @@ fn other(slot: &'static str) -> &'static str {
 }
 
 pub struct Supervisor {
+    config_ack: Option<(
+        noplayout_proto::OutputConfig,
+        tokio::sync::oneshot::Sender<Result<(), String>>,
+    )>,
     env: Env,
     health: HealthState,
     view: SharedView,
@@ -320,6 +326,7 @@ impl Supervisor {
             ..View::default()
         }));
         Self {
+            config_ack: None,
             env,
             health,
             view,
@@ -352,20 +359,69 @@ impl Supervisor {
     }
 
     /// Start the first active renderer (slot `a`) and, behind it, the standby.
-    pub async fn start(&mut self) {
+    pub async fn start(&mut self) -> Result<(), String> {
         self.configure_output().await;
-        match launch(self.env.clone(), "a", true).await {
-            Ok(r) => {
-                self.activate_output(&r).await;
-                self.active = Some(r);
-            }
-            Err(e) => {
-                tracing::error!("cannot start the program renderer: {e}");
-                self.cold_due = Some(tokio::time::Instant::now() + COLD_BACKOFF[0]);
-            }
-        }
+        let r = launch(self.env.clone(), "a", true).await?;
+        self.activate_output(&r).await;
+        self.active = Some(r);
         self.start_standby();
         self.publish().await;
+        Ok(())
+    }
+
+    /// Settings completion is a configure acknowledgement, not enqueue success. Continue
+    /// driving every recovery detector while waiting; no pacer/renderer behaviour changes.
+    pub async fn reconfigure_output(
+        &mut self,
+        config: noplayout_proto::OutputConfig,
+    ) -> Result<(), String> {
+        if config == self.env.output_config {
+            return Ok(());
+        }
+        let old = self.env.output_config.clone();
+        match self.wait_for_configuration(config.clone()).await {
+            Ok(()) => {
+                self.env.output_config = config;
+                Ok(())
+            }
+            Err(e) => {
+                // A nack may have replaced only part of a sender set. Restore the old set
+                // and acknowledge it before returning. Timeout/connection loss is uncertain:
+                // recycling closes that wire and prevents a late ack completing another op.
+                if e.contains("5 seconds")
+                    || self.output.as_ref().is_none_or(|o| o.handle.has_exited())
+                {
+                    self.recycle_output(Failure::K6).await;
+                } else if let Err(undo) = self.wait_for_configuration(old).await {
+                    self.recycle_output(Failure::K6).await;
+                    return Err(format!(
+                        "{e}; the previous output could not be restored: {undo}"
+                    ));
+                }
+                Err(e)
+            }
+        }
+    }
+
+    async fn wait_for_configuration(
+        &mut self,
+        config: noplayout_proto::OutputConfig,
+    ) -> Result<(), String> {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        self.send_output(Down::ConfigureOutput(config.clone()))
+            .await?;
+        self.config_ack = Some((config, tx));
+        let timeout = tokio::time::sleep(Duration::from_secs(5));
+        tokio::pin!(timeout);
+        let result = loop {
+            tokio::select! {
+                r = &mut rx => break r.unwrap_or_else(|_| Err("the output stopped while applying settings".into())),
+                _ = &mut timeout => break Err("the output did not acknowledge the change within 5 seconds".into()),
+                w = self.wait() => self.handle(w).await,
+            }
+        };
+        self.config_ack = None;
+        result
     }
 
     fn start_standby(&mut self) {
@@ -546,6 +602,20 @@ impl Supervisor {
     /// Output events the supervisor acts on: K2g (`PaintStall`), K5 stuck (`SenderStuck`).
     async fn output_event(&mut self, ev: Event) {
         match ev {
+            Event::OutputConfigured { config, ok, why } => {
+                if self
+                    .config_ack
+                    .as_ref()
+                    .is_some_and(|(expected, _)| expected == &config)
+                    && let Some((_, reply)) = self.config_ack.take()
+                {
+                    let _ = reply.send(if ok {
+                        Ok(())
+                    } else {
+                        Err(why.unwrap_or_else(|| "the output could not apply the change".into()))
+                    });
+                }
+            }
             Event::PaintStall { inc, probe_seq } => {
                 if self.active.as_ref().is_some_and(|a| a.inc == inc) && self.stall_inc != Some(inc)
                 {
@@ -959,6 +1029,9 @@ impl Supervisor {
     /// K5 stuck / K6 (§5.4): take the output process out of service and respawn it, now or
     /// after the loop guard's back-off. The renderers keep painting into their rings.
     async fn recycle_output(&mut self, kind: Failure) {
+        if let Some((_, reply)) = self.config_ack.take() {
+            let _ = reply.send(Err("the output restarted while applying settings".into()));
+        }
         let Some(old) = self.output.take() else {
             return;
         };
@@ -1252,12 +1325,24 @@ impl Supervisor {
     /// Shut every renderer down, then the output process (engine stop).
     pub async fn shutdown(mut self) {
         if let Some((_, t)) = self.pending.take() {
-            t.abort();
+            // Finish a bounded launch before shutting it down. Aborting after its Hello
+            // could otherwise detach a child, or leave its incarnation across a restart.
+            if let Ok(Ok(r)) = t.await {
+                let _ = r.handle.shutdown().await;
+                if let Some(ch) = self.env.bus.channel(&self.env.channel) {
+                    ch.remove_incarnation(r.inc).await;
+                }
+                let _ = noplayout_frames::shm::unlink(&r.ring);
+            }
         }
         for r in [self.active.take(), self.standby.take()]
             .into_iter()
             .flatten()
         {
+            if let Some(ch) = self.env.bus.channel(&self.env.channel) {
+                ch.remove_incarnation(r.inc).await;
+            }
+            let _ = noplayout_frames::shm::unlink(&r.ring);
             match r.handle.shutdown().await {
                 Ok(status) => tracing::info!(slot = r.slot, %status, "renderer stopped"),
                 Err(e) => tracing::warn!(slot = r.slot, "renderer: {e}"),

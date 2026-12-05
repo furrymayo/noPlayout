@@ -316,6 +316,16 @@ impl ChannelOutputs {
         }
     }
 
+    pub fn set_name(&mut self, name: &str) {
+        self.name = name.to_owned();
+    }
+
+    pub fn set_config(&mut self, config: OutputConfig) {
+        self.config = config;
+        self.stats = None;
+        self.rate_fps = 0.0;
+    }
+
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -468,6 +478,11 @@ impl OutputsHealth {
     pub fn add_channel(&mut self, c: ChannelOutputs) {
         self.channels.retain(|x| x.id != c.id);
         self.channels.push(c);
+        self.channels.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+
+    pub fn remove_channel(&mut self, id: &str) {
+        self.channels.retain(|c| c.id != id);
     }
 
     pub fn channel(&self, id: &str) -> Option<&ChannelOutputs> {
