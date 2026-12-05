@@ -2,7 +2,22 @@
 
 **Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
-## M2 (in progress)
+## M2 (merged 2026-12-05 as 829162c; post-merge fix-up in progress)
+
+**Post-merge fix-up acceptance matrix** (cold review t_dea3084b; branch `fix/m2-cold-review`, card
+t_03812d23). PR #7's D-043 run 3 pass stands; M2 is not called first-air-ready until the rows
+below marked *evidence pending* come back and the independent re-review passes.
+
+| # | Finding | Code / tests on this branch | Evidence still owed |
+|---|---|---|---|
+| R1 | App launch used `qos`/pin-off, D-043 passed on `tc-pacer`+pin | Engine sets `tc-pacer`+pin for its children on macOS arm64 when absent, explicit knobs win, CI `qos`/`0` explicit (ADR 0109); RED→GREEN | Profile effective only after R2 passes on this head |
+| R2 | No D-027 S7a/S7b at the final renderer/profile | Kit S7a/S7b run the engine default profile and record it | *Evidence pending:* fresh Aqua S7a + S7b on the mini |
+| R3 | S7b judged FILL gaps only | Both-plane verdict, matched-pair t1, open-interval gaps (ADR 0110 §2); RED→GREEN | Part of R2 |
+| R4 | D-038/040/044 exceptions leaked to 2160p | `Spec` row identity, exact 1920×1080 A 59.94 macOS arm64 (ADR 0110 §1); reviewer probe kept, RED→GREEN | none |
+| R5 | "2160p" rows were HD geometry | `NOPLAYOUT_SIZE` (ADR 0111), requested vs received geometry, mismatch never passes | *Evidence pending:* eight-format Mac matrix (`RUN-FORMATS.command`); Windows/Linux pending (D-019) |
+| R6 | Launch tokens / machine names in tracked evidence | Fail-closed scanner incl. `.gz`, tracked evidence redacted, CI step (ADR 0112) | *Caleb:* token-logging patch approval; disposition of copies in git history |
+| R7 | No native M2 surface evidence | Per-process missing-runtime facility, app in kit, `RUN-M2-NATIVE.command` | *Caleb:* approve the app's preset UI token (control steps need it); then native run |
+| R8 | Receiver watchdog ignored a stalled FILL | Per-plane watchdog (ADR 0110 §3); RED→GREEN | none |
 
 **Post-merge fix-up, part B (t_03812d23, branch `fix/m2-cold-review-b`, 2026-12-05; review
 t_dea3084b R2/R5/R6/R7).** Harness geometry knob `NOPLAYOUT_SIZE` with one parser in
