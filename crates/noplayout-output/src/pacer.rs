@@ -4,6 +4,7 @@
 //! (K2g, E-057).
 
 use crate::fault::{Fault, Kind};
+use crate::late::HoldTrace;
 use crate::ndi_sink::NdiReport;
 use crate::select::Selector;
 use crate::sink::{
@@ -148,6 +149,14 @@ pub struct Stats {
     pub relocks: AtomicU64,
     pub bursts: AtomicU64,
     pub policy_code: AtomicU64,
+    /// Late-paint attribution (`crate::late`), printed at 1 Hz: the smallest `cutoff −
+    /// published` of the paints taken this second (`u64::MAX` = none taken), holds resolved by
+    /// a late paint so far, and `late paint:` lines held back this second past
+    /// [`LATE_LINES_PER_SECOND`].
+    pub margin_min_ns: AtomicU64,
+    pub late_paints: AtomicU64,
+    pub late_lines_this_second: AtomicU64,
+    pub late_lines_suppressed: AtomicU64,
     superseded_base: AtomicU64,
     overwrites_base: AtomicU64,
     superseded_now: AtomicU64,
@@ -216,7 +225,12 @@ struct Active {
     inc: u64,
     probe: ProbeJudge,
     sel: Selector,
+    trace: HoldTrace,
 }
+
+/// `late paint:` lines per second before the rest are counted as suppressed (a flapping
+/// source could otherwise write 30 lines a second for as long as it flaps).
+pub const LATE_LINES_PER_SECOND: u64 = 10;
 
 /// Start the fixed lanes (M1's per-plane dump or counting sinks, on [`DUMP_ROW`]), the pacer
 /// thread and the monitor thread. `events` carries `Up::Event`s.
@@ -227,6 +241,7 @@ pub fn start(
 ) -> std::io::Result<Pacer> {
     let control = Arc::new(Control::default());
     let stats = Arc::new(Stats::default());
+    stats.margin_min_ns.store(u64::MAX, Ordering::Relaxed);
     let counters = Arc::new(Counters::default());
     let block_k = Arc::new(AtomicU64::new(u64::MAX));
     let tap = Arc::new(TapSlot::default());
@@ -425,6 +440,7 @@ fn run(
                         inc,
                         probe: ProbeJudge::new(probe),
                         sel: Selector::new(mode, rate, epoch),
+                        trace: HoldTrace::default(),
                     });
                 }
                 Err(_) if cfg.clock.now() < until => {
@@ -440,6 +456,9 @@ fn run(
         }
 
         let mut fresh = false;
+        // The held slot's judge, for the hold trace: set once a paint has aired (a hold
+        // before the first paint is the page loading, not a late paint).
+        let mut judged: Option<(u64, u64)> = None;
         if let Some(a) = active.as_mut() {
             // Selection (§5.3, ADR 0085/0086): the selector sets this slot's cut-off from the
             // slot clock and the READY paints' arrival times; the newest paint at or before
@@ -450,6 +469,21 @@ fn run(
             if let Some(s) = slot {
                 let m = s.meta;
                 a.sel.taken(k, &m);
+                // Late-paint attribution (`crate::late`): the margin this paint had, and the
+                // hold it ends, if any, measured against the held slot's cut-off.
+                stats
+                    .margin_min_ns
+                    .fetch_min(cutoff.saturating_sub(m.painted_at_ns), Ordering::Relaxed);
+                if let Some(lp) = a.trace.taken(k, &ready, &m) {
+                    stats.late_paints.fetch_add(1, Ordering::Relaxed);
+                    if stats.late_lines_this_second.fetch_add(1, Ordering::Relaxed)
+                        < LATE_LINES_PER_SECOND
+                    {
+                        eprintln!("noplayout-output: {lp}");
+                    } else {
+                        stats.late_lines_suppressed.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
                 // With no lane and no tap there is nothing to convert for; keep the dump row
                 // so a held frame has pixels to derive from when a sender appears.
                 let conv_rows = if rows.is_empty() {
@@ -464,6 +498,8 @@ fn run(
                 last_painted_at = m.painted_at_ns;
                 history.push_front((m, conv));
                 fresh = true;
+            } else {
+                judged = Some((tk, cutoff));
             }
             stats
                 .superseded_now
@@ -522,6 +558,9 @@ fn run(
                 }
             }
             stats.held.fetch_add(1, Ordering::Relaxed);
+            if let (Some(a), Some((tk, cutoff))) = (active.as_mut(), judged) {
+                a.trace.hold(k, tk, cutoff);
+            }
         }
         history.truncate(8);
 
@@ -721,7 +760,8 @@ fn monitor(
             eprintln!(
                 "noplayout-output: pacer 1 Hz: slots {} held {} skipped {} stale {} late max {} us \
                  | selector {lock} cut-off {:.2} ms before T_k, relocks {} bursts {} | policy {} \
-                 | displaced in-submit/waiting {}",
+                 | displaced in-submit/waiting {} | paint margin min {} this second, late paints {} \
+                 (lines suppressed {})",
                 r(&stats.slots),
                 r(&stats.held),
                 r(&stats.slots_skipped),
@@ -736,7 +776,14 @@ fn monitor(
                     _ => "refused",
                 },
                 displaced.join(", "),
+                match stats.margin_min_ns.swap(u64::MAX, Ordering::Relaxed) {
+                    u64::MAX => "n/a".to_owned(),
+                    ns => format!("{:.2} ms", ns as f64 / 1e6),
+                },
+                r(&stats.late_paints),
+                r(&stats.late_lines_suppressed),
             );
+            stats.late_lines_this_second.store(0, Ordering::Relaxed);
         }
     }
 }

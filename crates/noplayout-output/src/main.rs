@@ -21,6 +21,7 @@
 
 mod bench;
 mod fault;
+mod late;
 mod ndi_sink;
 mod pacer;
 mod select;
