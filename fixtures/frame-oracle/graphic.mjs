@@ -9,6 +9,9 @@
 // - the ramp one cell right of A: 16 cells, white at alpha 17·i;
 // - a moving 64 × 64 white box at mid-height.
 // Drawing starts at playAction and stops at stopAction; load paints nothing.
+// Custom action `freeze` {frames: N} is PLAN §5.5's injection 7 (ADR 0095): for the next N
+// rAF callbacks (default 10) s stays at the first frozen frame's value while n advances, so the
+// receiver-side oracle's step check and lag band must fail. Nothing else changes.
 
 const CELL = 16;
 const COLS = 9;
@@ -39,6 +42,8 @@ class FrameOracle extends HTMLElement {
     this.currentStep = undefined;
     this.n = 0;
     this.raf = 0;
+    this.freezeLeft = 0;
+    this.frozenT = undefined;
   }
 
   async load(params) {
@@ -56,6 +61,12 @@ class FrameOracle extends HTMLElement {
 
   frame(t) {
     this.n = (this.n + 1) % 2 ** 24;
+    if (this.freezeLeft > 0) {
+      if (this.frozenT === undefined) this.frozenT = t;
+      t = this.frozenT;
+      this.freezeLeft -= 1;
+      if (this.freezeLeft === 0) this.frozenT = undefined;
+    }
     const s = BigInt(Math.floor(t * 1000)) & ((1n << 40n) - 1n);
     const { ctx, canvas } = this;
     const w = canvas.width;
@@ -103,8 +114,17 @@ class FrameOracle extends HTMLElement {
     return { statusCode: 200 };
   }
 
-  async customAction() {
-    return { statusCode: 404, statusMessage: "no custom actions" };
+  async customAction(params) {
+    if (params?.id !== "freeze") {
+      return { statusCode: 404, statusMessage: "unknown action" };
+    }
+    const frames = Number(params.payload?.frames ?? 10);
+    if (!Number.isInteger(frames) || frames < 1 || frames > 1000) {
+      return { statusCode: 400, statusMessage: "frames must be 1..1000" };
+    }
+    this.freezeLeft = frames;
+    this.frozenT = undefined;
+    return { statusCode: 200, result: { frames } };
   }
 
   async dispose() {

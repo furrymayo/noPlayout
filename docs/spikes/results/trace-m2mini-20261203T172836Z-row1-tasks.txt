@@ -1,0 +1,45 @@
+processes:
+  pid=1388 (browser)
+  pid=1399 GPU Process
+  pid=1400 Service: network.mojom.NetworkService
+  pid=1408 Service: tracing.mojom.TracingService
+  pid=1407 Utility
+  pid=1406 Service: storage.mojom.StorageService
+  pid=1409 Renderer
+  pid=1410 Renderer
+  pid=1421 Service: unzip.mojom.Unzipper
+  pid=1422 Service: unzip.mojom.Unzipper
+threads named CrBrowserMain:
+  utid=3 tid=36853 pid=1388 process=None
+trace t0 = 2825851372625 ns; trace span 230.3 s
+
+CrBrowserMain depth-0 slices >= 3.0 ms: 4
+  t+   0.161s     6.50 ms  pid 1388 ThreadController active -> 2.3 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+  t+   0.210s     3.49 ms  pid 1388 ThreadController active -> 0.9 ms cc/trees/single_thread_proxy.cc:ScheduleRequestNewLayerTreeFrameSink
+  t+  30.172s    10.61 ms  pid 1388 ThreadController active -> 10.6 ms components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s)
+  t+  30.183s     3.01 ms  pid 1388 ThreadController active -> -
+
+by task:
+     1  mojo/public/cpp/system/simple_watcher.cc:Notify
+     1  cc/trees/single_thread_proxy.cc:ScheduleRequestNewLayerTreeFrameSink
+     1  components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s)
+     1  -
+
+renderer launch (UTC s) = 1796318916.765095; late lines = 5
+  launch+   2.693s late +9.3 ms pump took 10003 us -> no CrBrowserMain slice >= 3 ms
+      t+   2.464s   6.87 ms pid 1422 ThreadPoolForegroundWorker: WorkerThread active 
+      t+   2.464s   6.68 ms pid 1422 ThreadPoolForegroundWorker: ThreadPool_RunTask task.posted_from.file_name=components/services/unzip/unzipper_impl.cc task.posted_from.function_name=Unzip task.posted_from.line_number=301
+      t+   2.422s   2.88 ms pid 1388 CrBrowserMain: ThreadController active 
+      t+   2.422s   2.71 ms pid 1388 CrBrowserMain: ThreadControllerImpl::RunTask task.posted_from.file_name=mojo/public/cpp/system/simple_watcher.cc task.posted_from.function_name=Notify task.posted_from.line_number=103
+      t+   2.471s   2.09 ms pid 1388 CrBrowserMain: ThreadController active 
+      t+   2.471s   2.04 ms pid 1388 CrBrowserMain: ThreadControllerImpl::RunTask task.posted_from.file_name=mojo/public/cpp/system/simple_watcher.cc task.posted_from.function_name=Notify task.posted_from.line_number=103
+      t+   2.471s   1.73 ms pid 1388 ThreadPoolForegroundWorker: WorkerThread active 
+      t+   2.471s   1.72 ms pid 1388 ThreadPoolForegroundWorker: ThreadPool_RunTask task.posted_from.file_name=components/update_client/op_install.cc task.posted_from.function_name=Install task.posted_from.line_number=159
+  launch+   7.078s late +6.7 ms pump took 10002 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+  62.251s late +7.3 ms pump took 10004 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+  92.080s late +7.1 ms pump took 10002 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+ 107.079s late +7.1 ms pump took 10004 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)

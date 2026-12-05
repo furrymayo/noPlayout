@@ -1,0 +1,26 @@
+noPlayout M2 timing kit: <kit>/results/<host>-20261203T182144Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-130-g9ab8b4d aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.000,"maxMs":0.029},"sleep1ms":{"p50Ms":1.270,"p95Ms":1.291,"maxMs":1.359}}
+ndi: runtime found ()
+reference: fill-alpha unshaped 60000/1001, 300 judged frames at 1080p
+reference: fill-alpha unshaped 60000/1001: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 50, 300 judged frames at 1080p
+reference: fill-alpha unshaped 50: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-key unshaped 60000/1001, 300 judged frames at 1080p
+reference: fill-key unshaped 60000/1001: alpha round trip max 1.5751633986928084 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-key shaped 60000/1001, 300 judged frames at 1080p
+reference: fill-key shaped 60000/1001: alpha round trip max 1.6666666666666643 LSB; receiver rows (informational): ["alphaRoundTrip"]
+faults: default pacing variant qos (rt qos, pin 0)
+faults: in-process (NdiSink + receiver oracle)
+faults: in-process exit 0 (2 passed, 0 failed)
+faults: end-to-end (engine + renderer + fault-inject output + receiver; alpha references from <kit>/results/<host>-20261203T182144Z)
+faults: end-to-end exit 0
+s3: bench {"spike":"S3","iterations":120,"monitor":{"width":480,"height":270,"quality":80,"everyN":4},"sizes":[{"width":1920,"height":1080,"encode":{"p50Ms":3.338,"p95Ms":3.436,"maxMs":3.980},"jpegBytes":19396},{"width":3840,"height":2160,"encode":{"p50Ms":10.402,"p95Ms":10.616,"maxMs":13.389},"jpegBytes":20684}]}
+s3: 1 channel(s), Basketball on-air set, 30s
+s3: {"channels":1,"seconds":30,"loadFailures":0,"cpuPercentMean":{"engines":0.1,"outputs":47.0,"renderers":5.4},"memory":{"rssMiBPeak":{"engines":17,"outputs":255,"renderers":1411},"memoryLevelBefore":71,"memoryLevelMin":67,"swapUsedMiB":{"before":0.00,"after":0.00}},"taps":[{"channel":1,"monitorSent":642,"monitorDropped":0}]}
+s3: 2 channel(s), Basketball on-air set, 30s
+s3: {"channels":2,"seconds":30,"loadFailures":0,"cpuPercentMean":{"engines":0.3,"outputs":100.3,"renderers":18.9},"memory":{"rssMiBPeak":{"engines":34,"outputs":514,"renderers":2804},"memoryLevelBefore":70,"memoryLevelMin":54,"swapUsedMiB":{"before":0.00,"after":0.00}},"taps":[{"channel":1,"monitorSent":749,"monitorDropped":0},{"channel":2,"monitorSent":750,"monitorDropped":0}]}
+s3: 4 channel(s), Basketball on-air set, 30s
+s3: {"channels":4,"seconds":30,"loadFailures":0,"cpuPercentMean":{"engines":0.9,"outputs":214.9,"renderers":34.8},"memory":{"rssMiBPeak":{"engines":44,"outputs":971,"renderers":4359},"memoryLevelBefore":57,"memoryLevelMin":47,"swapUsedMiB":{"before":0.00,"after":0.00}},"taps":[{"channel":1,"monitorSent":925,"monitorDropped":0},{"channel":2,"monitorSent":929,"monitorDropped":0},{"channel":3,"monitorSent":927,"monitorDropped":0},{"channel":4,"monitorSent":922,"monitorDropped":0}]}
+results: <kit>/results/<host>-20261203T182144Z/results.json
+DONE

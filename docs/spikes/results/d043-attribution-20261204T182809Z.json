@@ -1,0 +1,1460 @@
+{
+ "stamp": "20261204T182809Z",
+ "receiver": "nomad-mini-2s-Mac-Mini-20261204T182809Z-d043-receiver",
+ "sender": "NomadMac1s-Mac-mini-4-20261204T182818Z-d043-sender",
+ "repeats": 51,
+ "events": 50,
+ "matched": 50,
+ "latePaint": 51,
+ "beatS": 16.667808564814813,
+ "clusters": [
+  [
+   212,
+   223,
+   225,
+   241,
+   265,
+   285,
+   299,
+   309,
+   313,
+   315,
+   339,
+   393
+  ],
+  [
+   1239,
+   1275,
+   1287
+  ],
+  [
+   2217,
+   2223,
+   2231,
+   2253,
+   2270,
+   2285,
+   2289,
+   2325,
+   2367
+  ],
+  [
+   3261,
+   3279,
+   3289,
+   3297
+  ],
+  [
+   4227,
+   4257,
+   4263,
+   4269,
+   4305,
+   4313,
+   4323,
+   4365
+  ],
+  [
+   5217,
+   5235,
+   5319,
+   5322,
+   5397
+  ],
+  [
+   6231,
+   6237,
+   6269,
+   6285,
+   6297,
+   6357
+  ],
+  [
+   14272
+  ],
+  [
+   27182,
+   27189
+  ]
+ ],
+ "holds": [
+  {
+   "t": "2026-12-04T18:29:30.922312+00:00",
+   "slots": 563,
+   "held": 4,
+   "inc": 4,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 61,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 535,
+    "collapsed": 0,
+    "pumpMaxUs": 10004,
+    "deferred": 6,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:29:31.979740+00:00",
+   "slots": 626,
+   "held": 10,
+   "inc": 6,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 551,
+    "collapsed": 0,
+    "pumpMaxUs": 1735,
+    "deferred": 5,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:29:33.022098+00:00",
+   "slots": 689,
+   "held": 12,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 57,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 519,
+    "collapsed": 0,
+    "pumpMaxUs": 10005,
+    "deferred": 2,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:29:34.063621+00:00",
+   "slots": 751,
+   "held": 13,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 61,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 525,
+    "collapsed": 0,
+    "pumpMaxUs": 1627,
+    "deferred": 0,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:29:47.657305+00:00",
+   "slots": 1566,
+   "held": 14,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 544,
+    "collapsed": 0,
+    "pumpMaxUs": 1492,
+    "deferred": 3,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:29:48.706002+00:00",
+   "slots": 1629,
+   "held": 16,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 514,
+    "collapsed": 0,
+    "pumpMaxUs": 10006,
+    "deferred": 2,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:04.388035+00:00",
+   "slots": 2569,
+   "held": 20,
+   "inc": 4,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 61,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 518,
+    "collapsed": 0,
+    "pumpMaxUs": 1942,
+    "deferred": 3,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:05.418377+00:00",
+   "slots": 2631,
+   "held": 24,
+   "inc": 4,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 524,
+    "collapsed": 0,
+    "pumpMaxUs": 1553,
+    "deferred": 2,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:06.453107+00:00",
+   "slots": 2693,
+   "held": 25,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 541,
+    "collapsed": 0,
+    "pumpMaxUs": 1508,
+    "deferred": 0,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:21.086578+00:00",
+   "slots": 3570,
+   "held": 26,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 515,
+    "collapsed": 0,
+    "pumpMaxUs": 10001,
+    "deferred": 1,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:22.125612+00:00",
+   "slots": 3632,
+   "held": 29,
+   "inc": 3,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 536,
+    "collapsed": 0,
+    "pumpMaxUs": 1796,
+    "deferred": 3,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:37.777189+00:00",
+   "slots": 4570,
+   "held": 32,
+   "inc": 3,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 516,
+    "collapsed": 0,
+    "pumpMaxUs": 1334,
+    "deferred": 3,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:38.827549+00:00",
+   "slots": 4633,
+   "held": 36,
+   "inc": 4,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 551,
+    "collapsed": 0,
+    "pumpMaxUs": 10003,
+    "deferred": 6,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:39.865196+00:00",
+   "slots": 4695,
+   "held": 37,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 530,
+    "collapsed": 0,
+    "pumpMaxUs": 10002,
+    "deferred": 3,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:54.498520+00:00",
+   "slots": 5572,
+   "held": 39,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 541,
+    "collapsed": 0,
+    "pumpMaxUs": 1731,
+    "deferred": 0,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:55.541094+00:00",
+   "slots": 5635,
+   "held": 41,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 515,
+    "collapsed": 0,
+    "pumpMaxUs": 10003,
+    "deferred": 2,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:30:57.607319+00:00",
+   "slots": 5759,
+   "held": 42,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 529,
+    "collapsed": 0,
+    "pumpMaxUs": 1288,
+    "deferred": 0,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:31:11.123197+00:00",
+   "slots": 6569,
+   "held": 44,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 534,
+    "collapsed": 0,
+    "pumpMaxUs": 1821,
+    "deferred": 3,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:31:12.173106+00:00",
+   "slots": 6632,
+   "held": 47,
+   "inc": 3,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 520,
+    "collapsed": 0,
+    "pumpMaxUs": 10001,
+    "deferred": 2,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:31:13.225466+00:00",
+   "slots": 6695,
+   "held": 48,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 537,
+    "collapsed": 0,
+    "pumpMaxUs": 10012,
+    "deferred": 1,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:33:25.101289+00:00",
+   "slots": 14600,
+   "held": 49,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 1557,
+    "collapsed": 0,
+    "pumpMaxUs": 1464,
+    "deferred": 1,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:37:00.424001+00:00",
+   "slots": 27506,
+   "held": 51,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 1556,
+    "collapsed": 0,
+    "pumpMaxUs": 10041,
+    "deferred": 5,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:39:33.135957+00:00",
+   "slots": 36660,
+   "held": 52,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 551,
+    "collapsed": 0,
+    "pumpMaxUs": 1295,
+    "deferred": 0,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:40:21.215918+00:00",
+   "slots": 39541,
+   "held": 54,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 518,
+    "collapsed": 0,
+    "pumpMaxUs": 1252,
+    "deferred": 0,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-04T18:41:27.939584+00:00",
+   "slots": 43541,
+   "held": 57,
+   "inc": 3,
+   "skipped": 0,
+   "lateMaxUs": 2263,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 553,
+    "collapsed": 0,
+    "pumpMaxUs": 10001,
+    "deferred": 2,
+    "forced": 0
+   }
+  }
+ ],
+ "eventRows": [
+  {
+   "holdAt": 212,
+   "tc": "2026-12-04T18:29:30.099091+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     214,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:30.922312+00:00",
+    "held": 4,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 223,
+   "tc": "2026-12-04T18:29:30.282608+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     224,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:30.922312+00:00",
+    "held": 4,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 225,
+   "tc": "2026-12-04T18:29:30.315975+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     226,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:30.922312+00:00",
+    "held": 4,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 241,
+   "tc": "2026-12-04T18:29:30.582908+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     242,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:30.922312+00:00",
+    "held": 4,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 265,
+   "tc": "2026-12-04T18:29:30.983308+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     267,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:30.922312+00:00",
+    "held": 4,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 285,
+   "tc": "2026-12-04T18:29:31.316975+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     286,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:30.922312+00:00",
+    "held": 4,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 299,
+   "tc": "2026-12-04T18:29:31.550541+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     300,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:31.979740+00:00",
+    "held": 10,
+    "inc": 6
+   }
+  },
+  {
+   "holdAt": 309,
+   "tc": "2026-12-04T18:29:31.717375+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     310,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:31.979740+00:00",
+    "held": 10,
+    "inc": 6
+   }
+  },
+  {
+   "holdAt": 313,
+   "tc": "2026-12-04T18:29:31.784108+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     314,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:31.979740+00:00",
+    "held": 10,
+    "inc": 6
+   }
+  },
+  {
+   "holdAt": 315,
+   "tc": "2026-12-04T18:29:31.817475+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     316,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:31.979740+00:00",
+    "held": 10,
+    "inc": 6
+   }
+  },
+  {
+   "holdAt": 339,
+   "tc": "2026-12-04T18:29:32.217875+00:00",
+   "heldSlots": 2,
+   "catchUpAt": [
+    [
+     342,
+     1,
+     2
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:31.979740+00:00",
+    "held": 10,
+    "inc": 6
+   }
+  },
+  {
+   "holdAt": 393,
+   "tc": "2026-12-04T18:29:33.118775+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     394,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:33.022098+00:00",
+    "held": 12,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 1239,
+   "tc": "2026-12-04T18:29:47.232875+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     1240,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:47.657305+00:00",
+    "held": 14,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 1275,
+   "tc": "2026-12-04T18:29:47.833475+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     1276,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:47.657305+00:00",
+    "held": 14,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 1287,
+   "tc": "2026-12-04T18:29:48.033675+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     1288,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:29:47.657305+00:00",
+    "held": 14,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 2217,
+   "tc": "2026-12-04T18:30:03.549175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2218,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:04.388035+00:00",
+    "held": 20,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2223,
+   "tc": "2026-12-04T18:30:03.649275+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2224,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:04.388035+00:00",
+    "held": 20,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2231,
+   "tc": "2026-12-04T18:30:03.782741+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2232,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:04.388035+00:00",
+    "held": 20,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2253,
+   "tc": "2026-12-04T18:30:04.149775+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2254,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:04.388035+00:00",
+    "held": 20,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2270,
+   "tc": "2026-12-04T18:30:04.433391+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2271,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:04.388035+00:00",
+    "held": 20,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2285,
+   "tc": "2026-12-04T18:30:04.683641+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2286,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:04.388035+00:00",
+    "held": 20,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2289,
+   "tc": "2026-12-04T18:30:04.750375+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2290,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:04.388035+00:00",
+    "held": 20,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2325,
+   "tc": "2026-12-04T18:30:05.350975+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2326,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:05.418377+00:00",
+    "held": 24,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 2367,
+   "tc": "2026-12-04T18:30:06.051675+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     2368,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:06.453107+00:00",
+    "held": 25,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 3261,
+   "tc": "2026-12-04T18:30:20.966575+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     3262,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:21.086578+00:00",
+    "held": 26,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 3279,
+   "tc": "2026-12-04T18:30:21.266875+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     3280,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:21.086578+00:00",
+    "held": 26,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 3289,
+   "tc": "2026-12-04T18:30:21.433708+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     3290,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:21.086578+00:00",
+    "held": 26,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 3297,
+   "tc": "2026-12-04T18:30:21.567175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     3298,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:21.086578+00:00",
+    "held": 26,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 4227,
+   "tc": "2026-12-04T18:30:37.082675+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4229,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:37.777189+00:00",
+    "held": 32,
+    "inc": 3
+   }
+  },
+  {
+   "holdAt": 4257,
+   "tc": "2026-12-04T18:30:37.583175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4258,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:37.777189+00:00",
+    "held": 32,
+    "inc": 3
+   }
+  },
+  {
+   "holdAt": 4263,
+   "tc": "2026-12-04T18:30:37.683275+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4264,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:37.777189+00:00",
+    "held": 32,
+    "inc": 3
+   }
+  },
+  {
+   "holdAt": 4269,
+   "tc": "2026-12-04T18:30:37.783375+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4270,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:37.777189+00:00",
+    "held": 32,
+    "inc": 3
+   }
+  },
+  {
+   "holdAt": 4305,
+   "tc": "2026-12-04T18:30:38.383975+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4306,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:38.827549+00:00",
+    "held": 36,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 4313,
+   "tc": "2026-12-04T18:30:38.517441+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4314,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:38.827549+00:00",
+    "held": 36,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 4323,
+   "tc": "2026-12-04T18:30:38.684275+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4324,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:38.827549+00:00",
+    "held": 36,
+    "inc": 4
+   }
+  },
+  {
+   "holdAt": 4365,
+   "tc": "2026-12-04T18:30:39.384975+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     4366,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:39.865196+00:00",
+    "held": 37,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 5217,
+   "tc": "2026-12-04T18:30:53.599175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     5218,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:54.498520+00:00",
+    "held": 39,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 5235,
+   "tc": "2026-12-04T18:30:53.899475+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     5236,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:54.498520+00:00",
+    "held": 39,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 5319,
+   "tc": "2026-12-04T18:30:55.300875+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     5320,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:55.541094+00:00",
+    "held": 41,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 5322,
+   "tc": "2026-12-04T18:30:55.350925+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     5323,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:55.541094+00:00",
+    "held": 41,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 5397,
+   "tc": "2026-12-04T18:30:56.602175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     5398,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:30:57.607319+00:00",
+    "held": 42,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 6231,
+   "tc": "2026-12-04T18:31:10.516075+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     6232,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:31:11.123197+00:00",
+    "held": 44,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 6237,
+   "tc": "2026-12-04T18:31:10.616175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     6238,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:31:11.123197+00:00",
+    "held": 44,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 6269,
+   "tc": "2026-12-04T18:31:11.150041+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     6270,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:31:11.123197+00:00",
+    "held": 44,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 6285,
+   "tc": "2026-12-04T18:31:11.416975+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     6286,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:31:11.123197+00:00",
+    "held": 44,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 6297,
+   "tc": "2026-12-04T18:31:11.617175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     6298,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:31:11.123197+00:00",
+    "held": 44,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 6357,
+   "tc": "2026-12-04T18:31:12.618175+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     6358,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:31:12.173106+00:00",
+    "held": 47,
+    "inc": 3
+   }
+  },
+  {
+   "holdAt": 14272,
+   "tc": "2026-12-04T18:33:24.666758+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     14273,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:33:25.101289+00:00",
+    "held": 49,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 27182,
+   "tc": "2026-12-04T18:37:00.048591+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     27183,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:37:00.424001+00:00",
+    "held": 51,
+    "inc": 2
+   }
+  },
+  {
+   "holdAt": 27189,
+   "tc": "2026-12-04T18:37:00.165375+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     27190,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-04T18:37:00.424001+00:00",
+    "held": 51,
+    "inc": 2
+   }
+  }
+ ],
+ "gaps": [
+  {
+   "frame": 22792,
+   "tcUs": 1796409346808758,
+   "gapMs": 64.820833,
+   "atS": 380.296605708,
+   "tc": "2026-12-04T18:35:46.808758+00:00",
+   "tcStepPeriods": 1,
+   "arrivalSpacingAfterMs": [
+    3.1,
+    1.3,
+    1.4,
+    6.2,
+    16.9,
+    16.7
+   ],
+   "senderReceiverTransitions": []
+  },
+  {
+   "frame": 35685,
+   "tcUs": 1796409577889608,
+   "gapMs": 16012.124833,
+   "atS": 611.339949958,
+   "tc": "2026-12-04T18:39:37.889608+00:00",
+   "tcStepPeriods": 959,
+   "arrivalSpacingAfterMs": [
+    2.4,
+    15.4,
+    16.3,
+    17.3,
+    16.3,
+    17.0
+   ],
+   "senderReceiverTransitions": [
+    {
+     "t": "2026-12-04T18:39:24.779478+00:00",
+     "state": "Waiting",
+     "receivers": 0
+    },
+    {
+     "t": "2026-12-04T18:39:38.344979+00:00",
+     "state": "Sending",
+     "receivers": 1
+    },
+    {
+     "t": "2026-12-04T18:39:43.558432+00:00",
+     "state": "Waiting",
+     "receivers": 0
+    }
+   ]
+  }
+ ],
+ "receiverTransitions": [
+  {
+   "t": "2026-12-04T18:29:24.119526+00:00",
+   "state": "Sending",
+   "receivers": 1
+  },
+  {
+   "t": "2026-12-04T18:39:24.779478+00:00",
+   "state": "Waiting",
+   "receivers": 0
+  },
+  {
+   "t": "2026-12-04T18:39:38.344979+00:00",
+   "state": "Sending",
+   "receivers": 1
+  },
+  {
+   "t": "2026-12-04T18:39:43.558432+00:00",
+   "state": "Waiting",
+   "receivers": 0
+  }
+ ],
+ "pacerLateMaxUs": 2263,
+ "slotsSkipped": 0
+}

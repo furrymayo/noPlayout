@@ -9,6 +9,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+fast_image_resize.workspace = true
+jpeg-encoder.workspace = true
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "convert"
+harness = false

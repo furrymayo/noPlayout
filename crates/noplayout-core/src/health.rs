@@ -60,7 +60,7 @@ pub struct EngineHealth {
     pub uptime_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Health {
     pub engine: EngineHealth,
     pub renderer: ChildHealth,
@@ -71,6 +71,12 @@ pub struct Health {
     /// The channel supervisor's state and recovery records (M1 task 8, S7a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supervisor: Option<serde_json::Value>,
+    /// NDI runtime verdict (M2-D5).
+    #[serde(default)]
+    pub ndi: crate::outputs::NdiHealth,
+    /// Per-channel format, frame counters, NDI senders and test pattern (M2-D5).
+    #[serde(default)]
+    pub channels: Vec<crate::outputs::ChannelHealth>,
 }
 
 /// Shared, cheaply cloned health state. Writers hold the lock only to copy small values.
@@ -81,6 +87,7 @@ pub struct HealthState {
     output: Arc<RwLock<ChildHealth>>,
     standby: Arc<RwLock<Option<ChildHealth>>>,
     supervisor: Arc<RwLock<Option<serde_json::Value>>>,
+    outputs: Arc<RwLock<crate::outputs::OutputsHealth>>,
 }
 
 impl Default for HealthState {
@@ -97,11 +104,61 @@ impl HealthState {
             output: Arc::new(RwLock::new(ChildHealth::starting())),
             standby: Arc::new(RwLock::new(None)),
             supervisor: Arc::new(RwLock::new(None)),
+            outputs: Arc::new(RwLock::new(Default::default())),
         }
     }
 
     pub fn renderer(&self) -> Arc<RwLock<ChildHealth>> {
         self.renderer.clone()
+    }
+
+    fn outputs_mut(&self, f: impl FnOnce(&mut crate::outputs::OutputsHealth)) {
+        match self.outputs.write() {
+            Ok(mut o) => f(&mut o),
+            Err(p) => f(&mut p.into_inner()),
+        }
+    }
+
+    fn outputs<T>(&self, f: impl FnOnce(&crate::outputs::OutputsHealth) -> T) -> T {
+        match self.outputs.read() {
+            Ok(o) => f(&o),
+            Err(p) => f(&p.into_inner()),
+        }
+    }
+
+    /// Register a channel's outputs (M2): its format and `OutputConfig`, before its output
+    /// process reports anything.
+    pub fn add_channel(&self, c: crate::outputs::ChannelOutputs) {
+        self.outputs_mut(|o| o.add_channel(c));
+    }
+
+    /// The output process's `Event::NdiRuntime` (M2-D4).
+    pub fn ndi_runtime(&self, channel: &str, r: noplayout_proto::NdiRuntime) {
+        self.outputs_mut(|o| o.ndi_runtime(channel, r));
+    }
+
+    /// The output process's 1 Hz `Event::OutputStats` (M2-D5).
+    pub fn output_stats(&self, channel: &str, s: noplayout_proto::OutputStats) {
+        let (now, utc) = (Instant::now(), crate::outputs::utc_ms());
+        self.outputs_mut(|o| o.output_stats(channel, s, now, utc));
+    }
+
+    /// The channel's test-pattern flag (M2-D7); `None` for an unknown channel.
+    pub fn test_pattern(&self, channel: &str) -> Option<bool> {
+        self.outputs(|o| o.channel(channel).map(|c| c.test_pattern()))
+    }
+
+    pub fn set_test_pattern(&self, channel: &str, on: bool) {
+        self.outputs_mut(|o| {
+            if let Some(c) = o.channel_mut(channel) {
+                c.set_test_pattern(on);
+            }
+        });
+    }
+
+    /// The channel's display name (health `channels[].name`); `None` for an unknown channel.
+    pub fn channel_name(&self, channel: &str) -> Option<String> {
+        self.outputs(|o| o.channel(channel).map(|c| c.name().to_owned()))
     }
 
     /// The supervisor publishes its active and standby renderers here (§2.13.3).
@@ -148,6 +205,8 @@ impl HealthState {
                 Ok(h) => h.clone(),
                 Err(p) => p.into_inner().clone(),
             },
+            ndi: self.outputs(|o| o.ndi()),
+            channels: self.outputs(|o| o.channels(Instant::now())),
         }
     }
 }
@@ -178,5 +237,52 @@ mod tests {
         assert_eq!(json["output"]["state"], "starting");
         let back: Health = serde_json::from_value(json).unwrap();
         assert_eq!(back.renderer.state, ChildState::Ok);
+    }
+
+    #[test]
+    fn m2_fields_are_additive_and_absent_fields_still_parse() {
+        use crate::outputs::{ChannelOutputs, RuntimeState, output_config};
+        use noplayout_proto::{Format, NdiRuntime, OutputStats};
+        let state = HealthState::new();
+        let json = serde_json::to_value(state.snapshot()).unwrap();
+        assert_eq!(json["ndi"]["runtime"]["state"], "unknown");
+        assert_eq!(json["channels"], serde_json::json!([]));
+        // Events for an unregistered channel are harmless.
+        state.output_stats("9", OutputStats::default());
+        state.add_channel(ChannelOutputs::new(
+            "1",
+            Format::HD1080P5994,
+            output_config("1", |_| None),
+        ));
+        state.ndi_runtime(
+            "1",
+            NdiRuntime::Found {
+                version: "6.3.2.0".into(),
+            },
+        );
+        state.output_stats(
+            "1",
+            OutputStats {
+                slots: 10,
+                held: 1,
+                ..Default::default()
+            },
+        );
+        state.set_test_pattern("1", true);
+        assert_eq!(state.test_pattern("1"), Some(true));
+        assert_eq!(state.test_pattern("2"), None);
+        assert_eq!(state.channel_name("1").as_deref(), Some("Main"));
+        let h = state.snapshot();
+        assert_eq!(h.ndi.runtime.state, RuntimeState::Ok);
+        assert_eq!(h.channels.len(), 1);
+        assert_eq!(h.channels[0].frames.duplicated, 1);
+        assert!(h.channels[0].test_pattern);
+        // The M0/M1 shape (no `ndi`, no `channels`) still deserialises (an older app).
+        let mut old = serde_json::to_value(&h).unwrap();
+        old.as_object_mut().unwrap().remove("ndi");
+        old.as_object_mut().unwrap().remove("channels");
+        let back: Health = serde_json::from_value(old).unwrap();
+        assert_eq!(back.ndi.runtime.state, RuntimeState::Unknown);
+        assert!(back.channels.is_empty());
     }
 }

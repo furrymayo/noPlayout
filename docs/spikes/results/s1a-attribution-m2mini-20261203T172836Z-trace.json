@@ -1,0 +1,758 @@
+{
+ "run": "trace-as-rows",
+ "rows": [
+  {
+   "row": "s1a-A-60000-trace-row1",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "trace-row1",
+   "P_ms": 16.6833,
+   "judged": 14880,
+   "warmup": 120,
+   "dump_frames": 15000,
+   "clock_anchor": "dump",
+   "chromium_stderr": [
+    {
+     "t_rel_s": 9.8,
+     "pid": 1387,
+     "level": "ERROR",
+     "src": "consumer_host.cc:311",
+     "msg": "Timed out waiting for processes to ack BeginTracing: 1389 "
+    },
+    {
+     "t_rel_s": 10.2,
+     "pid": 1408,
+     "level": "ERROR",
+     "src": "consumer_host.cc:311",
+     "msg": "Timed out waiting for processes to ack BeginTracing: 1409 "
+    }
+   ],
+   "renderer": {
+    "stats_lines": 500,
+    "late_lines": 5,
+    "late_max_us": 9265,
+    "suppressed": 0,
+    "stats_late_max_us": 9265
+   },
+   "renderer_late": [
+    {
+     "t_rel_s": 0.2,
+     "late_us": 9265,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 4.6,
+     "late_us": 6729,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 59.8,
+     "late_us": 7260,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 89.6,
+     "late_us": 7131,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 104.6,
+     "late_us": 7113,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    }
+   ],
+   "d038": {
+    "bar": "d038FirstAir",
+    "cap": 3,
+    "partial": false,
+    "repeats": 0,
+    "ledger": []
+   },
+   "oracle": {
+    "repeats": 0,
+    "skips": 0,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 8,
+    "lag_band": 7.351,
+    "limit": 4.170833333333333,
+    "between_steps": 4.0835,
+    "p01p99": 0.65,
+    "steps_total": 8,
+    "failures": [
+     "stepErrors",
+     "lagBand"
+    ],
+    "arrival_gaps": null,
+    "max_arrival_gap_ms": null
+   },
+   "output": {
+    "held": 0,
+    "superseded": 1,
+    "slots_skipped": 0,
+    "submit_blocked": 1,
+    "late_max_us": 2,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 0.0,
+    "paint_rate_max": 60.88,
+    "late_growth": [
+     [
+      62.9,
+      1
+     ],
+     [
+      138.9,
+      2
+     ]
+    ],
+    "stats_lines": 240,
+    "pacer_lines": 128
+   },
+   "events": [
+    {
+     "at": 155,
+     "t_rel_s": 4.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.72,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+6729 us @t+4.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 156,
+     "t_rel_s": 4.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+6729 us @t+4.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 3462,
+     "t_rel_s": 59.8,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.72,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7260 us @t+59.8s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 3463,
+     "t_rel_s": 59.8,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.98,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.0 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7260 us @t+59.8s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 5250,
+     "t_rel_s": 89.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.72,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7131 us @t+89.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 5251,
+     "t_rel_s": 89.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.78,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.8 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7131 us @t+89.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 6149,
+     "t_rel_s": 104.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.62,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.6 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7113 us @t+104.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 6150,
+     "t_rel_s": 104.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 7.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7113 us @t+104.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    }
+   ]
+  },
+  {
+   "row": "s1a-A-60000-trace-row2",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "trace-row2",
+   "P_ms": 16.6833,
+   "judged": 14880,
+   "warmup": 120,
+   "dump_frames": 15000,
+   "clock_anchor": "dump",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 500,
+    "late_lines": 13,
+    "late_max_us": 9942,
+    "suppressed": 0,
+    "stats_late_max_us": 9942
+   },
+   "renderer_late": [
+    {
+     "t_rel_s": 9.9,
+     "late_us": 9942,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 14.6,
+     "late_us": 6597,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 29.5,
+     "late_us": 7081,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 29.6,
+     "late_us": 7026,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 29.8,
+     "late_us": 4630,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 29.9,
+     "late_us": 9304,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 59.7,
+     "late_us": 4915,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 119.5,
+     "late_us": 4553,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 134.5,
+     "late_us": 4894,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 209.5,
+     "late_us": 4632,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 239.5,
+     "late_us": 4769,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 239.5,
+     "late_us": 8276,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 239.6,
+     "late_us": 4879,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    }
+   ],
+   "d038": {
+    "bar": "d038FirstAir",
+    "cap": 3,
+    "partial": false,
+    "repeats": 3,
+    "ledger": [
+     {
+      "at": 476,
+      "t_rel_s": 9.9,
+      "cause": "cef-ui-thread-stall",
+      "detail": "+9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)"
+     },
+     {
+      "at": 1667,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago); +7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)"
+     },
+     {
+      "at": 1668,
+      "t_rel_s": 29.8,
+      "cause": "cef-ui-thread-stall",
+      "detail": "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago); +7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)"
+     }
+    ]
+   },
+   "oracle": {
+    "repeats": 3,
+    "skips": 1,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 13,
+    "lag_band": 43.3165,
+    "limit": 4.170833333333333,
+    "between_steps": 8.35,
+    "p01p99": 1.6335,
+    "steps_total": 16,
+    "failures": [
+     "stepErrors",
+     "lagBand",
+     "skips"
+    ],
+    "arrival_gaps": null,
+    "max_arrival_gap_ms": null
+   },
+   "output": {
+    "held": 3,
+    "superseded": 0,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 10,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 57.71,
+    "paint_rate_max": 60.78,
+    "late_growth": [
+     [
+      70.0,
+      1
+     ],
+     [
+      79.9,
+      3
+     ],
+     [
+      88.7,
+      6
+     ],
+     [
+      97.5,
+      8
+     ],
+     [
+      217.0,
+      10
+     ]
+    ],
+    "stats_lines": 229,
+    "pacer_lines": 141
+   },
+   "events": [
+    {
+     "at": 475,
+     "t_rel_s": 9.9,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -9.42,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.4 ms)",
+     "held_inc": [
+      [
+       -0.0,
+       1.0,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 476,
+     "t_rel_s": 9.9,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, caught up by a dn 2 skip at 477 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.0,
+       1.0,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 477,
+     "t_rel_s": 10.0,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -6.62,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 476",
+     "held_inc": [
+      [
+       -0.1,
+       1.0,
+       1
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 756,
+     "t_rel_s": 14.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.62,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.6 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+6597 us @t+14.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 757,
+     "t_rel_s": 14.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.28,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+6597 us @t+14.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1650,
+     "t_rel_s": 29.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -6.72,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)",
+     "held_inc": [
+      [
+       -0.7,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1651,
+     "t_rel_s": 29.5,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 7.08,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.1 ms)",
+     "held_inc": [
+      [
+       -0.7,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1655,
+     "t_rel_s": 29.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -7.02,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.0 ms)",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1656,
+     "t_rel_s": 29.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 6.98,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.0 ms)",
+     "held_inc": [
+      [
+       -0.8,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1667,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -1.0,
+       0.1,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1668,
+     "t_rel_s": 29.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -1.0,
+       0.0,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1669,
+     "t_rel_s": 29.8,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -4.62,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.6 ms)",
+     "held_inc": [
+      [
+       -1.0,
+       0.0,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 1670,
+     "t_rel_s": 29.9,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -28.82,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 28.8 ms)",
+     "held_inc": [
+      [
+       -1.1,
+       0.0,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)",
+      "+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)",
+      "+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)",
+      "+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 12441,
+     "t_rel_s": 209.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+4632 us @t+209.5s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 14239,
+     "t_rel_s": 239.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 8.18,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 8.2 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+4769 us @t+239.5s (handled 0 ms, pump 0 ms ago)",
+      "+8276 us @t+239.5s (handled 0 ms, pump 0 ms ago)",
+      "+4879 us @t+239.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    },
+    {
+     "at": 14244,
+     "t_rel_s": 239.6,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": 4.88,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.9 ms)",
+     "held_inc": [],
+     "superseded_inc": [],
+     "slots_skipped_inc": [],
+     "renderer_late_within_1_5s": [
+      "+4769 us @t+239.5s (handled 0 ms, pump 0 ms ago)",
+      "+8276 us @t+239.5s (handled 0 ms, pump 0 ms ago)",
+      "+4879 us @t+239.6s (handled 0 ms, pump 0 ms ago)"
+     ]
+    }
+   ]
+  }
+ ]
+}

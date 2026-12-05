@@ -11,5 +11,18 @@
     "schema": {
         "type": "object",
         "properties": {}
-    }
+    },
+    "customActions": [
+        {
+            "id": "freeze",
+            "name": "Freeze the time base",
+            "description": "Test injection 7 (PLAN 5.5): the rAF time s stays at the next frame's value for `frames` callbacks (default 10) while n advances.",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "frames": { "type": "integer", "default": 10, "minimum": 1, "maximum": 1000 }
+                }
+            }
+        }
+    ]
 }

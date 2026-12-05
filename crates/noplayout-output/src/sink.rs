@@ -1,20 +1,36 @@
 //! Snapshots, per-plane sender threads and sinks (PLAN §2.4a, §5.4).
 //!
-//! The pacer converts a paint once into an immutable [`Snapshot`] and offers it to each plane's
-//! [`Lane`]: a one-deep queue, newest wins. Each lane's thread owns one [`FrameSink`] and is
-//! the only caller of `submit`; the pacer never calls a sink, so a blocked sink cannot delay
-//! the clock or the other plane. M1 has [`DumpSink`]; M2 adds `NdiSink` behind the same lanes.
+//! The pacer converts a paint once per needed row into an immutable [`Snapshot`] and offers it
+//! to each plane's [`Lane`]: a one-deep queue, newest wins. Each lane's thread owns one
+//! [`FrameSink`] and is the only caller of `submit`; the pacer never calls a sink, so a blocked
+//! sink cannot delay the clock or the other plane. M1's [`DumpSink`] and M2's
+//! [`crate::ndi_sink::NdiSink`] sit behind the same lanes (M2-D3).
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+pub use noplayout_pixels::{Converted, FillType, Layout};
+
+/// One of M2-D1's conversion rows.
+pub type Row = (Layout, FillType);
+
+/// M1's dump/oracle path: FILL straight BGRX + 1-bpp KEY, unchanged (M2-D1).
+pub const DUMP_ROW: Row = (Layout::FillKey, FillType::Unshaped);
+
+/// How long a lane waits for a snapshot before giving its sink an `idle` call (M2-D3: the NDI
+/// sender polls `connection_count` on a 1 s idle timeout).
+pub const IDLE_POLL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Plane {
     Fill,
     Key,
+    /// Fill + Alpha: the one BGRA plane.
+    FillAlpha,
 }
 
 impl Plane {
@@ -22,6 +38,23 @@ impl Plane {
         match self {
             Plane::Fill => "fill",
             Plane::Key => "key",
+            Plane::FillAlpha => "fill-alpha",
+        }
+    }
+
+    /// This plane's bytes of a converted row.
+    pub fn bytes(self, c: &Converted) -> &[u8] {
+        match self {
+            Plane::Fill | Plane::FillAlpha => &c.fill,
+            Plane::Key => c.key.as_deref().unwrap_or(&[]),
+        }
+    }
+
+    /// Bytes per pixel in [`Self::bytes`].
+    pub fn bpp(self) -> usize {
+        match self {
+            Plane::Fill | Plane::FillAlpha => 4,
+            Plane::Key => 1,
         }
     }
 }
@@ -33,7 +66,7 @@ pub struct Counters {
     pub pair_partial: AtomicU64,
 }
 
-/// One output slot: `k`, `tc(k)` and the paint it carries, converted once (§5.4).
+/// One output slot: `k`, `tc(k)` and the paint it carries, converted once per row (§5.4).
 #[derive(Debug)]
 pub struct Snapshot {
     pub k: u64,
@@ -45,19 +78,16 @@ pub struct Snapshot {
     pub held: bool,
     pub width: u32,
     pub height: u32,
-    pub pixels: Arc<Converted>,
+    /// The rows the active lanes need (normally one), each converted once.
+    pub rows: Rows,
     /// Planes this snapshot was dropped from (displaced before `submit`).
     dropped: AtomicU8,
     planes: u8,
     counters: Arc<Counters>,
 }
 
-/// FILL (BGRA, straight alpha, alpha forced opaque) and KEY (8-bit, `Y = alpha`) of a paint.
-#[derive(Debug)]
-pub struct Converted {
-    pub fill: Vec<u8>,
-    pub key: Vec<u8>,
-}
+/// The converted rows of one paint.
+pub type Rows = Arc<Vec<(Row, Arc<Converted>)>>;
 
 impl Snapshot {
     #[allow(clippy::too_many_arguments)]
@@ -66,7 +96,7 @@ impl Snapshot {
         tc_100ns: i64,
         meta: noplayout_frames::PaintMeta,
         held: bool,
-        pixels: Arc<Converted>,
+        rows: Rows,
         planes: u8,
         counters: Arc<Counters>,
     ) -> Self {
@@ -79,19 +109,27 @@ impl Snapshot {
             held,
             width: meta.width,
             height: meta.height,
-            pixels,
+            rows,
             dropped: AtomicU8::new(0),
             planes,
             counters,
         }
     }
 
+    /// The converted pixels of `row`. A row the snapshot was not converted for (a lane set
+    /// changed while the previous paint is held) falls back to the first row it has.
+    pub fn converted(&self, row: Row) -> &Converted {
+        self.rows
+            .iter()
+            .find(|(r, _)| *r == row)
+            .or_else(|| self.rows.first())
+            .map(|(_, c)| c.as_ref())
+            .expect("a snapshot carries at least one converted row")
+    }
+
     #[cfg(test)]
-    pub fn plane(&self, p: Plane) -> &[u8] {
-        match p {
-            Plane::Fill => &self.pixels.fill,
-            Plane::Key => &self.pixels.key,
-        }
+    pub fn plane(&self, row: Row, p: Plane) -> &[u8] {
+        p.bytes(self.converted(row))
     }
 }
 
@@ -105,47 +143,38 @@ impl Drop for Snapshot {
     }
 }
 
-/// Premultiplied BGRA (CEF) → FILL + KEY. The one conversion per slot (S2 measures it).
+/// M1's conversion, premultiplied BGRA (CEF) → FILL + KEY ([`DUMP_ROW`]): a thin call into
+/// `noplayout-pixels` (S2 measures it; the dump bytes are unchanged from M1).
 pub fn convert(src: &[u8], width: u32, height: u32, stride: u32) -> Converted {
-    let (w, h, stride) = (width as usize, height as usize, stride as usize);
-    let mut fill = vec![0u8; w * h * 4];
-    let mut key = vec![0u8; w * h];
-    for y in 0..h {
-        let row = &src[y * stride..y * stride + w * 4];
-        let out = &mut fill[y * w * 4..(y + 1) * w * 4];
-        let kout = &mut key[y * w..(y + 1) * w];
-        for x in 0..w {
-            let p = &row[x * 4..x * 4 + 4];
-            let a = u32::from(p[3]);
-            kout[x] = p[3];
-            let o = &mut out[x * 4..x * 4 + 4];
-            if a == 0 {
-                o.copy_from_slice(&[0, 0, 0, 255]);
-            } else if a == 255 {
-                o.copy_from_slice(&[p[0], p[1], p[2], 255]);
-            } else {
-                for c in 0..3 {
-                    o[c] = ((u32::from(p[c]) * 255 + a / 2) / a).min(255) as u8;
-                }
-                o[3] = 255;
-            }
-        }
-    }
-    Converted { fill, key }
+    noplayout_pixels::convert(src, width, height, stride, DUMP_ROW.0, DUMP_ROW.1)
 }
 
 /// Where a plane's frames go. `submit` may block; only its lane's thread calls it.
 pub trait FrameSink: Send {
     fn submit(&mut self, plane: Plane, snap: &Snapshot) -> io::Result<()>;
+    /// Nothing was queued for [`IDLE_POLL`]; a sink may poll its own state here (M2-D3).
+    fn idle(&mut self) {}
     /// Flush and close; called once when the lane stops.
     fn finish(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
 
+/// K5 report state the 10 Hz monitor keeps per lane (§5.4).
+#[derive(Debug, Default)]
+pub struct K5State {
+    pub slow_reported: bool,
+    pub stuck_reported: bool,
+    /// `in_flight_since` of the submit last reported as a `SenderStall`.
+    pub stalled_at: u64,
+}
+
 /// A plane's one-deep queue and its thread's progress (§5.4).
 #[derive(Debug, Default)]
 pub struct Lane {
+    /// What `SenderStall`/`SenderStuck` name: the plane for a dump lane, the NDI source name
+    /// for an NDI lane (PLAN §4.2).
+    pub label: String,
     queue: Mutex<LaneQueue>,
     cv: Condvar,
     /// `mono_ns` when the current `submit` started; 0 while idle.
@@ -155,6 +184,45 @@ pub struct Lane {
     /// The last completed `submit` that took at least `SENDER_SLOW_NS`: `(started, took_ns)`.
     /// The monitor reports it if its sampling missed the submit while in flight.
     pub slow_done: Mutex<Option<(u64, u64)>>,
+    pub k5: Mutex<K5State>,
+    /// Snapshots this lane displaced from its own queue (newest wins) — the per-lane share of
+    /// `Counters::submit_blocked`. The sender thread reads it across each `submit` to log a
+    /// blocked send with its duration and the frames it cost.
+    pub displaced: AtomicU64,
+    /// `mono_ns` of the last blocked-send line, so a wedged sink logs once a second, not per slot.
+    blocked_log_ns: AtomicU64,
+    /// Of `displaced`: the share that happened while this lane's thread was inside `submit`
+    /// (the SDK's send call held it) …
+    pub displaced_in_submit: AtomicU64,
+    /// … and the share that happened while the thread was between submits, waiting in `take`
+    /// (it was not blocked; it was not running: a scheduling hole or a late wake). S1b run 4's
+    /// 1080p59.94 B row displaced 3 slots with no blocked-send line, so the two are told apart.
+    pub displaced_waiting: AtomicU64,
+}
+
+/// A blocked send: the SDK's send call held the lane's thread while at least one later slot
+/// was offered and displaced (S1b run 2: ~50–65 ms, 3 frames, in 2160p59.94 A and 1080p59.94 B).
+/// Logged by the sender thread; `blocked_send_line` is the text so tests can read it.
+pub fn blocked_send_line(label: &str, plane: Plane, k: u64, took_ns: u64, dropped: u64) -> String {
+    format!(
+        "noplayout-output: blocked send: lane {label} plane {} slot {k} took {:.1} ms, {dropped} frame{} displaced",
+        plane.label(),
+        took_ns as f64 / 1e6,
+        if dropped == 1 { "" } else { "s" },
+    )
+}
+
+/// A late lane wake: slots were offered and displaced while the lane's thread was between
+/// submits (in `take`), so the sender was not in the SDK; `waited_ns` is the time from the end
+/// of its previous submit to this take. Logged by the sender thread, rate-limited with the
+/// blocked-send line.
+pub fn late_wake_line(label: &str, plane: Plane, k: u64, waited_ns: u64, dropped: u64) -> String {
+    format!(
+        "noplayout-output: late lane wake: lane {label} plane {} slot {k} waited {:.1} ms, {dropped} frame{} displaced before take",
+        plane.label(),
+        waited_ns as f64 / 1e6,
+        if dropped == 1 { "" } else { "s" },
+    )
 }
 
 #[derive(Debug, Default)]
@@ -163,12 +231,27 @@ struct LaneQueue {
     stop: bool,
 }
 
+/// What a lane's thread got from its queue.
+pub enum Take {
+    Snap(Arc<Snapshot>),
+    Idle,
+    Stop,
+}
+
 impl Lane {
+    pub fn new(label: impl Into<String>) -> Self {
+        Lane {
+            label: label.into(),
+            ..Lane::default()
+        }
+    }
+
     /// Newest wins: a snapshot still queued is dropped from this plane only.
     pub fn offer(&self, snap: Arc<Snapshot>, counters: &Counters) {
         let mut q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(old) = q.next.replace(snap) {
             counters.submit_blocked.fetch_add(1, Ordering::Relaxed);
+            self.displaced.fetch_add(1, Ordering::Relaxed);
             old.dropped.fetch_add(1, Ordering::Relaxed);
         }
         self.cv.notify_one();
@@ -187,16 +270,26 @@ impl Lane {
         self.cv.notify_one();
     }
 
-    fn take(&self) -> Option<Arc<Snapshot>> {
+    /// The next snapshot, `Idle` after `idle` without one, `Stop` once stopped and drained.
+    pub fn take(&self, idle: Duration) -> Take {
         let mut q = self.queue.lock().unwrap_or_else(|p| p.into_inner());
+        let deadline = std::time::Instant::now() + idle;
         loop {
             if let Some(s) = q.next.take() {
-                return Some(s);
+                return Take::Snap(s);
             }
             if q.stop {
-                return None;
+                return Take::Stop;
             }
-            q = self.cv.wait(q).unwrap_or_else(|p| p.into_inner());
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return Take::Idle;
+            }
+            q = self
+                .cv
+                .wait_timeout(q, deadline - now)
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
         }
     }
 
@@ -208,31 +301,127 @@ impl Lane {
         hook: Option<crate::fault::SubmitHook>,
     ) -> io::Result<std::thread::JoinHandle<io::Result<()>>> {
         let lane = self.clone();
-        std::thread::Builder::new()
-            .name(format!("sender-{}", plane.label()))
-            .spawn(move || {
-                noplayout_frames::clock::elevate_current_thread();
-                while let Some(snap) = lane.take() {
-                    let since = noplayout_frames::clock::mono_ns().max(1);
-                    lane.in_flight_since.store(since, Ordering::Release);
-                    if let Some(h) = &hook {
-                        h(plane, snap.k);
+        let name = if lane.label.is_empty() {
+            format!("sender-{}", plane.label())
+        } else {
+            format!("sender-{}", lane.label)
+        };
+        std::thread::Builder::new().name(name).spawn(move || {
+            noplayout_frames::clock::elevate_current_thread();
+            let mut idle_from = noplayout_frames::clock::mono_ns();
+            // `displaced` as of the end of this thread's last submit (0 before the first: slots
+            // displaced before the thread ever ran were displaced while it was not running).
+            let mut displaced_idle = 0u64;
+            loop {
+                let snap = match lane.take(IDLE_POLL) {
+                    Take::Snap(s) => s,
+                    Take::Idle => {
+                        sink.idle();
+                        continue;
                     }
-                    let r = sink.submit(plane, &snap);
-                    lane.in_flight_since.store(0, Ordering::Release);
-                    let took = noplayout_frames::clock::mono_ns().saturating_sub(since);
-                    if took >= crate::pacer::SENDER_SLOW_NS {
-                        *lane.slow_done.lock().unwrap_or_else(|p| p.into_inner()) =
-                            Some((since, took));
-                    }
-                    lane.last_submit_k.store(snap.k, Ordering::Relaxed);
-                    lane.submitted.fetch_add(1, Ordering::Relaxed);
-                    if let Err(e) = r {
-                        eprintln!("noplayout-output: {} sink: {e}", plane.label());
+                    Take::Stop => break,
+                };
+                let since = noplayout_frames::clock::mono_ns().max(1);
+                lane.in_flight_since.store(since, Ordering::Release);
+                let displaced_before = lane.displaced.load(Ordering::Relaxed);
+                // Slots displaced while this thread was between submits (waiting in `take`):
+                // the sender was not held by the SDK, it was not running. Counted and logged
+                // apart from a blocked send so a run's counters say which one it was.
+                let dropped_waiting = displaced_before.saturating_sub(displaced_idle);
+                if dropped_waiting > 0 {
+                    lane.displaced_waiting
+                        .fetch_add(dropped_waiting, Ordering::Relaxed);
+                    let last = lane.blocked_log_ns.load(Ordering::Relaxed);
+                    if since.saturating_sub(last) >= 1_000_000_000 {
+                        lane.blocked_log_ns.store(since, Ordering::Relaxed);
+                        eprintln!(
+                            "{}",
+                            late_wake_line(
+                                &lane.label,
+                                plane,
+                                snap.k,
+                                since.saturating_sub(idle_from),
+                                dropped_waiting
+                            )
+                        );
                     }
                 }
-                sink.finish()
-            })
+                if let Some(h) = &hook {
+                    h(plane, snap.k);
+                }
+                let r = sink.submit(plane, &snap);
+                lane.in_flight_since.store(0, Ordering::Release);
+                let now = noplayout_frames::clock::mono_ns();
+                idle_from = now;
+                let took = now.saturating_sub(since);
+                if took >= crate::pacer::SENDER_SLOW_NS {
+                    *lane.slow_done.lock().unwrap_or_else(|p| p.into_inner()) = Some((since, took));
+                }
+                // A blocked send: later slots were offered and displaced while this `submit`
+                // held the thread. Log it with the duration, the lane and what it cost, at most
+                // once a second per lane (the 1 Hz counters carry the rest).
+                let dropped = lane
+                    .displaced
+                    .load(Ordering::Relaxed)
+                    .saturating_sub(displaced_before);
+                displaced_idle = displaced_before + dropped;
+                if dropped > 0 {
+                    lane.displaced_in_submit
+                        .fetch_add(dropped, Ordering::Relaxed);
+                    let last = lane.blocked_log_ns.load(Ordering::Relaxed);
+                    if now.saturating_sub(last) >= 1_000_000_000 {
+                        lane.blocked_log_ns.store(now, Ordering::Relaxed);
+                        eprintln!(
+                            "{}",
+                            blocked_send_line(&lane.label, plane, snap.k, took, dropped)
+                        );
+                    }
+                }
+                lane.last_submit_k.store(snap.k, Ordering::Relaxed);
+                lane.submitted.fetch_add(1, Ordering::Relaxed);
+                if let Err(e) = r {
+                    eprintln!("noplayout-output: {} sink: {e}", lane.label);
+                }
+            }
+            sink.finish()
+        })
+    }
+}
+
+/// One lane as the pacer and the monitor see it: its plane, the conversion row its sink
+/// reads, and the NDI sender report it feeds (none for a dump lane).
+#[derive(Debug, Clone)]
+pub struct LaneEntry {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub plane: Plane,
+    pub row: Row,
+    pub lane: Arc<Lane>,
+}
+
+/// The current lane set, replaced whole when `ConfigureOutput` changes the senders (M2-D2).
+/// The pacer takes a reference per slot; nothing holds the lock across a `submit`.
+#[derive(Debug, Default)]
+pub struct Lanes {
+    current: Mutex<Arc<Vec<LaneEntry>>>,
+}
+
+impl Lanes {
+    pub fn get(&self) -> Arc<Vec<LaneEntry>> {
+        self.current
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    pub fn set(&self, lanes: Vec<LaneEntry>) {
+        *self.current.lock().unwrap_or_else(|p| p.into_inner()) = Arc::new(lanes);
+    }
+
+    /// Stop every lane (shutdown).
+    pub fn stop_all(&self) {
+        for e in self.get().iter() {
+            e.lane.stop();
+        }
     }
 }
 
@@ -320,18 +509,12 @@ fn write_dump(
     rx: &std::sync::mpsc::Receiver<DumpJob>,
     slow: std::time::Duration,
 ) -> io::Result<()> {
-    let bpp: usize = match plane {
-        Plane::Fill => 4,
-        Plane::Key => 1,
-    };
+    let bpp = plane.bpp();
     for s in rx {
         if !slow.is_zero() {
             std::thread::sleep(slow);
         }
-        let data = match plane {
-            Plane::Fill => &s.pixels.fill,
-            Plane::Key => &s.pixels.key,
-        };
+        let data = plane.bytes(&s.pixels);
         let (w, h) = (s.width as usize, s.height as usize);
         let mut f = BufWriter::new(File::create(dir.join(format!("{:08}.raw", s.k)))?);
         if crop.is_empty() {
@@ -371,6 +554,13 @@ fn write_dump(
 
 impl FrameSink for DumpSink {
     fn submit(&mut self, _plane: Plane, s: &Snapshot) -> io::Result<()> {
+        let pixels = s
+            .rows
+            .iter()
+            .find(|(r, _)| *r == DUMP_ROW)
+            .or_else(|| s.rows.first())
+            .map(|(_, c)| c.clone())
+            .ok_or_else(|| io::Error::other("snapshot without pixels"))?;
         let job = DumpJob {
             k: s.k,
             tc_100ns: s.tc_100ns,
@@ -380,7 +570,7 @@ impl FrameSink for DumpSink {
             held: s.held,
             width: s.width,
             height: s.height,
-            pixels: s.pixels.clone(),
+            pixels,
         };
         let sent = self.tx.as_ref().map(|tx| tx.send(job));
         match sent {

@@ -1,0 +1,804 @@
+
+=== s1a-A-60000-qos  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 2 skip 4 tc 3 step 8 band 26.1/4.2 between-steps 5.1 p01-99 1.6 steps 10
+  output: held 2 superseded 5 slots_skipped 6 late_max 14734 us stale 0 relocks 0 bursts 0 paint/s 0.0..60.76 late_max growth [(-0.7, 5440), (0.4, 14734)]
+  @    94 t+   3.6s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint → compositor latency-mode entry; exit at 97 (dn 1, −P: step error)
+          held[(-1.1, 0.0, 1)] sup[] skp[]
+  @    97 t+   3.6s ±P step, dn 1 (step error)           Δ -16.72 dn=1 tcP=1.0
+          compositor latency-mode exit after the hold at 94
+          held[(-1.1, -0.0, 1)] sup[] skp[]
+  @  1637 t+  29.3s sub-period step, dn 1 (step error)   Δ  -6.42 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)
+          held[] sup[] skp[]
+  @  1638 t+  29.3s sub-period step, dn 1 (step error)   Δ   6.38 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)
+          held[] sup[] skp[]
+  @ 16621 t+ 279.3s sub-period step, dn 1 (step error)   Δ  -6.32 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)
+          held[] sup[] skp[]
+  @ 16622 t+ 279.3s sub-period step, dn 1 (step error)   Δ   6.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.2 ms)
+          held[] sup[] skp[]
+  @ 17820 t+ 299.3s sub-period step, dn 1 (step error)   Δ  -6.42 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)
+          held[(-0.9, 0.2, 1)] sup[] skp[]
+  @ 17822 t+ 299.3s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 17823 (hold+skip pair)
+          held[(-0.9, 0.2, 1)] sup[] skp[]
+  @ 17823 t+ 299.3s skip (dn 2, −P)                      Δ  -7.12 dn=2 tcP=1.0
+          catch-up for the hold at 17822
+          held[(-0.9, 0.2, 1)] sup[] skp[]
+  @ 21648 t+ 363.2s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.9, 0.3, 1)] skp[(-0.9, 0.3, 1)]
+  @ 26593 t+ 445.7s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.4, 0.7, 1)] skp[(-0.4, 0.7, 1)]
+  @ 31391 t+ 525.7s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.9, 0.3, 1)] skp[(-0.9, 0.3, 1)]
+  @ 35802 t+ 599.3s sub-period step, dn 1 (step error)   Δ   4.78 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.8 ms)
+          held[] sup[] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.2s pid 66667 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.2s pid 65857 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.4s pid 66668 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.4s pid 65882 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-B-60000-qos  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 7 skip 44 tc 3 step 0 band 57.4/20.9 between-steps 17.3 p01-99 16.4 steps 48
+  output: held 7 superseded 48 slots_skipped 3 late_max 10144 us stale 0 relocks 0 bursts 2 paint/s 59.03..61.57 late_max growth [(10.6, 10144)]
+  @   167 t+   4.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.1, 0.0, 2)] sup[(-1.1, 0.0, 2), (1.2, 2.3, 1)] skp[]
+  @   168 t+   4.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 3 skip at 169 (hold+skip pair)
+          held[(-1.1, 0.0, 2)] sup[(-1.1, 0.0, 2), (1.2, 2.3, 1)] skp[]
+  @   169 t+   4.8s skip (dn 3, −P)                      Δ -33.32 dn=3 tcP=1.0
+          catch-up for the hold at 168
+          held[(-1.1, -0.0, 2)] sup[(-1.1, -0.0, 2), (1.1, 2.3, 1)] skp[]
+  @   288 t+   6.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[(-3.1, -2.0, 2)] sup[(-3.1, -2.0, 2), (-0.8, 0.3, 1)] skp[]
+  @   461 t+   9.7s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.3, 0.9, 1)] skp[(-0.3, 0.9, 1)]
+  @  1250 t+  22.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @  1664 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.6, 0.5, 3)] sup[(-0.6, 0.5, 3)] skp[]
+  @  1665 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 4 skip at 1666 (hold+skip pair)
+          held[(-0.6, 0.5, 3)] sup[(-0.6, 0.5, 3)] skp[]
+  @  1666 t+  29.8s skip (dn 4, −P)                      Δ -50.12 dn=4 tcP=1.0
+          catch-up for the hold at 1665
+          held[(-0.7, 0.5, 3)] sup[(-0.7, 0.5, 3)] skp[]
+  @  1667 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.7, 0.5, 3)] sup[(-0.7, 0.5, 3)] skp[]
+  @  2228 t+  39.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @  3200 t+  55.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.4, 1)] skp[]
+  @  4160 t+  71.4s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @  5120 t+  87.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @  5639 t+  96.1s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.9, 0.3, 1)] skp[(-0.9, 0.3, 1)]
+  @  6092 t+ 103.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @  7043 t+ 119.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @  8006 t+ 135.6s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  8956 t+ 151.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.6, 1)] skp[]
+  @  9915 t+ 167.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.8, 1)] skp[]
+  @ 10635 t+ 179.4s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 3 skip at 10636 (hold+skip pair)
+          held[(-0.8, 0.3, 2)] sup[(-0.8, 0.3, 2)] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10636 t+ 179.4s skip (dn 3, −P)                      Δ -33.32 dn=3 tcP=1.0
+          catch-up for the hold at 10635
+          held[(-0.8, 0.3, 2)] sup[(-0.8, 0.3, 2)] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10637 t+ 179.5s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.9, 0.3, 2)] sup[(-0.9, 0.3, 2)] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10871 t+ 183.4s skip (dn 2, −P)                      Δ -16.82 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  @ 11845 t+ 199.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 12751 t+ 214.7s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 13751 t+ 231.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 14748 t+ 248.0s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 15679 t+ 263.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @ 16641 t+ 279.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @ 17593 t+ 295.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.6, 1)] skp[]
+  @ 18542 t+ 311.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @ 19047 t+ 319.8s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.6, 0.6, 1)] skp[(-0.6, 0.6, 1)]
+  @ 19515 t+ 327.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 20482 t+ 343.7s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 21446 t+ 359.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @ 22407 t+ 375.8s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.0, 1.2, 1)] skp[]
+  @ 23368 t+ 391.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  @ 24322 t+ 407.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.4, 1)] skp[]
+  @ 25293 t+ 424.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @ 26247 t+ 439.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 27210 t+ 456.0s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 28185 t+ 472.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 29146 t+ 488.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 30093 t+ 504.1s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 31064 t+ 520.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.0, 1.1, 1)] skp[]
+  @ 32038 t+ 536.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.0, 1.2, 1)] skp[]
+  @ 32982 t+ 552.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 33967 t+ 568.7s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.3, 1)] skp[]
+  @ 34912 t+ 584.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.7, 1)] skp[]
+  @ 35867 t+ 600.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.4s pid 69214 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.4s pid 68428 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.7s pid 69217 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.7s pid 68440 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-A-50-qos  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 3 skip 1 tc 1 step 3 band 61.2/5.0 between-steps 3.2 p01-99 1.6 steps 6
+  output: held 3 superseded 1 slots_skipped 3 late_max 10345 us stale 0 relocks 0 bursts 0 paint/s 47.81..50.73 late_max growth []
+  @    78 t+   4.0s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.2, 1.0, 1)] sup[] skp[]
+  @  1370 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.5, 0.7, 2)] sup[] skp[]
+  @  1371 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.5, 0.7, 2)] sup[] skp[]
+  @  1374 t+  29.9s sub-period step, dn 1 (step error)   Δ  -39.9 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 39.9 ms)
+          held[(-0.6, 0.6, 2)] sup[] skp[]
+  @  4108 t+  84.6s sub-period step, dn 1 (step error)   Δ   -7.6 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.6 ms)
+          held[] sup[] skp[]
+  @  4109 t+  84.6s sub-period step, dn 1 (step error)   Δ    7.6 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.6 ms)
+          held[] sup[] skp[]
+  @ 18927 t+ 380.9s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.3, 0.8, 1)] skp[(-0.3, 0.8, 1)]
+  chromium stderr on the row's clock:
+    t+ 179.6s pid 71731 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.6s pid 70940 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 71734 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 70952 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-B-50-qos  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 1 skip 1 tc 0 step 0 band 20.1/25.0 between-steps 0.1 p01-99 0.1 steps 2
+  output: held 2 superseded 2 slots_skipped 1 late_max 14670 us stale 0 relocks 1 bursts 0 paint/s 47.57..50.87 late_max growth []
+  @ 26667 t+ 535.7s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 2 skip at 26668 (hold+skip pair)
+          held[(-0.6, 0.6, 1)] sup[(-0.6, 0.6, 1)] skp[]
+  @ 26668 t+ 535.8s skip (dn 2, −P)                      Δ  -20.1 dn=2 tcP=1.0
+          catch-up for the hold at 26667
+          held[(-0.6, 0.6, 1)] sup[(-0.6, 0.6, 1)] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.6s pid 74223 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.6s pid 73459 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 74226 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 73468 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-A-60000-qos+pin  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 4 skip 9 tc 5 step 14 band 26.7/4.2 between-steps 8.3 p01-99 1.6 steps 19
+  output: held 5 superseded 5 slots_skipped 8 late_max 13580 us stale 0 relocks 0 bursts 0 paint/s 58.2..60.8 late_max growth []
+  @  1660 t+  29.7s sub-period step, dn 1 (step error)   Δ   6.78 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.8 ms)
+          held[] sup[] skp[]
+  @  7943 t+ 134.5s sub-period step, dn 1 (step error)   Δ  -6.02 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.0 ms)
+          held[] sup[] skp[]
+  @  7944 t+ 134.5s sub-period step, dn 1 (step error)   Δ   4.48 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.5 ms)
+          held[] sup[] skp[]
+  @  8718 t+ 147.4s sub-period step, dn 1 (step error)   Δ  -9.82 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.8 ms)
+          held[(-0.9, 0.2, 1)] sup[] skp[]
+  @  8719 t+ 147.5s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 8720 (hold+skip pair)
+          held[(-0.9, 0.2, 1)] sup[] skp[]
+  @  8720 t+ 147.5s skip (dn 2, −P)                      Δ  -6.82 dn=2 tcP=1.0
+          catch-up for the hold at 8719
+          held[(-1.0, 0.2, 1)] sup[] skp[]
+  @  8842 t+ 149.5s sub-period step, dn 1 (step error)   Δ  -6.52 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.5 ms)
+          held[(-3.0, -1.9, 1)] sup[] skp[]
+  @  8843 t+ 149.5s sub-period step, dn 1 (step error)   Δ   6.68 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[(-3.0, -1.9, 1)] sup[] skp[]
+  @ 10640 t+ 179.5s sub-period step, dn 1 (step error)   Δ  -8.02 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 8.0 ms)
+          held[(-0.7, 0.5, 2)] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10641 t+ 179.5s sub-period step, dn 1 (step error)   Δ   6.68 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[(-0.7, 0.5, 2)] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10648 t+ 179.6s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 10649 (hold+skip pair)
+          held[(-0.8, 0.4, 2)] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10649 t+ 179.7s skip (dn 2, −P)                      Δ -23.92 dn=2 tcP=1.0
+          catch-up for the hold at 10648
+          held[(-0.8, 0.3, 2)] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10650 t+ 179.7s sub-period step, dn 1 (step error)   Δ   7.38 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.4 ms)
+          held[(-0.8, 0.3, 2)] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10662 t+ 179.9s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 10663 (hold+skip pair)
+          held[(-1.0, 0.1, 2)] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 10663 t+ 179.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          catch-up for the hold at 10662
+          held[(-1.0, 0.1, 2)] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 11109 t+ 187.3s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[(-0.4, 0.8, 1)] sup[(-0.4, 0.8, 1)] skp[(-0.4, 0.8, 1)]
+  @ 11115 t+ 187.4s sub-period step, dn 1 (step error)   Δ -10.12 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 10.1 ms)
+          held[(-0.5, 0.7, 1)] sup[(-0.5, 0.7, 1)] skp[(-0.5, 0.7, 1)]
+  @ 11116 t+ 187.5s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 11117 (hold+skip pair)
+          held[(-0.5, 0.7, 1)] sup[(-0.5, 0.7, 1)] skp[(-0.5, 0.7, 1)]
+  @ 11117 t+ 187.5s skip (dn 2, −P)                      Δ  -6.72 dn=2 tcP=1.0
+          catch-up for the hold at 11116
+          held[(-0.5, 0.7, 1)] sup[(-0.5, 0.7, 1)] skp[(-0.5, 0.7, 1)]
+  @ 16024 t+ 269.3s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.5, 0.7, 1)] skp[(-0.5, 0.7, 1)]
+  @ 21429 t+ 359.5s sub-period step, dn 1 (step error)   Δ   6.88 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.9 ms)
+          held[] sup[] skp[]
+  @ 28803 t+ 482.5s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.5, 0.6, 1)] skp[(-0.5, 0.6, 1)]
+  @ 33877 t+ 567.2s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-1.2, 0.0, 1)] skp[(-1.2, 0.0, 1)]
+  @ 36146 t+ 605.0s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.8, 0.3, 1)] skp[(-0.8, 0.3, 1)]
+  chromium stderr on the row's clock:
+    t+ 179.5s pid 76720 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.5s pid 75954 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.7s pid 76723 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.7s pid 75966 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-B-60000-qos+pin  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 1 skip 40 tc 1 step 0 band 22.8/20.9 between-steps 17.5 p01-99 16.4 steps 40
+  output: held 1 superseded 40 slots_skipped 3 late_max 20996 us stale 0 relocks 1 bursts 0 paint/s 59.1..61.5 late_max growth []
+  @   431 t+   9.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @  1364 t+  24.8s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @  1665 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 2 skip at 1666 (hold+skip pair)
+          held[(-0.5, 0.6, 1)] sup[(-0.5, 0.6, 1)] skp[]
+  @  1666 t+  29.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          catch-up for the hold at 1665
+          held[(-0.6, 0.6, 1)] sup[(-0.6, 0.6, 1)] skp[]
+  @  2326 t+  40.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.0, 1)] skp[]
+  @  3293 t+  56.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @  4249 t+  72.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  5225 t+  89.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @  6183 t+ 105.2s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  7150 t+ 121.3s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  8102 t+ 137.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @  9056 t+ 153.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 10025 t+ 169.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 10986 t+ 185.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.1, 1)] skp[]
+  @ 11942 t+ 201.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  @ 12914 t+ 217.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.0, 1)] skp[]
+  @ 13873 t+ 233.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  @ 14838 t+ 249.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @ 15246 t+ 256.4s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.8, 0.4, 1)] skp[(-0.8, 0.4, 1)]
+  @ 15792 t+ 265.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.6, 1)] skp[]
+  @ 16771 t+ 281.8s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 17735 t+ 297.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @ 18698 t+ 313.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.6, 1)] skp[]
+  @ 19659 t+ 330.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.8, 1)] skp[]
+  @ 20615 t+ 345.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  @ 21582 t+ 362.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @ 22546 t+ 378.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @ 23427 t+ 392.8s skip (dn 2, −P)                      Δ -16.82 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  @ 24428 t+ 409.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 25428 t+ 426.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @ 26372 t+ 442.0s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 27342 t+ 458.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @ 28298 t+ 474.1s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 29269 t+ 490.3s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  @ 30223 t+ 506.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 31175 t+ 522.1s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.7, 1)] skp[]
+  @ 32170 t+ 538.7s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.4, 1)] skp[]
+  @ 33105 t+ 554.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @ 34059 t+ 570.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+  @ 35025 t+ 586.3s skip (dn 2, −P)                      Δ -16.52 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 35991 t+ 602.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.5s pid 79221 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.5s pid 78465 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 79222 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 78474 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-A-50-qos+pin  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 2 skip 2 tc 2 step 2 band 45.9/5.0 between-steps 6.4 p01-99 1.5 steps 4
+  output: held 2 superseded 2 slots_skipped 2 late_max 10728 us stale 0 relocks 0 bursts 0 paint/s 48.78..50.65 late_max growth [(108.9, 10728)]
+  @  1369 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.3, 0.9, 2)] sup[] skp[]
+  @  1370 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.3, 0.8, 2)] sup[] skp[]
+  @  1372 t+  29.8s sub-period step, dn 1 (step error)   Δ  -41.0 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 41.0 ms)
+          held[(-0.4, 0.8, 2)] sup[] skp[]
+  @  5320 t+ 108.8s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-1.1, 0.1, 1)] skp[(-1.1, 0.1, 1)]
+  @  8009 t+ 162.6s sub-period step, dn 1 (step error)   Δ    6.4 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.4 ms)
+          held[] sup[] skp[]
+  @ 29431 t+ 591.0s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.7, 0.5, 1)] skp[(-0.7, 0.5, 1)]
+  chromium stderr on the row's clock:
+    t+ 179.6s pid 81708 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.6s pid 80942 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 81711 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 80954 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-B-50-qos+pin  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 1 skip 4 tc 3 step 0 band 20.0/25.0 between-steps 0.1 p01-99 0.1 steps 2
+  output: held 1 superseded 4 slots_skipped 3 late_max 11203 us stale 0 relocks 1 bursts 0 paint/s 49.06..50.88 late_max growth [(167.1, 10128), (459.8, 11203)]
+  @  1370 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 2 skip at 1371 (hold+skip pair)
+          held[(-0.6, 0.5, 1)] sup[(-0.6, 0.5, 1)] skp[]
+  @  1371 t+  29.8s skip (dn 2, −P)                      Δ  -20.0 dn=2 tcP=1.0
+          catch-up for the hold at 1370
+          held[(-0.7, 0.5, 1)] sup[(-0.7, 0.5, 1)] skp[]
+  @  8213 t+ 166.7s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.7, 0.5, 1)] skp[(-0.7, 0.5, 1)]
+  @ 14294 t+ 288.3s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.5, 0.6, 1)] skp[(-0.5, 0.6, 1)]
+  @ 22855 t+ 459.5s skip (dn ≥ 2) with no lag step       Δ        dn=- tcP=-
+          frame entered by a wrong tc step (excluded from lag): pacer slot skipped = late pacer wake
+          held[] sup[(-0.9, 0.3, 1)] skp[(-0.9, 0.3, 1)]
+  chromium stderr on the row's clock:
+    t+ 179.5s pid 84221 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.5s pid 83453 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 84222 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 83463 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-A-60000-tc-pacer+pin  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 6 skip 4 tc 0 step 23 band 43.1/4.2 between-steps 8.7 p01-99 1.6 steps 30
+  output: held 6 superseded 3 slots_skipped 0 late_max 0 us stale 0 relocks 0 bursts 0 paint/s 58.67..60.82 late_max growth []
+  @   177 t+   5.0s sub-period step, dn 1 (step error)   Δ   4.78 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.8 ms)
+          held[] sup[] skp[]
+  @  1649 t+  29.5s sub-period step, dn 1 (step error)   Δ  -6.72 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[(-0.4, 0.7, 1)] sup[(-0.4, 0.7, 1)] skp[]
+  @  1650 t+  29.5s sub-period step, dn 1 (step error)   Δ   5.48 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.5 ms)
+          held[(-0.4, 0.7, 1)] sup[(-0.4, 0.7, 1)] skp[]
+  @  1664 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 1665 (hold+skip pair)
+          held[(-0.6, 0.5, 1)] sup[(-0.6, 0.5, 1)] skp[]
+  @  1665 t+  29.8s skip (dn 2, −P)                      Δ -17.72 dn=2 tcP=1.0
+          catch-up for the hold at 1664
+          held[(-0.6, 0.4, 1)] sup[(-0.6, 0.4, 1)] skp[]
+  @  6817 t+ 115.7s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.7, 0.5, 2)] sup[(-0.7, 0.5, 1)] skp[]
+  @  6818 t+ 115.7s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 6819 (hold+skip pair)
+          held[(-0.7, 0.4, 2)] sup[(-0.7, 0.4, 1)] skp[]
+  @  6819 t+ 115.8s skip (dn 2, −P)                      Δ -33.42 dn=2 tcP=1.0
+          catch-up for the hold at 6818
+          held[(-0.7, 0.4, 2)] sup[(-0.7, 0.4, 1)] skp[]
+  @  6867 t+ 116.6s sub-period step, dn 1 (step error)   Δ  -5.22 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.2 ms)
+          held[(-1.5, -0.4, 2)] sup[(-1.5, -0.4, 1)] skp[]
+  @  6868 t+ 116.6s sub-period step, dn 1 (step error)   Δ   5.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.2 ms)
+          held[(-1.5, -0.4, 2)] sup[(-1.5, -0.4, 1)] skp[]
+  @  7043 t+ 119.5s sub-period step, dn 1 (step error)   Δ  -6.52 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.5 ms)
+          held[] sup[] skp[]
+  @  7044 t+ 119.5s sub-period step, dn 1 (step error)   Δ   6.28 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)
+          held[] sup[] skp[]
+  @  7048 t+ 119.6s sub-period step, dn 1 (step error)   Δ  -5.82 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.8 ms)
+          held[] sup[] skp[]
+  @  7049 t+ 119.6s sub-period step, dn 1 (step error)   Δ   5.78 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.8 ms)
+          held[] sup[] skp[]
+  @  7053 t+ 119.7s sub-period step, dn 1 (step error)   Δ  -4.92 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.9 ms)
+          held[] sup[] skp[]
+  @  7054 t+ 119.7s sub-period step, dn 1 (step error)   Δ   4.98 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 5.0 ms)
+          held[] sup[] skp[]
+  @  7943 t+ 134.5s sub-period step, dn 1 (step error)   Δ  -6.72 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[] sup[] skp[]
+  @  7944 t+ 134.5s sub-period step, dn 1 (step error)   Δ   6.68 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[] sup[] skp[]
+  @ 10640 t+ 179.5s sub-period step, dn 1 (step error)   Δ  -7.22 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)
+          held[] sup[] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 16035 t+ 269.5s sub-period step, dn 1 (step error)   Δ  -7.12 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.1 ms)
+          held[] sup[] skp[]
+  @ 16036 t+ 269.5s sub-period step, dn 1 (step error)   Δ   7.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)
+          held[] sup[] skp[]
+  @ 21440 t+ 359.7s sub-period step, dn 1 (step error)   Δ   4.88 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.9 ms)
+          held[] sup[] skp[]
+  @ 25028 t+ 419.6s sub-period step, dn 1 (step error)   Δ   7.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)
+          held[] sup[] skp[]
+  @ 28622 t+ 479.5s sub-period step, dn 1 (step error)   Δ  -6.32 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)
+          held[(-0.5, 0.6, 1)] sup[] skp[]
+  @ 28624 t+ 479.5s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 28625 (hold+skip pair)
+          held[(-0.6, 0.5, 1)] sup[] skp[]
+  @ 28625 t+ 479.6s skip (dn 2, −P)                      Δ  -5.62 dn=2 tcP=1.0
+          catch-up for the hold at 28624
+          held[(-0.6, 0.5, 1)] sup[] skp[]
+  @ 28633 t+ 479.7s sub-period step, dn 1 (step error)   Δ   4.68 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.7 ms)
+          held[(-0.7, 0.4, 1)] sup[] skp[]
+  @ 35591 t+ 595.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.8, 0.3, 2)] sup[(-0.8, 0.3, 1)] skp[]
+  @ 35592 t+ 595.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 35593 (hold+skip pair)
+          held[(-0.8, 0.3, 2)] sup[(-0.8, 0.3, 1)] skp[]
+  @ 35593 t+ 595.8s skip (dn 2, −P)                      Δ -32.92 dn=2 tcP=1.0
+          catch-up for the hold at 35592
+          held[(-0.9, 0.3, 2)] sup[(-0.9, 0.3, 1)] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.6s pid 86742 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.6s pid 85974 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 86745 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 85986 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-B-60000-tc-pacer+pin  P=16.6833 ms  judged 36444 (warm-up 120)
+  oracle: rep 2 skip 39 tc 0 step 0 band 33.3/20.9 between-steps 17.3 p01-99 16.4 steps 41
+  output: held 4 superseded 42 slots_skipped 0 late_max 2 us stale 0 relocks 1 bursts 1 paint/s 59.07..61.64 late_max growth [(243.2, 2)]
+  @    92 t+   3.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  1045 t+  19.4s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.0, 1)] skp[]
+  @  2012 t+  35.6s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.7, 1)] skp[]
+  @  2974 t+  51.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @  3938 t+  67.7s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.4, 1)] skp[]
+  @  4897 t+  83.7s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @  5860 t+  99.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.0, 1.1, 1)] skp[]
+  @  6818 t+ 115.7s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.9, 1)] skp[]
+  @  7788 t+ 131.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @  8746 t+ 147.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @  9704 t+ 163.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 10663 t+ 179.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.1, 0.1, 1)] skp[]
+          chromium: ['gpu_blocklist.cc:120: Unable to get gpu adapter', 'service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loa']
+  @ 11642 t+ 196.2s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 12606 t+ 212.3s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @ 13532 t+ 227.8s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 14489 t+ 243.7s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.6, 1)] skp[]
+  @ 15484 t+ 260.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 16481 t+ 277.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.1, 1)] skp[]
+  @ 17398 t+ 292.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.5, 1)] skp[]
+  @ 18350 t+ 308.1s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.5, 1)] skp[]
+  @ 19317 t+ 324.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @ 20279 t+ 340.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 21239 t+ 356.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 1.0, 1)] skp[]
+  @ 22197 t+ 372.3s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.3, 0.8, 1)] skp[]
+  @ 23164 t+ 388.5s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @ 24130 t+ 404.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.2, 1)] skp[]
+  @ 25091 t+ 420.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.0, 1.1, 1)] skp[]
+  @ 26051 t+ 436.6s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @ 27021 t+ 452.8s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.6, 1)] skp[]
+  @ 27982 t+ 468.8s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.7, 0.4, 1)] skp[]
+  @ 28947 t+ 484.9s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-1.0, 0.1, 1)] skp[]
+  @ 29916 t+ 501.1s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 1.0, 1)] skp[]
+  @ 30864 t+ 516.9s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.2, 0.9, 1)] skp[]
+  @ 31829 t+ 533.0s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.5, 0.6, 1)] skp[]
+  @ 32797 t+ 549.2s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.8, 0.3, 1)] skp[]
+  @ 33753 t+ 565.1s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.3, 1)] skp[]
+  @ 34706 t+ 581.0s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[]
+  @ 35587 t+ 595.7s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 3 skip at 35588 (hold+skip pair)
+          held[(-0.9, 0.2, 2)] sup[(-0.9, 0.2, 2), (0.2, 1.3, 1)] skp[]
+  @ 35588 t+ 595.7s skip (dn 3, −P)                      Δ -33.32 dn=3 tcP=1.0
+          catch-up for the hold at 35587
+          held[(-0.9, 0.2, 2)] sup[(-0.9, 0.2, 2), (0.2, 1.3, 1)] skp[]
+  @ 35589 t+ 595.7s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.9, 0.2, 2)] sup[(-0.9, 0.2, 2), (0.2, 1.3, 1)] skp[]
+  @ 35665 t+ 597.0s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[(-2.2, -1.1, 2)] sup[(-2.2, -1.1, 2), (-1.1, 0.0, 1)] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.5s pid 89213 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.5s pid 88452 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 89214 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 88461 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-A-50-tc-pacer+pin  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 1 skip 1 tc 0 step 2 band 29.3/5.0 between-steps 2.5 p01-99 1.5 steps 4
+  output: held 1 superseded 0 slots_skipped 0 late_max 9 us stale 0 relocks 0 bursts 0 paint/s 48.96..50.82 late_max growth [(499.9, 9)]
+  @  7857 t+ 159.5s sub-period step, dn 1 (step error)   Δ   -9.4 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.4 ms)
+          held[(-0.1, 1.1, 1)] sup[] skp[]
+  @  7858 t+ 159.6s sub-period step, dn 1 (step error)   Δ    9.4 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.4 ms)
+          held[(-0.1, 1.1, 1)] sup[] skp[]
+  @  7864 t+ 159.7s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 7865 (hold+skip pair)
+          held[(-0.2, 0.9, 1)] sup[] skp[]
+  @  7865 t+ 159.7s skip (dn 2, −P)                      Δ  -18.7 dn=2 tcP=1.0
+          catch-up for the hold at 7864
+          held[(-0.2, 0.9, 1)] sup[] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.6s pid 91711 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.6s pid 90935 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.8s pid 91712 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.8s pid 90947 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+
+=== s1a-B-50-tc-pacer+pin  P=20.0 ms  judged 30480 (warm-up 120)
+  oracle: rep 3 skip 1 tc 0 step 0 band 60.0/25.0 between-steps 0.1 p01-99 0.1 steps 4
+  output: held 4 superseded 4 slots_skipped 0 late_max 0 us stale 0 relocks 1 bursts 1 paint/s 49.16..50.92 late_max growth []
+  @  1370 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.0, 1.1, 3)] sup[(-0.0, 1.1, 3)] skp[]
+  @  1371 t+  29.8s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 4 skip at 1372 (hold+skip pair)
+          held[(-0.0, 1.1, 3)] sup[(-0.0, 1.1, 3)] skp[]
+  @  1372 t+  29.8s skip (dn 4, −P)                      Δ  -60.0 dn=4 tcP=1.0
+          catch-up for the hold at 1371
+          held[(-0.0, 1.1, 3)] sup[(-0.0, 1.1, 3)] skp[]
+  @  1373 t+  29.9s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          mode B hold: late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.1, 1.0, 3)] sup[(-0.1, 1.0, 3)] skp[]
+  chromium stderr on the row's clock:
+    t+ 179.6s pid 94243 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.6s pid 93470 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.
+    t+ 179.9s pid 94246 ERROR gpu_blocklist.cc:120: Unable to get gpu adapter
+    t+ 179.9s pid 93482 ERROR service_client.cc:37: Unexpected on_device_model service disconnect; reason: 1, description: Error loading backend.

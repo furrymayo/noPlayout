@@ -1,0 +1,109 @@
+D-043 attribution, receiver nomad-mini-2s-Mac-Mini-20261204T182809Z-d043-receiver, sender NomadMac1s-Mac-mini-4-20261204T182818Z-d043-sender
+
+1. Sender hold timeline (pacer 1 Hz lines where `held` grew; the active renderer's deltas for that second)
+   time (UTC)      slots   t+s    held  +   | renderer: paints  begin-frames  late max  pump max  deferred forced
+   18:29:30.922Z     563     6.8    4  +4  |  61       60          535 us   10004 us   +6      +0
+   18:29:31.979Z     626     7.9   10  +6  |  60       60          551 us    1735 us   +5      +0
+   18:29:33.022Z     689     8.9   12  +2  |  57       60          519 us   10005 us   +2      +0
+   18:29:34.063Z     751     9.9   13  +1  |  61       60          525 us    1627 us   +0      +0
+   18:29:47.657Z    1566    23.5   14  +1  |  60       60          544 us    1492 us   +3      +0
+   18:29:48.706Z    1629    24.6   16  +2  |  60       60          514 us   10006 us   +2      +0
+   18:30:04.388Z    2569    40.3   20  +4  |  61       60          518 us    1942 us   +3      +0
+   18:30:05.418Z    2631    41.3   24  +4  |  60       60          524 us    1553 us   +2      +0
+   18:30:06.453Z    2693    42.3   25  +1  |  60       60          541 us    1508 us   +0      +0
+   18:30:21.086Z    3570    57.0   26  +1  |  60       60          515 us   10001 us   +1      +0
+   18:30:22.125Z    3632    58.0   29  +3  |  60       60          536 us    1796 us   +3      +0
+   18:30:37.777Z    4570    73.7   32  +3  |  60       60          516 us    1334 us   +3      +0
+   18:30:38.827Z    4633    74.7   36  +4  |  60       60          551 us   10003 us   +6      +0
+   18:30:39.865Z    4695    75.7   37  +1  |  60       60          530 us   10002 us   +3      +0
+   18:30:54.498Z    5572    90.4   39  +2  |  60       60          541 us    1731 us   +0      +0
+   18:30:55.541Z    5635    91.4   41  +2  |  60       60          515 us   10003 us   +2      +0
+   18:30:57.607Z    5759    93.5   42  +1  |  60       60          529 us    1288 us   +0      +0
+   18:31:11.123Z    6569   107.0   44  +2  |  60       60          534 us    1821 us   +3      +0
+   18:31:12.173Z    6632   108.1   47  +3  |  60       60          520 us   10001 us   +2      +0
+   18:31:13.225Z    6695   109.1   48  +1  |  60       60          537 us   10012 us   +1      +0
+   18:33:25.101Z   14600   241.0   49  +1  |  60       60         1557 us    1464 us   +1      +0
+   18:37:00.424Z   27506   456.3   51  +2  |  60       60         1556 us   10041 us   +5      +0
+   18:39:33.135Z   36660   609.0   52  +1  |  60       60          551 us    1295 us   +0      +0
+   18:40:21.215Z   39541   657.1   54  +2  |  60       60          518 us    1252 us   +0      +0
+   18:41:27.939Z   43541   723.8   57  +3  |  60       60          553 us   10001 us   +2      +0
+   late begin-frame lines in the whole log: 1 (first: +6137 us at 18:29:24.315Z, the standby's start-up)
+   blocked send / late lane wake / PaintStall / SenderStall lines: 0
+
+2. Receiver events (report.json events[]) on the wall clock by the held frame's tcUs, matched to a sender hold increment within ±1.5 s
+   frame   tcUs (UTC)        held  catch-up      sender hold increment
+      212  18:29:30.099Z  x1    @214 dn2      held 4 (+4) at 18:29:30.922Z
+      223  18:29:30.282Z  x1    @224 dn2      held 4 (+4) at 18:29:30.922Z
+      225  18:29:30.315Z  x1    @226 dn2      held 4 (+4) at 18:29:30.922Z
+      241  18:29:30.582Z  x1    @242 dn2      held 4 (+4) at 18:29:30.922Z
+      265  18:29:30.983Z  x1    @267 dn2      held 4 (+4) at 18:29:30.922Z
+      285  18:29:31.316Z  x1    @286 dn2      held 4 (+4) at 18:29:30.922Z
+      299  18:29:31.550Z  x1    @300 dn2      held 10 (+6) at 18:29:31.979Z
+      309  18:29:31.717Z  x1    @310 dn2      held 10 (+6) at 18:29:31.979Z
+      313  18:29:31.784Z  x1    @314 dn2      held 10 (+6) at 18:29:31.979Z
+      315  18:29:31.817Z  x1    @316 dn2      held 10 (+6) at 18:29:31.979Z
+      339  18:29:32.217Z  x2    @342 dn1      held 10 (+6) at 18:29:31.979Z
+      393  18:29:33.118Z  x1    @394 dn2      held 12 (+2) at 18:29:33.022Z
+     1239  18:29:47.232Z  x1    @1240 dn2     held 14 (+1) at 18:29:47.657Z
+     1275  18:29:47.833Z  x1    @1276 dn2     held 14 (+1) at 18:29:47.657Z
+     1287  18:29:48.033Z  x1    @1288 dn2     held 14 (+1) at 18:29:47.657Z
+     2217  18:30:03.549Z  x1    @2218 dn2     held 20 (+4) at 18:30:04.388Z
+     2223  18:30:03.649Z  x1    @2224 dn2     held 20 (+4) at 18:30:04.388Z
+     2231  18:30:03.782Z  x1    @2232 dn2     held 20 (+4) at 18:30:04.388Z
+     2253  18:30:04.149Z  x1    @2254 dn2     held 20 (+4) at 18:30:04.388Z
+     2270  18:30:04.433Z  x1    @2271 dn2     held 20 (+4) at 18:30:04.388Z
+     2285  18:30:04.683Z  x1    @2286 dn2     held 20 (+4) at 18:30:04.388Z
+     2289  18:30:04.750Z  x1    @2290 dn2     held 20 (+4) at 18:30:04.388Z
+     2325  18:30:05.350Z  x1    @2326 dn2     held 24 (+4) at 18:30:05.418Z
+     2367  18:30:06.051Z  x1    @2368 dn2     held 25 (+1) at 18:30:06.453Z
+     3261  18:30:20.966Z  x1    @3262 dn2     held 26 (+1) at 18:30:21.086Z
+     3279  18:30:21.266Z  x1    @3280 dn2     held 26 (+1) at 18:30:21.086Z
+     3289  18:30:21.433Z  x1    @3290 dn2     held 26 (+1) at 18:30:21.086Z
+     3297  18:30:21.567Z  x1    @3298 dn2     held 26 (+1) at 18:30:21.086Z
+     4227  18:30:37.082Z  x1    @4229 dn2     held 32 (+3) at 18:30:37.777Z
+     4257  18:30:37.583Z  x1    @4258 dn2     held 32 (+3) at 18:30:37.777Z
+     4263  18:30:37.683Z  x1    @4264 dn2     held 32 (+3) at 18:30:37.777Z
+     4269  18:30:37.783Z  x1    @4270 dn2     held 32 (+3) at 18:30:37.777Z
+     4305  18:30:38.383Z  x1    @4306 dn2     held 36 (+4) at 18:30:38.827Z
+     4313  18:30:38.517Z  x1    @4314 dn2     held 36 (+4) at 18:30:38.827Z
+     4323  18:30:38.684Z  x1    @4324 dn2     held 36 (+4) at 18:30:38.827Z
+     4365  18:30:39.384Z  x1    @4366 dn2     held 37 (+1) at 18:30:39.865Z
+     5217  18:30:53.599Z  x1    @5218 dn2     held 39 (+2) at 18:30:54.498Z
+     5235  18:30:53.899Z  x1    @5236 dn2     held 39 (+2) at 18:30:54.498Z
+     5319  18:30:55.300Z  x1    @5320 dn2     held 41 (+2) at 18:30:55.541Z
+     5322  18:30:55.350Z  x1    @5323 dn2     held 41 (+2) at 18:30:55.541Z
+     5397  18:30:56.602Z  x1    @5398 dn2     held 42 (+1) at 18:30:57.607Z
+     6231  18:31:10.516Z  x1    @6232 dn2     held 44 (+2) at 18:31:11.123Z
+     6237  18:31:10.616Z  x1    @6238 dn2     held 44 (+2) at 18:31:11.123Z
+     6269  18:31:11.150Z  x1    @6270 dn2     held 44 (+2) at 18:31:11.123Z
+     6285  18:31:11.416Z  x1    @6286 dn2     held 44 (+2) at 18:31:11.123Z
+     6297  18:31:11.617Z  x1    @6298 dn2     held 44 (+2) at 18:31:11.123Z
+     6357  18:31:12.618Z  x1    @6358 dn2     held 47 (+3) at 18:31:12.173Z
+    14272  18:33:24.666Z  x1    @14273 dn2    held 49 (+1) at 18:33:25.101Z
+    27182  18:37:00.048Z  x1    @27183 dn2    held 51 (+2) at 18:37:00.424Z
+    27189  18:37:00.165Z  x1    @27190 dn2    held 51 (+2) at 18:37:00.424Z
+   matched 50 of 50 events to a sender hold increment
+
+3. Event clusters and the beat
+   cluster frames 212–393: 12 events, 13 repeats, centroid 285 (t+4.8 s)
+   cluster frames 1239–1287: 3 events, 3 repeats, centroid 1267 (t+21.1 s)
+   cluster frames 2217–2367: 9 events, 9 repeats, centroid 2273 (t+37.9 s)
+   cluster frames 3261–3297: 4 events, 4 repeats, centroid 3282 (t+54.7 s)
+   cluster frames 4227–4365: 8 events, 8 repeats, centroid 4290 (t+71.6 s)
+   cluster frames 5217–5397: 5 events, 5 repeats, centroid 5298 (t+88.4 s)
+   cluster frames 6231–6357: 6 events, 6 repeats, centroid 6279 (t+104.8 s)
+   cluster frames 14272–14272: 1 events, 1 repeats, centroid 14272 (t+238.1 s)
+   cluster frames 27182–27189: 2 events, 2 repeats, centroid 27186 (t+453.5 s)
+   mean spacing of the consecutive clusters: 999 frames = 16.67 s (1/(60.00 − 59.940) = 16.68 s: the 60.00 Hz against 59.94 Hz beat)
+
+4. Arrival gaps (receiver) against the sender
+   gap 64.8 ms at judged frame 22792 (t+380.3 s, tc 18:35:46.808Z): tc step across it = 1 period(s); arrival spacing of the next frames (ms): [3.1, 1.3, 1.4, 6.2, 16.9, 16.7]; sender receivers-count changes within the window: none
+   gap 16012.1 ms at judged frame 35685 (t+611.3 s, tc 18:39:37.889Z): tc step across it = 959 period(s); arrival spacing of the next frames (ms): [2.4, 15.4, 16.3, 17.3, 16.3, 17.0]; sender receivers-count changes within the window: 18:39:24.779Z Waiting receivers 0, 18:39:38.344Z Sending receivers 1, 18:39:43.558Z Waiting receivers 0
+   sender NdiSenderStats receivers-count transitions over the whole run: 18:29:24.119Z Sending 1; 18:39:24.779Z Waiting 0; 18:39:38.344Z Sending 1; 18:39:43.558Z Waiting 0
+
+5. Cause table
+   (a) late paint: 51 of 51 repeats — every matched hold second shows the active renderer on time (no hold second(s) with forced pumps, late max > 2 ms or < 58 begin-frames); held ≈ superseded in the counters (the late paint was freed by the next one): the paint reached the ring after the cut-off.
+   (b) late pacer wake: 0 — pacer late max 2263 us over the run, slots skipped 0.
+   (c) selector: 0 — mode A, cut-off fixed at T_k − 1 ms, no relock/burst.
+   receiver-side or network: 2 arrival gap(s), 1 unpaired skip(s), 1 tc error(s) — see §4.
+   unclassified: 0 event(s) without a sender hold increment within ±1.5 s.

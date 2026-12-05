@@ -1,0 +1,148 @@
+{
+ "run": "run6",
+ "rows": [
+  {
+   "row": "s1b-1080p60000-A-tc-pacer+pin",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "tc-pacer+pin",
+   "P_ms": 16.6833,
+   "judged": 35964,
+   "warmup": 120,
+   "dump_frames": 36084,
+   "clock_anchor": "receiver",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 1201,
+    "late_lines": 0,
+    "late_max_us": 0,
+    "suppressed": 0,
+    "stats_late_max_us": 1592
+   },
+   "renderer_late": [],
+   "d038": {
+    "bar": "d038FirstAir",
+    "cap": 3,
+    "partial": false,
+    "repeats": 2,
+    "ledger": [
+     {
+      "at": 543,
+      "t_rel_s": 11.1,
+      "cause": "cef-paint-miss",
+      "detail": "t+10.8s issued 60 paints 58 (late max 529 us)"
+     },
+     {
+      "at": 544,
+      "t_rel_s": 11.1,
+      "cause": "cef-paint-miss",
+      "detail": "t+10.8s issued 60 paints 58 (late max 529 us)"
+     }
+    ]
+   },
+   "oracle": {
+    "repeats": 2,
+    "skips": 0,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 1,
+    "lag_band": 34.53325,
+    "limit": 4.170833333333333,
+    "between_steps": 1.73325,
+    "p01p99": 1.63325,
+    "steps_total": 3,
+    "failures": [
+     "stepErrors"
+    ],
+    "arrival_gaps": 0,
+    "max_arrival_gap_ms": 21.597875
+   },
+   "output": {
+    "held": 2,
+    "superseded": 1,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 7,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "displaced_split": "fill 0/0, key 0/0, fill-alpha 0/0",
+    "lane_lines": [],
+    "paint_rate_min": 0.0,
+    "paint_rate_max": 60.82,
+    "late_growth": [
+     [
+      422.5,
+      2
+     ],
+     [
+      447.0,
+      5
+     ],
+     [
+      449.2,
+      7
+     ]
+    ],
+    "stats_lines": 556,
+    "pacer_lines": 141
+   },
+   "events": [
+    {
+     "at": 543,
+     "t_rel_s": 11.1,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, \u0394n 1 catch-up at 546 whose stamp jumps 3 periods (lag back 2; no rAF through the hold; the catch-up is a \u00a75.5 step error, the event's own)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 544,
+     "t_rel_s": 11.1,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, \u0394n 1 catch-up at 546 whose stamp jumps 3 periods (lag back 2; no rAF through the hold; the catch-up is a \u00a75.5 step error, the event's own)",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 546,
+     "t_rel_s": 11.1,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -32.92,
+     "tc_periods": 1.0,
+     "cause": "\u0394n 1 catch-up out of the hold at 544: stamp jumped 3 periods, lag back 2 (nothing painted through the hold); a \u00a75.5 step error on the event's own frame",
+     "held_inc": [
+      [
+       -0.9,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    }
+   ]
+  }
+ ]
+}

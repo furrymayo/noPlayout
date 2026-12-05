@@ -3,7 +3,11 @@
 # the output process dumps N slots (patch crops only), then noplayout-oracle judges the dump.
 # Usage: scripts/dev-oracle-run.sh [A|B] [frames]   (logs and dump under $TMPDIR/np-oracle-<mode>)
 # Timing numbers from a gateway/SSH shell on a Mac with timer coalescing are not evidence; the
-# S1a harness runs this from a Terminal .command (scripts/s1a.command).
+# S1a harness runs this from a Terminal .command (scripts/m1-timing.command).
+# Pacing variants (ADR 0085, ADR 0087) pass through the environment: NOPLAYOUT_RT_POLICY=qos|
+# tc-pacer|tc-both (timing-thread policy, default qos) and NOPLAYOUT_CEF_PIN_FRAMES=1 (the
+# compositor pin). engine.log shows what each process got ("thread policy variant",
+# "compositor pin") and the pacer's 1 Hz selector line (held, stale, lock, cut-off, relocks).
 set -u
 cd "$(dirname "$0")/.."
 MODE=${1:-A}
@@ -13,8 +17,11 @@ BIN=${NOPLAYOUT_BIN:-target/release}
 rm -rf "$D" && mkdir -p "$D"
 export NOPLAYOUT_DATA_DIR="$D/data" NOPLAYOUT_UI_TOKEN=oracle NOPLAYOUT_HOST_DIR="${NOPLAYOUT_HOST_DIR:-$PWD/web/dist/host}"
 export NOPLAYOUT_DRIVE_MODE="$MODE"
-# The output process's 1 Hz counters (slots_skipped, held, submit_blocked, ...) go to engine.log.
+# The output process's 1 Hz counters (slots_skipped, held, submit_blocked, ...) go to engine.log,
+# and so do the renderer's 1 Hz stats line and its late begin-frame lines (ADR 0102; the
+# renderer's stderr is the engine's): scripts/s1a-attribute.py reads both.
 export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}"
+export NOPLAYOUT_RENDERER_STATS=1
 # The dump starts with the output clock; the oracle drops the lead-in before the first readable
 # frame (the page loading), so dump 10 s more than asked.
 export NOPLAYOUT_DUMP_PAINTS="$D/dump" NOPLAYOUT_DUMP_FRAMES=$((FRAMES + 600))

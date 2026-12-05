@@ -11,12 +11,20 @@
 # not evidence (the timer probe below records which it was). Writes one results JSON and one
 # log in results/<host>-<UTC time>/ next to this script, then prints DONE.
 #
-# Knobs (environment): FRAMES (per S1a run; default 10 minutes at each rate, PLAN §5.6), MEM_SECONDS
+# Knobs (environment): FRAMES (per S1a run; default 10 minutes at each rate, PLAN §5.6), S1A_VARIANTS
+# (space-separated pacing variants to run every S1a row under, ADR 0085/0087; each token is a
+# thread-policy name `qos` | `tc-pacer` | `tc-both` with optional `+pin` for the compositor pin
+# and `+noguard` to turn the renderer's CEF pump guard off (ADR 0106: on by default, NOPLAYOUT_CEF_PUMP_GUARD_US=10500;
+# `+guard` is the explicit on); default `qos`, the engine's defaults; e.g.
+# `S1A_VARIANTS="qos qos+pin tc-pacer+pin"`
+# triples the S1a time and records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuard` per row), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
 # S7A_RUNS (default 20), S7A_STATIC_SECONDS (default 600; 0 skips the control), S7A_KINDS
-# (comma list from K1,K2,K2g,K2g-static,K3a,K4,cold,kill-mid-intro, e.g. K2g,kill-mid-intro; default all),
+# (comma list from K1,K2,K2g,K2g-static,K3a,K4,cold,kill-mid-intro,kill-mid-intro-k1,k3a-mid-intro,
+# e.g. K2g,kill-mid-intro; default all),
 # S7A_CASES=0 (skip the cases), S7A_KEEP_LOGS=1 (keep each S7a engine's log as
 # results/<run>/s7a-engine-<engine dir>.log; the rest of the S7a work dir is still removed),
+# RUN_TAG (suffix on the results folder, e.g. `loaded` -> results/<host>-<UTC>-loaded),
 # REFERENCE=1 (only on the reference
 # machine, D-020: S7a then reports pass/FAIL against the fail lines instead of "provisional").
 # Run it between shows only: with the defaults it loads the machine for about 1 h 40 min
@@ -28,7 +36,7 @@ BIN="$KIT/bin"
 export NOPLAYOUT_BIN="$BIN" NOPLAYOUT_HOST_DIR="$BIN/host"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 HOST=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
-OUT="$KIT/results/$HOST-$STAMP"
+OUT="$KIT/results/$HOST-$STAMP${RUN_TAG:+-$RUN_TAG}"
 mkdir -p "$OUT"
 LOG="$OUT/log.txt"
 exec > >(tee -a "$LOG") 2>&1
@@ -62,17 +70,29 @@ echo "s2: $S2"
 S1A="[]"
 if [ "${SKIP_S1A:-0}" != 1 ]; then
   rows=()
-  for rate in 60000/1001 50; do
-    for mode in A B; do
-      n=${FRAMES:-$([ "$rate" = 50 ] && echo 30000 || echo 35964)}
-      echo "s1a: mode $mode rate $rate, $n frames"
-      export NOPLAYOUT_RATE=$rate
-      R=$(PORT=18690 bash "$KIT/scripts/dev-oracle-run.sh" "$mode" "$n" | tail -1)
-      unset NOPLAYOUT_RATE
-      case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
-      rows+=("{\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"report\":$R}")
-      mv "$TMPDIR/np-oracle-$mode" "$OUT/s1a-$mode-${rate%%/*}" 2>/dev/null
-      rm -rf "$OUT/s1a-$mode-${rate%%/*}/dump"
+  # Each variant token: `<rt-policy>[+pin][+guard|+noguard]` (ADR 0085, ADR 0087, ADR 0106). The output
+  # and renderer read NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US
+  # and log what they got in engine.log.
+  for variant in ${S1A_VARIANTS:-qos}; do
+    rt=${variant%%+*}
+    pin=0 guard=10500
+    case "$variant" in *+pin*) pin=1 ;; esac
+    case "$variant" in *+noguard*) guard=0 ;; esac
+    for rate in 60000/1001 50; do
+      for mode in A B; do
+        n=${FRAMES:-$([ "$rate" = 50 ] && echo 30000 || echo 35964)}
+        echo "s1a: mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin, pump guard $guard us)"
+        export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard
+        # The S1a rows are first-air judgments (D-038, ADR 0104: A 59.94 on macOS arm64 may
+        # show up to 3 attributed repeats per 10 min); the fault checks and CI keep zero.
+        export NOPLAYOUT_ORACLE_FIRST_AIR=1
+        R=$(PORT=18690 bash "$KIT/scripts/dev-oracle-run.sh" "$mode" "$n" | tail -1)
+        unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_ORACLE_FIRST_AIR
+        case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
+        rows+=("{\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"report\":$R}")
+        mv "$TMPDIR/np-oracle-$mode" "$OUT/s1a-$mode-${rate%%/*}-$variant" 2>/dev/null
+        rm -rf "$OUT/s1a-$mode-${rate%%/*}-$variant/dump"
+      done
     done
   done
   S1A="[$(IFS=,; echo "${rows[*]}")]"

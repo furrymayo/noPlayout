@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 noplayout-proto.workspace = true
 noplayout-frames.workspace = true
+noplayout-pixels.workspace = true
+noplayout-ndi.workspace = true
 interprocess.workspace = true
 
 [lints]
@@ -22,3 +24,4 @@ fault-inject = []
 
 [dev-dependencies]
 noplayout-oracle.workspace = true
+noplayout-ndi = { workspace = true, features = ["fake"] }

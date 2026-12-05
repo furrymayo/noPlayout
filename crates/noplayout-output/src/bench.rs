@@ -4,6 +4,11 @@
 //! makes), the output's read of the newest paint, and the one FILL + KEY conversion per slot.
 //! CEF's own readback (GPU → the `on_paint` buffer) happens inside CEF and is not separable
 //! here; the end-to-end paint rate of the real renderer comes from the S1a runs.
+//!
+//! `--bench-monitor` (spike S3, M2 task 5): the CPU cost of one program-monitor frame, the
+//! checkerboard composite + downscale to the monitor size + JPEG q80 that the tap thread
+//! does for every `every_n`-th slot. S3 reports it once per tap and once more as the stand-in
+//! for a second 480×270 stream (the preview browser does not exist yet, M2-D6 / D-031).
 
 use crate::sink;
 use noplayout_frames::{Reader, Writer};
@@ -98,4 +103,36 @@ pub fn timer() -> String {
         stats(wait),
         stats(sleep)
     )
+}
+
+/// Spike S3: ms per program-monitor frame (composite + downscale + JPEG) from a 1080p and a
+/// 2160p premultiplied slot, `iterations` each, for the default `MonitorConfig`.
+pub fn monitor(iterations: usize) -> Result<String, String> {
+    use noplayout_pixels::monitor::Monitor;
+    let cfg = noplayout_proto::MonitorConfig::default();
+    let mut rows = Vec::new();
+    for (w, h) in [(1920u32, 1080u32), (3840, 2160)] {
+        let src = source(w, h);
+        let mut m = Monitor::new(cfg.width, cfg.height, cfg.quality);
+        let mut t = Vec::new();
+        let mut bytes = 0usize;
+        for _ in 0..iterations {
+            let t0 = Instant::now();
+            let jpeg = m.encode(&src, w, h).map_err(|e| e.to_string())?;
+            t.push(t0.elapsed().as_secs_f64() * 1e3);
+            bytes = jpeg.len();
+        }
+        rows.push(format!(
+            "{{\"width\":{w},\"height\":{h},\"encode\":{},\"jpegBytes\":{bytes}}}",
+            stats(t)
+        ));
+    }
+    Ok(format!(
+        "{{\"spike\":\"S3\",\"iterations\":{iterations},\"monitor\":{{\"width\":{},\"height\":{},\"quality\":{},\"everyN\":{}}},\"sizes\":[{}]}}",
+        cfg.width,
+        cfg.height,
+        cfg.quality,
+        cfg.every_n,
+        rows.join(",")
+    ))
 }

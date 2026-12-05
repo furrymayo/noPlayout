@@ -1,0 +1,65 @@
+=== s1b-1080p50-B-tc-pacer+pin: no repeat → no receiver wall stamp; row clock approximated from the output's first stats line
+=== s1b-1080p60000-A-tc-pacer+pin: no repeat → no receiver wall stamp; row clock approximated from the output's first stats line
+
+=== s1b-1080p50-A-tc-pacer+pin  P=20.0 ms  judged 3600 (warm-up 120)  clock: receiver
+  oracle: rep 2 skip 0 tc 0 step 1 band 44.4/5.0 between-steps 4.5 p01-99 0.6 steps 3 | receiver: key tc 0 arrival gaps 0 (max 25.3 ms)
+  output: held 2 superseded 0 slots_skipped 0 submit_blocked 0 late_max 0 us stale 0 relocks 0 bursts 0 paint/s 48.12..50.78 late_max growth []
+  renderer: stats lines 149 late begin-frame lines 5 (max 6582 us, suppressed 0) 1 Hz late max 6582 us
+  D-038 ledger: 2 repeat(s), bar zero cap 0 partial False
+    @  1343 t+  29.3s cef-ui-thread-stall  begin-frame late below the line threshold (P/4): t+28.2s late max 3863 us (issued 50 paints 51)
+    @  1344 t+  29.3s cef-ui-thread-stall  begin-frame late below the line threshold (P/4): t+28.2s late max 3863 us (issued 50 paints 51)
+  @  1343 t+  29.3s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.4, 0.6, 2)] sup[] skp[] blk[]
+  @  1344 t+  29.3s repeat (+P, slot held)               Δ   20.0 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-0.5, 0.6, 2)] sup[] skp[] blk[]
+  @  1346 t+  29.3s sub-period step, dn 1 (step error)   Δ  -39.4 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 39.4 ms)
+          held[(-0.5, 0.6, 2)] sup[] skp[] blk[]
+  renderer late begin-frames on the row's clock:
+    t+   4.6s +6120 us (handled 0 ms, pump 0 ms ago)
+    t+  14.4s +5738 us (handled 0 ms, pump 0 ms ago)
+    t+  63.2s +6582 us (handled 0 ms, pump 0 ms ago)
+    t+  64.3s +5207 us (handled 0 ms, pump 0 ms ago)
+    t+  69.3s +5726 us (handled 0 ms, pump 0 ms ago)
+
+=== s1b-1080p50-B-tc-pacer+pin  P=20.0 ms  judged 3600 (warm-up 120)  clock: approx-output-start
+  oracle: rep 0 skip 0 tc 0 step 0 band 0.1/25.0 between-steps 0.1 p01-99 0.1 steps 0 | receiver: key tc 0 arrival gaps 0 (max 21.4 ms)
+  output: held 0 superseded 1 slots_skipped 0 submit_blocked 0 late_max 0 us stale 0 relocks 1 bursts 0 paint/s 49.14..50.86 late_max growth []
+  renderer: stats lines 149 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 0 us
+
+=== s1b-1080p60000-A-tc-pacer+pin  P=16.6833 ms  judged 3600 (warm-up 120)  clock: approx-output-start
+  oracle: rep 0 skip 0 tc 0 step 0 band 4.0/4.2 between-steps 4.0 p01-99 0.7 steps 0 | receiver: key tc 0 arrival gaps 0 (max 19.6 ms)
+  output: held 0 superseded 0 slots_skipped 0 submit_blocked 0 late_max 4 us stale 0 relocks 0 bursts 0 paint/s 59.05..60.82 late_max growth [(9.5, 4)]
+  renderer: stats lines 124 late begin-frame lines 3 (max 8488 us, suppressed 0) 1 Hz late max 8488 us
+  D-038 ledger: 0 repeat(s), bar d038FirstAir cap 3 partial False
+  renderer late begin-frames on the row's clock:
+    t+  -0.7s +7673 us (handled 0 ms, pump 0 ms ago)
+    t+   0.5s +7314 us (handled 0 ms, pump 0 ms ago)
+    t+  29.3s +8488 us (handled 0 ms, pump 0 ms ago)
+
+=== s1b-1080p60000-B-tc-pacer+pin  P=16.6833 ms  judged 3600 (warm-up 120)  clock: receiver
+  oracle: rep 1 skip 5 tc 0 step 0 band 21.7/20.9 between-steps 16.8 p01-99 16.4 steps 6 | receiver: key tc 0 arrival gaps 0 (max 21.9 ms)
+  output: held 1 superseded 5 slots_skipped 0 submit_blocked 0 late_max 1 us stale 0 relocks 1 bursts 0 paint/s 59.13..61.45 late_max growth [(4.3, 1)]
+  renderer: stats lines 125 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 0 us
+  D-038 ledger: 1 repeat(s), bar zero cap 0 partial False
+    @  1631 t+  29.2s cef-ui-thread-stall  mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)
+  @   378 t+   8.3s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.9, 0.2, 1)] skp[] blk[]
+  @  1345 t+  24.4s skip (dn 2, −P)                      Δ -16.62 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.1, 0.9, 1)] skp[] blk[]
+  @  1631 t+  29.2s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          mode B hold: late paint, caught up by a dn 2 skip at 1632 (hold+skip pair)
+          held[(-0.7, 0.3, 1)] sup[(-0.7, 0.3, 1)] skp[] blk[]
+  @  1632 t+  29.2s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          catch-up for the hold at 1631
+          held[(-0.7, 0.3, 1)] sup[(-0.7, 0.3, 1)] skp[] blk[]
+  @  2306 t+  40.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.4, 0.6, 1)] skp[] blk[]
+  @  3267 t+  56.5s skip (dn 2, −P)                      Δ -16.72 dn=2 tcP=1.0
+          declared 60→59.94 conversion skip
+          held[] sup[(-0.6, 0.4, 1)] skp[] blk[]

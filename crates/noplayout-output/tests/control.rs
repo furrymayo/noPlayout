@@ -1,7 +1,7 @@
 //! Drives the real `noplayout-output` binary over its control socket.
 
 use interprocess::local_socket::{ListenerOptions, prelude::*};
-use noplayout_proto::{self as proto, Down, Hello, Up};
+use noplayout_proto::{self as proto, Down, Event, Hello, NdiRuntime, Up};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
@@ -52,11 +52,36 @@ fn hello_ping_shutdown() {
     assert_eq!(h.pid, child.id());
     assert!(h.epoch.utc_100ns > 0, "epoch carries wall-clock UTC");
 
+    // Events (the start-up `NdiRuntime` detection result, 1 Hz stats) interleave with Pongs.
+    let mut events = Vec::new();
     for seq in [1, 2, 3] {
         proto::write_frame(&mut tx, &Down::Ping { seq }).unwrap();
-        match proto::read_frame::<_, Up>(&mut rx).unwrap() {
-            Up::Pong(p) => assert_eq!(p.seq, seq),
-            other => panic!("expected Pong, got {other:?}"),
+        loop {
+            match proto::read_frame::<_, Up>(&mut rx).unwrap() {
+                Up::Pong(p) => {
+                    assert_eq!(p.seq, seq);
+                    break;
+                }
+                Up::Event(e) => events.push(e),
+                other => panic!("expected Pong, got {other:?}"),
+            }
+        }
+    }
+    // M2-D4: runtime detection is reported at start, found or missing with the searched list.
+    let runtime = events.iter().find_map(|e| match e {
+        Event::NdiRuntime(r) => Some(r.clone()),
+        _ => None,
+    });
+    match runtime.expect("NdiRuntime event at start") {
+        NdiRuntime::Found { version } => assert!(!version.is_empty()),
+        NdiRuntime::Missing {
+            searched,
+            detail,
+            install_url,
+        } => {
+            assert!(!searched.is_empty());
+            assert_eq!(detail, "NDI Runtime not installed");
+            assert!(install_url.starts_with("https://"));
         }
     }
     proto::write_frame(&mut tx, &Down::Shutdown).unwrap();

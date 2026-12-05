@@ -1,0 +1,501 @@
+{
+ "run": "20261203T184853Z",
+ "rows": [
+  {
+   "row": "s1b-1080p50-A-tc-pacer+pin",
+   "mode": "A",
+   "rate": "50",
+   "variant": "tc-pacer+pin",
+   "P_ms": 20.0,
+   "judged": 3600,
+   "warmup": 120,
+   "dump_frames": 3720,
+   "clock_anchor": "receiver",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 149,
+    "late_lines": 5,
+    "late_max_us": 6582,
+    "suppressed": 0,
+    "stats_late_max_us": 6582
+   },
+   "renderer_late": [
+    {
+     "t_rel_s": 4.6,
+     "late_us": 6120,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 14.4,
+     "late_us": 5738,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 63.2,
+     "late_us": 6582,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 64.3,
+     "late_us": 5207,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 69.3,
+     "late_us": 5726,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    }
+   ],
+   "d038": {
+    "bar": "zero",
+    "cap": 0,
+    "partial": false,
+    "repeats": 2,
+    "ledger": [
+     {
+      "at": 1343,
+      "t_rel_s": 29.3,
+      "cause": "cef-ui-thread-stall",
+      "detail": "begin-frame late below the line threshold (P/4): t+28.2s late max 3863 us (issued 50 paints 51)"
+     },
+     {
+      "at": 1344,
+      "t_rel_s": 29.3,
+      "cause": "cef-ui-thread-stall",
+      "detail": "begin-frame late below the line threshold (P/4): t+28.2s late max 3863 us (issued 50 paints 51)"
+     }
+    ]
+   },
+   "oracle": {
+    "repeats": 2,
+    "skips": 0,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 1,
+    "lag_band": 44.4,
+    "limit": 5.0,
+    "between_steps": 4.501,
+    "p01p99": 0.6,
+    "steps_total": 3,
+    "failures": [
+     "repeats",
+     "stepErrors",
+     "lagBand"
+    ],
+    "arrival_gaps": 0,
+    "max_arrival_gap_ms": 25.293666
+   },
+   "output": {
+    "held": 2,
+    "superseded": 0,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 0,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 48.12,
+    "paint_rate_max": 50.78,
+    "late_growth": [],
+    "stats_lines": 71,
+    "pacer_lines": 29
+   },
+   "events": [
+    {
+     "at": 1343,
+     "t_rel_s": 29.3,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.4,
+       0.6,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1344,
+     "t_rel_s": 29.3,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 20.0,
+     "tc_periods": 1.0,
+     "cause": "late paint, no matched catch-up within 4 frames (offset persists)",
+     "held_inc": [
+      [
+       -0.5,
+       0.6,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1346,
+     "t_rel_s": 29.3,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -39.4,
+     "tc_periods": 1.0,
+     "cause": "begin-frame issued late on the renderer UI thread (rAF timestamp jitter 39.4 ms)",
+     "held_inc": [
+      [
+       -0.5,
+       0.6,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    }
+   ]
+  },
+  {
+   "row": "s1b-1080p50-B-tc-pacer+pin",
+   "mode": "B",
+   "rate": "50",
+   "variant": "tc-pacer+pin",
+   "P_ms": 20.0,
+   "judged": 3600,
+   "warmup": 120,
+   "dump_frames": 3720,
+   "clock_anchor": "approx-output-start",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 149,
+    "late_lines": 0,
+    "late_max_us": 0,
+    "suppressed": 0,
+    "stats_late_max_us": 0
+   },
+   "renderer_late": [],
+   "d038": {
+    "bar": "zero",
+    "cap": 0,
+    "partial": false,
+    "repeats": 0,
+    "ledger": []
+   },
+   "oracle": {
+    "repeats": 0,
+    "skips": 0,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 0,
+    "lag_band": 0.101,
+    "limit": 25.0,
+    "between_steps": 0.101,
+    "p01p99": 0.101,
+    "steps_total": 0,
+    "failures": [],
+    "arrival_gaps": 0,
+    "max_arrival_gap_ms": 21.36325
+   },
+   "output": {
+    "held": 0,
+    "superseded": 1,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 0,
+    "stale": 0,
+    "relocks": 1,
+    "bursts": 0,
+    "paint_rate_min": 49.14,
+    "paint_rate_max": 50.86,
+    "late_growth": [],
+    "stats_lines": 71,
+    "pacer_lines": 29
+   },
+   "events": []
+  },
+  {
+   "row": "s1b-1080p60000-A-tc-pacer+pin",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "tc-pacer+pin",
+   "P_ms": 16.6833,
+   "judged": 3600,
+   "warmup": 120,
+   "dump_frames": 3720,
+   "clock_anchor": "approx-output-start",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 124,
+    "late_lines": 3,
+    "late_max_us": 8488,
+    "suppressed": 0,
+    "stats_late_max_us": 8488
+   },
+   "renderer_late": [
+    {
+     "t_rel_s": -0.7,
+     "late_us": 7673,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 0.5,
+     "late_us": 7314,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    },
+    {
+     "t_rel_s": 29.3,
+     "late_us": 8488,
+     "handled_ms": 0,
+     "pump_ago_ms": 0
+    }
+   ],
+   "d038": {
+    "bar": "d038FirstAir",
+    "cap": 3,
+    "partial": false,
+    "repeats": 0,
+    "ledger": []
+   },
+   "oracle": {
+    "repeats": 0,
+    "skips": 0,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 0,
+    "lag_band": 3.96675,
+    "limit": 4.170833333333333,
+    "between_steps": 3.96675,
+    "p01p99": 0.65,
+    "steps_total": 0,
+    "failures": [],
+    "arrival_gaps": 0,
+    "max_arrival_gap_ms": 19.604333
+   },
+   "output": {
+    "held": 0,
+    "superseded": 0,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 4,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "paint_rate_min": 59.05,
+    "paint_rate_max": 60.82,
+    "late_growth": [
+     [
+      9.5,
+      4
+     ]
+    ],
+    "stats_lines": 59,
+    "pacer_lines": 28
+   },
+   "events": []
+  },
+  {
+   "row": "s1b-1080p60000-B-tc-pacer+pin",
+   "mode": "B",
+   "rate": "60000/1001",
+   "variant": "tc-pacer+pin",
+   "P_ms": 16.6833,
+   "judged": 3600,
+   "warmup": 120,
+   "dump_frames": 3720,
+   "clock_anchor": "receiver",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 125,
+    "late_lines": 0,
+    "late_max_us": 0,
+    "suppressed": 0,
+    "stats_late_max_us": 0
+   },
+   "renderer_late": [],
+   "d038": {
+    "bar": "zero",
+    "cap": 0,
+    "partial": false,
+    "repeats": 1,
+    "ledger": [
+     {
+      "at": 1631,
+      "t_rel_s": 29.2,
+      "cause": "cef-ui-thread-stall",
+      "detail": "mode B, by time: the browser's ~30 s start-up task (segmentation_platform maintenance; traced on the dev box)"
+     }
+    ]
+   },
+   "oracle": {
+    "repeats": 1,
+    "skips": 5,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 0,
+    "lag_band": 21.73325,
+    "limit": 20.875,
+    "between_steps": 16.75,
+    "p01p99": 16.35,
+    "steps_total": 6,
+    "failures": [
+     "repeats",
+     "lagBand",
+     "skips"
+    ],
+    "arrival_gaps": 0,
+    "max_arrival_gap_ms": 21.902417
+   },
+   "output": {
+    "held": 1,
+    "superseded": 5,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 1,
+    "stale": 0,
+    "relocks": 1,
+    "bursts": 0,
+    "paint_rate_min": 59.13,
+    "paint_rate_max": 61.45,
+    "late_growth": [
+     [
+      4.3,
+      1
+     ]
+    ],
+    "stats_lines": 60,
+    "pacer_lines": 30
+   },
+   "events": [
+    {
+     "at": 378,
+     "t_rel_s": 8.3,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.9,
+       0.2,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1345,
+     "t_rel_s": 24.4,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.62,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.1,
+       0.9,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1631,
+     "t_rel_s": 29.2,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "mode B hold: late paint, caught up by a dn 2 skip at 1632 (hold+skip pair)",
+     "held_inc": [
+      [
+       -0.7,
+       0.3,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 1632,
+     "t_rel_s": 29.2,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "catch-up for the hold at 1631",
+     "held_inc": [
+      [
+       -0.7,
+       0.3,
+       1
+      ]
+     ],
+     "superseded_inc": [
+      [
+       -0.7,
+       0.3,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 2306,
+     "t_rel_s": 40.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.4,
+       0.6,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 3267,
+     "t_rel_s": 56.5,
+     "kind": "skip (dn 2, \u2212P)",
+     "dn": 2,
+     "delta_ms": -16.72,
+     "tc_periods": 1.0,
+     "cause": "declared 60\u219259.94 conversion skip",
+     "held_inc": [],
+     "superseded_inc": [
+      [
+       -0.6,
+       0.4,
+       1
+      ]
+     ],
+     "slots_skipped_inc": []
+    }
+   ]
+  }
+ ]
+}

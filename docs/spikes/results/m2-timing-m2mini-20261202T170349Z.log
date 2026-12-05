@@ -1,0 +1,287 @@
+noPlayout M2 timing kit: <kit>/results/<host>-20261202T170349Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-91-g12fa36a aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.000,"maxMs":0.006},"sleep1ms":{"p50Ms":1.514,"p95Ms":1.521,"maxMs":1.541}}
+ndi: runtime found ()
+reference: fill-alpha unshaped 60000/1001, 300 judged frames at 1080p
+reference: fill-alpha unshaped 60000/1001: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 50, 300 judged frames at 1080p
+reference: fill-alpha unshaped 50: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 30000/1001, 300 judged frames at 1080p
+reference: fill-alpha unshaped 30000/1001: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 25, 300 judged frames at 1080p
+reference: fill-alpha unshaped 25: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-key unshaped 60000/1001, 300 judged frames at 1080p
+reference: fill-key unshaped 60000/1001: alpha round trip max 1.5751633986928084 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-key shaped 60000/1001, 300 judged frames at 1080p
+reference: fill-key shaped 60000/1001: alpha round trip max 1.6666666666666643 LSB; receiver rows (informational): ["alphaRoundTrip"]
+s1b: 1080p60000 mode A rate 60000/1001, 35964 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 31231)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1800 FILL / 0 KEY frames received
+noplayout-oracle: 3599 FILL / 0 KEY frames received
+noplayout-oracle: 5398 FILL / 0 KEY frames received
+noplayout-oracle: 7197 FILL / 0 KEY frames received
+noplayout-oracle: 8996 FILL / 0 KEY frames received
+noplayout-oracle: 10795 FILL / 0 KEY frames received
+noplayout-oracle: 12594 FILL / 0 KEY frames received
+noplayout-oracle: 14393 FILL / 0 KEY frames received
+noplayout-oracle: 16192 FILL / 0 KEY frames received
+noplayout-oracle: 17991 FILL / 0 KEY frames received
+noplayout-oracle: 19790 FILL / 0 KEY frames received
+noplayout-oracle: 21587 FILL / 0 KEY frames received
+noplayout-oracle: 23386 FILL / 0 KEY frames received
+noplayout-oracle: 25185 FILL / 0 KEY frames received
+noplayout-oracle: 26984 FILL / 0 KEY frames received
+noplayout-oracle: 28783 FILL / 0 KEY frames received
+noplayout-oracle: 30582 FILL / 0 KEY frames received
+noplayout-oracle: 32381 FILL / 0 KEY frames received
+noplayout-oracle: 34180 FILL / 0 KEY frames received
+noplayout-oracle: 35979 FILL / 0 KEY frames received
+s1b: 1080p60000 mode B rate 60000/1001, 35964 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b B 32635)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1800 FILL / 0 KEY frames received
+noplayout-oracle: 3599 FILL / 0 KEY frames received
+noplayout-oracle: 5398 FILL / 0 KEY frames received
+noplayout-oracle: 7197 FILL / 0 KEY frames received
+noplayout-oracle: 8996 FILL / 0 KEY frames received
+noplayout-oracle: 10795 FILL / 0 KEY frames received
+noplayout-oracle: 12594 FILL / 0 KEY frames received
+noplayout-oracle: 14393 FILL / 0 KEY frames received
+noplayout-oracle: 16192 FILL / 0 KEY frames received
+noplayout-oracle: 17991 FILL / 0 KEY frames received
+noplayout-oracle: 19790 FILL / 0 KEY frames received
+noplayout-oracle: 21589 FILL / 0 KEY frames received
+noplayout-oracle: 23388 FILL / 0 KEY frames received
+noplayout-oracle: 25187 FILL / 0 KEY frames received
+noplayout-oracle: 26986 FILL / 0 KEY frames received
+noplayout-oracle: 28785 FILL / 0 KEY frames received
+noplayout-oracle: 30584 FILL / 0 KEY frames received
+noplayout-oracle: 32383 FILL / 0 KEY frames received
+noplayout-oracle: 34182 FILL / 0 KEY frames received
+noplayout-oracle: 35981 FILL / 0 KEY frames received
+s1b: 1080p50 mode A rate 50, 30000 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-50.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 34017)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1502 FILL / 0 KEY frames received
+noplayout-oracle: 3002 FILL / 0 KEY frames received
+noplayout-oracle: 4502 FILL / 0 KEY frames received
+noplayout-oracle: 6003 FILL / 0 KEY frames received
+noplayout-oracle: 7503 FILL / 0 KEY frames received
+noplayout-oracle: 9003 FILL / 0 KEY frames received
+noplayout-oracle: 10503 FILL / 0 KEY frames received
+noplayout-oracle: 12004 FILL / 0 KEY frames received
+noplayout-oracle: 13505 FILL / 0 KEY frames received
+noplayout-oracle: 15006 FILL / 0 KEY frames received
+noplayout-oracle: 16507 FILL / 0 KEY frames received
+noplayout-oracle: 18007 FILL / 0 KEY frames received
+noplayout-oracle: 19507 FILL / 0 KEY frames received
+noplayout-oracle: 21008 FILL / 0 KEY frames received
+noplayout-oracle: 22508 FILL / 0 KEY frames received
+noplayout-oracle: 24009 FILL / 0 KEY frames received
+noplayout-oracle: 25509 FILL / 0 KEY frames received
+noplayout-oracle: 27009 FILL / 0 KEY frames received
+noplayout-oracle: 28510 FILL / 0 KEY frames received
+noplayout-oracle: 30011 FILL / 0 KEY frames received
+s1b: 1080p50 mode B rate 50, 30000 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-50.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b B 35533)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1501 FILL / 0 KEY frames received
+noplayout-oracle: 3001 FILL / 0 KEY frames received
+noplayout-oracle: 4502 FILL / 0 KEY frames received
+noplayout-oracle: 6003 FILL / 0 KEY frames received
+noplayout-oracle: 7503 FILL / 0 KEY frames received
+noplayout-oracle: 9004 FILL / 0 KEY frames received
+noplayout-oracle: 10504 FILL / 0 KEY frames received
+noplayout-oracle: 12005 FILL / 0 KEY frames received
+noplayout-oracle: 13505 FILL / 0 KEY frames received
+noplayout-oracle: 15005 FILL / 0 KEY frames received
+noplayout-oracle: 16506 FILL / 0 KEY frames received
+noplayout-oracle: 18007 FILL / 0 KEY frames received
+noplayout-oracle: 19507 FILL / 0 KEY frames received
+noplayout-oracle: 21007 FILL / 0 KEY frames received
+noplayout-oracle: 22507 FILL / 0 KEY frames received
+noplayout-oracle: 24008 FILL / 0 KEY frames received
+noplayout-oracle: 25509 FILL / 0 KEY frames received
+noplayout-oracle: 27010 FILL / 0 KEY frames received
+noplayout-oracle: 28511 FILL / 0 KEY frames received
+noplayout-oracle: 30011 FILL / 0 KEY frames received
+s1b: 1080p59.94 mode A rate 60000/1001, 35964 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 36916)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1799 FILL / 0 KEY frames received
+noplayout-oracle: 3598 FILL / 0 KEY frames received
+noplayout-oracle: 5397 FILL / 0 KEY frames received
+noplayout-oracle: 7196 FILL / 0 KEY frames received
+noplayout-oracle: 8995 FILL / 0 KEY frames received
+noplayout-oracle: 10794 FILL / 0 KEY frames received
+noplayout-oracle: 12593 FILL / 0 KEY frames received
+noplayout-oracle: 14392 FILL / 0 KEY frames received
+noplayout-oracle: 16191 FILL / 0 KEY frames received
+noplayout-oracle: 17990 FILL / 0 KEY frames received
+noplayout-oracle: 19789 FILL / 0 KEY frames received
+noplayout-oracle: 21588 FILL / 0 KEY frames received
+noplayout-oracle: 23387 FILL / 0 KEY frames received
+noplayout-oracle: 25184 FILL / 0 KEY frames received
+noplayout-oracle: 26983 FILL / 0 KEY frames received
+noplayout-oracle: 28782 FILL / 0 KEY frames received
+noplayout-oracle: 30581 FILL / 0 KEY frames received
+noplayout-oracle: 32380 FILL / 0 KEY frames received
+noplayout-oracle: 34179 FILL / 0 KEY frames received
+noplayout-oracle: 35977 FILL / 0 KEY frames received
+s1b: 1080p50 mode A rate 50, 30000 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-50.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 38293)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1501 FILL / 0 KEY frames received
+noplayout-oracle: 3001 FILL / 0 KEY frames received
+noplayout-oracle: 4502 FILL / 0 KEY frames received
+noplayout-oracle: 6002 FILL / 0 KEY frames received
+noplayout-oracle: 7502 FILL / 0 KEY frames received
+noplayout-oracle: 9003 FILL / 0 KEY frames received
+noplayout-oracle: 10504 FILL / 0 KEY frames received
+noplayout-oracle: 12005 FILL / 0 KEY frames received
+noplayout-oracle: 13506 FILL / 0 KEY frames received
+noplayout-oracle: 15006 FILL / 0 KEY frames received
+noplayout-oracle: 16506 FILL / 0 KEY frames received
+noplayout-oracle: 18006 FILL / 0 KEY frames received
+noplayout-oracle: 19506 FILL / 0 KEY frames received
+noplayout-oracle: 21007 FILL / 0 KEY frames received
+noplayout-oracle: 22508 FILL / 0 KEY frames received
+noplayout-oracle: 24008 FILL / 0 KEY frames received
+noplayout-oracle: 25508 FILL / 0 KEY frames received
+noplayout-oracle: 27009 FILL / 0 KEY frames received
+noplayout-oracle: 28509 FILL / 0 KEY frames received
+noplayout-oracle: 30010 FILL / 0 KEY frames received
+s1b: 1080p29.97 mode A rate 30000/1001, 17982 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-30000_1001.json
+dev-ndi-oracle-run: the receiver did not finish within 482 s; killing it
+<kit>/scripts/dev-ndi-oracle-run.sh: line 63: 39824 Terminated: 15          "$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" $fill_arg --mode "$MODE" --rate "$RATE" --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 "$@" > "$D/report.json" 2> "$D/receiver.log"
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 39786)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 901 FILL / 0 KEY frames received
+noplayout-oracle: 1801 FILL / 0 KEY frames received
+noplayout-oracle: 2700 FILL / 0 KEY frames received
+noplayout-oracle: 3600 FILL / 0 KEY frames received
+noplayout-oracle: 4500 FILL / 0 KEY frames received
+noplayout-oracle: 5400 FILL / 0 KEY frames received
+noplayout-oracle: 6299 FILL / 0 KEY frames received
+noplayout-oracle: 7199 FILL / 0 KEY frames received
+noplayout-oracle: 8099 FILL / 0 KEY frames received
+noplayout-oracle: 8999 FILL / 0 KEY frames received
+noplayout-oracle: 9899 FILL / 0 KEY frames received
+noplayout-oracle: 10799 FILL / 0 KEY frames received
+noplayout-oracle: 11698 FILL / 0 KEY frames received
+noplayout-oracle: 12598 FILL / 0 KEY frames received
+noplayout-oracle: 13498 FILL / 0 KEY frames received
+noplayout-oracle: 14398 FILL / 0 KEY frames received
+s1b: 1080p25 mode A rate 25, 15000 frames, variant qos (rt qos, pin 0, pump guard 0 us), alpha round trip differential: ref-fill-alpha-unshaped-25.json
+dev-ndi-oracle-run: the receiver did not finish within 422 s; killing it
+<kit>/scripts/dev-ndi-oracle-run.sh: line 63: 40973 Terminated: 15          "$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" $fill_arg --mode "$MODE" --rate "$RATE" --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 "$@" > "$D/report.json" 2> "$D/receiver.log"
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 40953)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 752 FILL / 0 KEY frames received
+noplayout-oracle: 1502 FILL / 0 KEY frames received
+noplayout-oracle: 2253 FILL / 0 KEY frames received
+noplayout-oracle: 3004 FILL / 0 KEY frames received
+noplayout-oracle: 3755 FILL / 0 KEY frames received
+noplayout-oracle: 4506 FILL / 0 KEY frames received
+noplayout-oracle: 5256 FILL / 0 KEY frames received
+noplayout-oracle: 6007 FILL / 0 KEY frames received
+noplayout-oracle: 6758 FILL / 0 KEY frames received
+noplayout-oracle: 7508 FILL / 0 KEY frames received
+noplayout-oracle: 8259 FILL / 0 KEY frames received
+noplayout-oracle: 9010 FILL / 0 KEY frames received
+noplayout-oracle: 9761 FILL / 0 KEY frames received
+noplayout-oracle: 10512 FILL / 0 KEY frames received
+s1b: 2160p59.94 mode A rate 60000/1001, 35964 frames, variant qos (rt qos, pin 0, pump guard 0 us) (TODO(M4): 1080p geometry; the channel format is fixed until the settings store), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 41961)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1800 FILL / 0 KEY frames received
+noplayout-oracle: 3599 FILL / 0 KEY frames received
+noplayout-oracle: 5398 FILL / 0 KEY frames received
+noplayout-oracle: 7197 FILL / 0 KEY frames received
+noplayout-oracle: 8996 FILL / 0 KEY frames received
+noplayout-oracle: 10795 FILL / 0 KEY frames received
+noplayout-oracle: 12594 FILL / 0 KEY frames received
+noplayout-oracle: 14393 FILL / 0 KEY frames received
+noplayout-oracle: 16192 FILL / 0 KEY frames received
+noplayout-oracle: 17991 FILL / 0 KEY frames received
+noplayout-oracle: 19790 FILL / 0 KEY frames received
+noplayout-oracle: 21589 FILL / 0 KEY frames received
+noplayout-oracle: 23388 FILL / 0 KEY frames received
+noplayout-oracle: 25187 FILL / 0 KEY frames received
+noplayout-oracle: 26986 FILL / 0 KEY frames received
+noplayout-oracle: 28785 FILL / 0 KEY frames received
+noplayout-oracle: 30584 FILL / 0 KEY frames received
+noplayout-oracle: 32383 FILL / 0 KEY frames received
+noplayout-oracle: 34182 FILL / 0 KEY frames received
+noplayout-oracle: 35981 FILL / 0 KEY frames received
+s1b: 2160p50 mode A rate 50, 30000 frames, variant qos (rt qos, pin 0, pump guard 0 us) (TODO(M4): 1080p geometry; the channel format is fixed until the settings store), alpha round trip differential: ref-fill-alpha-unshaped-50.json
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 43370)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1502 FILL / 0 KEY frames received
+noplayout-oracle: 3003 FILL / 0 KEY frames received
+noplayout-oracle: 4504 FILL / 0 KEY frames received
+noplayout-oracle: 6004 FILL / 0 KEY frames received
+noplayout-oracle: 7505 FILL / 0 KEY frames received
+noplayout-oracle: 9003 FILL / 0 KEY frames received
+noplayout-oracle: 10504 FILL / 0 KEY frames received
+noplayout-oracle: 12005 FILL / 0 KEY frames received
+noplayout-oracle: 13506 FILL / 0 KEY frames received
+noplayout-oracle: 15006 FILL / 0 KEY frames received
+noplayout-oracle: 16507 FILL / 0 KEY frames received
+noplayout-oracle: 18007 FILL / 0 KEY frames received
+noplayout-oracle: 19507 FILL / 0 KEY frames received
+noplayout-oracle: 21008 FILL / 0 KEY frames received
+noplayout-oracle: 22508 FILL / 0 KEY frames received
+noplayout-oracle: 24009 FILL / 0 KEY frames received
+noplayout-oracle: 25510 FILL / 0 KEY frames received
+noplayout-oracle: 27011 FILL / 0 KEY frames received
+noplayout-oracle: 28512 FILL / 0 KEY frames received
+noplayout-oracle: 30013 FILL / 0 KEY frames received
+s1b: 2160p29.97 mode A rate 30000/1001, 17982 frames, variant qos (rt qos, pin 0, pump guard 0 us) (TODO(M4): 1080p geometry; the channel format is fixed until the settings store), alpha round trip differential: ref-fill-alpha-unshaped-30000_1001.json
+dev-ndi-oracle-run: the receiver did not finish within 482 s; killing it
+<kit>/scripts/dev-ndi-oracle-run.sh: line 63: 44915 Terminated: 15          "$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" $fill_arg --mode "$MODE" --rate "$RATE" --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 "$@" > "$D/report.json" 2> "$D/receiver.log"
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 44884)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 901 FILL / 0 KEY frames received
+noplayout-oracle: 1801 FILL / 0 KEY frames received
+noplayout-oracle: 2701 FILL / 0 KEY frames received
+noplayout-oracle: 3601 FILL / 0 KEY frames received
+noplayout-oracle: 4501 FILL / 0 KEY frames received
+noplayout-oracle: 5400 FILL / 0 KEY frames received
+noplayout-oracle: 6300 FILL / 0 KEY frames received
+noplayout-oracle: 7200 FILL / 0 KEY frames received
+noplayout-oracle: 8100 FILL / 0 KEY frames received
+noplayout-oracle: 9000 FILL / 0 KEY frames received
+noplayout-oracle: 9900 FILL / 0 KEY frames received
+noplayout-oracle: 10799 FILL / 0 KEY frames received
+noplayout-oracle: 11699 FILL / 0 KEY frames received
+noplayout-oracle: 12599 FILL / 0 KEY frames received
+noplayout-oracle: 13498 FILL / 0 KEY frames received
+noplayout-oracle: 14398 FILL / 0 KEY frames received
+s1b: 2160p25 mode A rate 25, 15000 frames, variant qos (rt qos, pin 0, pump guard 0 us) (TODO(M4): 1080p geometry; the channel format is fixed until the settings store), alpha round trip differential: ref-fill-alpha-unshaped-25.json
+dev-ndi-oracle-run: the receiver did not finish within 422 s; killing it
+<kit>/scripts/dev-ndi-oracle-run.sh: line 63: 46030 Terminated: 15          "$BIN/noplayout-oracle" receive --name "$NAME" --layout "$LAYOUT" $fill_arg --mode "$MODE" --rate "$RATE" --frames "$FRAMES" --warmup 120 --find-timeout 30 --lead-in-timeout 90 --frame-timeout 30 "$@" > "$D/report.json" 2> "$D/receiver.log"
+noplayout-oracle: receiving ["<HOST>.LOCAL (NOPLAYOUT s1b A 46010)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 752 FILL / 0 KEY frames received
+noplayout-oracle: 1502 FILL / 0 KEY frames received
+noplayout-oracle: 2253 FILL / 0 KEY frames received
+noplayout-oracle: 3004 FILL / 0 KEY frames received
+noplayout-oracle: 3754 FILL / 0 KEY frames received
+noplayout-oracle: 4505 FILL / 0 KEY frames received
+noplayout-oracle: 5256 FILL / 0 KEY frames received
+noplayout-oracle: 6006 FILL / 0 KEY frames received
+noplayout-oracle: 6757 FILL / 0 KEY frames received
+noplayout-oracle: 7507 FILL / 0 KEY frames received
+noplayout-oracle: 8258 FILL / 0 KEY frames received
+noplayout-oracle: 9008 FILL / 0 KEY frames received
+noplayout-oracle: 9758 FILL / 0 KEY frames received
+noplayout-oracle: 10508 FILL / 0 KEY frames received
+faults: default pacing variant qos (rt qos, pin 0)
+faults: in-process (NdiSink + receiver oracle)
+faults: in-process exit 101 (0 ok)
+faults: end-to-end (engine + renderer + fault-inject output + receiver; alpha references from <kit>/results/<host>-20261202T170349Z)
+faults: end-to-end exit 101
+s3: bench {"spike":"S3","iterations":120,"monitor":{"width":480,"height":270,"quality":80,"everyN":4},"sizes":[{"width":1920,"height":1080,"encode":{"p50Ms":2.687,"p95Ms":2.996,"maxMs":4.269},"jpegBytes":19396},{"width":3840,"height":2160,"encode":{"p50Ms":8.456,"p95Ms":8.497,"maxMs":10.102},"jpegBytes":20684}]}
+s3: 1 channel(s), Basketball on-air set, 30s

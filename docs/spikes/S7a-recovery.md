@@ -127,6 +127,127 @@ one ignored report and no other). A series' first injection follows the engine s
 by ≈ 1.3 s, later runs by ≥ 10 s, so only run 1 (and a one-run case) can land in the grace: a
 harness-timing artefact, not a detector drift.
 
+## ADR 0102 re-run: M2 Mac mini, 2026-12-01 (PLAN §8.1, renderer change), binding
+
+Kit `m1-62-ga9d89a2` (PR #7 head a9d89a2: ADR 0102 Chromium switches, ADR 0103, renderer
+stats), 2026-12-01 22:10 UTC, `RUN-S7A.command` (`REFERENCE=1`, Aqua), straight after S1a run 3.
+Results: `docs/spikes/results/s7a-m2mini-20261201T221040Z.json`. **Pass**: 18/18 functional
+cases, every kind 20/20 on its intended path, 0 errors, no gap over 100 ms (the kit did not keep
+engine logs for this run, so K3b counts are not asserted); the 600 s
+static-scene control had 0 recoveries (9–10 paints a second, 35,993 slots, no window without a
+dumped slot).
+
+| Kind | Runs | Path | Detect p50 / max (ms) | t0→t1 p50 / p95 / max (ms) | Held slots max | Fail line | Verdict |
+|---|---|---|---|---|---|---|---|
+| K1 | 20/20 | warm ×20 | 9 / 19 | 14 / 26 / 28 | 0 | 500 | **pass** |
+| K2 | 20/20 | warm ×20 | 12 / 14 | 20 / 26 / 27 | 0 | — | recorded |
+| K2g (rAF advancing) | 20/20 | warm ×20 | 359 / 373 | 373 / 381 / 382 | 21 | — | recorded |
+| K2g (rAF stopped) | 20/20 | warm ×20 | 338 / 614 | n/a (static picture) | 0 | — | recorded (run-1 614 ms is the D-026 grace, as on 20261201T105125Z) |
+| K3a | 20/20 | warm ×20 | 511 / 548 | 519 / 558 / 558 | 31 | 1,000 | **pass** |
+| K4 | 20/20 | warm ×20 | 656 / 802 | 659 / 747 / 811 | 47 | 1,000 | **pass** |
+| cold (`NOPLAYOUT_STANDBY=0`) | 20/20 | cold ×20 | 8 / 10 | 308 / 331 / 364 | 19 | — | recorded |
+
+Within a few ms of the 11-28 reference everywhere (K1 max 28 vs 19 ms, inside the 500 ms line;
+the rest equal or better): the ADR 0102 switches and the renderer's stats/late lines cost the
+recovery path nothing measurable. This run predates the merge of main 78160a0 (ADR 0079) into
+the branch; D-027 asks for a fresh mini S7a on the merged head before PR #7 merges (folded into
+RUN-ALL).
+
+## D-027 run on the merged head: M2 Mac mini, 2026-12-02, binding for the kinds that completed
+
+Kit `m1-91-g12fa36a` (PR #7 head 12fa36a: main 78160a0 / ADR 0079 merged, ADR 0104), 2026-12-02
+16:11 UTC, first step of `RUN-ALL.command` (`REFERENCE=1`, Aqua, `S7A_KEEP_LOGS=1`). Results:
+`docs/spikes/results/s7a-m2mini-20261202T161131Z.json`; engine logs kept at
+`~/OrgWork/engineering/t_39294c1e/` (not in the repo). 18/18 functional cases, no gap over
+100 ms anywhere, the 600 s static-scene control 0 recoveries (9–10 paints a second, 36,015 slots).
+
+| Kind | Runs | Path | Detect p50 / max (ms) | t0→t1 p50 / p95 / max (ms) | Held slots max | Fail line | Verdict |
+|---|---|---|---|---|---|---|---|
+| K1 | 20/20 | warm ×20 | 10 / 13 | 14 / 20 / 24 | 0 | 500 | **pass** |
+| K2 | 20/20 | warm ×20 | 11 / 16 | 21 / 25 / 26 | 0 | — | recorded |
+| K2g (rAF advancing) | 20/20 | warm ×20 | 360 / 369 | 372 / 378 / 378 | 21 | — | recorded |
+| K2g (rAF stopped) | 20/20 | warm ×20 | 347 / 606 | n/a (static picture) | 0 | — | recorded (run-1 606 ms = the D-026 grace, as before) |
+| K3a | 20/20 | warm ×20 | 509 / 558 | 514 / 561 / 564 | 31 | 1,000 | **pass** |
+| K4 | 20/20 | warm ×20 | 614 / 765 | 619 / 736 / 778 | 45 | 1,000 | **pass** |
+| cold (`NOPLAYOUT_STANDBY=0`) | 20/20 | cold ×20 | 7 / 13 | 303 / 315 / 315 | 18 | — | recorded |
+| kill-mid-intro (ADR 0079) | 19/20 | warm ×19, **1 error** | 13 / 16 | 16 / 27 / 28 | 0 | 500 | **FAIL (1 error)** |
+
+Every kind within a few ms of 20261201T221040Z. **The kill-mid-intro error is attributed from the
+kept series log** (`s7a-engine-s7a-kill-mid-intro.log`); an error of this shape was seen before
+(the t_8ef3c83e investigation) with no log kept:
+
+- Run 1 of the series, the first `play` of the matchup graphic in a renderer launched 5 s
+  earlier. The harness listed the active renderer's render helpers (pids 29118/29119 under
+  29111) before the `play`, waited `MID_INTRO` (800 ms), then found nothing to kill: "every
+  listed render pid had exited before the kill; 0 process(es) under pid 29111".
+- The engine log says why: at 16:41:51.935, before the harness's kill, the output reported
+  `PaintStall inc 1 probe 11: oldest unanswered 255 ms ago, last paint 368 ms ago, slots
+  skipped 2` and the supervisor fired **K2g on its own** ("paints stopped reaching the ring
+  inc=1"), promoted the standby warm (`new_inc=2`) and killed renderer 29111 (no grace, SIGKILL).
+  Runs 2–20 then kill a renderer that has already played the graphic once: K2 ×19, all warm,
+  max 28 ms.
+- So the error is not a harness race or an ADR 0079 commit-path fault: it is a **~370 ms paint
+  stall on a cold renderer's first play of the matchup intro**, long enough for K2g (probe
+  unanswered > 250 ms), and the engine recovered warm. The likeliest stall is the page decoding
+  the package's assets at `play` (not traced; a renderer trace of a first play would settle it).
+  On air this reads as a short freeze at the first play after a start plus a warm promotion
+  (~370 ms of held slots). Not a fail-line change: the kind's line stands at 500 ms and runs
+  2–20 are inside it.
+- Options, for Caleb (PLAN §8.1, this is the renderer's first-load behaviour, not an engine
+  defect): (1) harness: a priming `play`/`stop` of the matchup before run 1 of every kind, so
+  the series measures the steady state (the cold first-play then needs its own named check);
+  (2) engine: pre-render on `load`, i.e. have the page run the intro's first frame off-air when
+  a graphic is loaded, so `play` finds decoded assets; (3) accept and document the first-play
+  stall as a known cold-start cost. Recommendation: (1) now, (2) as an M3 candidate; no
+  threshold change.
+- Supporting observation (Background SSH session, **not evidence**): the kit `m1-113-gbbd3996`
+  S3 function check on the mini (`S3_SECONDS=5`) showed the same shape — K2g at the first play
+  of the basketball set in the 1-channel engine (`last paint 361 ms ago`), and with 4 engines
+  starting at once two `load`s came back `504 renderer lost before result` (K2g → promotion →
+  loop guard, the standby not yet ready). The Aqua S3 of 20261202T170349Z had no PaintStall at
+  all, so the Aqua number for the first-play stall is the S7a one above (~370 ms).
+
+The S1b/faults/S3/S7b part of this RUN-ALL was interrupted (S1b report, S3 hang): see
+`S1b-receiver-pacing.md` §"Reference run 1".
+
+## D-027 run on the merged head: M2 Mac mini, 2026-12-03, binding
+
+Run 20261203T013835Z (kit `m1-115-g56a0cef` = PR #7 head 56a0cef, Caleb's Aqua session, first step
+of `RUN-ALL.command`), `docs/spikes/results/s7a-m2mini-20261203T013835Z.json`; engine logs kept at
+`~/OrgWork/engineering/t_39294c1e/s7a-20261203T013835Z.tar.gz`. **PASS**: K1, K3a, K4 and
+`kill-mid-intro` `pass`, K2 / K2g / K2g-static / cold `recorded`, 20/20 each with 0 errors; 21 cases,
+0 failures; static control 0 recoveries. `kill-mid-intro` 20/20 warm (max 29 ms): the first-play
+K2g stall of 20261202T161131Z is gone with the harness priming (Rayleigh's call, test only).
+
+## Loaded check: the kill-mid-intro kinds under CPU load (planned, evidence only)
+
+Why: since ADR 0079 landed, 7 of 14 macos-x64 CI attempts failed a `kill-mid-intro*` case, in
+the shape "K1 warm promotion → K2g on the promoted renderer 40–60 ms after the replacement
+standby comes up → standby `NotReady` → cold → pending `play` 504" or "K1 straight to cold"
+(both the active's paint and the standby's beat ~920 ms stale). arm64 and linux: 14/14 ok; the
+mini: never. The reading is runner starvation during the replacement standby's launch (a fresh
+Chromium competing with the just-promoted active on 4 vCPUs), with the cold restore and the 504
+the designed outcome (ADR 0062/0079); the contention is partly self-inflicted, since the engine
+relaunches the standby immediately after a warm promotion.
+
+What the kit runs: `RUN-S7A-LOADED.command` (last step of `RUN-ALL.command`, `SKIP_LOADED=1`
+leaves it out): `(cores − 1)` `yes` hogs at default priority for the whole series,
+`kill-mid-intro` and `kill-mid-intro-k1` 20 runs each, no static control, no cases, engine logs
+kept, `REFERENCE=0` (the rows are labelled provisional: an artificial load is not a D-020
+reference condition). Results land in `results/<host>-<UTC>-loaded/` with `load.txt` (hog
+count, load averages before/during/after).
+
+How it is read: per run, the record (`K1`/`K2` warm vs `K2g`/cold) and, in the kept engine logs,
+whether a second fault follows the warm promotion inside the replacement standby's start-up.
+Any K2g-after-promotion on the mini = a product issue on loaded hosts → a design card (defer or
+de-prioritise the standby relaunch after a warm promotion); 40/40 warm = x64-runner-only, and
+x64 conformance stays informational. No threshold moves on this evidence.
+
+Result, run 20261203T051337Z-loaded (last step of the same RUN-ALL, 7 `yes` hogs on the 8-core M2,
+`docs/spikes/results/s7a-loaded-m2mini-20261203T051337Z.json`): **40/40 warm, 0 errors, 0 cold**
+(`kill-mid-intro` max 53 ms, `kill-mid-intro-k1` max 16 ms), rows labelled `provisional` by design.
+The x64 double fault does not reproduce on the mini under CPU load: runner-only (t_8ef3c83e closes).
+
 ## Provisional numbers: Mac Studio (M4 Max, macOS 26.3, Aqua session from Terminal)
 
 Kit `m0-48-gdb47698`, 2026-11-28, `results.json` label "provisional: not reference hardware, not

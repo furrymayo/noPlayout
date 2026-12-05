@@ -5,14 +5,14 @@
 //! [`Up::Hello`]; a [`Hello`] whose `proto` differs from [`PROTO_VERSION`] is a hard error
 //! (a mixed install), reported with a plain message.
 //!
-//! M0 carries only what the skeleton needs: `Hello`, `Ping`/`Pong` and `Shutdown`.
-//! `Configure`, `Role`, `Health`, `Event` and the monitor socket arrive with M1/M2.
+//! v4 (M2) adds `ConfigureOutput`/`NdiCheckAgain`, NDI sender stats and the monitor socket
+//! ([`MonitorUp`]/[`MonitorDown`]).
 
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 /// Control protocol version. Bump on any incompatible change to the types below.
-pub const PROTO_VERSION: u32 = 3;
+pub const PROTO_VERSION: u32 = 4;
 
 /// Largest accepted frame body (1 MiB, PLAN §4.1).
 pub const MAX_FRAME: usize = 1024 * 1024;
@@ -21,6 +21,11 @@ pub const MAX_FRAME: usize = 1024 * 1024;
 pub const ENV_IPC_NAME: &str = "NOPLAYOUT_IPC_NAME";
 /// Environment variable carrying the per-launch token a child echoes in its `Hello`.
 pub const ENV_IPC_TOKEN: &str = "NOPLAYOUT_IPC_TOKEN";
+/// Environment variable carrying the name of the child's second, monitor-only local socket
+/// (PLAN §4.1, E-013). Absent: the child sends no monitor frames.
+pub const ENV_MONITOR_NAME: &str = "NOPLAYOUT_MONITOR_NAME";
+/// Monitor credits a fresh monitor connection starts with (PLAN §4.1: 2 credits, newest wins).
+pub const MONITOR_CREDITS: u32 = 2;
 
 /// Map a control-socket name (as carried in [`ENV_IPC_NAME`]) to an `interprocess` local-socket
 /// name. Engine and children both go through here so they always agree: a named pipe on
@@ -51,6 +56,101 @@ pub enum Down {
         inc: u64,
         mode: DriveMode,
     },
+    /// Output: NDI senders and monitor tap (PLAN §4.2 `Configure`). Sent after `Hello` and again
+    /// whenever the settings change; idempotent. A changed `ndi` replaces the senders.
+    ConfigureOutput(OutputConfig),
+    /// Output: run NDI runtime detection again ("Check again", PLAN §2.10.1). Answered with
+    /// `Event::NdiRuntime`; senders start if the runtime is now found.
+    NdiCheckAgain,
+}
+
+/// Output process settings the engine owns (PLAN §2.10.1, §4.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputConfig {
+    /// `None`: NDI output off for this channel.
+    pub ndi: Option<NdiConfig>,
+    pub monitor: MonitorConfig,
+}
+
+/// One channel's NDI output (PLAN §2.10.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NdiConfig {
+    /// Source name, e.g. `NOPLAYOUT Main`; Separate Fill & Key appends ` FILL` / ` KEY`.
+    pub name: String,
+    pub layout: NdiLayout,
+    pub fill_type: FillType,
+}
+
+impl NdiConfig {
+    /// The NDI senders this config opens, in lane order.
+    pub fn senders(&self) -> Vec<(String, SenderKind)> {
+        match self.layout {
+            NdiLayout::FillAlpha => vec![(self.name.clone(), SenderKind::FillAlpha)],
+            NdiLayout::FillKey => vec![
+                (format!("{} FILL", self.name), SenderKind::Fill),
+                (format!("{} KEY", self.name), SenderKind::Key),
+            ],
+        }
+    }
+}
+
+/// Key and fill mode (PLAN §2.10.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NdiLayout {
+    /// One BGRA source with key.
+    FillAlpha,
+    /// Two BGRX sources, `… FILL` and `… KEY`.
+    FillKey,
+}
+
+impl NdiLayout {
+    /// Default fill type for this layout (D-010): Unshaped for Fill + Alpha, Shaped for
+    /// Separate Fill & Key.
+    pub fn default_fill_type(self) -> FillType {
+        match self {
+            NdiLayout::FillAlpha => FillType::Unshaped,
+            NdiLayout::FillKey => FillType::Shaped,
+        }
+    }
+}
+
+/// Fill colour encoding (PLAN §2.10.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FillType {
+    /// Premultiplied: RGB as CEF painted it.
+    Shaped,
+    /// Straight: RGB un-premultiplied.
+    Unshaped,
+}
+
+/// What one NDI sender carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SenderKind {
+    FillAlpha,
+    Fill,
+    Key,
+}
+
+/// Monitor tap settings (PLAN §4.2, E-013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorConfig {
+    pub width: u32,
+    pub height: u32,
+    /// JPEG quality, 1–100.
+    pub quality: u8,
+    /// Tap every n-th output slot (4 at 59.94 → about 15 fps).
+    pub every_n: u32,
+}
+
+impl Default for MonitorConfig {
+    fn default() -> Self {
+        MonitorConfig {
+            width: 480,
+            height: 270,
+            quality: 80,
+            every_n: 4,
+        }
+    }
 }
 
 /// Video format of a channel.
@@ -145,6 +245,22 @@ pub enum Event {
     DumpComplete {
         frames: u64,
     },
+    /// Output: result of NDI runtime detection, at start, after `ConfigureOutput` and after
+    /// `NdiCheckAgain` (PLAN §2.10.1).
+    NdiRuntime(NdiRuntime),
+}
+
+/// NDI runtime detection result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NdiRuntime {
+    /// Loaded; `version` is the runtime's own version string.
+    Found { version: String },
+    /// Not loadable: every location tried, a one-line reason and the OS-specific install link.
+    Missing {
+        searched: Vec<String>,
+        detail: String,
+        install_url: String,
+    },
 }
 
 /// Output-side counters (§5.3, §5.4). Each is cumulative since the output process started.
@@ -164,6 +280,76 @@ pub struct OutputStats {
     pub late_max_us: u64,
     pub last_paint_seq: u64,
     pub active_inc: u64,
+    /// One entry per NDI sender, in lane order; empty when NDI is off or not running.
+    pub ndi: Vec<NdiSenderStats>,
+    /// Monitor frames sent, and dropped for want of a credit (S3).
+    pub monitor_sent: u64,
+    pub monitor_dropped: u64,
+}
+
+/// One NDI sender's state (Health block, PLAN §2.10.1, UI.md §6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NdiSenderStats {
+    pub name: String,
+    pub kind: SenderKind,
+    pub state: SenderState,
+    /// `connection_count()`, polled at most once a second.
+    pub receivers: u32,
+    /// Frames handed to the SDK.
+    pub submitted: u64,
+    pub detail: Option<String>,
+}
+
+/// Sender light (UI.md §1.4, §6): green sending, amber waiting, red error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SenderState {
+    /// Sending, at least one receiver.
+    Sending,
+    /// Sending, no receiver connected.
+    Waiting,
+    /// K5: a submit in flight ≥ 250 ms.
+    Slow,
+    /// Not sending (runtime missing, name refused, …); `detail` says why.
+    Error,
+}
+
+/// Messages from a child to the engine on the monitor socket (PLAN §4.1, E-013).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MonitorUp {
+    /// First message: same proto and token as the control `Hello`.
+    Hello {
+        proto: u32,
+        token: String,
+        source: MonitorSource,
+    },
+    /// One JPEG; spends one credit.
+    Frame(MonitorFrame),
+}
+
+/// Messages from the engine to a child on the monitor socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MonitorDown {
+    /// Return `n` credits.
+    Credit { n: u32 },
+}
+
+/// Which monitor a frame feeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MonitorSource {
+    /// From the output process: what actually goes to air.
+    Program,
+    /// From the standby renderer's preview browser.
+    Preview,
+}
+
+/// A downscaled, checkerboard-composited JPEG of one output slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorFrame {
+    /// Output slot index `k` (program) or paint sequence (preview).
+    pub k: u64,
+    pub width: u32,
+    pub height: u32,
+    pub jpeg: Vec<u8>,
 }
 
 /// Messages from a child process to the engine.
