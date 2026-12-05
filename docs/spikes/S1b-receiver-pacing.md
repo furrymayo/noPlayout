@@ -870,3 +870,58 @@ default row happened not to have. Proposed as the default in ADR 0107 (Caleb's a
 default stays 1.0 until then; the kit's `RUN-D043-SENDER-LEAD125.command` runs the two-mini row at 1.25
 without a default change). Script change: `s1a-attribute.py` classes `guard-cliff` / `cef-paint-miss`
 from the `late paint:` and `carried` lines (kits from m1-176); earlier runs are unaffected (no such lines).
+
+### D-043 run 3 (`RUN-D043-SENDER-LEAD125` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-05, kit `m1-180-ge0345be`, lead 1.25 — **PASS**; D-043 closed
+
+Sender `NomadMac1s-Mac-mini-4-20261205T161708Z-d043-sender` (M2 mini, kit m1-180, Aqua, hands off,
+`tc-pacer+pin+lead125`: rt tc-pacer, pin, guard 10,500 µs, **begin-frame lead 1.25 periods** —
+`beginFrameLeadPeriods 1.25` in `sender.json`), receiver `nomad-mini-2s-Mac-Mini-20261205T161702Z-d043-receiver`
+(the second Apple-silicon mini "Mac18,5", NDI runtime 6.4.0.2, kit m1-176's oracle — the receiver side is
+unchanged since m1-176 — on Ethernet, **OBS quit**; exact-name match `NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT D043)`).
+Both windows reached DONE (receiver 16:28:15Z, sender 16:31:14Z). Raw files
+`results/d043-receiver-m4mini-20261205T161702Z-*` and `results/d043-sender-m2mini-20261205T161708Z-*`;
+attribution `results/d043-attribution-20261205T161702Z.{txt,json}` from `scripts/d043-attribute.py` (unchanged).
+
+**Receiver verdict (first-air judge, 120 + 35,964 frames): `pass: true`, failures `[]`.** Repeats **0**
+(cap 3), events 0, skips 0 (unpaired 0), tc 0, step errors 0 (judged 0), tears 0, key mismatch 0, alpha
+round trip **0** errors of 539,460 (differential, ref max deviation 2e-14 LSB; reference phase 60 s,
+3,596 frames, round-trip max 2.667 LSB absolute as in runs 1–2), source period 16.700 ms ok,
+**`arrivalGaps` 0** (max arrival gap 23.1 ms, limit ≥ 2 P), **disconnects 0** (one `connection:` line, the
+connect at 16:18:12.195Z), fill/key tc mismatch 0, lag band judged **2.32 ms** (limit 4.17; see below).
+**Sender:** `held 1` the whole row (slot 218, `late paint:` **+1.38 ms**, at 16:18:13.8Z — inside the
+receiver's 120-frame warm-up, before the judged window; `1 superseded`), slots skipped 0, submit blocked
+0, pacer late max **2 µs**, 0 blocked sends, 0 late lane wakes, 0 `late begin-frame` lines, `pumps forced
+0`; `NdiSenderStats` receivers 1 from 16:18:13.5Z to the receiver's DONE (16:28:17.6Z → 0). The final
+pacer line (`slots 46947 held 14`) is the shutdown second itself (16:31:14.09 API stop → 16:31:14.49 engine
+stopped): the renderers were exiting while the pacer finished its last 1 Hz; not programme, not judged.
+
+**Attribution:** nothing to attribute — 0 events, 0 gaps, 0 unclassified. The run is the first two-mini
+row with **no late paint of any species in the judged window**: no guard cliff (ADR 0107's pass
+criterion 2: `late paint:` +2–3 ms with an edge `carried` line → **0**; 24 carried lines over the row,
+deferrals 3.0–8.1 ms, every one carried its paint with no hold; `paint margin min` per second 13.15–15.30 ms
+= the lead-1.0 rows' 9.7 moved by 0.25 P, as predicted) and no Chromium 2-slot stall (the species run 6,
+D-043 run 2 and run 7's `+lead125` row had; 0 in these 10 minutes — tally on lead-1.25 rows now 2 in 20
+min, on lead-1.0 D-038 rows 2 in 40 min, still not separable from chance and still untraced).
+
+**The band (2.32 ms vs ~1.7 in every other row) is the sender's, one frame wide, and not the lead.**
+`lagUs` = `tcUs − sUs`: the pacer's tc stamp against the page's painted s-clock, both stamped on the M2 —
+the receiver host and the network do not enter it (arrival time is `arrivalUs`, judged separately as
+`arrivalGaps`). The row's lag histogram is the usual two-lobe shape at −1.1 and +0.4 ms around the median
+(p01–p99 band **1.63 ms**, as in runs 2 and 7); 35,963 of the 35,964 frames span **1.70 ms**. The one
+frame outside it is **7084** (t+118.2 s judged, tc 16:20:13.967Z) at **−1.83 ms**: its page s-clock stepped
+**18.9 ms** from the frame before and **14.4 ms** to the frame after (one rAF timestamp 2.2 ms late, the
+next on schedule), while tc stepped 16.683 ms on both sides and arrival +17.5 ms (ordinary). The active
+renderer's stats second covering it reads **begin-frames `late max 2222 us`** against ≤ 1.56 ms in every
+other second of the row: one begin-frame timer wake 2.2 ms late on the M2 (below the `late begin-frame`
+line's threshold, hence "0 late begin-frames" in the summary). With the lead at 1.25 the paint still
+reached the output 13.15 ms before the cut-off (that second's `paint margin min`; no hold, no `late
+paint:`). At lead 1.0 the same wake would have left ~9 ms and still aired. So: host scheduling on the M2,
+one frame, absorbed by the lead's margin; the same-host `+lead125` row (run 7) had band 1.70, so the lead
+itself does not widen the band.
+
+**Verdict.** The D-038 row **passes at the second machine, as written, with 0 of the 3-frame budget
+spent**: repeats 0, arrival gaps 0, alpha 0, disconnects 0, band inside the limit. With run 6 (same-host,
+PASS partial under D-044) and run 7's default row (same-host, PASS as frames) this closes **D-043**: the
+arrival-gap verdict for the D-038 row comes from this second-machine row and is 0. ADR 0107 is accepted
+(**D-047**, Caleb, 2026-12-05): lead 1.25 is the code default from this commit's successor; this row ran
+at 1.25 through the kit knob and counts as the new default's evidence (same lead, same binaries).

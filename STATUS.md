@@ -11,8 +11,11 @@ interop (NDI Studio Monitor, OBS + DistroAV on the second Mac mini) worked. **Po
 noPlayout item, does not gate M2):** an NDI→SDI path through one Magewell Pro Convert into an ATEM
 *luma* key cannot key (SDI carries no alpha); the ATEM path is FILL and KEY on two converters into a
 linear DSK, Pre Multiplied Key on for Shaped. Caleb is sourcing a second converter; re-run `BENCH.md`
-§A on that path after M2. Still owed for M2: the D-043 second-machine row (`RUN-D043-SENDER` /
-`RUN-D043-RECEIVER`, `BENCH.md` §C; the second mini receives NDI directly, no converter needed).
+§A on that path after M2. **The D-043 second-machine row is done and passed (D-043 run 3, 2026-12-05,
+kit m1-180, lead 1.25, M2 mini → second mini on Ethernet, OBS quit): `pass: true`, repeats 0, arrival
+gaps 0, alpha 0, disconnects 0** — the D-038 row's arrival-gap verdict is 0 and **D-043 is closed**
+(S1b doc §"D-043 run 3", `results/d043-attribution-20261205T161702Z.txt`). Nothing else is owed for M2's
+timing evidence; PR #7 goes to review.
 
 **Part B, engine + UI (t_2d28b380, branch `m2/b-engine-ui`; ADRs 0090–0093).** The engine builds
 the channel's `OutputConfig` from `NOPLAYOUT_NDI`, `NOPLAYOUT_NDI_NAME`, `NOPLAYOUT_NDI_LAYOUT`,
