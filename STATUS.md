@@ -1,8 +1,17 @@
 # noPlayout status
 
-**Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
+**Milestone:** M4 (in progress, card t_d0d66944, branch `m4/playout`). M1 and M2 are merged (PR #2, #7). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
-## M2 (in progress)
+## M4 (in progress)
+
+Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
+controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:
+settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`), multi-channel engine
+(`m4/c0-channels`), then playout, APIs, RossTalk, UI, show script and the mini acceptance runs. Shared ids and
+types: ADR 0108 (`channelspec::ChannelSpec`, channel ids `"1"`–`"4"`). Build tier: Codex gpt-6.1-sol for the
+work packages (Anthropic week ≥ 80 %, Caleb's 2026-11-11 rule), frontier design and review.
+
+## M2
 
 **Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:
 Separate Fill & Key keyed correctly in both Shaped and Unshaped on Caleb's switcher, **Shaped stays the
