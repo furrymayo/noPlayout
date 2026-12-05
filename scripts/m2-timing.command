@@ -150,8 +150,9 @@ fi
 # S1B_MODE. Formats are rates here: 1080p/2160p geometry is M4's settings store (TODO(M4): the
 # channel format is 1080p until then, so the 2160p rows run at 1080p geometry and say so).
 S1B="[]"
-# Pacing variants (ADR 0085, ADR 0087, ADR 0104). A token is `<rt-policy>[+pin][+guard|+noguard]`; the mapping to
-# NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US is the twin of the S1A_VARIANTS loop in
+# Pacing variants (ADR 0085, ADR 0087, ADR 0104). A token is `<rt-policy>[+pin][+guard|+noguard][+lead<NNN>]`; the mapping to
+# NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US / NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS
+# (`+lead125` = begin-frame lead 1.25 periods, default 1.0; the D-043 run 2 A/B, RUN-LEAD-AB.command) is the twin of the S1A_VARIANTS loop in
 # m1-timing.command (kept in step by hand: four lines are smaller than a shared helper the kit
 # would have to ship). S7b and the fault check run the default variant (both variables unset:
 # `qos`, no pin) and record it as `variant`/`rtPolicy`/`cefPin` beside their results.
@@ -170,16 +171,16 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     local ref alpha_mode="absolute (no reference)"
     ref=$(alpha_ref_file fill-alpha unshaped "$rate")
     if [ -s "$ref" ]; then alpha_mode="differential: ${ref##*/}"; else ref=""; fi
-    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin, pump guard $guard us)${note:+ ($note)}, alpha round trip $alpha_mode"
-    export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard
+    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin, pump guard $guard us, begin-frame lead $lead periods)${note:+ ($note)}, alpha round trip $alpha_mode"
+    export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
     # S1b rows are first-air judgments (D-038, ADR 0104: A 59.94 at the receiver on macOS arm64
     # may show up to 3 attributed repeats per 10 min); the fault check below keeps zero.
     export NOPLAYOUT_ORACLE_FIRST_AIR=1
     local R
     R=$(PORT=18690 NDI_LAYOUT=fill-alpha ALPHA_REF="$ref" bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
-    unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_ORACLE_FIRST_AIR
+    unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS NOPLAYOUT_ORACLE_FIRST_AIR
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"geometryNote\":$(json_str "$note"),\"report\":$R}")
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"geometryNote\":$(json_str "$note"),\"report\":$R}")
     # A row dir per judged row. The A/B block and the formats block both judge 1080p50 A: with
     # the same name `mv` nests the second run inside the first (kit run 20261203T023049Z:
     # s1b-1080p50-A-…/np-ndi-oracle-A), so a repeated name gets a `-2`, `-3`… suffix.
@@ -189,9 +190,11 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     rt=${variant%%+*}
-    pin=0 guard=10500
+    pin=0 guard=10500 lead=1.0
     case "$variant" in *+pin*) pin=1 ;; esac
     case "$variant" in *+noguard*) guard=0 ;; esac
+    # `+lead125` → 1.25 periods (three digits: units, hundredths); the engine rejects anything outside 0.5–1.4.
+    case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
     for rate in 60000/1001 50; do
       for mode in A B; do
         # S1B_ROWS=d038: only the D-038 first-air row (1080p59.94 A) of the A/B block, for a

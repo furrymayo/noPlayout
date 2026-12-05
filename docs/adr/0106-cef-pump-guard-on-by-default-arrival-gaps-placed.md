@@ -180,3 +180,44 @@ measured row is a kit pair, both in `scripts/kit/` and described for Caleb in `B
   running from `RUN-BENCH` can be mistaken for the sender under test.
 - No threshold, rule or row changes. The same-host S1b rows keep reporting and failing on
   `arrivalGaps` as written.
+
+## Amendment (2026-12-05): the guard's paint cliff (D-043 run 2); the begin-frame lead becomes a kit knob
+
+**Finding.** D-043 run 2 (kit m1-176, M2 mini → second mini, S1b doc "D-043 run 2") had three events
+in 10 minutes. Two were paints published **+2.48 and +2.56 ms** after the output's cut-off; the pacer's
+per-second worst paint margin over the other 730 seconds was never below **8.46 ms**, so there is no
+tail between "8.5 ms early" and "2.5 ms late" — a cliff. Its geometry is this ADR's guard: slot k's
+begin-frame is issued at `T_k − lead` (lead = one period), slot k+1's at `T_k`; CEF asks for the pump that
+delivers slot k's paint ~11.5–12 ms before that next begin-frame, about 1 ms outside `PUMP_GUARD` (10.5
+ms). A paint 1–2 ms later than usual puts the request inside the guard; the pump is deferred to
+`begin-frame + 0.5 ms` and delivers the paint at `T_k + 1.5…2 ms`, +2.5 ms after the cut-off, one slot
+held. The risk this ADR's context named ("a deferred pump also defers paint delivery") did not show in
+run 5 (0 events) or run 6 (one 2-slot Chromium late paint); run 2 shows it is real and bounded (a
+deferral never exceeds guard + 0.5 ms, so it makes one-slot holds only). The two guard rows against the
+guard-off row's 15 s cadence of late begin-frames still favour the guard on; the default is unchanged.
+
+**Decisions.**
+
+1. **The renderer prints the direct reading.** When a pump that the guard deferred then delivers a
+   paint: `noplayout-renderer: deferred pump carried N paint(s): deferred X us by the guard, pump took
+   Y us @<utc ms>` (one `write(2)`, with the stats on). A hold second with that line and a `late paint:`
+   of ~+2.5 ms is the cliff; a hold second without it is Chromium's. `scripts/d043-attribute.py` and the
+   S1b attribution read it as evidence for cause (a); no counter in the 1 Hz stats line changes (the
+   scripts' regexes stand).
+2. **The begin-frame lead is a kit knob, default unchanged.** `NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS`
+   (engine, `noplayout_core::program`; PLAN §5.2 "one frame to start; S1 tunes it"): unset → 1.0 period;
+   0.5–1.4 accepted; anything else → 1.0 with a warning. Kit token `+lead<NNN>` (`+lead125` = 1.25) in
+   `m2-timing.command`, `RUN-TRACE`, `RUN-D043-SENDER`; the row JSON records `beginFrameLeadPeriods`;
+   the renderer's `program page … (begin-frame lead N us)` line and the engine's `begin-frame lead`
+   line say what ran. At 1.25 the paint's pump request moves ~4 ms further from the guard window
+   (margin ~13.9 ms), which would have absorbed both +2.5 ms events of run 2 and changes nothing about
+   the +22 ms one. Above ~1.4 a paint can land before the previous slot's cut-off and air a slot early,
+   hence the bound.
+3. **`RUN-LEAD-AB.command`:** the D-038 row twice, `tc-pacer+pin` then `tc-pacer+pin+lead125`, guard on
+   both. The comparison is `late paint:` count and lateness, `deferred pump carried` lines, and the
+   first-air verdict. The dev box cannot run this A/B as evidence (gateway shell, timer coalescing: the
+   attempt had 75 % of slots held); it is a mini run.
+4. **Not decided here:** the default lead (Caleb, on the A/B), and the alternative of a shorter guard
+   (a 7 ms guard would let a 10 ms pump make a begin-frame ≤ 3 ms late — inside the ~9.7 ms paint
+   margin — while moving the cliff to ~5 ms; not built: one lever at a time, and the lead keeps the
+   guard's reason intact).

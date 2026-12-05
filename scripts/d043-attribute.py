@@ -47,6 +47,11 @@ STATS = re.compile(
     r"pumps deferred (\d+) forced (\d+), late lines suppressed (\d+) @(\d+)"
 )
 LATE_BF = re.compile(r"late begin-frame: \+(\d+) us after due @(\d+)")
+# The output's per-hold line (kit m1-176+): how late the paint was against the held slot's cut-off.
+LATE_PAINT = re.compile(r"late paint: slot (\d+) held x(\d+) .*?published \+([\d.]+) ms after that cut-off")
+# The renderer's direct reading of the guard's paint cliff (ADR 0106 amendment 2026-12-05): a pump the
+# guard deferred then delivered a paint. Stamped @utc ms by the renderer itself.
+CARRIED = re.compile(r"deferred pump carried (\d+) paint\(s\): deferred (\d+) us by the guard, pump took (\d+) us @(\d+)")
 RECV = re.compile(r"state: (\w+), receivers: (\d+), submitted: (\d+)")
 BLOCKED = re.compile(r"blocked send|late lane wake|PaintStall|SenderStall")
 
@@ -63,6 +68,8 @@ def parse_sender(path):
     stats = []  # (t, tuple)
     recv = []  # (t, state, receivers)
     late_bf = []
+    late_paints = []
+    carried = []
     other = []
     with open(path, errors="replace") as f:
         for line in f:
@@ -81,6 +88,10 @@ def parse_sender(path):
                 recv.append((last, m.group(1), int(m.group(2))))
             for m in LATE_BF.finditer(line):
                 late_bf.append((last, int(m.group(1))))
+            for m in LATE_PAINT.finditer(line):
+                late_paints.append({"t": last, "slot": int(m.group(1)), "held": int(m.group(2)), "lateMs": float(m.group(3))})
+            for m in CARRIED.finditer(line):
+                carried.append({"t": last, "paints": int(m.group(1)), "deferredUs": int(m.group(2)), "pumpUs": int(m.group(3)), "atMs": int(m.group(4))})
             if BLOCKED.search(line):
                 other.append((last, line.strip()[:160]))
     # Two renderers interleave; split the stats by the @ms stamp (one line a second each).
@@ -135,7 +146,7 @@ def parse_sender(path):
         if r != prev_r:
             trans.append({"t": t, "state": state, "receivers": r})
         prev_r = r
-    return holds, deltas, trans, late_bf, other, pacer
+    return holds, deltas, trans, late_bf, other, pacer, late_paints, carried
 
 
 def renderer_second(deltas, t):
@@ -164,7 +175,7 @@ def main():
     by_frame = {r["frame"]: r for r in frames}
     stamp = re.search(r"(\d{8}T\d{6}Z)", os.path.basename(a.receiver.rstrip("/")))
     stamp = stamp.group(1) if stamp else "unknown"
-    holds, deltas, trans, late_bf, other, pacer = parse_sender(os.path.join(a.sender, "engine.log"))
+    holds, deltas, trans, late_bf, other, pacer, late_paints, carried = parse_sender(os.path.join(a.sender, "engine.log"))
 
     out = []
     p = out.append
@@ -188,6 +199,15 @@ def main():
         hold_rows.append({**h, "t": h["t"].isoformat() if h["t"] else None, "renderer": r and {k: v for k, v in r.items() if k != "t"}})
     p(f"   late begin-frame lines in the whole log: {len(late_bf)}" + (f" (first: +{late_bf[0][1]} us at {fmt_t(late_bf[0][0])}, the standby's start-up)" if late_bf else ""))
     p(f"   blocked send / late lane wake / PaintStall / SenderStall lines: {len(other)}")
+    # The output's `late paint:` lines (kit m1-176+) and the renderer's `deferred pump carried` lines
+    # (the next kit): a hold whose paint is ~guard + 0.5 ms + pump late, with a carried line in the
+    # same second, is the guard's paint cliff (ADR 0106 amendment 2026-12-05), not Chromium's.
+    if late_paints:
+        p(f"   late paint lines: {len(late_paints)} — " + "; ".join(f"slot {lp['slot']} held x{lp['held']} +{lp['lateMs']:.2f} ms" for lp in late_paints))
+    if carried:
+        p(f"   deferred-pump-carried-a-paint lines: {len(carried)} — " + "; ".join(f"{fmt_t(c['t'])} {c['paints']} paint(s), deferred {c['deferredUs']} us, pump {c['pumpUs']} us" for c in carried))
+    else:
+        p("   deferred-pump-carried-a-paint lines: 0 (none, or a renderer before the line existed)")
     p("")
 
     # 2. receiver events on the wall clock, matched to sender holds
@@ -290,7 +310,8 @@ def main():
                "repeats": reps, "events": len(events), "matched": matched, "latePaint": late_paint, "beatS": beat,
                "clusters": [[e["holdAt"] for e in c] for c in clusters], "holds": hold_rows, "eventRows": ev_rows, "gaps": gap_rows,
                "receiverTransitions": [{"t": tr["t"].isoformat() if tr["t"] else None, "state": tr["state"], "receivers": tr["receivers"]} for tr in trans],
-               "pacerLateMaxUs": pacer_late_max, "slotsSkipped": skipped},
+               "pacerLateMaxUs": pacer_late_max, "slotsSkipped": skipped,
+               "latePaintLines": late_paints, "deferredPumpCarried": carried},
               open(js, "w"), indent=1, default=str)
     print("\n".join(out))
     print(f"\nwrote {txt}\nwrote {js}")

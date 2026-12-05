@@ -525,6 +525,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     // different fixes and run 3 on the M2 mini could not tell them apart).
     let mut last_pump_took = Duration::ZERO;
     let mut pump_max_this_second = Duration::ZERO;
+    // When the pump now pending was first deferred by the guard (None: never deferred).
+    let mut deferred_since: Option<Instant> = None;
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
@@ -585,10 +587,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 match cef.open_program(&cfg) {
                     Ok(()) => {
                         eprintln!(
-                            "noplayout-renderer: program page {} mode {:?} {}",
+                            "noplayout-renderer: program page {} mode {:?} {} (begin-frame lead {} us)",
                             cfg.url,
                             cfg.mode,
-                            if cfg.active { "active" } else { "standby" }
+                            if cfg.active { "active" } else { "standby" },
+                            cfg.lead_ns / 1000
                         );
                         if stats_every.is_some() {
                             let rate = clock::Rate {
@@ -669,18 +672,48 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 && !due.due.load(Ordering::Relaxed);
             if inside_guard && last_pump.elapsed() < PUMP_STARVED {
                 due.pumps_deferred.fetch_add(1, Ordering::Relaxed);
+                // Remember the first deferral of this pump: if the pump then delivers a paint,
+                // that paint was held back by the guard (D-043 run 2: a paint whose pump is
+                // requested just inside the guard lands ~2.5 ms after the output's cut-off).
+                if deferred_since.is_none() {
+                    deferred_since = Some(Instant::now());
+                }
                 next_pump =
                     Instant::now() + Duration::from_nanos(until) + Duration::from_micros(500);
             } else {
                 if inside_guard {
                     due.pumps_forced.fetch_add(1, Ordering::Relaxed);
                 }
+                let paints_before = cef.shared.paints.load(Ordering::Relaxed);
                 let t_pump = Instant::now();
                 cef.pump();
                 last_pump = Instant::now();
                 last_pump_took = last_pump - t_pump;
                 pump_max_this_second = pump_max_this_second.max(last_pump_took);
                 next_pump = last_pump + cef_host::PUMP_FALLBACK;
+                if let Some(since) = deferred_since.take() {
+                    let painted = cef
+                        .shared
+                        .paints
+                        .load(Ordering::Relaxed)
+                        .saturating_sub(paints_before);
+                    if painted > 0 && stats_every.is_some() {
+                        // One write(2), like the stats line (shared stderr).
+                        let line = format!(
+                            "noplayout-renderer: deferred pump carried {painted} paint(s): deferred \
+                             {} us by the guard, pump took {} us @{}\n",
+                            (last_pump - since)
+                                .saturating_sub(last_pump_took)
+                                .as_micros(),
+                            last_pump_took.as_micros(),
+                            utc_ms(),
+                        );
+                        let _ = std::io::Write::write_all(
+                            &mut std::io::stderr().lock(),
+                            line.as_bytes(),
+                        );
+                    }
+                }
             }
         }
         // Paint probe (E-057): no paint for 100 ms → full-view invalidate, recorded in the ring.

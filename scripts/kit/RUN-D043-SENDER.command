@@ -67,11 +67,13 @@ echo "reference: sender exit $REF_RC at $REF_END ($(tail -1 "$OUT/send-ref.log" 
 # --- Phase 2: the engine, the D-038 row's sender ----------------------------------------------
 variant=${S1B_VARIANT:-tc-pacer+pin}
 rt=${variant%%+*}
-pin=0 guard=10500
+pin=0 guard=10500 lead=1.0
 case "$variant" in *+pin*) pin=1 ;; esac
 case "$variant" in *+noguard*) guard=0 ;; esac
+# `+lead125` → begin-frame lead 1.25 periods (default 1.0; the D-043 run 2 finding, RUN-LEAD-AB.command).
+case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
 export NOPLAYOUT_DATA_DIR="$OUT/data" NOPLAYOUT_UI_TOKEN=d043 NOPLAYOUT_DRIVE_MODE=A
-export NOPLAYOUT_RATE=$RATE NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard
+export NOPLAYOUT_RATE=$RATE NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
 export NOPLAYOUT_NDI_NAME="$NAME" NOPLAYOUT_NDI_LAYOUT=fill-alpha
 export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}" NOPLAYOUT_RENDERER_STATS=1
 E="$BIN/noplayout-engine"

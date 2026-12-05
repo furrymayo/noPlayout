@@ -33,9 +33,10 @@ VARIANT=${TRACE_VARIANT:-tc-pacer+pin}
 RATE=${TRACE_RATE:-60000/1001}
 MODE=${TRACE_MODE:-A}
 rt=${VARIANT%%+*}
-pin=0 guard=10500
+pin=0 guard=10500 lead=1.0
 case "$VARIANT" in *+pin*) pin=1 ;; esac
 case "$VARIANT" in *+noguard*) guard=0 ;; esac
+case "$VARIANT" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$VARIANT" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
 # Frames for the row: the trace length plus 10 s, at the row's rate (the oracle drops the lead-in).
 if [ "$RATE" = 50 ]; then FRAMES=$(( (SECS + 10) * 50 )); else FRAMES=$(( (SECS + 10) * 60 )); fi
 # toplevel = every scheduled task with its posted-from location; sequence_manager/base = the task
@@ -45,12 +46,12 @@ CATS="toplevel,toplevel.flow,sequence_manager,base,cc,viz,gpu,ipc,disabled-by-de
 for i in $(seq 1 "$ROWS"); do
   ROW="$OUT/row-$i"
   mkdir -p "$ROW"
-  echo "trace: row $i of $ROWS, mode $MODE rate $RATE, $FRAMES frames, variant $VARIANT (rt $rt, pin $pin, pump guard $guard us), trace ${SECS}s"
-  export NOPLAYOUT_RATE=$RATE NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard
+  echo "trace: row $i of $ROWS, mode $MODE rate $RATE, $FRAMES frames, variant $VARIANT (rt $rt, pin $pin, pump guard $guard us, begin-frame lead $lead periods), trace ${SECS}s"
+  export NOPLAYOUT_RATE=$RATE NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
   export NOPLAYOUT_ORACLE_FIRST_AIR=1
   export NOPLAYOUT_CEF_EXTRA_SWITCHES="--trace-startup=$CATS --trace-startup-duration=$SECS --trace-startup-file=$ROW/chrome-trace.json"
   R=$(PORT=18690 bash "$KIT/scripts/dev-oracle-run.sh" "$MODE" "$FRAMES" | tail -1)
-  unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_ORACLE_FIRST_AIR NOPLAYOUT_CEF_EXTRA_SWITCHES
+  unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS NOPLAYOUT_ORACLE_FIRST_AIR NOPLAYOUT_CEF_EXTRA_SWITCHES
   case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
   printf '%s\n' "$R" >"$ROW/report.json"
   cp "$TMPDIR/np-oracle-$MODE/engine.log" "$ROW/engine.log" 2>/dev/null
