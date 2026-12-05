@@ -241,7 +241,21 @@ receiver-side burst delivery. Not an output-path regression (m1-157 → m1-172 d
 path). Confounded; rerun with the sender's screen left alone and both windows open to DONE. The next
 kit measures each hold directly (`late paint:` lines, `paint margin min`, `crates/noplayout-output/
 src/late.rs`), writes the 1 Hz lines whole (the engine's tracing tore 26 % of them), and stamps the
-receiver's connection changes with wall time.
+receiver's connection changes with wall time. **D-043 run 2 (2026-12-05, kit m1-176, screen idle, both
+windows to DONE) FAILED on `repeats` 4 (cap 3; 3 events, one of them a 2-slot hold) and one 44.5 ms
+`arrivalGaps` at t+486 s, clean otherwise** (0 unpaired skips, tc 0, judged step 0, band 1.73, alpha 0,
+disconnects 0; S1b doc §"D-043 run 2", `results/d043-attribution-20261205T120446Z.txt`). The 16.7 s beat
+is gone: run 1 was the AirDrop confounder. Sender path clean (pacer late max 0 µs, 0 blocked sends, 0
+late begin-frames). Two of the three events are **the pump guard's paint cliff** (paint published +2.48 /
++2.56 ms after the cut-off, the worst normal margin 8.46 ms, nothing between: the paint's pump is
+requested ~1 ms outside the 10.5 ms guard, so a slightly late paint has its pump deferred past the next
+begin-frame; ADR 0106 amendment 2026-12-05); the third is a Chromium 2-slot late paint (+22 ms). The
+arrival gap is a 3-frame burst delivery downstream of the sender (network or receiver host; not
+separable from this run) and counts under D-043. Open for Caleb: whether D-038's cap of 3 counts repeated
+frames (judge today: 4 → FAIL) or events (3 → pass); and the begin-frame lead A/B
+(`RUN-LEAD-AB.command`, `+lead125`, ADR 0106 amendment) as the lever for the cliff — the default stays 1.0
+until he says otherwise. The renderer now prints `deferred pump carried N paint(s)` for the direct
+reading.
 
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last

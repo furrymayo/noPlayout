@@ -734,3 +734,71 @@ mangled, 12 of 50 events unattributable from the output's own line; the supervis
 copy was whole and is what the attribution used) — the lines are now written with one `write(2)`;
 and `RUN-D043-SENDER`'s progress lines ran at 120 s labelled 60, 120, … because bash 3.2 returns 1
 for a `read -t` timeout — now stamped from the clock.
+
+### D-043 run 2 (`RUN-D043-SENDER` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-05, kit `m1-176-g2e91311` — FAIL (repeats 4 of cap 3 as frames; one 44.5 ms arrival gap), attributed
+
+Sender `NomadMac1s-Mac-mini-4-20261205T120453Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, screen left
+alone, both windows to DONE per BENCH.md §C), receiver `nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver`
+(Apple-silicon mini "Mac18,5", 16 GB, NDI runtime 6.4.0.2, the kit's own arm64 oracle, exact name;
+the run-1 file prefix `m4mini` is kept for that machine). Raw files in
+`results/d043-receiver-m4mini-20261205T120446Z-*` and `results/d043-sender-m2mini-20261205T120453Z-*`
+(now with `sender.json`); attribution `results/d043-attribution-20261205T120446Z.{txt,json}` from
+`scripts/d043-attribute.py` (unchanged).
+
+**Receiver verdict (first-air judge, 120 + 35,964 frames):** FAIL on `repeats` and `arrivalGaps` —
+repeats **4** (cap 3) in **3** events (holds @5357 ×1, @5393 ×1, 36 frames apart at t+89.4/90.0 s; @25028
+×2 at t+417.6 s), skips 2 both paired (0 unpaired), tc 0, step errors 1 (in events 1, judged 0), between-events
+band 1.73 ms (limit 4.17), tears 0, key mismatch 0, alpha 0 errors of 539,460 (differential, ref max
+deviation 2e-14 LSB), source period 16.700 ms ok, **disconnects 0**, arrival gaps **1**: 44.5 ms at frame
+29124 (t+485.9 s, tc 12:14:06.678Z). **Sender:** held 4 (2 by t+93 s, 4 by t+420 s), superseded 3, slots
+skipped 0, submit blocked 0, pacer late max 0 µs the whole run, 0 blocked sends, 0 late lane wakes, 0 late
+begin-frames; receivers 1 from 12:05:58Z to the receiver's DONE at 12:16:02Z.
+
+**Attribution (every event placed, 0 unclassified):**
+- **(a) late paint, 4 of 4 repeats, and the three `late paint:` lines say how late:** slot 5640 held ×1,
+  paint published **+2.48 ms** after the 1 ms cut-off; slot 5676 held ×1, **+2.56 ms**; slot 25311 held ×2,
+  **+22.17 ms** (that second: 58 paints for 60 begin-frames — two rAFs produced no picture, the next came
+  out two slots late; the run-6 shape). In every hold second the active renderer issued 60 begin-frames
+  (late max ≤ 1.5 ms), `pumps forced 0`. (b) late pacer wake 0 (late max 0 µs), (c) selector 0.
+- **The two +2.5 ms events are the pump guard's doing, not Chromium's — a cliff, not a tail.** The
+  pacer's `paint margin min` (worst paint of each second against the cut-off) over the row's 730 seconds
+  is 8.46–11.03 ms (median 9.70, 10 seconds in [8, 9)), and then nothing between 8.46 ms early and 2.5 ms
+  late. Geometry: slot k's begin-frame goes out at `T_k − lead` (one period), slot k+1's at `T_k`; the paint
+  is delivered inside a `cef.pump()` that CEF requests (`on_schedule_message_pump_work`), and ADR 0106's
+  guard defers any pump requested within 10.5 ms of the next begin-frame to `begin-frame + 0.5 ms`. A paint
+  normally ready at `T_k − 10.7` (margin 9.7) has its pump requested ~1 ms earlier, 11.5–12 ms before the
+  begin-frame at `T_k`: outside the guard by 1–1.5 ms. A paint 1–2 ms later than usual lands inside it, the
+  pump is deferred to `T_k + 0.5`, a ~1 ms pump delivers the paint at `T_k + 1.5…2` = **+2.5 ms after the
+  cut-off** — the observed +2.48 and +2.56 (0.08 ms apart), and the cliff at 8.46 = 10.5 − 1 (cut-off) − ~1
+  (request-to-publish). Both hold seconds also show `pumps deferred +2` and one a `pump max 10.00x ms`.
+  Circumstantial from this run (the deferral counter is a 1 Hz total); the next kit's renderer prints
+  `deferred pump carried N paint(s): deferred X us by the guard, pump took Y us` on exactly this case,
+  which makes it a direct reading. The +22 ms event is not the guard (a deferral is bounded at guard +
+  0.5 ms ≈ 11 ms); it is the Chromium late paint run 6 had, and the cap's job.
+- **Arrival gap 44.5 ms @ frame 29124: downstream of the sender, not separable further from this run.**
+  Sender tc continuous (1 period), that second's pacer line `held 4` unchanged, `late max 0 us`, `paint
+  margin min 9.36 ms`, renderer late max 1.5 ms, pump max 1.3 ms, `NdiSenderStats` receivers 1 throughout,
+  no connection event at the receiver (`disconnects 0`). Frames 29124/29125/29126 arrived **44.5 / 1.1 /
+  4.4 ms** apart: three frames sent on time, held somewhere between the sender runtime's send thread and
+  the oracle's capture thread, released together (the run-1 64.8 ms shape). Frame 29122 was already 6.5 ms
+  late with 29123 bunched 5.6 ms behind it. Candidates: the second mini's network (Wi-Fi vs Ethernet —
+  asked), its NDI receive thread or the oracle's capture thread (OBS + DistroAV also receives NDI on that
+  host), or the M2 runtime's send thread; the sender-side evidence rules out everything up to `send_video_async`.
+  Under D-043 a gap on this row counts as written. To separate the network from the receiver host next
+  time, the receiver would need the SDK's per-frame `timestamp` (set by the sender's runtime at submit)
+  beside `arrivalUs` — not in this kit.
+
+**The cap question this run raises (D-038 says "≤ 3 single-frame repeats", D-039 counts "one event" per
+hold + catch-up):** 3 events but 4 repeated frames (one hold is two slots). The judge compares repeated
+frames (`repeats` 4) with the cap, so the row fails `repeats`; counted as events (3) it would pass that
+check. Runs 2–6 never had to tell these apart. Caleb's call, as options, in the card memo; the judge is
+unchanged here.
+
+**Verdict:** the sender path is clean (pacer, lane, SDK submit, 0 blocked sends) and the 16.7 s beat of
+run 1 is gone with the screen idle, so run 1 was the AirDrop confounder. Run 2 fails as written on
+(1) `repeats` 4 vs 3 — resolved either by Caleb's cap reading or by the begin-frame lead A/B
+(`RUN-LEAD-AB.command`: `+lead125` moves the paint's pump request ~4 ms away from the guard window
+without touching the guard, which would have absorbed the two +2.5 ms events and left 1 event / 2 repeats;
+dev-box timing from a gateway shell is not evidence, so this is for the mini) — and (2) one 44.5 ms
+arrival gap at the second-machine receiver, which D-043 counts; it needs the wired/Wi-Fi answer and a
+rerun under the same hands-off rules.

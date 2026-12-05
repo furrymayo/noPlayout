@@ -1,0 +1,25 @@
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT D043)"] (NDI runtime NDI SDK APPLE 14:03:18 Nov 17 2026 6.4.0.2)
+noplayout-oracle: connection: fill connected at mono 77218594878625 ns, wall 1796472357.231 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 1.7 s
+noplayout-oracle: 1699 FILL / 0 KEY frames received
+noplayout-oracle: 3498 FILL / 0 KEY frames received
+noplayout-oracle: 5297 FILL / 0 KEY frames received
+noplayout-oracle: 7096 FILL / 0 KEY frames received
+noplayout-oracle: 8895 FILL / 0 KEY frames received
+noplayout-oracle: 10694 FILL / 0 KEY frames received
+noplayout-oracle: 12493 FILL / 0 KEY frames received
+noplayout-oracle: 14292 FILL / 0 KEY frames received
+noplayout-oracle: 16091 FILL / 0 KEY frames received
+noplayout-oracle: 17890 FILL / 0 KEY frames received
+noplayout-oracle: 19689 FILL / 0 KEY frames received
+noplayout-oracle: 21488 FILL / 0 KEY frames received
+noplayout-oracle: 23287 FILL / 0 KEY frames received
+noplayout-oracle: 25086 FILL / 0 KEY frames received
+noplayout-oracle: 26885 FILL / 0 KEY frames received
+noplayout-oracle: 28684 FILL / 0 KEY frames received
+noplayout-oracle: 30483 FILL / 0 KEY frames received
+noplayout-oracle: 32282 FILL / 0 KEY frames received
+noplayout-oracle: 34081 FILL / 0 KEY frames received
+noplayout-oracle: 35880 FILL / 0 KEY frames received
+noplayout-oracle: arrival gap: fill judged frame 29124 tc 1796472846678225 us, 44.5 ms, t+485.9 s
+noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver/frames.csv

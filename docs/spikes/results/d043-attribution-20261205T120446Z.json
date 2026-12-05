@@ -1,0 +1,187 @@
+{
+ "stamp": "20261205T120446Z",
+ "receiver": "nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver",
+ "sender": "NomadMac1s-Mac-mini-4-20261205T120453Z-d043-sender",
+ "repeats": 4,
+ "events": 3,
+ "matched": 3,
+ "latePaint": 4,
+ "beatS": null,
+ "clusters": [
+  [
+   5357,
+   5393
+  ],
+  [
+   25028
+  ]
+ ],
+ "holds": [
+  {
+   "t": "2026-12-05T12:07:30.415303+00:00",
+   "slots": 5653,
+   "held": 1,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 0,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 515,
+    "collapsed": 0,
+    "pumpMaxUs": 10001,
+    "deferred": 2,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-05T12:07:31.471298+00:00",
+   "slots": 5717,
+   "held": 2,
+   "inc": 1,
+   "skipped": 0,
+   "lateMaxUs": 0,
+   "renderer": {
+    "paints": 60,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 525,
+    "collapsed": 0,
+    "pumpMaxUs": 1261,
+    "deferred": 2,
+    "forced": 0
+   }
+  },
+  {
+   "t": "2026-12-05T12:12:58.720432+00:00",
+   "slots": 25332,
+   "held": 4,
+   "inc": 2,
+   "skipped": 0,
+   "lateMaxUs": 0,
+   "renderer": {
+    "paints": 58,
+    "dropped": 0,
+    "beginFrames": 60,
+    "lateMaxUs": 1541,
+    "collapsed": 0,
+    "pumpMaxUs": 10028,
+    "deferred": 3,
+    "forced": 0
+   }
+  }
+ ],
+ "eventRows": [
+  {
+   "holdAt": 5357,
+   "tc": "2026-12-05T12:07:30.165442+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     5359,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-05T12:07:30.415303+00:00",
+    "held": 1,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 5393,
+   "tc": "2026-12-05T12:07:30.766042+00:00",
+   "heldSlots": 1,
+   "catchUpAt": [
+    [
+     5395,
+     2,
+     1
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-05T12:07:30.415303+00:00",
+    "held": 1,
+    "inc": 1
+   }
+  },
+  {
+   "holdAt": 25028,
+   "tc": "2026-12-05T12:12:58.343292+00:00",
+   "heldSlots": 2,
+   "catchUpAt": [
+    [
+     25031,
+     1,
+     2
+    ]
+   ],
+   "senderHold": {
+    "t": "2026-12-05T12:12:58.720432+00:00",
+    "held": 4,
+    "inc": 2
+   }
+  }
+ ],
+ "gaps": [
+  {
+   "frame": 29124,
+   "tcUs": 1796472846678225,
+   "gapMs": 44.525875,
+   "atS": 485.905277959,
+   "tc": "2026-12-05T12:14:06.678225+00:00",
+   "tcStepPeriods": 1,
+   "arrivalSpacingAfterMs": [
+    1.1,
+    4.4,
+    16.8,
+    16.6,
+    23.8,
+    15.3
+   ],
+   "senderReceiverTransitions": []
+  }
+ ],
+ "receiverTransitions": [
+  {
+   "t": "2026-12-05T12:05:58.443030+00:00",
+   "state": "Waiting",
+   "receivers": 0
+  },
+  {
+   "t": "2026-12-05T12:05:58.443173+00:00",
+   "state": "Sending",
+   "receivers": 1
+  },
+  {
+   "t": "2026-12-05T12:16:02.761805+00:00",
+   "state": "Waiting",
+   "receivers": 0
+  }
+ ],
+ "pacerLateMaxUs": 0,
+ "slotsSkipped": 0,
+ "latePaintLines": [
+  {
+   "t": "2026-12-05 12:07:29.361913+00:00",
+   "slot": 5640,
+   "held": 1,
+   "lateMs": 2.48
+  },
+  {
+   "t": "2026-12-05 12:07:30.415303+00:00",
+   "slot": 5676,
+   "held": 1,
+   "lateMs": 2.56
+  },
+  {
+   "t": "2026-12-05 12:12:57.649591+00:00",
+   "slot": 25311,
+   "held": 2,
+   "lateMs": 22.17
+  }
+ ],
+ "deferredPumpCarried": []
+}
