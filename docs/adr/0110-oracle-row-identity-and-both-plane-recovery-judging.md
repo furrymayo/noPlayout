@@ -28,7 +28,61 @@ The receiver's `judge` passed its `Spec` to the analyzer without the geometry it
 script gated on mode and rate alone. R5's rows labelled 2160p that actually received 1920 × 1080 make
 the point sharper: a label is not an identity, the judged frames are.
 
-(Sections for R3 and R8 are added by their own commits on this branch.)
+The review also traced two gaps in how the receiver and S7b treat the **KEY plane**. (R8) `receiver::
+run()` kept one `last_any` timer that either plane reset, so once a readable FILL existed, FILL could
+stop forever while KEY streamed and the run never ended — `Options::frame_timeout` promised a timeout
+per plane and delivered one for "any". (R3) S7b's series verdict read only the FILL stream's
+`gaps_over_100ms`; `keyMaxGapMs` was recorded and never judged; t1 was declared from FILL correctness
+and continuity alone; and `max_gap()` measured completed inter-arrival intervals only, so a plane
+that never returned was not a gap. The reviewer's probe fed the exact verdict block one clean FILL
+run with `key_max_gap_ms = 500` and got `pass`. The Dec 3 historical S7b runs are not affected (their
+KEY maxima were under 40 ms); the finding is about what the harness could have missed.
+
+(The R3 section is added by its own commit on this branch.)
+
+## Decision 3 (R8): the receiver's watchdog is per required plane
+
+`crates/noplayout-oracle/src/watchdog.rs`, a pure, clock-injected state machine (`observe(plane, now,
+readable)`, `mark_done(plane)`, `complete()`, `check(now) -> Option<Stall>`) that `run()` drives
+with its own `Instant`s and only reports. The rules, also in the module doc:
+
+1. **Lead-in.** Until a required plane's first frame — FILL: its first *readable* frame (the page
+   having loaded, ADR 0094 §2); KEY: any frame — `lead_in_timeout` applies from the start of the
+   run. Exceeding it ends the run incomplete **naming the plane(s) never seen**. FILL's text is the
+   existing `no readable FILL frame within … (N unreadable received)`; KEY adds `, and no KEY
+   frame` or, alone, `no KEY frame within … (FILL readable)`.
+2. **Steady state.** After a required plane's first frame, while it is not yet done, more than
+   `frame_timeout` since **that plane's own last arrival** ends the run incomplete: `no FILL
+   frame for …`, `no KEY frame for …`, `no FILL or KEY frame for …`. A frame of one plane never
+   extends the other's timer. An unreadable FILL frame restarts FILL's timer (the plane is
+   streaming) but does not end the lead-in.
+3. **Completion tail.** A plane that reached its frame target is done and no longer watched: FILL
+   when it has `warmup + frames` frames; KEY when a KEY frame at or after the last judged FILL's
+   timecode has arrived (the KEY of the last FILL, or a later one). The run finishes when every
+   required plane is done; a not-done plane stays bounded by `frame_timeout` from its own last
+   arrival, so completion is bounded. The baseline's fixed 300 ms KEY grace is replaced by this
+   rule (a healthy KEY closes within a frame; a KEY that stops is `incomplete` naming KEY).
+4. **KEY is required** in the Separate Fill & Key layout only (`--layout fill-key`); a Fill+Alpha
+   run watches FILL alone, and a stray KEY frame changes nothing for it.
+5. **Tests** (pure, synthetic `Instant`s, no sleeping): FILL-only stall while KEY continues →
+   incomplete within `frame_timeout` of FILL's last frame naming FILL; KEY-only stall while FILL
+   continues → naming KEY; both stall → naming both; healthy progress → never; Fill+Alpha watches
+   FILL only; lead-in names the missing plane(s) in each combination; bounded completion (FILL done,
+   KEY finishes later → complete, nothing watched after; FILL done, KEY stalls → incomplete within
+   `frame_timeout` of KEY's last frame naming KEY). **RED, honestly stated:** `run()` needs an NDI
+   runtime, so the seam was added first — the same `Watchdog` API carrying the baseline's single
+   `last_any` logic verbatim — and the tests were run against it: the FILL-only, KEY-only,
+   Fill+Alpha-stray-KEY, lead-in-naming and completion cases fail there (the both-planes case passes
+   on the baseline logic too, as expected). The watchdog body was then replaced by the rules above.
+
+## Consequences (R8)
+
+- `stoppedEarly` now names the silent plane; `incomplete` is reported within `frame_timeout` of
+  any required plane's last frame, as `Options::frame_timeout` promised.
+- `receiver::run()` no longer has a path that waits forever on a live KEY.
+- The S7b harness runs the receiver with `--frame-timeout 120` and `--frames 0` (unbounded), so a
+  plane stall there ends the receiver process after 120 s; the harness already treats a dead
+  receiver as a setup error (`Rx::alive`).
 
 ## Decision 1 (R4): the row identity is explicit, and one predicate carries every exception
 
