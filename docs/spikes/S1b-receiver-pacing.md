@@ -662,9 +662,9 @@ at 10,500 µs, `PUMP_STARVED` 66 ms), D-036 references first. Results
 
 ### D-043 run 1 (`RUN-D043-SENDER` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-04, kit `m1-172-gec655bb` — FAIL, attributed
 
-Sender `NomadMac1s-Mac-mini-4-20261204T182818Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, booted ~4 h,
+Sender `<host>-20261204T182818Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, booted ~4 h,
 the kit folder rsync'd to the Desktop and AirDropped to the second mini minutes before), receiver
-`nomad-mini-2s-Mac-Mini-20261204T182809Z-d043-receiver` (Apple-silicon mini "Mac18,5", 16 GB, NDI
+`<host>-20261204T182809Z-d043-receiver` (Apple-silicon mini "Mac18,5", 16 GB, NDI
 runtime 6.4.0.2, the kit's own arm64 oracle, source picked by exact name). Raw files in
 `results/d043-receiver-m4mini-20261204T182809Z-*` (report, results, receiver.log, log, ref,
 frames.csv.gz) and `results/d043-sender-m2mini-20261204T182818Z-*` (engine.log.gz, log, send-ref.log);
@@ -737,8 +737,8 @@ for a `read -t` timeout — now stamped from the clock.
 
 ### D-043 run 2 (`RUN-D043-SENDER` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-05, kit `m1-176-g2e91311` — FAIL (repeats 4 of cap 3 as frames; one 44.5 ms arrival gap), attributed
 
-Sender `NomadMac1s-Mac-mini-4-20261205T120453Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, screen left
-alone, both windows to DONE per BENCH.md §C), receiver `nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver`
+Sender `<host>-20261205T120453Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, screen left
+alone, both windows to DONE per BENCH.md §C), receiver `<host>-20261205T120446Z-d043-receiver`
 (Apple-silicon mini "Mac18,5", 16 GB, NDI runtime 6.4.0.2, the kit's own arm64 oracle, exact name;
 the run-1 file prefix `m4mini` is kept for that machine). Raw files in
 `results/d043-receiver-m4mini-20261205T120446Z-*` and `results/d043-sender-m2mini-20261205T120453Z-*`
@@ -805,7 +805,7 @@ rerun under the same hands-off rules.
 
 ### Reference run 7 (`RUN-LEAD-AB`): M2 Mac mini, 2026-12-05, kit `m1-178-gc1672dc`, the D-038 row at lead 1.0 then `+lead125` — the cliff read directly
 
-`NomadMac1s-Mac-mini-4-20261205T133907Z` (Aqua, M2 untouched, guard on at 10,500 µs in both rows,
+`<host>-20261205T133907Z` (Aqua, M2 untouched, guard on at 10,500 µs in both rows,
 `tc-pacer+pin`; Caleb's D-046 ruling: the cap counts frames). Raw files `results/m2-timing-m2mini-20261205T133907Z.{json,log}`,
 `results/s1b-frames-m2mini-20261205T133907Z-1080p59.94-A[-lead125].csv.gz`, and — new for this run — the
 two engine logs `results/s1b-engine-m2mini-20261205T133907Z-1080p59.94-A[-lead125].log.gz`, because the
@@ -873,9 +873,9 @@ from the `late paint:` and `carried` lines (kits from m1-176); earlier runs are 
 
 ### D-043 run 3 (`RUN-D043-SENDER-LEAD125` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-05, kit `m1-180-ge0345be`, lead 1.25 — **PASS**; D-043 closed
 
-Sender `NomadMac1s-Mac-mini-4-20261205T161708Z-d043-sender` (M2 mini, kit m1-180, Aqua, hands off,
+Sender `<host>-20261205T161708Z-d043-sender` (M2 mini, kit m1-180, Aqua, hands off,
 `tc-pacer+pin+lead125`: rt tc-pacer, pin, guard 10,500 µs, **begin-frame lead 1.25 periods** —
-`beginFrameLeadPeriods 1.25` in `sender.json`), receiver `nomad-mini-2s-Mac-Mini-20261205T161702Z-d043-receiver`
+`beginFrameLeadPeriods 1.25` in `sender.json`), receiver `<host>-20261205T161702Z-d043-receiver`
 (the second Apple-silicon mini "Mac18,5", NDI runtime 6.4.0.2, kit m1-176's oracle — the receiver side is
 unchanged since m1-176 — on Ethernet, **OBS quit**; exact-name match `NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT D043)`).
 Both windows reached DONE (receiver 16:28:15Z, sender 16:31:14Z). Raw files

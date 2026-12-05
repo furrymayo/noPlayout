@@ -5,9 +5,12 @@
 # Timing numbers from a gateway/SSH shell on a Mac with timer coalescing are not evidence; the
 # S1a harness runs this from a Terminal .command (scripts/m1-timing.command).
 # Pacing variants (ADR 0085, ADR 0087) pass through the environment: NOPLAYOUT_RT_POLICY=qos|
-# tc-pacer|tc-both (timing-thread policy, default qos) and NOPLAYOUT_CEF_PIN_FRAMES=1 (the
-# compositor pin). engine.log shows what each process got ("thread policy variant",
-# "compositor pin") and the pacer's 1 Hz selector line (held, stale, lock, cut-off, relocks).
+# tc-pacer|tc-both (timing-thread policy) and NOPLAYOUT_CEF_PIN_FRAMES=0|1 (the compositor
+# pin). Unset is the ENGINE's default (ADR 0109: tc-pacer + pin on macOS arm64, qos + no pin
+# elsewhere and in CI); a kit row that wants a specific profile exports both values. engine.log
+# shows what each process got ("thread policy variant", "compositor pin", the engine's
+# `timing profile:` line) and the pacer's 1 Hz selector line (held, stale, lock, cut-off, relocks).
+# Geometry: NOPLAYOUT_SIZE (default 1920x1080; ADR 0111) sets the channel and the dump crops.
 set -u
 cd "$(dirname "$0")/.."
 MODE=${1:-A}
@@ -25,7 +28,8 @@ export NOPLAYOUT_RENDERER_STATS=1
 # The dump starts with the output clock; the oracle drops the lead-in before the first readable
 # frame (the page loading), so dump 10 s more than asked.
 export NOPLAYOUT_DUMP_PAINTS="$D/dump" NOPLAYOUT_DUMP_FRAMES=$((FRAMES + 600))
-NOPLAYOUT_DUMP_CROP=$("$BIN/noplayout-oracle" --print-crops 1920x1080) || exit 2
+export NOPLAYOUT_SIZE="${NOPLAYOUT_SIZE:-1920x1080}"
+NOPLAYOUT_DUMP_CROP=$("$BIN/noplayout-oracle" --print-crops "$NOPLAYOUT_SIZE") || exit 2
 export NOPLAYOUT_DUMP_CROP
 E=$BIN/noplayout-engine
 PORT=${PORT:-18688}

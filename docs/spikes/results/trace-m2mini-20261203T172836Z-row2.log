@@ -2,7 +2,7 @@
 noplayout-engine: listening on http://127.0.0.1:18690
 [2m2026-12-03T17:32:58.481777Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"output process" [3mpid[0m[2m=[0m2422 [3mexe[0m[2m=[0m<kit>/bin/noplayout-output
 noplayout-output: channel 1 connected
-[2m2026-12-03T17:32:58.483951Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"output process" [3mpid[0m[2m=[0m2422 [3mhello[0m[2m=[0mOutput(OutputHello { proto: 4, version: "0.0.1", pid: 2422, token: "01a23cf76ef174fdac676c0911889a0c", epoch: Epoch { mono_ns: 3085249298583, utc_100ns: 17963191784838720 } })
+[2m2026-12-03T17:32:58.483951Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"output process" [3mpid[0m[2m=[0m2422 [3mhello[0m[2m=[0mOutput(OutputHello { proto: 4, version: "0.0.1", pid: 2422, token: "<redacted-token>", epoch: Epoch { mono_ns: 3085249298583, utc_100ns: 17963191784838720 } })
 [2m2026-12-03T17:32:58.483977Z[0m [32m INFO[0m [2mnoplayout_core::outputs[0m[2m:[0m output configured [3mndi[0m[2m=[0mSome(("NOPLAYOUT Main", FillAlpha, Unshaped))
 [2m2026-12-03T17:32:58.484249Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m2424 [3mexe[0m[2m=[0m<kit>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
 noplayout-output: pacer thread policy variant tc-pacer -> time-constraint (computation 4170 us)
@@ -13,7 +13,7 @@ noplayout-renderer: chromium switches: disable-background-networking, disable-co
 noplayout-renderer: channel 1 slot a up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100
 noplayout-renderer: compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on: run-all-compositor-stages-before-draw
 noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) off
-[2m2026-12-03T17:32:58.787967Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m2424 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 4, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 2424, token: "01a23cf76ef3759493ed6cbdb952c5cf" })
+[2m2026-12-03T17:32:58.787967Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m2424 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 4, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 2424, token: "<redacted-token>" })
 [2m2026-12-03T17:32:58.812596Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m program page configured [3mslot[0m[2m=[0m"a" [3mactive[0m[2m=[0mtrue [3minc[0m[2m=[0m1 [3mring[0m[2m=[0mnp0753822d15-1-1
 [2m2026-12-03T17:32:58.815754Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m starting the standby renderer [3mslot[0m[2m=[0m"b"
 [2m2026-12-03T17:32:58.816134Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m NDI runtime [3mr[0m[2m=[0mFound { version: "NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0" }
@@ -25,7 +25,7 @@ noplayout-renderer: begin-frame thread policy variant tc-pacer -> elevated class
 noplayout-renderer: channel 1 slot b up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100
 noplayout-renderer: compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on: run-all-compositor-stages-before-draw
 noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) off
-[2m2026-12-03T17:32:58.972491Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m2435 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 4, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 2435, token: "01a23cf7703f756087df912e50f8943c" })
+[2m2026-12-03T17:32:58.972491Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m2435 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 4, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 2435, token: "<redacted-token>" })
 [2m2026-12-03T17:32:58.974963Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m program page configured [3mslot[0m[2m=[0m"b" [3mactive[0m[2m=[0mfalse [3minc[0m[2m=[0m2 [3mring[0m[2m=[0mnp0753822d15-1-2
 [2m2026-12-03T17:32:58.975503Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m standby renderer up; rebuilding [3minc[0m[2m=[0m2 [3mslot[0m[2m=[0m"b"
 noplayout-renderer: program page http://127.0.0.1:18690/host/renderer.html?channel=1&role=program mode A standby

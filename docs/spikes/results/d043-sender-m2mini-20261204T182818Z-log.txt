@@ -1,4 +1,4 @@
-noPlayout D-043 sender: /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261204T182818Z-d043-sender
+noPlayout D-043 sender: /Users/Shared/noplayout-kit-m2/results/<host>-20261204T182818Z-d043-sender
 kit: m1-172-gec655bb aarch64-apple-darwin; session: Aqua; Mac14,3 27.2.1
 sources this machine will advertise: "NOPLAYOUT D043 Reference" (phase 1), then "NOPLAYOUT D043" (phase 2)
 start RUN-D043-RECEIVER.command on the other Mac FIRST; it waits for these names.

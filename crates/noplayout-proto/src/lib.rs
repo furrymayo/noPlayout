@@ -169,6 +169,74 @@ impl Format {
         rate_num: 60000,
         rate_den: 1001,
     };
+
+    pub const UHD2160P5994: Format = Format {
+        width: 3840,
+        height: 2160,
+        rate_num: 60000,
+        rate_den: 1001,
+    };
+
+    /// Dev/harness override of the channel rate: `50` or `60000/1001`. A bad value is reported
+    /// as a warning and ignored (the rate stays 59.94), as it always was.
+    pub const ENV_RATE: &'static str = "NOPLAYOUT_RATE";
+    /// Dev/harness override of the channel geometry (ADR 0111): unset or empty is 1920×1080;
+    /// `1920x1080` or `3840x2160` (trimmed, lowercase `x`) is accepted; anything else is an
+    /// error, never a silent 1080p. The settings store (M4) replaces both knobs for operators.
+    pub const ENV_SIZE: &'static str = "NOPLAYOUT_SIZE";
+    /// The geometries the eight formats of PLAN §2.10.1 use, as `WxH`.
+    pub const SUPPORTED_SIZES: &'static [&'static str] = &["1920x1080", "3840x2160"];
+
+    /// The one parser behind [`Self::ENV_RATE`] and [`Self::ENV_SIZE`] (ADR 0111): the engine,
+    /// the output process and any harness resolve the channel format through this function, so
+    /// no process can disagree about what a value means. Pure: the caller reads the environment
+    /// and logs the returned warnings. Returns the resolved format and the warnings (rate junk);
+    /// an unsupported size is an error the caller must refuse to start on.
+    pub fn with_overrides(
+        rate: Option<&str>,
+        size: Option<&str>,
+    ) -> Result<(Format, Vec<String>), FormatOverrideError> {
+        let mut f = Format::HD1080P5994;
+        let mut warnings = Vec::new();
+        if let Some(size) = size.map(str::trim).filter(|s| !s.is_empty()) {
+            (f.width, f.height) =
+                parse_supported_size(size).ok_or_else(|| FormatOverrideError::UnsupportedSize {
+                    var: Self::ENV_SIZE,
+                    value: size.to_owned(),
+                })?;
+        }
+        if let Some(v) = rate {
+            let v = v.trim();
+            let (n, d) = v.split_once('/').unwrap_or((v, "1"));
+            match (n.parse::<u32>(), d.parse::<u32>()) {
+                (Ok(n), Ok(d)) if n > 0 && d > 0 => (f.rate_num, f.rate_den) = (n, d),
+                _ => warnings.push(format!(
+                    "ignoring a bad {}={v:?} (use 50 or 60000/1001); rate stays {}/{}",
+                    Self::ENV_RATE,
+                    f.rate_num,
+                    f.rate_den
+                )),
+            }
+        }
+        Ok((f, warnings))
+    }
+}
+
+/// `WxH` for one of [`Format::SUPPORTED_SIZES`], exactly (lowercase `x`, no padding).
+fn parse_supported_size(s: &str) -> Option<(u32, u32)> {
+    if !Format::SUPPORTED_SIZES.contains(&s) {
+        return None;
+    }
+    let (w, h) = s.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
+}
+
+/// Why a format override was refused (ADR 0111). Only the size can be refused: a bad rate is a
+/// warning, as before.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FormatOverrideError {
+    #[error("{var}={value:?} is not a supported size: use 1920x1080 or 3840x2160")]
+    UnsupportedSize { var: &'static str, value: String },
 }
 
 /// How the renderer is paced (PLAN §5.2).
@@ -630,5 +698,96 @@ mod tests {
         let err = old.check("t0k3n").unwrap_err();
         assert!(matches!(err, HelloError::ProtoMismatch { .. }));
         assert!(err.to_string().contains("mixed"), "plain message: {err}");
+    }
+
+    // ADR 0111: the one format parser behind `NOPLAYOUT_RATE` / `NOPLAYOUT_SIZE`.
+    fn fmt(w: u32, h: u32, n: u32, d: u32) -> Format {
+        Format {
+            width: w,
+            height: h,
+            rate_num: n,
+            rate_den: d,
+        }
+    }
+
+    #[test]
+    fn format_overrides_unset_is_1080p5994() {
+        let (f, warnings) = Format::with_overrides(None, None).unwrap();
+        assert_eq!(f, Format::HD1080P5994);
+        assert!(warnings.is_empty());
+        // An empty or blank size is "unset", never an error.
+        assert_eq!(
+            Format::with_overrides(None, Some("")).unwrap().0,
+            Format::HD1080P5994
+        );
+        assert_eq!(
+            Format::with_overrides(None, Some("  ")).unwrap().0,
+            Format::HD1080P5994
+        );
+    }
+
+    #[test]
+    fn format_overrides_accept_each_supported_size() {
+        assert_eq!(
+            Format::with_overrides(None, Some("1920x1080")).unwrap().0,
+            fmt(1920, 1080, 60000, 1001)
+        );
+        assert_eq!(
+            Format::with_overrides(None, Some("3840x2160")).unwrap().0,
+            Format::UHD2160P5994
+        );
+        // Trimmed.
+        assert_eq!(
+            Format::with_overrides(None, Some(" 3840x2160\n"))
+                .unwrap()
+                .0,
+            Format::UHD2160P5994
+        );
+    }
+
+    #[test]
+    fn format_overrides_reject_every_other_size() {
+        for bad in [
+            "1280x720",
+            "3840X2160x",
+            "abc",
+            "0x0",
+            "3840X2160",
+            "1920x1080p",
+            "1920 x 1080",
+        ] {
+            let err = Format::with_overrides(None, Some(bad)).unwrap_err();
+            assert!(
+                matches!(err, FormatOverrideError::UnsupportedSize { .. }),
+                "{bad}: {err:?}"
+            );
+            let msg = err.to_string();
+            assert!(msg.contains("NOPLAYOUT_SIZE"), "{msg}");
+            assert!(
+                msg.contains("1920x1080") && msg.contains("3840x2160"),
+                "{msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn format_overrides_combine_size_and_rate() {
+        let (f, warnings) = Format::with_overrides(Some("50"), Some("3840x2160")).unwrap();
+        assert_eq!(f, fmt(3840, 2160, 50, 1));
+        assert!(warnings.is_empty());
+        let (f, _) = Format::with_overrides(Some("30000/1001"), Some("1920x1080")).unwrap();
+        assert_eq!(f, fmt(1920, 1080, 30000, 1001));
+    }
+
+    #[test]
+    fn format_overrides_rate_junk_warns_and_is_ignored() {
+        for junk in ["abc", "0/1", "60000/0", "", "50/"] {
+            let (f, warnings) = Format::with_overrides(Some(junk), None).unwrap();
+            assert_eq!(f, Format::HD1080P5994, "{junk}");
+            assert_eq!(warnings.len(), 1, "{junk}: {warnings:?}");
+            assert!(warnings[0].contains("NOPLAYOUT_RATE"), "{}", warnings[0]);
+        }
+        // Rate junk never rescues a bad size, and a bad size is an error before the warning.
+        assert!(Format::with_overrides(Some("abc"), Some("1280x720")).is_err());
     }
 }

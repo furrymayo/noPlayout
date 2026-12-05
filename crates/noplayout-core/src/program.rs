@@ -18,19 +18,42 @@ pub fn drive_mode_from_env() -> DriveMode {
 }
 
 /// Dev/harness override of the channel rate, `NOPLAYOUT_RATE=50` or `60000/1001` (the output
-/// process reads the same variable). Until channels have a configured format (M2), 1080p59.94.
-pub const ENV_RATE: &str = "NOPLAYOUT_RATE";
+/// process reads the same variable through the same parser). Until channels have a configured
+/// format (the M4 settings store), 1080p59.94.
+pub const ENV_RATE: &str = Format::ENV_RATE;
+/// Dev/harness override of the channel geometry, `NOPLAYOUT_SIZE=1920x1080` or `3840x2160`
+/// (ADR 0111). Unset is 1080p; anything else refuses to start. The output process reads the
+/// same variable through the same parser; the renderer gets the result in `RendererConfig`.
+pub const ENV_SIZE: &str = Format::ENV_SIZE;
 
-pub fn format_from_env() -> noplayout_proto::Format {
-    let mut f = noplayout_proto::Format::HD1080P5994;
-    if let Ok(v) = std::env::var(ENV_RATE) {
-        let (n, d) = v.split_once('/').unwrap_or((&v, "1"));
-        match (n.parse::<u32>(), d.parse::<u32>()) {
-            (Ok(n), Ok(d)) if n > 0 && d > 0 => (f.rate_num, f.rate_den) = (n, d),
-            _ => tracing::warn!("ignoring a bad {ENV_RATE}={v}"),
-        }
+/// The engine could not resolve the channel format from the environment (ADR 0111): an
+/// unsupported `NOPLAYOUT_SIZE`. The engine refuses to start rather than air 1080p under a
+/// 2160p label.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FormatEnvError {
+    // Not `#[from]`/`#[source]`: anyhow's `{:#}` would print the inner message a second time.
+    #[error("refusing to start: {0}")]
+    Size(noplayout_proto::FormatOverrideError),
+}
+
+/// The channel format from `NOPLAYOUT_RATE` and `NOPLAYOUT_SIZE` (M4 C0 reconciles the settings
+/// store with this function; it stays the one place the engine resolves a format from the
+/// environment). Rate junk is warned about and ignored; a bad size is an error.
+pub fn format_from_env() -> Result<Format, FormatEnvError> {
+    format_from_vars(std::env::var(ENV_RATE).ok(), std::env::var(ENV_SIZE).ok())
+}
+
+/// [`format_from_env`] on given values, for tests and callers that already read the environment.
+pub fn format_from_vars(
+    rate: Option<String>,
+    size: Option<String>,
+) -> Result<Format, FormatEnvError> {
+    let (f, warnings) =
+        Format::with_overrides(rate.as_deref(), size.as_deref()).map_err(FormatEnvError::Size)?;
+    for w in warnings {
+        tracing::warn!("{w}");
     }
-    f
+    Ok(f)
 }
 
 /// Mode-A begin-frame lead as a multiple of the frame period (PLAN §5.2 "one frame to start;
@@ -172,6 +195,40 @@ mod tests {
         assert_eq!(super::lead_ns_from(Some("0"), p), d);
         assert_eq!(super::lead_ns_from(Some("-1"), p), d);
         assert_eq!(super::lead_ns_from(Some("two"), p), d);
+    }
+
+    /// ADR 0111: the engine's format comes from the one proto parser; an unsupported
+    /// `NOPLAYOUT_SIZE` is a refusal to start with a plain message, rate junk a warning.
+    #[test]
+    fn format_from_vars_refuses_a_bad_size_and_keeps_rate_semantics() {
+        use noplayout_proto::Format;
+        assert_eq!(
+            super::format_from_vars(None, None).unwrap(),
+            Format::HD1080P5994
+        );
+        assert_eq!(
+            super::format_from_vars(None, Some("3840x2160".into())).unwrap(),
+            Format::UHD2160P5994
+        );
+        let f = super::format_from_vars(Some("50".into()), Some("3840x2160".into())).unwrap();
+        assert_eq!(
+            (f.width, f.height, f.rate_num, f.rate_den),
+            (3840, 2160, 50, 1)
+        );
+        // Rate junk: warned (tracing), ignored.
+        assert_eq!(
+            super::format_from_vars(Some("abc".into()), None).unwrap(),
+            Format::HD1080P5994
+        );
+        for bad in ["1280x720", "3840X2160x", "abc", "0x0"] {
+            let err = super::format_from_vars(None, Some(bad.into())).unwrap_err();
+            let msg = err.to_string();
+            assert!(msg.contains("NOPLAYOUT_SIZE") && msg.contains(bad), "{msg}");
+            assert!(
+                msg.contains("1920x1080") && msg.contains("3840x2160"),
+                "{msg}"
+            );
+        }
     }
 
     #[test]

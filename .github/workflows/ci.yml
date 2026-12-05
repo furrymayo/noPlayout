@@ -138,6 +138,14 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo xtask licences
 
+      # ADR 0112: tracked evidence (docs/, scripts/, .gz payloads included) carries no launch
+      # token, machine name, user path or private address. Fail-closed: any finding fails the lane.
+      - name: Evidence scan (ADR 0112)
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m unittest discover -s scripts/tests
+          python3 scripts/evidence-scan.py
+
       # A fresh macOS runner's first launch of the just-built CEF bundle takes ~8-11 s (seen on
       # macos-x64), against the renderer's 10 s hello deadline; launches after it take < 2 s.
       # One untimed launch first, so the self-test measures the bundle, not the first-launch

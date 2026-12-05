@@ -20,17 +20,28 @@
 # S1B_MODE (A|B, the mode for the eight-format pass; default A), S1B_VARIANTS (space-separated
 # pacing variants to run every S1b row under, ADR 0085/0087, the same tokens as the M1 kit's
 # S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with optional `+pin` and `+noguard` (ADR 0106: the
-# CEF pump guard is on by default, `+noguard` turns it off for an A/B, `+guard` is the explicit on); default `tc-pacer+pin`, the variant S1a run 3 chose (0 slot skips, 0 timecode in all 8 rows; the engine's own default stays `qos`, not decided here); `S1B_VARIANTS=qos` runs the
-# engine's defaults; e.g. `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and
-# records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuardUs` per row; S7b and the fault check always run the
-# default variant and say so), SKIP_S1B=1, SKIP_FORMATS=1 (only the four A/B rows), S1B_ROWS=d038
-# (only the D-038 row, 1080p59.94 A, of the A/B block: a variant A/B on that row), SKIP_S7B=1,
-# SKIP_S3=1, SKIP_FAULTS=1, S7B_RUNS (default 20), S7B_KINDS (comma list, e.g. K1,K5; default
-# all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30), S3_CHANNELS (default "1 2 4"), REFERENCE=1 (only on the reference machine,
-# D-020: verdicts against the fail lines instead of "provisional"; refused outside an Aqua
-# session), KEEP_TMP=1.
-# With the defaults it loads the machine for about 2 h 30 min (S1b 4 × 10 min + 8 × 10 min,
-# S7b about 35 min, S3 and the fault check about 10 min). Run it between shows only.
+# CEF pump guard is on by default, `+noguard` turns it off for an A/B, `+guard` is the explicit
+# on), or `default` = the ENGINE's own profile with both variables unset (ADR 0109: tc-pacer +
+# pin on macOS arm64; the row records what the engine log says it ran). An explicit token
+# exports BOTH NOPLAYOUT_RT_POLICY and NOPLAYOUT_CEF_PIN_FRAMES (`qos` = rt qos AND pin 0),
+# because unset no longer means qos/pin-off. Default `tc-pacer+pin`, the first-air profile; e.g.
+# `S1B_VARIANTS="qos qos+pin tc-pacer+pin"` triples the S1b time and records `variant`,
+# `rtPolicy`, `cefPin`, `cefPumpGuardUs` and the engine's `timingProfile` per row; S7b and the
+# fault check always run the engine default and record it from the engine logs), SKIP_S1B=1,
+# SKIP_FORMATS=1 (only the four A/B rows), S1B_ROWS=d038 (only the D-038 row, 1080p59.94 A, of
+# the A/B block: a variant A/B on that row) or S1B_ROWS=formats (no A/B block: the eight formats
+# only, RUN-FORMATS.command), SKIP_S7B=1, SKIP_S3=1, SKIP_FAULTS=1, S7B_RUNS (default 20),
+# S7B_KINDS (comma list, e.g. K1,K5; default all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30),
+# S3_CHANNELS (default "1 2 4"), REFERENCE=1 (only on the reference machine, D-020: verdicts
+# against the fail lines instead of "provisional"; refused outside an Aqua session), KEEP_TMP=1.
+# Geometry (ADR 0111): every S1b row exports NOPLAYOUT_SIZE (1920x1080 or 3840x2160) to the
+# engine and `--size` to the receiver, and records the requested and the RECEIVED geometry; a
+# row whose received geometry differs is `pass:false`, `invalid:"geometry mismatch"`, never a
+# pass. Every results folder is per run (results/<host>-<UTC>/): a failed attempt is never
+# overwritten by the next one. Engine logs of S7b are kept beside s7b.json.
+# With the defaults it loads the machine for about 2 h 40 min (S1b 4 × 10 min + 8 × 10 min with
+# the 2160p references, S7b about 35 min, S3 and the fault check about 10 min). Run it between
+# shows only.
 # TODO(M6): Windows and Linux equivalents (their timing rows are `pending (D-019)` until the
 # post-air phase; see STATUS.md).
 set -u
@@ -77,6 +88,30 @@ MACHINE=$(printf '{"model":%s,"cpu":%s,"memBytes":%s,"os":%s,"build":%s,"session
 echo "machine: $MACHINE"
 TIMER=$("$BIN/noplayout-output" --bench-timer)
 echo "timer: $TIMER"
+KITV=$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)
+# A top-level or unique-keyed scalar/array field of a one-line report (first occurrence).
+jv() { printf '%s' "$2" | grep -o "\"$1\":\(\[[^]]*\]\|\"[^\"]*\"\|[^,}]*\)" | head -1 | sed "s/^\"$1\"://"; }
+# The effective timing profile from engine logs (ADR 0109): the engine's own
+# `timing profile: rt=<v> (<default|explicit>) pin=<v> (<default|explicit>)` line, one per child
+# launch; distinct values joined with `;`, `unknown` when no log carries it. Read, never assumed.
+EXPECTED_PROFILE="rt=tc-pacer (default) pin=1 (default)"
+profile_from_logs() { # <engine.log…>
+  local p
+  p=$(cat "$@" 2>/dev/null | grep -ao 'timing profile: rt=[^ ]* ([a-z]*) pin=[^ ]* ([a-z]*)' | sed 's/^timing profile: //' | sort -u | paste -sd';' -)
+  if [ -n "$p" ]; then printf '%s' "$p"; else printf 'unknown'; fi
+}
+# "first-air profile (engine default, ADR 0109): rt=tc-pacer pin=1" when the logs say exactly
+# that; otherwise what they said (or unknown), labelled so.
+profile_line() { # <profile string>
+  if [ "$1" = "$EXPECTED_PROFILE" ]; then
+    printf 'first-air profile (engine default, ADR 0109): rt=tc-pacer pin=1'
+  else
+    printf 'timing profile from the engine logs: %s (NOT the first-air default %s)' "$1" "$EXPECTED_PROFILE"
+  fi
+}
+profile_json() { # <profile string> -> {"timingProfile":…,"expected":…,"firstAirProfile":bool}
+  printf '{"timingProfile":%s,"expected":%s,"firstAirProfile":%s}' "$(json_str "$1")" "$(json_str "$EXPECTED_PROFILE")" "$([ "$1" = "$EXPECTED_PROFILE" ] && echo true || echo false)"
+}
 
 # --- NDI runtime ------------------------------------------------------------------------------
 # The receiver prints the runtime version or the skipped: line; without a runtime S1b, S7b and
@@ -90,32 +125,44 @@ esac
 NDI_VERSION=$(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1 | sed 's/NDI runtime //')
 
 # --- Alpha round-trip reference (D-036, ADR 0103) -------------------------------------------
-# For each layout / fill / rate the S1b rows and the fault check use: `noplayout-oracle
-# send-ref` (the ideal ramp, no noPlayout output code) is received by `noplayout-oracle receive`
-# on this machine, 300 judged frames at 1080p, and the report goes to ref-<layout>-<fill>-<rate
-# with / as _>.json. The reference run's own verdict is informational (its sender is not under
-# test): its arrivalGaps / frames rows are reported, never judged; only its alpha round trip
-# is used, by every row below. Without a reference a row judges the round trip absolutely and
-# its report says so (alphaRoundTripMode).
+# For each layout / fill / rate / geometry the S1b rows and the fault check use:
+# `noplayout-oracle send-ref` (the ideal ramp, no noPlayout output code) is received by
+# `noplayout-oracle receive` on this machine, 300 judged frames at the row's geometry, and the
+# report goes to ref-<layout>-<fill>-<rate with / as _>.json at 1080p (the name the fault check's
+# NOPLAYOUT_ALPHA_REF_DIR lookup expects) and ref-…-3840x2160.json at 2160p. The reference run's
+# own verdict is informational (its sender is not under test): its arrivalGaps / frames rows are
+# reported, never judged; only its alpha round trip is used, by every row below. Without a
+# reference a row judges the round trip absolutely and its report says so (alphaRoundTripMode);
+# a reference of another geometry is refused by the receiver, so each size has its own.
 ALPHA_REFS='"skipped"'
-alpha_ref_file() { echo "$OUT/ref-$1-$2-${3//\//_}.json"; } # <layout> <fill> <rate>
+alpha_ref_file() { # <layout> <fill> <rate> [size]
+  local size=${4:-1920x1080} suffix=""
+  [ "$size" = 1920x1080 ] || suffix="-$size"
+  echo "$OUT/ref-$1-$2-${3//\//_}$suffix.json"
+}
+# Which S1b rows run (S1B_ROWS: all | d038 | formats; SKIP_FORMATS=1 drops the formats pass),
+# so the references cover exactly them.
+S1B_ROWS=${S1B_ROWS:-all}
+AB_BLOCK=1; FORMATS_PASS=1
+case "$S1B_ROWS" in formats) AB_BLOCK=0 ;; esac
+[ "${SKIP_FORMATS:-0}" != 1 ] || FORMATS_PASS=0
 if [ "$NDI_OK" = 1 ] && { [ "${SKIP_S1B:-0}" != 1 ] || [ "${SKIP_FAULTS:-0}" != 1 ]; }; then
   refs=()
-  ref_run() { # <layout> <fill> <rate>
-    local layout=$1 fill=$2 rate=$3 file log name fifo spid rc R maxerr bystep fails
-    file=$(alpha_ref_file "$layout" "$fill" "$rate")
+  ref_run() { # <layout> <fill> <rate> [size]
+    local layout=$1 fill=$2 rate=$3 size=${4:-1920x1080} file log name fifo spid rc R maxerr bystep fails
+    file=$(alpha_ref_file "$layout" "$fill" "$rate" "$size")
     log="${file%.json}.log"
     name="NOPLAYOUT Reference $$"
-    echo "reference: $layout $fill $rate, 300 judged frames at 1080p"
+    echo "reference: $layout $fill $rate $size, 300 judged frames"
     # The sender runs until its stdin ends: a FIFO held open on fd 7 for the receiver's run.
     fifo="$TMPDIR/ref-stdin"
     rm -f "$fifo"; mkfifo "$fifo"
     "$BIN/noplayout-oracle" send-ref --name "$name" --layout "$layout" --fill "$fill" --rate "$rate" \
-      --size 1920x1080 --frames 0 <"$fifo" >>"$log" 2>&1 &
+      --size "$size" --frames 0 <"$fifo" >>"$log" 2>&1 &
     spid=$!
     exec 7>"$fifo"
     "$BIN/noplayout-oracle" receive --name "$name" --layout "$layout" --fill "$fill" --mode A --rate "$rate" \
-      --size 1920x1080 --frames 300 --warmup 120 --find-timeout 30 --lead-in-timeout 30 --frame-timeout 15 \
+      --size "$size" --frames 300 --warmup 120 --find-timeout 30 --lead-in-timeout 30 --frame-timeout 15 \
       >"$file" 2>>"$log"
     rc=$?
     exec 7>&-
@@ -128,14 +175,26 @@ if [ "$NDI_OK" = 1 ] && { [ "${SKIP_S1B:-0}" != 1 ] || [ "${SKIP_FAULTS:-0}" != 
     maxerr=$(printf '%s' "$R" | sed -n 's/.*"alphaRoundTripMaxErr":\([-0-9.e+]*\).*/\1/p'); [ -n "$maxerr" ] || maxerr=null
     bystep=$(printf '%s' "$R" | sed -n 's/.*"alphaRoundTripByStep":\(\[[^]]*\]\).*/\1/p'); [ -n "$bystep" ] || bystep=null
     fails=$(printf '%s' "$R" | sed -n 's/.*"failures":\(\[[^]]*\]\).*/\1/p'); [ -n "$fails" ] || fails=null
-    echo "reference: $layout $fill $rate: alpha round trip max $maxerr LSB; receiver rows (informational): $fails"
-    refs+=("{\"layout\":\"$layout\",\"fill\":\"$fill\",\"rate\":\"$rate\",\"maxErr\":$maxerr,\"byStep\":$bystep,\"informationalFailures\":$fails,\"receiveExit\":$rc,\"path\":$(json_str "$file")}")
+    echo "reference: $layout $fill $rate $size: alpha round trip max $maxerr LSB; receiver rows (informational): $fails"
+    refs+=("{\"layout\":\"$layout\",\"fill\":\"$fill\",\"rate\":\"$rate\",\"size\":\"$size\",\"maxErr\":$maxerr,\"byStep\":$bystep,\"informationalFailures\":$fails,\"receiveExit\":$rc,\"path\":$(json_str "$file")}")
   }
-  # S1b rows are Fill+Alpha Unshaped at the four rates (two without the formats pass); the
-  # fault check's cases are FILL + KEY at 59.94 (Shaped, the default, and Unshaped).
-  ref_rates="60000/1001 50"
-  [ "${SKIP_S1B:-0}" != 1 ] && [ "${SKIP_FORMATS:-0}" != 1 ] && ref_rates="$ref_rates 30000/1001 25"
-  for rate in $ref_rates; do ref_run fill-alpha unshaped "$rate"; done
+  # S1b rows are Fill+Alpha Unshaped: the A/B block at 59.94 (and 50) at 1080p, the formats
+  # pass at the four rates at both geometries; the fault check's cases are FILL + KEY at 59.94
+  # 1080p (Shaped, the default, and Unshaped).
+  if [ "${SKIP_S1B:-0}" != 1 ]; then
+    if [ "$AB_BLOCK" = 1 ]; then
+      ab_rates="60000/1001 50"
+      [ "$S1B_ROWS" = d038 ] && ab_rates="60000/1001"
+      for rate in $ab_rates; do ref_run fill-alpha unshaped "$rate" 1920x1080; done
+    fi
+    if [ "$FORMATS_PASS" = 1 ]; then
+      for size in 1920x1080 3840x2160; do
+        for rate in 60000/1001 50 30000/1001 25; do
+          [ -s "$(alpha_ref_file fill-alpha unshaped "$rate" "$size")" ] || ref_run fill-alpha unshaped "$rate" "$size"
+        done
+      done
+    fi
+  fi
   if [ "${SKIP_FAULTS:-0}" != 1 ]; then
     ref_run fill-key unshaped 60000/1001
     ref_run fill-key shaped 60000/1001
@@ -146,70 +205,106 @@ elif [ "$NDI_OK" != 1 ]; then
 fi
 
 # --- S1b: pacing through the real renderer, NDI and the receiver ----------------------------
-# Row order (PLAN §5.6): A and B at 59.94 and 50 (10 min each), then the eight formats in
-# S1B_MODE. Formats are rates here: 1080p/2160p geometry is M4's settings store (TODO(M4): the
-# channel format is 1080p until then, so the 2160p rows run at 1080p geometry and say so).
+# Row order (PLAN §5.6): A and B at 59.94 and 50 (10 min each) at 1080p, then the eight formats
+# in S1B_MODE at their real geometry (ADR 0111: NOPLAYOUT_SIZE to the engine, `--size` to the
+# receiver; the receiver's `resolution` row and this script's geometry check both fail a row
+# that did not arrive at the requested geometry). The settings store (M4) replaces the knob for
+# operators; the eight formats stay the harness's.
 S1B="[]"
-# Pacing variants (ADR 0085, ADR 0087, ADR 0104). A token is `<rt-policy>[+pin][+guard|+noguard][+lead<NNN>]`; the mapping to
+# Pacing variants (ADR 0085, ADR 0087, ADR 0104, ADR 0109). A token is
+# `<rt-policy>[+pin][+guard|+noguard][+lead<NNN>]` or `default`; the mapping to
 # NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US / NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS
 # (`+lead<NNN>` = begin-frame lead N.NN periods; default 1.25 since ADR 0107 / D-047, `+lead100` the old value; RUN-LEAD-AB.command) is the twin of the S1A_VARIANTS loop in
 # m1-timing.command (kept in step by hand: four lines are smaller than a shared helper the kit
-# would have to ship). S7b and the fault check run the default variant (both variables unset:
-# `qos`, no pin) and record it as `variant`/`rtPolicy`/`cefPin` beside their results.
-DEFAULT_VARIANT='"variant":"qos","rtPolicy":"qos","cefPin":false'
+# would have to ship). An explicit token exports both NOPLAYOUT_RT_POLICY and
+# NOPLAYOUT_CEF_PIN_FRAMES (unset is the engine's default since ADR 0109, not qos/pin-off);
+# `default` leaves both unset and the row records what the engine log says. S7b and the fault
+# check run the engine default (both variables unset) and record the engine's `timing profile:`
+# line beside their results.
+DEFAULT_VARIANT='"variant":"engine-default"'
 if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   rows=()
-  s1b_row() { # <mode> <rate> <label> [geometry note]; reads variant, rt, pin from the loop below
-    local mode=$1 rate=$2 label=$3 note=${4:-}
+  s1b_row() { # <mode> <rate> <label> <size>; reads variant, rt, pin, guard, lead from the loop below
+    local mode=$1 rate=$2 label=$3 size=$4
     local n=${FRAMES:-}
     if [ -z "$n" ]; then
       case "$rate" in
         60000/1001) n=35964 ;; 50) n=30000 ;; 30000/1001) n=17982 ;; 25) n=15000 ;; *) n=30000 ;;
       esac
     fi
-    # The row's alpha round-trip reference (D-036); none → the row judges it absolutely.
+    # The row's alpha round-trip reference (D-036) at the row's geometry; none → absolute.
     local ref alpha_mode="absolute (no reference)"
-    ref=$(alpha_ref_file fill-alpha unshaped "$rate")
+    ref=$(alpha_ref_file fill-alpha unshaped "$rate" "$size")
     if [ -s "$ref" ]; then alpha_mode="differential: ${ref##*/}"; else ref=""; fi
-    echo "s1b: $label mode $mode rate $rate, $n frames, variant $variant (rt $rt, pin $pin, pump guard $guard us, begin-frame lead $lead periods)${note:+ ($note)}, alpha round trip $alpha_mode"
-    export NOPLAYOUT_RATE=$rate NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
+    echo "s1b: $label mode $mode rate $rate size $size, $n frames, variant $variant (rt ${rt:-engine default}, pin ${pin:-engine default}, pump guard $guard us, begin-frame lead $lead periods), alpha round trip $alpha_mode"
+    export NOPLAYOUT_RATE=$rate NOPLAYOUT_SIZE=$size NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
+    if [ "$variant" = default ]; then
+      unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
+    else
+      export NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin
+    fi
     # S1b rows are first-air judgments (D-038, ADR 0104: A 59.94 at the receiver on macOS arm64
-    # may show up to 3 attributed repeats per 10 min); the fault check below keeps zero.
+    # may show up to 3 attributed repeats per 10 min; D-038's exception is that row's alone, ADR
+    # 0104 / R4: the judge carries the row identity); the fault check below keeps zero.
     export NOPLAYOUT_ORACLE_FIRST_AIR=1
     local R
     R=$(PORT=18690 NDI_LAYOUT=fill-alpha ALPHA_REF="$ref" bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
-    unset NOPLAYOUT_RATE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS NOPLAYOUT_ORACLE_FIRST_AIR
+    unset NOPLAYOUT_RATE NOPLAYOUT_SIZE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS NOPLAYOUT_ORACLE_FIRST_AIR
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":\"$rt\",\"cefPin\":$([ "$pin" = 1 ] && echo true || echo false),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"geometryNote\":$(json_str "$note"),\"report\":$R}")
     # A row dir per judged row. The A/B block and the formats block both judge 1080p50 A: with
     # the same name `mv` nests the second run inside the first (kit run 20261203T023049Z:
     # s1b-1080p50-A-…/np-ndi-oracle-A), so a repeated name gets a `-2`, `-3`… suffix.
     local rowdir="$OUT/s1b-${label// /_}-$mode-$variant" k=2
     while [ -e "$rowdir" ]; do rowdir="$OUT/s1b-${label// /_}-$mode-$variant-$k"; k=$((k + 1)); done
     mv "$TMPDIR/np-ndi-oracle-$mode" "$rowdir" 2>/dev/null
+    # What the row actually was: the received geometry and runtime from the receiver's report,
+    # the timing profile from the engine's log (ADR 0109), the kit and the session. A row whose
+    # received geometry is not the requested one is `pass:false` with `invalid:"geometry
+    # mismatch"`, whatever the report's own verdict says: an HD surrogate never counts as UHD.
+    local rw rh received pass invalid profile ndi
+    rw=$(jv width "$R"); rh=$(jv height "$R")
+    if [ -n "$rw" ] && [ -n "$rh" ]; then received="${rw}x${rh}"; else received=""; fi
+    pass=$(jv pass "$R"); [ "$pass" = true ] || pass=false
+    invalid=null
+    if [ "$received" != "$size" ]; then
+      pass=false; invalid='"geometry mismatch"'
+      echo "s1b: $label: received geometry ${received:-none} is not the requested $size: pass:false (geometry mismatch)"
+    fi
+    profile=$(profile_from_logs "$rowdir/engine.log")
+    ndi=$(jv runtimeVersion "$R"); [ -n "$ndi" ] || ndi=null
+    echo "s1b: $label: pass $pass, requested $size, received ${received:-none}, timing profile $profile"
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(case "$pin" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
-    rt=${variant%%+*}
-    pin=0 guard=10500 lead=1.25
-    case "$variant" in *+pin*) pin=1 ;; esac
+    if [ "$variant" = default ]; then
+      rt="" pin=""
+    else
+      rt=${variant%%+*}
+      pin=0
+      case "$variant" in *+pin*) pin=1 ;; esac
+    fi
+    guard=10500 lead=1.25
     case "$variant" in *+noguard*) guard=0 ;; esac
     # `+lead100` → 1.00 periods (three digits: units, hundredths); the engine rejects anything outside 0.5–1.4.
     case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
-    for rate in 60000/1001 50; do
-      for mode in A B; do
-        # S1B_ROWS=d038: only the D-038 first-air row (1080p59.94 A) of the A/B block, for a
-        # variant A/B on that row alone (RUN-S1B-GUARD-AB.command; pair with SKIP_FORMATS=1).
-        case "${S1B_ROWS:-all}" in d038) [ "$rate $mode" = "60000/1001 A" ] || continue ;; esac
-        s1b_row "$mode" "$rate" "1080p${rate%%/*}"
+    if [ "$AB_BLOCK" = 1 ]; then
+      for rate in 60000/1001 50; do
+        for mode in A B; do
+          # S1B_ROWS=d038: only the D-038 first-air row (1080p59.94 A) of the A/B block, for a
+          # variant A/B on that row alone (RUN-S1B-GUARD-AB.command; pair with SKIP_FORMATS=1).
+          case "$S1B_ROWS" in d038) [ "$rate $mode" = "60000/1001 A" ] || continue ;; esac
+          s1b_row "$mode" "$rate" "1080p${rate%%/*}" 1920x1080
+        done
       done
-    done
-    if [ "${SKIP_FORMATS:-0}" != 1 ]; then
-      # The eight formats of PLAN §2.10.1 in the chosen mode (1080p and 2160p × 59.94, 50, 29.97, 25).
+    fi
+    if [ "$FORMATS_PASS" = 1 ]; then
+      # The eight formats of PLAN §2.10.1 in the chosen mode (1080p and 2160p × 59.94, 50, 29.97, 25),
+      # each at its own geometry (ADR 0111).
       for f in "1080p59.94 60000/1001" "1080p50 50" "1080p29.97 30000/1001" "1080p25 25"; do
-        s1b_row "$S1B_MODE" "${f#* }" "${f% *}"
+        s1b_row "$S1B_MODE" "${f#* }" "${f% *}" 1920x1080
       done
       for f in "2160p59.94 60000/1001" "2160p50 50" "2160p29.97 30000/1001" "2160p25 25"; do
-        s1b_row "$S1B_MODE" "${f#* }" "${f% *}" "TODO(M4): 1080p geometry; the channel format is fixed until the settings store"
+        s1b_row "$S1B_MODE" "${f#* }" "${f% *}" 3840x2160
       done
     fi
   done
@@ -225,8 +320,10 @@ fi
 # runtime. The test binaries are built by `cargo xtask kit`.
 FAULTS='"skipped"'
 if [ "${SKIP_FAULTS:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
+  # The engine default (ADR 0109): both variables unset; the e2e engines' logs say what ran.
   unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
-  echo "faults: default pacing variant qos (rt qos, pin 0)"
+  export NOPLAYOUT_SIZE=1920x1080
+  echo "faults: engine default timing profile (both variables unset, ADR 0109); 1920x1080"
   echo "faults: in-process (NdiSink + receiver oracle)"
   "$BIN/tests/noplayout-output-tests" ndi_oracle_tests --test-threads=1 --nocapture >"$OUT/faults-inprocess.log" 2>&1
   F1=$?
@@ -240,10 +337,15 @@ if [ "${SKIP_FAULTS:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     NOPLAYOUT_ALPHA_REF_DIR="$OUT" \
     "$BIN/tests/ndi_oracle" --test-threads=1 --nocapture >"$OUT/faults-e2e.log" 2>&1
   F2=$?
+  unset NOPLAYOUT_SIZE
   echo "faults: end-to-end exit $F2"
+  # The e2e harness's engine logs land in its own work dirs under $TMPDIR (and in its output);
+  # the profile line is read from wherever it is, `unknown` when nowhere.
+  FAULT_PROFILE=$(profile_from_logs "$OUT/faults-e2e.log" "$TMPDIR"/*/engine.log "$TMPDIR"/*/*/engine.log)
+  echo "faults: $(profile_line "$FAULT_PROFILE")"
   reports=$(grep -E '^(clean|repeat|skip|back|keyprev|tear|tcbump|freeze|block): \{' "$OUT/faults-e2e.log" |
     sed 's/^\([a-z]*\): /{"case":"\1","report":/; s/$/}/' | paste -sd, -)
-  FAULTS="{\"inProcessExit\":$F1,\"endToEndExit\":$F2,\"session\":$(json_str "$SESSION"),$DEFAULT_VARIANT,\"endToEnd\":[${reports}],\"note\":\"timing rows of the end-to-end cases are asserted only in strict mode; in-process cases assert exact sets\"}"
+  FAULTS="{\"inProcessExit\":$F1,\"endToEndExit\":$F2,\"session\":$(json_str "$SESSION"),\"kit\":$(json_str "$KITV"),$DEFAULT_VARIANT,\"profile\":$(profile_json "$FAULT_PROFILE"),\"size\":\"1920x1080\",\"endToEnd\":[${reports}],\"note\":\"timing rows of the end-to-end cases are asserted only in strict mode; in-process cases assert exact sets\"}"
 elif [ "${SKIP_FAULTS:-0}" != 1 ]; then
   FAULTS='{"skipped":"no NDI runtime"}'
 fi
@@ -378,25 +480,42 @@ if [ "${SKIP_S7B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   [ "$REF" = 1 ] && ref=--reference
   kinds=""
   if [ -n "${S7B_KINDS:-}" ]; then kinds="--kinds $S7B_KINDS"; fi
+  # S7b runs the ENGINE's default timing profile (ADR 0109: both diagnostic variables unset, so
+  # the engine sets tc-pacer + pin on macOS arm64 itself); the profile is read back from the
+  # engine logs, which are kept beside s7b.json (NOPLAYOUT_S7B_KEEP), never assumed.
   unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
-  echo "s7b: ${S7B_RUNS:-20} runs per kind (${S7B_KINDS:-all kinds}), K5 ${S7B_K5:-1}, K6 ${S7B_K6:-1}, ${ref:-provisional}, default pacing variant qos (rt qos, pin 0)"
+  export NOPLAYOUT_SIZE=1920x1080 NOPLAYOUT_S7B_KEEP=1
+  echo "s7b: ${S7B_RUNS:-20} runs per kind (${S7B_KINDS:-all kinds}), K5 ${S7B_K5:-1}, K6 ${S7B_K6:-1}, ${ref:-provisional}, engine default timing profile (both variables unset, ADR 0109), 1920x1080, kit $KITV, session $SESSION"
   # shellcheck disable=SC2086 # $ref and $kinds are empty or fixed words
   "$BIN/noplayout-conformance" s7b --bin "$BIN" --host "$BIN/host" --fixtures "$KIT/fixtures" \
     --work "$TMPDIR/s7b" --runs "${S7B_RUNS:-20}" --k5 "${S7B_K5:-1}" --k6 "${S7B_K6:-1}" \
     --fault-output "$BIN/fault-inject/noplayout-output" $kinds $ref --out "$OUT/s7b.json"
-  echo "s7b: exit $?"
+  S7B_RC=$?
+  echo "s7b: exit $S7B_RC"
+  unset NOPLAYOUT_SIZE NOPLAYOUT_S7B_KEEP
+  n=0
+  for f in "$TMPDIR"/s7b/*/engine.log; do
+    [ -f "$f" ] || continue
+    cp "$f" "$OUT/s7b-engine-$(basename "$(dirname "$f")").log" && n=$((n + 1))
+  done
+  echo "s7b: $n engine log(s) kept as $OUT/s7b-engine-*.log"
+  S7B_PROFILE=$(profile_from_logs "$OUT"/s7b-engine-*.log)
+  echo "s7b: $(profile_line "$S7B_PROFILE")"
   if [ -s "$OUT/s7b.json" ]; then S7B=$(cat "$OUT/s7b.json"); else S7B='{"error":"no s7b report"}'; fi
 elif [ "${SKIP_S7B:-0}" != 1 ]; then
   S7B='{"skipped":"no NDI runtime"}'
 fi
+S7B_RC=${S7B_RC:-null}
+S7B_PROFILE=${S7B_PROFILE:-unknown}
 
-# s7b is the conformance tool's own JSON; the variant it ran under sits beside it (s7bVariant).
+# s7b is the conformance tool's own JSON; what it ran under sits beside it (s7bVariant: the
+# engine-default profile as read from its engine logs, the kit, the session, the exit code).
 # The 1 s probe finds no source, so it prints no runtime line; take the version from the first
 # receiver row that connected (its receiver.log) rather than recording "not found" next to a found runtime.
 [ -n "$NDI_VERSION" ] || NDI_VERSION=$(grep -rho 'NDI runtime [^)]*' "$OUT" 2>/dev/null | head -1 | sed 's/NDI runtime //')
 [ -n "$NDI_VERSION" ] || NDI_VERSION=$([ "$NDI_OK" = 1 ] && echo "found (version not reported)" || echo "not found")
-printf '{"kit":"noplayout-m2-timing","stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"alphaReference":%s,"s1b":%s,"s1bFormatsMode":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
-  "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$ALPHA_REFS" "$S1B" "$S1B_MODE" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" >"$OUT/results.json"
+printf '{"kit":"noplayout-m2-timing","kitVersion":%s,"stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"alphaReference":%s,"s1b":%s,"s1bFormatsMode":"%s","s1bRows":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s,"profile":%s,"exit":%s,"kit":%s,"session":%s,"size":"1920x1080"},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
+  "$(json_str "$KITV")" "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$ALPHA_REFS" "$S1B" "$S1B_MODE" "$S1B_ROWS" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" "$(profile_json "$S7B_PROFILE")" "$S7B_RC" "$(json_str "$KITV")" "$(json_str "$SESSION")" >"$OUT/results.json"
 [ "${KEEP_TMP:-0}" = 1 ] || rm -rf "$TMPDIR"
 echo "results: $OUT/results.json"
 echo DONE

@@ -22,4 +22,4 @@ noplayout-oracle: 32282 FILL / 0 KEY frames received
 noplayout-oracle: 34081 FILL / 0 KEY frames received
 noplayout-oracle: 35880 FILL / 0 KEY frames received
 noplayout-oracle: arrival gap: fill judged frame 29124 tc 1796472846678225 us, 44.5 ms, t+485.9 s
-noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver/frames.csv
+noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/<host>-20261205T120446Z-d043-receiver/frames.csv

@@ -4,6 +4,20 @@
 
 ## M2 (in progress)
 
+**Post-merge fix-up, part B (t_03812d23, branch `fix/m2-cold-review-b`, 2026-12-05; review
+t_dea3084b R2/R5/R6/R7).** Harness geometry knob `NOPLAYOUT_SIZE` with one parser in
+`noplayout-proto` (ADR 0111): the engine refuses an unsupported size, the output uses the same
+parser, the kit's eight-format rows run at their real geometry and record requested vs received
+geometry, the engine's `timing profile:` line, runtime, kit version and session; `RUN-FORMATS.command`
+collects the matrix. S7a/S7b in the kit now run the engine's own default timing profile (ADR 0109,
+part A) and read it back from the kept engine logs; explicit variant tokens export both variables.
+Evidence hygiene (ADR 0112): `scripts/evidence-scan.py` (fail-closed, looks inside `.gz`, `--redact`)
+ran over the tracked evidence; CI runs it. Native M2 evidence facility: `NOPLAYOUT_NDI_LIBRARY`
+(per-process missing-runtime path), the app ships in the kit, `RUN-M2-NATIVE.command` captures the
+health/screenshot sequence. **Not done here:** the fresh Aqua S7a/S7b, the eight-format matrix and
+the native run themselves (Caleb runs the kit; results are evidence only when they come back), and
+the token-logging change (prepared as a patch, awaiting Caleb's approval).
+
 **Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:
 Separate Fill & Key keyed correctly in both Shaped and Unshaped on Caleb's switcher, **Shaped stays the
 default** (ADR 0009 bench result). Sources appear after the check-again fix (5f951b5). Second-machine
@@ -312,9 +326,11 @@ exactly from the kit's `frames.csv` (`--frames-dir <kit run>`); kit m1-141 on th
 the first cut, so its S1b run is re-judged offline under D-042 and the next kit carries it.
 
 Deliberate limits of part C, each marked in code or in the results:
-- `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
-  format is fixed until the settings store) and say so per row; they are rate rows, never a
-  2160p pass.
+- ~~`TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry~~ Resolved by
+  the post-merge fix-up (ADR 0111, 2026-12-05): every S1b row runs at its real geometry
+  (`NOPLAYOUT_SIZE`), records requested and received geometry, and a mismatch is never a pass.
+  Every committed "2160p" row before kit m1-180 is an HD rate row. The true eight-format matrix is
+  still to be collected (`RUN-FORMATS.command`); until then no 2160p row has passed.
 - `TODO(M6)` `m2-timing.command`: no Windows or Linux kit; their S1b/S7b/S3 rows are
   `pending (D-019)` in every results file.
 - `TODO(M3)` S3's second 480 × 270 stream is a labelled stand-in (the preview tap has no
