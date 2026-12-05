@@ -22,8 +22,13 @@ pub fn drive_mode_from_env() -> DriveMode {
 pub const ENV_RATE: &str = "NOPLAYOUT_RATE";
 
 pub fn format_from_env() -> noplayout_proto::Format {
+    format_with_env(|k| std::env::var(k).ok())
+}
+
+/// The M2 rate parser, shared with channel-spec startup without mutating the environment.
+pub(crate) fn format_with_env(env: impl Fn(&str) -> Option<String>) -> noplayout_proto::Format {
     let mut f = noplayout_proto::Format::HD1080P5994;
-    if let Ok(v) = std::env::var(ENV_RATE) {
+    if let Some(v) = env(ENV_RATE) {
         let (n, d) = v.split_once('/').unwrap_or((&v, "1"));
         match (n.parse::<u32>(), d.parse::<u32>()) {
             (Ok(n), Ok(d)) if n > 0 && d > 0 => (f.rate_num, f.rate_den) = (n, d),

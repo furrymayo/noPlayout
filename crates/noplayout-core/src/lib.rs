@@ -5,6 +5,7 @@
 //! launching one output process plus one renderer over the control protocol to prove the process
 //! model end to end. Shows, playout, settings and the OGraf APIs arrive in later milestones.
 
+pub mod channels;
 pub mod channelspec;
 pub mod children;
 pub mod client;
