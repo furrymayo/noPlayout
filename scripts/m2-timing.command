@@ -152,7 +152,7 @@ fi
 S1B="[]"
 # Pacing variants (ADR 0085, ADR 0087, ADR 0104). A token is `<rt-policy>[+pin][+guard|+noguard][+lead<NNN>]`; the mapping to
 # NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US / NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS
-# (`+lead125` = begin-frame lead 1.25 periods, default 1.0; the D-043 run 2 A/B, RUN-LEAD-AB.command) is the twin of the S1A_VARIANTS loop in
+# (`+lead<NNN>` = begin-frame lead N.NN periods; default 1.25 since ADR 0107 / D-047, `+lead100` the old value; RUN-LEAD-AB.command) is the twin of the S1A_VARIANTS loop in
 # m1-timing.command (kept in step by hand: four lines are smaller than a shared helper the kit
 # would have to ship). S7b and the fault check run the default variant (both variables unset:
 # `qos`, no pin) and record it as `variant`/`rtPolicy`/`cefPin` beside their results.
@@ -190,10 +190,10 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     rt=${variant%%+*}
-    pin=0 guard=10500 lead=1.0
+    pin=0 guard=10500 lead=1.25
     case "$variant" in *+pin*) pin=1 ;; esac
     case "$variant" in *+noguard*) guard=0 ;; esac
-    # `+lead125` → 1.25 periods (three digits: units, hundredths); the engine rejects anything outside 0.5–1.4.
+    # `+lead100` → 1.00 periods (three digits: units, hundredths); the engine rejects anything outside 0.5–1.4.
     case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
     for rate in 60000/1001 50; do
       for mode in A B; do

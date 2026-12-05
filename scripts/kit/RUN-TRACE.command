@@ -33,7 +33,7 @@ VARIANT=${TRACE_VARIANT:-tc-pacer+pin}
 RATE=${TRACE_RATE:-60000/1001}
 MODE=${TRACE_MODE:-A}
 rt=${VARIANT%%+*}
-pin=0 guard=10500 lead=1.0
+pin=0 guard=10500 lead=1.25
 case "$VARIANT" in *+pin*) pin=1 ;; esac
 case "$VARIANT" in *+noguard*) guard=0 ;; esac
 case "$VARIANT" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$VARIANT" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac

@@ -277,6 +277,26 @@ makes lead 1.25 the default**; until then the code default is 1.0 and the kit's
 `RUN-D043-SENDER-LEAD125.command` runs the two-mini row at 1.25. The Chromium stall is the failure mode
 left (2 frames each, untraced on the mini).
 
+**D-047 (Caleb, 2026-12-05): ADR 0107 accepted — the begin-frame lead is 1.25 periods by default.**
+**D-043 run 3 (`RUN-D043-SENDER-LEAD125` / `RUN-D043-RECEIVER`, 2026-12-05, kit m1-180, M2 mini →
+second mini on Ethernet, OBS quit, hands off) PASSES as written:** repeats 0, events 0, unpaired skips 0,
+tc 0, step errors 0, **arrivalGaps 0** (max 23.1 ms), disconnects 0, alpha 0 of 539,460, tears 0, band
+2.32 ms (limit 4.17). Sender: `held 1` (slot 218, +1.38 ms, in the warm-up before the judged window),
+pacer late max 2 µs, 0 blocked sends / late lane wakes / late begin-frames, `pumps forced 0`; 24 guard
+deferrals all carried their paint with no hold, `paint margin min` 13.15–15.30 ms per second (ADR 0107's
+pass criteria met: cliff 0, edge carried with no hold, margin ≈ 13–15, late begin-frames 0, tc 0). The
+band's extra 0.6 ms over the usual 1.7 is one frame (7084) whose begin-frame timer woke 2.2 ms late on the
+M2 (renderer `late max 2222 us` that second; the paint still had 13.15 ms of margin) — sender-side host
+scheduling, not the receiver, the network or the lead (`lagUs` is tc − page clock, both M2 stamps; run 7's
+same-host `+lead125` row had 1.70). **D-043 is closed:** the D-038 row passed at the second machine with
+0 of its 3-frame budget spent. S1b doc §"D-043 run 3", `results/d043-attribution-20261205T161702Z.txt`.
+Code: `NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS` unset or junk → 1.25 (`noplayout_core::program`); the kit's
+scripts default to 1.25 and `+lead100` gives the old value (`RUN-LEAD-AB` now runs default vs `+lead100`;
+`RUN-D043-SENDER-LEAD125.command` is kept as an alias of `RUN-D043-SENDER`). Robin's research on the 10 ms
+pump hold (CEF `MessagePumpExternal::Run` busy-spins its 10 ms slice because `Quit()` is a no-op; no
+switch; `~/OrgWork/research/2026-12-05-cef-external-pump-10ms-hold.md`) is cited in ADRs 0106 and 0107;
+the guard and the lead stay as the M2 mechanism, the pump-scheduling and upstream fixes are post-M2 cards.
+
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last
 held slot where the lag is back to its pre-event level within P/4, summing every frame's step

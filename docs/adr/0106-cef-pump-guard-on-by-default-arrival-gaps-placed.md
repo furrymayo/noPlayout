@@ -66,6 +66,16 @@ S1b rows run the receiver on the same mini as the engine, two renderers and the 
 guard row meets every D-038 bar and every §5.5 A-row threshold, and fails one ADR 0094 receiver row
 whose meaning on a same-host run ADR 0094 itself qualifies.
 
+**Where the ~10 ms hold comes from (added 2026-12-05).** Robin's research (card t_2151b1d8,
+`~/OrgWork/research/2026-12-05-cef-external-pump-10ms-hold.md`) found it: CEF's external message pump
+(`MessagePumpExternal::Run`, `libcef/browser/browser_message_loop.cc`, CEF 156.0.31) busy-spins its
+hard-coded 10 ms time slice because its `Quit()` is a no-op — `RunUntilIdle` quits at idle, every later
+`DoWork` then reports "no work", and the pump treats that as "immediate" until the slice expires. Not a
+macOS wait, no switch or flag, and not platform-specific. This ADR's guard remains the right M2 mechanism
+(Robin's recommendation: keep 0106 and 0107); the pump-scheduling workaround (`delay_ms + 1` plus trigger
+tagging) and the upstream CEF fix are post-M2 cards for Caleb and are not in PR #7. ADR 0107 carries the
+detail.
+
 ## Options considered
 
 **The guard.**

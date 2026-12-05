@@ -34,14 +34,16 @@ pub fn format_from_env() -> noplayout_proto::Format {
 }
 
 /// Mode-A begin-frame lead as a multiple of the frame period (PLAN §5.2 "one frame to start;
-/// S1 tunes it"): the renderer issues slot k's begin-frame at `T_k − lead`. Default 1.0. The
-/// knob exists for the kit's A/B (`+lead125` → 1.25): D-043 run 2 showed the paint's pump request
-/// landing ~1 ms outside the CEF pump guard (ADR 0106) at the default lead, so a paint 1–2 ms
-/// later than usual has its pump deferred past the next begin-frame and misses the cut-off by
-/// ~2.5 ms (two of the row's three events). A larger lead moves the paint's pump away from the
-/// guard window without touching the guard. Accepted range 0.5–1.4 (above ~1.4 a paint lands
-/// before the previous slot's cut-off and airs a slot early); outside it, or junk, → 1.0 with a
-/// warning. Not a default change: that is Caleb's call after the A/B.
+/// S1 tunes it"): the renderer issues slot k's begin-frame at `T_k − lead`. **Default 1.25**
+/// (ADR 0107, D-047, 2026-12-05; 1.0 before). Why: the CEF pump guard (ADR 0106) defers a pump
+/// requested within 10.5 ms of the next begin-frame to that begin-frame + 0.5 ms; at lead 1.0
+/// the next begin-frame is `T_k` itself, so a paint whose pump request lands at the guard's edge
+/// is delivered ~2.7 ms after the output's cut-off (`T_k − 1 ms`) and the slot is held — a cliff
+/// read directly in S1b run 7 (both default-lead repeats) and D-043 run 2. At 1.25 the next
+/// begin-frame is `T_k − 4.17 ms` and the deferred paint publishes ~1.6 ms before the cut-off;
+/// D-043 run 3 (two minis) passed with 0 repeats at 1.25. Accepted range 0.5–1.4 (above ~1.4 a
+/// paint lands before the previous slot's cut-off and airs a slot early); outside it, or junk,
+/// → 1.25 with a warning. The kit's `+lead100` token runs the old value for an A/B.
 pub const ENV_BEGIN_FRAME_LEAD_PERIODS: &str = "NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS";
 
 /// The begin-frame lead in nanoseconds for `period_ns`, from [`ENV_BEGIN_FRAME_LEAD_PERIODS`].
@@ -52,16 +54,23 @@ pub fn begin_frame_lead_ns(period_ns: u64) -> u64 {
     )
 }
 
+/// ADR 0107 / D-047: the lead when `NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS` is unset or junk.
+pub const DEFAULT_BEGIN_FRAME_LEAD_PERIODS: f64 = 1.25;
+
+fn default_lead_ns(period_ns: u64) -> u64 {
+    (period_ns as f64 * DEFAULT_BEGIN_FRAME_LEAD_PERIODS).round() as u64
+}
+
 fn lead_ns_from(value: Option<&str>, period_ns: u64) -> u64 {
     match value.map(str::trim).filter(|v| !v.is_empty()) {
-        None => period_ns,
+        None => default_lead_ns(period_ns),
         Some(v) => match v.parse::<f64>() {
             Ok(x) if (0.5..=1.4).contains(&x) => (period_ns as f64 * x).round() as u64,
             _ => {
                 tracing::warn!(
-                    "ignoring a bad {ENV_BEGIN_FRAME_LEAD_PERIODS}={v} (0.5–1.4); lead 1.0"
+                    "ignoring a bad {ENV_BEGIN_FRAME_LEAD_PERIODS}={v} (0.5–1.4); lead {DEFAULT_BEGIN_FRAME_LEAD_PERIODS}"
                 );
-                period_ns
+                default_lead_ns(period_ns)
             }
         },
     }
@@ -129,7 +138,7 @@ pub async fn open(
             format: spec.format,
             mode: spec.mode,
             epoch_mono_ns: spec.epoch_mono_ns,
-            // One frame to start (PLAN §5.2); S1 tunes it — the kit's `+lead125` A/B does.
+            // PLAN §5.2 "one frame to start; S1 tunes it": 1.25 periods since ADR 0107 (D-047).
             lead_ns,
             url: program_url(spec.port, spec.channel),
             page_inc: inc,
@@ -151,15 +160,18 @@ mod tests {
     #[test]
     fn begin_frame_lead_knob_defaults_scales_and_rejects_junk() {
         let p = 16_683_333;
-        assert_eq!(super::lead_ns_from(None, p), p);
-        assert_eq!(super::lead_ns_from(Some(""), p), p);
-        assert_eq!(super::lead_ns_from(Some(" 1.25 "), p), 20_854_166);
+        let d = 20_854_166; // 1.25 periods (ADR 0107, D-047)
+        assert_eq!(super::DEFAULT_BEGIN_FRAME_LEAD_PERIODS, 1.25);
+        assert_eq!(super::lead_ns_from(None, p), d);
+        assert_eq!(super::lead_ns_from(Some(""), p), d);
+        assert_eq!(super::lead_ns_from(Some(" 1.25 "), p), d);
         assert_eq!(super::lead_ns_from(Some("1"), p), p);
+        assert_eq!(super::lead_ns_from(Some("1.00"), p), p);
         assert_eq!(super::lead_ns_from(Some("0.5"), p), 8_341_667);
-        assert_eq!(super::lead_ns_from(Some("1.5"), p), p);
-        assert_eq!(super::lead_ns_from(Some("0"), p), p);
-        assert_eq!(super::lead_ns_from(Some("-1"), p), p);
-        assert_eq!(super::lead_ns_from(Some("two"), p), p);
+        assert_eq!(super::lead_ns_from(Some("1.5"), p), d);
+        assert_eq!(super::lead_ns_from(Some("0"), p), d);
+        assert_eq!(super::lead_ns_from(Some("-1"), p), d);
+        assert_eq!(super::lead_ns_from(Some("two"), p), d);
     }
 
     #[test]

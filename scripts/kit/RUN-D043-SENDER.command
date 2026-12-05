@@ -67,10 +67,11 @@ echo "reference: sender exit $REF_RC at $REF_END ($(tail -1 "$OUT/send-ref.log" 
 # --- Phase 2: the engine, the D-038 row's sender ----------------------------------------------
 variant=${S1B_VARIANT:-tc-pacer+pin}
 rt=${variant%%+*}
-pin=0 guard=10500 lead=1.0
+pin=0 guard=10500 lead=1.25
 case "$variant" in *+pin*) pin=1 ;; esac
 case "$variant" in *+noguard*) guard=0 ;; esac
-# `+lead125` → begin-frame lead 1.25 periods (default 1.0; the D-043 run 2 finding, RUN-LEAD-AB.command).
+# `+lead<NNN>` → begin-frame lead N.NN periods. Default 1.25 (ADR 0107, D-047; the kit sets it explicitly so the
+# row says what ran); `+lead100` is the pre-D-047 value for an A/B (RUN-LEAD-AB.command).
 case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
 export NOPLAYOUT_DATA_DIR="$OUT/data" NOPLAYOUT_UI_TOKEN=d043 NOPLAYOUT_DRIVE_MODE=A
 export NOPLAYOUT_RATE=$RATE NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
