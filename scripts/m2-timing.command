@@ -63,6 +63,10 @@ echo "noPlayout M2 timing kit: $OUT"
 
 # shellcheck disable=SC1003 # the tr set is a double quote and a backslash
 json_str() { printf '"%s"' "$(printf '%s' "$1" | tr -d '"\\' | tr '\n' ' ')"; }
+# 1 -> true, 0 -> false, else null. A function, not an inline `case` inside $(...): macOS /bin/bash
+# 3.2 ends the substitution at the first `1)` and writes the rest literally (kit run 20261205T210428Z
+# produced an invalid results.json that way).
+json_pin() { if [ "$1" = 1 ]; then echo true; elif [ "$1" = 0 ]; then echo false; else echo null; fi; }
 
 # --- Machine, session, evidence label --------------------------------------------------------
 SESSION=$(launchctl managername 2>/dev/null || echo unknown)
@@ -273,7 +277,7 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     profile=$(profile_from_logs "$rowdir/engine.log")
     ndi=$(jv runtimeVersion "$R"); [ -n "$ndi" ] || ndi=null
     echo "s1b: $label: pass $pass, requested $size, received ${received:-none}, timing profile $profile"
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(case "$pin" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     if [ "$variant" = default ]; then

@@ -55,6 +55,9 @@ mkdir -p "$TMPDIR"
 echo "noPlayout M1 timing kit: $OUT"
 
 json_str() { printf '"%s"' "$(printf '%s' "$1" | tr -d '"\\' | tr '\n' ' ')"; }
+# 1 -> true, 0 -> false, else null. A function, not an inline `case` inside $(...): macOS /bin/bash
+# 3.2 ends the substitution at the first `1)` and writes the rest literally (invalid results.json).
+json_pin() { if [ "$1" = 1 ]; then echo true; elif [ "$1" = 0 ]; then echo false; else echo null; fi; }
 
 # --- Machine and session -----------------------------------------------------------------
 SESSION=$(launchctl managername 2>/dev/null || echo unknown)
@@ -135,7 +138,7 @@ if [ "${SKIP_S1A:-0}" != 1 ]; then
         rm -rf "$rowdir/dump"
         profile=$(profile_from_logs "$rowdir/engine.log")
         echo "s1a: mode $mode rate $rate variant $variant: timing profile $profile"
-        rows+=("{\"mode\":\"$mode\",\"rate\":\"$rate\",\"size\":\"1920x1080\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(case "$pin" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac),\"cefPumpGuardUs\":$guard,\"timingProfile\":$(json_str "$profile"),\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
+        rows+=("{\"mode\":\"$mode\",\"rate\":\"$rate\",\"size\":\"1920x1080\",\"frames\":$n,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"timingProfile\":$(json_str "$profile"),\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
       done
     done
   done
