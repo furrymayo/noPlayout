@@ -49,6 +49,31 @@ impl Plane<'_> {
         Some(sum / 16 >= 128)
     }
 
+    /// One byte of a pixel: channel `ch` of `(x, y)` (`ch < bpp`).
+    pub fn byte(&self, x: u32, y: u32, ch: u32) -> Option<u8> {
+        if ch >= self.bpp {
+            return None;
+        }
+        if self.crops.is_empty() {
+            if x >= self.width || y >= self.height {
+                return None;
+            }
+            let i = ((y * self.width + x) * self.bpp + ch) as usize;
+            return self.data.get(i).copied();
+        }
+        let mut base = 0usize;
+        for &[cx, cy, cw, chh] in self.crops {
+            let cw = cw.min(self.width.saturating_sub(cx));
+            let chh = chh.min(self.height.saturating_sub(cy));
+            if x >= cx && x < cx + cw && y >= cy && y < cy + chh {
+                let i = base + (((y - cy) * cw + (x - cx)) * self.bpp + ch) as usize;
+                return self.data.get(i).copied();
+            }
+            base += (cw * chh * self.bpp) as usize;
+        }
+        None
+    }
+
     /// Mean of a cell's 8 × 8 centre (for the ramp).
     fn mean(&self, x0: u32, y0: u32) -> Option<f64> {
         let mut sum = 0u32;
@@ -90,6 +115,20 @@ pub fn read_alpha(key: &Plane<'_>) -> Option<u32> {
     }
     let parity = bits[..24].iter().filter(|x| **x).count() % 2 == 1;
     (bits[24] == parity).then(|| bits_u64(&bits[..24]) as u32)
+}
+
+/// Mean over `channels` of a cell's 8 × 8 centre (the receiver oracle's alpha round trip:
+/// B, G and R of a FILL ramp cell, or the alpha byte).
+pub fn mean_channels(p: &Plane<'_>, x0: u32, y0: u32, channels: &[u32]) -> Option<f64> {
+    let mut sum = 0u32;
+    for dy in 4..12 {
+        for dx in 4..12 {
+            for &ch in channels {
+                sum += u32::from(p.byte(x0 + dx, y0 + dy, ch)?);
+            }
+        }
+    }
+    Some(f64::from(sum) / (64.0 * channels.len() as f64))
 }
 
 /// Ramp steps whose KEY level is off nominal by more than 1 LSB (only `a ≥ 16` is judged).

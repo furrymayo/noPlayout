@@ -1,6 +1,6 @@
 [package]
 name = "noplayout-oracle"
-description = "Test and harness only: decodes the frame-oracle and recovery-probe patches from pixels"
+description = "Test and harness only: decodes the frame-oracle and recovery-probe patches from pixels, from a paint dump or at an NDI receiver"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,10 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# The receiver mode (PLAN §7 M2 task 7): a grafton-ndi `Receiver` and the shared monotonic
+# clock for arrival times (S7b's t1 is measured at the receiver on the same clock as t0).
+noplayout-ndi.workspace = true
+noplayout-frames.workspace = true
 
 [lints]
 workspace = true

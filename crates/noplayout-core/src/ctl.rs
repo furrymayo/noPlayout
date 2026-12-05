@@ -22,6 +22,11 @@ pub enum Ctl {
     KillOutput { channel: String },
     /// The channel's current state (instances, seq, authority, counters).
     Inspect { channel: String },
+    /// M2: the built-in test pattern on the reserved top layer (same as
+    /// `POST /api/v1/outputs/test-pattern`).
+    TestPattern { channel: String, on: bool },
+    /// M2: run NDI runtime detection again (same as `POST /api/v1/outputs/ndi/check`).
+    NdiCheck { channel: String },
 }
 
 /// Faults the engine's supervisor carries out.
@@ -46,6 +51,8 @@ const USAGE: &str = "usage: noplayout-engine ctl [--port N] <op> [args]
   hang-ui <ms>
   kill-output
   inspect
+  test-pattern on|off
+  ndi-check
   (--channel C selects the channel, default 1; the token comes from NOPLAYOUT_UI_TOKEN)";
 
 /// Parse `ctl` arguments (after `ctl`). Returns the port override and the request.
@@ -162,6 +169,15 @@ pub fn parse(args: &[String]) -> Result<(Option<u16>, Ctl), String> {
         },
         "kill-output" => Ctl::KillOutput { channel },
         "inspect" => Ctl::Inspect { channel },
+        "test-pattern" => Ctl::TestPattern {
+            channel,
+            on: match pos.get(1).copied() {
+                Some("on") => true,
+                Some("off") => false,
+                _ => return Err(format!("test-pattern needs on or off\n{USAGE}")),
+            },
+        },
+        "ndi-check" => Ctl::NdiCheck { channel },
         other => return Err(format!("unknown ctl op {other}\n{USAGE}")),
     };
     Ok((port, req))
@@ -220,6 +236,27 @@ mod tests {
         assert!(p("update 1 notjson").is_err());
         assert!(p("frobnicate").is_err());
         assert!(p("").is_err());
+        assert_eq!(
+            p("test-pattern on").unwrap().1,
+            Ctl::TestPattern {
+                channel: "1".into(),
+                on: true
+            }
+        );
+        assert_eq!(
+            p("--channel 2 test-pattern off").unwrap().1,
+            Ctl::TestPattern {
+                channel: "2".into(),
+                on: false
+            }
+        );
+        assert!(p("test-pattern maybe").is_err());
+        assert_eq!(
+            p("ndi-check").unwrap().1,
+            Ctl::NdiCheck {
+                channel: "1".into()
+            }
+        );
     }
 
     #[test]

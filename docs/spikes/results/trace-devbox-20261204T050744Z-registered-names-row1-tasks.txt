@@ -1,0 +1,24 @@
+processes:
+  pid=88476 (browser)
+  pid=88481 GPU Process
+  pid=88482 Service: network.mojom.NetworkService
+  pid=88484 Utility
+  pid=88483 Service: storage.mojom.StorageService
+  pid=88490 Service: tracing.mojom.TracingService
+  pid=88495 Renderer
+  pid=88496 Renderer
+  pid=88534 Service: unzip.mojom.Unzipper
+  pid=88536 Service: unzip.mojom.Unzipper
+threads named CrBrowserMain:
+  utid=3 tid=92930454 pid=88476 process=None
+trace t0 = 479576428607541 ns; trace span 150.1 s
+
+CrBrowserMain depth-0 slices >= 3.0 ms: 2
+  t+   0.062s     3.26 ms  pid 88476 ThreadController active -> 1.3 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+  t+  95.256s     3.03 ms  pid 88476 ThreadController active -> 3.0 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+
+by task:
+     2  mojo/public/cpp/system/simple_watcher.cc:Notify
+
+segmentation_platform slices (any process, any thread): 0  -> service disabled (expected with the registered feature names)
+

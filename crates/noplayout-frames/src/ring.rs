@@ -376,6 +376,27 @@ impl Reader {
         }
     }
 
+    /// The identities of every READY paint, oldest first (by `paint_seq`), without taking or
+    /// freeing any of them: the output's selector reads arrival times from here (mode B's
+    /// phase lock, ADR 0086) before it chooses. A slot republished under the scan is left
+    /// out and seen on the next scan. At most [`SLOTS`] entries, four atomic loads each.
+    pub fn peek_ready(&self) -> Vec<PaintMeta> {
+        let h = self.m.header();
+        let mut out = Vec::with_capacity(SLOTS);
+        for (i, s) in h.slots.iter().enumerate() {
+            let w = s.state.load(Ordering::Acquire);
+            if state(w) != READY {
+                continue;
+            }
+            let meta = self.meta(i);
+            if s.state.load(Ordering::Acquire) == w {
+                out.push(meta);
+            }
+        }
+        out.sort_by_key(|m| m.paint_seq);
+        out
+    }
+
     fn meta(&self, i: usize) -> PaintMeta {
         let s = &self.m.header().slots[i];
         PaintMeta {

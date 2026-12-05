@@ -74,6 +74,7 @@ async fn check_output(report: &mut Report, exe: PathBuf) {
         exe,
         args: vec!["--channel".into(), "selftest".into()],
         env_remove: vec![],
+        monitor: None,
     };
     let child = match children::launch(launch, slot()).await {
         Ok(c) => c,
@@ -114,6 +115,7 @@ async fn cold_start_renderer(report: &mut Report, exe: &Path, cache_root: &Path)
             cache_root.join("cef-cache-cold").into_os_string(),
         ],
         env_remove: vec![],
+        monitor: None,
     };
     let child = match children::launch_within(launch, slot(), COLD_START_BOUND).await {
         Ok(c) => c,
@@ -151,6 +153,7 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
             cache.into_os_string(),
         ],
         env_remove: vec![],
+        monitor: None,
     };
     let child = match children::launch(launch, slot()).await {
         Ok(c) => c,

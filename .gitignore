@@ -10,3 +10,4 @@
 # Local-only material that must never be committed (D-003, D-004)
 /NDI SDK*/
 *.ndi-sdk*
+__pycache__/

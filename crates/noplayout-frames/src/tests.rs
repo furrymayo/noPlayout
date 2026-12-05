@@ -70,6 +70,34 @@ fn newest_ready_wins_older_are_freed_and_cutoff_applies() {
     );
 }
 
+/// `peek_ready` is the selector's view of arrivals (ADR 0086): every READY paint, oldest
+/// first, nothing taken, nothing freed; WRITING and READING slots are not arrivals.
+#[test]
+fn peek_ready_lists_ready_paints_without_touching_them() {
+    let name = unique("peek");
+    let _c = Cleanup(name.clone());
+    let mut w = Writer::create(&name, 4, 2, 2).unwrap();
+    let r = Reader::open(&name).unwrap();
+    assert!(r.peek_ready().is_empty());
+    paint(&mut w, 1, 100);
+    paint(&mut w, 2, 200);
+    let seen: Vec<(u64, u64)> = r
+        .peek_ready()
+        .iter()
+        .map(|m| (m.paint_seq, m.painted_at_ns))
+        .collect();
+    assert_eq!(seen, vec![(1, 100), (2, 200)]);
+    assert_eq!(r.states().iter().filter(|&&s| s == READY).count(), 2);
+    let held = r.take_newest(150).unwrap();
+    assert_eq!(held.meta.paint_seq, 1);
+    // The held slot is READING, not an arrival; paint 2 still is; a slot mid-write is not.
+    let _open = w.begin().unwrap();
+    let seen: Vec<u64> = r.peek_ready().iter().map(|m| m.paint_seq).collect();
+    assert_eq!(seen, vec![2]);
+    drop(held);
+    assert_eq!(r.superseded(), 0, "peeking supersedes nothing");
+}
+
 #[test]
 fn writer_never_blocks_and_never_reclaims_the_reading_slot() {
     let name = unique("nb");

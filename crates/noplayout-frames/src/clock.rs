@@ -100,12 +100,59 @@ mod os {
         // SAFETY: no preconditions; returns early only on interruption.
         unsafe { mach_wait_until(ticks) };
     }
-    // TODO(M2): S1a saw one late pacer wake (9–26 ms) a minute under this QoS class; if the M2
-    // mini shows it too, use THREAD_TIME_CONSTRAINT_POLICY (docs/spikes/S1a-paint-pacing.md).
     pub fn elevate() -> bool {
         const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
         // SAFETY: affects only the calling thread.
         unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) == 0 }
+    }
+
+    /// `THREAD_TIME_CONSTRAINT_POLICY` for the calling thread (ADR 0087, which gates what
+    /// ADR 0071 applied unconditionally): `period` is one slot, `computation` the CPU the
+    /// thread needs per slot, `constraint` how long after the slot's start that work must be
+    /// done, all converted to `mach_absolute_time` units; preemptible. The kernel demotes a
+    /// thread that keeps overrunning its computation, so the budget must cover the real
+    /// per-slot work (the pacer's take + convert, ADR 0081: 1.3–2 ms at 1080p).
+    /// `thread_time_constraint_policy_data_t` (mach/thread_policy.h); libc's mach bindings
+    /// are deprecated, so the few calls are declared here like the ones above.
+    #[repr(C)]
+    struct TimeConstraintPolicy {
+        period: u32,
+        computation: u32,
+        constraint: u32,
+        preemptible: i32,
+    }
+    unsafe extern "C" {
+        fn mach_thread_self() -> u32;
+        fn mach_port_deallocate(task: u32, name: u32) -> i32;
+        static mach_task_self_: u32;
+        fn thread_policy_set(thread: u32, flavor: u32, info: *const i32, count: u32) -> i32;
+    }
+    const THREAD_TIME_CONSTRAINT_POLICY: u32 = 2;
+    pub fn elevate_periodic(period_ns: u64, computation_ns: u64, constraint_ns: u64) -> bool {
+        let (n, d) = timebase();
+        let ticks = |ns: u64| -> u32 {
+            u32::try_from(u128::from(ns) * u128::from(d) / u128::from(n)).unwrap_or(u32::MAX)
+        };
+        let policy = TimeConstraintPolicy {
+            period: ticks(period_ns),
+            computation: ticks(computation_ns),
+            constraint: ticks(constraint_ns),
+            preemptible: 1,
+        };
+        let count = (std::mem::size_of::<TimeConstraintPolicy>() / 4) as u32;
+        // SAFETY: a valid policy struct for this flavor with its own count, applied to the
+        // calling thread's port; `mach_thread_self` returns a new send right, released again.
+        unsafe {
+            let thread = mach_thread_self();
+            let rc = thread_policy_set(
+                thread,
+                THREAD_TIME_CONSTRAINT_POLICY,
+                (&policy as *const TimeConstraintPolicy).cast::<i32>(),
+                count,
+            );
+            mach_port_deallocate(mach_task_self_, thread);
+            rc == 0
+        }
     }
 }
 
@@ -234,6 +281,129 @@ pub fn elevate_current_thread() -> bool {
     os::elevate()
 }
 
+/// The two timing threads whose wakes must land within P/4 (PLAN §5.1, §2.4a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimingThread {
+    /// The output process's pacer (one wake per slot plus the conversion).
+    Pacer,
+    /// The renderer's begin-frame thread (one wake per slot, posts to the UI thread).
+    BeginFrame,
+}
+
+/// Which scheduling policy the timing threads get on macOS (ADR 0087). Windows and Linux
+/// keep `elevate_current_thread` whatever the variant: the variant is a macOS question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RtPolicy {
+    /// `QOS_CLASS_USER_INTERACTIVE` on both threads: the behaviour since M1 and the default.
+    Qos,
+    /// `THREAD_TIME_CONSTRAINT_POLICY` on the pacer only; the begin-frame thread keeps QoS.
+    TcPacer,
+    /// `THREAD_TIME_CONSTRAINT_POLICY` on both threads (what ADR 0071 tried and rejected on
+    /// the CI runners; available again only as a measured variant).
+    TcBoth,
+}
+
+/// Environment switch for the policy variant, read by the output and the renderer.
+pub const ENV_RT_POLICY: &str = "NOPLAYOUT_RT_POLICY";
+/// Optional override of the time-constraint computation budget, in µs.
+pub const ENV_RT_COMPUTATION_US: &str = "NOPLAYOUT_RT_COMPUTATION_US";
+
+impl RtPolicy {
+    /// `qos` (default when unset or unknown), `tc-pacer`, `tc-both`.
+    pub fn parse(value: Option<&str>) -> RtPolicy {
+        match value.map(str::trim) {
+            Some("tc-pacer") => RtPolicy::TcPacer,
+            Some("tc-both") => RtPolicy::TcBoth,
+            _ => RtPolicy::Qos,
+        }
+    }
+
+    pub fn from_env() -> RtPolicy {
+        RtPolicy::parse(std::env::var(ENV_RT_POLICY).ok().as_deref())
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RtPolicy::Qos => "qos",
+            RtPolicy::TcPacer => "tc-pacer",
+            RtPolicy::TcBoth => "tc-both",
+        }
+    }
+
+    /// Whether `thread` runs under the time-constraint policy in this variant.
+    pub fn time_constraint(self, thread: TimingThread) -> bool {
+        match (self, thread) {
+            (RtPolicy::Qos, _) => false,
+            (RtPolicy::TcPacer, TimingThread::Pacer) => true,
+            (RtPolicy::TcPacer, TimingThread::BeginFrame) => false,
+            (RtPolicy::TcBoth, _) => true,
+        }
+    }
+}
+
+/// The time-constraint budget per slot: `computation` defaults to a quarter of the period
+/// (ADR 0071's figure, which covers the pacer's 1.3–2 ms take + convert at 1080p with room
+/// for the hand-off), overridable in µs by [`ENV_RT_COMPUTATION_US`]; `constraint` is half
+/// the period (the slot is lost past P/2 anyway, PLAN §5.3). Both are clamped to the period.
+pub fn time_constraint_budget(period_ns: u64, override_us: Option<u64>) -> (u64, u64) {
+    let computation = override_us
+        .map(|us| us.saturating_mul(1000))
+        .unwrap_or(period_ns / 4)
+        .clamp(1, period_ns);
+    let constraint = (period_ns / 2).max(computation).min(period_ns);
+    (computation, constraint)
+}
+
+/// What [`elevate_timing_thread`] did, for the process's start-up log line (the kit reads it
+/// from `engine.log` to attribute a row to its variant, ADR 0087).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Elevated {
+    /// The platform's elevated class (`elevate_current_thread`).
+    Class,
+    /// macOS time-constraint policy with this computation budget in ns.
+    TimeConstraint { computation_ns: u64 },
+    /// Refused by the OS; the thread runs at normal priority.
+    Refused,
+}
+
+impl std::fmt::Display for Elevated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Elevated::Class => f.write_str("elevated class"),
+            Elevated::TimeConstraint { computation_ns } => {
+                write!(
+                    f,
+                    "time-constraint (computation {} us)",
+                    computation_ns / 1000
+                )
+            }
+            Elevated::Refused => f.write_str("refused: normal priority"),
+        }
+    }
+}
+
+/// Elevate the calling timing thread per `policy` (ADR 0087). Under a time-constraint
+/// variant a refused policy falls back to the class, never to nothing.
+pub fn elevate_timing_thread(policy: RtPolicy, thread: TimingThread, period_ns: u64) -> Elevated {
+    #[cfg(target_os = "macos")]
+    if policy.time_constraint(thread) {
+        let over = std::env::var(ENV_RT_COMPUTATION_US)
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        let (computation_ns, constraint_ns) = time_constraint_budget(period_ns, over);
+        if os::elevate_periodic(period_ns, computation_ns, constraint_ns) {
+            return Elevated::TimeConstraint { computation_ns };
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (policy, thread, period_ns);
+    if os::elevate() {
+        Elevated::Class
+    } else {
+        Elevated::Refused
+    }
+}
+
 /// Windows: put the calling process (the engine, the output) in `ABOVE_NORMAL_PRIORITY_CLASS`,
 /// so the supervisor and the output's control thread keep answering while the renderers
 /// saturate the CPU (ADR 0073). The renderers stay at the normal class. Elsewhere a no-op that
@@ -315,6 +485,58 @@ mod tests {
                 assert!(k == 0 || t_k(1000, k - 1, r) < 1000 + now);
             }
         }
+    }
+
+    /// ADR 0087: the variant is a plain word, unknown words mean the default, and the
+    /// budget covers the per-slot work without exceeding the slot.
+    #[test]
+    fn rt_policy_variants_parse_and_budget_stays_inside_the_slot() {
+        assert_eq!(RtPolicy::parse(None), RtPolicy::Qos);
+        assert_eq!(RtPolicy::parse(Some("qos")), RtPolicy::Qos);
+        assert_eq!(RtPolicy::parse(Some(" tc-pacer ")), RtPolicy::TcPacer);
+        assert_eq!(RtPolicy::parse(Some("tc-both")), RtPolicy::TcBoth);
+        assert_eq!(RtPolicy::parse(Some("realtime")), RtPolicy::Qos);
+        assert!(!RtPolicy::Qos.time_constraint(TimingThread::Pacer));
+        assert!(RtPolicy::TcPacer.time_constraint(TimingThread::Pacer));
+        assert!(!RtPolicy::TcPacer.time_constraint(TimingThread::BeginFrame));
+        assert!(RtPolicy::TcBoth.time_constraint(TimingThread::BeginFrame));
+        let p = Rate::P5994.period_ns();
+        assert_eq!(time_constraint_budget(p, None), (p / 4, p / 2));
+        assert_eq!(time_constraint_budget(p, Some(2_000)), (2_000_000, p / 2));
+        // A budget past half the slot pushes the constraint out with it, never past the slot.
+        assert_eq!(
+            time_constraint_budget(p, Some(12_000)),
+            (12_000_000, 12_000_000)
+        );
+        assert_eq!(time_constraint_budget(p, Some(99_000)), (p, p));
+    }
+
+    /// The default variant elevates as before; a time-constraint variant either gets the
+    /// policy or falls back to the class, never to nothing (CI runners may refuse either).
+    #[test]
+    fn elevating_a_timing_thread_never_ends_at_normal_priority_silently() {
+        let p = Rate::P50.period_ns();
+        let t = std::thread::spawn(move || {
+            (
+                elevate_timing_thread(RtPolicy::Qos, TimingThread::Pacer, p),
+                elevate_timing_thread(RtPolicy::TcPacer, TimingThread::Pacer, p),
+            )
+        });
+        let (qos, tc) = t.join().unwrap();
+        assert_ne!(qos, Elevated::TimeConstraint { computation_ns: 0 });
+        assert!(
+            matches!(
+                tc,
+                Elevated::TimeConstraint { computation_ns } if computation_ns == p / 4
+            ) || tc == Elevated::Class
+                || tc == Elevated::Refused,
+            "{tc:?}"
+        );
+        #[cfg(target_os = "macos")]
+        assert!(
+            matches!(tc, Elevated::TimeConstraint { .. }),
+            "macOS grants the policy to any thread: {tc:?}"
+        );
     }
 
     #[test]

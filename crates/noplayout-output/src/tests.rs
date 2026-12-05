@@ -1,6 +1,6 @@
 use super::*;
 use crate::fault::{Fault, Kind};
-use crate::sink::{Converted, Counters, Lane, Snapshot};
+use crate::sink::{Converted, Counters, DUMP_ROW, Lane, Snapshot};
 use noplayout_frames::{PaintMeta, Writer};
 use noplayout_proto::DriveMode;
 use std::sync::Mutex;
@@ -55,7 +55,7 @@ fn convert_unpremultiplies_and_extracts_key() {
     // BGRA premultiplied: opaque red, half-transparent white, fully transparent.
     let src = [0, 0, 255, 255, 128, 128, 128, 128, 9, 9, 9, 0];
     let c = sink::convert(&src, 3, 1, 12);
-    assert_eq!(c.key, vec![255, 128, 0]);
+    assert_eq!(c.key, Some(vec![255, 128, 0]));
     assert_eq!(&c.fill[0..4], &[0, 0, 255, 255]);
     assert_eq!(&c.fill[4..8], &[255, 255, 255, 255]);
     assert_eq!(&c.fill[8..12], &[0, 0, 0, 255]);
@@ -77,8 +77,8 @@ struct Record(Arc<Mutex<Vec<Row>>>);
 impl FrameSink for Record {
     fn submit(&mut self, plane: Plane, s: &Snapshot) -> std::io::Result<()> {
         if plane == Plane::Key {
-            let fill = s.plane(Plane::Fill)[0];
-            let key = s.plane(Plane::Key)[1];
+            let fill = s.plane(DUMP_ROW, Plane::Fill)[0];
+            let key = s.plane(DUMP_ROW, Plane::Key)[1];
             self.0
                 .lock()
                 .unwrap()
@@ -260,9 +260,9 @@ fn a_slow_dump_file_system_does_not_stall_the_sender() {
     }
     let _rm = Rm(dir.clone());
     let counters = Arc::new(Counters::default());
-    let px = Arc::new(Converted {
+    let px = pacer::single_row(Converted {
         fill: vec![7; 4],
-        key: vec![9],
+        key: Some(vec![9]),
     });
     let mut sink =
         crate::sink::DumpSink::create_with(&dir, Plane::Fill, vec![], Duration::from_millis(300))
@@ -314,9 +314,9 @@ fn newest_wins_and_partial_pairs_are_counted() {
         height: 1,
         stride: 4,
     };
-    let px = Arc::new(Converted {
+    let px = pacer::single_row(Converted {
         fill: vec![0; 4],
-        key: vec![0],
+        key: Some(vec![0]),
     });
     for k in 0..3 {
         let s = Arc::new(Snapshot::new(
@@ -333,6 +333,151 @@ fn newest_wins_and_partial_pairs_are_counted() {
     // Two displaced from this plane only (the other plane "sent" them): two partial pairs.
     assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
     assert_eq!(counters.pair_partial.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced.load(Ordering::Relaxed), 2);
+}
+
+/// A send call that holds the lane's thread while later slots arrive is a blocked send: the
+/// lane counts what it displaced during that one `submit` (the line it logs carries the
+/// duration, lane, slot and that count) and carries on with the newest slot afterwards.
+#[test]
+fn a_blocked_send_is_counted_against_the_submit_that_held_the_lane() {
+    struct Slow {
+        first: Arc<AtomicBool>,
+        sent: Arc<Mutex<Vec<u64>>>,
+    }
+    impl FrameSink for Slow {
+        fn submit(&mut self, _plane: Plane, s: &Snapshot) -> std::io::Result<()> {
+            if self.first.swap(false, Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            self.sent.lock().unwrap().push(s.k);
+            Ok(())
+        }
+    }
+    let counters = Arc::new(Counters::default());
+    let lane = Arc::new(Lane::new("ndi-fill-test"));
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let first = Arc::new(AtomicBool::new(true));
+    let h = lane
+        .spawn(
+            Plane::Fill,
+            Box::new(Slow {
+                first: first.clone(),
+                sent: sent.clone(),
+            }),
+            None,
+        )
+        .unwrap();
+    let meta = PaintMeta {
+        inc: 1,
+        paint_seq: 1,
+        painted_at_ns: 0,
+        width: 1,
+        height: 1,
+        stride: 4,
+    };
+    let px = pacer::single_row(Converted {
+        fill: vec![0; 4],
+        key: Some(vec![0]),
+    });
+    let snap = |k| {
+        Arc::new(Snapshot::new(
+            k,
+            0,
+            meta,
+            false,
+            px.clone(),
+            1,
+            counters.clone(),
+        ))
+    };
+    lane.offer(snap(0), &counters);
+    // Wait until the sender is inside the slow submit, then offer three more slots: the first
+    // two are displaced by the next, the third waits.
+    while first.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(Duration::from_millis(5));
+    for k in 1..=3 {
+        lane.offer(snap(k), &counters);
+    }
+    let t = std::time::Instant::now();
+    while sent.lock().unwrap().len() < 2 && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    lane.stop();
+    h.join().unwrap().unwrap();
+    assert_eq!(*sent.lock().unwrap(), vec![0, 3]);
+    assert_eq!(lane.displaced.load(Ordering::Relaxed), 2);
+    assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_in_submit.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_waiting.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        crate::sink::blocked_send_line("ndi-fill-test", Plane::Fill, 0, 123_400_000, 2),
+        "noplayout-output: blocked send: lane ndi-fill-test plane fill slot 0 took 123.4 ms, 2 frames displaced"
+    );
+}
+
+/// Slots displaced while the lane's thread is NOT in `submit` (it has not run since its last
+/// one: a late wake) are counted apart from a blocked send, so a run's counters say whether the
+/// SDK held the sender or the sender did not get the CPU (S1b run 4, 1080p59.94 B: 3 displaced,
+/// no blocked-send line). Here the thread does not exist yet when three slots arrive.
+#[test]
+fn slots_displaced_before_the_lane_takes_are_a_late_wake_not_a_blocked_send() {
+    struct Fast(Arc<Mutex<Vec<u64>>>);
+    impl FrameSink for Fast {
+        fn submit(&mut self, _plane: Plane, s: &Snapshot) -> std::io::Result<()> {
+            self.0.lock().unwrap().push(s.k);
+            Ok(())
+        }
+    }
+    let counters = Arc::new(Counters::default());
+    let lane = Arc::new(Lane::new("ndi-fill-test"));
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let meta = PaintMeta {
+        inc: 1,
+        paint_seq: 1,
+        painted_at_ns: 0,
+        width: 1,
+        height: 1,
+        stride: 4,
+    };
+    let px = pacer::single_row(Converted {
+        fill: vec![0; 4],
+        key: Some(vec![0]),
+    });
+    for k in 0..3 {
+        lane.offer(
+            Arc::new(Snapshot::new(
+                k,
+                0,
+                meta,
+                false,
+                px.clone(),
+                1,
+                counters.clone(),
+            )),
+            &counters,
+        );
+    }
+    let h = lane
+        .spawn(Plane::Fill, Box::new(Fast(sent.clone())), None)
+        .unwrap();
+    let t = std::time::Instant::now();
+    while sent.lock().unwrap().is_empty() && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    lane.stop();
+    h.join().unwrap().unwrap();
+    assert_eq!(*sent.lock().unwrap(), vec![2]);
+    assert_eq!(lane.displaced.load(Ordering::Relaxed), 2);
+    assert_eq!(counters.submit_blocked.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_waiting.load(Ordering::Relaxed), 2);
+    assert_eq!(lane.displaced_in_submit.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        crate::sink::late_wake_line("ndi-fill-test", Plane::Fill, 2, 51_200_000, 2),
+        "noplayout-output: late lane wake: lane ndi-fill-test plane fill slot 2 waited 51.2 ms, 2 frames displaced before take"
+    );
 }
 
 const MS: u64 = 1_000_000;

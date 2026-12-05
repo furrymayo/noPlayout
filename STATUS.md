@@ -2,9 +2,294 @@
 
 **Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
-## M2 progress
+## M2 (in progress)
 
-**Warm standby stays eligible during a long action (ADR 0079, card t_aa810f85).** Until now the
+**Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:
+Separate Fill & Key keyed correctly in both Shaped and Unshaped on Caleb's switcher, **Shaped stays the
+default** (ADR 0009 bench result). Sources appear after the check-again fix (5f951b5). Second-machine
+interop (NDI Studio Monitor, OBS + DistroAV on the second Mac mini) worked. **Post-M2 bench item (not a
+noPlayout item, does not gate M2):** an NDI→SDI path through one Magewell Pro Convert into an ATEM
+*luma* key cannot key (SDI carries no alpha); the ATEM path is FILL and KEY on two converters into a
+linear DSK, Pre Multiplied Key on for Shaped. Caleb is sourcing a second converter; re-run `BENCH.md`
+§A on that path after M2. Still owed for M2: the D-043 second-machine row (`RUN-D043-SENDER` /
+`RUN-D043-RECEIVER`, `BENCH.md` §C; the second mini receives NDI directly, no converter needed).
+
+**Part B, engine + UI (t_2d28b380, branch `m2/b-engine-ui`; ADRs 0090–0093).** The engine builds
+the channel's `OutputConfig` from `NOPLAYOUT_NDI`, `NOPLAYOUT_NDI_NAME`, `NOPLAYOUT_NDI_LAYOUT`,
+`NOPLAYOUT_NDI_FILL` (M2-D2) and sends `ConfigureOutput` after the output's `Hello` and after
+every K5/K6 respawn; `POST /api/v1/outputs/ndi/check` (and `ctl ndi-check`) sends
+`NdiCheckAgain`. `GET /api/v1/health` gains `ndi.runtime` and `channels[]` (format, frames,
+NDI sender rows, `test_pattern`; M2-D5, ADR 0090), additive to the M0/M1 fields. The monitor
+relay (`noplayout_core::monitor`, ADR 0091) opens one monitor-only socket per channel
+(`NOPLAYOUT_MONITOR_NAME`), checks the launch token in `MonitorUp::Hello`, keeps the newest
+frame per source, returns one credit per frame, and serves `/ws/monitor/<channel>/<program|preview>`
+(one frame in flight, `next`, `{"state":"no_signal"}` after 1 s; UI token in the header or
+`?token=`, ADR 0093). The test pattern (`fixtures/noplayout-test-pattern`, embedded and served
+at `/builtin/test-pattern/`, ADR 0092) goes on reserved layer 999 through the host bus via
+`POST /api/v1/outputs/test-pattern {"on": bool}` or `ctl test-pattern on|off`. The app shows the
+M2 surfaces of UI.md rev 4.1 (Program monitor tile with "Connecting to Main's renderer…" /
+"No picture from Main's renderer" on `--bg`, Health channel block with the rev 4.1 summary-line
+and status-cell vocabulary, one NDI-runtime box at the top of Health and the "Runtime found" line
+after Check again, About wording); `engine_status` carries the launch token, `ndi_check_again` and
+`open_ndi_link` are Tauri commands. Tests: unit tests for the env config and the health mapping
+(runtime missing, receivers changing, drops), integration tests with a fake child on the monitor
+socket (frames reach a WS client, credits return, a slow client never stalls the child, no-signal,
+token gates), the test-pattern route against a fake program page (load on 999 → playAction →
+dispose), and vitest for every on-screen string and the monitor client. **Not done here:** an
+end-to-end run with a real output process sending monitor frames and NDI stats (Franky's
+integration, part A), and a look at the Tauri window itself (the UI was type-checked, unit-tested
+and bundled, not opened).
+
+Deliberate limits of part B, each marked in code:
+- `TODO(M4)` `outputs.rs`: the `NOPLAYOUT_NDI*` environment variables stand in for the settings
+  store; channel display names are `1`/`main` → "Main", else the id capitalised (ADR 0090 §2).
+- `TODO(M4)` `testpattern.rs`: the rundown must refuse layer 999 (reserved for the pattern).
+- `TODO(M4)` `health.ts`: the engine's sender state `off` means "configured, not yet reporting"
+  (ADR 0090 §3) and reads "Starting…"; a turned-off output (UI.md §6 "Off", receivers "—") and the
+  "Outputs start after noPlayout restarts. [ Restart now ]" fallback need the settings store and a
+  restart signal from the engine. The late-frames hover takes "A frame took ⟨n⟩ ms to send at
+  ⟨time⟩" from the sender's `detail` (part A's output process).
+- `TODO(M4)` `noplayout-app/src/main.rs`: an app that attached to an engine it did not start has
+  no launch token, so the Program monitor and "Check again" are unavailable in attached mode
+  (ADR 0093 §2).
+- `TODO(M3)` `monitor.rs`, `supervisor.rs` (renderer `Launch { monitor: None }`): the `preview`
+  route and cell exist with no publisher (the preview browser does not exist, D-031); a preview
+  client sees `no_signal`.
+- The engine's only channel is still id `1` (display name "Main"), so the app connects to
+  `/ws/monitor/1/program`, taking the id from `channels[0].id` in health.
+- No "Send test pattern" button in the app: UI.md rev 4 places it only in the wizard's Test step
+  (§1.4, M4); the route and `ctl test-pattern` are the M2 ways to drive it.
+
+**Part C, receiver-side oracle, S1b/S7b/S3 harness (t_2d28b380, branch `m2/c-oracle`; ADRs
+0094–0098).** `noplayout-oracle receive --name … [--layout fill-alpha|fill-key] [--fill …]
+--mode A|B [--rate] [--frames N] [--warmup 120] [--stream FILE]` (ADR 0094) is the receiver
+mode of the oracle: a grafton receiver on `NOPLAYOUT <name>` or `… FILL` + `… KEY`, pixels and
+timecodes only, the dump path's analysis plus the receiver rows (geometry, `FrameRate`, FourCC,
+arrival gaps > 2 periods on the receiver's clock, FILL/KEY `(n, tc)` equality, the alpha round
+trip on the ramp by declared fill type with the KEY alpha read as luminance, `incomplete`), the
+same JSON keys plus a `receiver` object; `--stream` writes one line per received frame for
+S7b. Tests: synthetic wire frames for every M2-D1 row trip each receiver detector (unit);
+`noplayout-output`'s `ndi_oracle_tests` run the eight injected faults through the real pacer,
+lanes and `NdiSink` on the real runtime with the oracle's receiver in-process on the dump
+tests' deterministic painter, real-paced; `crates/noplayout-oracle/tests/ndi_oracle.rs` runs a
+real engine, CEF renderer, output and the receiver as a separate process, the faults from a
+`fault-inject` output and injection 7 from the fixture's new `freeze` custom action (ADR 0095);
+timing rows there are asserted only with `NOPLAYOUT_ORACLE_STRICT=1` (shells coalesce timers).
+Both print `skipped: NDI runtime not found (searched …)` and pass without a runtime (CI).
+Harness: `noplayout-conformance s7b` (ADR 0096) = S7a's matrix + K5 slow / stuck + K6 with t1
+at the receiver (`docs/spikes/S7b-recovery-at-receiver.md`); `scripts/m2-timing.command` with
+`RUN-{ALL,S1B,S1B-QUICK,S7B,S3-AND-FAULTS}.command` (ADR 0097; `docs/spikes/S1b-receiver-pacing.md`,
+`S3-monitor-cost.md`, ADR 0098); `cargo xtask kit` ships the fault-inject output
+(`bin/fault-inject/`) and the two test executables (`bin/tests/`); `noplayout-output
+--bench-monitor` is S3's encode probe.
+
+**Verified on the M2 mini (NDI 6.3.2.0, SSH session, function check only, 2026-11-30):** the
+in-process test's **eight injected faults each fail with exactly the dump path's detector set
+at the receiver** (plus `fillKeyTimecode` for KEY-from-previous-paint and the KEY plane's
+arrival gap for the 300 ms block, with `SenderStall` on the KEY sender only and
+`pair_partial > 0`); the end-to-end run at 1080p59.94 decoded 1,800 of 1,800 frames with 0
+unreadable / tears / key mismatches / ramp errors and the `key-prev` fault tripped
+`keyMismatch` + `fillKeyTimecode`; one S1b row (B, 50, 2 min, 6,000 frames) decoded clean with
+1 receiver and the output's counters agreeing with the oracle. Its timing rows (1,642
+repeat/skip pairs at 50 Hz, lag band 60 ms; A: 4 repeats, 3 skips, band 37.7 ms) are a
+coalescing session's, not evidence, and consistent with S1a's findings.
+
+**Alpha round trip through SpeedHQ: decided (D-036, ADR 0103).** On the mini full white reads
+back 254.33 (BGRX) / 252.33 (BGRA) as cell means while the KEY luminance is within 1 LSB, so
+the re-premultiplied ramp is off by up to 1.58 LSB (FILL + KEY Unshaped), 1.67 (Shaped) and
+2.67 (Fill+Alpha Unshaped), growing with `a` (ADR 0094 §Consequences). The threshold was
+**not widened**: at the receiver the rule is now differential: `noplayout-oracle send-ref`
+(the plain reference sender, no noPlayout output code) sends the same ramp through the same
+codec, and `receive --alpha-reference <its report>` holds every sample within 1 LSB of the
+reference's mean error at that step, either side (`|err − ref_mean| ≤ 1`, two-sided since
+t_bbf8a157); without a reference the absolute 1 LSB rule is unchanged, as
+is the dump path. The kit runs the references first and every S1b row and the end-to-end
+fault check judge differentially. The in-process layer (`noplayout-output`'s
+`ndi_oracle_tests`) now runs the plain reference sender in-process before each clean run and
+judges differentially too (`AlphaReference::from_report`); verified on the mini, 0 errors of
+4,425 cells per layout.
+
+**S1b reference run 1 (2026-12-02, kit `m1-91-g12fa36a`, Aqua, interrupted; variant `qos`):
+7 of 12 rows reported, every residual event attributed, no engine defect at the receiver**
+(`docs/spikes/S1b-receiver-pacing.md` §"Reference run 1", `results/s1b-*-20261202T170349Z.*`).
+Every skip and timecode error in the A rows is one late wake of the `qos` pacer per 10-minute
+row (the receiver's single 45–61 ms arrival gap is that slot); repeats are CEF paint misses /
+UI-thread stalls as in S1a; mode B 59.94 skips are the 60→59.94 conversion (38 vs 36 ideal);
+1080p50 B passed clean. The NDI send path and the receiver added nothing (`submit_blocked` 0,
+differential alpha 0 errors every row). The rows ran `qos` because that was the kit's S1b
+default; the kit's S1b default is now `tc-pacer+pin` (S1a run 3's winner; the engine default is
+unchanged). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
+fixed 50 Hz receiver wait (four empty 25/29.97 rows), and three fault-test defects (absolute
+alpha in-process, `tc-bump` 100 ns short of the next slot, `block-key` firing on the counting
+lane). S7a on the merged head (20261202T161131Z): 18/18, all kinds within a few ms of 11-28,
+kill-mid-intro 19/20 — the error is a ~370 ms first-play paint stall the engine recovered from
+on its own (K2g, warm) before the harness's kill (`S7a-recovery.md` §"D-027 run"; options for
+Caleb, no threshold change). Pending: RUN-ALL on kit `m1-113-gbbd3996`.
+
+**R1 at 1080p59.94, mode A, macOS arm64: partial (D-038, ADR 0104).** Reference run 3 on the
+M2 mini (2026-12-01, kit `m1-62-ga9d89a2`, Aqua, 8 rows × 10 min,
+`docs/spikes/results/m1-timing-m2mini-20261201T202253Z.json`): A 59.94 shows 3 (`tc-pacer+pin`)
+and 1 (`tc-pacer`) single-frame repeats, 0 skips, 0 timecode errors, 0 tears / key mismatches;
+A 50 `tc-pacer+pin` passes outright. Caleb's D-038 ("cap 3, keep zero"): first-air bar for
+that row is ≤ 3 repeats per 10-minute run, each logged with its cause, every other check
+unchanged, zero stays the target. **Every mode-A repeat is attributed to CEF, not the
+engine** (`results/s1a-attribution-m2mini-20261201T202253Z.txt`, D-038 ledger): three are
+compositor paint misses (begin-frame on time, one paint short in that second) and two are the
+~30 s browser UI-thread stall (begin-frames 7–8 ms late), traced on the dev box to Chromium's
+`segmentation_platform` maintenance task, now disabled (ADR 0102's list). The judge carries the
+bar as `RepeatBar::D038FirstAir` (first-air judgments only, `NOPLAYOUT_ORACLE_FIRST_AIR=1` from
+the kit's S1a/S1b rows; mode A, 60000/1001, judged on macOS arm64; `repeatCap`,
+`repeatAt`, `partial` in the report; the same code at the NDI receiver, so S1b is held to it
+too). **Not relaxed:** the lag band; run 3's 18.4 / 40.0 ms bands are those repeats measured a
+second way (P + jitter, 2P + jitter; between steps 5.0–5.5 ms, p01–p99 1.6 ms), so an A 59.94
+row within the cap still fails `lagBand` on the same events as the judge stands — Caleb's call
+whether that row's band is judged between steps (`S1a-paint-pacing.md` §"D-038"). Mode B at
+59.94 not chosen: its 39–40 skips are the 60→59.94 conversion (36.4 declared per 36,444 slots,
+limit 38) plus the 30 s hold's catch-up. A CEF pump guard (`NOPLAYOUT_CEF_PUMP_GUARD_US`, kit
+`+guard`) is in and was **off by default** (now on, ADR 0106, after run 5): on the dev box it removed every late begin-frame but
+deferred paint delivery into hold+skip pairs; a mini A/B decides it.
+
+**D-039 / D-040 / D-041 (Caleb, 2026-12-03; ADR 0104 amendment).** The judge pairs each hold
+with its matched catch-up (a Δn ≥ 2 skip or a Δn 1 stall exit whose lag comes back) as one
+D-038 event: on the D-038 row `skips` is now `skipsUnpaired == 0`, and the lag band is judged
+between events (`lagBandRule: betweenEvents`, held frames of matched events left out); every
+other row, limit and the step rule unchanged. **Re-judged (`scripts/rejudge-d039.py`), runs 2
+and 3 still fail the 1080p59.94 A rows**, now on one cause: every skip is a paired catch-up
+and `repeats` (1, 3) is within the cap, but the between-events band is ≥ 6.6–8.4 ms against
+4.17 and `stepErrors` 5–17, both from single frames whose paint stamp is 6.5–7.1 ms late every
+15 s (≡ 12.1 s mod 15 after warm-up), on air in their slot with the right content. Naming that
+task is `RUN-TRACE.command`'s job; whether a late stamp with the frame on air on time counts
+against that row's band and step rule is Caleb's call (memo on the card). The kit's receiver
+rows now write a per-frame `frames.csv` (`NOPLAYOUT_ORACLE_FRAMES_OUT`) so re-judges are exact.
+D-041: the mini's planning number is 2 channels (S3 runs 1/2/4 with memory).
+
+**Kit m1-130 runs (Caleb, 2026-12-03; `S1b-receiver-pacing.md` §"Run 3 (quick)",
+`S3-monitor-cost.md`).** The D-038 row (1080p59.94 A, `tc-pacer+pin`) **passed a 60 s quick row
+outright** at the receiver: 0 repeats / 0 skips / 0 tc / 0 step errors, band 3.97 ≤ 4.17 ms,
+differential alpha 0 errors — the first clean pass of that row, decided exactly under D-039/D-040
+(no event); the 10-minute row is still owed. 1080p50 B passed again; 1080p50 A caught the
+launch-locked ~27 s stall (2 repeats). Both fault checks exit 0 on the real receiver. S3 at
+1/2/4 channels: outputs 47/100/215 % CPU, renderers 1.4/2.8/4.4 GB, no swap, 0 load failures
+(run 2's 504s were intermittent CPU starvation, not memory) — D-041 stands. Two trace rows put
+every event on the renderer's late begin-frames (t+29.5–29.9 s stall, 15 s cadence); the task
+names wait on the trace files' permissions (0600, GUI user; the kit now chmods them).
+
+**Kit m1-141 run 4 (Caleb, 2026-12-04; `S1b-receiver-pacing.md` §"Reference run 4", ADR 0104
+§Correction).** The 10-minute D-038 row, judged exactly under D-042 from `frames.csv`: 2 repeats
+(cap 3) in one matched event, 0 unpaired skips, 0 tc, 0 key mismatch, alpha 0 errors; it fails
+only `stepErrors` (6) and the between-events band (8.28 vs 4.17), all three step pairs on the
+15 s late begin-frames. The traces name the tasks: the ~30 s stall is
+`segmentation_platform … ExecuteDatabaseMaintenanceTasks` and **it still runs with
+`SegmentationPlatformFeature` disabled** (ADR 0104 decision 4 was inert on CEF 156: that is the C++
+identifier; the registered names `SegmentationPlatform,SegmentationPlatformUkmEngine` are in the
+list since 2026-12-04, Robin's research, dev-box trace before/after in the S1a doc; the mini
+confirms on its next row); the 15 s cadence has no Chromium task behind it (pump idle wait, per line). The
+output now tells a blocked send from a late lane wake (run 4's one mode-B `submit_blocked` skip
+was the latter). Next mini run was `RUN-S1B-GUARD-AB.command` (below), then the bench items.
+
+**Kit m1-152 run 5, the guard A/B (Caleb, 2026-12-04; `S1b-receiver-pacing.md` §"Reference run
+5", ADR 0106).** The D-038 row twice, 10 minutes each, `tc-pacer+pin`: guard off → 0 repeats,
+0 skips, 0 tc, **6 step errors, between-events band 7.13 ms** (four late begin-frames of
++4.3–7.0 ms, each on the pump's 10 ms idle wait, the 15 s cadence); **guard on → 0 / 0 / 0, 0
+step errors, band 1.72 ms, 0 held slots, 0 events, alpha 0 errors of 539,460.** No launch+30 s
+event in either row (the `SegmentationPlatform` fix holds on the mini). **ADR 0106: the pump guard
+is on by default** (`NOPLAYOUT_CEF_PUMP_GUARD_US=0` / kit `+noguard` turns it off). The guard row
+meets every D-038 bar and every §5.5 A-row threshold; its one remaining failure is the receiver-only
+`arrivalGaps` row (ADR 0094): one 36.7 ms gap between consecutive FILL arrivals in ten minutes
+(40.1 ms in the guard-off row), every frame in its slot, sender counters clean for the judged window
+(pacer late max 4 µs, held 0, blocked 0, displaced 0). The run could not place the gap in time, so
+the receiver now does (`arrivalGapAt` in `report.json`, `arrival gap:` in `receiver.log`,
+`arrivalUs` in `frames.csv`); whether a same-host arrival gap counts against the first-air row, and
+the second-machine bench (`RUN-BENCH.command`) as the way to separate receiver host from sender, are
+Caleb's call (ADR 0106 §Decision 6; no rule changed). Next mini runs: `RUN-D038-ROW.command` (the
+10-minute row under the defaults, ~13 min) and `RUN-BENCH.command` when the switcher and a second
+machine are free.
+
+**Kit m1-157 run 6, `RUN-D038-ROW` (Caleb, 2026-12-04; `S1b-receiver-pacing.md` §"Reference run 6").**
+The D-038 row, 10 minutes under the defaults (guard on): **2 repeats in one matched event** (hold @543
+×2 at page+11.1 s → Δn 1 catch-up @546, stamp jumped 3 periods), 0 unpaired skips, 0 tc, 0 tears, 0
+key mismatch, between-events band 1.73 ms, **0 arrival gaps**, alpha 0 errors of 539,460. The event is a
+late paint inside Chromium (60 begin-frames issued on time that second, 58 paints back; pacer, lane and
+send clean; `pumps forced 0`, one deferral at the quiet seconds' rate, so the guard did not cause it;
+no trace, task not named). **The row fails as written on `stepErrors` 1 only, and that step error is the
+counted event's own catch-up frame** — a catch-up out of a hold is a §5.5 step error by construction
+when the lag returns in one frame, so with the count as written the ≤ 3 cap is in practice reachable
+only with 0 events. Whether the §5.5 step-rule count follows D-040 (judged between events on the D-038
+row) is Caleb's call, in the card memo; no rule changed. D-043 (Caleb, 2026-12-04): same-host
+`arrivalGaps` stays as written; the D-038 row's arrival-gap verdict comes from the `RUN-BENCH`
+second-machine interop row, still owed.
+
+**D-044 (Caleb, 2026-12-04, main 72baa14; ADR 0104 third amendment).** On the D-038 row the step-rule
+count follows D-040: a counted event's own step errors (hold, lead, catch-up) are the event and are not
+counted again, `stepErrorsJudged = stepErrors − stepErrorsInEvents`; a step error outside an event still
+fails the row; every other row as written; what a step error is unchanged. Judge (`StepRule`,
+`stepErrorsJudged` in the report), tests and `scripts/rejudge-d039.py` updated; runs 2–6 re-judged
+offline (`s1b-rejudge-d044-m2mini-*.md`): runs 2–5 keep every verdict, **run 6's 10-minute D-038 row
+passes (partial, D-038)** — the first to do so — pending the D-043 second-machine arrival-gap verdict.
+That verdict's row is the kit pair `RUN-D043-SENDER.command` (M2 mini: D-036 reference sender, then
+the engine as `NOPLAYOUT D043`, no local receiver) + `RUN-D043-RECEIVER.command` (second
+Apple-silicon mini, the kit's own oracle, exact-name match, first-air judgement, `frames.csv`);
+`BENCH.md` §C has Caleb's copy-and-run steps, ADR 0106's amendment the design. `arrivalGaps 0` there
+closes the row; the receiver reports the whole D-038 bar beside it. **D-043 run 1 (2026-12-04, kit
+m1-172, M2 mini → second mini) FAILED and is attributed** (S1b doc §"D-043 run 1",
+`results/d043-attribution-20261204T182809Z.txt`): 51 repeats, all late paints out of Chromium with the
+renderer's begin-frames on time, 48 of them in seven bursts 16.67 s apart (= 1/(60.00 − 59.94) Hz, a
+display-rate beat) inside the first 112 s while the kit's AirDrop was in flight on the sender's
+screen; the 16 s arrival gap at t+611 s was the receiver losing the connection while the sender kept
+sending (receivers 1 → 0 → 1 in the sender's log), inside the judged window; the 64.8 ms gap was a
+receiver-side burst delivery. Not an output-path regression (m1-157 → m1-172 did not touch the frame
+path). Confounded; rerun with the sender's screen left alone and both windows open to DONE. The next
+kit measures each hold directly (`late paint:` lines, `paint margin min`, `crates/noplayout-output/
+src/late.rs`), writes the 1 Hz lines whole (the engine's tracing tore 26 % of them), and stamps the
+receiver's connection changes with wall time. **D-043 run 2 (2026-12-05, kit m1-176, screen idle, both
+windows to DONE) FAILED on `repeats` 4 (cap 3; 3 events, one of them a 2-slot hold) and one 44.5 ms
+`arrivalGaps` at t+486 s, clean otherwise** (0 unpaired skips, tc 0, judged step 0, band 1.73, alpha 0,
+disconnects 0; S1b doc §"D-043 run 2", `results/d043-attribution-20261205T120446Z.txt`). The 16.7 s beat
+is gone: run 1 was the AirDrop confounder. Sender path clean (pacer late max 0 µs, 0 blocked sends, 0
+late begin-frames). Two of the three events are **the pump guard's paint cliff** (paint published +2.48 /
++2.56 ms after the cut-off, the worst normal margin 8.46 ms, nothing between: the paint's pump is
+requested ~1 ms outside the 10.5 ms guard, so a slightly late paint has its pump deferred past the next
+begin-frame; ADR 0106 amendment 2026-12-05); the third is a Chromium 2-slot late paint (+22 ms). The
+arrival gap is a 3-frame burst delivery downstream of the sender (network or receiver host; not
+separable from this run) and counts under D-043. Open for Caleb: whether D-038's cap of 3 counts repeated
+frames (judge today: 4 → FAIL) or events (3 → pass); and the begin-frame lead A/B
+(`RUN-LEAD-AB.command`, `+lead125`, ADR 0106 amendment) as the lever for the cliff — the default stays 1.0
+until he says otherwise. The renderer now prints `deferred pump carried N paint(s)` for the direct
+reading.
+
+**D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
+return across the event window**: an event is matched at the first frame within 4 of the last
+held slot where the lag is back to its pre-event level within P/4, summing every frame's step
+from the hold on — or, when that alone does not return, from the one late-stamped Δn 1 neighbour
+right before the hold (`leadAt`; bounded to 1 frame, a sub-period step, never a skip, used by
+one event at most). Trace row 2's hold @476 + catch-up @477 with the −9.4 ms stamp @475 is now
+one event (`skips` clears on that row); a lone skip, a window that never returns (8 or 12 ms of
+16.7 back: the per-step `round()` of the first cut paired 12 ms, this rule does not) and a drop
+directly before a hold stay unpaired. Runs 2 and 3 keep every verdict. `scripts/rejudge-d039.py`
+follows the judge (same results on twelve model shapes from `frames.csv`) and now judges rows
+exactly from the kit's `frames.csv` (`--frames-dir <kit run>`); kit m1-141 on the mini judges
+the first cut, so its S1b run is re-judged offline under D-042 and the next kit carries it.
+
+Deliberate limits of part C, each marked in code or in the results:
+- `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
+  format is fixed until the settings store) and say so per row; they are rate rows, never a
+  2160p pass.
+- `TODO(M6)` `m2-timing.command`: no Windows or Linux kit; their S1b/S7b/S3 rows are
+  `pending (D-019)` in every results file.
+- `TODO(M3)` S3's second 480 × 270 stream is a labelled stand-in (the preview tap has no
+  publisher, M2-D6); ADR 0098.
+- S7b was not exercised on the mini in this card (the ≤ 10 min function-check budget went to
+  S1b and the fault check); its first numbers come with the reference run.
+- The e2e fault cases fire output-side faults at slot 1200 after the first paint (about 20 s)
+  so they land inside the receiver's judged window; a machine that takes much longer to put
+  the page on air would need `NOPLAYOUT_NDI_ORACLE_FRAMES` raised (the case then reports the
+  injection as not fired).
+- Defects seen in A/B code while running: none in `NdiSink`, the engine or the health JSON;
+  the engine's `supervisor.rs` still carries `TODO(M2): K5 slow/stuck against NdiSink, S7b
+  timings` (engine code, not touched here).
+
+**Warm standby stays eligible during a long action (ADR 0079, card t_aa810f85; merged from main
+at 78160a0).** Until now the
 standby read Not ready from 500 ms into any `playAction`/`stopAction` whose animation outlives the
 apply grace (Basketball intros 800–1,400 ms, weather ≈ 2 s), because `lastAppliedSeq` only moves
 when the graphic's promise resolves; a K1/K2/K2g/K4 in that span went cold (≈ 330 ms on the
@@ -187,7 +472,19 @@ per ~5 min; B: 214–425 repeat/skip pairs). Lag-band diagnosis in the S1a repor
 drift (≤ 40 ppm) and not the oracle; the band is the paint-to-air pipeline depth ratcheting
 by whole periods at unpaired holds/skips. **This is the M2 (S1b) gate risk.** Fix proposal for
 Caleb/Rayleigh there (pin mode A's pipeline depth per slot, time-constraint threads, B selector);
-no threshold was widened. The rows ran ~5 of 10 minutes (a 300 s wait cap, now fixed). S2 on
+no threshold was widened. The rows ran ~5 of 10 minutes (a 300 s wait cap, now fixed).
+**Fix landed (M2 part D, 2026-11-30; ADR 0085–0087; S1a report "Fix (M2)"):** mode B's
+cut-off is phase-locked half a period from the paints (the crossing flap cannot recur; the
+900-slot hysteresis is gone), the ring stamp is taken after the copy, begin-frames go first on
+the renderer's UI thread, and two gated variants are in for the kit to compare on the mini:
+the compositor pin (`NOPLAYOUT_CEF_PIN_FRAMES=1`, Chromium's
+`--run-all-compositor-stages-before-draw`, the only place mode A's depth can be pinned: the
+ratchet is Blink's main-thread high-latency mode, invisible to arrival times) and the
+timing-thread policy (`NOPLAYOUT_RT_POLICY=tc-pacer|tc-both`). Both default off. The
+deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
+B-row flap on the pre-fix rule and passes the §5.5 rows on the new one. **Reference re-run
+pending** (`S1A_VARIANTS="qos qos+pin tc-pacer+pin"`, Aqua, `REFERENCE=1`); the defaults move
+on that evidence plus an S7a run on the same head. S2 on
 the mini: 1080p paint path ≈ 2 ms per slot; memory with the warm standby 1,554 MiB (1 ch) /
 2,701 MiB (2 ch) summed RSS, over the proposed budget pending `footprint`, no swap growth,
 pressure normal. Open finding for the next M2-mini run: a memory-phase `load` returned 504 (renderer replaced mid-load,
@@ -197,8 +494,8 @@ every row; mode A a few held slots; mode B 59.94 flaps at the rate crossing). S2
 copy + convert ≈ 1.2 ms per slot; memory 857 MiB (1 channel) / 1,679 MiB (2 channels, upper
 bound), no swap, pressure normal; budget proposed for Caleb in the S2 report. Found and fixed on the way: ring names took the UUIDv7 run id's
 time prefix, so two engines started within a minute opened each other's ring. Open
-(`TODO(M2)`, before S1b): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row); B's crossing
-hysteresis before S1b; `footprint` instead of summed RSS; a command sent before the program
+(`TODO(M2)`, before S1b): pacer time-constraint policy (the M2 shows the late wakes: 5–9 tc errors per row) → gated
+variant, ADR 0087; B's crossing hysteresis → phase lock, ADR 0086; `footprint` instead of summed RSS; a command sent before the program
 page registers is lost (`"result": null`), gated by the supervisor in task 8.
 
 Tasks 9 and 10 (conformance, pixels): `tests/conformance` (`cargo xtask conformance`; see its
@@ -442,7 +739,8 @@ renderer that hangs during its own start is caught at 5 s instead of 1–2 s; it
 yet in either case (the output holds the last frame).
 
 M1 stays open. Windows/Linux timing gates remain pending per D-019. The macOS reference
-numbers above come from the M2 mini: S7a passes, S1a fails.
+numbers above come from the M2 mini: S7a passes; S1a fails at run 1–2 and at run 3 is partial
+(D-038) for mode A at 59.94 and a pass for A 50 `tc-pacer+pin` (M2 section above, ADR 0104).
 
 Licence gate: the pinned `jsonschema` dependency brings `borrow-or-share` (MIT-0); `deny.toml`
 allows MIT-0 (permissive, no attribution clause). The upstream examples keep their bundled
@@ -521,6 +819,32 @@ Linux needs the Tauri v2 packages listed in README.md; Windows needs the MSVC bu
 - `xtask`: `cef`, `web`, `bundle`, `self-test`, `run`, `preflight`, `licences`.
 - Fixtures: Basketball OGraf package (byte-identical, D-014) and the OES corpus (D-013).
 
+## M2 part A: pixels, NDI crate, output-process NDI lanes and monitor tap (t_2d28b380 worker A)
+
+`noplayout-pixels`: the one conversion per slot for all four M2-D1 rows through a 64 KiB
+`[a][c]` LUT (exhaustive tests; the premul → straight → re-premul round trip is exact for every
+valid pair), the KEY expansion for the wire, `derive` between rows, and the monitor helper
+(checkerboard composite, bilinear downscale, JPEG; ADR 0080). `cargo bench -p noplayout-pixels`
+(ADR 0081): 1080p FillAlpha+Unshaped 1.28 ms, FillKey+Unshaped 1.42 ms, Shaped rows 0.15 /
+0.61 ms, KEY expansion 0.09 ms, monitor 2.2 ms (Apple Silicon, p50, release); one thread at
+1080p, two above. `noplayout-ndi` (ADR 0082, 0083): `NdiApi`/`Runtime`/`Sender` traits, the
+grafton-ndi 3.0.0 implementation with the searched list, install URL and in-process retry
+(M2-D4), the macOS `/usr/local/lib/libndi.dylib` fallback, a minimal receiver, and a loopback
+test that passes on the M2 mini (NDI 6.3.2.0: 120/120 frames on Fill+Alpha, FILL and KEY, exact
+timecode and metadata, colour within the codec's error, ADR 0084). `noplayout-output`:
+`NdiSink` lanes beside the dump lanes, replaced whole by `ConfigureOutput`, `Event::NdiRuntime`
+at start / on enabling NDI / on `NdiCheckAgain`, `OutputStats.ndi` per sender, K5 unchanged
+(NDI lanes named by source), the program monitor tap on `NOPLAYOUT_MONITOR_NAME` under credits;
+all tested on the fake sender and a local listener. Deliberate limits:
+
+- A dump running beside an NDI output of a *different* row costs a second conversion per slot
+  (CI only; production has one row). Not a `TODO`: it is the design (ADR 0082).
+- `NOPLAYOUT_FAULT_INJECT=block-key@…` with a dump beside NDI fires on whichever KEY lane
+  reaches the slot first; S7b runs NDI without a dump, where it blocks the NDI KEY lane
+  (tested with the `fault-inject` feature).
+- The receiver-side oracle harness, the test pattern, health JSON, `/ws/monitor` and the UI are
+  other M2 workers' (parts B/C); the preview tap is M3 (`TODO(M3)` in the renderer).
+
 ## M0 limits (deliberate; each has a `TODO(<milestone>)` in the code)
 
 - Renderer message pump runs at a fixed cadence; the scheduled pump tied to output-clock drive modes
@@ -539,9 +863,9 @@ Linux needs the Tauri v2 packages listed in README.md; Windows needs the MSVC bu
 
 ## Skeleton crates
 
-`noplayout-pixels` (M1/M2),
-`noplayout-ndi` (M2), `noplayout-datasource` + `noplayout-capture` (M4.5),
-`noplayout-decoder-oes` (M4.5; must pass `fixtures/oes/` byte for byte).
+`noplayout-datasource` + `noplayout-capture` (M4.5),
+`noplayout-decoder-oes` (M4.5; must pass `fixtures/oes/` byte for byte). (`noplayout-pixels`
+and `noplayout-ndi` are implemented in M2 part A, above.)
 
 ## CI and billing
 

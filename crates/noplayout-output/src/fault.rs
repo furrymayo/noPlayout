@@ -70,18 +70,20 @@ pub fn from_env() -> Result<Option<Fault>, String> {
 
 /// Injection 8: block `plane`'s sender for `ms` before submitting the slot that carries
 /// index `at` (slot numbers in the hook are output `k`; the pacer translates).
+///
+/// One shot **per lane**: the slot `k_at` is shared (the pacer writes it once), the fired flag
+/// is this hook's own. The real output always has a fixed counting lane per plane next to the
+/// NDI sender's lane, so a one-shot shared through `k_at` fired on whichever KEY lane
+/// submitted first — the counting lane, instantly — and the NDI KEY sender never blocked
+/// (kit run 20261202T170349Z, e2e `block`: 1799/1799 frames, no gap, `unpaired` 0).
 pub fn submit_hook(plane: Plane, ms: u64, k_at: Arc<std::sync::atomic::AtomicU64>) -> SubmitHook {
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let fired = AtomicBool::new(false);
     Arc::new(move |p, k| {
-        // One shot, on the first submit at or after the fault slot: slot `k` itself may never
-        // reach `submit` (latest-wins displaces it on a slow host; CI macos-arm64 hit that).
+        // On the first submit at or after the fault slot: slot `k` itself may never reach
+        // `submit` (latest-wins displaces it on a slow host; CI macos-arm64 hit that).
         let at = k_at.load(Ordering::Relaxed);
-        if p == plane
-            && k >= at
-            && k_at
-                .compare_exchange(at, u64::MAX, Ordering::Relaxed, Ordering::Relaxed)
-                .is_ok()
-        {
+        if p == plane && at != u64::MAX && k >= at && !fired.swap(true, Ordering::Relaxed) {
             eprintln!(
                 "noplayout-output: fault-inject: blocking {} submit for {ms} ms (slot {k})",
                 p.label()
@@ -116,19 +118,42 @@ mod tests {
         }
     }
 
-    /// The block fires once, on the first submit of its plane at or after the fault slot, even
-    /// when that slot itself was displaced before reaching `submit`.
+    /// The block fires once per lane, on the first submit of its plane at or after the fault
+    /// slot, even when that slot itself was displaced before reaching `submit`; a second lane
+    /// of the same plane (the output's fixed counting lane beside the NDI sender) fires its own.
     #[test]
-    fn block_fires_once_even_if_the_fault_slot_is_displaced() {
+    fn block_fires_once_per_lane_even_if_the_fault_slot_is_displaced() {
         use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::Instant;
         let at = Arc::new(AtomicU64::new(u64::MAX));
-        let hook = submit_hook(Plane::Key, 1, at.clone());
-        hook(Plane::Key, 5); // not armed yet
+        let hook = submit_hook(Plane::Key, 30, at.clone());
+        let other_lane = submit_hook(Plane::Key, 30, at.clone());
+        let timed = |h: &SubmitHook, p: Plane, k: u64| {
+            let t = Instant::now();
+            h(p, k);
+            t.elapsed() >= std::time::Duration::from_millis(30)
+        };
+        assert!(!timed(&hook, Plane::Key, 5), "not armed yet");
         at.store(120, Ordering::Relaxed);
-        hook(Plane::Key, 119);
-        hook(Plane::Fill, 121); // the other plane never fires it
-        assert_eq!(at.load(Ordering::Relaxed), 120);
-        hook(Plane::Key, 121); // 120 was displaced: 121 blocks
-        assert_eq!(at.load(Ordering::Relaxed), u64::MAX);
+        assert!(!timed(&hook, Plane::Key, 119));
+        assert!(
+            !timed(&hook, Plane::Fill, 121),
+            "the other plane never fires it"
+        );
+        assert!(
+            timed(&hook, Plane::Key, 121),
+            "120 was displaced: 121 blocks"
+        );
+        assert!(!timed(&hook, Plane::Key, 122), "once");
+        assert!(
+            timed(&other_lane, Plane::Key, 121),
+            "the other lane blocks too"
+        );
+        assert!(!timed(&other_lane, Plane::Key, 122));
+        assert_eq!(
+            at.load(Ordering::Relaxed),
+            120,
+            "the slot is the pacer's to write"
+        );
     }
 }

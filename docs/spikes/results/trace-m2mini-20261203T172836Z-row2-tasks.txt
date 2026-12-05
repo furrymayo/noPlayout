@@ -1,0 +1,73 @@
+processes:
+  pid=2435 (browser)
+  pid=2444 GPU Process
+  pid=2447 Service: network.mojom.NetworkService
+  pid=2449 Utility
+  pid=2448 Service: storage.mojom.StorageService
+  pid=2450 Service: tracing.mojom.TracingService
+  pid=2452 Renderer
+  pid=2451 Renderer
+  pid=2466 Service: unzip.mojom.Unzipper
+  pid=2469 Service: unzip.mojom.Unzipper
+threads named CrBrowserMain:
+  utid=3 tid=40946 pid=2435 process=None
+trace t0 = 3085632705416 ns; trace span 230.2 s
+
+CrBrowserMain depth-0 slices >= 3.0 ms: 7
+  t+   0.103s     5.08 ms  pid 2435 ThreadController active -> 2.1 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+  t+   0.186s     3.44 ms  pid 2435 ThreadController active -> 3.3 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+  t+   0.244s     3.17 ms  pid 2435 ThreadController active -> 2.3 ms ipc/ipc_mojo_bootstrap.cc:Accept
+  t+   0.286s     4.12 ms  pid 2435 ThreadController active -> 4.0 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+  t+   2.305s     3.80 ms  pid 2435 ThreadController active -> 2.5 ms mojo/public/cpp/system/simple_watcher.cc:Notify; 1.1 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+  t+  30.129s    10.89 ms  pid 2435 ThreadController active -> 10.9 ms components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s)
+  t+  30.140s     4.20 ms  pid 2435 ThreadController active -> 0.7 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+
+by task:
+     5  mojo/public/cpp/system/simple_watcher.cc:Notify
+     1  ipc/ipc_mojo_bootstrap.cc:Accept
+     1  components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s)
+
+renderer launch (UTC s) = 1796319178.484249; late lines = 13
+  launch+  10.553s late +9.9 ms pump took 10003 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+  15.238s late +6.6 ms pump took 10002 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+  30.153s late +7.1 ms pump took 10001 us -> t+30.129s 10.9 ms 10.9 ms components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s); t+30.140s 4.2 ms 0.7 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+      t+  30.129s  12.99 ms pid 2435 ThreadPoolForegroundWorker: WorkerThread active 
+      t+  30.129s  10.89 ms pid 2435 CrBrowserMain: ThreadController active 
+      t+  30.129s  10.87 ms pid 2435 CrBrowserMain: ThreadControllerImpl::RunTask task.posted_from.file_name=components/segmentation_platform/internal/database/storage_service.cc task.posted_from.function_name=ExecuteDatab
+      t+  30.140s   4.20 ms pid 2435 CrBrowserMain: ThreadController active 
+      t+  30.078s   2.77 ms pid 2435 ThreadPoolBackgroundWorker: WorkerThread active 
+      t+  30.078s   2.67 ms pid 2435 ThreadPoolBackgroundWorker: ThreadPool_RunTask task.posted_from.file_name=components/metrics/drive_metrics_provider.cc task.posted_from.function_name=AsyncInit task.posted_from.line_numbe
+      t+  30.078s   2.50 ms pid 2435 ThreadPoolBackgroundWorker: WorkerThread active 
+      t+  30.078s   2.32 ms pid 2435 ThreadPoolBackgroundWorker: ThreadPool_RunTask task.posted_from.file_name=components/metrics/drive_metrics_provider.cc task.posted_from.function_name=AsyncInit task.posted_from.line_numbe
+  launch+  30.237s late +7.0 ms pump took 10004 us -> t+30.129s 10.9 ms 10.9 ms components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s); t+30.140s 4.2 ms 0.7 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+      t+  30.129s  12.99 ms pid 2435 ThreadPoolForegroundWorker: WorkerThread active 
+      t+  30.129s  10.89 ms pid 2435 CrBrowserMain: ThreadController active 
+      t+  30.129s  10.87 ms pid 2435 CrBrowserMain: ThreadControllerImpl::RunTask task.posted_from.file_name=components/segmentation_platform/internal/database/storage_service.cc task.posted_from.function_name=ExecuteDatab
+      t+  30.140s   4.20 ms pid 2435 CrBrowserMain: ThreadController active 
+      t+  30.078s   2.77 ms pid 2435 ThreadPoolBackgroundWorker: WorkerThread active 
+      t+  30.078s   2.67 ms pid 2435 ThreadPoolBackgroundWorker: ThreadPool_RunTask task.posted_from.file_name=components/metrics/drive_metrics_provider.cc task.posted_from.function_name=AsyncInit task.posted_from.line_numbe
+      t+  30.078s   2.50 ms pid 2435 ThreadPoolBackgroundWorker: WorkerThread active 
+      t+  30.078s   2.32 ms pid 2435 ThreadPoolBackgroundWorker: ThreadPool_RunTask task.posted_from.file_name=components/metrics/drive_metrics_provider.cc task.posted_from.function_name=AsyncInit task.posted_from.line_numbe
+  launch+  30.434s late +4.6 ms pump took 17413 us -> t+30.129s 10.9 ms 10.9 ms components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s); t+30.140s 4.2 ms 0.7 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+      t+  30.140s   4.20 ms pid 2435 CrBrowserMain: ThreadController active 
+      t+  30.432s   1.91 ms pid 2452 ThreadPoolForegroundWorker: WorkerThread active 
+      t+  30.432s   1.91 ms pid 2452 ThreadPoolForegroundWorker: ThreadPool_RunTask task.posted_from.file_name=v8/src/compiler-dispatcher/optimizing-compile-dispatcher.cc task.posted_from.function_name=void v8::internal::Opt
+  launch+  30.522s late +9.3 ms pump took 17193 us -> t+30.129s 10.9 ms 10.9 ms components/segmentation_platform/internal/database/storage_service.cc:ExecuteDatabaseMaintenanceTasks (posted +30 s); t+30.140s 4.2 ms 0.7 ms mojo/public/cpp/system/simple_watcher.cc:Notify
+      t+  30.432s   1.91 ms pid 2452 ThreadPoolForegroundWorker: WorkerThread active 
+      t+  30.432s   1.91 ms pid 2452 ThreadPoolForegroundWorker: ThreadPool_RunTask task.posted_from.file_name=v8/src/compiler-dispatcher/optimizing-compile-dispatcher.cc task.posted_from.function_name=void v8::internal::Opt
+  launch+  60.315s late +4.9 ms pump took 10003 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+ 120.157s late +4.6 ms pump took 10004 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+ 135.156s late +4.9 ms pump took 10001 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+ 210.164s late +4.6 ms pump took 10010 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+ 240.144s late +4.8 ms pump took 10007 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+ 240.164s late +8.3 ms pump took 10005 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)
+  launch+ 240.244s late +4.9 ms pump took 10000 us -> no CrBrowserMain slice >= 3 ms
+      ±0.3 s: nothing >= 1.5 ms on any thread (not a Chromium task)

@@ -1,0 +1,43 @@
+=== s1b-1080p60000-A-tc-pacer+pin: no repeat → no receiver wall stamp; row clock approximated from the output's first stats line
+=== s1b-1080p60000-A-tc-pacer+pin+guard: no repeat → no receiver wall stamp; row clock approximated from the output's first stats line
+
+=== s1b-1080p60000-A-tc-pacer+pin  P=16.6833 ms  judged 35964 (warm-up 120)  clock: approx-output-start
+  oracle: rep 0 skip 0 tc 0 step 6 band 7.1/4.2 between-steps 4.0 p01-99 0.7 steps 6 | receiver: key tc 0 arrival gaps 1 (max 40.1 ms)
+  output: held 0 superseded 0 slots_skipped 0 submit_blocked 2 late_max 8 us stale 0 relocks 0 bursts 0 paint/s 0.0..60.89 late_max growth [(14.5, 4), (190.7, 6), (203.3, 8)]
+  renderer: stats lines 1202 late begin-frame lines 4 (max 6992 us, suppressed 0) 1 Hz late max 16654538 us
+  D-038 ledger: 0 repeat(s), bar d038FirstAir cap 3 partial False
+  @  1649 t+  29.5s sub-period step, dn 1 (step error)   Δ  -6.52 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.5 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6992 us @t+29.9s (handled 0 ms, pump 0 ms ago)', '+4312 us @t+30.1s (handled 0 ms, pump 0 ms ago)']
+  @  1650 t+  29.5s sub-period step, dn 1 (step error)   Δ   6.78 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.8 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6992 us @t+29.9s (handled 0 ms, pump 0 ms ago)', '+4312 us @t+30.1s (handled 0 ms, pump 0 ms ago)']
+  @  7943 t+ 134.5s sub-period step, dn 1 (step error)   Δ  -6.62 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.6 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6608 us @t+134.9s (handled 0 ms, pump 0 ms ago)']
+  @  7944 t+ 134.5s sub-period step, dn 1 (step error)   Δ   6.68 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6608 us @t+134.9s (handled 0 ms, pump 0 ms ago)']
+  @ 21431 t+ 359.5s sub-period step, dn 1 (step error)   Δ  -6.32 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6808 us @t+359.9s (handled 0 ms, pump 0 ms ago)']
+  @ 21432 t+ 359.6s sub-period step, dn 1 (step error)   Δ   6.68 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6808 us @t+359.9s (handled 0 ms, pump 0 ms ago)']
+  renderer late begin-frames on the row's clock:
+    t+  29.9s +6992 us (handled 0 ms, pump 0 ms ago)
+    t+  30.1s +4312 us (handled 0 ms, pump 0 ms ago)
+    t+ 134.9s +6608 us (handled 0 ms, pump 0 ms ago)
+    t+ 359.9s +6808 us (handled 0 ms, pump 0 ms ago)
+
+=== s1b-1080p60000-A-tc-pacer+pin+guard  P=16.6833 ms  judged 35964 (warm-up 120)  clock: approx-output-start
+  oracle: rep 0 skip 0 tc 0 step 0 band 1.7/4.2 between-steps 1.7 p01-99 1.6 steps 0 | receiver: key tc 0 arrival gaps 1 (max 36.7 ms)
+  output: held 0 superseded 1 slots_skipped 0 submit_blocked 0 late_max 4 us stale 0 relocks 0 bursts 0 paint/s 59.04..60.76 late_max growth [(18.8, 1), (20.9, 4)]
+  renderer: stats lines 1204 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 1591 us
+  D-038 ledger: 0 repeat(s), bar d038FirstAir cap 3 partial False

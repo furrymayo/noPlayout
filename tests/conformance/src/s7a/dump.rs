@@ -9,7 +9,8 @@
 //! previous slot, *continuous* when `n` advanced by 1–4 (the same page still painting), and
 //! *good* when patch P decodes to the expected state. `t1` is the first fresh, good slot after
 //! the picture broke (a held, wrong or discontinuous slot), after which the state stays good
-//! for 2 s (PLAN §2.13.1). TODO(M2): the same on an NDI receiver's arrival times (S7b).
+//! for 2 s (PLAN §2.13.1). S7b runs the same judgement on an NDI receiver's arrival times
+//! ([`outage_timed`], `crate::s7b`).
 
 use noplayout_oracle::decode::{self, Plane, Probe};
 use noplayout_oracle::layout::{PATCH_H, PATCH_W};
@@ -79,6 +80,9 @@ pub struct Frame {
     /// The dump index's `paintSeq` (output-side metadata, read only by the static-scene
     /// control to see that the paint probe's `invalidate` produced paints).
     pub paint_seq: u64,
+    /// S7b: the frame's arrival at the NDI receiver (shared monotonic clock, ns); 0 for a
+    /// dumped slot, whose time is `Epoch::t(k)`.
+    pub t_ns: u64,
 }
 
 /// Region bytes the [`Tail`] keeps per slot (`k`), newest last: 10 s at 60 Hz.
@@ -186,6 +190,7 @@ pub fn decode_frame(k: u64, paint_seq: u64, data: &[u8], crops: &[[u32; 4]]) -> 
         b: decode::read_patch(&p, noplayout_oracle::layout::patch_b(W, H)).map(|(n, _)| n),
         probe: decode::read_probe(&p),
         paint_seq,
+        t_ns: 0,
     }
 }
 
@@ -302,7 +307,7 @@ pub struct Outage {
 }
 
 /// Find `t1` after the injection at `t0` (see the module doc). `good` judges patch P; `stay_ns`
-/// is how long the state must then stay good (2 s).
+/// is how long the state must then stay good (2 s). Dumped slots are timed by `e.t(k)`.
 pub fn outage(
     frames: &[Frame],
     e: &Epoch,
@@ -310,22 +315,33 @@ pub fn outage(
     good: impl Fn(&Frame) -> bool,
     stay_ns: u64,
 ) -> Outage {
+    outage_timed(frames, |f| e.t(f.k), e.period_ns(), t0, good, stay_ns)
+}
+
+/// [`outage`] with the frames' times given by `t` (S7b: the receiver's arrival times, so `t1`
+/// is when the restored picture *arrived*, PLAN §2.13.1) and the channel period for the
+/// "enough data" test.
+pub fn outage_timed(
+    frames: &[Frame],
+    t: impl Fn(&Frame) -> u64,
+    period_ns: f64,
+    t0: u64,
+    good: impl Fn(&Frame) -> bool,
+    stay_ns: u64,
+) -> Outage {
     let mut o = Outage::default();
-    let Some(i0) = frames.iter().position(|f| e.t(f.k) >= t0) else {
+    let Some(i0) = frames.iter().position(|f| t(f) >= t0) else {
         return o;
     };
     let mut prev = frames[..i0].iter().rev().find_map(|f| f.b);
     let mut broken = false;
     let stays = |i: usize| -> bool {
-        let until = e.t(frames[i].k) + stay_ns;
-        let last = frames.last().map_or(0, |f| e.t(f.k));
-        if (last as f64) < until as f64 - e.period_ns() {
+        let until = t(&frames[i]) + stay_ns;
+        let last = frames.last().map_or(0, &t);
+        if (last as f64) < until as f64 - period_ns {
             return false; // not enough data yet
         }
-        frames[i..]
-            .iter()
-            .take_while(|f| e.t(f.k) <= until)
-            .all(&good)
+        frames[i..].iter().take_while(|f| t(f) <= until).all(&good)
     };
     let mut end = frames.len();
     for i in i0..frames.len() {
@@ -337,9 +353,9 @@ pub fn outage(
             broken = true;
         }
         if broken && fresh && ok && stays(i) {
-            o.t1_ns = Some(e.t(f.k));
-            let until = e.t(f.k) + stay_ns;
-            end = i + frames[i..].iter().take_while(|g| e.t(g.k) <= until).count();
+            o.t1_ns = Some(t(f));
+            let until = t(f) + stay_ns;
+            end = i + frames[i..].iter().take_while(|g| t(g) <= until).count();
             break;
         }
         if !fresh {
@@ -356,7 +372,7 @@ pub fn outage(
     }
     let lo = i0.saturating_sub(1);
     for w in frames[lo..end.max(lo + 1).min(frames.len())].windows(2) {
-        let gap = (e.t(w[1].k) - e.t(w[0].k)) as f64 / 1e6;
+        let gap = (t(&w[1]).saturating_sub(t(&w[0]))) as f64 / 1e6;
         o.max_gap_ms = o.max_gap_ms.max(gap);
         if gap > 100.0 {
             o.gaps_over_100ms += 1;
@@ -386,6 +402,7 @@ mod tests {
             b: Some(b),
             probe: ok.then_some(P),
             paint_seq: 0,
+            t_ns: 0,
         }
     }
 
@@ -417,6 +434,7 @@ mod tests {
             b: None,
             probe: None,
             paint_seq: seq,
+            t_ns: 0,
         };
         // A stall that bites: paintSeq frozen from slot 100 on.
         let frozen: Vec<Frame> = (0..400).map(|k| at(k, k.min(100))).collect();
@@ -500,6 +518,7 @@ mod tests {
             b: None,
             probe: None,
             paint_seq: s,
+            t_ns: 0,
         };
         // Slot 9 was read before the control started (paintSeq 5); 4 slots per window.
         let before = at(9, 5);

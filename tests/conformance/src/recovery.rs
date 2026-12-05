@@ -11,7 +11,8 @@
 //! process is killed (K6) and, from a `fault-inject` build, stuck in `submit` for 3 s (K5
 //! stuck): either way it is recycled while the renderers keep running.
 //!
-//! TODO(M2): K5 against `NdiSink` and the receiver reconnect time (S7b, STATUS.md).
+//! K5 against `NdiSink` and the receiver's reconnect time are S7b's (`noplayout-conformance
+//! s7b`, `docs/spikes/S7b-recovery-at-receiver.md`).
 
 use crate::engine::{Engine, Opts};
 use serde_json::Value;

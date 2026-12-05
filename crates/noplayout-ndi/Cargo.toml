@@ -1,6 +1,6 @@
 [package]
 name = "noplayout-ndi"
-description = "NdiOutput/NdiReceiver traits, grafton-ndi implementation and NDI runtime detection"
+description = "NdiApi/Runtime/Sender traits, grafton-ndi implementation, runtime detection and a minimal receiver"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,13 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+grafton-ndi.workspace = true
+thiserror.workspace = true
+
+[features]
+# `fake::FakeApi` / `fake::FakeSender`: an in-process stand-in for the output process's tests.
+# Never a product feature; it does not claim NDI works.
+fake = []
 
 [lints]
 workspace = true

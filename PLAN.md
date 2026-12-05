@@ -1267,11 +1267,11 @@ compute the same deadlines from the same epoch to time their begin-frames; they 
   begin-frame produced a paint. Rev 1's "the paint that results is tagged k+1" and "tag it with the requesting tick" are both
   withdrawn.
 - **Selection at `T_k`:** the pacer takes the newest `READY` paint of the active ring with `painted_at ≤ T_k − guard`
-  (guard 1 ms). In mode A that is normally the paint from the begin-frame posted at `T_k − lead`. In mode B the pacer adds
-  hysteresis at the phase crossing (once a crossing has produced a skip, it does not produce a repeat in the next 900 slots;
-  it may take a paint that completed up to 1 ms after `T_k − guard`, inside the one-slot latency), so a crossing gives exactly
-  one skip, not a repeat/skip
-  flutter. S1 validates the selector against the thresholds in §5.5.
+  (guard 1 ms). In mode A that is normally the paint from the begin-frame posted at `T_k − lead`. In mode B the cut-off
+  is phase-locked instead of fixed (M2, ADR 0086, replacing the M1 post-skip hysteresis): the pacer tracks the phase at
+  which paints arrive relative to the slot grid and puts the cut-off half a source period away from it, never later than
+  `T_k − guard`, so jitter near the boundary cannot flap and a rate conversion's drift gives exactly one skip per wrap
+  (one per 1000 slots at 60 → 59.94), not a repeat/skip flutter. S1 validates the selector against the thresholds in §5.5.
 - **If no newer paint exists,** the previous snapshot is resent with the new `tc(k)` (`held`; legitimate for a static
   graphic, and acceptance uses the moving oracle fixture so it can tell). If several paints arrived, the newest is sent
   (`superseded += gap`). If the pacer itself wakes after `T_k + period/2`, it skips the slot (`slots_skipped`, shown as

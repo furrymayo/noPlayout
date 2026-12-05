@@ -35,6 +35,175 @@ pub fn is_subprocess(args: &[String]) -> bool {
     args.iter().skip(1).any(|a| a.starts_with("--type="))
 }
 
+/// Environment switch for the compositor pin (ADR 0085): `1` appends Chromium's
+/// `--run-all-compositor-stages-before-draw`, so every begin-frame's draw waits for that
+/// begin-frame's own main-thread commit. Blink then cannot draw a stale tree at a deadline and
+/// slip into its main-thread high-latency mode, where each paint carries the *previous*
+/// begin-frame's content for a stretch (the S1a lag-band ratchet: the output cannot see it in
+/// arrival times). A slow main frame then costs a late paint (one hold, one catch-up) instead
+/// of a lasting one-period offset. Off by default until the M2 mini's Aqua run has compared
+/// both; the kit records it per row.
+pub const ENV_CEF_PIN_FRAMES: &str = "NOPLAYOUT_CEF_PIN_FRAMES";
+const PIN_SWITCH: &str = "run-all-compositor-stages-before-draw";
+
+pub fn pin_frames_from_env() -> bool {
+    matches!(
+        std::env::var(ENV_CEF_PIN_FRAMES)
+            .ok()
+            .as_deref()
+            .map(str::trim),
+        Some("1" | "true" | "on")
+    )
+}
+
+/// Chromium's background services, off in the browser process (ADR 0102). CEF 156 runs the
+/// Chrome runtime, whose component updater, variations/metrics uploads, sync, domain
+/// reliability and the optimization guide's on-device model all do work on the UI thread at
+/// moments of their own (the on-device model service start 3 minutes after launch is the S1a
+/// event at t+179.5 s on the M2 mini). Every name below is a `chrome/common/chrome_switches.h`
+/// constant in Chromium 156 (`chrome_browser_main.cc` skips `RegisterComponentsForUpdate` on
+/// `disable-component-update`; the variations service takes `disable-background-networking`).
+/// Page networking (the OGraf host page on the engine's loopback port) is untouched.
+pub const QUIET_SWITCHES: &[&str] = &[
+    "disable-background-networking",
+    "disable-component-update",
+    "disable-sync",
+    "disable-default-apps",
+    "disable-domain-reliability",
+    "metrics-recording-only",
+    "no-first-run",
+    "no-default-browser-check",
+];
+
+/// `optimization-guide-performance-class` (`performance_class.cc`,
+/// `kOverridePerformanceClassSwitch`): with a value the `PerformanceClassifier` is complete at
+/// construction and never schedules its 3-minute benchmark, which is what starts the
+/// `on_device_model` service. `8` is `OnDeviceModelPerformanceClass::kGpuBlocked`
+/// (`optimization_guide_enums.h`), the class Chrome for Testing assumes: no model download.
+pub const QUIET_SWITCHES_WITH_VALUE: &[(&str, &str)] =
+    &[("optimization-guide-performance-class", "8")];
+
+/// Features merged into `--disable-features` (never replacing what CEF already put there):
+/// `OptimizationGuideModelExecution` (the on-device model path, `optimization_guide_features.cc`),
+/// `OptimizationHints` (the hints store and fetcher, the `OptimizationHints` cache directory),
+/// `MediaRouter` (Cast and DIAL sink discovery, mDNS; `media_router_feature.cc`),
+/// `SegmentationPlatform` (`segmentation_platform/public/features.cc`: with it off the factory
+/// returns `DummySegmentationPlatformService`, so there is no `StorageService` and its
+/// `ExecuteDatabaseMaintenanceTasks`, posted with a 30 s delay, which held the browser UI thread
+/// 10–14 ms at t+30 s in every traced row and was the t+29.8 s stall of S1a runs 2–3, is never
+/// posted) and `SegmentationPlatformUkmEngine` (the service's separate UKM SQLite database:
+/// `InitDatabase` at start-up and a UI-posted cleanup task at t+120 s).
+///
+/// Every entry is a feature's **registered name**, not its C++ identifier: `--disable-features`
+/// ignores unknown names without a word. A 2-argument `BASE_FEATURE(kFoo, …)` registers `Foo`;
+/// the 3-argument form registers the string it is given, which is how
+/// `kSegmentationPlatformFeature` is `"SegmentationPlatform"` and why the entry
+/// `SegmentationPlatformFeature` (kits m1-91 … m1-150) did nothing (ADR 0104 §Correction
+/// 2026-12-04). Audited at Chromium `156.0.8078.100`: `kOptimizationGuideModelExecution`,
+/// `kOptimizationHints` (`optimization_guide_features.cc`), `kMediaRouter`
+/// (`media_router_feature.cc`), `kSegmentationPlatformUkmEngine` and `kMacAppCodeSignClone`
+/// (`code_sign_clone_manager.mm`, ADR 0105) are all 2-argument declarations.
+pub const QUIET_DISABLED_FEATURES: &[&str] = &[
+    "OptimizationGuideModelExecution",
+    "OptimizationHints",
+    "MediaRouter",
+    "SegmentationPlatform",
+    "SegmentationPlatformUkmEngine",
+];
+
+const DISABLE_FEATURES: &str = "disable-features";
+
+/// Merge rule for `--disable-features`: keep every entry already there (CEF adds its own,
+/// e.g. `GlicActorUi`), add ours once each. An entry is matched by its feature name, before
+/// any `<trial` or `:params` suffix.
+pub fn merge_features(existing: &str, add: &[&str]) -> String {
+    let name = |s: &str| s.split(['<', ':']).next().unwrap_or(s).to_owned();
+    let mut out: Vec<String> = existing
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for f in add {
+        if !out.iter().any(|e| name(e) == *f) {
+            out.push((*f).to_owned());
+        }
+    }
+    out.join(",")
+}
+
+/// Append the quiet switches to the browser process's command line and return the one-line
+/// record of what was appended (logged so the kit's `engine.log` proves what ran).
+fn append_quiet_switches(command_line: &CommandLine) -> String {
+    let mut listed: Vec<String> = Vec::new();
+    for switch in QUIET_SWITCHES {
+        command_line.append_switch(Some(&(*switch).into()));
+        listed.push((*switch).to_owned());
+    }
+    for (switch, value) in QUIET_SWITCHES_WITH_VALUE {
+        command_line.append_switch_with_value(Some(&(*switch).into()), Some(&(*value).into()));
+        listed.push(format!("{switch}={value}"));
+    }
+    let key: CefString = DISABLE_FEATURES.into();
+    let existing = if command_line.has_switch(Some(&key)) != 0 {
+        CefString::from(&command_line.switch_value(Some(&key))).to_string()
+    } else {
+        String::new()
+    };
+    let merged = merge_features(&existing, QUIET_DISABLED_FEATURES);
+    // Chromium reads the last value of a repeated switch; CEF's own merge removes first too.
+    command_line.remove_switch(Some(&key));
+    command_line.append_switch_with_value(Some(&key), Some(&merged.as_str().into()));
+    listed.push(format!(
+        "{DISABLE_FEATURES}={merged} (merged with: {})",
+        if existing.is_empty() {
+            "none"
+        } else {
+            &existing
+        }
+    ));
+    for (switch, value) in extra_switches_from_env() {
+        match value {
+            Some(v) => {
+                command_line.append_switch_with_value(
+                    Some(&switch.as_str().into()),
+                    Some(&v.as_str().into()),
+                );
+                listed.push(format!("{switch}={v} (extra)"));
+            }
+            None => {
+                command_line.append_switch(Some(&switch.as_str().into()));
+                listed.push(format!("{switch} (extra)"));
+            }
+        }
+    }
+    listed.join(", ")
+}
+
+/// Diagnostics only: `NOPLAYOUT_CEF_EXTRA_SWITCHES` holds whitespace-separated Chromium switches
+/// (`name` or `name=value`, with or without the leading `--`) appended to the browser process's
+/// command line after the quiet set. The S1a attribution uses it for Chromium's own trace
+/// (`trace-startup=... trace-startup-duration=... trace-startup-file=...`), which names the UI
+/// thread's tasks at the times the renderer logged a late begin-frame. Never set by the engine
+/// or the kit's timing rows; the startup line logs every switch it added (`(extra)`).
+pub fn extra_switches_from_env() -> Vec<(String, Option<String>)> {
+    std::env::var("NOPLAYOUT_CEF_EXTRA_SWITCHES")
+        .ok()
+        .map(|s| parse_extra_switches(&s))
+        .unwrap_or_default()
+}
+
+pub fn parse_extra_switches(s: &str) -> Vec<(String, Option<String>)> {
+    s.split_whitespace()
+        .map(|tok| tok.trim_start_matches("--"))
+        .filter(|tok| !tok.is_empty())
+        .map(|tok| match tok.split_once('=') {
+            Some((k, v)) => (k.to_owned(), Some(v.to_owned())),
+            None => (tok.to_owned(), None),
+        })
+        .collect()
+}
+
 #[cfg(target_os = "macos")]
 fn load_framework(helper: bool) -> Result<library_loader::LibraryLoader, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find own executable: {e}"))?;
@@ -332,7 +501,7 @@ wrap_app! {
     impl App {
         fn on_before_command_line_processing(
             &self,
-            _process_type: Option<&CefStringUtf16>,
+            process_type: Option<&CefStringUtf16>,
             command_line: Option<&mut CommandLine>,
         ) {
             let Some(command_line) = command_line else {
@@ -350,6 +519,17 @@ wrap_app! {
                 let given = CefStringUtf16::from(&command_line.switch_value(Some(&name)));
                 let value = with_feature_disabled(&given.to_string(), CODE_SIGN_CLONE_FEATURE);
                 command_line.append_switch_with_value(Some(&name), Some(&value.as_str().into()));
+            }
+            // Compositor pin (ADR 0085). Chromium copies this cc switch to the renderer
+            // processes it launches; the helpers see the same environment and add it too.
+            if pin_frames_from_env() {
+                command_line.append_switch(Some(&PIN_SWITCH.into()));
+            }
+            // Background services off (ADR 0102): browser process only (empty process type);
+            // Chromium hands `--disable-features` to the processes it launches itself.
+            if process_type.is_none_or(|t| t.as_slice().is_none()) {
+                let listed = append_quiet_switches(command_line);
+                eprintln!("noplayout-renderer: chromium switches: {listed}");
             }
         }
 
@@ -447,7 +627,12 @@ wrap_render_handler! {
             // SAFETY: CEF guarantees `width * height * 4` readable bytes at `buffer`.
             let src = unsafe { std::slice::from_raw_parts(buffer, len) };
             slot.pixels()[..len].copy_from_slice(src);
-            slot.publish(painted_at, w, h, w * 4);
+            // The ring stamp is taken *after* the copy, right before publish (ADR 0085): the
+            // selector's guard (`painted_at ≤ T_k − 1 ms`) then means the paint is READY when
+            // the pacer looks at `T_k`. Stamped at entry, a 1080p copy of 1–2 ms could leave a
+            // paint "in time" but not yet published, and the slot would hold for nothing.
+            // `last_paint_ns` above keeps the entry time for this process's own diagnostics.
+            slot.publish(clock::mono_ns(), w, h, w * 4);
         }
     }
 }
@@ -585,6 +770,79 @@ impl RendererClientBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0102: `--disable-features` is merged, never replaced.
+    #[test]
+    fn disable_features_merge_keeps_existing_entries_and_adds_ours_once() {
+        assert_eq!(
+            merge_features("", QUIET_DISABLED_FEATURES),
+            "OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine"
+        );
+        assert_eq!(
+            merge_features("GlicActorUi,LensOverlay", QUIET_DISABLED_FEATURES),
+            "GlicActorUi,LensOverlay,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine"
+        );
+        // Already present (with a trial or params suffix): kept as it was, not duplicated.
+        assert_eq!(
+            merge_features(
+                "MediaRouter<Trial, OptimizationHints:p/1,",
+                &["MediaRouter", "OptimizationHints", "X"]
+            ),
+            "MediaRouter<Trial,OptimizationHints:p/1,X"
+        );
+    }
+
+    /// ADR 0104 §Correction: the segmentation platform is disabled by its registered feature
+    /// name. `SegmentationPlatformFeature` is the C++ identifier and was a silent no-op on CEF 156
+    /// (the t+30 s `ExecuteDatabaseMaintenanceTasks` ran with it on the command line).
+    #[test]
+    fn disabled_features_use_registered_names_not_identifiers() {
+        assert!(QUIET_DISABLED_FEATURES.contains(&"SegmentationPlatform"));
+        assert!(QUIET_DISABLED_FEATURES.contains(&"SegmentationPlatformUkmEngine"));
+        assert!(!QUIET_DISABLED_FEATURES.contains(&"SegmentationPlatformFeature"));
+        for f in QUIET_DISABLED_FEATURES {
+            assert!(
+                !f.starts_with('k') || f.len() < 2 || !f.as_bytes()[1].is_ascii_uppercase(),
+                "{f}: a `kName` C++ identifier, not a registered feature name"
+            );
+            assert!(
+                f.bytes().all(|b| b.is_ascii_alphanumeric()),
+                "{f}: one plain feature name, no trial or params suffix"
+            );
+        }
+    }
+
+    #[test]
+    fn quiet_switches_are_plain_names() {
+        for s in QUIET_SWITCHES
+            .iter()
+            .chain(QUIET_SWITCHES_WITH_VALUE.iter().map(|(s, _)| s))
+        {
+            assert!(
+                s.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'),
+                "{s}: a switch name, no `--`, no value"
+            );
+        }
+        assert!(!QUIET_SWITCHES.contains(&PIN_SWITCH), "the pin stays gated");
+    }
+
+    #[test]
+    fn extra_switches_parse_names_values_and_optional_dashes() {
+        assert_eq!(
+            parse_extra_switches(""),
+            Vec::<(String, Option<String>)>::new()
+        );
+        assert_eq!(
+            parse_extra_switches(
+                "--trace-startup=toplevel,cc  trace-startup-duration=200 --enable-logging"
+            ),
+            vec![
+                ("trace-startup".into(), Some("toplevel,cc".into())),
+                ("trace-startup-duration".into(), Some("200".into())),
+                ("enable-logging".into(), None),
+            ]
+        );
+    }
 
     #[test]
     fn the_code_sign_clone_is_added_to_disable_features_once() {

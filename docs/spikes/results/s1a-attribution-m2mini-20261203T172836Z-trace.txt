@@ -1,0 +1,134 @@
+
+=== s1a-A-60000-trace-row1  P=16.6833 ms  judged 14880 (warm-up 120)  clock: dump
+  oracle: rep 0 skip 0 tc 0 step 8 band 7.4/4.2 between-steps 4.1 p01-99 0.7 steps 8
+  output: held 0 superseded 1 slots_skipped 0 submit_blocked 1 late_max 2 us stale 0 relocks 0 bursts 0 paint/s 0.0..60.88 late_max growth [(62.9, 1), (138.9, 2)]
+  renderer: stats lines 500 late begin-frame lines 5 (max 9265 us, suppressed 0) 1 Hz late max 9265 us
+  D-038 ledger: 0 repeat(s), bar d038FirstAir cap 3 partial False
+  @   155 t+   4.6s sub-period step, dn 1 (step error)   Δ  -6.72 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6729 us @t+4.6s (handled 0 ms, pump 0 ms ago)']
+  @   156 t+   4.6s sub-period step, dn 1 (step error)   Δ   6.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.2 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6729 us @t+4.6s (handled 0 ms, pump 0 ms ago)']
+  @  3462 t+  59.8s sub-period step, dn 1 (step error)   Δ  -6.72 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+7260 us @t+59.8s (handled 0 ms, pump 0 ms ago)']
+  @  3463 t+  59.8s sub-period step, dn 1 (step error)   Δ   6.98 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.0 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+7260 us @t+59.8s (handled 0 ms, pump 0 ms ago)']
+  @  5250 t+  89.6s sub-period step, dn 1 (step error)   Δ  -6.72 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+7131 us @t+89.6s (handled 0 ms, pump 0 ms ago)']
+  @  5251 t+  89.6s sub-period step, dn 1 (step error)   Δ   6.78 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.8 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+7131 us @t+89.6s (handled 0 ms, pump 0 ms ago)']
+  @  6149 t+ 104.6s sub-period step, dn 1 (step error)   Δ  -6.62 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.6 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+7113 us @t+104.6s (handled 0 ms, pump 0 ms ago)']
+  @  6150 t+ 104.6s sub-period step, dn 1 (step error)   Δ   7.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.2 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+7113 us @t+104.6s (handled 0 ms, pump 0 ms ago)']
+  chromium stderr on the row's clock:
+    t+   9.8s pid 1387 ERROR consumer_host.cc:311: Timed out waiting for processes to ack BeginTracing: 1389 
+    t+  10.2s pid 1408 ERROR consumer_host.cc:311: Timed out waiting for processes to ack BeginTracing: 1409 
+  renderer late begin-frames on the row's clock:
+    t+   0.2s +9265 us (handled 0 ms, pump 0 ms ago)
+    t+   4.6s +6729 us (handled 0 ms, pump 0 ms ago)
+    t+  59.8s +7260 us (handled 0 ms, pump 0 ms ago)
+    t+  89.6s +7131 us (handled 0 ms, pump 0 ms ago)
+    t+ 104.6s +7113 us (handled 0 ms, pump 0 ms ago)
+
+=== s1a-A-60000-trace-row2  P=16.6833 ms  judged 14880 (warm-up 120)  clock: dump
+  oracle: rep 3 skip 1 tc 0 step 13 band 43.3/4.2 between-steps 8.3 p01-99 1.6 steps 16
+  output: held 3 superseded 0 slots_skipped 0 submit_blocked 0 late_max 10 us stale 0 relocks 0 bursts 0 paint/s 57.71..60.78 late_max growth [(70.0, 1), (79.9, 3), (88.7, 6), (97.5, 8), (217.0, 10)]
+  renderer: stats lines 500 late begin-frame lines 13 (max 9942 us, suppressed 0) 1 Hz late max 9942 us
+  D-038 ledger: 3 repeat(s), bar d038FirstAir cap 3 partial False
+    @   476 t+   9.9s cef-ui-thread-stall  +9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)
+    @  1667 t+  29.8s cef-ui-thread-stall  +7081 us @t+29.5s (handled 0 ms, pump 0 ms ago); +7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)
+    @  1668 t+  29.8s cef-ui-thread-stall  +7081 us @t+29.5s (handled 0 ms, pump 0 ms ago); +7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)
+  @   475 t+   9.9s sub-period step, dn 1 (step error)   Δ  -9.42 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 9.4 ms)
+          held[(-0.0, 1.0, 1)] sup[] skp[] blk[]
+          renderer late: ['+9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)']
+  @   476 t+   9.9s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, caught up by a dn 2 skip at 477 (hold+skip pair)
+          held[(-0.0, 1.0, 1)] sup[] skp[] blk[]
+          renderer late: ['+9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)']
+  @   477 t+  10.0s skip (dn 2, −P)                      Δ  -6.62 dn=2 tcP=1.0
+          catch-up for the hold at 476
+          held[(-0.1, 1.0, 1)] sup[] skp[] blk[]
+          renderer late: ['+9942 us @t+9.9s (handled 0 ms, pump 0 ms ago)']
+  @   756 t+  14.6s sub-period step, dn 1 (step error)   Δ  -6.62 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.6 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6597 us @t+14.6s (handled 0 ms, pump 0 ms ago)']
+  @   757 t+  14.6s sub-period step, dn 1 (step error)   Δ   6.28 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.3 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+6597 us @t+14.6s (handled 0 ms, pump 0 ms ago)']
+  @  1650 t+  29.5s sub-period step, dn 1 (step error)   Δ  -6.72 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 6.7 ms)
+          held[(-0.7, 0.3, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @  1651 t+  29.5s sub-period step, dn 1 (step error)   Δ   7.08 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.1 ms)
+          held[(-0.7, 0.3, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @  1655 t+  29.6s sub-period step, dn 1 (step error)   Δ  -7.02 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.0 ms)
+          held[(-0.8, 0.3, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @  1656 t+  29.6s sub-period step, dn 1 (step error)   Δ   6.98 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 7.0 ms)
+          held[(-0.8, 0.2, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @  1667 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.0, 0.1, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @  1668 t+  29.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, no matched catch-up within 4 frames (offset persists)
+          held[(-1.0, 0.0, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @  1669 t+  29.8s sub-period step, dn 1 (step error)   Δ  -4.62 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.6 ms)
+          held[(-1.0, 0.0, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @  1670 t+  29.9s sub-period step, dn 1 (step error)   Δ -28.82 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 28.8 ms)
+          held[(-1.1, 0.0, 2)] sup[] skp[] blk[]
+          renderer late: ['+7081 us @t+29.5s (handled 0 ms, pump 0 ms ago)', '+7026 us @t+29.6s (handled 0 ms, pump 0 ms ago)', '+4630 us @t+29.8s (handled 0 ms, pump 0 ms ago)', '+9304 us @t+29.9s (handled 0 ms, pump 0 ms ago)']
+  @ 12441 t+ 209.6s sub-period step, dn 1 (step error)   Δ   4.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.2 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+4632 us @t+209.5s (handled 0 ms, pump 0 ms ago)']
+  @ 14239 t+ 239.6s sub-period step, dn 1 (step error)   Δ   8.18 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 8.2 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+4769 us @t+239.5s (handled 0 ms, pump 0 ms ago)', '+8276 us @t+239.5s (handled 0 ms, pump 0 ms ago)', '+4879 us @t+239.6s (handled 0 ms, pump 0 ms ago)']
+  @ 14244 t+ 239.6s sub-period step, dn 1 (step error)   Δ   4.88 dn=1 tcP=1.0
+          begin-frame issued late on the renderer UI thread (rAF timestamp jitter 4.9 ms)
+          held[] sup[] skp[] blk[]
+          renderer late: ['+4769 us @t+239.5s (handled 0 ms, pump 0 ms ago)', '+8276 us @t+239.5s (handled 0 ms, pump 0 ms ago)', '+4879 us @t+239.6s (handled 0 ms, pump 0 ms ago)']
+  renderer late begin-frames on the row's clock:
+    t+   9.9s +9942 us (handled 0 ms, pump 0 ms ago)
+    t+  14.6s +6597 us (handled 0 ms, pump 0 ms ago)
+    t+  29.5s +7081 us (handled 0 ms, pump 0 ms ago)
+    t+  29.6s +7026 us (handled 0 ms, pump 0 ms ago)
+    t+  29.8s +4630 us (handled 0 ms, pump 0 ms ago)
+    t+  29.9s +9304 us (handled 0 ms, pump 0 ms ago)
+    t+  59.7s +4915 us (handled 0 ms, pump 0 ms ago)
+    t+ 119.5s +4553 us (handled 0 ms, pump 0 ms ago)
+    t+ 134.5s +4894 us (handled 0 ms, pump 0 ms ago)
+    t+ 209.5s +4632 us (handled 0 ms, pump 0 ms ago)
+    t+ 239.5s +4769 us (handled 0 ms, pump 0 ms ago)
+    t+ 239.5s +8276 us (handled 0 ms, pump 0 ms ago)
+    t+ 239.6s +4879 us (handled 0 ms, pump 0 ms ago)

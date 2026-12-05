@@ -1,0 +1,34 @@
+noPlayout M2 timing kit: <kit>/results/<host>-20261204T145544Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-157-g312f2ab aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.000,"maxMs":0.108},"sleep1ms":{"p50Ms":1.260,"p95Ms":1.281,"maxMs":1.336}}
+ndi: runtime found ()
+reference: fill-alpha unshaped 60000/1001, 300 judged frames at 1080p
+reference: fill-alpha unshaped 60000/1001: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 50, 300 judged frames at 1080p
+reference: fill-alpha unshaped 50: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+s1b: 1080p60000 mode A rate 60000/1001, 35964 frames, variant tc-pacer+pin (rt tc-pacer, pin 1, pump guard 10500 us), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+noplayout-oracle: receiving ["<HOST> (NOPLAYOUT s1b A 1211)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.2 s
+noplayout-oracle: 1789 FILL / 0 KEY frames received
+noplayout-oracle: 3588 FILL / 0 KEY frames received
+noplayout-oracle: 5387 FILL / 0 KEY frames received
+noplayout-oracle: 7186 FILL / 0 KEY frames received
+noplayout-oracle: 8985 FILL / 0 KEY frames received
+noplayout-oracle: 10784 FILL / 0 KEY frames received
+noplayout-oracle: 12583 FILL / 0 KEY frames received
+noplayout-oracle: 14382 FILL / 0 KEY frames received
+noplayout-oracle: 16181 FILL / 0 KEY frames received
+noplayout-oracle: 17980 FILL / 0 KEY frames received
+noplayout-oracle: 19779 FILL / 0 KEY frames received
+noplayout-oracle: 21578 FILL / 0 KEY frames received
+noplayout-oracle: 23377 FILL / 0 KEY frames received
+noplayout-oracle: 25176 FILL / 0 KEY frames received
+noplayout-oracle: 26975 FILL / 0 KEY frames received
+noplayout-oracle: 28774 FILL / 0 KEY frames received
+noplayout-oracle: 30573 FILL / 0 KEY frames received
+noplayout-oracle: 32372 FILL / 0 KEY frames received
+noplayout-oracle: 34171 FILL / 0 KEY frames received
+noplayout-oracle: 35970 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261204T145544Z/tmp/np-ndi-oracle-A/frames.csv
+results: <kit>/results/<host>-20261204T145544Z/results.json
+DONE

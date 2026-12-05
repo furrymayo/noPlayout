@@ -123,7 +123,7 @@ impl Kind {
         }
     }
 
-    fn parse(s: &str) -> Option<Kind> {
+    pub fn parse(s: &str) -> Option<Kind> {
         Kind::KNOWN
             .into_iter()
             .find(|k| k.label().eq_ignore_ascii_case(s))
@@ -170,11 +170,11 @@ impl Kind {
         }
     }
 
-    fn standby(self) -> bool {
+    pub fn standby(self) -> bool {
         self != Kind::Cold
     }
 
-    fn scene(self) -> Scene {
+    pub fn scene(self) -> Scene {
         if self == Kind::K2gStatic {
             Scene::Static
         } else {
@@ -208,6 +208,36 @@ pub struct Channel {
     /// (unix-only injection code reads it).
     #[cfg_attr(not(unix), allow(dead_code))]
     fixtures: PathBuf,
+}
+
+/// What an injection needs from a channel: the engine, and `fixtures/` for the kinds that load
+/// a graphic first (the mid-intro kinds, ADR 0079). S7a's channel and S7b's receiver-side
+/// channel both provide one, so [`inject`] serves both spikes.
+pub struct Target<'a> {
+    pub e: &'a Engine,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub fixtures: &'a Path,
+}
+
+impl Target<'_> {
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn sup(&self) -> Value {
+        self.e.supervisor().unwrap_or(Value::Null)
+    }
+
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn ctl_ok(&self, args: &[&str]) -> Result<Value, String> {
+        ctl_ok(self.e, args)
+    }
+}
+
+/// A control-socket command that must answer 200.
+fn ctl_ok(e: &Engine, args: &[&str]) -> Result<Value, String> {
+    let v = e.ctl(args)?;
+    if v["result"]["statusCode"] != 200 {
+        return Err(format!("{}: {v}", args.join(" ")));
+    }
+    Ok(v)
 }
 
 impl Channel {
@@ -301,11 +331,15 @@ impl Channel {
     }
 
     pub fn ctl_ok(&self, args: &[&str]) -> Result<Value, String> {
-        let v = self.e.ctl(args)?;
-        if v["result"]["statusCode"] != 200 {
-            return Err(format!("{}: {v}", args.join(" ")));
+        ctl_ok(&self.e, args)
+    }
+
+    /// This channel as an injection target ([`inject`]).
+    pub fn target(&self) -> Target<'_> {
+        Target {
+            e: &self.e,
+            fixtures: &self.fixtures,
         }
-        Ok(v)
     }
 
     /// Import, load and play one graphic.
@@ -603,7 +637,7 @@ impl Injected {
 
 /// The render subprocesses of the active renderer, for a K2.
 #[cfg(unix)]
-fn render_processes(ch: &Channel) -> Result<Vec<u32>, String> {
+fn render_processes(ch: &Target) -> Result<Vec<u32>, String> {
     let pid = ch.sup()["activePid"]
         .as_u64()
         .map(|p| p as u32)
@@ -625,7 +659,7 @@ fn render_processes(ch: &Channel) -> Result<Vec<u32>, String> {
 /// so the standby never runs it). The `play` is still unanswered then: the promoted page must
 /// answer it. Whether it really was is recorded (`pending_at_kill`) and judged.
 #[cfg(unix)]
-fn inject_mid_intro(ch: &Channel, kind: Kind) -> Result<Injected, String> {
+fn inject_mid_intro(ch: &Target, kind: Kind) -> Result<Injected, String> {
     let dir = ch
         .fixtures
         .join(kind.mid_intro_graphic().ok_or("not a mid-intro kind")?);
@@ -755,9 +789,10 @@ fn inject_mid_intro(ch: &Channel, kind: Kind) -> Result<Injected, String> {
     })
 }
 
-/// Inject `kind` into the active renderer.
+/// Inject `kind` into the active renderer. S7b injects into the same engine from its
+/// receiver-side channel ([`Channel::target`] / [`Target`]).
 #[cfg(unix)]
-pub fn inject(ch: &Channel, kind: Kind) -> Result<Injected, String> {
+pub fn inject(ch: &Target, kind: Kind) -> Result<Injected, String> {
     let active = || {
         ch.sup()["activePid"]
             .as_u64()
@@ -826,7 +861,7 @@ pub fn inject(ch: &Channel, kind: Kind) -> Result<Injected, String> {
 }
 
 #[cfg(not(unix))]
-pub fn inject(_ch: &Channel, kind: Kind) -> Result<Injected, String> {
+pub fn inject(_ch: &Target, kind: Kind) -> Result<Injected, String> {
     // pending (D-019): Windows injection (TerminateProcess, NtSuspendProcess) comes with the
     // post-air Windows timing runs (TODO(M6), STATUS.md).
     Err(format!(
@@ -1022,7 +1057,7 @@ pub fn run_once(ch: &mut Channel, kind: Kind, k2g_ok: bool) -> RunResult {
         t0,
         stopped,
         interrupted,
-    } = match inject(ch, kind) {
+    } = match inject(&ch.target(), kind) {
         Ok(x) => x,
         Err(e) => {
             r.error = Some(e);
@@ -1112,7 +1147,7 @@ fn measure(
         .get_or_insert("the picture was not restored within 15 s".into());
 }
 
-fn pct(v: &[f64], p: f64) -> Option<f64> {
+pub fn pct(v: &[f64], p: f64) -> Option<f64> {
     if v.is_empty() {
         return None;
     }

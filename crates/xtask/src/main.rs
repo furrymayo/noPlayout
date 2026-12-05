@@ -174,15 +174,18 @@ fn web() -> Result<()> {
     status(build)
 }
 
-/// `cargo xtask kit`: the M1 timing kit (D-020) for a Mac with no Rust toolchain: release
-/// binaries (with S7a's harness in `noplayout-conformance`), the renderer bundle, the host
-/// runtime, the fixtures and `m1-timing.command` (S1a, S2, memory and S7a in one results
-/// JSON), as
-/// `target/kit/noplayout-m1-kit-<target>/` plus a `.tar.gz` of it. macOS only for now: the
-/// binding timing gates run on macOS (D-019, D-020).
+/// `cargo xtask kit`: the timing kit (D-020) for a Mac with no Rust toolchain: release
+/// binaries (with S7a's and S7b's harnesses in `noplayout-conformance`), the renderer bundle,
+/// the host runtime, the fixtures, `m1-timing.command` (S1a, S2, memory and S7a in one results
+/// JSON) and `m2-timing.command` with its `RUN-*.command` wrappers (S1b, the receiver-side
+/// fault check, S3 and S7b; M2 tasks 7–9), as `target/kit/noplayout-m1-kit-<target>/` plus a
+/// `.tar.gz` of it. The M2 half also carries a `fault-inject` output process
+/// (`bin/fault-inject/`, built apart so the shipped `bin/noplayout-output` never has the
+/// feature) and the two receiver-side oracle test executables (`bin/tests/`). macOS only for
+/// now: the binding timing gates run on macOS (D-019, D-020).
 fn kit() -> Result<()> {
     if !cfg!(target_os = "macos") {
-        bail!("the M1 timing kit is macOS-only (D-019, D-020)");
+        bail!("the timing kit is macOS-only (D-019, D-020)");
     }
     let mut build = cargo();
     build.args([
@@ -200,6 +203,8 @@ fn kit() -> Result<()> {
     ]);
     status(build)?;
     bundle(true)?;
+    let fault_exe = build_fault_output(true)?;
+    let tests = build_test_executables()?;
     let root = root();
     if !root.join("web/dist/host/ograf-host.js").exists() {
         web()?;
@@ -273,6 +278,26 @@ fn kit() -> Result<()> {
         &root.join("scripts/m1-timing.command"),
         &dest.join("m1-timing.command"),
     )?;
+    // M2 (tasks 7–9): the receiver-side oracle rows, the fault check, S3 and S7b.
+    ditto(
+        &root.join("scripts/dev-ndi-oracle-run.sh"),
+        &dest.join("scripts/dev-ndi-oracle-run.sh"),
+    )?;
+    ditto(
+        &root.join("scripts/m2-timing.command"),
+        &dest.join("m2-timing.command"),
+    )?;
+    for entry in std::fs::read_dir(root.join("scripts/kit"))? {
+        let entry = entry?;
+        ditto(&entry.path(), &dest.join(entry.file_name()))?;
+    }
+    ditto(
+        &fault_exe,
+        &bin.join("fault-inject").join("noplayout-output"),
+    )?;
+    for (name, exe) in &tests {
+        ditto(exe, &bin.join("tests").join(name))?;
+    }
     let version = format!(
         "{} {}\n",
         git(&["describe", "--tags", "--always", "--dirty"]).unwrap_or_else(|| "unknown".into()),
@@ -287,10 +312,86 @@ fn kit() -> Result<()> {
         .arg(&name);
     status(tar)?;
     eprintln!(
-        "xtask: kit at {} (+ .tar.gz); run m1-timing.command from Terminal on the target Mac",
+        "xtask: kit at {} (+ .tar.gz); run m1-timing.command or a RUN-*.command from Finder on the target Mac",
         dest.display()
     );
     Ok(())
+}
+
+/// A `noplayout-output` with the `fault-inject` feature, built into its own target directory
+/// (`target/fault-inject/<profile>/`) so the shipped binaries never carry the feature (PLAN
+/// §5.5 Tests). Returns its path.
+fn build_fault_output(release: bool) -> Result<PathBuf> {
+    let fault_dir = profile_dir(release)
+        .parent()
+        .map_or_else(|| root().join("target"), Path::to_path_buf)
+        .join("fault-inject");
+    let mut fault = cargo();
+    fault.args([
+        "build",
+        "--locked",
+        "--package",
+        "noplayout-output",
+        "--features",
+        "fault-inject",
+        "--target-dir",
+    ]);
+    fault.arg(&fault_dir);
+    if release {
+        fault.arg("--release");
+    }
+    status(fault)?;
+    Ok(fault_dir
+        .join(if release { "release" } else { "debug" })
+        .join(format!("noplayout-output{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// The receiver-side oracle test executables for the kit (`cargo test --no-run --release`):
+/// `ndi_oracle` (the oracle crate's end-to-end test) and `noplayout-output-tests` (the output
+/// process's unit tests, whose `ndi_oracle_tests` run the eight faults through `NdiSink` at an
+/// in-process receiver). Found through cargo's JSON messages.
+fn build_test_executables() -> Result<Vec<(&'static str, PathBuf)>> {
+    let mut cmd = cargo();
+    cmd.args([
+        "test",
+        "--release",
+        "--locked",
+        "--no-run",
+        "--message-format=json",
+        "--package",
+        "noplayout-oracle",
+        "--package",
+        "noplayout-output",
+    ]);
+    cmd.stderr(std::process::Stdio::inherit());
+    let out = cmd.output().context("cargo test --no-run")?;
+    if !out.status.success() {
+        bail!("cargo test --no-run failed ({})", out.status);
+    }
+    let mut found = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if v["reason"] != "compiler-artifact" || v["profile"]["test"] != true {
+            continue;
+        }
+        let Some(exe) = v["executable"].as_str() else {
+            continue;
+        };
+        let name = v["target"]["name"].as_str().unwrap_or("");
+        let kinds = v["target"]["kind"].as_array().cloned().unwrap_or_default();
+        let is = |k: &str| kinds.iter().any(|x| x == k);
+        if name == "ndi_oracle" && is("test") {
+            found.push(("ndi_oracle", PathBuf::from(exe)));
+        } else if name == "noplayout-output" && is("bin") {
+            found.push(("noplayout-output-tests", PathBuf::from(exe)));
+        }
+    }
+    if found.len() != 2 {
+        bail!("expected the ndi_oracle and noplayout-output test executables, found {found:?}");
+    }
+    Ok(found)
 }
 
 /// Build the renderer and, on macOS, assemble `noplayout-renderer.app` with the CEF framework
@@ -415,28 +516,7 @@ fn conformance(release: bool, rest: &[String]) -> Result<()> {
     }
     // recovery/output-recycle's K5 case needs an output process that can block `submit`
     // (PLAN §5.4 Tests); it is built apart so the shipped binaries never carry the feature.
-    let fault_dir = profile_dir(release)
-        .parent()
-        .map_or_else(|| root().join("target"), Path::to_path_buf)
-        .join("fault-inject");
-    let mut fault = cargo();
-    fault.args([
-        "build",
-        "--locked",
-        "--package",
-        "noplayout-output",
-        "--features",
-        "fault-inject",
-        "--target-dir",
-    ]);
-    fault.arg(&fault_dir);
-    if release {
-        fault.arg("--release");
-    }
-    status(fault)?;
-    let fault_exe = fault_dir
-        .join(if release { "release" } else { "debug" })
-        .join(format!("noplayout-output{}", std::env::consts::EXE_SUFFIX));
+    let fault_exe = build_fault_output(release)?;
     let exe = profile_dir(release).join(format!(
         "noplayout-conformance{}",
         std::env::consts::EXE_SUFFIX
