@@ -49,9 +49,10 @@ TOKEN_RE = re.compile(
 )
 HOST_SUFFIX = rb"(?:Mac-mini|Mac-Mini|MacBook-Pro|MacBook-Air|iMac|Mac-Studio|Mac-Pro)"
 # `<Name>-Mac-mini`, with macOS's collision suffix (`-2`) when present, so a results folder
-# `<Name>-Mac-mini-2-<UTC>-d043-sender/` redacts to `<host>-<UTC>-d043-sender/`.
+# `<Name>-Mac-mini-2-<UTC>-d043-sender/` redacts to `<host>-<UTC>-d043-sender/`. A placeholder
+# written as `<Name>s-Mac-mini` in a doc (the `>` right before the shape) is not a name.
 HOST_RE = re.compile(
-    rb"(?<![A-Za-z0-9<_-])(?:[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-"
+    rb"(?<![A-Za-z0-9<>_-])(?:[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-"
     + HOST_SUFFIX
     + rb"(?:-\d{1,2}(?![A-Za-z0-9]))?"
     + rb"|[A-Za-z0-9][A-Za-z0-9-]*\.local)(?![A-Za-z0-9_])"

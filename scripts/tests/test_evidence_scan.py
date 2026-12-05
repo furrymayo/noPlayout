@@ -88,7 +88,8 @@ class ScanFindings(unittest.TestCase):
             "clean.md",
             "# Fine\nThe M2 Mac mini (m2mini) sent 35,964 frames to /Users/Shared/noplayout-kit-m2/.\n"
             "`?token=` on the monitor WebSocket; token: \"<redacted-token>\"; host <host>; 127.0.0.1:8686\n"
-            "NOPLAYOUT_UI_TOKEN=oracle x-noplayout-token: s31 version 6.3.2.0 at 17:28:36.763\n",
+            "NOPLAYOUT_UI_TOKEN=oracle x-noplayout-token: s31 version 6.3.2.0 at 17:28:36.763\n"
+            "docs may describe the shape as `<Name>s-Mac-mini` or `<Name>-MacBook-Pro`: placeholders, not names\n",
         )
         self.write("clean.json", json.dumps({"host": "<host>", "pass": True, "ip": "8.8.8.8"}))
         self.write("clean.log.gz", gz_bytes(b"INFO engine starting; token: \"<redacted-token>\"\n"))
