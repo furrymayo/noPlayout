@@ -4,7 +4,12 @@
 # ADR 0094 §8). Nothing is judged here: the D-038 first-air row's `arrivalGaps` verdict comes
 # from the receiver on the other machine, where a gap is the sender's or the network's and counts.
 #
-# Two phases, in the order the receiver expects (start the RECEIVER first, then this):
+# Three phases; 1 and 2 in the order the receiver expects (start the RECEIVER first, then this):
+#   0. real graphic (D-048), about 20 s, before anything is sent: a short-lived engine with the
+#      row's exact profile plays the Basketball scorebug (its intro awaits Web Animations
+#      `finished`, which the canvas oracle page never uses) alone; `play` must answer 200 with no
+#      recovery, or the row is NOT first-air evidence whatever the receiver says
+#      (`realGraphic.pass` in sender.json, exit 5).
 #   1. reference: `noplayout-oracle send-ref` (the plain reference sender, no noPlayout output
 #      code) as NDI source "<NAME> Reference" for REF_SECONDS (default 60 s), so the receiver
 #      judges the alpha round trip differentially (D-036, ADR 0103) against the real network path;
@@ -14,12 +19,6 @@
 #      D-048) with the renderer's defaults (CEF pump guard on, ADR 0106), for SEND_SECONDS (default
 #      780 s = 13 min: the receiver's 120-frame warm-up + 35,964 judged frames is 602 s, the rest is
 #      its find and lead-in). Return in this window stops the row early;
-#   3. real graphic (D-048): after the send window, when the receiver is done, the SAME engine
-#      imports the Basketball scorebug (its intro awaits Web Animations `finished`, which the
-#      canvas oracle page never uses), loads it on layer 20, plays and stops it. `play` must answer
-#      200; a 504 / timeout means this profile cannot play real graphics (the pin=1 failure of
-#      2026-12-05), and the row is NOT first-air evidence whatever the receiver says
-#      (`realGraphic.pass` in sender.json, exit 5).
 # No local receiver, no `ndi-check`. The base name is "NOPLAYOUT D043" (not "NOPLAYOUT Main"), so
 # a RUN-BENCH engine left running cannot be mistaken for this sender by the receiver's exact
 # name match. Do not open "<NAME>" in Studio Monitor or OBS during the row: the oracle is to be
@@ -27,7 +26,7 @@
 # late-lane-wake lines, the renderer's stats) and sender.json go to
 # results/<host>-<UTC>-d043-sender/. Double-click in Finder, Aqua session; the window prints DONE.
 # Knobs: NAME, REF_SECONDS, SEND_SECONDS, PORT (default 18693), S1B_VARIANT (default tc-pacer;
-# the same tokens as S1B_VARIANTS in m2-timing.command), REAL_GRAPHIC=0 skips phase 3 (not
+# the same tokens as S1B_VARIANTS in m2-timing.command), REAL_GRAPHIC=0 skips phase 0 (not
 # first-air evidence then).
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"
@@ -61,6 +60,78 @@ case "$NDI" in
   *) echo "ndi: runtime found ($(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1))" ;;
 esac
 
+# --- The row's profile (phase 0 and phase 2 run exactly this) -------------------------------
+variant=${S1B_VARIANT:-tc-pacer}
+rt=${variant%%+*}
+pin=0 guard=10500 lead=1.25
+case "$variant" in *+pin*) pin=1 ;; esac
+case "$variant" in *+noguard*) guard=0 ;; esac
+# `+lead<NNN>` → begin-frame lead N.NN periods. Default 1.25 (ADR 0107, D-047; the kit sets it explicitly so the
+# row says what ran); `+lead100` is the pre-D-047 value for an A/B (RUN-LEAD-AB.command).
+case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
+export NOPLAYOUT_UI_TOKEN=d043 NOPLAYOUT_DRIVE_MODE=A
+# Explicit profile (ADR 0109: unset would be the engine's own default) and geometry (ADR 0111).
+export NOPLAYOUT_RATE=$RATE NOPLAYOUT_SIZE=1920x1080 NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
+export NOPLAYOUT_NDI_LAYOUT=fill-alpha
+export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}" NOPLAYOUT_RENDERER_STATS=1
+E="$BIN/noplayout-engine"
+
+# --- Phase 0: a real graphic plays under this profile (D-048) ----------------------------------
+# The canvas oracle page the row plays cannot show a graphic whose `play` never returns (the
+# compositor pin's failure of 2026-12-05: the Basketball fixtures await Web Animations `finished`).
+# So before anything is on the network under the row's name, a short-lived engine with EXACTLY the
+# row's profile and environment (only the NDI source name differs, "<NAME> check", which the
+# receiver's exact-name match ignores) imports the Basketball scorebug, loads it alone on layer 20,
+# plays and stops it. `play` must answer 200, and no recovery may happen during the check (K2 /
+# K2g / K3 / K6 record, warm promotion, cold restore; a standby rebuild is not one): a `play` that
+# only finished on a replacement renderer is not a clean play. Otherwise the row is NOT first-air
+# evidence whatever the receiver says (`realGraphic.pass` in sender.json, exit 5). The check
+# engine's log is engine-realgraphic.log. REAL_GRAPHIC=0 skips it (then not first-air evidence).
+ctl() { "$E" ctl --port "$PORT" "$@"; }
+RG_FIX=fixtures/basketball-ograf-package/bball-scorebug
+RG_LOG="$OUT/engine-realgraphic.log"
+RG_PASS=false RG_NOTE="" RG_LOAD='"not run"' RG_PLAY='"not run"' RG_STOP='"not run"' RG_SECS=null RG_REC=""
+if [ "${REAL_GRAPHIC:-1}" != 1 ]; then
+  RG_NOTE="skipped (REAL_GRAPHIC=0): this row is not first-air evidence"
+else
+  mkdir -p "$OUT/data-rg"
+  NOPLAYOUT_DATA_DIR="$OUT/data-rg" NOPLAYOUT_NDI_NAME="$NAME check" "$E" --port "$PORT" >"$RG_LOG" 2>&1 &
+  RG_PID=$!
+  for _ in $(seq 1 150); do grep -q "program page configured" "$RG_LOG" && break; sleep 0.2; done
+  if ! kill -0 "$RG_PID" 2>/dev/null; then
+    RG_NOTE="the check engine exited before the page was configured"
+  else
+    sleep 2
+    RG_M=$(ctl import "$RG_FIX" | sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
+    RG_LOAD=$(ctl load 20 "$RG_M" 2>&1)
+    rg0=$(date +%s)
+    RG_PLAY=$(ctl play 20 2>&1)
+    RG_SECS=$(( $(date +%s) - rg0 ))
+    RG_STOP=$(ctl stop 20 2>&1)
+    sleep 1
+    RG_REC=$(sed "s/$(printf '\033')\[[0-9;]*m//g" "$RG_LOG" | grep -aE 'K2: |K2g: |K3a|K3b|K6: |warm promotion|cold restore' | head -3 | cut -c1-160 | tr '\n' ' ')
+    case "$RG_PLAY" in
+      *'"result":{'*'"statusCode":200'*)
+        if [ -z "$RG_REC" ]; then RG_PASS=true; RG_NOTE="play 200 in ${RG_SECS}s, no recovery"
+        else RG_NOTE="play 200 in ${RG_SECS}s but only through a renderer recovery: $RG_REC"; fi ;;
+      *) RG_NOTE="play did not answer 200 (${RG_SECS}s): $(printf '%s' "$RG_PLAY" | grep -o '"statusCode":[0-9]*\|"statusMessage":"[^"]*"' | tr '\n' ' ')${RG_REC:+; recovery: $RG_REC}" ;;
+    esac
+  fi
+  curl -s -m 10 -X POST -H "x-noplayout-token: d043" "http://127.0.0.1:$PORT/api/v1/internal/shutdown" >/dev/null
+  for _ in $(seq 1 60); do kill -0 "$RG_PID" 2>/dev/null || break; sleep 0.5; done
+  if kill -0 "$RG_PID" 2>/dev/null; then kill "$RG_PID" 2>/dev/null; sleep 2; kill -9 "$RG_PID" 2>/dev/null; fi
+  wait "$RG_PID" 2>/dev/null
+  rm -rf "$OUT/data-rg"
+fi
+RG_PROFILE=$(grep -ao 'timing profile: rt=[^ ]* ([a-z]*) pin=[^ ]* ([a-z]*)' "$RG_LOG" 2>/dev/null | sed 's/^timing profile: //' | sort -u | paste -sd';' -)
+if [ "$RG_PASS" = true ]; then
+  echo "real graphic: PASS: bball-scorebug $RG_NOTE (load $(printf '%s' "$RG_LOAD" | grep -o '"statusCode":[0-9]*' | tail -1); profile ${RG_PROFILE:-unknown})"
+else
+  echo "real graphic: FAIL: bball-scorebug $RG_NOTE (profile ${RG_PROFILE:-unknown})"
+  echo "FIRST-AIR ROW NOT VALID: a real (Web Animations) graphic did not play cleanly under this profile; the row still runs, but the receiver's verdict will not make it first-air evidence."
+fi
+RG_J="{\"fixture\":\"basketball-ograf-package/bball-scorebug\",\"layer\":20,\"pass\":$RG_PASS,\"playSeconds\":$RG_SECS,\"timingProfile\":$(json_str "${RG_PROFILE:-unknown}"),\"note\":$(json_str "$RG_NOTE"),\"load\":$(json_str "$RG_LOAD"),\"play\":$(json_str "$RG_PLAY"),\"stop\":$(json_str "$RG_STOP")}"
+
 # --- Phase 1: the plain reference sender (D-036) ----------------------------------------------
 REF_FRAMES=$(( REF_SECONDS * 60000 / 1001 ))
 REF_START=$(now)
@@ -72,20 +143,7 @@ REF_END=$(now)
 echo "reference: sender exit $REF_RC at $REF_END ($(tail -1 "$OUT/send-ref.log" | cut -c1-200))"
 
 # --- Phase 2: the engine, the D-038 row's sender ----------------------------------------------
-variant=${S1B_VARIANT:-tc-pacer}
-rt=${variant%%+*}
-pin=0 guard=10500 lead=1.25
-case "$variant" in *+pin*) pin=1 ;; esac
-case "$variant" in *+noguard*) guard=0 ;; esac
-# `+lead<NNN>` → begin-frame lead N.NN periods. Default 1.25 (ADR 0107, D-047; the kit sets it explicitly so the
-# row says what ran); `+lead100` is the pre-D-047 value for an A/B (RUN-LEAD-AB.command).
-case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
-export NOPLAYOUT_DATA_DIR="$OUT/data" NOPLAYOUT_UI_TOKEN=d043 NOPLAYOUT_DRIVE_MODE=A
-# Explicit profile (ADR 0109: unset would be the engine's own default) and geometry (ADR 0111).
-export NOPLAYOUT_RATE=$RATE NOPLAYOUT_SIZE=1920x1080 NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
-export NOPLAYOUT_NDI_NAME="$NAME" NOPLAYOUT_NDI_LAYOUT=fill-alpha
-export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}" NOPLAYOUT_RENDERER_STATS=1
-E="$BIN/noplayout-engine"
+export NOPLAYOUT_DATA_DIR="$OUT/data" NOPLAYOUT_NDI_NAME="$NAME"
 ROW_START=$(now)
 echo "row: engine mode A rate $RATE, source \"$NAME\" fill-alpha, variant $variant (rt $rt, pin $pin, pump guard $guard us, begin-frame lead $lead periods), ${SEND_SECONDS}s from $ROW_START"
 "$E" --port "$PORT" >"$OUT/engine.log" 2>&1 &
@@ -126,36 +184,6 @@ else
 fi
 ROW_END=$(now)
 
-# --- Phase 3: a real graphic plays under this profile (D-048) ----------------------------------
-# Same engine, after the receiver's window (its DONE comes about 1.5 min before this point), so
-# the scorebug never overlays a judged oracle frame. `ctl play` waits for the graphic's own result;
-# the host answers 504 after 5 s if the page never resolves it.
-RG_FIX=fixtures/basketball-ograf-package/bball-scorebug
-RG_PASS=false RG_NOTE="" RG_LOAD='"not run"' RG_PLAY='"not run"' RG_STOP='"not run"' RG_SECS=null
-if [ "${REAL_GRAPHIC:-1}" != 1 ]; then
-  RG_NOTE="skipped (REAL_GRAPHIC=0): this row is not first-air evidence"
-elif [ "$ROW_RC" != 0 ] || ! kill -0 "$PID" 2>/dev/null; then
-  RG_NOTE="engine not running"
-else
-  RG_M=$(ctl import "$RG_FIX" | sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
-  RG_LOAD=$(ctl load 20 "$RG_M" 2>&1)
-  rg0=$(date +%s)
-  RG_PLAY=$(ctl play 20 2>&1)
-  RG_SECS=$(( $(date +%s) - rg0 ))
-  RG_STOP=$(ctl stop 20 2>&1)
-  ctl dispose 20 >/dev/null 2>&1
-  case "$RG_PLAY" in
-    *'"result":{'*'"statusCode":200'*) RG_PASS=true; RG_NOTE="play 200 in ${RG_SECS}s" ;;
-    *) RG_NOTE="play did not answer 200 (${RG_SECS}s): $(printf '%s' "$RG_PLAY" | grep -o '"statusCode":[0-9]*\|"statusMessage":"[^"]*"' | tr '\n' ' ')" ;;
-  esac
-fi
-if [ "$RG_PASS" = true ]; then
-  echo "real graphic: PASS: bball-scorebug $RG_NOTE (load $(printf '%s' "$RG_LOAD" | grep -o '"statusCode":[0-9]*' | tail -1))"
-else
-  echo "real graphic: FAIL: bball-scorebug $RG_NOTE"
-  echo "FIRST-AIR ROW NOT VALID: a real (Web Animations) graphic did not play under this profile; the receiver's verdict does not make this row first-air evidence."
-fi
-RG_J="{\"fixture\":\"basketball-ograf-package/bball-scorebug\",\"layer\":20,\"pass\":$RG_PASS,\"playSeconds\":$RG_SECS,\"note\":$(json_str "$RG_NOTE"),\"load\":$(json_str "$RG_LOAD"),\"play\":$(json_str "$RG_PLAY"),\"stop\":$(json_str "$RG_STOP")}"
 curl -s -m 10 -X POST -H "x-noplayout-token: d043" "http://127.0.0.1:$PORT/api/v1/internal/shutdown" >/dev/null
 for _ in $(seq 1 60); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$PID" 2>/dev/null; then
