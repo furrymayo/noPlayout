@@ -659,3 +659,78 @@ at 10,500 µs, `PUMP_STARVED` 66 ms), D-036 references first. Results
   `RUN-D043-RECEIVER.command` (second Apple-silicon mini, the kit's own oracle), `BENCH.md` §C, ADR
   0106 amendment. Its receiver judges the full D-038 bar over a real network hop with `frames.csv`;
   `arrivalGaps 0` there closes the row.
+
+### D-043 run 1 (`RUN-D043-SENDER` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-04, kit `m1-172-gec655bb` — FAIL, attributed
+
+Sender `NomadMac1s-Mac-mini-4-20261204T182818Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, booted ~4 h,
+the kit folder rsync'd to the Desktop and AirDropped to the second mini minutes before), receiver
+`nomad-mini-2s-Mac-Mini-20261204T182809Z-d043-receiver` (Apple-silicon mini "Mac18,5", 16 GB, NDI
+runtime 6.4.0.2, the kit's own arm64 oracle, source picked by exact name). Raw files in
+`results/d043-receiver-m4mini-20261204T182809Z-*` (report, results, receiver.log, log, ref,
+frames.csv.gz) and `results/d043-sender-m2mini-20261204T182818Z-*` (engine.log.gz, log, send-ref.log);
+attribution `results/d043-attribution-20261204T182809Z.{txt,json}` from `scripts/d043-attribute.py`.
+
+**Receiver verdict (first-air judge, 120 + 35,964 frames):** FAIL — repeats 51 (cap 3) in 50 events,
+skips 50 (49 paired, 1 unpaired), tc 1, step errors 2 (1 in events), arrival gaps 2 (64.8 ms @ t+380 s,
+16,012 ms @ t+611 s), disconnects 1; judged band 1.72 ms (limit 4.17), tears 0, key mismatch 0, alpha
+0 errors of 539,460, source period 16.700 ms ok. **Sender:** held 48 by t+109 s, 57 by t+724 s (63 at
+the engine's stop), slots skipped 0, submit blocked 0, pacer late max 2.26 ms (one-off at start),
+active renderer 60 begin-frames and 60 paints every second with late max ≤ 0.56 ms (1.5 ms in two
+seconds), pumps forced 0, one late begin-frame line in the whole run (the standby's start-up).
+
+**Attribution (every event placed, 0 unclassified):**
+- **(a) late paint, 51 of 51 repeats.** All 50 receiver events match a sender hold increment within
+  ±1.5 s (the held frame's `tcUs` against the supervisor's `OutputStats` line); each is a hold of one
+  slot (one of two) followed by a Δn 2 skip — the paint for the held slot reached the ring after the
+  cut-off and the next paint superseded it. In every hold second the active renderer issued its 60
+  begin-frames on time and painted 60 times: the lateness is inside Chromium between the begin-frame
+  and the OSR paint, not in our begin-frame thread, the pacer (late max 2.3 ms, skipped 0) or the
+  selector (mode A, fixed cut-off). `pump max` 10.00x ms in 11 of the 25 hold seconds is the guard's
+  normal deferral signature (`forced 0`), the same as run 6; it does not separate hold seconds from
+  quiet ones.
+- **(b) late pacer wake 0, (c) selector 0.**
+- **The shape is the finding.** 48 of the 51 repeats sit in seven bursts inside the first 112 s
+  (t+4.8, 21.1, 37.9, 54.7, 71.6, 88.4, 104.8 s; 3–13 events per burst, each 0.2–2.5 s wide), **999
+  frames apart = 16.67 s = 1 / (60.00 − 59.94) Hz**: a 60.00 Hz clock beating against the 59.94 Hz
+  programme. The only 60.00 Hz clock on a Mac mini is its display. After t+112 s: one repeat at
+  t+238 s, two at t+454 s, nothing else inside the judged window (the sender's later holds at t+609,
+  657 and 724 s fall in the receiver's 16 s loss and after its DONE). Run 6 on the same sender
+  binaries (m1-157 → m1-172 changed only `check_again`/`rebuild` in the output, never on the frame
+  path; the kit's scripts and docs) had 1 event in 10 minutes with the mini's screen idle. The reading
+  that fits: something redrew the M2 mini's screen at 60 Hz for the first ~2 minutes of the row (the
+  AirDrop / Finder copy and its progress UI are the known candidates; the transfer was in flight when
+  the row started) and WindowServer's per-refresh compositing contended with Chromium's GPU process,
+  pushing a paint past the 1 ms cut-off once per beat. Not proven from this run — the sender wrote
+  `held`/`superseded` counts, not paint-vs-cut-off margins, and the macOS log was not readable over
+  SSH — so the next kit measures it directly: `late paint:` lines (held slot, lateness of the paint
+  against the held cut-off, superseded count) and `paint margin min` per second in the pacer 1 Hz
+  line (`crates/noplayout-output/src/late.rs`). A periodic dip in the minimum margin at 16.7 s is
+  the fingerprint; a flat margin with holds would point elsewhere.
+- **Arrival gap 64.8 ms @ t+380 s: receiver side or network.** Sender tc continuous across it (1
+  period), no hold in that second; the next four frames arrived 3.1 / 1.3 / 1.4 / 6.2 ms apart (a
+  burst of frames that had been sent on time), then 16.9 / 16.7 ms. Frames queued somewhere between
+  the sender's `send_video_async` and the oracle's capture thread for ~65 ms and were delivered
+  together — the ADR 0094 §8 shape, on a real hop this time.
+- **Arrival gap 16,012 ms @ t+611 s + the disconnect: the receiver lost the connection; the sender
+  never stopped.** Receiver's last frame before the gap tc 18:39:21.9Z, first after 18:39:37.9Z (959
+  periods missing). Sender `NdiSenderStats` receivers 1 → 0 at 18:39:24.8Z (the SDK's loss timeout
+  after the receiver went silent) → 1 at 18:39:38.3Z (reconnect) → 0 at 18:39:43.6Z (the receiver's
+  DONE); the engine ran on until Caleb closed the window at 18:41:31Z, two minutes later. So **the
+  receiver was still in its judged window (279 frames left) and the sender was still sending**: this is
+  not the window-closing artifact. Which side let go is not recorded (the receiver's connection events
+  had no wall time); the next kit prints them. The 1 unpaired skip and the 1 tc error are the gap's
+  edge (959 periods in one step).
+
+**Verdict:** the row fails, and the failure is not the output/sender path — it is late paints out of
+Chromium in a 16.7 s beat during the first two minutes, plus one receiver-side 16 s connection loss.
+Confounded run: redo with the M2 mini's screen left alone (no copy/AirDrop in flight, nothing moving),
+both windows left open until each prints DONE, the second mini on Ethernet if it can be, and the kit's
+new per-hold measurement in the log. If run 2 shows the same beat with an idle screen, it is a real
+display-rate contention and the fix lives on the renderer side (ADR 0106 follow-up), not in the pacer.
+
+**Two instrumentation defects found by this run, fixed in the next kit:** the output's and renderers'
+1 Hz lines were torn by the engine's tracing lines sharing `engine.log` (180 of 689 pacer lines
+mangled, 12 of 50 events unattributable from the output's own line; the supervisor's `OutputStats`
+copy was whole and is what the attribution used) — the lines are now written with one `write(2)`;
+and `RUN-D043-SENDER`'s progress lines ran at 120 s labelled 60, 120, … because bash 3.2 returns 1
+for a `read -t` timeout — now stamped from the clock.

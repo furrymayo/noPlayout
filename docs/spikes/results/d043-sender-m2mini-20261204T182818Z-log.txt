@@ -1,0 +1,17 @@
+noPlayout D-043 sender: /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261204T182818Z-d043-sender
+kit: m1-172-gec655bb aarch64-apple-darwin; session: Aqua; Mac14,3 27.2.1
+sources this machine will advertise: "NOPLAYOUT D043 Reference" (phase 1), then "NOPLAYOUT D043" (phase 2)
+start RUN-D043-RECEIVER.command on the other Mac FIRST; it waits for these names.
+ndi: runtime found ()
+reference: sending "NOPLAYOUT D043 Reference" fill-alpha unshaped 60000/1001 1920x1080 for 60s (3596 frames) from 2026-12-04T18:28:21Z
+reference: sender exit 0 at 2026-12-04T18:29:21Z ({"fill":"unshaped","layout":"fill-alpha","name":"NOPLAYOUT D043 Reference","sent":3596})
+row: engine mode A rate 60000/1001, source "NOPLAYOUT D043" fill-alpha, variant tc-pacer+pin (rt tc-pacer, pin 1, pump guard 10500 us), 780s from 2026-12-04T18:29:21Z
+load: {"dispatched":{"generation":1,"instanceId":"01a24251-7440-70c5-8b45-b22864d2228a","seq":1,"slot":{"epoch":"13821661187625","k":160}},"result":{"generation":1,"instanceId":"01a24251-7440-70c5-8b45-b22864d2228a","seq":1,"statusCode":200}}
+play: {"dispatched":{"generation":1,"instanceId":"01a24251-7440-70c5-8b45-b22864d2228a","seq":2,"slot":{"epoch":"13821661187625","k":180}},"result":{"currentStep":0,"generation":1,"instanceId":"01a24251-7440-70c5-8b45-b22864d2228a","seq":2,"statusCode":200}}
+row: sending; the receiver on the other Mac judges. Return here stops early; otherwise 780s.
+row: 60s OutputStats { slots: 7321, held: 48, superseded: 47, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 2263, last_paint_seq
+row: 120s OutputStats { slots: 14535, held: 48, superseded: 47, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 2263, last_paint_se
+row: 180s OutputStats { slots: 21703, held: 49, superseded: 48, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 2263, last_paint_se
+row: 240s OutputStats { slots: 28943, held: 51, superseded: 50, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 2263, last_paint_se
+row: 300s OutputStats { slots: 36096, held: 51, superseded: 50, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 2263, last_paint_se
+row: 360s OutputStats { slots: 43293, held: 54, superseded: 51, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 2263, last_paint_se

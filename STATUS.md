@@ -230,7 +230,18 @@ That verdict's row is the kit pair `RUN-D043-SENDER.command` (M2 mini: D-036 ref
 the engine as `NOPLAYOUT D043`, no local receiver) + `RUN-D043-RECEIVER.command` (second
 Apple-silicon mini, the kit's own oracle, exact-name match, first-air judgement, `frames.csv`);
 `BENCH.md` §C has Caleb's copy-and-run steps, ADR 0106's amendment the design. `arrivalGaps 0` there
-closes the row; the receiver reports the whole D-038 bar beside it.
+closes the row; the receiver reports the whole D-038 bar beside it. **D-043 run 1 (2026-12-04, kit
+m1-172, M2 mini → second mini) FAILED and is attributed** (S1b doc §"D-043 run 1",
+`results/d043-attribution-20261204T182809Z.txt`): 51 repeats, all late paints out of Chromium with the
+renderer's begin-frames on time, 48 of them in seven bursts 16.67 s apart (= 1/(60.00 − 59.94) Hz, a
+display-rate beat) inside the first 112 s while the kit's AirDrop was in flight on the sender's
+screen; the 16 s arrival gap at t+611 s was the receiver losing the connection while the sender kept
+sending (receivers 1 → 0 → 1 in the sender's log), inside the judged window; the 64.8 ms gap was a
+receiver-side burst delivery. Not an output-path regression (m1-157 → m1-172 did not touch the frame
+path). Confounded; rerun with the sender's screen left alone and both windows open to DONE. The next
+kit measures each hold directly (`late paint:` lines, `paint margin min`, `crates/noplayout-output/
+src/late.rs`), writes the 1 Hz lines whole (the engine's tracing tore 26 % of them), and stamps the
+receiver's connection changes with wall time.
 
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last
