@@ -21,4 +21,4 @@ noplayout-oracle: 30482 FILL / 0 KEY frames received
 noplayout-oracle: 32281 FILL / 0 KEY frames received
 noplayout-oracle: 34080 FILL / 0 KEY frames received
 noplayout-oracle: 35879 FILL / 0 KEY frames received
-noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/nomad-mini-2s-Mac-Mini-20261205T161702Z-d043-receiver/frames.csv
+noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/<host>-20261205T161702Z-d043-receiver/frames.csv

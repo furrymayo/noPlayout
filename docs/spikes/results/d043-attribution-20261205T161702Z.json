@@ -1,7 +1,7 @@
 {
  "stamp": "20261205T161702Z",
- "receiver": "nomad-mini-2s-Mac-Mini-20261205T161702Z-d043-receiver",
- "sender": "NomadMac1s-Mac-mini-4-20261205T161708Z-d043-sender",
+ "receiver": "<host>-20261205T161702Z-d043-receiver",
+ "sender": "<host>-20261205T161708Z-d043-sender",
  "repeats": 0,
  "events": 0,
  "matched": 0,

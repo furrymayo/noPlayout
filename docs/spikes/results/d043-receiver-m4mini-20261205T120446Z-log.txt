@@ -1,4 +1,4 @@
-noPlayout D-043 receiver: /Users/Shared/noplayout-kit-m2/results/nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver
+noPlayout D-043 receiver: /Users/Shared/noplayout-kit-m2/results/<host>-20261205T120446Z-d043-receiver
 machine: {"model":"Mac18,5","cpu":"Apple M6","memBytes":17179869184,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-176-g2e91311 aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020; receiver on a second machine, D-043)"}
 ndi: runtime found
 reference: waiting up to 900s for "NOPLAYOUT D043 Reference" (start RUN-D043-SENDER.command on the sender now) from 2026-12-05T12:04:48Z
@@ -12,7 +12,7 @@ verdict: pass false (partial false); failures ["repeats","arrivalGaps"]
   step errors 1 (in events 1, judged 0), lag band judged 1.73425 ms (limit 4.170833333333333)
   alpha round trip errors 0 of 539460, disconnects 0, fill/key tc mismatch 0
   frames.csv: 35965 lines (arrivalUs per frame, for the exact offline re-judge in the repo)
-results: /Users/Shared/noplayout-kit-m2/results/nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver/results.json
-send back: the whole folder /Users/Shared/noplayout-kit-m2/results/nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver
+results: /Users/Shared/noplayout-kit-m2/results/<host>-20261205T120446Z-d043-receiver/results.json
+send back: the whole folder /Users/Shared/noplayout-kit-m2/results/<host>-20261205T120446Z-d043-receiver
   (right-click it in Finder → Share → AirDrop → the M2 mini; there, move it into /Users/Shared/noplayout-kit-m2/results/)
 DONE
