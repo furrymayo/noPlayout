@@ -79,6 +79,18 @@ RE_PACER = re.compile(
 RE_LANE = re.compile(
     r"noplayout-output: (blocked send|late lane wake): lane (\S+) plane (\w+) "
     r"slot (\d+) (?:took|waited) ([\d.]+) ms, (\d+) frames? displaced")
+# The output's placement of a late paint (kits from m1-176; unstamped, placed like RE_LANE) and the
+# renderer's direct reading of the pump guard's paint cliff (ADR 0106 amendment 2026-12-05; stamped
+# with Unix ms). A hold with a `late paint:` of a few ms and a `carried` line whose deferral is the
+# guard (≥ 9.5 ms: the request landed at the guard's edge, deferred to the deadline + 0.5 ms) is the
+# cliff; a hold of a whole period or more with `0 superseded` and no such line is Chromium's.
+RE_LATE_PAINT = re.compile(
+    r"noplayout-output: late paint: slot (\d+) held x(\d+) \(cut-off ([\d.]+) ms before T_k\); next paint "
+    r"seq (\d+) published \+([\d.]+) ms after that cut-off, aired at slot (\d+) seq (\d+), (\d+) superseded")
+RE_CARRIED = re.compile(
+    r"noplayout-renderer: deferred pump carried (\d+) paint\(s\): deferred (\d+) us by the guard, "
+    r"pump took (\d+) us @(\d+)")
+GUARD_EDGE_US = 9500
 RE_DUMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z\s+WARN .*DumpComplete \{ frames: (\d+) \}")
 RE_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Chromium's own stderr: [pid:tid:mmdd/HHMMSS.uuuuuu:LEVEL:file(line)] message (local time).
@@ -99,9 +111,21 @@ def ts(s):
 
 def parse_log(path):
     stats, pacer, dump, cef, late, rstats, lane = [], [], None, [], [], [], []
+    late_paints, carried = [], []
     year = None
     for line in open(path, errors="replace"):
         line = RE_ANSI.sub("", line)
+        m = RE_LATE_PAINT.search(line)
+        if m:
+            late_paints.append(dict(t=stats[-1]["t"] if stats else None, slot=int(m.group(1)), held=int(m.group(2)),
+                                    cutoff_ms=float(m.group(3)), seq=int(m.group(4)), late_ms=float(m.group(5)),
+                                    aired_slot=int(m.group(6)), aired_seq=int(m.group(7)), superseded=int(m.group(8))))
+            continue
+        m = RE_CARRIED.search(line)
+        if m:
+            carried.append(dict(t=int(m.group(4)) / 1000.0, paints=int(m.group(1)), deferred_us=int(m.group(2)),
+                                pump_us=int(m.group(3))))
+            continue
         m = RE_LANE.search(line)
         if m:
             # Unstamped stderr; placed at the latest `output stats` stamp seen before it (≤ 1 s early).
@@ -142,7 +166,7 @@ def parse_log(path):
             local = datetime(year, int(mo), int(da), int(hh), int(mi), int(ss), int(us[:6].ljust(6, "0")),
                              tzinfo=timezone.utc).timestamp() - UTC_OFFSET_H * 3600.0
             cef.append(dict(t=local, pid=int(pid), level=lvl, src=src.split("/")[-1], msg=msg[:160]))
-    return stats, pacer, dump, cef, late, rstats, lane
+    return stats, pacer, dump, cef, late, rstats, lane, late_paints, carried
 
 
 def increments(stats, key):
@@ -163,7 +187,7 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
     else:
         num, den = int(rate_str), 1
     P = den / num * 1000.0  # ms
-    stats, pacer, dump, cef, late, rstats, lane_lines = parse_log(os.path.join(RUN, name, "engine.log"))
+    stats, pacer, dump, cef, late, rstats, lane_lines, late_paints, carried = parse_log(os.path.join(RUN, name, "engine.log"))
     judged = rep["frames"]
     if anchor_kind == "dump":
         if dump is None:
@@ -318,10 +342,22 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
     # issues a begin-frame every 6th slot only.
     renderer_late = [dict(t_rel_s=round(l["t"] - t0, 1), late_us=l["late_us"], handled_ms=l["handled_ms"],
                           pump_ago_ms=l["pump_ago_ms"]) for l in late if t0 - 5 <= l["t"] <= t_end + 1]
+    in_row = [c for c in carried if t0 - 5 <= c["t"] <= t_end + 1]
+    at_edge = [c for c in in_row if c["deferred_us"] >= GUARD_EDGE_US]
+    lp_in_row = [lp for lp in late_paints if lp["t"] is not None and t0 - 5 <= lp["t"] <= t_end + 1]
     renderer = dict(stats_lines=len(rstats), late_lines=len(renderer_late),
                     late_max_us=max((l["late_us"] for l in renderer_late), default=0),
                     suppressed=sum(r["suppressed"] for r in rstats),
-                    stats_late_max_us=max((r["late_max_us"] for r in rstats), default=None))
+                    stats_late_max_us=max((r["late_max_us"] for r in rstats), default=None),
+                    # m1-176+: the pump guard's direct reading. `carried_at_edge` are deferrals of
+                    # the whole guard (the request landed at its edge); with a `late paint:` of a
+                    # few ms in the same second they are the cliff, without one the lead absorbed it.
+                    carried_lines=len(in_row),
+                    carried_at_edge=[dict(t_rel_s=round(c["t"] - t0, 1), deferred_us=c["deferred_us"],
+                                          pump_us=c["pump_us"]) for c in at_edge],
+                    carried_short_deferrals_pump_us=sorted({round(c["pump_us"], -3) for c in in_row if c["deferred_us"] < GUARD_EDGE_US}),
+                    late_paint_lines=[dict(t_rel_s=round(lp["t"] - t0, 1), **{k: v for k, v in lp.items() if k != "t"})
+                                      for lp in lp_in_row])
     for e in events:
         near = [c for c in cef_events if abs(c["t_rel_s"] - e["t_rel_s"]) <= 1.5]
         if near:
@@ -372,7 +408,27 @@ for name, mode, rate_str, variant, rep, (anchor_kind, anchor_t0) in load_rows(RU
         secs = [(round(a["t"] - t0, 1), b["issued"] - a["issued"], b["paints"] - a["paints"], b["late_max_us"])
                 for a, b in active_rs if a["t"] - 1.5 <= t <= b["t"] + 1.5]
         klass, detail = "unattributed", ""
-        if "renderer_late_within_1_5s" in e:
+        # The output's own placement first (kits from m1-176): a `late paint:` within 2.5 s. Its
+        # lateness is the direct evidence — a few ms with a superseding paint is a hold+skip pair;
+        # a period or more with `0 superseded` is a renderer that produced nothing for ≥ 2
+        # begin-frames. The renderer's `carried` line (within 1.5 s, deferral at the guard's edge)
+        # names the guard as the cause of the few-ms kind (the cliff).
+        lp_near = [lp for lp in late_paints if lp["t"] is not None and abs(lp["t"] - t) <= 2.5]
+        cliff = [c for c in carried if abs(c["t"] - t) <= 1.5 and c["deferred_us"] >= GUARD_EDGE_US]
+        if lp_near and cliff and lp_near[0]["late_ms"] < P / 2:
+            lp, c = lp_near[0], cliff[0]
+            klass = "guard-cliff"
+            detail = (f"late paint: slot {lp['slot']} held x{lp['held']}, next paint +{lp['late_ms']} ms after the "
+                      f"cut-off, {lp['superseded']} superseded; carried: deferred {c['deferred_us']} us by the guard "
+                      f"(edge {GUARD_EDGE_US}+ us), pump took {c['pump_us']} us @t+{round(c['t'] - t0, 1)}s")
+        elif lp_near and lp_near[0]["late_ms"] >= P / 2 and not cliff:
+            lp = lp_near[0]
+            klass = "cef-paint-miss"
+            detail = (f"late paint: slot {lp['slot']} held x{lp['held']}, next paint +{lp['late_ms']} ms after the "
+                      f"cut-off, {lp['superseded']} superseded, no guard deferral within 1.5 s")
+        if klass != "unattributed":
+            pass
+        elif "renderer_late_within_1_5s" in e:
             klass, detail = "cef-ui-thread-stall", "; ".join(e["renderer_late_within_1_5s"][:2])
         elif any(s_[3] >= 2500 for s_ in secs):
             klass = "cef-ui-thread-stall"
@@ -435,6 +491,14 @@ for r in rows_out:
     if rr["stats_lines"]:
         print(f"  renderer: stats lines {rr['stats_lines']} late begin-frame lines {rr['late_lines']} (max {rr['late_max_us']} us, "
               f"suppressed {rr['suppressed']}) 1 Hz late max {rr['stats_late_max_us']} us")
+        if rr.get("carried_lines"):
+            print(f"  guard: {rr['carried_lines']} carried line(s), {len(rr['carried_at_edge'])} at the guard's edge "
+                  f"(deferral ≥ {GUARD_EDGE_US} us): "
+                  + "; ".join(f"t+{c['t_rel_s']}s deferred {c['deferred_us']} us pump {c['pump_us']} us" for c in rr["carried_at_edge"])
+                  + f" | shorter deferrals' pump durations (rounded ms): {rr['carried_short_deferrals_pump_us']}")
+        for lp in rr.get("late_paint_lines", []):
+            print(f"  late paint: t+{lp['t_rel_s']}s slot {lp['slot']} held x{lp['held']} next paint +{lp['late_ms']} ms after the "
+                  f"cut-off ({lp['cutoff_ms']} ms before T_k), {lp['superseded']} superseded")
     else:
         print("  renderer: no stats lines (NOPLAYOUT_RENDERER_STATS was not set for this row)")
     d = r["d038"]

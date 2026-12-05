@@ -257,6 +257,23 @@ frames (judge today: 4 → FAIL) or events (3 → pass); and the begin-frame lea
 until he says otherwise. The renderer now prints `deferred pump carried N paint(s)` for the direct
 reading.
 
+**D-046 (Caleb, 2026-12-05): the cap counts frames (A1); run order B1.** **Run 7 (`RUN-LEAD-AB`,
+2026-12-05, kit m1-178, M2 untouched): the default-lead row PASSES the D-038 bar as frames (2 of 3) and
+both of its frames are the guard's cliff, read directly** — each event's second has a `deferred pump
+carried` line whose deferral is the whole guard (11.0 / 10.7 ms) and a `late paint:` of +2.70 / +2.63 ms
+after the cut-off (= cut-off 1 + re-arm 0.5 + pump ~1.2). **`+lead125` removes the cliff** (an edge
+deferral of 11.66 ms at t+60 s carried its paint with no hold: at lead 1.25 the deferred paint lands
+~1.6 ms *before* the cut-off; the per-second worst margin moved by exactly 0.25 P) **and failed `repeats`
+4 of 3 on two Chromium 2-slot stalls** (+19.6 / +18.6 ms, 58 paints for 60 begin-frames, no rAF through
+the hold — the run 6 / D-043 run 2 species; both inside the row's first minute; no carried line near
+either). Species tally on default-lead D-038 rows: 2 stalls in 40 min; `+lead125`: 2 in 10 min — not
+separable from chance on one row, and no mechanism links the lead to it. S1b doc §"Reference run 7",
+`results/s1b-attribution-m2mini-20261205T133907Z.txt` (`s1a-attribute.py` now classes `guard-cliff` /
+`cef-paint-miss` from the `late paint:` and `carried` lines). **ADR 0107 (proposed, Caleb's approval)
+makes lead 1.25 the default**; until then the code default is 1.0 and the kit's
+`RUN-D043-SENDER-LEAD125.command` runs the two-mini row at 1.25. The Chromium stall is the failure mode
+left (2 frames each, untraced on the mini).
+
 **D-042 (Caleb, 2026-12-03; ADR 0104 second amendment).** The D-039 pairing reads the **net lag
 return across the event window**: an event is matched at the first frame within 4 of the last
 held slot where the lag is back to its pre-event level within P/4, summing every frame's step

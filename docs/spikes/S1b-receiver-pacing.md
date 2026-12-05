@@ -802,3 +802,71 @@ without touching the guard, which would have absorbed the two +2.5 ms events and
 dev-box timing from a gateway shell is not evidence, so this is for the mini) — and (2) one 44.5 ms
 arrival gap at the second-machine receiver, which D-043 counts; it needs the wired/Wi-Fi answer and a
 rerun under the same hands-off rules.
+
+### Reference run 7 (`RUN-LEAD-AB`): M2 Mac mini, 2026-12-05, kit `m1-178-gc1672dc`, the D-038 row at lead 1.0 then `+lead125` — the cliff read directly
+
+`NomadMac1s-Mac-mini-4-20261205T133907Z` (Aqua, M2 untouched, guard on at 10,500 µs in both rows,
+`tc-pacer+pin`; Caleb's D-046 ruling: the cap counts frames). Raw files `results/m2-timing-m2mini-20261205T133907Z.{json,log}`,
+`results/s1b-frames-m2mini-20261205T133907Z-1080p59.94-A[-lead125].csv.gz`, and — new for this run — the
+two engine logs `results/s1b-engine-m2mini-20261205T133907Z-1080p59.94-A[-lead125].log.gz`, because the
+`late paint:` and `deferred pump carried` lines are the evidence. Attribution
+`results/s1b-attribution-m2mini-20261205T133907Z.{txt,json}` from `scripts/s1a-attribute.py`, which now
+reads both lines: a hold with a `late paint:` of a few ms and a `carried` line whose deferral is the whole
+guard (≥ 9.5 ms, i.e. the pump request landed at the guard's edge) is classed **`guard-cliff`**; a hold
+of a period or more with `0 superseded` and no such line is **`cef-paint-miss`**; the row summary prints
+every carried line at the edge and every `late paint:`.
+
+| row | repeats (frames) | events | `late paint:` | carried at the edge | other | judge |
+|---|---|---|---|---|---|---|
+| lead 1.0 (default) | **2** | 2 × 1-slot: @25600 (t+429.1 s), @34402 (t+575.9 s) | slot 25881 ×1 **+2.70 ms**, 1 superseded; slot 34683 ×1 **+2.63 ms**, 1 superseded | **2 of 14**: deferred 11,029 µs, pump 1,186 µs (t+429.1); deferred 10,670 µs, pump 1,127 µs (t+575.9) — one per event, same second | skips 2 both paired, unpaired 0, tc 0, step 0, band 1.73 (whole 18.3), tears 0, arrivalGaps 0 (max 21.7), alpha 0, disconnects 0 | **PASS** (partial, D-038, 2 of 3) |
+| `+lead125` | **4** | 2 × 2-slot: @891 (t+16.9 s), @3426 (t+59.2 s) | slot 1070 ×2 **+19.64 ms**, 0 superseded; slot 3605 ×2 **+18.64 ms**, 0 superseded | **2 of 23**: t−0.6 s (10,142 µs, pump 1,265 µs, before the judged window) and **t+60.0 s (11,661 µs, pump 1,032 µs) — no hold, no late paint** | skips 0, tc 0, step 2 (both in events → judged 0), band 1.70 (whole 35.0), tears 0, arrivalGaps 0 (max 22.1), alpha 0, disconnects 0 | FAIL `repeats` (4 of 3) |
+
+Both rows: pacer `late max` 0–1 µs, `slots_skipped 0`, `submit_blocked 0`, 0 blocked sends, 0 late lane
+wakes, 0 `late begin-frame` lines, 1 Hz begin-frame late max ≤ 1.6 ms, `pumps forced 0`.
+
+**1. The cliff model holds exactly, on the direct reading.** Each of the default row's two events has,
+in its own second, a `deferred pump carried 1 paint(s)` line whose deferral is the whole guard
+(11.0 and 10.7 ms = `until` ≈ 10.5 ms + the 0.5 ms re-arm) and whose pump was short (1.19 / 1.13 ms); the
+`late paint:` lines place the paint **+2.70 / +2.63 ms after the cut-off** = 1 ms (cut-off) + 0.5 ms
+(re-arm) + ~1.2 ms (pump), the geometry ADR 0106's amendment predicted. The other 12 carried lines of the
+row are a different thing and harmless: deferrals of 6.2–8.1 ms (a timer's pump request, nothing to
+deliver yet) whose pump then ran the ~10.00 ms idle wait, and the *next* slot's paint arrived inside it
+(hence "carried") with 7–9 ms to spare. Rule of thumb from both rows: **a pump requested by a ready paint
+is short (all 4 edge deferrals: 1.0–1.3 ms); every ~10 ms pump started with the queue idle.**
+
+The edge is where the pacer's per-second worst margin sits: over the default row's 567 seconds
+`paint margin min` is 8.32–11.01 ms (p05 9.28, median 9.72), and 8.32 = 10.5 (guard) − 1 (cut-off) − ~1.2
+(pump) is the edge itself. The latest normal paint of a typical second is ~1.4 ms inside it; a paint
+~1.4 ms later than a second's worst falls off, and nothing lands in between — twice in 36,000 slots here,
+twice in D-043 run 2, zero in runs 5 and 6.
+
+**2. `+lead125` removes the cliff, and the carried line at t+60.0 s is the proof:** an edge deferral
+(11.66 ms, pump 1.03 ms) carried its paint with no hold and no `late paint:`, because at lead 1.25 the
+next begin-frame — the thing the guard defers to — is at `T_k − 4.17 ms`, so the deferred paint publishes
+at ≈ `T_k − 2.6 ms`, 1.6 ms before the cut-off. The lead does **not** change how often the edge is hit:
+begin-frame to next begin-frame is one period whatever the lead, so a paint ~6.2 ms after its begin-frame
+lands at the edge in either row (the per-second worst margin moved by exactly the lead change, 9.72 →
+13.91 ms median, 0.25 P = 4.17 ms; the deferral counts are of the same order, 14 vs 23 carried lines);
+it only decides whether the deferred paint lands before or after the cut-off.
+
+**3. The `+lead125` row's two events are not the guard and not the lead's geometry: they are the
+Chromium 2-slot stall of run 6 (@543) and D-043 run 2 (@25028).** Both are `held x2`, `0 superseded`,
+**+19.6 / +18.6 ms** (more than a period), in a second where the active renderer issued 60 begin-frames
+and painted **58**; the catch-up stamp jumps 3 periods (no rAF ran through the hold: CEF drops a
+begin-frame that arrives while a frame is still pending, so one frame took > 2 P somewhere in the
+renderer/GPU path). No carried line within 1.5 s of either, no late begin-frame, `pumps forced 0`. That is
+cause (a) late paint, Chromium's, and it was never the lead's: tally of this species on the default-lead
+D-038 rows so far — run 5 guard row 0, run 6 **1** (t+9 s), D-043 run 2 **1** (t+418 s), this run's row 1
+**0**: 2 in 40 minutes; the `+lead125` row had **2 in 10 minutes, both inside its first minute** (t+17,
+t+59 s), as run 6's was. One row cannot tell a lead effect from chance (at the default rate, two or more
+in a 10-minute row happens about one time in ten), and no mechanism links the lead to it (the compositor
+sees the same one-period begin-frame cadence; only the page's slot arithmetic changes, and tc was 0).
+It is the failure mode left once the cliff is gone, it costs 2 frames of the 3-frame budget each time,
+and it is untraced on the mini (no `RUN-TRACE` row has caught one yet).
+
+**Verdict.** The default row passes the D-038 bar as frames (2 of 3) with both of its frames spent on
+our own guard's cliff; `+lead125` spends none on the cliff and failed on two Chromium stalls that the
+default row happened not to have. Proposed as the default in ADR 0107 (Caleb's approval; the code
+default stays 1.0 until then; the kit's `RUN-D043-SENDER-LEAD125.command` runs the two-mini row at 1.25
+without a default change). Script change: `s1a-attribute.py` classes `guard-cliff` / `cef-paint-miss`
+from the `late paint:` and `carried` lines (kits from m1-176); earlier runs are unaffected (no such lines).
