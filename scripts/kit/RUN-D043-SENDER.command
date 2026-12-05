@@ -74,7 +74,8 @@ case "$variant" in *+noguard*) guard=0 ;; esac
 # row says what ran); `+lead100` is the pre-D-047 value for an A/B (RUN-LEAD-AB.command).
 case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
 export NOPLAYOUT_DATA_DIR="$OUT/data" NOPLAYOUT_UI_TOKEN=d043 NOPLAYOUT_DRIVE_MODE=A
-export NOPLAYOUT_RATE=$RATE NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
+# Explicit profile (ADR 0109: unset would be the engine's own default) and geometry (ADR 0111).
+export NOPLAYOUT_RATE=$RATE NOPLAYOUT_SIZE=1920x1080 NOPLAYOUT_RT_POLICY=$rt NOPLAYOUT_CEF_PIN_FRAMES=$pin NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
 export NOPLAYOUT_NDI_NAME="$NAME" NOPLAYOUT_NDI_LAYOUT=fill-alpha
 export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}" NOPLAYOUT_RENDERER_STATS=1
 E="$BIN/noplayout-engine"
@@ -128,11 +129,16 @@ echo "row: engine exit $? at $(now) (row ended $ROW_END)"
 STATS=$(grep "output stats" "$OUT/engine.log" | tail -1 | sed 's/.*OutputStats/OutputStats/' | cut -c1-400)
 echo "counters: $STATS"
 echo "blocked sends: $(grep -c 'blocked send' "$OUT/engine.log"); late lane wakes: $(grep -c 'late lane wake' "$OUT/engine.log"); late begin-frames: $(grep -c 'late begin-frame' "$OUT/engine.log")"
-printf '{"kit":"noplayout-d043-sender","stamp":"%s","kitVersion":%s,"host":%s,"session":%s,"name":%s,"reference":{"source":%s,"seconds":%s,"frames":%s,"start":"%s","end":"%s","exit":%s},"row":{"source":%s,"mode":"A","rate":"%s","layout":"fill-alpha","variant":"%s","rtPolicy":"%s","cefPin":%s,"cefPumpGuardUs":%s,"beginFrameLeadPeriods":%s,"seconds":%s,"start":"%s","end":"%s","load":%s,"play":%s,"exit":%s,"lastCounters":%s}}\n' \
-  "$STAMP" "$(json_str "$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)")" "$(json_str "$HOST")" \
+# The engine's own `timing profile:` line (ADR 0109), read back rather than assumed.
+PROFILE=$(grep -ao 'timing profile: rt=[^ ]* ([a-z]*) pin=[^ ]* ([a-z]*)' "$OUT/engine.log" | sed 's/^timing profile: //' | sort -u | paste -sd';' -)
+echo "timing profile (engine log): ${PROFILE:-unknown}"
+# `host` is a label, never this Mac's name (ADR 0112: evidence carries no machine identifiers;
+# HOST_LABEL overrides, e.g. m2mini).
+printf '{"kit":"noplayout-d043-sender","stamp":"%s","kitVersion":%s,"host":%s,"session":%s,"name":%s,"reference":{"source":%s,"seconds":%s,"frames":%s,"start":"%s","end":"%s","exit":%s},"row":{"source":%s,"mode":"A","rate":"%s","size":"1920x1080","layout":"fill-alpha","variant":"%s","rtPolicy":"%s","cefPin":%s,"cefPumpGuardUs":%s,"beginFrameLeadPeriods":%s,"timingProfile":%s,"seconds":%s,"start":"%s","end":"%s","load":%s,"play":%s,"exit":%s,"lastCounters":%s}}\n' \
+  "$STAMP" "$(json_str "$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)")" "$(json_str "${HOST_LABEL:-sender}")" \
   "$(json_str "$(launchctl managername 2>/dev/null || echo unknown)")" "$(json_str "$NAME")" \
   "$(json_str "$NAME Reference")" "$REF_SECONDS" "$REF_FRAMES" "$REF_START" "$REF_END" "$REF_RC" \
-  "$(json_str "$NAME")" "$RATE" "$variant" "$rt" "$([ "$pin" = 1 ] && echo true || echo false)" "$guard" "$lead" \
+  "$(json_str "$NAME")" "$RATE" "$variant" "$rt" "$([ "$pin" = 1 ] && echo true || echo false)" "$guard" "$lead" "$(json_str "${PROFILE:-unknown}")" \
   "$SEND_SECONDS" "$ROW_START" "$ROW_END" "$(json_str "$LOAD")" "$(json_str "$PLAY")" "$ROW_RC" "$(json_str "$STATS")" >"$OUT/sender.json"
 rm -rf "$OUT/data"
 echo "results: $OUT/sender.json (engine.log beside it)"
