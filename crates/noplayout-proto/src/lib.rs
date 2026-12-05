@@ -9,6 +9,7 @@
 //! ([`MonitorUp`]/[`MonitorDown`]).
 
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::io::{Read, Write};
 
 /// Control protocol version. Bump on any incompatible change to the types below.
@@ -249,7 +250,7 @@ pub enum DriveMode {
 }
 
 /// Everything a renderer needs to open its program page (PLAN §2.4, §2.14).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RendererConfig {
     pub format: Format,
     pub mode: DriveMode,
@@ -382,7 +383,7 @@ pub enum SenderState {
 }
 
 /// Messages from a child to the engine on the monitor socket (PLAN §4.1, E-013).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MonitorUp {
     /// First message: same proto and token as the control `Hello`.
     Hello {
@@ -494,7 +495,7 @@ pub struct Epoch {
     pub utc_100ns: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutputHello {
     pub proto: u32,
     /// `noplayout-output` package version.
@@ -504,7 +505,7 @@ pub struct OutputHello {
     pub epoch: Epoch,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RendererHello {
     pub proto: u32,
     /// `noplayout-renderer` package version.
@@ -515,6 +516,70 @@ pub struct RendererHello {
     pub chromium_version: String,
     pub pid: u32,
     pub token: String,
+}
+
+/// What a secret field prints as in any `Debug` output (ADR 0112): the engine logs every child's
+/// `Hello` with `?hello` and every unexpected message with `?other`, and those lines land in the
+/// published engine logs. The token's presence is shown, its value never.
+pub const REDACTED: &str = "<redacted>";
+
+impl fmt::Debug for OutputHello {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OutputHello")
+            .field("proto", &self.proto)
+            .field("version", &self.version)
+            .field("pid", &self.pid)
+            .field("token", &REDACTED)
+            .field("epoch", &self.epoch)
+            .finish()
+    }
+}
+
+impl fmt::Debug for RendererHello {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RendererHello")
+            .field("proto", &self.proto)
+            .field("renderer_version", &self.renderer_version)
+            .field("cef_version", &self.cef_version)
+            .field("chromium_version", &self.chromium_version)
+            .field("pid", &self.pid)
+            .field("token", &REDACTED)
+            .finish()
+    }
+}
+
+impl fmt::Debug for MonitorUp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MonitorUp::Hello {
+                proto,
+                token: _,
+                source,
+            } => f
+                .debug_struct("Hello")
+                .field("proto", proto)
+                .field("token", &REDACTED)
+                .field("source", source)
+                .finish(),
+            MonitorUp::Frame(frame) => f.debug_tuple("Frame").field(frame).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for RendererConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RendererConfig")
+            .field("format", &self.format)
+            .field("mode", &self.mode)
+            .field("epoch_mono_ns", &self.epoch_mono_ns)
+            .field("lead_ns", &self.lead_ns)
+            .field("url", &self.url)
+            .field("page_inc", &self.page_inc)
+            .field("page_token", &REDACTED)
+            .field("ring", &self.ring)
+            .field("active", &self.active)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -698,6 +763,69 @@ mod tests {
         let err = old.check("t0k3n").unwrap_err();
         assert!(matches!(err, HelloError::ProtoMismatch { .. }));
         assert!(err.to_string().contains("mixed"), "plain message: {err}");
+    }
+
+    /// ADR 0112: no `Debug` output of a message that carries a launch or page token shows the
+    /// value; the field is still listed, as `<redacted>`, so a log line stays readable.
+    #[test]
+    fn debug_output_never_shows_a_token() {
+        let secret = "FAKE-TOKEN-0123456789abcdef0123456789abcdef";
+        let out = OutputHello {
+            proto: PROTO_VERSION,
+            version: "0.0.1".into(),
+            pid: 7,
+            token: secret.into(),
+            epoch: Epoch {
+                mono_ns: 1,
+                utc_100ns: 2,
+            },
+        };
+        let rend = RendererHello {
+            proto: PROTO_VERSION,
+            renderer_version: "0.0.1".into(),
+            cef_version: "156.0.31".into(),
+            chromium_version: "156.0.8078.100".into(),
+            pid: 8,
+            token: secret.into(),
+        };
+        let mon = MonitorUp::Hello {
+            proto: PROTO_VERSION,
+            token: secret.into(),
+            source: MonitorSource::Program,
+        };
+        let cfg = RendererConfig {
+            format: Format::HD1080P5994,
+            mode: DriveMode::A,
+            epoch_mono_ns: 0,
+            lead_ns: 0,
+            url: "http://127.0.0.1:8686/host/renderer.html".into(),
+            page_inc: 1,
+            page_token: secret.into(),
+            ring: "ring".into(),
+            active: true,
+        };
+        for text in [
+            format!("{out:?}"),
+            format!("{:?}", Hello::Output(out.clone())),
+            format!("{rend:?}"),
+            format!("{:?}", Up::Hello(Hello::Renderer(rend.clone()))),
+            format!("{mon:?}"),
+            format!("{cfg:?}"),
+            format!("{:?}", Down::Configure(cfg.clone())),
+        ] {
+            assert!(!text.contains(secret), "{text}");
+            assert!(text.contains("token: \"<redacted>\""), "{text}");
+        }
+        // The non-secret fields are still there for the log reader.
+        assert!(format!("{out:?}").contains("pid: 7"));
+        assert!(format!("{rend:?}").contains("cef_version: \"156.0.31\""));
+        assert!(format!("{cfg:?}").contains("page_inc: 1"));
+        // The wire is untouched: the token still round-trips.
+        let bytes = encode_frame(&Up::Hello(Hello::Output(out.clone()))).unwrap();
+        assert_eq!(
+            decode_body::<Up>(&bytes[4..]).unwrap(),
+            Up::Hello(Hello::Output(out))
+        );
     }
 
     // ADR 0111: the one format parser behind `NOPLAYOUT_RATE` / `NOPLAYOUT_SIZE`.
