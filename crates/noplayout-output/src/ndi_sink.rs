@@ -239,6 +239,7 @@ pub struct NdiState {
     runtime: Option<Box<dyn Runtime>>,
     missing: Option<RuntimeMissing>,
     config: Option<NdiConfig>,
+    configure_error: Option<String>,
     rate: Rate,
     lanes: Arc<Lanes>,
     /// The lanes that stay whatever the NDI configuration (M1 dump or counting lanes).
@@ -265,6 +266,7 @@ impl NdiState {
             runtime: None,
             missing: None,
             config: None,
+            configure_error: None,
             rate,
             lanes,
             fixed,
@@ -446,7 +448,19 @@ impl NdiState {
         let mut all = self.fixed.clone();
         all.extend(self.ndi_lanes.iter().cloned());
         self.lanes.set(all);
+        self.configure_error = reports.iter().find_map(|r| {
+            r.stats
+                .error
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone()
+        });
         self.stats.set_ndi_reports(reports);
+    }
+
+    /// Result of the last configure, read only on the control path (ADR 0114).
+    pub fn configuration_error(&self) -> Option<String> {
+        self.configure_error.clone()
     }
 
     /// Stop everything (shutdown).
