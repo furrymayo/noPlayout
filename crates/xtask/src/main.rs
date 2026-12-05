@@ -176,6 +176,7 @@ fn web() -> Result<()> {
 
 /// `cargo xtask kit`: the timing kit (D-020) for a Mac with no Rust toolchain: release
 /// binaries (with S7a's and S7b's harnesses in `noplayout-conformance`), the renderer bundle,
+/// the desktop app (`bin/noplayout-app`, web UI embedded; ADR 0112 §4, `RUN-M2-NATIVE.command`),
 /// the host runtime, the fixtures, `m1-timing.command` (S1a, S2, memory and S7a in one results
 /// JSON) and `m2-timing.command` with its `RUN-*.command` wrappers (S1b, the receiver-side
 /// fault check, S3 and S7b; M2 tasks 7–9), as `target/kit/noplayout-m1-kit-<target>/` plus a
@@ -206,9 +207,24 @@ fn kit() -> Result<()> {
     let fault_exe = build_fault_output(true)?;
     let tests = build_test_executables()?;
     let root = root();
-    if !root.join("web/dist/host/ograf-host.js").exists() {
+    if !root.join("web/dist/host/ograf-host.js").exists()
+        || !root.join("web/dist/ui/index.html").exists()
+    {
         web()?;
     }
+    // The desktop app (ADR 0112 §4): the release `noplayout-app` embeds `web/dist/ui` at build
+    // time (`custom-protocol`), so it is built after the web step, and it launches the engine
+    // next to its own executable, so `bin/noplayout-app` runs the kit's engine, renderer and
+    // output. `RUN-M2-NATIVE.command` is its driver.
+    let mut app = cargo();
+    app.args([
+        "build",
+        "--release",
+        "--locked",
+        "--package",
+        "noplayout-app",
+    ]);
+    status(app)?;
     let target = host_target();
     let name = format!("noplayout-m1-kit-{target}");
     let base = root.join("target").join("kit");
@@ -241,6 +257,7 @@ fn kit() -> Result<()> {
         "noplayout-output",
         "noplayout-oracle",
         "noplayout-conformance",
+        "noplayout-app",
     ] {
         ditto(&profile.join(exe), &bin.join(exe))?;
     }
@@ -286,6 +303,12 @@ fn kit() -> Result<()> {
     ditto(
         &root.join("scripts/m2-timing.command"),
         &dest.join("m2-timing.command"),
+    )?;
+    // ADR 0112: the publication scanner travels with the kit so a results folder can be scanned
+    // (and redacted) on the Mac that made it, before it goes anywhere.
+    ditto(
+        &root.join("scripts/evidence-scan.py"),
+        &dest.join("scripts/evidence-scan.py"),
     )?;
     for entry in std::fs::read_dir(root.join("scripts/kit"))? {
         let entry = entry?;

@@ -316,8 +316,17 @@ fn run() -> Result<ExitCode, String> {
     // `ConfigureOutput`. Written straight to the up channel, not through the event forwarder
     // thread, so the report is on the wire before the first Pong (the engine and the control
     // test read it at start; through the forwarder it could land after Pongs on a loaded host).
+    // ADR 0112 §4: `NOPLAYOUT_NDI_LIBRARY` pins detection to one explicit path (a test facility
+    // for the missing-runtime path; never set by the product).
+    let grafton = noplayout_ndi::Grafton::from_env();
+    if grafton.is_explicit() {
+        eprintln!(
+            "noplayout-output: NDI detection pinned by {} (test facility, ADR 0112)",
+            noplayout_ndi::Grafton::ENV_LIBRARY
+        );
+    }
     let mut ndi = ndi_sink::NdiState::new(
-        Arc::new(noplayout_ndi::Grafton::new()),
+        Arc::new(grafton),
         opts.rate,
         pacer.lanes.clone(),
         pacer.fixed.clone(),

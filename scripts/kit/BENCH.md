@@ -166,6 +166,34 @@ measured.
 3. Nothing in this run touches D-038's exception: it is the 1080p59.94 A row's alone (ADR 0104); the
    2160 rows are judged with the written thresholds.
 
+## E. Native M2 evidence (`RUN-M2-NATIVE.command`, ADR 0112 §4)
+
+Why: STATUS says the noPlayout window was never opened on M2's revision. The M2 done-when wants it
+seen natively: the red NDI light with the searched list and the install link when the runtime is
+missing, "Check again" doing nothing worse than staying red, the app and the Program monitor still
+working, nothing crashing, and the receiver count rising and falling as a receiver connects. This
+run does that with the kit's own app (`bin/noplayout-app`, this revision) and writes the evidence.
+
+1. Quit any running noPlayout (the app is fixed on port 8686; the script refuses to run if an
+   engine already answers there). Double-click `RUN-M2-NATIVE.command`, Aqua session. The noPlayout
+   window opens by itself; leave it alone. About 2 minutes.
+2. **First run only:** macOS asks whether Terminal may record the screen (System Settings →
+   Privacy & Security → Screen Recording). If the run finishes with screenshots marked failed or
+   the PNGs show only the wallpaper, allow Terminal there and run it again. The script never waits
+   on that dialog; it records the failed step and goes on.
+3. The window prints each step as `step N: <name>: pass|fail|skipped (…)` and `DONE`. The folder
+   `results/host-<UTC>-native/` holds `native.json` (every step with a health excerpt), six PNGs
+   (`01-program-test-pattern` … `06-still-working`), the app and engine logs and the receiver's
+   report. Without an NDI runtime on the Mac the receiver steps say `skipped: no runtime`; that is
+   not a pass.
+4. The missing-runtime half does not touch the Mac's runtime: the relaunched app's output process
+   is told (`NOPLAYOUT_NDI_LIBRARY`) to look for the library at a path that does not exist, so only
+   that process sees it missing. `/usr/local/lib/libndi.dylib` stays where it is.
+5. The script ends by running the evidence scanner over its own folder (`scan.txt`); if it reports
+   findings (the engine logs carry the children's launch tokens), run the `--redact` line it prints
+   before the folder leaves the Mac. Send the folder back the usual way (AirDrop / the results
+   folder); it is committed only after the scan is clean.
+
 ## Before committing any kit result (ADR 0112)
 
 Kit results carry the machine's name (NDI advertises every source as `<host> (<name>)`, the results
