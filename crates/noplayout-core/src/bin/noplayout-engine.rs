@@ -5,11 +5,11 @@
 //! noplayout-engine --self-test  launch an output process and a renderer, check them, exit
 //! ```
 
-use noplayout_core::children::{self, Kind, Launch};
+use noplayout_core::channels::{self, ChannelManager};
+use noplayout_core::children::{self, Kind};
 use noplayout_core::health::HealthState;
 use noplayout_core::http::{self, ApiState};
 use noplayout_core::instance::InstanceLock;
-use noplayout_core::supervisor::{self, Supervisor};
 use noplayout_core::{DEFAULT_PORT, ENV_UI_TOKEN, logging, paths, selftest};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -183,7 +183,8 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
 
     let health = HealthState::new();
     let stop = Arc::new(Notify::new());
-    let channel = "1";
+    // TODO(M4-A): settings supplies startup specs here after parent integration (STATUS.md).
+    let specs = channels::specs_from_env();
     let time = noplayout_core::time::TimeSource::new();
     let run_id = time.run().to_string();
     // Paint rings of a crashed engine outlive it on Unix; sweep them before creating new ones.
@@ -200,7 +201,7 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     let (bus_events, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
     let library = noplayout_core::library::Library::open(data.join("library"))?;
     let bus = noplayout_core::hostbus::HostBus::start_with_library(
-        &[channel],
+        &[],
         time,
         Some(onair),
         Some(bus_events),
@@ -208,23 +209,7 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     );
     let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
     let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
-    let format = noplayout_core::program::format_from_env();
-    // M2: NDI output and monitor tap from the environment (M2-D2); the settings store is M4.
-    let output_config = noplayout_core::outputs::output_config_from_env(channel);
-    health.add_channel(noplayout_core::outputs::ChannelOutputs::new(
-        channel,
-        format,
-        output_config.clone(),
-    ));
     let monitor = noplayout_core::monitor::Hub::new();
-    let tap = match monitor.listen(channel) {
-        Ok(tap) => Some(tap),
-        Err(e) => {
-            tracing::error!("cannot open the monitor socket; the program monitor stays dark: {e}");
-            monitor.add_channel(channel);
-            None
-        }
-    };
     let state = Arc::new(ApiState {
         library: Some(library),
         health: health.clone(),
@@ -233,64 +218,32 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         hostbus: Some(bus.clone()),
         host_dir: paths::host_dir(),
         faults: Some(faults),
-        monitor: Some(monitor),
+        monitor: Some(monitor.clone()),
         outputs: Some(outputs),
     });
     let server_stop = Arc::new(Notify::new());
     let server = tokio::spawn(http::serve(listener, state, server_stop.clone()));
 
-    // Spawn order per PLAN §4.2: the output process first, then the renderers (supervisor).
-    let output_spec = Launch {
-        kind: Kind::Output,
-        exe: children::default_exe(Kind::Output),
-        args: vec!["--channel".into(), channel.into()],
-        env_remove: vec![],
-        monitor: tap,
-    };
-    let output = children::launch(output_spec.clone(), health.output())
-        .await
-        .ok();
-    let epoch_mono_ns = match output.as_ref().map(|o| &o.hello) {
-        Some(noplayout_proto::Hello::Output(h)) => {
-            // Every action's ts.slot names the output slot after it (§4.3).
-            if let Some(ch) = bus.channel(channel) {
-                ch.set_slot_clock(Some(noplayout_core::time::SlotClock {
-                    epoch_mono_ns: h.epoch.mono_ns,
-                    rate: noplayout_frames::clock::Rate {
-                        num: format.rate_num,
-                        den: format.rate_den,
-                    },
-                }))
-                .await;
-            }
-            h.epoch.mono_ns
+    let manager = ChannelManager::start(channels::Context {
+        bus: bus.clone(),
+        health: health.clone(),
+        monitor,
+        data: data.clone(),
+        run: run_id,
+        port: bound.port(),
+        rings: rings.clone(),
+        mode: noplayout_core::program::drive_mode_from_env(),
+        output_exe: children::default_exe(Kind::Output),
+        renderer_exe: children::default_exe(Kind::Renderer),
+    });
+    for spec in specs {
+        if let Err(e) = manager.add(spec).await {
+            let _ = manager.shutdown().await;
+            let _ = rings.sweep();
+            server_stop.notify_one();
+            let _ = server.await;
+            return Err(e.into());
         }
-        // TODO(M6): deliberate M1 limit. Without an output process (it failed to start) the
-        // renderers pace from the engine's own clock and actions carry no ts.slot; handling a
-        // failed output start is hardening (§7 M6 task 1, STATUS.md).
-        _ => noplayout_frames::clock::mono_ns(),
-    };
-    let respawn = output.is_some().then_some(output_spec);
-    let mut sup = Supervisor::new(
-        supervisor::Env {
-            channel: channel.into(),
-            run: run_id,
-            port: bound.port(),
-            data: data.clone(),
-            format,
-            mode: noplayout_core::program::drive_mode_from_env(),
-            epoch_mono_ns,
-            bus: bus.clone(),
-            rings: rings.clone(),
-            output: respawn,
-            output_config,
-            renderer_exe: children::default_exe(Kind::Renderer),
-        },
-        health.clone(),
-        output,
-    );
-    if let Err(e) = sup.start().await {
-        tracing::error!("cannot start the program renderer: {e}");
     }
 
     let term = terminate_signal();
@@ -299,29 +252,27 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         tokio::select! {
             _ = stop.notified() => { tracing::info!("stopping: API request"); break; }
             signal = &mut term => { tracing::info!("stopping: {signal}"); break; }
-            Some(f) = fault_rx.recv() => sup.fault(f).await,
+            Some(f) = fault_rx.recv() => {
+                if let Err(e) = manager.fault(f).await { tracing::error!("{e}"); }
+            },
             Some(r) = outputs_rx.recv() => match r {
-                noplayout_core::outputs::Request::NdiCheckAgain { channel: ch, reply } => {
-                    let result = if ch == channel {
-                        sup.send_output(noplayout_proto::Down::NdiCheckAgain).await
-                    } else {
-                        Err(format!("no channel {ch}"))
-                    };
+                noplayout_core::outputs::Request::NdiCheckAgain { channel, reply } => {
+                    let result = manager.send_output(&channel, noplayout_proto::Down::NdiCheckAgain)
+                        .await.map_err(|e| e.to_string());
                     let _ = reply.send(result);
                 }
             },
             Some(ev) = bus_rx.recv() => match ev {
-                noplayout_core::hostbus::BusEvent::KillIncarnation { inc, .. } => {
+                noplayout_core::hostbus::BusEvent::KillIncarnation { channel, inc } => {
                     tracing::warn!(inc, "a superseded incarnation tried to register; killing it");
-                    sup.kill_incarnation(inc).await;
+                    if let Err(e) = manager.kill_incarnation(&channel, inc).await { tracing::error!("{e}"); }
                 }
             },
-            w = sup.wait() => sup.handle(w).await,
         }
     }
     drop(bus);
 
-    sup.shutdown().await;
+    manager.shutdown().await?;
     let _ = rings.sweep();
     server_stop.notify_one();
     match server.await {

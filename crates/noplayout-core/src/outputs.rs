@@ -268,6 +268,15 @@ pub struct ChannelHealth {
     pub frames: FramesHealth,
     pub ndi: ChannelNdiHealth,
     pub test_pattern: bool,
+    /// Exact process scope, populated by HealthState rather than copied from channel 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renderer: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supervisor: Option<serde_json::Value>,
 }
 
 fn kind(k: SenderKind) -> SenderKindHealth {
@@ -463,6 +472,10 @@ impl ChannelOutputs {
                 senders: self.senders(),
             },
             test_pattern: self.test_pattern,
+            renderer: None,
+            output: None,
+            standby: None,
+            supervisor: None,
         }
     }
 }

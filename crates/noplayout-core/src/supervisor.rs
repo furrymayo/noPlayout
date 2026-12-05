@@ -281,6 +281,14 @@ fn other(slot: &'static str) -> &'static str {
     if slot == "a" { "b" } else { "a" }
 }
 
+/// A rejected settings change distinguishes a verified undo from an unavailable output.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct ConfigurationError {
+    pub message: String,
+    pub restored: bool,
+}
+
 pub struct Supervisor {
     config_ack: Option<(
         noplayout_proto::OutputConfig,
@@ -359,12 +367,33 @@ impl Supervisor {
     }
 
     /// Start the first active renderer (slot `a`) and, behind it, the standby.
+    /// Legacy callers retain M2's cold retry if the initial active cannot start.
     pub async fn start(&mut self) -> Result<(), String> {
         self.configure_output().await;
-        let r = launch(self.env.clone(), "a", true).await?;
-        self.activate_output(&r).await;
-        self.active = Some(r);
-        self.start_standby();
+        match launch(self.env.clone(), "a", true).await {
+            Ok(r) => {
+                self.activate_output(&r).await;
+                self.active = Some(r);
+                self.start_standby();
+                self.publish().await;
+                Ok(())
+            }
+            Err(e) => {
+                tracing::error!("cannot start the program renderer: {e}");
+                self.cold_due = Some(tokio::time::Instant::now() + COLD_BACKOFF[0]);
+                self.publish().await;
+                Err(e)
+            }
+        }
+    }
+
+    /// A settings add/restart has a stricter completion point than M2's recoverable boot:
+    /// both renderer launches must have succeeded. No receiver or page-sync wait.
+    pub async fn start_checked(&mut self) -> Result<(), String> {
+        self.start().await?;
+        if let Some((_, task)) = self.pending.take() {
+            self.standby = Some(task.await.map_err(|e| e.to_string())??);
+        }
         self.publish().await;
         Ok(())
     }
@@ -374,7 +403,7 @@ impl Supervisor {
     pub async fn reconfigure_output(
         &mut self,
         config: noplayout_proto::OutputConfig,
-    ) -> Result<(), String> {
+    ) -> Result<(), ConfigurationError> {
         if config == self.env.output_config {
             return Ok(());
         }
@@ -385,20 +414,34 @@ impl Supervisor {
                 Ok(())
             }
             Err(e) => {
-                // A nack may have replaced only part of a sender set. Restore the old set
-                // and acknowledge it before returning. Timeout/connection loss is uncertain:
-                // recycling closes that wire and prevents a late ack completing another op.
+                // Close an uncertain wire before restoring: a late ack on it cannot finish
+                // a subsequent operation. Keep the existing K5/K6 loop guard intact.
                 if e.contains("5 seconds")
                     || self.output.as_ref().is_none_or(|o| o.handle.has_exited())
                 {
                     self.recycle_output(Failure::K6).await;
-                } else if let Err(undo) = self.wait_for_configuration(old).await {
-                    self.recycle_output(Failure::K6).await;
-                    return Err(format!(
-                        "{e}; the previous output could not be restored: {undo}"
-                    ));
                 }
-                Err(e)
+                match self.wait_for_configuration(old).await {
+                    Ok(()) => Err(ConfigurationError {
+                        message: e,
+                        restored: true,
+                    }),
+                    Err(undo) => {
+                        // Never advertise a partial sender set as the previous config. The
+                        // manager retires this channel but keeps its host-bus journal.
+                        if let Some(out) = self.output.take() {
+                            let _ = out.handle.kill().await;
+                            out.handle.wait_exit().await;
+                        }
+                        self.output_due = None;
+                        Err(ConfigurationError {
+                            message: format!(
+                                "{e}; the previous output could not be restored: {undo}"
+                            ),
+                            restored: false,
+                        })
+                    }
+                }
             }
         }
     }

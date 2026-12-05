@@ -82,21 +82,9 @@ impl ChannelOpError {
     }
 }
 
-/// The settings package's lifecycle seam. TODO(M4-A): adapt to the settings actor's trait at
-/// integration if its signatures differ (STATUS.md); no settings document is owned here.
-pub trait ChannelOps: Send + Sync {
-    fn add(&self, spec: ChannelSpec) -> impl std::future::Future<Output = OpResult> + Send;
-    fn remove(&self, id: &str) -> impl std::future::Future<Output = OpResult> + Send;
-    fn reconfigure_output(
-        &self,
-        spec: ChannelSpec,
-    ) -> impl std::future::Future<Output = OpResult> + Send;
-    fn restart(&self, spec: ChannelSpec) -> impl std::future::Future<Output = OpResult> + Send;
-    fn onair_count(
-        &self,
-        id: &str,
-    ) -> impl std::future::Future<Output = Result<usize, ChannelOpError>> + Send;
-}
+// TODO(M4-A): implement settings::resources::ChannelOps at integration (STATUS.md).
+// That seam owns synchronous snapshot/onair_count and hold/release; do not define a
+// competing trait here. Lifecycle methods below are the manager's actor commands.
 
 /// Engine-wide services, shared by otherwise independent per-channel supervisors.
 #[derive(Clone)]
@@ -183,26 +171,11 @@ impl ChannelManager {
         self.ask(Msg::Shutdown).await
     }
 }
-impl ChannelOps for ChannelManager {
-    async fn add(&self, spec: ChannelSpec) -> OpResult {
-        ChannelManager::add(self, spec).await
-    }
-    async fn remove(&self, id: &str) -> OpResult {
-        ChannelManager::remove(self, id).await
-    }
-    async fn reconfigure_output(&self, spec: ChannelSpec) -> OpResult {
-        ChannelManager::reconfigure_output(self, spec).await
-    }
-    async fn restart(&self, spec: ChannelSpec) -> OpResult {
-        ChannelManager::restart(self, spec).await
-    }
-    async fn onair_count(&self, id: &str) -> Result<usize, ChannelOpError> {
-        ChannelManager::onair_count(self, id).await
-    }
-}
-
 enum RunCmd {
-    Reconfigure(OutputConfig, oneshot::Sender<Result<(), String>>),
+    Reconfigure(
+        OutputConfig,
+        oneshot::Sender<Result<(), supervisor::ConfigurationError>>,
+    ),
     Output(noplayout_proto::Down, oneshot::Sender<Result<(), String>>),
     Fault(crate::ctl::Fault),
     Kill(u64),
@@ -220,13 +193,17 @@ impl Running {
             tracing::error!("channel supervisor stopped: {e}");
         }
     }
-    async fn configure(&self, config: OutputConfig) -> Result<(), String> {
+    async fn configure(&self, config: OutputConfig) -> Result<(), supervisor::ConfigurationError> {
+        let stopped = || supervisor::ConfigurationError {
+            message: "the supervisor stopped".into(),
+            restored: false,
+        };
         let (tx, rx) = oneshot::channel();
         self.tx
             .send(RunCmd::Reconfigure(config, tx))
             .await
-            .map_err(|_| "the supervisor stopped")?;
-        rx.await.map_err(|_| "the supervisor stopped")?
+            .map_err(|_| stopped())?;
+        rx.await.map_err(|_| stopped())?
     }
 }
 async fn run_supervisor(mut sup: Supervisor, mut rx: mpsc::Receiver<RunCmd>) {
@@ -343,10 +320,11 @@ impl Manager {
             Some("choose a channel slot from 1 to 4")
         } else if !(1..=crate::channelspec::MAX_LAYERS).contains(&s.layers) {
             Some("choose between 1 and 998 layers")
-        } else if s.format.width == 0
-            || s.format.height == 0
-            || s.format.rate_num == 0
+        } else if !(1..=3840).contains(&s.format.width)
+            || !(1..=2160).contains(&s.format.height)
             || s.format.rate_den == 0
+            || s.format.rate_num < s.format.rate_den
+            || u64::from(s.format.rate_num) > 240 * u64::from(s.format.rate_den)
         {
             Some("choose a valid video format")
         } else if s.name.trim().is_empty() {
@@ -439,7 +417,7 @@ impl Manager {
             health,
             Some(output),
         );
-        if let Err(e) = sup.start().await {
+        if let Err(e) = sup.start_checked().await {
             sup.shutdown().await;
             return Err(ChannelOpError::new(
                 &spec.name,
@@ -520,9 +498,18 @@ impl Manager {
                 "this change needs a channel restart",
             ));
         }
-        r.configure(s.output.clone())
-            .await
-            .map_err(|e| ChannelOpError::new(&s.name, "starting the NDI sender", e))?;
+        if let Err(e) = r.configure(s.output.clone()).await {
+            if !e.restored {
+                if let Some(r) = self.running.remove(&s.id) {
+                    r.stop().await;
+                }
+                self.clean_outputs(&s.id);
+                if let Some(ch) = self.context.bus.channel(&s.id) {
+                    ch.set_slot_clock(None).await;
+                }
+            }
+            return Err(ChannelOpError::new(&s.name, "starting the NDI sender", e));
+        }
         self.context
             .health
             .configure_channel(&s.id, &s.name, s.output.clone());

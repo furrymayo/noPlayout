@@ -1,5 +1,7 @@
 //! Lifecycle tests use real control sockets and test-child processes, never CEF or NDI.
 use super::*;
+#[path = "channels_failure_tests.rs"]
+mod failure_tests;
 use crate::{health::HealthState, hostbus::HostBus, monitor::Hub, time::TimeSource};
 use noplayout_proto::{self as proto, Down, Event, Hello, Up};
 use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
@@ -18,8 +20,9 @@ impl Rig {
         let exe = std::env::current_exe().unwrap();
         for role in ["output", "renderer"] {
             let script = format!(
-                "#!/bin/sh\nexport C0_FAKE_ROLE='{role}'\nexport C0_FAKE_LOG='{}'\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
+                "#!/bin/sh\nexport C0_FAKE_ROLE='{role}'\nexport C0_FAKE_LOG='{}'\nexport C0_FAKE_ARGS=\"$*\"\ncase \"$*\" in *'--slot b'*) test ! -f '{}'/fail-standby || exit 7;; esac\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
                 root.join("events.jsonl").display(),
+                root.display(),
                 exe.display()
             );
             let p = root.join(role);
@@ -109,6 +112,10 @@ fn fake_child_process() {
         .append(true)
         .open(std::env::var("C0_FAKE_LOG").unwrap())
         .unwrap();
+    record(
+        &mut log,
+        serde_json::json!({"pid":pid,"role":role,"args":std::env::var("C0_FAKE_ARGS").unwrap()}),
+    );
     let mut current = None;
     while let Ok(msg) = proto::read_frame::<_, Down>(&mut stream) {
         match msg {
@@ -313,7 +320,7 @@ async fn manager_restart_preserves_host_state_journal_and_reconfigures_new_outpu
     let outputs: Vec<_> = r
         .log()
         .into_iter()
-        .filter(|v| v["role"] == "output")
+        .filter(|v| v["role"] == "output" && v.get("config").is_some())
         .collect();
     assert_eq!(outputs.len(), 2);
     assert_ne!(outputs[0]["pid"], outputs[1]["pid"]);
