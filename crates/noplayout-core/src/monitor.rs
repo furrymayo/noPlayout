@@ -294,10 +294,16 @@ impl Hub {
                 no_signal_sent = false;
                 // One frame in flight: wait for the client's "next".
                 loop {
-                    match socket.recv().await {
-                        Some(Ok(Message::Text(t))) if t.trim() == NEXT => break,
-                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
-                        Some(Ok(_)) => {}
+                    tokio::select! {
+                        changed = rx.changed() => if changed.is_err() {
+                            let _ = socket.send(Message::Close(None)).await;
+                            return;
+                        },
+                        msg = socket.recv() => match msg {
+                            Some(Ok(Message::Text(t))) if t.trim() == NEXT => break,
+                            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                            Some(Ok(_)) => {}
+                        },
                     }
                 }
                 continue;

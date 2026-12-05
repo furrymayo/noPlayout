@@ -240,6 +240,8 @@ pub struct NdiState {
     missing: Option<RuntimeMissing>,
     config: Option<NdiConfig>,
     configure_error: Option<String>,
+    /// Reapers still owning old SDK senders. Configure cannot acknowledge drop until zero.
+    dropping: Arc<AtomicU64>,
     rate: Rate,
     lanes: Arc<Lanes>,
     /// The lanes that stay whatever the NDI configuration (M1 dump or counting lanes).
@@ -267,6 +269,7 @@ impl NdiState {
             missing: None,
             config: None,
             configure_error: None,
+            dropping: Arc::new(AtomicU64::new(0)),
             rate,
             lanes,
             fixed,
@@ -375,13 +378,21 @@ impl NdiState {
         // Let the stuck threads finish off their sinks without holding the control thread (a
         // stuck one is K5's business, not ours).
         if !joins.is_empty() {
-            let _ = std::thread::Builder::new()
+            self.dropping.fetch_add(1, Ordering::Release);
+            let dropping = self.dropping.clone();
+            if let Err(e) = std::thread::Builder::new()
                 .name("sender-reaper".into())
                 .spawn(move || {
                     for j in joins {
                         let _ = j.join();
                     }
-                });
+                    dropping.fetch_sub(1, Ordering::Release);
+                })
+            {
+                // The counter deliberately stays nonzero: dropping JoinHandles is not
+                // proof the SDK senders exited. K5/K6 must recycle this process.
+                eprintln!("noplayout-output: cannot start sender reaper: {e}");
+            }
         }
         let mut reports = Vec::new();
         if let Some(cfg) = &self.config {
@@ -460,7 +471,10 @@ impl NdiState {
 
     /// Result of the last configure, read only on the control path (ADR 0114).
     pub fn configuration_error(&self) -> Option<String> {
-        self.configure_error.clone()
+        self.configure_error.clone().or_else(|| {
+            (self.dropping.load(Ordering::Acquire) != 0)
+                .then(|| "an old NDI sender has not stopped yet".into())
+        })
     }
 
     /// Stop everything (shutdown).

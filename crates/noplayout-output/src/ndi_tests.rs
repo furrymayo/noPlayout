@@ -389,6 +389,53 @@ fn a_changed_config_replaces_the_senders_and_off_removes_them() {
 /// old create-then-drop order. A same-name replacement that is wanted (a changed fill type) drops
 /// the old sender before creating the new one.
 #[test]
+fn configure_off_does_not_ack_success_before_a_stuck_sender_has_dropped() {
+    let api = FakeApi::found();
+    api.log.block_ms.store(2500, Ordering::Relaxed);
+    let mut rig = Rig::start(api, None);
+    rig.ndi.configure(Some(cfg("Held", NdiLayout::FillAlpha)));
+    wait_until(Duration::from_secs(5), "sender inside submit", || {
+        rig.stats().ndi.iter().any(|s| s.state == SenderState::Slow)
+    });
+    let events = configure_output(
+        &mut rig.ndi,
+        &rig.pacer.tap,
+        OutputConfig {
+            ndi: None,
+            monitor: MonitorConfig::default(),
+        },
+    );
+    assert!(
+        !rig.api
+            .log
+            .dropped
+            .lock()
+            .unwrap()
+            .contains(&"Held".to_string())
+    );
+    assert!(
+        matches!(
+            events.last(),
+            Some(Event::OutputConfigured {
+                ok: false,
+                why: Some(_),
+                ..
+            })
+        ),
+        "{events:?}"
+    );
+    rig.api.log.block_ms.store(0, Ordering::Relaxed);
+    wait_until(Duration::from_secs(5), "old sender dropped", || {
+        rig.api
+            .log
+            .dropped
+            .lock()
+            .unwrap()
+            .contains(&"Held".to_string())
+    });
+}
+
+#[test]
 fn configure_output_ack_is_after_sender_create_drop_and_reports_failures() {
     let mut rig = Rig::start(FakeApi::found(), None);
     let config = OutputConfig {
