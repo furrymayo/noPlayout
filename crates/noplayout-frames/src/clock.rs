@@ -292,9 +292,14 @@ pub enum TimingThread {
 
 /// Which scheduling policy the timing threads get on macOS (ADR 0087). Windows and Linux
 /// keep `elevate_current_thread` whatever the variant: the variant is a macOS question.
+///
+/// The bare parse default (unset or unknown) stays `qos`; the engine supplies the first-air
+/// default to its children on macOS arm64 (`tc-pacer`, ADR 0109), so a child launched by the
+/// engine there reads `tc-pacer` unless the engine's environment set the knob explicitly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RtPolicy {
-    /// `QOS_CLASS_USER_INTERACTIVE` on both threads: the behaviour since M1 and the default.
+    /// `QOS_CLASS_USER_INTERACTIVE` on both threads: the behaviour since M1 and the bare
+    /// parse default (CI, test binaries, platforms other than macOS arm64).
     Qos,
     /// `THREAD_TIME_CONSTRAINT_POLICY` on the pacer only; the begin-frame thread keeps QoS.
     TcPacer,

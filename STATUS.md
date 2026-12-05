@@ -120,8 +120,9 @@ row (the receiver's single 45–61 ms arrival gap is that slot); repeats are CEF
 UI-thread stalls as in S1a; mode B 59.94 skips are the 60→59.94 conversion (38 vs 36 ideal);
 1080p50 B passed clean. The NDI send path and the receiver added nothing (`submit_blocked` 0,
 differential alpha 0 errors every row). The rows ran `qos` because that was the kit's S1b
-default; the kit's S1b default is now `tc-pacer+pin` (S1a run 3's winner; the engine default is
-unchanged). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
+default; the kit's S1b default is now `tc-pacer+pin` (S1a run 3's winner; since ADR 0109 the
+engine gives its children that same profile on macOS arm64 when the knobs are absent, pending
+the fresh D-027 S7a/S7b on that head). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
 fixed 50 Hz receiver wait (four empty 25/29.97 rows), and three fault-test defects (absolute
 alpha in-process, `tc-bump` 100 ns short of the next slot, `block-key` firing on the counting
 lane). S7a on the merged head (20261202T161131Z): 18/18, all kinds within a few ms of 11-28,
@@ -520,8 +521,10 @@ the renderer's UI thread, and two gated variants are in for the kit to compare o
 the compositor pin (`NOPLAYOUT_CEF_PIN_FRAMES=1`, Chromium's
 `--run-all-compositor-stages-before-draw`, the only place mode A's depth can be pinned: the
 ratchet is Blink's main-thread high-latency mode, invisible to arrival times) and the
-timing-thread policy (`NOPLAYOUT_RT_POLICY=tc-pacer|tc-both`). Both default off. The
-deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
+timing-thread policy (`NOPLAYOUT_RT_POLICY=tc-pacer|tc-both`). Both default off in the bare
+parse; since ADR 0109 (post-merge fix-up, on the D-043 run 3 evidence) the engine sets
+`tc-pacer` + pin for its children on macOS arm64 when the knobs are absent, CI keeps `qos` / off
+explicitly. The deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
 B-row flap on the pre-fix rule and passes the §5.5 rows on the new one. **Reference re-run
 pending** (`S1A_VARIANTS="qos qos+pin tc-pacer+pin"`, Aqua, `REFERENCE=1`); the defaults move
 on that evidence plus an S7a run on the same head. S2 on

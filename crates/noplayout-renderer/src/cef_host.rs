@@ -41,8 +41,10 @@ pub fn is_subprocess(args: &[String]) -> bool {
 /// slip into its main-thread high-latency mode, where each paint carries the *previous*
 /// begin-frame's content for a stretch (the S1a lag-band ratchet: the output cannot see it in
 /// arrival times). A slow main frame then costs a late paint (one hold, one catch-up) instead
-/// of a lasting one-period offset. Off by default until the M2 mini's Aqua run has compared
-/// both; the kit records it per row.
+/// of a lasting one-period offset. The bare parse default stays off (CI, test binaries, other
+/// platforms); the engine supplies the first-air default on macOS arm64 (`1`, ADR 0109, on the
+/// D-043 evidence), so a renderer launched by the engine there runs pinned unless the engine's
+/// environment set the knob explicitly. The kit records it per row.
 pub const ENV_CEF_PIN_FRAMES: &str = "NOPLAYOUT_CEF_PIN_FRAMES";
 const PIN_SWITCH: &str = "run-all-compositor-stages-before-draw";
 

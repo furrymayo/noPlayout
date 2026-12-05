@@ -827,6 +827,33 @@ mod tests {
         }
     }
 
+    /// ADR 0109: the engine supplies the first-air timing profile (`tc-pacer`, compositor pin)
+    /// to its children on macOS arm64 when the knobs are absent. CI must not inherit that: the
+    /// 3-vCPU runners starve CEF under a time-constraint pacer (ADR 0071), so the workflow sets
+    /// both knobs explicitly at the top level, where every lane and step inherits them.
+    #[test]
+    fn ci_workflow_sets_the_timing_knobs_explicitly() {
+        let text = std::fs::read_to_string(root().join(".github/workflows/ci.yml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let mut lines = text.lines();
+        lines
+            .find(|l| *l == "env:")
+            .expect("ci.yml has a top-level env: block");
+        let block: Vec<&str> = lines
+            .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('#'))
+            .collect();
+        for want in [
+            r#"NOPLAYOUT_RT_POLICY: "qos""#,
+            r#"NOPLAYOUT_CEF_PIN_FRAMES: "0""#,
+        ] {
+            assert!(
+                block.iter().any(|l| l.trim() == want),
+                "ci.yml's top-level env must set {want} (ADR 0109, ADR 0071); block: {block:?}"
+            );
+        }
+    }
+
     #[test]
     fn cef_directory_names_follow_cef_dll_sys() {
         assert_eq!(

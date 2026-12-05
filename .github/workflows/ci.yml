@@ -25,6 +25,11 @@ env:
   CEF_CACHE_VERSION: "156.7.0+156.0.31"
   CARGO_DENY_VERSION: "0.22.1"
   CARGO_DENY_SHA256: "13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d"
+  # ADR 0109: on macOS arm64 the engine gives its children the first-air profile (tc-pacer +
+  # compositor pin) when these are absent. CI states qos / pin off explicitly: the 3-vCPU
+  # runners starve CEF under a time-constraint pacer (ADR 0071). An xtask test checks both.
+  NOPLAYOUT_RT_POLICY: "qos"
+  NOPLAYOUT_CEF_PIN_FRAMES: "0"
 
 jobs:
   build:
