@@ -1,0 +1,12 @@
+//! Playout engine tests (ADR 0122/0123): real host-bus actors with a fake graphic page that
+//! answers Results, real show files through the fs layer (`FaultFs` for faults), a fake channel
+//! gate. The fixture-driven smoke uses the real library.
+
+mod edits;
+mod ops;
+mod restore;
+mod review2;
+mod rig;
+mod shows;
+mod smoke;
+mod takeid;

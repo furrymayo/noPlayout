@@ -77,6 +77,73 @@ pub struct Health {
     /// Per-channel format, frame counters, NDI senders and test pattern (M2-D5).
     #[serde(default)]
     pub channels: Vec<crate::outputs::ChannelHealth>,
+    /// The playout engine: open show, autosave, restore offer, journal lengths (M4-D1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playout: Option<PlayoutHealth>,
+}
+
+/// The `playout` block (ADR 0122 §2/§5, ADR 0123 §14). Recovery presentation (standby state,
+/// per-page lag) is the supervisor's, not here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutHealth {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<PlayoutShowHealth>,
+    #[serde(default)]
+    pub autosave: PlayoutAutosaveHealth,
+    #[serde(default)]
+    pub restore_offer_pending: bool,
+    /// The last show could not be opened at start; the file was left untouched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_show_file: Option<RefusedShowFile>,
+    /// On-air instances with their journal length and the §2.13.2 warning above 50,000.
+    #[serde(default)]
+    pub instances: Vec<PlayoutInstanceHealth>,
+    /// Take IDs asked for that no item has (UI.md §2.7), newest last.
+    #[serde(default)]
+    pub unknown_take_ids: Vec<UnknownTakeId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutShowHealth {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutAutosaveHealth {
+    /// `saved`, `saving` or `failing`.
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedShowFile {
+    /// The file name only, never a path.
+    pub file: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutInstanceHealth {
+    pub channel: String,
+    pub layer: u32,
+    pub name: String,
+    pub journal_len: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnknownTakeId {
+    pub take_id: u16,
+    pub at_utc_ms: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -97,6 +164,7 @@ pub struct HealthState {
     supervisor: Arc<RwLock<Option<serde_json::Value>>>,
     outputs: Arc<RwLock<crate::outputs::OutputsHealth>>,
     scopes: Arc<RwLock<std::collections::BTreeMap<String, ProcessScope>>>,
+    playout: Arc<RwLock<Option<PlayoutHealth>>>,
 }
 
 impl Default for HealthState {
@@ -115,6 +183,7 @@ impl HealthState {
             supervisor: Arc::new(RwLock::new(None)),
             outputs: Arc::new(RwLock::new(Default::default())),
             scopes: Arc::new(RwLock::new(Default::default())),
+            playout: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -151,6 +220,7 @@ impl HealthState {
             Self {
                 outputs: self.outputs.clone(),
                 scopes: self.scopes.clone(),
+                playout: self.playout.clone(),
                 ..Self::new()
             }
         };
@@ -243,6 +313,14 @@ impl HealthState {
         self.output.clone()
     }
 
+    /// The playout actor publishes its block here on every change (M4-D1).
+    pub fn publish_playout(&self, v: PlayoutHealth) {
+        match self.playout.write() {
+            Ok(mut p) => *p = Some(v),
+            Err(p) => *p.into_inner() = Some(v),
+        }
+    }
+
     pub fn snapshot(&self) -> Health {
         let read = |slot: &Arc<RwLock<ChildHealth>>| match slot.read() {
             Ok(h) => h.clone(),
@@ -281,6 +359,11 @@ impl HealthState {
             },
             ndi: self.outputs(|o| o.ndi()),
             channels,
+            playout: self
+                .playout
+                .read()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
         }
     }
 }

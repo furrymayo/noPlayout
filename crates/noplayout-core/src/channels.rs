@@ -259,6 +259,13 @@ impl ChannelManager {
     pub fn is_held(&self, id: &str) -> bool {
         self.held.lock().expect("channel holds").contains(id)
     }
+    /// A supervisor runs for `id` (the playout engine's "channel running" test, M4-D1).
+    pub fn is_running(&self, id: &str) -> bool {
+        self.senders
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(id)
+    }
     fn hold(&self, id: &str) {
         self.held.lock().expect("channel holds").insert(id.into());
     }

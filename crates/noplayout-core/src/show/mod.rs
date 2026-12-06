@@ -12,12 +12,14 @@
 //! ordinary `apply(PatchData)` calls do not coalesce. `store_on_air` stores only the
 //! opaque saved-file field and is intentionally outside editing history.
 //!
-//! TODO(M4-B): persistence, actor/API adapters and live playout belong to the later
-//! M4 packages (STATUS.md). Opaque dataSources/mappings stay uninterpreted until
-//! M4.5 (STATUS.md); this module never performs a graphics or data-source action.
+//! Persistence, the actor and live playout are `crate::playout` (M4-D1, ADR 0122/0123);
+//! [`limits`] holds the whole-show size caps that service applies at its trust boundary.
+//! Opaque dataSources/mappings stay uninterpreted until M4.5 (STATUS.md); this module never
+//! performs a graphics or data-source action.
 
 mod document;
 mod journal;
+pub mod limits;
 mod model;
 mod numbering;
 pub use document::*;

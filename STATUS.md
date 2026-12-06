@@ -64,9 +64,37 @@ would remove an on-air item. Model input/output types carry camelCase serde (ADR
 tagged by `op`); `ShowError` serializes with kind, UI.md message and options. Batch edits report
 the caller's `items[i]` path. Settings store `show::AssignmentRule` (same wire names).
 
+**D1 (show service + playout engine, `m4/d1-playout`; ADRs 0122, 0123):** one `Playout` actor
+owns the open show, its files and the per-channel playout state; `PlayoutHandle` is the only
+API for show edits and playout ops, every method answering `PlayoutError { kind, message }`
+in UI.md words. Shows live in `shows/<uuid>.show.json` (atomic write through the settings fs
+layer; autosave 1 s after the last edit, retried every 5 s on failure with Health `playout.autosave`
+failing; flushed on switch and shutdown; caps 16 MiB / 5,000 items / 200 groups / 256 KiB per
+item's data) with `app-state.json` naming the last show; a refused file opens "Untitled show"
+and is reported, never touched. The on-air journal moved from `shows/dev.onair.jsonl` to
+`shows/<show-uuid>.onair.jsonl` (`HostBus::set_onair_log`); each load records its rundown item,
+so the cold-start restore offer names "10 Scorebug" and its step; accept seeds the channel
+actors and every registered page rebuilds from a fresh `Snapshot`, decline appends disposes.
+Cue preloads (one per channel), TAKE (Update before Play when data changed, cut replace), TAKE &
+ADVANCE, NEXT STEP (refused at the last step), OUT (dispose on the stop's result or after 5 s),
+CLEAR LAYER / ALL (999 left alone), the Take ID routes incl. D-032 (b) actions with schema
+validation (refusals not journalled), live update debounced 150 ms, pending changes with
+update/discard, the undo guard, OGraf Server API instance ops, a `LayersView` watch from the
+bus (per committed change) feeding tally and a `rev`-ordered event stream whose lagging
+subscribers get a snapshot. Tests: real bus actors with a fake page, real files with
+`FaultFs` faults, a 10-step smoke on the Basketball fixture. Round-2 review (17 findings) fixed
+on the branch with one test each (ADR 0122/0123 amendments): caps at the edit boundary,
+pending ends with the instance, Health follows the mirror, one preload per item, no autosave
+spin, write tokens and a waiting flush, restore / CLEAR ALL attempt every channel, journal
+writer joined at exit, size checked before read, stale journal records ended on a later open,
+`expect` on instance ops. **Not here:** HTTP/RossTalk/UI
+on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's configured layer
+count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
+warning (`TODO(M6)`), and anything on the mini.
+
 Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
-`TODO(M4-E)`; show persistence/service retains `TODO(M4-B)`. Playout, APIs, UI, preview browser
-and the mini acceptance runs are later packages. I1 does not complete M4.
+`TODO(M4-E)`. APIs, UI, preview browser and the mini acceptance runs are later packages. I1
+does not complete M4.
 
 ## M2
 
@@ -112,7 +140,8 @@ and bundled, not opened).
 Deliberate limits of part B, each marked in code:
 - `TODO(M4)` `outputs.rs`: the `NOPLAYOUT_NDI*` environment variables stand in for the settings
   store; channel display names are `1`/`main` → "Main", else the id capitalised (ADR 0090 §2).
-- `TODO(M4)` `testpattern.rs`: the rundown must refuse layer 999 (reserved for the pattern).
+- Closed in M4-D1: the rundown refuses layer 999 (show model) and so does the playout engine
+  for cue overrides, API instances and clears (ADR 0123 §7).
 - `TODO(M4)` `health.ts`: the engine's sender state `off` means "configured, not yet reporting"
   (ADR 0090 §3) and reads "Starting…"; a turned-off output (UI.md §6 "Off", receivers "—") and the
   "Outputs start after noPlayout restarts. [ Restart now ]" fallback need the settings store and a
@@ -883,7 +912,7 @@ token route. Every action's `ts.slot` is `{k, epoch}` from the output process's 
 first slot whose deadline is after issue); when no output process is up (it failed to start)
 actions carry no `ts.slot`. Gaps:
 `hang` busy-loops the program page (K3a) and `hang-ui` blocks the CEF UI thread (K4); the
-dev show path stands in for M4's show files (`TODO(M4)`).
+dev show path stood in for M4's show files until M4-D1 moved the journal per show.
 
 Deliberate task-1 boundaries: engine-owned storage must not be edited externally; no global
 concurrent-request memory cap, package GC, crash-left staging cleanup or power-loss durability

@@ -213,15 +213,47 @@ impl Library {
         self.publish(&stage)
     }
 
+    /// A published version by content hash: its one manifest, read and parsed. The playout
+    /// engine resolves a rundown item's `graphic.versionHash` through this (ADR 0123 §6).
+    /// TODO(M4-E): the library index (graphic id ↔ versions, `GET /library`) is package E's.
+    pub fn version(&self, hash: &str) -> Result<PackageVersion> {
+        ensure!(valid_hash(hash), "invalid content hash");
+        let root = self.root.join(hash);
+        ensure!(
+            fs::symlink_metadata(&root)?.is_dir(),
+            "version is not a regular directory"
+        );
+        let files = inventory(&root)?;
+        let mut manifests = files.keys().filter(|p| p.ends_with(".ograf.json"));
+        let manifest_path = manifests.next().context("version has no manifest")?.clone();
+        ensure!(manifests.next().is_none(), "version has multiple manifests");
+        let manifest: Value = serde_json::from_slice(&self.read_asset(hash, &manifest_path)?)
+            .context("manifest is not valid JSON")?;
+        Ok(PackageVersion {
+            content_hash: hash.to_owned(),
+            manifest_path,
+            manifest,
+        })
+    }
+
+    /// A compiled validator for one of a version's schemas (a custom action's payload schema),
+    /// resolving `$ref`s inside that package only, offline (ADR 0024).
+    pub fn schema_validator(
+        &self,
+        version: &PackageVersion,
+        schema: &Value,
+    ) -> Result<jsonschema::Validator> {
+        ensure!(valid_hash(&version.content_hash), "invalid content hash");
+        compile_package_schema(
+            &self.root.join(&version.content_hash),
+            &version.manifest_path,
+            schema,
+        )
+    }
+
     /// Read a regular asset only from a published version; no directory index or fallback.
     pub fn read_asset(&self, hash: &str, asset: &str) -> Result<Vec<u8>> {
-        ensure!(
-            hash.len() == 64
-                && hash
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-            "invalid content hash"
-        );
+        ensure!(valid_hash(hash), "invalid content hash");
         let version_root = self.root.join(hash);
         ensure!(
             fs::symlink_metadata(&version_root)?.is_dir(),
@@ -351,6 +383,13 @@ impl Library {
             manifest,
         })
     }
+}
+
+fn valid_hash(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn resolve_declaration(
@@ -656,7 +695,11 @@ fn validate_manifest(root: &Path, path: &str, manifest: &Value) -> Result<()> {
     Ok(())
 }
 
-fn compile_package_schema(root: &Path, path: &str, schema: &Value) -> Result<()> {
+fn compile_package_schema(
+    root: &Path,
+    path: &str,
+    schema: &Value,
+) -> Result<jsonschema::Validator> {
     let schema_root = root.join(Path::new(path).parent().context("manifest has no parent")?);
     jsonschema::options()
         .with_draft(jsonschema::Draft::Draft202012)
@@ -665,8 +708,7 @@ fn compile_package_schema(root: &Path, path: &str, schema: &Value) -> Result<()>
             package: Some(schema_root),
         })
         .build(schema)
-        .map_err(|e| anyhow::anyhow!("package schema is invalid or unavailable offline: {e}"))?;
-    Ok(())
+        .map_err(|e| anyhow::anyhow!("package schema is invalid or unavailable offline: {e}"))
 }
 
 #[cfg(test)]
@@ -690,5 +732,38 @@ mod tests {
         budget.entry().unwrap();
         assert!(budget.entry().is_err());
         assert!(safe_relative(&"x/".repeat(65)).is_err());
+    }
+
+    /// M4-D1: a published version is found again by its hash, with its one manifest, and its
+    /// action schemas compile into validators that resolve offline.
+    #[test]
+    fn version_lookup_and_action_schema_validator() {
+        let root = std::env::temp_dir().join(format!("np-lib-{}", crate::new_token()));
+        let library = Library::open(root.join("library")).unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/basketball-ograf-package/bball-scorebug");
+        let imported = library.import_folder(&fixture).unwrap();
+        let version = library.version(&imported.content_hash).unwrap();
+        assert_eq!(version.manifest_path, imported.manifest_path);
+        assert_eq!(version.manifest["id"], "bball-scorebug");
+        assert!(library.version("not-a-hash").is_err());
+        assert!(library.version(&"0".repeat(64)).is_err());
+        let action = version.manifest["customActions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "addPoints")
+            .unwrap();
+        let validator = library
+            .schema_validator(&version, &action["schema"])
+            .unwrap();
+        assert!(validator.is_valid(&serde_json::json!({"team": "home", "points": 2})));
+        let mut errors: Vec<String> = validator
+            .iter_errors(&serde_json::json!({"team": "nobody", "points": 9}))
+            .map(|e| e.instance_path().to_string())
+            .collect();
+        errors.sort();
+        assert_eq!(errors, vec!["/points", "/team"]);
+        let _ = fs::remove_dir_all(root);
     }
 }

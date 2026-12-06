@@ -10,6 +10,7 @@ use noplayout_core::children::{self, Kind};
 use noplayout_core::health::HealthState;
 use noplayout_core::http::{self, ApiState};
 use noplayout_core::instance::InstanceLock;
+use noplayout_core::playout::{self, LibraryGraphics, Playout, PlayoutOptions};
 use noplayout_core::settings::{
     self, DisabledRossTalk, EngineResources, SettingsMode, SettingsStore,
 };
@@ -214,16 +215,15 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         Ok(n) => tracing::warn!("removed {n} paint ring(s) left by an earlier engine"),
         Err(e) => tracing::warn!("cannot sweep old paint rings: {e}"),
     }
-    // TODO(M4): shows/<show-id>.onair.jsonl per open show; M1 journals the dev show. Lines are
-    // flushed per record and fsynced on a 200 ms debounce by the writer thread.
-    let (onair, _onair_thread) =
-        noplayout_core::hostbus::onair::OnAirLog::open(data.join("shows").join("dev.onair.jsonl"))?;
+    // The on-air journal follows the open show: the playout service points the bus at
+    // `shows/<show-id>.onair.jsonl` once the show is open (ADR 0122 §4). Until then nothing
+    // is journalled; channels have nothing on air before the show opens.
     let (bus_events, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
     let library = noplayout_core::library::Library::open(data.join("library"))?;
     let bus = noplayout_core::hostbus::HostBus::start_with_library(
         &[],
         time,
-        Some(onair),
+        None,
         Some(bus_events),
         Some(library.clone()),
     );
@@ -232,7 +232,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let monitor = noplayout_core::monitor::Hub::new();
     let ui_token = std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty());
     let state = Arc::new(ApiState {
-        library: Some(library),
+        library: Some(library.clone()),
         health: health.clone(),
         ui_token: ui_token.clone(),
         shutdown: stop.clone(),
@@ -304,6 +304,20 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
             return Err(e);
         }
     };
+    // The playout engine (ADR 0122/0123): opens the last show, reads its journal for the
+    // restore offer and swaps the bus's journal to the show's file. Channels are up by now, so
+    // the offer can tell running channels from stopped ones.
+    let playout = Playout::start(playout::Config {
+        data: data.clone(),
+        fs: Arc::new(settings::fs::RealFs),
+        bus: bus.clone(),
+        gate: Arc::new(manager.clone()),
+        graphics: Arc::new(LibraryGraphics::new(library.clone())),
+        health: health.clone(),
+        options: PlayoutOptions::from(&settings.snapshot().document.ui),
+    })
+    .await;
+    // TODO(M4-E): hand `playout` to `ApiState` for `/api/v1`, `/ograf/v1` and `/ws/events`.
     if !harness {
         let public = report
             .running
@@ -328,12 +342,14 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         tokio::select! {
             event = settings_events.recv() => {
                 match event {
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) if !harness => {
-                        if let Err(e) = lock.record(settings.snapshot().document.server.port) {
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        let snapshot = settings.snapshot();
+                        playout.set_options(PlayoutOptions::from(&snapshot.document.ui)).await;
+                        if !harness && let Err(e) = lock.record(snapshot.document.server.port) {
                             tracing::error!(error = %e, "cannot update the engine discovery port");
                         }
                     }
-                    _ => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {}
                 }
             },
             _ = stop.notified() => { tracing::info!("stopping: API request"); break; }
@@ -356,10 +372,25 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
             },
         }
     }
+    // Flush the show before the channels go (ADR 0122 §2); the journal writer is joined after
+    // the channel actors (its last clones) stop, so the final records reach the disk.
+    let journal_thread = playout.shutdown().await;
     drop(bus);
 
     settings.close().await;
     let shutdown = manager.shutdown().await;
+    if let Some(thread) = journal_thread {
+        let joined = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            tokio::task::spawn_blocking(move || thread.join()),
+        )
+        .await;
+        match joined {
+            Ok(Ok(Ok(()))) => {}
+            Ok(_) => tracing::error!("the on-air journal writer ended with an error"),
+            Err(_) => tracing::warn!("the on-air journal writer did not finish within 2 s"),
+        }
+    }
     let _ = rings.sweep();
     server_stop.notify_one();
     match server.await {

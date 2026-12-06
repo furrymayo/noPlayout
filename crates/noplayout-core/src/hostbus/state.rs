@@ -69,6 +69,16 @@ pub enum Target {
     Cued,
 }
 
+/// The rundown item a load came from (PLAN §2.7 `Instance.itemId`; ADR 0122 §5): journalled
+/// with the load so the cold-start restore offer can name "10 Scorebug" instead of the graphic.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadOrigin {
+    pub item_id: uuid::Uuid,
+    pub take_id: u16,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dispatched {
@@ -131,6 +141,7 @@ struct Inst {
     at_end: bool,
     checkpoint: Option<CheckpointRec>,
     recovery: ResolvedDeclaration,
+    origin: Option<LoadOrigin>,
 }
 
 #[derive(Debug)]
@@ -220,6 +231,8 @@ pub enum OnAirRecord {
         render_characteristics: Value,
         seq: u64,
         ts: Ts,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<LoadOrigin>,
     },
     Action {
         channel: String,
@@ -282,6 +295,36 @@ pub struct InstanceView {
     /// Journal seqs left out of every replay: they froze every replica (K3b, §2.13.3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<u64>,
+}
+
+/// What the playout engine mirrors per channel (M4-D1, ADR 0123 §13): every occupancy with its
+/// committed step and phase, published through a `watch` on every committed change. Small on
+/// purpose: no data, no journal, no pages.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayersView {
+    pub revision: u64,
+    pub last_seq: u64,
+    /// An authoritative renderer is active (a program page may still be registering).
+    pub active: bool,
+    pub instances: Vec<LayerView>,
+}
+
+/// One occupancy: a layer's instance or the cue slot (`cued`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerView {
+    pub layer: u32,
+    pub cued: bool,
+    pub instance_id: String,
+    pub generation: u64,
+    pub graphic_url: String,
+    pub phase: Phase,
+    pub current_step: Option<u64>,
+    pub at_end: bool,
+    pub journal_len: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<LoadOrigin>,
 }
 
 /// An action quarantined by K3b (§2.13.3): named on the On-air strip and in Health.
@@ -472,6 +515,149 @@ impl ChannelState {
                     .collect(),
             })
             .collect()
+    }
+
+    /// The playout mirror (ADR 0123 §13): one entry per occupancy, in layer order.
+    pub fn layers_view(&self) -> LayersView {
+        let mut instances: Vec<LayerView> = self
+            .instances
+            .values()
+            .map(|i| LayerView {
+                layer: i.layer,
+                cued: i.cued,
+                instance_id: i.id.clone(),
+                generation: i.generation,
+                graphic_url: i.graphic_url.clone(),
+                phase: i.phase,
+                current_step: i.current_step,
+                at_end: i.at_end,
+                journal_len: i.journal.len(),
+                origin: i.origin.clone(),
+            })
+            .collect();
+        instances.sort_by_key(|i| (i.cued, i.layer));
+        LayersView {
+            revision: self.revision,
+            last_seq: self.last_seq,
+            active: self.active_inc.is_some(),
+            instances,
+        }
+    }
+
+    /// Cold-start restore (ADR 0122 §5): rebuild the instances a journal file holds as if their
+    /// loads and actions had been dispatched here, with every committed result, then feed every
+    /// registered page a fresh `Snapshot` so it rebuilds exactly as after a renderer failure
+    /// (§2.13.3). Nothing is journalled: the records are already in the file being restored.
+    /// An instance already holding a seeded layer (or the cue slot) is retired, as a load would.
+    /// A 504 the engine made at a clean stop (R3-9) stays in the journal and is replayed.
+    pub fn seed(
+        &mut self,
+        instances: Vec<(super::onair::RestoredInstance, ResolvedDeclaration)>,
+    ) -> Out {
+        let mut out = Out::default();
+        if instances.is_empty() {
+            return out;
+        }
+        for (r, recovery) in instances {
+            let replaced: Vec<String> = self
+                .instances
+                .values()
+                .filter(|i| {
+                    if r.cued {
+                        i.cued
+                    } else {
+                        !i.cued && i.layer == r.layer
+                    }
+                })
+                .map(|i| i.id.clone())
+                .collect();
+            for id in replaced {
+                self.drop_instance(&id, &mut out);
+            }
+            let mut data = r.data_at_load.clone();
+            let mut current_step = None;
+            let mut at_end = false;
+            let mut max_seq = r.load_seq;
+            let journal: Vec<Entry> = r
+                .journal
+                .into_iter()
+                .map(|(entry, result)| {
+                    max_seq = max_seq.max(entry.seq);
+                    if !entry.quarantined {
+                        merge_update(&mut data, entry.method, &entry.params);
+                    }
+                    if let Some(res) = &result
+                        && res.ok()
+                    {
+                        match entry.method {
+                            Method::PlayAction => {
+                                current_step = res.current_step;
+                                at_end = res.current_step.is_none();
+                            }
+                            Method::StopAction => {
+                                current_step = None;
+                                at_end = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    let synthetic = result.as_ref().is_some_and(|res| {
+                        res.status_code == LOST_STATUS
+                            && res.status_message.as_deref() == Some(LOST_MESSAGE)
+                    });
+                    Entry {
+                        entry,
+                        result,
+                        synthetic,
+                    }
+                })
+                .collect();
+            self.last_seq = self.last_seq.max(max_seq);
+            self.next_generation = self.next_generation.max(r.generation + 1);
+            self.instances.insert(
+                r.instance_id.clone(),
+                Inst {
+                    id: r.instance_id,
+                    generation: r.generation,
+                    layer: r.layer,
+                    cued: r.cued,
+                    graphic_url: r.graphic_url,
+                    data_at_load: r.data_at_load,
+                    data,
+                    render_characteristics: r.render_characteristics,
+                    load_seq: r.load_seq,
+                    load_ts: r.load_ts,
+                    journal,
+                    pending: BTreeMap::new(),
+                    phase: Phase::Loaded,
+                    current_step,
+                    at_end,
+                    checkpoint: r.checkpoint,
+                    recovery,
+                    origin: r.origin,
+                },
+            );
+        }
+        self.revision += 1;
+        // Everything seeded is settled: a standby is behind only if it misses what comes next.
+        self.settled_floor = self.last_seq;
+        self.recent.clear();
+        let cut = self.last_seq;
+        // A page the backlog is still waiting for registers later and snapshots then.
+        let conns: Vec<ConnId> = self.conns.keys().copied().collect();
+        for conn in conns {
+            let snapshot = self.snapshot_upto(cut);
+            let copies = self.copies_for(&snapshot);
+            if let Some(c) = self.conns.get_mut(&conn) {
+                c.replay_upto = cut;
+                c.synced = None;
+                c.held.clear();
+                c.copies = copies;
+            }
+            out.sends
+                .push((conn, HostDown::Snapshot(Box::new(snapshot))));
+        }
+        out
     }
 
     /// Full journal of an instance (tests, cold restore).
@@ -689,6 +875,28 @@ impl ChannelState {
             _ => self.last_seq,
         };
         let snapshot = self.snapshot_upto(cut);
+        let copies = self.copies_for(&snapshot);
+        self.conns.insert(
+            conn,
+            Conn {
+                role: reg.role,
+                inc,
+                synced: None,
+                last_beat: None,
+                progress: None,
+                beat_at: std::time::Instant::now(),
+                held: BTreeMap::new(),
+                replay_upto: snapshot.last_seq,
+                copies,
+                diverged: false,
+            },
+        );
+        Ok(snapshot)
+    }
+
+    /// The per-copy fidelity records a page fed `snapshot` starts with (§2.13.3a): what it
+    /// replays and which declared timers that exposes.
+    fn copies_for(&self, snapshot: &Snapshot) -> BTreeMap<(String, u64), CopyRecord> {
         let mut copies = BTreeMap::new();
         for layer in snapshot.layers.iter().chain(snapshot.cued.iter()) {
             let inst = &self.instances[&layer.instance_id];
@@ -727,22 +935,7 @@ impl ChannelState {
             }
             copies.insert((inst.id.clone(), inst.generation), record);
         }
-        self.conns.insert(
-            conn,
-            Conn {
-                role: reg.role,
-                inc,
-                synced: None,
-                last_beat: None,
-                progress: None,
-                beat_at: std::time::Instant::now(),
-                held: BTreeMap::new(),
-                replay_upto: snapshot.last_seq,
-                copies,
-                diverged: false,
-            },
-        );
-        Ok(snapshot)
+        copies
     }
 
     /// Right after the authoritative page's registration (same actor step): send it every seq
@@ -903,6 +1096,16 @@ impl ChannelState {
         cmd: Command,
         recovery: ResolvedDeclaration,
     ) -> Result<(Dispatched, Out), CmdError> {
+        self.dispatch_from(cmd, recovery, None)
+    }
+
+    /// `origin` names the rundown item a `Load` came from (ignored for other commands).
+    pub fn dispatch_from(
+        &mut self,
+        cmd: Command,
+        recovery: ResolvedDeclaration,
+        origin: Option<LoadOrigin>,
+    ) -> Result<(Dispatched, Out), CmdError> {
         let mut out = Out::default();
         let skip = |p: &mut Value, s: bool| {
             if s {
@@ -961,6 +1164,7 @@ impl ChannelState {
                         at_end: false,
                         checkpoint: None,
                         recovery,
+                        origin,
                     },
                 );
                 let params = json!({
@@ -1075,6 +1279,7 @@ impl ChannelState {
                 render_characteristics: inst.render_characteristics.clone(),
                 seq,
                 ts: ts.clone(),
+                origin: inst.origin.clone(),
             }),
             Method::Dispose => {}
             _ => {
