@@ -110,9 +110,16 @@ async fn real_two_channels_have_six_children_and_channel_two_monitor_frames() {
         }).await.map_err(|_| "harness settings never became available")?;
         assert_eq!(settings["status"]["harnessMode"], true);
         assert_eq!(settings["document"]["channels"].as_array().unwrap().len(), 1, "saved defaults stay separate from the two environment channels");
-        tokio::task::spawn_blocking(move || client::post_json(port, token,
-            "/api/v1/settings/reapply", &serde_json::json!({}), Duration::from_secs(10)))
-            .await.unwrap().map_err(|e| e.to_string())?;
+        // Reapply has no request body. Do not use post_json: its split header/body writes
+        // can race an early Connection: close response and produce TCP RST on macOS.
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let mut stream = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            stream.write_all(b"POST /api/v1/settings/reapply HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let mut response = Vec::new();
+            stream.read_to_end(&mut response).await.unwrap();
+            assert!(response.starts_with(b"HTTP/1.1 200"), "reapply must succeed");
+        }).await.map_err(|_| "harness reapply timeout")?;
         let after = tokio::task::spawn_blocking(move || client::get_health(port, Duration::from_secs(2))).await.unwrap().unwrap();
         let after_pids: BTreeSet<_> = after.channels.iter().flat_map(|c|
             [&c.renderer, &c.output, &c.standby].map(|v| v.as_ref().unwrap().pid.unwrap())).collect();
