@@ -241,6 +241,84 @@ fn mirror_disagreement_is_counted() {
     assert_eq!(s.counters.mirror_divergence, 1);
 }
 
+/// R-D2 #4: a mirror answering 200 for a seq the engine resolved itself (504 at the deadline)
+/// is not a divergence; the synthetic commit is not the graphic's answer (as `compare_replay`).
+#[test]
+fn a_mirror_result_for_a_synthetic_commit_is_not_a_divergence() {
+    let mut s = ch();
+    active(&mut s, 1);
+    s.register(3, false, &reg(Role::WebProgram, None, None))
+        .unwrap();
+    let t0 = std::time::Instant::now();
+    let d = load(&mut s, 10);
+    s.page(1, result(&d, d.seq, None));
+    let p = play(&mut s, 10);
+    assert_eq!(
+        lost_seqs(&s.expire(t0 + DEADLINE_ACTION + std::time::Duration::from_millis(500))),
+        vec![p]
+    );
+    s.page(3, result(&d, p, Some(0)));
+    assert_eq!(s.counters.mirror_divergence, 0);
+    assert_eq!(
+        s.counters.dropped_results, 0,
+        "a mirror's result is never a drop either"
+    );
+}
+
+/// R-D2 #4: two steps in flight on one instance. The fixture's `playAction` reports whichever
+/// step was set last before its animation finished, so the active (60 fps) and a mirror (10 fps
+/// standby, or the preview) can legitimately answer the earlier seq with different steps. Only
+/// the status class is compared then; a real failure on the mirror is still a divergence, and so
+/// is a step disagreement on a step with nothing overlapping it.
+#[test]
+fn overlapping_step_results_compare_the_status_class_only() {
+    let mut s = ch();
+    active(&mut s, 1);
+    s.register(3, false, &reg(Role::WebProgram, None, None))
+        .unwrap();
+    let d = load(&mut s, 10);
+    s.page(1, result(&d, d.seq, None));
+    s.page(3, result(&d, d.seq, None));
+    let p1 = play(&mut s, 10);
+    let p2 = play(&mut s, 10);
+    // The active commits p1 while p2 is already dispatched; the mirror's p1 reports p2's step.
+    s.page(1, result(&d, p1, Some(0)));
+    s.page(3, result(&d, p1, Some(1)));
+    assert_eq!(
+        s.counters.mirror_divergence, 0,
+        "overlapping steps: class only"
+    );
+    // The class is still compared on an overlapped step.
+    let HostUp::Result(mut failed) = result(&d, p1, Some(0)) else {
+        unreachable!()
+    };
+    failed.status_code = 500;
+    s.page(3, HostUp::Result(failed));
+    assert_eq!(s.counters.mirror_divergence, 1);
+    // p2 has no later step action: a step disagreement is detected as before.
+    s.page(1, result(&d, p2, Some(1)));
+    s.page(3, result(&d, p2, Some(0)));
+    assert_eq!(s.counters.mirror_divergence, 2);
+    // A later non-step action (an update) does not make a step "overlapped".
+    let u = s
+        .dispatch(Command::Update {
+            target: Target::Layer(10),
+            data: json!({"x": 1}),
+            skip_animation: true,
+        })
+        .unwrap()
+        .0
+        .seq;
+    let p3 = play(&mut s, 10);
+    s.page(1, result(&d, u, None));
+    s.page(1, result(&d, p3, Some(0)));
+    s.page(3, result(&d, p3, Some(1)));
+    assert_eq!(
+        s.counters.mirror_divergence, 3,
+        "p3 is the newest step (the update after it is not a step): its disagreement counts"
+    );
+}
+
 #[test]
 fn replay_results_never_commit_and_class_mismatch_is_replay_divergence() {
     let mut s = ch();

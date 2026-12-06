@@ -428,23 +428,29 @@ async fn cef_authority_warm_promotion_at_a_seq_barrier_loses_nothing() {
     );
     assert_eq!(e.ctl(&["play", LAYER]).await["result"]["statusCode"], 200);
     e.wait_standby_ready().await;
+    let standby_at_start = e.supervisor().unwrap()["standbyInc"].as_u64().unwrap();
     let mut tasks = Vec::new();
+    let mut pending_at_kill = 0;
     for i in 0..6 {
         let goto = if i % 2 == 0 { "1" } else { "0" };
         tasks.push(e.ctl_background(&["play", LAYER, "--goto", goto]));
         tokio::time::sleep(Duration::from_millis(150)).await;
         if i == 1 {
-            // The kill lands while steps are in flight, on a standby that is eligible at that
-            // moment (its beat may lag a step by up to 100 ms; a kill on a not-ready standby
-            // would be the cold path, which is not what this test measures).
-            assert!(
-                e.until(5, |e| e
-                    .supervisor()
-                    .is_some_and(|s| s["standbyReady"] == true))
-                    .await,
-                "standby not eligible with steps in flight: {:?}",
-                e.supervisor()
+            // Loud preconditions (R-D2 #4): the standby that started with the engine is the one
+            // being killed over, nothing has diverged (overlapping `--goto` steps used to flag a
+            // healthy standby diverged and rebuild it), and steps are really in flight.
+            let sup = e.supervisor().unwrap();
+            assert_eq!(sup["bus"]["mirrorDivergence"], 0, "{sup}");
+            assert_eq!(
+                sup["standbyInc"].as_u64(),
+                Some(standby_at_start),
+                "the standby was rebuilt before the kill: {sup}"
             );
+            assert_eq!(sup["standbyReady"], true, "{sup}");
+            pending_at_kill = e.ctl(&["inspect"]).await["instances"][0]["pending"]
+                .as_u64()
+                .unwrap();
+            assert!(pending_at_kill >= 1, "no step result pending at the kill");
             e.ctl(&["kill-renderer"]).await;
         }
     }
@@ -478,10 +484,15 @@ async fn cef_authority_warm_promotion_at_a_seq_barrier_loses_nothing() {
         e.journal_results()
     );
     let (n, synthetic) = assert_one_result_each(&e.journal_results(), last);
+    assert_eq!(
+        synthetic, 0,
+        "the promoted standby executed every step live: no 504 (R-D2 #4)"
+    );
     let view = e.ctl(&["inspect"]).await;
     assert_eq!(view["instances"].as_array().unwrap().len(), 1);
     assert_eq!(view["instances"][0]["pending"], 0, "{view}");
     let c = e.counters();
+    assert_eq!(c["mirrorDivergence"], 0, "{c}");
     let diverged: Vec<(String, bool)> = sup["pages"]
         .as_array()
         .unwrap()
@@ -493,10 +504,14 @@ async fn cef_authority_warm_promotion_at_a_seq_barrier_loses_nothing() {
             )
         })
         .collect();
+    assert!(
+        diverged.iter().all(|(_, d)| !d),
+        "no live page diverged: {diverged:?}"
+    );
     println!(
         "cef_authority_warm_promotion_barrier: seqs={n} committed_once=true synthetic504={synthetic} \
-         statuses={statuses:?} barrier={} switchedMs={} mirrorDivergence={} droppedResults={} \
-         pagesDiverged={diverged:?}",
+         statuses={statuses:?} pendingAtKill={pending_at_kill} barrier={} switchedMs={} \
+         mirrorDivergence={} droppedResults={} pagesDiverged={diverged:?}",
         sup["records"][0]["kind"],
         sup["records"][0]["switchedMs"],
         c["mirrorDivergence"],
@@ -674,6 +689,20 @@ async fn cef_authority_preview_page_never_commits() {
         cued_len > 0 && cued_len > black_len,
         "the preview did not show the cued graphic: black {black_len} B, cued {cued_len} B"
     );
+    // A cued item at rest paints once; the preview route must stay silent (no `no_signal`, no
+    // other text frame) rather than report "no picture" over a correct picture (R-D2 #1).
+    let quiet = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < quiet {
+        let left = quiet.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(left, ws.next()).await {
+            Ok(Some(Ok(Message::Text(t)))) => panic!("text frame after the cued frame: {t}"),
+            Ok(Some(Ok(Message::Binary(_)))) => {
+                ws.send(Message::Text(NEXT.into())).await.unwrap();
+            }
+            Ok(other) => panic!("preview monitor: {other:?}"),
+            Err(_) => break,
+        }
+    }
     // The preview's local play is never a sequenced action: the bus saw only the load.
     assert_eq!(e.ctl(&["inspect"]).await["lastSeq"], 1);
     assert_eq!(

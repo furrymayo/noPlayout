@@ -1382,11 +1382,39 @@ impl ChannelState {
         }
     }
 
+    /// A mirror's (standby, preview, web page) result against the committed one (§4.3
+    /// `mirror_divergence`). An engine-synthesised commit (renderer lost, deadline) is not the
+    /// graphic's answer, so there is nothing to compare it with (as `compare_replay`). The
+    /// status class always counts. `currentStep` counts for a step result (play/stop) only when
+    /// no later step action on the same instance overlaps it: OGraf graphics report the step
+    /// that was set last before their animation finished, so with two steps in flight the active
+    /// and a slower mirror legitimately answer the earlier seq with different steps (review
+    /// R-D2 #4). "Overlaps" is read at compare time: a later step entry in the instance's
+    /// journal, which covers every step dispatched before this seq committed and, conservatively,
+    /// one dispatched between the commit and the mirror's answer.
     fn compare_mirror(&mut self, r: &PageResult) {
-        let committed = self.committed(r).and_then(|e| e.result.as_ref());
-        if let Some(c) = committed
-            && (c.class() != r.class() || c.current_step != r.current_step)
-        {
+        let Some(e) = self.committed(r) else {
+            return;
+        };
+        if e.synthetic {
+            return;
+        }
+        let Some(c) = e.result.as_ref() else {
+            return;
+        };
+        let is_step = |m: Method| matches!(m, Method::PlayAction | Method::StopAction);
+        let step_result = is_step(e.entry.method);
+        let overlapped = step_result
+            && self
+                .instances
+                .get(&r.instance_id)
+                .filter(|i| i.generation == r.generation)
+                .is_some_and(|i| {
+                    i.journal
+                        .iter()
+                        .any(|x| x.entry.seq > r.seq && is_step(x.entry.method))
+                });
+        if c.class() != r.class() || (!overlapped && c.current_step != r.current_step) {
             self.counters.mirror_divergence += 1;
         }
     }
