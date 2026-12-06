@@ -1281,6 +1281,67 @@ fn layers_view_names_every_occupancy_with_its_committed_step_and_phase() {
     assert_eq!(on10.graphic_url, "/library/x/g.ograf.json");
 }
 
+/// Ignore only timing traffic; keep one deadline even if timing messages keep arriving.
+async fn next_page_message(
+    page: &mut super::PageLink,
+    expected: &str,
+    accepts: impl Fn(&HostDown) -> bool,
+) -> HostDown {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut last_message = None;
+    loop {
+        match tokio::time::timeout_at(deadline, page.recv()).await {
+            Ok(Some(Ok(message))) => match message {
+                HostDown::TimeSync { .. } | HostDown::Checkpoint { .. } => {
+                    last_message = Some(message);
+                }
+                message if accepts(&message) => return message,
+                message => panic!("expected {expected}, got {message:?}"),
+            },
+            received => {
+                panic!("expected {expected}, got {received:?}; last message: {last_message:?}")
+            }
+        }
+    }
+}
+
+/// A slow caller can leave a periodic TimeSync queued between Snapshot and Load.
+#[tokio::test(start_paused = true)]
+async fn page_message_skips_periodic_time_sync_before_load() {
+    let bus = super::HostBus::start(&["1"], TimeSource::new(), None, None);
+    let channel = bus.channel("1").unwrap();
+    let inc = channel.new_incarnation("tok".into()).await.unwrap();
+    channel.promote(inc).await;
+    let mut page = bus
+        .attach_page("1", true, reg(Role::Program, Some(inc), Some("tok")))
+        .await
+        .unwrap();
+    next_page_message(&mut page, "Snapshot", |m| {
+        matches!(m, HostDown::Snapshot(_))
+    })
+    .await;
+    tokio::time::advance(super::TIME_SYNC).await;
+    channel.inspect().await.unwrap();
+    assert!(!page.rx.is_empty(), "the timer queued traffic before Load");
+    let (d, _) = channel
+        .command(Command::Load {
+            layer: 10,
+            graphic_url: "/library/x/g.ograf.json".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    let HostDown::Action(a) =
+        next_page_message(&mut page, "Action", |m| matches!(m, HostDown::Action(_))).await
+    else {
+        unreachable!("next_page_message checked the variant")
+    };
+    assert_eq!((a.seq, a.method), (d.seq, Method::Load));
+    page.gone().await;
+    assert!(bus.remove_channel("1").await);
+}
+
 /// Actor level: the journal follows `set_onair_log` (and reaches a channel added later), the
 /// playout mirror is a watch that moves on dispatch and commit, and an in-process page sees
 /// the same Snapshot/Action stream a socket page would.
@@ -1300,7 +1361,10 @@ async fn bus_swaps_the_journal_publishes_layers_and_serves_in_process_pages() {
         .attach_page("1", true, reg(Role::Program, Some(inc), Some("tok")))
         .await
         .unwrap();
-    assert!(matches!(page.recv().await, Some(Ok(HostDown::Snapshot(_)))));
+    next_page_message(&mut page, "Snapshot", |m| {
+        matches!(m, HostDown::Snapshot(_))
+    })
+    .await;
     let (d, rx) = ch1
         .command(Command::Load {
             layer: 10,
@@ -1310,8 +1374,10 @@ async fn bus_swaps_the_journal_publishes_layers_and_serves_in_process_pages() {
         })
         .await
         .unwrap();
-    let Some(Ok(HostDown::Action(a))) = page.recv().await else {
-        panic!("the page gets the load")
+    let HostDown::Action(a) =
+        next_page_message(&mut page, "Action", |m| matches!(m, HostDown::Action(_))).await
+    else {
+        unreachable!("next_page_message checked the variant")
     };
     assert_eq!((a.seq, a.method), (d.seq, Method::Load));
     layers.changed().await.unwrap();
