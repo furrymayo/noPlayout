@@ -966,18 +966,27 @@ impl Actor {
             } => {
                 let r = match self.expected_checks(&channel, layer, &expect) {
                     Ok(()) => {
-                        self.dispatch(
-                            &channel,
-                            Command::Play {
-                                target: BusTarget::Layer(layer),
-                                delta,
-                                goto,
-                                skip_animation,
-                            },
-                            None,
-                            Purpose::Plain,
-                        )
-                        .await
+                        let r = self
+                            .dispatch(
+                                &channel,
+                                Command::Play {
+                                    target: BusTarget::Layer(layer),
+                                    delta,
+                                    goto,
+                                    skip_animation,
+                                },
+                                None,
+                                Purpose::Plain,
+                            )
+                            .await;
+                        if let Ok(o) = &r
+                            && let Some(origin) = self
+                                .origins
+                                .get_mut(&(channel.clone(), o.dispatched.instance_id.clone()))
+                        {
+                            origin.played = true;
+                        }
+                        r
                     }
                     Err(e) => Err(e),
                 };
@@ -1667,6 +1676,12 @@ impl Actor {
             )
             .await?;
         self.cued.remove(&channel);
+        if let Some(o) = self
+            .origins
+            .get_mut(&(channel.clone(), play.dispatched.instance_id.clone()))
+        {
+            o.played = true;
+        }
         self.taken
             .push((channel.clone(), play.dispatched.instance_id.clone()));
         self.pending.remove(&item.id);
@@ -1759,10 +1774,23 @@ impl Actor {
             .origin(channel, &inst.instance_id)
             .map(|o| o.graphic.clone())
             .or_else(|| self.graphic_by_url(&inst.graphic_url));
+        // Until the first play's result commits the step is unknown to the bus; a dispatched
+        // play means step 0 (finding 14). An instance never played has no last step yet.
+        let step = inst.current_step.or_else(|| {
+            self.origin(channel, &inst.instance_id)
+                .filter(|o| o.played)
+                .map(|_| 0)
+        });
         if let Some(g) = graphic
-            && (inst.at_end || inst.current_step.is_some_and(|s| g.is_last_step(s)))
+            && (inst.at_end || step.is_some_and(|s| g.is_last_step(s)))
         {
             return Err(PlayoutError::conflict(wording::LAST_STEP));
+        }
+        if let Some(o) = self
+            .origins
+            .get_mut(&(channel.to_owned(), inst.instance_id.clone()))
+        {
+            o.played = true;
         }
         let outcome = self
             .dispatch(

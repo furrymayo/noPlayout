@@ -609,7 +609,7 @@ async fn next_step_is_refused_at_the_last_step_before_the_first_play_commits() {
         (ErrorKind::Conflict, "This is the last step.")
     );
     assert_eq!(rig.last_seq("1").await, seq);
-    // An API instance that was never played is not at its last step.
+    // An API instance that was never played is not at its last step: NEXT STEP is its first play.
     rig.handle
         .instance_load("2", 2, &hash('a'), None)
         .await
@@ -620,7 +620,7 @@ async fn next_step_is_refused_at_the_last_step_before_the_first_play_commits() {
             channel: "2".into(),
         }))
         .await
-        .unwrap_err();
+        .unwrap();
 }
 
 /// Finding 15: a cue whose dispatch fails leaves the selection where it was.
