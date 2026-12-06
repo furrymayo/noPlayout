@@ -170,6 +170,8 @@ pub struct EventStream {
     rx: broadcast::Receiver<PlayoutEvent>,
     handle: PlayoutHandle,
     floor: u64,
+    /// Events newer than the last snapshot, drained while catching up to the tail.
+    queued: std::collections::VecDeque<PlayoutEvent>,
 }
 
 impl EventStream {
@@ -178,10 +180,14 @@ impl EventStream {
             rx,
             handle,
             floor: 0,
+            queued: std::collections::VecDeque::new(),
         }
     }
     /// `None` when the engine stopped.
     pub async fn next(&mut self) -> Option<Delivery> {
+        if let Some(e) = self.queued.pop_front() {
+            return Some(Delivery::Event(e));
+        }
         loop {
             match self.rx.recv().await {
                 Ok(e) if e.rev <= self.floor => continue,
@@ -189,6 +195,16 @@ impl EventStream {
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     let snapshot = self.handle.snapshot().await.ok()?;
                     self.floor = snapshot.rev;
+                    // Catch up to the tail now: a lagged receiver sits at the oldest retained
+                    // event, where the very next send would lag it again.
+                    loop {
+                        match self.rx.try_recv() {
+                            Ok(e) if e.rev <= self.floor => continue,
+                            Ok(e) => self.queued.push_back(e),
+                            Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                            Err(_) => break,
+                        }
+                    }
                     return Some(Delivery::Snapshot(snapshot));
                 }
                 Err(broadcast::error::RecvError::Closed) => return None,

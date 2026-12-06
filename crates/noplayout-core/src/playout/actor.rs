@@ -88,6 +88,14 @@ pub struct TakeOutcome {
     pub selected: Option<Uuid>,
 }
 
+/// A Take ID key (`takeIdKeys[]`, UI.md §2.7): the cue, plus the take for `cueAndTake`.
+#[derive(Debug)]
+pub struct KeyOutcome {
+    pub take_id: u16,
+    pub cue: CueOutcome,
+    pub take: Option<TakeOutcome>,
+}
+
 #[derive(Debug)]
 pub struct AdvanceOutcome {
     pub take: TakeOutcome,
@@ -137,6 +145,7 @@ pub(super) enum Msg {
     TakeIdNextStep(u16, Reply<ActionOutcome>),
     TakeIdOut(u16, Reply<ActionOutcome>),
     TakeIdAction(u16, String, Option<Value>, Reply<ActionOutcome>),
+    TakeIdKey(String, Reply<KeyOutcome>),
     CustomAction(ActionTarget, String, Option<Value>, Reply<ActionOutcome>),
     InstanceLoad {
         channel: String,
@@ -378,10 +387,7 @@ impl Actor {
     }
 
     fn next_deadline(&self) -> Option<Instant> {
-        let mut d = self.autosave.due;
-        for t in [self.autosave.retry_at] {
-            d = min_opt(d, t);
-        }
+        let mut d = min_opt(self.autosave.due, self.autosave.retry_at);
         for (_, at) in self.live.values() {
             d = min_opt(d, Some(*at));
         }
@@ -410,11 +416,10 @@ impl Actor {
 
     // ---- the mirror (ADR 0123 §13) ----
 
-    /// Pull the bus's latest view (it publishes before it answers a command).
+    /// Pull the bus's latest view (it publishes before it answers a command). Always a clone:
+    /// `changed()` in the loop marks the value seen, so `has_changed()` cannot be the gate.
     fn refresh(&mut self) {
-        if self.layers_rx.has_changed().unwrap_or(false) {
-            self.layers = self.layers_rx.borrow_and_update().clone();
-        }
+        self.layers = self.layers_rx.borrow_and_update().clone();
     }
 
     fn sync_layers(&mut self) {
@@ -818,6 +823,9 @@ impl Actor {
                     Err(e) => Err(e),
                 };
                 let _ = reply.send(r);
+            }
+            Msg::TakeIdKey(key, reply) => {
+                let _ = reply.send(self.take_id_key(&key).await);
             }
             Msg::CustomAction(target, id, payload, reply) => {
                 let r = match self.action_target(target) {
@@ -1514,6 +1522,31 @@ impl Actor {
         })
     }
 
+    /// A Take ID key resolves through the same two ops as the routes (decision 8).
+    async fn take_id_key(&mut self, key: &str) -> Result<KeyOutcome, PlayoutError> {
+        let binding = self
+            .show
+            .document()
+            .take_id_keys
+            .iter()
+            .find(|k| k.key == key)
+            .cloned()
+            .ok_or_else(|| PlayoutError::from(crate::show::ShowError::KeyNotFound(key.into())))?;
+        let item = self.item_by_take_id(binding.take_id)?;
+        let cue = self.cue(item.clone(), None).await?;
+        let take = match binding.action {
+            crate::show::KeyAction::Cue => None,
+            crate::show::KeyAction::CueAndTake => {
+                Some(self.take(Selector::Item { item_id: item.id }).await?)
+            }
+        };
+        Ok(KeyOutcome {
+            take_id: binding.take_id,
+            cue,
+            take,
+        })
+    }
+
     /// Cue the next item in rundown order (groups are already contiguous in `items`).
     async fn advance_from(&mut self, item: Uuid) -> Result<Uuid, PlayoutError> {
         let next = {
@@ -1534,9 +1567,12 @@ impl Actor {
         selector: Selector,
     ) -> Result<AdvanceOutcome, PlayoutError> {
         let take = self.take(selector).await?;
-        let advanced = if take.selected.is_some() && take.selected != Some(take.item_id) {
-            // The setting already advanced the selection.
-            Ok(take.selected.unwrap_or(take.item_id))
+        let advanced = if self.options.after_take_select_next {
+            // Plain TAKE already cued the next item (or there was none).
+            match self.selected {
+                Some(next) if next != take.item_id => Ok(next),
+                _ => Err(PlayoutError::conflict(wording::LAST_ITEM)),
+            }
         } else {
             self.advance_from(take.item_id).await
         };

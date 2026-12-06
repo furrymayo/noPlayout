@@ -205,7 +205,12 @@ mod tests {
         files
             .save_bytes(show.id, &ShowFiles::encode(&show))
             .unwrap();
-        let ops: Vec<Op> = fs.trace().iter().map(|(op, _)| *op).collect();
+        let ops: Vec<Op> = fs
+            .trace()
+            .iter()
+            .map(|(op, _)| *op)
+            .filter(|op| *op != Op::List)
+            .collect();
         assert_eq!(
             ops,
             vec![

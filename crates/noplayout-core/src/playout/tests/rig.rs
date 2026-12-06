@@ -2,7 +2,7 @@
 //! real library, and the `Playout` actor on top.
 
 use crate::health::HealthState;
-use crate::hostbus::state::{Command, LayerView, Phase};
+use crate::hostbus::state::{Command, LayerView};
 use crate::hostbus::wire::{Action, HostDown, HostUp, Method, PageResult, Register, Role};
 use crate::hostbus::{HostBus, PageLink};
 use crate::playout::*;
@@ -26,6 +26,13 @@ pub struct FakeGate {
     bus: HostBus,
 }
 impl FakeGate {
+    pub fn for_bus(bus: HostBus) -> Self {
+        Self {
+            held: Mutex::new(BTreeSet::new()),
+            stopped: Mutex::new(BTreeSet::new()),
+            bus,
+        }
+    }
     pub fn hold(&self, id: &str, on: bool) {
         let mut h = self.held.lock().unwrap();
         if on {
@@ -331,7 +338,6 @@ pub struct Rig {
     pub dir: PathBuf,
     pub bus: HostBus,
     pub gate: Arc<FakeGate>,
-    pub graphics: Arc<MapGraphics>,
     pub health: HealthState,
     pub handle: PlayoutHandle,
     pub pages: BTreeMap<String, FakePage>,
@@ -377,12 +383,8 @@ impl Rig {
         for ch in &opts.program_pages {
             pages.insert((*ch).to_owned(), Self::program_page(&bus, ch).await);
         }
-        let gate = Arc::new(FakeGate {
-            held: Mutex::new(BTreeSet::new()),
-            stopped: Mutex::new(BTreeSet::new()),
-            bus: bus.clone(),
-        });
-        let graphics = opts.graphics.unwrap_or_else(|| {
+        let gate = Arc::new(FakeGate::for_bus(bus.clone()));
+        let graphics: Arc<MapGraphics> = opts.graphics.unwrap_or_else(|| {
             let g = MapGraphics::default();
             g.add(&hash('a'), scorebug_manifest());
             g.add(&hash('b'), matchup_manifest());
@@ -404,7 +406,6 @@ impl Rig {
             dir,
             bus,
             gate,
-            graphics,
             health,
             handle,
             pages,
@@ -526,8 +527,8 @@ impl Rig {
 
     pub async fn layers(&self, ch: &str) -> Vec<LayerView> {
         let rx = self.bus.layers_watch();
-        let v = rx.borrow()[ch].instances.clone();
-        v
+        let guard = rx.borrow();
+        guard[ch].instances.clone()
     }
 
     pub async fn on_layer(&self, ch: &str, layer: u32) -> Option<LayerView> {
@@ -541,8 +542,16 @@ impl Rig {
         self.layers(ch).await.into_iter().find(|i| i.cued)
     }
 
-    pub async fn phase_on(&self, ch: &str, layer: u32) -> Option<Phase> {
-        self.on_layer(ch, layer).await.map(|i| i.phase)
+    /// Wait (up to 2 s of real or paused time) until nothing is on `layer` of `ch`: OUT's
+    /// dispose follows the stop's result through the relay task.
+    pub async fn wait_gone(&self, ch: &str, layer: u32) -> bool {
+        for _ in 0..1000 {
+            if self.on_layer(ch, layer).await.is_none() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        false
     }
 
     /// Load something on the reserved layer the way the test-pattern route does.

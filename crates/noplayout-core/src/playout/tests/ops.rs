@@ -102,8 +102,7 @@ async fn take_uses_the_preload_updates_changed_data_first_or_loads_when_nothing_
         .unwrap();
     let play = actions
         .iter()
-        .filter(|x| x.method == Method::PlayAction)
-        .last()
+        .rfind(|x| x.method == Method::PlayAction)
         .unwrap();
     assert!(update.seq < play.seq);
     assert_eq!(update.params["data"], json!({"homeScore": 2}));
@@ -293,14 +292,8 @@ async fn next_step_and_out_act_on_the_selected_or_last_taken_item_and_refuse_the
     // OUT on the selected item: stop, then dispose once the result lands.
     rig.handle.out(None).await.unwrap();
     rig.settle().await;
-    for _ in 0..50 {
-        if rig.on_layer("1", 2).await.is_none() {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
     assert!(
-        rig.on_layer("1", 2).await.is_none(),
+        rig.wait_gone("1", 2).await,
         "disposed after the stop's result"
     );
     let methods = rig.page("1").methods();
@@ -315,13 +308,7 @@ async fn next_step_and_out_act_on_the_selected_or_last_taken_item_and_refuse_the
     // Nothing selected on air any more: OUT falls back to the most recently taken (ticker).
     rig.handle.out(None).await.unwrap();
     rig.settle().await;
-    for _ in 0..50 {
-        if rig.on_layer("2", 5).await.is_none() {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    assert!(rig.on_layer("2", 5).await.is_none());
+    assert!(rig.wait_gone("2", 5).await);
 }
 
 #[tokio::test(start_paused = true)]

@@ -21,7 +21,8 @@ mod tests;
 
 pub use actor::{
     AUTOSAVE_DEBOUNCE, AUTOSAVE_RETRY, ActionOutcome, AdvanceOutcome, CueOutcome,
-    JOURNAL_WARN_ENTRIES, LIVE_UPDATE_DEBOUNCE, OUT_DISPOSE_FALLBACK, RestoreOutcome, TakeOutcome,
+    JOURNAL_WARN_ENTRIES, KeyOutcome, LIVE_UPDATE_DEBOUNCE, OUT_DISPOSE_FALLBACK, RestoreOutcome,
+    TakeOutcome,
 };
 pub use error::{ErrorKind, FieldError, PlayoutError, wording};
 pub use events::*;
@@ -274,6 +275,11 @@ impl PlayoutHandle {
     ) -> Result<ActionOutcome, PlayoutError> {
         self.ask(|r| Msg::TakeIdAction(n, action_id.to_owned(), payload, r))
             .await
+    }
+
+    /// A Take ID key from the show's `takeIdKeys[]`: cue, or cue and take.
+    pub async fn take_id_key(&self, key: &str) -> Result<KeyOutcome, PlayoutError> {
+        self.ask(|r| Msg::TakeIdKey(key.to_owned(), r)).await
     }
 
     // ---- custom actions (decision 10) ----
