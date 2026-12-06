@@ -1,0 +1,60 @@
+noPlayout M2 timing kit: <kit>/results/<host>-20261205T195914Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-200-g0d69a1a aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.003,"maxMs":0.046},"sleep1ms":{"p50Ms":1.269,"p95Ms":1.286,"maxMs":1.304}}
+ndi: runtime found ()
+s7b: 20 runs per kind (all kinds), K5 1, K6 1, --reference, engine default timing profile (both variables unset, ADR 0109), 1920x1080, kit m1-200-g0d69a1a aarch64-apple-darwin, session Aqua
+s7b: K1 × 20
+s7b: K2 × 20
+s7b: K2g × 20
+s7b: K2g-static × 20
+s7a: K2g stopped pid 17500 of [17500] (browser 17498); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 1/20: detected Some(308.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17508 of [17508] (browser 17504); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 2/20: detected Some(323.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17533 of [17533] (browser 17527); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 3/20: detected Some(353.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17561 of [17561] (browser 17555); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 4/20: detected Some(260.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17585 of [17585] (browser 17579); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 5/20: detected Some(340.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17609 of [17609] (browser 17603); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 6/20: detected Some(324.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17633 of [17633] (browser 17627); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 7/20: detected Some(307.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17657 of [17657] (browser 17651); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 8/20: detected Some(293.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17716 of [17716] (browser 17710); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 9/20: detected Some(341.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17740 of [17740] (browser 17734); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 10/20: detected Some(316.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17764 of [17764] (browser 17758); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 11/20: detected Some(345.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17788 of [17788] (browser 17782); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 12/20: detected Some(309.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17812 of [17812] (browser 17806); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 13/20: detected Some(292.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17836 of [17836] (browser 17830); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 14/20: detected Some(257.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17860 of [17860] (browser 17854); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 15/20: detected Some(337.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17884 of [17884] (browser 17878); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 16/20: detected Some(345.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17908 of [17908] (browser 17902); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 17/20: detected Some(314.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17932 of [17932] (browser 17926); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 18/20: detected Some(318.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17956 of [17956] (browser 17950); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 19/20: detected Some(354.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 17980 of [17980] (browser 17974); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 20/20: detected Some(289.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7b: K3a × 20
+s7b: K4 × 20
+s7b: cold × 20
+s7b: K5 slow
+s7b: K5 stuck
+s7b: K6
+s7b: exit 1
+s7b: 10 engine log(s) kept as <kit>/results/<host>-20261205T195914Z/s7b-engine-*.log
+s7b: first-air profile (engine default, ADR 0109): rt=tc-pacer pin=1
+results: <kit>/results/<host>-20261205T195914Z/results.json
+DONE

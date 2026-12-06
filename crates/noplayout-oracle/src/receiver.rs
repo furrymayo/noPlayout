@@ -19,10 +19,16 @@
 //! `--stream FILE` (S7b) writes one JSON line per received frame of either plane with its
 //! arrival time, timecode and decoded patches (A, B, the probe, the alpha patch), plus
 //! connect/disconnect events, so a harness can time a recovery at the receiver (§2.13.1 t1).
+//!
+//! When a run ends `incomplete` is decided per required plane by [`crate::watchdog`] (ADR 0110
+//! §3): `--lead-in-timeout` until each plane's first frame, `--frame-timeout` from each plane's
+//! own last arrival after that, and a plane done once it has its frames; the reason names the
+//! plane(s). KEY is required in the Separate Fill & Key layout only.
 
 use crate::analyze::{Observed, Report, Spec, analyze};
 use crate::decode::{self, Plane, Probe};
 use crate::layout;
+use crate::watchdog::{Plane as WatchedPlane, Stall, Watchdog};
 use noplayout_frames::clock;
 use noplayout_ndi::{
     Grafton, GraftonRuntime, PixelFormat, ReceivedFrame, Runtime as _, RuntimeMissing, Source,
@@ -381,7 +387,7 @@ fn ramp_means(p: &Plane<'_>, channels: &[u32]) -> [Option<f64>; STEPS] {
 
 /// Decode a FILL / Fill+Alpha frame (packed rows, 4 bytes per pixel).
 pub fn decode_fill(arrival_ns: u64, f: &ReceivedFrame, layout: Layout) -> FillFrame {
-    let p = Plane {
+    let p = decode::Plane {
         width: f.width,
         height: f.height,
         bpp: 4,
@@ -390,7 +396,7 @@ pub fn decode_fill(arrival_ns: u64, f: &ReceivedFrame, layout: Layout) -> FillFr
     };
     let (alpha, ramp_alpha) = if layout == Layout::FillAlpha {
         let a: Vec<u8> = f.data.as_chunks::<4>().0.iter().map(|px| px[3]).collect();
-        let ap = Plane {
+        let ap = decode::Plane {
             width: f.width,
             height: f.height,
             bpp: 1,
@@ -422,7 +428,7 @@ pub fn decode_fill(arrival_ns: u64, f: &ReceivedFrame, layout: Layout) -> FillFr
 
 /// Decode a KEY frame (BGRX, R = G = B = A).
 pub fn decode_key(arrival_ns: u64, f: &ReceivedFrame) -> KeyFrame {
-    let p = Plane {
+    let p = decode::Plane {
         width: f.width,
         height: f.height,
         bpp: 4,
@@ -571,7 +577,18 @@ pub fn judge(
     keys: &[KeyFrame],
     mut fields: ReceiverFields,
 ) -> ReceiverReport {
-    let spec = &opts.spec;
+    // Row identity (ADR 0110): the geometry actually received, and only when every frame of
+    // every plane is the size this run was told to measure (`--size`); otherwise the row's
+    // geometry is unknown and the judge stays strict (no D-038 exception). Never assumed.
+    let want_size = (opts.width, opts.height);
+    let resolution_ok = !fills.is_empty()
+        && fills.iter().all(|f| (f.width, f.height) == want_size)
+        && keys.iter().all(|k| (k.width, k.height) == want_size);
+    let spec = &Spec {
+        width: resolution_ok.then_some(opts.width),
+        height: resolution_ok.then_some(opts.height),
+        ..opts.spec
+    };
     let period_ns = f64::from(spec.den) * 1e9 / f64::from(spec.num);
     fields.layout = Some(opts.layout);
     fields.fill_type = Some(opts.fill);
@@ -620,13 +637,7 @@ pub fn judge(
         Layout::FillAlpha => PixelFormat::Bgra.fourcc(),
         Layout::FillKey => PixelFormat::Bgrx.fourcc(),
     };
-    fields.resolution_ok = !fills.is_empty()
-        && fills
-            .iter()
-            .all(|f| (f.width, f.height) == (opts.width, opts.height))
-        && keys
-            .iter()
-            .all(|k| (k.width, k.height) == (opts.width, opts.height));
+    fields.resolution_ok = resolution_ok;
     fields.frame_rate_ok = !fills.is_empty()
         && fills
             .iter()
@@ -874,6 +885,43 @@ fn receive_thread(
         .map_err(|e| e.to_string())
 }
 
+/// The `stoppedEarly` text for a watchdog decision. FILL's lead-in text is the existing one
+/// (ADR 0094); the steady-state text names the plane(s) that went silent.
+fn stall_reason(stall: &Stall, opts: &Options, judged: usize, lead_in: usize) -> String {
+    let names = |planes: &[WatchedPlane]| {
+        planes
+            .iter()
+            .map(|p| p.label())
+            .collect::<Vec<_>>()
+            .join(" or ")
+    };
+    match stall {
+        Stall::LeadIn { missing } => {
+            let fill = missing.contains(&WatchedPlane::Fill);
+            let key = missing.contains(&WatchedPlane::Key);
+            match (fill, key) {
+                (true, false) => format!(
+                    "no readable FILL frame within {:?} ({lead_in} unreadable received)",
+                    opts.lead_in_timeout
+                ),
+                (true, true) => format!(
+                    "no readable FILL frame within {:?} ({lead_in} unreadable received), and no KEY frame",
+                    opts.lead_in_timeout
+                ),
+                _ => format!(
+                    "no KEY frame within {:?} (FILL readable)",
+                    opts.lead_in_timeout
+                ),
+            }
+        }
+        Stall::Frame { planes } => format!(
+            "no {} frame for {:?} ({judged} FILL frames judged so far)",
+            names(planes),
+            opts.frame_timeout
+        ),
+    }
+}
+
 fn probe_json(p: Option<Probe>) -> serde_json::Value {
     match p {
         Some(p) => serde_json::json!({"counter": p.counter, "hash": p.hash, "step": p.step}),
@@ -943,28 +991,30 @@ pub fn run(opts: &Options) -> Result<ReceiverReport, RunError> {
         opts.spec.warmup + opts.frames
     };
     let started = Instant::now();
-    let mut last_any = Instant::now();
-    let mut done_fill: Option<Instant> = None;
+    // Per-plane watchdog (ADR 0110 §3): lead-in until each required plane's first frame,
+    // `frame_timeout` from each plane's own last arrival after that, a plane done once it has
+    // its frames. KEY is required in the Separate Fill & Key layout only.
+    let key_required = opts.layout == Layout::FillKey;
+    let mut wd = Watchdog::new(
+        started,
+        key_required,
+        opts.lead_in_timeout,
+        opts.frame_timeout,
+    );
+    // Once FILL has its frames: the timecode of the last judged FILL. The KEY plane is done
+    // when a KEY frame at or after that timecode has arrived (the KEY of the last FILL).
+    let mut last_fill_tc: Option<i64> = None;
     let mut last_progress = Instant::now();
     loop {
-        if let Some(t) = done_fill {
-            // Let the KEY of the last FILL timecode arrive.
-            if opts.layout == Layout::FillAlpha || t.elapsed() > Duration::from_millis(300) {
-                break;
-            }
-        }
-        if last_any.elapsed() > opts.frame_timeout {
-            fields.stopped_early = Some(format!(
-                "no frame for {:?} ({} FILL frames judged so far)",
-                opts.frame_timeout,
-                fills.len().saturating_sub(opts.spec.warmup)
-            ));
+        if wd.complete() {
             break;
         }
-        if fills.is_empty() && started.elapsed() > opts.lead_in_timeout {
-            fields.stopped_early = Some(format!(
-                "no readable FILL frame within {:?} ({lead_in} unreadable received)",
-                opts.lead_in_timeout
+        if let Some(stall) = wd.check(Instant::now()) {
+            fields.stopped_early = Some(stall_reason(
+                &stall,
+                opts,
+                fills.len().saturating_sub(opts.spec.warmup),
+                lead_in,
             ));
             break;
         }
@@ -1009,15 +1059,19 @@ pub fn run(opts: &Options) -> Result<ReceiverReport, RunError> {
                 }
             }
             Got::Frame(at, f) => {
-                last_any = Instant::now();
+                let now = Instant::now();
                 if first_frame.len() < names.len() {
-                    first_frame.entry(label).or_insert(Instant::now());
+                    first_frame.entry(label).or_insert(now);
                     if first_frame.len() == names.len() {
                         fields.connect_ms = t_find.elapsed().as_secs_f64() * 1e3;
                     }
                 }
                 if label == "key" {
+                    wd.observe(WatchedPlane::Key, now, true);
                     let k = decode_key(at, &f);
+                    if last_fill_tc.is_some_and(|tc| k.tc_100ns >= tc) {
+                        wd.mark_done(WatchedPlane::Key);
+                    }
                     if let Some(s) = &mut stream {
                         let _ = writeln!(
                             s,
@@ -1032,8 +1086,9 @@ pub fn run(opts: &Options) -> Result<ReceiverReport, RunError> {
                     continue;
                 }
                 let d = decode_fill(at, &f, opts.layout);
+                wd.observe(WatchedPlane::Fill, now, d.a.is_some());
                 if let Some(s) = &mut stream {
-                    let p = Plane {
+                    let p = decode::Plane {
                         width: f.width,
                         height: f.height,
                         bpp: 4,
@@ -1067,8 +1122,14 @@ pub fn run(opts: &Options) -> Result<ReceiverReport, RunError> {
                 if fills.len() < want {
                     fills.push(d);
                 }
-                if fills.len() >= want && done_fill.is_none() {
-                    done_fill = Some(Instant::now());
+                if fills.len() >= want && last_fill_tc.is_none() {
+                    let tc = fills.last().map_or(i64::MIN, |f| f.tc_100ns);
+                    last_fill_tc = Some(tc);
+                    wd.mark_done(WatchedPlane::Fill);
+                    // The KEY of that timecode may already be here (KEY ahead of FILL).
+                    if keys.iter().any(|k| k.tc_100ns >= tc) {
+                        wd.mark_done(WatchedPlane::Key);
+                    }
                 }
                 if last_progress.elapsed() > Duration::from_secs(30) {
                     last_progress = Instant::now();

@@ -148,6 +148,8 @@ fn judge(mode: Mode, rate: Rate, aired: &[Aired]) -> Report {
             den: rate.den,
             warmup: WARMUP,
             first_air: false,
+            width: None,
+            height: None,
         },
         &obs,
         &key_tcs,

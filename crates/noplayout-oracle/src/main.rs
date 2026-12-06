@@ -1,6 +1,9 @@
-//! `noplayout-oracle <dump-dir> --mode A|B [--rate 60000/1001] [--warmup 120]`: decode an
-//! output-process paint dump and judge it against PLAN §5.5. Prints one JSON report; exits 0
-//! on pass, 1 on fail, 2 on a usage or read error.
+//! `noplayout-oracle <dump-dir> --mode A|B [--rate 60000/1001] [--warmup 120] [--size WxH]`:
+//! decode an output-process paint dump and judge it against PLAN §5.5. Prints one JSON report;
+//! exits 0 on pass, 1 on fail, 2 on a usage or read error. The row's geometry is read from the
+//! dump's frames (`--size` may only confirm it: refused when it disagrees or the frames are mixed,
+//! and never used for an empty dump); it is part of the
+//! row identity the D-038 exception is bound to (ADR 0110), never assumed.
 //!
 //! `noplayout-oracle receive --name "NOPLAYOUT Main" [--layout fill-alpha|fill-key]
 //! [--fill shaped|unshaped] --mode A|B [--rate n/d] [--warmup 120] [--frames N] [--size WxH]
@@ -13,9 +16,11 @@
 //! installed (after printing `skipped: NDI runtime not found (searched …)`).
 //!
 //! `NOPLAYOUT_ORACLE_FIRST_AIR=1` (both paths): judge as a first-air run, which applies D-038
-//! (ADR 0104) to mode A at 60000/1001 on a macOS arm64 judge — up to 3 single-frame repeats
-//! per 35,964 judged slots, `repeatBar`/`repeatCap`/`repeatAt`/`partial` in the report; every
-//! other check is unchanged. Unset (tests, CI, the fault checks): zero repeats everywhere.
+//! (ADR 0104) to the 1920 × 1080 mode A 60000/1001 row on a macOS arm64 judge (ADR 0110: the
+//! geometry comes from the judged frames; any other geometry, or an unknown one, is strict) —
+//! up to 3 single-frame repeats per 35,964 judged slots, `repeatBar`/`repeatCap`/`repeatAt`/
+//! `partial` in the report; every other check is unchanged. Unset (tests, CI, the fault
+//! checks): zero repeats everywhere.
 //!
 //! `noplayout-oracle send-ref [--name "NOPLAYOUT Reference"] [--layout fill-alpha|fill-key]
 //! [--fill shaped|unshaped] [--rate n/d] [--size WxH] [--frames N]`: the plain reference
@@ -27,7 +32,7 @@ use noplayout_frames::clock::Rate;
 use noplayout_oracle::analyze::{Mode, Spec, analyze};
 use noplayout_oracle::receiver::{self, AlphaReference, Fill, Layout, Options, RunError};
 use noplayout_oracle::send_ref::{self, SendOptions};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -90,11 +95,15 @@ fn run() -> Result<Verdict, String> {
         den: 1001,
         warmup: 120,
         first_air: noplayout_oracle::analyze::first_air_from_env(),
+        width: None,
+        height: None,
     };
+    let mut size: Option<(u32, u32)> = None;
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
         match a.as_str() {
+            "--size" => size = Some(parse_size(&value()?)?),
             "--print-crops" => {
                 let v = value()?;
                 let (w, h) = v
@@ -119,6 +128,7 @@ fn run() -> Result<Verdict, String> {
         }
     }
     let dir = dir.ok_or(usage)?;
+    (spec.width, spec.height) = row_identity(&dir, size)?;
     let (mut frames, mut key_tcs) = noplayout_oracle::dump::read(&dir)
         .map_err(|e| format!("cannot read the dump in {}: {e}", dir.display()))?;
     // The lead-in: slots before the page first painted a readable frame (loading). A dump that
@@ -150,6 +160,15 @@ fn run() -> Result<Verdict, String> {
     })
 }
 
+fn row_identity(
+    dir: &Path,
+    size: Option<(u32, u32)>,
+) -> Result<(Option<u32>, Option<u32>), String> {
+    let observed = noplayout_oracle::dump::geometry(dir)
+        .map_err(|e| format!("cannot read the dump in {}: {e}", dir.display()))?;
+    noplayout_oracle::dump::row_identity(observed, size)
+}
+
 fn parse_layout(v: &str) -> Result<Layout, String> {
     match v {
         "fill-alpha" => Ok(Layout::FillAlpha),
@@ -173,12 +192,16 @@ fn parse_size(v: &str) -> Result<(u32, u32), String> {
 }
 
 fn receive(args: &[String]) -> Result<Verdict, String> {
+    // The receiver fills the row's geometry in from the frames it actually received
+    // (`receiver::judge`, ADR 0110); `--size` is what they must measure.
     let spec = Spec {
         mode: Mode::A,
         num: 60000,
         den: 1001,
         warmup: 120,
         first_air: noplayout_oracle::analyze::first_air_from_env(),
+        width: None,
+        height: None,
     };
     let mut name = None;
     let mut layout = Layout::FillAlpha;
@@ -253,6 +276,8 @@ fn send_reference(args: &[String]) -> Result<Verdict, String> {
                     den: 1,
                     warmup: 0,
                     first_air: false,
+                    width: None,
+                    height: None,
                 };
                 parse_rate(&value()?, &mut spec)?;
                 o.rate = Rate {

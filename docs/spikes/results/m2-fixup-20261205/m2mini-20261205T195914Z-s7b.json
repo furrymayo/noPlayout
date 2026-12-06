@@ -1,0 +1,592 @@
+{
+  "s7b": {
+    "elapsedS": 281.01688875,
+    "k5": [
+      {
+        "case": "K5 slow (block-fill 300 ms)",
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247ce-0cd4-701b-ab47-ad07d75afbdc\",\"seq\":2,\"slot\":{\"epoch\":\"105874994921916\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247ce-0cd4-701b-ab47-ad07d75afbdc\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {}
+      },
+      {
+        "case": "K5 stuck (block-key 3 s → output recycle)",
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247ce-2be0-74ec-b026-de8e619d302e\",\"seq\":2,\"slot\":{\"epoch\":\"105882938443333\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247ce-2be0-74ec-b026-de8e619d302e\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {}
+      }
+    ],
+    "k6": {
+      "case": "K6 (kill-output)",
+      "failures": [
+        "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247ce-4aed-731c-8336-37c751aa74fd\",\"seq\":2,\"slot\":{\"epoch\":\"105890889915125\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247ce-4aed-731c-8336-37c751aa74fd\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+      ],
+      "info": {}
+    },
+    "kinds": [
+      {
+        "kind": "K1",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247ca-2038-7022-a094-3d8066799f2f\",\"seq\":2,\"slot\":{\"epoch\":\"105617806408083\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247ca-2038-7022-a094-3d8066799f2f\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": 500.0,
+          "heldFramesMax": null,
+          "keyMaxGapMs": 0.0,
+          "maxGapMs": 0.0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "sourceGapRule": "no arrival gap > 100 ms on FILL or KEY (PLAN §7 M2 done-when; ADR 0110)",
+          "verdict": "FAIL",
+          "withinFailLine": 0
+        }
+      },
+      {
+        "kind": "K2",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247ca-3917-71c3-b0dc-07922393adc0\",\"seq\":2,\"slot\":{\"epoch\":\"105624168768958\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247ca-3917-71c3-b0dc-07922393adc0\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldFramesMax": null,
+          "keyMaxGapMs": 0.0,
+          "maxGapMs": 0.0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "sourceGapRule": "no arrival gap > 100 ms on FILL or KEY (PLAN §7 M2 done-when; ADR 0110)",
+          "verdict": "FAIL",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "K2g",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247ca-51ed-76fd-9b8f-83d31ad2825a\",\"seq\":2,\"slot\":{\"epoch\":\"105630536753541\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247ca-51ed-76fd-9b8f-83d31ad2825a\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldFramesMax": null,
+          "keyMaxGapMs": 0.0,
+          "maxGapMs": 0.0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "sourceGapRule": "no arrival gap > 100 ms on FILL or KEY (PLAN §7 M2 done-when; ADR 0110)",
+          "verdict": "FAIL",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "K2g-static",
+        "runs": [
+          {
+            "detectedMs": 308.387209,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 1,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 322.539583,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 2,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 352.710208,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 3,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 259.500375,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 4,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 339.555667,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 5,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 324.161667,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 6,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 306.630625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 7,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 292.502209,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 8,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 340.882084,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 9,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 316.397958,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 10,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 344.821333,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 11,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 308.611875,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 12,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 291.642042,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 13,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 256.971458,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 14,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 337.088708,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 15,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 344.578083,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 16,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 313.843333,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 17,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 317.893,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 18,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 353.835166,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 19,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          },
+          {
+            "detectedMs": 288.636041,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldFrames": 0,
+            "keyGapsOver100ms": 0,
+            "keyMaxGapMs": 0.0,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "path": "warm",
+            "run": 20,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "wrongFrames": 0
+          }
+        ],
+        "runsWanted": 20,
+        "setupError": null,
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": 353.835166,
+            "p50": 317.893
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldFramesMax": 0,
+          "keyMaxGapMs": 0.0,
+          "maxGapMs": 0.0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "restored": 0,
+          "runs": 20,
+          "runsWithGapsOver100ms": 0,
+          "sourceGapRule": "none",
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "K3a",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247cd-c1f8-728d-bf5d-0b383cc7cf84\",\"seq\":2,\"slot\":{\"epoch\":\"105855822546750\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247cd-c1f8-728d-bf5d-0b383cc7cf84\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": 1000.0,
+          "heldFramesMax": null,
+          "keyMaxGapMs": 0.0,
+          "maxGapMs": 0.0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "sourceGapRule": "no arrival gap > 100 ms on FILL or KEY (PLAN §7 M2 done-when; ADR 0110)",
+          "verdict": "FAIL",
+          "withinFailLine": 0
+        }
+      },
+      {
+        "kind": "K4",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247cd-dad4-70c4-b97f-45f95015b7cc\",\"seq\":2,\"slot\":{\"epoch\":\"105862180554291\",\"k\":57}},\"result\":{\"generation\":1,\"instanceId\":\"01a247cd-dad4-70c4-b97f-45f95015b7cc\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": 1000.0,
+          "heldFramesMax": null,
+          "keyMaxGapMs": 0.0,
+          "maxGapMs": 0.0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "sourceGapRule": "no arrival gap > 100 ms on FILL or KEY (PLAN §7 M2 done-when; ADR 0110)",
+          "verdict": "FAIL",
+          "withinFailLine": 0
+        }
+      },
+      {
+        "kind": "cold",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247cd-f3a2-75cb-9f02-e160c8b7b660\",\"seq\":2,\"slot\":{\"epoch\":\"105868539214541\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247cd-f3a2-75cb-9f02-e160c8b7b660\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": false,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldFramesMax": null,
+          "keyMaxGapMs": 0.0,
+          "maxGapMs": 0.0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "sourceGapRule": "none",
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      }
+    ],
+    "label": "reference run",
+    "layout": "fill-key (NOPLAYOUT s7b … FILL / KEY)",
+    "ndiRuntime": "NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0",
+    "pending": {
+      "linux": "pending (D-019)",
+      "windows": "pending (D-019)"
+    },
+    "receiver": "noplayout-oracle receive --stream: a separate NDI receiver process on the same machine; t1 is the arrival (shared monotonic clock) of the first FILL frame whose pixels decode to the expected state with its KEY (same timecode, same paint) present, both staying so for 2 s (ADR 0110)",
+    "reference": true,
+    "t0": "harness monotonic reading immediately before the injection (K5: the last KEY/FILL arrival before the block)"
+  }
+}

@@ -1,0 +1,8 @@
+noplayout-oracle: send-ref ["NOPLAYOUT D043 Reference"] FillAlpha Unshaped 1920x1080 at 60000/1001 (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: send-ref 601 frames sent, 10.0 s
+noplayout-oracle: send-ref 1201 frames sent, 20.0 s
+noplayout-oracle: send-ref 1801 frames sent, 30.0 s
+noplayout-oracle: send-ref 2401 frames sent, 40.0 s
+noplayout-oracle: send-ref 3001 frames sent, 50.1 s
+noplayout-oracle: send-ref done, 3596 frames per plane in 60.0 s
+{"fill":"unshaped","layout":"fill-alpha","name":"NOPLAYOUT D043 Reference","sent":3596}

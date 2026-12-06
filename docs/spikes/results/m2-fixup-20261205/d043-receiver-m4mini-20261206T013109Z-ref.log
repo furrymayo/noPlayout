@@ -1,0 +1,4 @@
+noplayout-oracle: source "NOPLAYOUT D043 Reference" not found within 15s; visible: ["PGM (#00 (A406221116074))"]
+noplayout-oracle: receiving ["<host> (NOPLAYOUT D043 Reference)"] (NDI runtime NDI SDK APPLE 14:03:18 Nov 17 2026 6.4.0.2)
+noplayout-oracle: connection: fill connected at mono 125558126392458 ns, wall 1796520696.956 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s

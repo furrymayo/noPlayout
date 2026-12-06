@@ -1,4 +1,4 @@
-noPlayout M2 timing kit: /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261205T133907Z
+noPlayout M2 timing kit: /Users/Shared/noplayout-kit-m2/results/<host>-20261205T133907Z
 machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-178-gc1672dc aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
 timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.001,"maxMs":0.506},"sleep1ms":{"p50Ms":1.270,"p95Ms":1.288,"maxMs":2.023}}
 ndi: runtime found ()
@@ -7,7 +7,7 @@ reference: fill-alpha unshaped 60000/1001: alpha round trip max 2.66666666666665
 reference: fill-alpha unshaped 50, 300 judged frames at 1080p
 reference: fill-alpha unshaped 50: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
 s1b: 1080p60000 mode A rate 60000/1001, 35964 frames, variant tc-pacer+pin (rt tc-pacer, pin 1, pump guard 10500 us, begin-frame lead 1.0 periods), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
-noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 11560)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 11560)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
 noplayout-oracle: connection: fill connected at mono 82832431019750 ns, wall 1796477972.294 s UTC (unix)
 noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.1 s
 noplayout-oracle: 1796 FILL / 0 KEY frames received
@@ -30,9 +30,9 @@ noplayout-oracle: 30580 FILL / 0 KEY frames received
 noplayout-oracle: 32379 FILL / 0 KEY frames received
 noplayout-oracle: 34178 FILL / 0 KEY frames received
 noplayout-oracle: 35977 FILL / 0 KEY frames received
-noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261205T133907Z/tmp/np-ndi-oracle-A/frames.csv
+noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/<host>-20261205T133907Z/tmp/np-ndi-oracle-A/frames.csv
 s1b: 1080p60000 mode A rate 60000/1001, 35964 frames, variant tc-pacer+pin+lead125 (rt tc-pacer, pin 1, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
-noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 12870)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 12870)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
 noplayout-oracle: connection: fill connected at mono 83436359476916 ns, wall 1796478576.223 s UTC (unix)
 noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
 noplayout-oracle: 1800 FILL / 0 KEY frames received
@@ -55,6 +55,6 @@ noplayout-oracle: 30584 FILL / 0 KEY frames received
 noplayout-oracle: 32383 FILL / 0 KEY frames received
 noplayout-oracle: 34182 FILL / 0 KEY frames received
 noplayout-oracle: 35981 FILL / 0 KEY frames received
-noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261205T133907Z/tmp/np-ndi-oracle-A/frames.csv
-results: /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261205T133907Z/results.json
+noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/<host>-20261205T133907Z/tmp/np-ndi-oracle-A/frames.csv
+results: /Users/Shared/noplayout-kit-m2/results/<host>-20261205T133907Z/results.json
 DONE

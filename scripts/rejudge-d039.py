@@ -16,6 +16,17 @@ count is judged with a counted event's own step errors left out (D-044: stepErro
 stepErrorsInEvents; a step error outside an event still fails the row). Every other row is
 judged as written in §5.5.
 
+Row identity (ADR 0110, mirrors `Spec::first_air_row`): the exception applies only when the row is
+known to be exactly 1920 x 1080. The geometry is read from the report's `receiver.width/height`
+(S1b rows) and checked against the row label's `<height>p` when there is one (a row labelled 2160p
+that received 1080 frames is NOT the row: the two disagree, so the identity is unknown); a dump-path
+row (S1a) has no geometry in its report and takes the label's. Unknown geometry refuses the
+exception and the row is judged as written. `first_air` is the report's `repeatBar` when present
+(`d038FirstAir`; a `zero` bar was not a first-air judgment); reports older than ADR 0104 have no
+bar and are taken as the first-air kit rows they were. The judge host is the kit's reference
+mini (macOS arm64) for every row this script is used on; it is not re-derived here.
+`--self-test` runs the predicate's checks and exits.
+
 Reports written before those rules carry every lag step (first 64; the runs here have ≤ 20), every
 skip index, the whole-row and between-steps bands and the eight frames furthest from the median
 lag, which is enough to:
@@ -35,7 +46,10 @@ Usage:
       `--frames-dir`: the kit run folder holding the per-row dirs (`s1b-<label>-<mode>-<variant>`,
       `-2`, `-3`… for a repeated name, in run order); rows with a frames.csv are judged exactly.
   rejudge-d039.py --report <report.json> --mode A --rate 60000/1001 [--frames <frames.csv>] [--md]
-      One bare report (a trace row, a hand run).
+      [--label <name>]
+      One bare report (a trace row, a hand run). Its geometry is the report's `receiver` object
+      or the label's `<height>p`; without either the D-038 exception is withheld.
+  rejudge-d039.py --self-test
 """
 import csv
 import json
@@ -48,6 +62,58 @@ TOL_PERIODS = 0.25  # D042_RETURN_TOLERANCE_PERIODS
 CAP_PER_10_MIN = 3
 SLOTS_PER_10_MIN = 35_964
 RATE_OF = {"25": "25/1", "29.97": "30000/1001", "50": "50/1", "59.94": "60000/1001", "60000": "60000/1001"}
+FIRST_AIR_ROW_SIZE = (1920, 1080)  # analyze::FIRST_AIR_ROW_SIZE
+REFERENCE_JUDGE_HOST = "macos-arm64"  # analyze::Spec::JUDGE_IS_MACOS_ARM64
+SIZE_OF_LINES = {720: (1280, 720), 1080: (1920, 1080), 2160: (3840, 2160)}
+
+
+def label_geometry(label):
+    """`1080p59.94` / `s1b-2160p50-A-qos` / `S1b 1080p60000 A tc-pacer+pin` → (w, h) or None."""
+    import re
+
+    m = re.search(r"(?<!\d)(\d{3,4})p", label or "")
+    return SIZE_OF_LINES.get(int(m.group(1))) if m else None
+
+
+def row_geometry(row, rep, label):
+    """The row's judged geometry, or None when unknown or contradictory (ADR 0110)."""
+    rx = rep.get("receiver") or {}
+    received = (rx["width"], rx["height"]) if "width" in rx and "height" in rx else None
+    labelled = label_geometry(row.get("label") or "") or label_geometry(label)
+    if received and labelled and received != labelled:
+        return None
+    return received or labelled
+
+
+def first_air_row(mode, rate, geometry, first_air=True, judge_host=REFERENCE_JUDGE_HOST):
+    """Mirror of `Spec::first_air_row`: first air, exactly 1920 x 1080, mode A, 60000/1001, judged
+    on macOS arm64."""
+    return (
+        bool(first_air)
+        and judge_host == REFERENCE_JUDGE_HOST
+        and geometry == FIRST_AIR_ROW_SIZE
+        and mode == "A"
+        and rate == "60000/1001"
+    )
+
+
+def self_test():
+    hd, uhd = (1920, 1080), (3840, 2160)
+    assert first_air_row("A", "60000/1001", hd)
+    assert not first_air_row("A", "60000/1001", uhd), "UHD must be strict"
+    assert not first_air_row("A", "60000/1001", None), "unknown geometry must be strict"
+    assert not first_air_row("B", "60000/1001", hd)
+    assert not first_air_row("A", "50/1", hd)
+    assert not first_air_row("A", "60000/1001", hd, first_air=False)
+    assert label_geometry("1080p59.94") == hd and label_geometry("s1b-2160p50-A-qos") == uhd
+    assert label_geometry("S1b 1080p60000 A tc-pacer+pin") == hd and label_geometry("trace-row-2") is None
+    rx = {"receiver": {"width": 1920, "height": 1080}}
+    assert row_geometry({"label": "1080p60000"}, rx, "") == hd
+    assert row_geometry({"label": "2160p59.94"}, rx, "") is None, "label and frames disagree → unknown"
+    assert row_geometry({}, rx, "report.json") == hd, "received geometry alone is enough"
+    assert row_geometry({"label": "2160p59.94"}, {}, "") == uhd, "a dump row takes the label's"
+    assert row_geometry({}, {}, "report.json") is None
+    print("rejudge-d039.py: self-test ok (first-air row predicate, ADR 0110)")
 
 
 def pair_events(seq, period_ms):
@@ -189,6 +255,7 @@ def exact(frames, period_ms, tc_ok_us=1.0):
     own = {e["lead_at"] for e in events if e["lead_at"] is not None}
     own.update(at for e in events for at, _d, _m in e["catch_up_at"])
     return dict(
+        seq=seq,
         events=events,
         unpaired=unpaired,
         repeats=repeats,
@@ -200,12 +267,54 @@ def exact(frames, period_ms, tc_ok_us=1.0):
     )
 
 
-def rejudge(row, rep, label, frames_csv=None):
+PACING_CHECKS = ("repeats", "skips", "lagBand", "stepErrors")
+
+
+def strict_pacing_fails(mode, rate, rep, ex, frames):
+    """The pacing checks judged as written in §5.5 (no D-038/D-039/D-040/D-044 exception), from
+    the frames.csv counters when there are some, else the report's raw counters: 0 repeats, the
+    whole-row lag band within the limit, every step error counted, and mode A 0 skips (mode B at
+    a fractional rate: ≤ frames/1000 + 1 skips, each Δn 2, ≥ 900 frames apart; else 0). Anything
+    the report cannot decide fails (`skips?`), never passes."""
+    _num, den = (int(x) for x in rate.split("/")) if "/" in rate else (int(rate), 1)
+    limit = rep["lagBandLimitMs"]
+    repeats = ex["repeats"] if ex else rep["repeats"]
+    skips = ex["skips"] if ex else rep["skips"]
+    band = ex["band"] if ex else rep["lagBandMs"]
+    step_errors = ex["step_errors"] if ex else rep.get("stepErrors", 0)
+    out = []
+    if repeats > 0:
+        out.append("repeats")
+    if step_errors > 0:
+        out.append("stepErrors")
+    if band > limit + 0.001:
+        out.append("lagBand")
+    if mode == "B" and den != 1:
+        at = sorted(rep.get("skipAt", []))
+        dn = {s["at"]: s["dn"] for s in rep.get("lagSteps", [])}
+        if ex:
+            dn = {j: d for j, d, _ in ex["seq"]}
+        known = all(j in dn for j in at)
+        ok = skips <= -(-frames // 1000) + 1 and all(b - a >= 900 for a, b in zip(at, at[1:]))
+        if not ok:
+            out.append("skips")
+        elif not known or len(at) != skips:
+            out.append("skips?")
+        elif any(dn[j] != 2 for j in at):
+            out.append("skips")
+    elif skips > 0:
+        out.append("skips")
+    return out
+
+
+def rejudge(row, rep, label, frames_csv=None, judge_host=None):
     mode, rate = row.get("mode"), RATE_OF.get(row.get("rate"), row.get("rate"))
     num, den = (int(x) for x in rate.split("/")) if "/" in rate else (int(rate), 1)
     period_ms = den / num * 1000.0
     frames = rep.get("frames", 0)
-    is_d038 = mode == "A" and rate == "60000/1001"
+    geometry = row_geometry(row, rep, label)
+    first_air = rep.get("repeatBar", "d038FirstAir") == "d038FirstAir"
+    is_d038 = first_air_row(mode, rate, geometry, first_air, judge_host or REFERENCE_JUDGE_HOST)
     steps = rep.get("lagSteps", [])
     assert rep.get("lagStepsTotal", len(steps)) == len(steps), f"{label}: lag steps truncated at 64"
     limit = rep["lagBandLimitMs"]
@@ -266,12 +375,24 @@ def rejudge(row, rep, label, frames_csv=None):
         else:
             fails.append("lagBand?")  # not decidable from the report: needs frames.csv
     else:
-        fails = fails_before
+        # Judged as written (PLAN §5.5), recomputed from the observations — never the report's
+        # own failure list, which a relaxed (D-038) judgment of the same report may have trimmed
+        # (re-review round 2, R4). The other checks do not depend on the bar and are kept.
+        fails = [f for f in fails_before if f not in PACING_CHECKS]
+        fails += strict_pacing_fails(mode, rate, rep, ex, frames)
+        lo, exact_band = (ex["band"] if ex else rep["lagBandMs"]), True
     if fails:
         verdict = "FAIL" if "lagBand?" not in fails or len(fails) > 1 else "undecided (needs frames.csv)"
     else:
         verdict = "PASS (partial, D-038)" if is_d038 and rep["repeats"] > 0 else "PASS"
     notes = []
+    if mode == "A" and rate == "60000/1001" and not is_d038:
+        why = "not a first-air judgment (repeatBar zero)" if not first_air else (
+            f"judge host {judge_host} is not {REFERENCE_JUDGE_HOST}"
+            if (judge_host or REFERENCE_JUDGE_HOST) != REFERENCE_JUDGE_HOST
+            else "geometry unknown or contradicting the label" if geometry is None else f"geometry {geometry[0]}x{geometry[1]}"
+        )
+        notes.append(f"D-038 exception withheld (ADR 0110): {why}; judged as written (pacing recomputed)")
     for e in events:
         c = "; ".join(f"@{a} dn {d} back {m}" for a, d, m in e["catch_up_at"]) or f"none within {WINDOW}"
         lead = f" (lead @{e['lead_at']})" if e["lead_at"] is not None else ""
@@ -279,7 +400,8 @@ def rejudge(row, rep, label, frames_csv=None):
     for j, dn, dlag in unpaired:
         notes.append(f"unpaired skip @{j} dn {dn} Δlag {dlag:+.1f} ms" + (" (no lag step: wrong-tc frame or send-side drop)" if dlag == 0.0 else ""))
     return dict(
-        label=label, variant=row.get("variant", ""), d038=is_d038, frames=frames,
+        label=label, variant=row.get("variant", ""), d038=is_d038, geometry=geometry, frames=frames,
+        a5994=mode == "A" and rate == "60000/1001",
         repeats=rep["repeats"], cap=cap, skips=rep["skips"], paired=paired, unpaired=len(unpaired),
         events=len(events), matched=sum(1 for e in events if e["matched"]),
         band=rep["lagBandMs"], between_steps=rep.get("lagBandBetweenStepsMs"), lo=lo, exact=exact_band, limit=limit,
@@ -327,21 +449,27 @@ def arg(name, default=None):
 
 
 def main():
+    if "--self-test" in sys.argv:
+        self_test()
+        return
     md = "--md" in sys.argv
     all_rows = "--all-rows" in sys.argv
+    host = arg("--judge-host", REFERENCE_JUDGE_HOST)
     if "--report" in sys.argv:
         rep = json.load(open(arg("--report")))
         row = dict(mode=arg("--mode", "A"), rate=arg("--rate", "60000/1001"), variant=arg("--variant", ""))
-        results = [rejudge(row, rep, arg("--label", os.path.basename(arg("--report"))), arg("--frames"))]
+        results = [rejudge(row, rep, arg("--label", os.path.basename(arg("--report"))), arg("--frames"), host)]
         all_rows = True
     else:
         d = json.load(open(sys.argv[1]))
-        results = [rejudge(row, rep, label, fr) for label, row, rep, fr in load_rows(d, arg("--frames-dir"))]
+        results = [rejudge(row, rep, label, fr, host) for label, row, rep, fr in load_rows(d, arg("--frames-dir"))]
     if md:
         print("| row | repeats (cap) | skips: paired / unpaired | events (matched) | band whole → between events, ms (limit) | stepErr (on event frames) → judged | tc | failures before → after | verdict |")
         print("|---|---|---|---|---|---|---|---|---|")
     for r in results:
-        if not (r["d038"] or all_rows):
+        # A 59.94 rows are always shown (the exception may have been withheld, which the
+        # notes say); other rows with --all-rows.
+        if not (r["a5994"] or all_rows):
             continue
         be = (f"{r['lo']:.2f} exact" if r["exact"] else f"≥ {r['lo']:.2f}") if r["d038"] else "n/a (whole row)"
         before = "PASS" if r["pass_before"] else "FAIL"

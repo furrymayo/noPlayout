@@ -35,6 +35,34 @@ fn options_from_args_and_env() {
     assert_eq!((o.phase_ns, o.generation), (Some(1000), 2));
 }
 
+/// ADR 0111: the output resolves `NOPLAYOUT_RATE` / `NOPLAYOUT_SIZE` through the engine's
+/// parser: rate junk is ignored (warned), a supported size is accepted and an unsupported size is
+/// refused, as the engine refuses to start on it.
+#[test]
+fn options_take_the_format_env_through_the_shared_parser() {
+    let args: Vec<String> = ["--channel", "1"].iter().map(|s| s.to_string()).collect();
+    let env = |rate: Option<&'static str>, size: Option<&'static str>| {
+        move |k: &str| match k {
+            "NOPLAYOUT_RATE" => rate.map(str::to_owned),
+            "NOPLAYOUT_SIZE" => size.map(str::to_owned),
+            _ => None,
+        }
+    };
+    let o = parse_options(&args, env(Some("50"), Some("3840x2160"))).unwrap();
+    assert_eq!(o.rate, Rate { num: 50, den: 1 });
+    let o = parse_options(&args, env(Some("junk"), None)).unwrap();
+    assert_eq!(o.rate, Rate::P5994);
+    let err = parse_options(&args, env(None, Some("1280x720"))).unwrap_err();
+    assert!(err.contains("NOPLAYOUT_SIZE"), "{err}");
+    // `--rate` still wins over the environment.
+    let args: Vec<String> = ["--channel", "1", "--rate", "25"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let o = parse_options(&args, env(Some("50"), None)).unwrap();
+    assert_eq!(o.rate, Rate { num: 25, den: 1 });
+}
+
 #[test]
 fn a_respawn_epoch_keeps_the_old_slot_phase() {
     let r = Rate::P5994;

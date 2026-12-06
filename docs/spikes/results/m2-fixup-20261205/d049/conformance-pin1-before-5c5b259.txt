@@ -1,0 +1,18 @@
+ok   conformance/bar-chart (5 actions)
+ok   conformance/headline (5 actions)
+ok   conformance/l3rd-name (6 actions)
+ok   conformance/minimal (5 actions)
+ok   conformance/ograf-logo (5 actions)
+ok   conformance/renderer-test (7 actions)
+ok   conformance/responsive-lower-third (5 actions)
+ok   conformance/scoreboard (11 actions) [first run inconclusive: recovery K2g/warm; re-ran on a fresh engine]
+ok   conformance/weather (5 actions)
+FAIL conformance/bball-lower-third (5 actions)
+FAIL conformance/bball-matchup (5 actions)
+FAIL conformance/bball-scorebug (12 actions)
+FAIL conformance/bball-sponsor-bug (5 actions)
+FAIL conformance/bball-stat-card (5 actions)
+FAIL conformance/bball-ticker (7 actions)
+ok   conformance/step-unbounded (8 actions)
+FAIL conformance/bball-scorebug (12 actions)
+       play 21: {"generation":5,"instanceId":"01a2493e-49f4-7066-bc59-2cfdc90fdce8","seq":28,"statusCode":504,"statusMessage":"Graphic method timed out after 5000 ms"}

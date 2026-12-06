@@ -41,9 +41,11 @@ reference runs the absolute rule, and its report says so.
 
 Rows (ADR 0097): A and B at 59.94 and 50, 10 minutes each (35,964 / 30,000 frames), then the
 eight formats of §2.10.1 in `S1B_MODE` (default A), the whole set once per pacing variant in
-`S1B_VARIANTS` (default `tc-pacer+pin` since reference run 1: the variant S1a run 3 chose; `qos` is still the engine default, ADR 0087 §3). Until M4's settings store the channel
-format is 1080p, so the 2160p rows run at 1080p geometry and say so (`geometryNote`,
-`TODO(M4)`); they are information about the rate, never a 2160p pass.
+`S1B_VARIANTS` (default `tc-pacer+pin` since reference run 1: the variant S1a run 3 chose; since ADR 0109 it is also
+the engine's own default for its children on macOS arm64, superseding ADR 0087's `qos` default). Before ADR 0111 the
+2160p rows ran at 1080p geometry (`geometryNote`, `TODO(M4)`) and were information about the rate only; since ADR 0111
+they export `NOPLAYOUT_SIZE=3840x2160`, record requested and received geometry, and a mismatch is `pass:false`
+(`invalid:"geometry mismatch"`), never a 2160p pass.
 
 ## Knobs
 
@@ -52,13 +54,13 @@ format is 1080p, so the 2160p rows run at 1080p geometry and say so (`geometryNo
 scripts/dev-ndi-oracle-run.sh B 6000`, with `ALPHA_REF=<ref report>` for the differential
 round trip.
 
-`S1B_VARIANTS` (default `tc-pacer+pin`; the S7b and fault rows stay on the engine default `qos`): the pacing variants of ADRs 0085–0087, the same tokens and the
+`S1B_VARIANTS` (default `tc-pacer+pin`; the S7b and fault rows run the engine default, since ADR 0109 `tc-pacer` + pin on macOS arm64, read back from the engine log's `timing profile:` line): the pacing variants of ADRs 0085–0087, the same tokens and the
 same mapping as the M1 kit's `S1A_VARIANTS` (`qos` | `tc-pacer` | `tc-both`, each with an optional
 `+pin`; `<rt-policy>` → `NOPLAYOUT_RT_POLICY`, `+pin` → `NOPLAYOUT_CEF_PIN_FRAMES=1`). Every S1b
 row (the four A/B rows and the eight-format pass) runs once per token and records `variant`,
 `rtPolicy` and `cefPin` beside its report; the row directories carry the variant
 (`s1b-<label>-<mode>-<variant>`). Three tokens triple the S1b time. S7b and the fault check run
-the default variant only (both variables unset) and say so in the log and the results
+the engine default only (both variables unset, so ADR 0109 applies) and record the profile the engine logged in the results
 (`faults.variant`/`rtPolicy`/`cefPin`, `s7bVariant`). The S1a recipe applies here too: the
 variant that passes the quick rows gets the 10-minute rows, e.g.
 `S1B_VARIANTS="qos qos+pin tc-pacer+pin" FRAMES=3600 SKIP_FORMATS=1 … RUN-S1B-QUICK.command`
@@ -322,7 +324,7 @@ lines, which `--nocapture` splits; the kit now prints the harness's own `test re
 e2e `block` case fired (KEY arrival gap 322 ms, `unpaired` 17, `keyTimecode` 1, `SenderStall`
 raised) and **failed on its own assertion**: it counted `"blocking KEY submit"` in the engine log
 while the hook prints `Plane::label()` in lower case (`blocking key submit`), so it read 0 lanes
-blocked; fixed in this PR. The e2e engine runs the output's default variant (`qos`): its timing
+blocked; fixed in this PR. The e2e engine ran the output's default variant (`qos` at the time; since ADR 0109 the engine sets `tc-pacer` + pin on macOS arm64 and CI sets `qos`/`0` explicitly): its timing
 rows are not asserted outside `NOPLAYOUT_ORACLE_STRICT`, so this does not change its verdicts;
 the default variant itself is the formats ADR's question, not this spike's.
 
@@ -662,9 +664,9 @@ at 10,500 µs, `PUMP_STARVED` 66 ms), D-036 references first. Results
 
 ### D-043 run 1 (`RUN-D043-SENDER` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-04, kit `m1-172-gec655bb` — FAIL, attributed
 
-Sender `NomadMac1s-Mac-mini-4-20261204T182818Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, booted ~4 h,
+Sender `<host>-20261204T182818Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, booted ~4 h,
 the kit folder rsync'd to the Desktop and AirDropped to the second mini minutes before), receiver
-`nomad-mini-2s-Mac-Mini-20261204T182809Z-d043-receiver` (Apple-silicon mini "Mac18,5", 16 GB, NDI
+`<host>-20261204T182809Z-d043-receiver` (Apple-silicon mini "Mac18,5", 16 GB, NDI
 runtime 6.4.0.2, the kit's own arm64 oracle, source picked by exact name). Raw files in
 `results/d043-receiver-m4mini-20261204T182809Z-*` (report, results, receiver.log, log, ref,
 frames.csv.gz) and `results/d043-sender-m2mini-20261204T182818Z-*` (engine.log.gz, log, send-ref.log);
@@ -737,8 +739,8 @@ for a `read -t` timeout — now stamped from the clock.
 
 ### D-043 run 2 (`RUN-D043-SENDER` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-05, kit `m1-176-g2e91311` — FAIL (repeats 4 of cap 3 as frames; one 44.5 ms arrival gap), attributed
 
-Sender `NomadMac1s-Mac-mini-4-20261205T120453Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, screen left
-alone, both windows to DONE per BENCH.md §C), receiver `nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver`
+Sender `<host>-20261205T120453Z-d043-sender` (M2 mini, NDI 6.3.2, Aqua, screen left
+alone, both windows to DONE per BENCH.md §C), receiver `<host>-20261205T120446Z-d043-receiver`
 (Apple-silicon mini "Mac18,5", 16 GB, NDI runtime 6.4.0.2, the kit's own arm64 oracle, exact name;
 the run-1 file prefix `m4mini` is kept for that machine). Raw files in
 `results/d043-receiver-m4mini-20261205T120446Z-*` and `results/d043-sender-m2mini-20261205T120453Z-*`
@@ -805,7 +807,7 @@ rerun under the same hands-off rules.
 
 ### Reference run 7 (`RUN-LEAD-AB`): M2 Mac mini, 2026-12-05, kit `m1-178-gc1672dc`, the D-038 row at lead 1.0 then `+lead125` — the cliff read directly
 
-`NomadMac1s-Mac-mini-4-20261205T133907Z` (Aqua, M2 untouched, guard on at 10,500 µs in both rows,
+`<host>-20261205T133907Z` (Aqua, M2 untouched, guard on at 10,500 µs in both rows,
 `tc-pacer+pin`; Caleb's D-046 ruling: the cap counts frames). Raw files `results/m2-timing-m2mini-20261205T133907Z.{json,log}`,
 `results/s1b-frames-m2mini-20261205T133907Z-1080p59.94-A[-lead125].csv.gz`, and — new for this run — the
 two engine logs `results/s1b-engine-m2mini-20261205T133907Z-1080p59.94-A[-lead125].log.gz`, because the
@@ -873,11 +875,11 @@ from the `late paint:` and `carried` lines (kits from m1-176); earlier runs are 
 
 ### D-043 run 3 (`RUN-D043-SENDER-LEAD125` / `RUN-D043-RECEIVER`): M2 mini → second mini, 2026-12-05, kit `m1-180-ge0345be`, lead 1.25 — **PASS**; D-043 closed
 
-Sender `NomadMac1s-Mac-mini-4-20261205T161708Z-d043-sender` (M2 mini, kit m1-180, Aqua, hands off,
+Sender `<host>-20261205T161708Z-d043-sender` (M2 mini, kit m1-180, Aqua, hands off,
 `tc-pacer+pin+lead125`: rt tc-pacer, pin, guard 10,500 µs, **begin-frame lead 1.25 periods** —
-`beginFrameLeadPeriods 1.25` in `sender.json`), receiver `nomad-mini-2s-Mac-Mini-20261205T161702Z-d043-receiver`
+`beginFrameLeadPeriods 1.25` in `sender.json`), receiver `<host>-20261205T161702Z-d043-receiver`
 (the second Apple-silicon mini "Mac18,5", NDI runtime 6.4.0.2, kit m1-176's oracle — the receiver side is
-unchanged since m1-176 — on Ethernet, **OBS quit**; exact-name match `NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT D043)`).
+unchanged since m1-176 — on Ethernet, **OBS quit**; exact-name match `<host> (NOPLAYOUT D043)`).
 Both windows reached DONE (receiver 16:28:15Z, sender 16:31:14Z). Raw files
 `results/d043-receiver-m4mini-20261205T161702Z-*` and `results/d043-sender-m2mini-20261205T161708Z-*`;
 attribution `results/d043-attribution-20261205T161702Z.{txt,json}` from `scripts/d043-attribute.py` (unchanged).
