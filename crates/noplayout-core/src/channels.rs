@@ -54,7 +54,10 @@ use crate::hostbus::{
 };
 use crate::monitor::Hub;
 use crate::supervisor::{self, Supervisor};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 use tokio::sync::{mpsc, oneshot};
 
 type OpResult = Result<(), ChannelOpError>;
@@ -127,6 +130,7 @@ impl ChannelManager {
             Manager {
                 context,
                 running: BTreeMap::new(),
+                owned: BTreeSet::new(),
             }
             .run(rx),
         );
@@ -224,6 +228,8 @@ async fn run_supervisor(mut sup: Supervisor, mut rx: mpsc::Receiver<RunCmd>) {
 struct Manager {
     context: Context,
     running: BTreeMap<String, Running>,
+    // Includes bus actors retained after failed settings undo, even with no running process.
+    owned: BTreeSet<String>,
 }
 impl Manager {
     async fn run(mut self, mut rx: mpsc::Receiver<Msg>) {
@@ -351,7 +357,7 @@ impl Manager {
     }
     async fn launch(&self, spec: ChannelSpec) -> Result<Running, ChannelOpError> {
         let c = &self.context;
-        c.bus.add_channel(&spec.id); // Existing actor on restart: keep state and the journal.
+        // Registration belongs to add; restarts reuse the owned actor and its journal.
         let mut outputs =
             crate::outputs::ChannelOutputs::new(&spec.id, spec.format, spec.output.clone());
         outputs.set_name(&spec.name);
@@ -443,6 +449,17 @@ impl Manager {
             ));
         }
         let id = s.id.clone();
+        let retained = self.owned.contains(&id);
+        if !retained {
+            if !self.context.bus.add_channel(&id) {
+                return Err(ChannelOpError::new(
+                    &s.name,
+                    "adding the channel",
+                    "the channel bus is already in use",
+                ));
+            }
+            self.owned.insert(id.clone());
+        }
         match self.launch(s).await {
             Ok(r) => {
                 self.running.insert(id, r);
@@ -450,7 +467,15 @@ impl Manager {
             }
             Err(e) => {
                 self.clean_outputs(&id);
-                self.context.bus.remove_channel(&id).await;
+                if retained {
+                    // A failed retry must not discard graphics preserved by failed undo.
+                    if let Some(ch) = self.context.bus.channel(&id) {
+                        ch.set_slot_clock(None).await;
+                    }
+                } else {
+                    self.context.bus.remove_channel(&id).await;
+                    self.owned.remove(&id);
+                }
                 Err(e)
             }
         }
@@ -485,6 +510,7 @@ impl Manager {
             r.stop().await;
         }
         self.context.bus.remove_channel(id).await;
+        self.owned.remove(id);
         self.clean_outputs(id);
         Ok(())
     }
@@ -538,6 +564,9 @@ impl Manager {
                     }
                     Err(undo) => {
                         self.clean_outputs(&old.id);
+                        if let Some(ch) = self.context.bus.channel(&old.id) {
+                            ch.set_slot_clock(None).await;
+                        }
                         Err(ChannelOpError::new(
                             &old.name,
                             "restarting the channel",
@@ -549,8 +578,10 @@ impl Manager {
         }
     }
     async fn stop_all(&mut self) {
-        for (id, r) in std::mem::take(&mut self.running) {
+        for (_, r) in std::mem::take(&mut self.running) {
             r.stop().await;
+        }
+        for id in std::mem::take(&mut self.owned) {
             self.context.bus.remove_channel(&id).await;
             self.clean_outputs(&id);
         }

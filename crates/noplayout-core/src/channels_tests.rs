@@ -1,5 +1,7 @@
 //! Lifecycle tests use real control sockets and test-child processes, never CEF or NDI.
 use super::*;
+#[path = "channels_contract_tests.rs"]
+mod contract_tests;
 #[path = "channels_failure_tests.rs"]
 mod failure_tests;
 use crate::{health::HealthState, hostbus::HostBus, monitor::Hub, time::TimeSource};
@@ -29,7 +31,8 @@ impl Rig {
             fs::write(&p, script).unwrap();
             fs::set_permissions(&p, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let bus = HostBus::start(&[], TimeSource::new(), None, None);
+        let (onair, _) = crate::hostbus::onair::OnAirLog::open(root.join("onair.jsonl")).unwrap();
+        let bus = HostBus::start(&[], TimeSource::new(), Some(onair), None);
         let health = HealthState::new();
         let monitor = Hub::new();
         let manager = ChannelManager::start(Context {
@@ -136,6 +139,20 @@ fn fake_child_process() {
                 let name = config.ndi.as_ref().map(|n| n.name.as_str()).unwrap_or("");
                 if name == "TIMEOUT" {
                     continue;
+                }
+                if name == "STRAY" {
+                    let mut wrong = config.clone();
+                    wrong.ndi = None;
+                    proto::write_frame(
+                        &mut stream,
+                        &Up::Event(Event::OutputConfigured {
+                            config: wrong,
+                            ok: false,
+                            why: Some("unrelated ack".into()),
+                        }),
+                    )
+                    .unwrap();
+                    std::thread::sleep(Duration::from_millis(200));
                 }
                 if name == "DELAY" {
                     std::thread::sleep(Duration::from_millis(200));
