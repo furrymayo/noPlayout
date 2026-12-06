@@ -1,0 +1,166 @@
+noPlayout M2 timing kit: <kit>/results/<host>-20261205T210428Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-200-g0d69a1a aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.000,"maxMs":0.474},"sleep1ms":{"p50Ms":1.270,"p95Ms":1.282,"maxMs":1.386}}
+ndi: runtime found ()
+reference: fill-alpha unshaped 60000/1001 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 60000/1001 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 50 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 50 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 30000/1001 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 30000/1001 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 25 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 25 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 60000/1001 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 60000/1001 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 50 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 50 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 30000/1001 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 30000/1001 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 25 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 25 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+s1b: 1080p59.94 mode A rate 60000/1001 size 1920x1080, 35964 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 18657)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 109637762350750 ns, wall 1796504777.636 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1799 FILL / 0 KEY frames received
+noplayout-oracle: 3598 FILL / 0 KEY frames received
+noplayout-oracle: 5397 FILL / 0 KEY frames received
+noplayout-oracle: 7196 FILL / 0 KEY frames received
+noplayout-oracle: 8995 FILL / 0 KEY frames received
+noplayout-oracle: 10794 FILL / 0 KEY frames received
+noplayout-oracle: 12593 FILL / 0 KEY frames received
+noplayout-oracle: 14392 FILL / 0 KEY frames received
+noplayout-oracle: 16191 FILL / 0 KEY frames received
+noplayout-oracle: 17990 FILL / 0 KEY frames received
+noplayout-oracle: 19789 FILL / 0 KEY frames received
+noplayout-oracle: 21588 FILL / 0 KEY frames received
+noplayout-oracle: 23387 FILL / 0 KEY frames received
+noplayout-oracle: 25186 FILL / 0 KEY frames received
+noplayout-oracle: 26985 FILL / 0 KEY frames received
+noplayout-oracle: 28784 FILL / 0 KEY frames received
+noplayout-oracle: 30583 FILL / 0 KEY frames received
+noplayout-oracle: 32382 FILL / 0 KEY frames received
+noplayout-oracle: 34181 FILL / 0 KEY frames received
+noplayout-oracle: 35980 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p59.94: pass true, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+s1b: 1080p50 mode A rate 50 size 1920x1080, 30000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-50.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 19962)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 110241473023875 ns, wall 1796505381.347 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1501 FILL / 0 KEY frames received
+noplayout-oracle: 3002 FILL / 0 KEY frames received
+noplayout-oracle: 4503 FILL / 0 KEY frames received
+noplayout-oracle: 6004 FILL / 0 KEY frames received
+noplayout-oracle: 7504 FILL / 0 KEY frames received
+noplayout-oracle: 9005 FILL / 0 KEY frames received
+noplayout-oracle: 10506 FILL / 0 KEY frames received
+noplayout-oracle: 12006 FILL / 0 KEY frames received
+noplayout-oracle: 13506 FILL / 0 KEY frames received
+noplayout-oracle: 15007 FILL / 0 KEY frames received
+noplayout-oracle: 16507 FILL / 0 KEY frames received
+noplayout-oracle: 18008 FILL / 0 KEY frames received
+noplayout-oracle: 19508 FILL / 0 KEY frames received
+noplayout-oracle: 21009 FILL / 0 KEY frames received
+noplayout-oracle: 22509 FILL / 0 KEY frames received
+noplayout-oracle: 24010 FILL / 0 KEY frames received
+noplayout-oracle: 25511 FILL / 0 KEY frames received
+noplayout-oracle: 27012 FILL / 0 KEY frames received
+noplayout-oracle: 28513 FILL / 0 KEY frames received
+noplayout-oracle: 30013 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p50: pass false, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+s1b: 1080p29.97 mode A rate 30000/1001 size 1920x1080, 17982 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-30000_1001.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 21270)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 110845966495791 ns, wall 1796505985.841 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 901 FILL / 0 KEY frames received
+noplayout-oracle: 1801 FILL / 0 KEY frames received
+noplayout-oracle: 2701 FILL / 0 KEY frames received
+noplayout-oracle: 3601 FILL / 0 KEY frames received
+noplayout-oracle: 4501 FILL / 0 KEY frames received
+noplayout-oracle: 5401 FILL / 0 KEY frames received
+noplayout-oracle: 6301 FILL / 0 KEY frames received
+noplayout-oracle: 7201 FILL / 0 KEY frames received
+noplayout-oracle: 8101 FILL / 0 KEY frames received
+noplayout-oracle: 9001 FILL / 0 KEY frames received
+noplayout-oracle: 9901 FILL / 0 KEY frames received
+noplayout-oracle: 10801 FILL / 0 KEY frames received
+noplayout-oracle: 11701 FILL / 0 KEY frames received
+noplayout-oracle: 12601 FILL / 0 KEY frames received
+noplayout-oracle: 13501 FILL / 0 KEY frames received
+noplayout-oracle: 14401 FILL / 0 KEY frames received
+noplayout-oracle: 15301 FILL / 0 KEY frames received
+noplayout-oracle: 16201 FILL / 0 KEY frames received
+noplayout-oracle: 17101 FILL / 0 KEY frames received
+noplayout-oracle: 18001 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p29.97: pass true, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+s1b: 1080p25 mode A rate 25 size 1920x1080, 15000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-25.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 22640)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 111451713323916 ns, wall 1796506591.589 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 752 FILL / 0 KEY frames received
+noplayout-oracle: 1502 FILL / 0 KEY frames received
+noplayout-oracle: 2253 FILL / 0 KEY frames received
+noplayout-oracle: 3004 FILL / 0 KEY frames received
+noplayout-oracle: 3754 FILL / 0 KEY frames received
+noplayout-oracle: 4504 FILL / 0 KEY frames received
+noplayout-oracle: 5255 FILL / 0 KEY frames received
+noplayout-oracle: 6005 FILL / 0 KEY frames received
+noplayout-oracle: 6756 FILL / 0 KEY frames received
+noplayout-oracle: 7507 FILL / 0 KEY frames received
+noplayout-oracle: 8257 FILL / 0 KEY frames received
+noplayout-oracle: 9007 FILL / 0 KEY frames received
+noplayout-oracle: 9758 FILL / 0 KEY frames received
+noplayout-oracle: 10509 FILL / 0 KEY frames received
+noplayout-oracle: 11259 FILL / 0 KEY frames received
+noplayout-oracle: 12010 FILL / 0 KEY frames received
+noplayout-oracle: 12760 FILL / 0 KEY frames received
+noplayout-oracle: 13511 FILL / 0 KEY frames received
+noplayout-oracle: 14262 FILL / 0 KEY frames received
+noplayout-oracle: 15012 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p25: pass true, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+s1b: 2160p59.94 mode A rate 60000/1001 size 3840x2160, 35964 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001-3840x2160.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 23957)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 112058189934000 ns, wall 1796507198.066 s UTC (unix)
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p59.94: received geometry 0x0 is not the requested 3840x2160: pass:false (geometry mismatch)
+s1b: 2160p59.94: pass false, requested 3840x2160, received 0x0, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+s1b: 2160p50 mode A rate 50 size 3840x2160, 30000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-50-3840x2160.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 24244)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 112149873758125 ns, wall 1796507289.750 s UTC (unix)
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p50: received geometry 0x0 is not the requested 3840x2160: pass:false (geometry mismatch)
+s1b: 2160p50: pass false, requested 3840x2160, received 0x0, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+s1b: 2160p29.97 mode A rate 30000/1001 size 3840x2160, 17982 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-30000_1001-3840x2160.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 24548)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 112241647688666 ns, wall 1796507381.524 s UTC (unix)
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p29.97: received geometry 0x0 is not the requested 3840x2160: pass:false (geometry mismatch)
+s1b: 2160p29.97: pass false, requested 3840x2160, received 0x0, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+s1b: 2160p25 mode A rate 25 size 3840x2160, 15000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead 1.25 periods), alpha round trip differential: ref-fill-alpha-unshaped-25-3840x2160.json
+noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT s1b A 24838)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 112333766182916 ns, wall 1796507473.642 s UTC (unix)
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261205T210428Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p25: received geometry 0x0 is not the requested 3840x2160: pass:false (geometry mismatch)
+s1b: 2160p25: pass false, requested 3840x2160, received 0x0, timing profile rt=tc-pacer (default) pin=1 (default)
+./m2-timing.command: command substitution: line 276: syntax error near unexpected token `newline'
+./m2-timing.command: command substitution: line 276: `case "$pin" in 1'
+results: <kit>/results/<host>-20261205T210428Z/results.json
+DONE

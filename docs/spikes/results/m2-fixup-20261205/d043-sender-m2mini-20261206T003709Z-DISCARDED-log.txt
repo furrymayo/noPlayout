@@ -1,0 +1,7 @@
+noPlayout D-043 sender: <kit>/results/<host>-20261206T003709Z-d043-sender
+kit: m1-206-g3e9e05e aarch64-apple-darwin; session: Aqua; Mac14,3 27.2.1
+sources this machine will advertise: "NOPLAYOUT D043 Reference" (phase 1), then "NOPLAYOUT D043" (phase 2)
+start RUN-D043-RECEIVER.command on the other Mac FIRST; it waits for these names.
+ndi: runtime found ()
+real graphic: PASS: bball-scorebug play 200 in 1s, no recovery (load "statusCode":200; profile rt=tc-pacer (explicit) pin=0 (explicit))
+reference: sending "NOPLAYOUT D043 Reference" fill-alpha unshaped 60000/1001 1920x1080 for 60s (3596 frames) from 2026-12-06T00:37:17Z
