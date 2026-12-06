@@ -248,10 +248,21 @@ async fn restart_confirmation_is_required_only_for_affected_onair_channels() {
 fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
     let mut doc = Settings::default();
     doc.server.access_token = Some("user_token_000000".into());
+    // Review R-E finding 4: the status (rejected files, backups) is redacted for both peers
+    // through the one home `diagnostics::settings_status_for_export` (ADR 0125 §7).
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .expect("a home directory in the test environment");
+    let mut status = SettingsStatus::default();
+    status.rejected.push(super::store::Rejected {
+        file: format!("{home}/noPlayout/settings.json"),
+        reason: "Couldn't read the file.".into(),
+        at: "2026-12-06T00:00:00Z".into(),
+    });
     let snapshot = SettingsSnapshot {
         document: doc.clone(),
         rev: 3,
-        status: SettingsStatus::default(),
+        status,
     };
     let lan = snapshot_for_peer(&snapshot, false);
     assert_eq!(
@@ -260,10 +271,19 @@ fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
     );
     assert_eq!(lan["rev"], 3);
     assert!(!lan.to_string().contains("user_token_000000"));
+    assert_eq!(
+        lan["status"]["rejected"][0]["file"], "~/noPlayout/settings.json",
+        "{lan}"
+    );
+    assert!(!lan.to_string().contains(&home), "{lan}");
     let local = snapshot_for_peer(&snapshot, true);
     assert_eq!(
         local["document"]["server"]["accessToken"],
         "user_token_000000"
+    );
+    assert_eq!(
+        local["status"]["rejected"][0]["file"],
+        "~/noPlayout/settings.json"
     );
     let mut v = json!({"server": {"accessToken": {"set": true}}});
     keep_stored_token(&mut v, Some("user_token_000000"));

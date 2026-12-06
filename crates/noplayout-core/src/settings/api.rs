@@ -61,12 +61,15 @@ async fn snapshot(
         .into_response())
 }
 /// The `GET /settings` body for a peer: the document as saved from loopback, with the access
-/// token replaced by `{set}` otherwise (one home: `diagnostics::settings_for_export`).
+/// token replaced by `{set}` otherwise (one home: `diagnostics::settings_for_export`). The
+/// status (rejected files, backups, degraded steps) is redacted for every peer, as Health and
+/// the diagnostics bundle redact it (ADR 0125 §7, R1-11; review R-E finding 4).
 pub fn snapshot_for_peer(snapshot: &super::SettingsSnapshot, loopback: bool) -> Value {
     let mut v = serde_json::to_value(snapshot).unwrap_or(Value::Null);
     if !loopback {
         v["document"] = crate::diagnostics::settings_for_export(&snapshot.document);
     }
+    v["status"] = crate::diagnostics::settings_status_for_export(&snapshot.status);
     v
 }
 /// A PUT that sends `accessToken: {set: true}` (the shape a LAN peer read) keeps the stored
