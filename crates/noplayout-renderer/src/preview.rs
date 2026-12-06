@@ -527,6 +527,10 @@ mod tests {
 
     /// ADR 0124 §1: the preview browser free-runs at 30 fps on CEF's timer and never takes an
     /// external begin-frame; CPU paints, transparent like the program browser.
+    /// macOS only: building `WindowInfo`/`BrowserSettings` links libcef's string functions (their
+    /// `CefString` fields), and the Linux/Windows test binaries run without libcef beside them
+    /// (CI: "libcef.so: cannot open shared object file"). macOS loads CEF at run time.
+    #[cfg(target_os = "macos")]
     #[test]
     fn preview_browser_is_30_fps_cpu_paint_without_external_begin_frames() {
         let w = window_info();
