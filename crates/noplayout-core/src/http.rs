@@ -2,6 +2,9 @@
 //! loopback-only internal routes (E-034: they need the per-launch token), and the M2 output
 //! routes: the monitor WebSocket, NDI "Check again", the test pattern and its embedded package.
 
+mod rebind;
+pub use rebind::{ListenerApplied, RebindableServer, RouterPublisher};
+
 use crate::TOKEN_HEADER;
 use crate::health::{Health, HealthState};
 use axum::extract::{ConnectInfo, Query, State};
