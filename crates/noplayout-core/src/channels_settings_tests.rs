@@ -177,6 +177,55 @@ async fn adapter_hold_remove_undo_replays_and_release_drops_committed_journal() 
     r.stop().await;
 }
 
+/// R3-2: a settings-driven remove is always held, so its dispose is skipped for undo; the
+/// committing release must journal the dispose, or the on-air file keeps the removed
+/// channel's graphics live for the round-2 restore prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn committed_held_removal_disposes_so_the_onair_file_has_no_live_instance() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    r.manager.add(r.spec("1")).await.unwrap();
+    r.manager.add(r.spec("2")).await.unwrap();
+    let mut ops = ManagerChannelOps::new(r.manager.clone()).await.unwrap();
+    let ch = r.bus.channel("2").unwrap();
+    ch.command(Command::Load {
+        layer: 1,
+        graphic_url: "/g".into(),
+        data: None,
+        cued: false,
+    })
+    .await
+    .unwrap();
+    ch.command(Command::Load {
+        layer: 2,
+        graphic_url: "/cue".into(),
+        data: None,
+        cued: true,
+    })
+    .await
+    .unwrap();
+    let file = r.root.join("onair.jsonl");
+    assert_eq!(crate::hostbus::onair::read(&file).unwrap().len(), 2);
+    ops.hold("2");
+    ops.remove("2").await.unwrap();
+    assert_eq!(
+        crate::hostbus::onair::read(&file).unwrap().len(),
+        2,
+        "held removal keeps the graphics for undo"
+    );
+    ops.release("2");
+    // Release's cleanup is actor-ordered before this barrier; the journal writer flushes per
+    // record, so the file is current once the actor has retired the channel.
+    r.manager.specs().await.unwrap();
+    assert!(r.bus.channel("2").is_none());
+    let live = crate::hostbus::onair::read(&file).unwrap();
+    assert!(
+        live.iter().all(|i| i.channel != "2"),
+        "removed channel still live in the on-air file: {live:?}"
+    );
+    r.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn adapter_count_is_synchronous_after_take_cue_and_dispose() {
     let _fork = crate::FORK_GUARD.read().await;

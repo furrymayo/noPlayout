@@ -291,6 +291,11 @@ impl Manager {
                 Msg::Release(id) => {
                     let held = self.held.lock().expect("channel holds").contains(&id);
                     if !held && !self.running.contains_key(&id) && self.owned.remove(&id) {
+                        // The held removal skipped its dispose so an undo could replay the
+                        // graphics; this commit is where they leave the on-air journal (R3-2).
+                        if let Err(e) = self.dispose_all(&id, &format!("Channel {id}")).await {
+                            tracing::error!(channel = %id, error = %e, "graphics of a removed channel were not disposed");
+                        }
                         self.context.bus.remove_channel(&id).await;
                     }
                 }
@@ -498,6 +503,30 @@ impl Manager {
         }
         Ok(Running { spec, tx, task })
     }
+    /// Journal a `Dispose` for every instance of the channel (a cut; `Command::Dispose` is
+    /// recorded at dispatch, no page needed). Used by an unheld remove and by the release
+    /// that commits a held one.
+    async fn dispose_all(&self, id: &str, name: &str) -> OpResult {
+        let Some(ch) = self.context.bus.channel(id) else {
+            return Ok(());
+        };
+        let view = ch
+            .inspect()
+            .await
+            .map_err(|e| ChannelOpError::new(name, "clearing graphics", e))?;
+        for i in view.instances {
+            ch.command(Command::Dispose {
+                target: if i.cued {
+                    Target::Cued
+                } else {
+                    Target::Layer(i.layer)
+                },
+            })
+            .await
+            .map_err(|e| ChannelOpError::new(name, "clearing graphics", e))?;
+        }
+        Ok(())
+    }
     fn clean_outputs(&self, id: &str) {
         self.context.bus.track_onair(id, None);
         self.context.monitor.remove_channel(id);
@@ -554,22 +583,8 @@ impl Manager {
             ));
         }
         let held = self.held.lock().expect("channel holds").contains(id);
-        if let Some(ch) = self.context.bus.channel(id).filter(|_| !held) {
-            let view = ch
-                .inspect()
-                .await
-                .map_err(|e| ChannelOpError::new(&name, "clearing graphics", e))?;
-            for i in view.instances {
-                ch.command(Command::Dispose {
-                    target: if i.cued {
-                        Target::Cued
-                    } else {
-                        Target::Layer(i.layer)
-                    },
-                })
-                .await
-                .map_err(|e| ChannelOpError::new(&name, "clearing graphics", e))?;
-            }
+        if !held {
+            self.dispose_all(id, &name).await?;
         }
         if let Some(r) = self.running.remove(id) {
             r.stop().await;

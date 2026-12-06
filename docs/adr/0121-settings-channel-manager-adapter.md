@@ -33,10 +33,13 @@ the saved document then differs from the running process set.
    action journal in the existing host-protocol Snapshot. The later playout package must refuse
    takes while `is_held()` is true; this adapter does not implement playout commands.
 4. Release clears the flag synchronously and queues retirement on the manager's bounded actor
-   mailbox. A channel still running keeps its journal. A removed channel loses its retained actor.
-   If the mailbox is full, a task awaits room rather than losing cleanup; ordinary queued releases
-   are ordered before following manager requests. Cleanup checks the current hold/running state
-   again, so it cannot retire a channel already acquired by the next transaction.
+   mailbox. A channel still running keeps its journal. A removed channel loses its retained actor:
+   the release first journals a `Dispose` for each of its instances (the cut the held removal
+   deferred for undo), so the on-air file no longer lists the removed channel's graphics as live,
+   then retires the bus actor. If the mailbox is full, a task awaits room rather than losing
+   cleanup; ordinary queued releases are ordered before following manager requests. Cleanup
+   checks the current hold/running state again, so it cannot retire a channel already acquired
+   by the next transaction.
 5. The manager's plain `ChannelOpError.message` passes through unchanged. Diagnostic errors stay
    in tracing; the adapter does not introduce filesystem paths or debug errors into UI copy.
 6. Harness detection uses one `channels::HARNESS_ENV_NAMES` list next to the unchanged M2 parser:
