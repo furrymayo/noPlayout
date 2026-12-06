@@ -236,6 +236,15 @@ says "supersedes".
 5. **History.** The 12-06 S7b (`20261206T134731Z`, kit m1-212) passed under the old rule and kept no
    receiver frames, so it cannot be re-judged; a fresh S7b on the fixed kit replaces it. S7a and the
    D-043 rows are untouched by this change.
+6. **Evidence.** Fresh S7b `20261206T214253Z` (kit m1-222 = b218ecc, engine default tc-pacer + pin 1,
+   Aqua, M2 mini): `s7b: exit 0`, `s7b-rejudge: exit 0`. K1, K2, K2g, K3a, K4 and cold restored 20/20
+   on the expected path, judged at the pair (t1 = max(FILL, KEY)); in 7 of 120 runs the KEY was the
+   later plane (by ≤ 1.5 ms). No FILL or KEY gap over 100 ms; outage max K1 38 / K2 99 / K2g 396 /
+   K3a 610 / K4 823 / cold 567 ms. K5 slow (300 ms FILL block) no failures, no output recycle; K5
+   stuck restored at 3105 ms, K6 at 1202 ms. The
+   kit's re-judge agrees with the record on every run, and re-running `s7b-rejudge` on the committed
+   redacted `s7b.json.gz` reproduces `s7b-rejudge.json` byte for byte
+   (`docs/spikes/results/m2-fixup-20261205/m2mini-20261206T214253Z-s7b-*`).
 
 ### R4: a withheld exception is re-judged strictly from the observations
 
