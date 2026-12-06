@@ -275,6 +275,7 @@ async fn preview_client_sees_state_frames_and_frames_turn_the_state_ok() {
     let tap = hub.listen("1").unwrap();
     tap.expect_token("output-token".into());
     tap.expect_token("renderer-token".into());
+    hub.set_preview_source("1", Some("renderer-token".into()));
     let (port, stop) = server(hub.clone()).await;
     let mut client = ws(port, "/ws/monitor/1/preview", Some(TOKEN))
         .await
@@ -310,10 +311,20 @@ async fn preview_client_sees_state_frames_and_frames_turn_the_state_ok() {
         next(&mut client, Duration::from_secs(5)).await.unwrap(),
         Message::Binary(jpeg(2).into())
     );
-    // Promotion: the supervisor says restarting while the client still owes a `next`; the
-    // state frame arrives once it asks, before the next picture.
-    hub.set_preview_state("1", PreviewState::Restarting);
+    // A cued item at rest paints once: the preview route never says `no_signal` (R-D2 #1).
     client.send(Message::Text(NEXT.into())).await.unwrap();
+    assert_eq!(
+        next(&mut client, Duration::from_millis(1500)).await,
+        None,
+        "no `no_signal` on the preview route, whatever the silence"
+    );
+    // Promotion: the supervisor says restarting and forgets the source; a frame still in
+    // flight from the promoted renderer is credited but neither stored nor turns the state
+    // back to `ok` (R-D2 #2).
+    hub.set_preview_state("1", PreviewState::Restarting);
+    hub.set_preview_source("1", None);
+    renderer.frame(3).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
     assert_eq!(
         next(&mut client, Duration::from_secs(5)).await.unwrap(),
         Message::Text(PreviewState::Restarting.frame().into())
@@ -322,6 +333,23 @@ async fn preview_client_sees_state_frames_and_frames_turn_the_state_ok() {
         next(&mut client, Duration::from_millis(1500)).await,
         None,
         "restarting: no `no_signal`, no stale picture"
+    );
+    assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+    // The replacement standby is named; its frame makes the preview ok again.
+    let replacement = Child::connect(&tap, "output-token", MonitorSource::Preview).await;
+    hub.set_preview_source("1", Some("output-token".into()));
+    replacement.frame(4).await;
+    assert_eq!(
+        replacement.credit().await,
+        Some(MonitorDown::Credit { n: 1 })
+    );
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Ok.frame().into())
+    );
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(4).into())
     );
     // The output's token still works on the same socket.
     let output = Child::connect(&tap, "output-token", MonitorSource::Program).await;
@@ -339,6 +367,7 @@ async fn a_preview_client_withholding_credit_gets_no_frames_and_never_blocks_the
     let tap = hub.listen("1").unwrap();
     tap.expect_token("output-token".into());
     tap.expect_token("renderer-token".into());
+    hub.set_preview_source("1", Some("renderer-token".into()));
     let (port, stop) = server(hub).await;
     let output = Child::connect(&tap, "output-token", MonitorSource::Program).await;
     let renderer = Child::connect(&tap, "renderer-token", MonitorSource::Preview).await;

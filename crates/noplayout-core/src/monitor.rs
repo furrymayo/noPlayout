@@ -16,7 +16,12 @@
 //! sent to `/ws/monitor/<ch>/preview` clients as a text frame: `{"state":"restarting"}` while
 //! no standby hosts a preview (start, rebuild after a promotion), `{"state":"ok"}` once frames
 //! flow again (set by the first published preview frame), `{"state":"unavailable"}` when the
-//! standby is off (`NOPLAYOUT_STANDBY=0`). The app shows UI.md §2.9 "Preview restarting…".
+//! standby is off (`NOPLAYOUT_STANDBY=0`). The app shows UI.md §2.9 "Preview restarting…". The
+//! state frames are the preview's only "no picture" reason: the preview route never sends
+//! `no_signal` (a cued item at rest paints once, by design). The supervisor also names the
+//! preview's source (the standby's launch token, [`Hub::set_preview_source`]); preview frames
+//! from any other child are dropped, credit returned, so a promoted renderer's last paint can
+//! never turn `restarting` back into `ok`.
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use interprocess::local_socket::ListenerOptions;
@@ -83,6 +88,9 @@ struct Cells {
     preview: Cell,
     /// The preview source's state (ADR 0124 §3).
     preview_state: watch::Sender<PreviewState>,
+    /// The launch token of the child whose preview frames count (the standby the supervisor
+    /// asked to open a preview); `None`: no preview source, every preview frame is dropped.
+    preview_source: RwLock<Option<String>>,
     listener: Option<tokio::task::AbortHandle>,
 }
 
@@ -92,6 +100,7 @@ impl Cells {
             program: watch::channel(None).0,
             preview: watch::channel(None).0,
             preview_state: watch::channel(PreviewState::default()).0,
+            preview_source: RwLock::new(None),
             listener: None,
         }
     }
@@ -232,15 +241,41 @@ impl Hub {
         Ok(tap)
     }
 
-    /// Store a frame as the newest of its source (tests and the child reader). A preview frame
-    /// also turns the preview state to `ok` ("frames flow again", ADR 0124 §3), unless the
-    /// standby is off, in which case the frame is a stray and not stored.
-    pub fn publish(&self, channel: &str, source: MonitorSource, frame: MonitorFrame) -> bool {
+    /// Store a frame as the newest of its source (the child reader and tests). `token` is the
+    /// sending child's launch token. A preview frame counts only from the preview source the
+    /// supervisor named ([`Hub::set_preview_source`]) and while the standby is not off; it then
+    /// also turns the preview state to `ok` ("frames flow again", ADR 0124 §3). Any other
+    /// preview frame (a promoted renderer's last paint, a retired standby's) is dropped: it is
+    /// not stored and cannot change the state. The caller still returns the credit.
+    pub fn publish(
+        &self,
+        channel: &str,
+        source: MonitorSource,
+        token: Option<&str>,
+        frame: MonitorFrame,
+    ) -> bool {
         let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
         let Some(cells) = cells.get(channel) else {
             return false;
         };
         if source == MonitorSource::Preview {
+            let from_source = {
+                let src = cells
+                    .preview_source
+                    .read()
+                    .unwrap_or_else(|p| p.into_inner());
+                match (src.as_deref(), token) {
+                    (Some(s), Some(t)) => crate::hostbus::state::token_eq(s, t),
+                    _ => false,
+                }
+            };
+            if !from_source {
+                tracing::debug!(
+                    channel,
+                    "preview frame from a child that is not the preview source: dropped"
+                );
+                return false;
+            }
             if *cells.preview_state.borrow() == PreviewState::Unavailable {
                 tracing::debug!(channel, "preview frame while the standby is off: dropped");
                 return false;
@@ -277,6 +312,21 @@ impl Hub {
         true
     }
 
+    /// Name the child whose frames are the channel's preview (ADR 0124 §3): the standby's
+    /// launch token when the supervisor sends it `OpenPreview`; `None` when that standby is
+    /// promoted, rebuilt or retired, so a frame still in flight from it is dropped.
+    pub fn set_preview_source(&self, channel: &str, token: Option<String>) -> bool {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        let Some(cells) = cells.get(channel) else {
+            return false;
+        };
+        *cells
+            .preview_source
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = token;
+        true
+    }
+
     /// The preview state as last set or observed; `None` for an unknown channel.
     pub fn preview_state(&self, channel: &str) -> Option<PreviewState> {
         let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
@@ -301,7 +351,7 @@ impl Hub {
     /// One child connection on the monitor socket: `Hello`, then frames, each answered with
     /// one credit as soon as it is stored.
     async fn serve_child(self, channel: String, stream: Stream, tap: Tap) {
-        let source = match read_monitor(&stream).await {
+        let (source, token) = match read_monitor(&stream).await {
             Ok(MonitorUp::Hello {
                 proto: version,
                 token,
@@ -320,7 +370,7 @@ impl Hub {
                     tracing::warn!(channel, "monitor connection refused: wrong launch token");
                     return;
                 }
-                source
+                (source, token)
             }
             Ok(other) => {
                 tracing::warn!(channel, ?other, "monitor connection refused: not a Hello");
@@ -335,7 +385,7 @@ impl Hub {
         loop {
             match read_monitor(&stream).await {
                 Ok(MonitorUp::Frame(f)) => {
-                    self.publish(&channel, source, f);
+                    self.publish(&channel, source, Some(&token), f);
                     if let Err(e) = write_monitor(&stream, &MonitorDown::Credit { n: 1 }).await {
                         tracing::debug!(channel, "monitor credit not sent: {e}");
                         return;
@@ -353,8 +403,9 @@ impl Hub {
     /// Serve one `/ws/monitor/<channel>/<source>` client (already authorised).
     ///
     /// Preview clients (ADR 0124 §3) also get the state as a text frame: the current one on
-    /// connect and every change; while it is not `ok` no `no_signal` is sent (the state says
-    /// why there is no picture). Program clients see no state frames (unchanged M2 contract).
+    /// connect and every change, and never `no_signal` (the state frames are the preview's only
+    /// "no picture" reason; a cued item at rest paints once). Program clients see no state
+    /// frames and keep the M2 `no_signal` contract unchanged.
     pub async fn serve_ws(self, channel: String, source: MonitorSource, mut socket: WebSocket) {
         let Some(mut rx) = self.subscribe(&channel, source) else {
             let _ = socket
@@ -428,11 +479,11 @@ impl Hub {
                 }
                 continue;
             }
-            // Nothing new to send: no-signal after 1 s without a frame, else wait for one. A
-            // preview that is restarting or unavailable has said so; no `no_signal` on top.
+            // Nothing new to send: the program route says no-signal after 1 s without a frame,
+            // else waits for one. The preview route only ever says its state.
             let since = newest.as_ref().map_or(connected, |l| l.received);
             let silent = since.elapsed();
-            if state != PreviewState::Ok {
+            if source == MonitorSource::Preview {
                 tokio::select! {
                     r = rx.changed() => if r.is_err() { return },
                     r = state_rx.changed() => if r.is_err() { return } else { state_dirty = true },
@@ -510,11 +561,11 @@ mod tests {
         assert!(hub.subscribe("1", MonitorSource::Program).is_some());
         assert!(hub.subscribe("1", MonitorSource::Preview).is_some());
         assert!(hub.subscribe("2", MonitorSource::Program).is_none());
-        assert!(!hub.publish("2", MonitorSource::Program, frame(1)));
+        assert!(!hub.publish("2", MonitorSource::Program, None, frame(1)));
         let rx = hub.subscribe("1", MonitorSource::Program).unwrap();
         assert!(rx.borrow().is_none());
         for k in 1..=5 {
-            assert!(hub.publish("1", MonitorSource::Program, frame(k)));
+            assert!(hub.publish("1", MonitorSource::Program, None, frame(k)));
         }
         let l = rx.borrow().clone().unwrap();
         assert_eq!((l.frame.k, l.seq), (5, 5));
@@ -564,33 +615,52 @@ mod tests {
     }
 
     /// ADR 0124 §3: the preview state starts as `restarting`; the supervisor sets `restarting`
-    /// and `unavailable`; only a published preview frame makes it `ok`; frames while the standby
-    /// is off are dropped. The program source has no state.
+    /// and `unavailable`; only a published preview frame from the named preview source makes it
+    /// `ok`; frames from any other child, or while the standby is off, are dropped. The program
+    /// source has no state and no source check.
     #[test]
-    fn preview_state_follows_the_supervisor_and_the_frames() {
+    fn preview_state_follows_the_supervisor_and_the_source_frames() {
         let hub = Hub::new();
         assert_eq!(hub.preview_state("1"), None);
         assert!(!hub.set_preview_state("1", PreviewState::Ok));
+        assert!(!hub.set_preview_source("1", Some("sb".into())));
         hub.add_channel("1");
         assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
-        assert!(hub.publish("1", MonitorSource::Preview, frame(1)));
+        // No source named yet: a preview frame is a stray.
+        assert!(!hub.publish("1", MonitorSource::Preview, Some("sb"), frame(1)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+        assert!(hub.set_preview_source("1", Some("sb".into())));
+        assert!(
+            !hub.publish("1", MonitorSource::Preview, Some("old"), frame(1)),
+            "another child's preview frame is dropped"
+        );
+        assert!(!hub.publish("1", MonitorSource::Preview, None, frame(1)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+        assert!(hub.publish("1", MonitorSource::Preview, Some("sb"), frame(1)));
         assert_eq!(hub.preview_state("1"), Some(PreviewState::Ok));
+        // Promotion: the supervisor says restarting and forgets the source; the promoted
+        // renderer's last paint lands after that and changes nothing.
         assert!(hub.set_preview_state("1", PreviewState::Restarting));
+        assert!(hub.set_preview_source("1", None));
+        assert!(!hub.publish("1", MonitorSource::Preview, Some("sb"), frame(2)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
         assert!(
             hub.set_preview_state("1", PreviewState::Restarting),
             "the channel is known (an unchanged state is no error)"
         );
-        assert!(hub.publish("1", MonitorSource::Program, frame(2)));
+        assert!(hub.publish("1", MonitorSource::Program, Some("out"), frame(2)));
         assert_eq!(
             hub.preview_state("1"),
             Some(PreviewState::Restarting),
             "program frames say nothing about the preview"
         );
-        assert!(hub.publish("1", MonitorSource::Preview, frame(3)));
+        // The replacement standby is named: its frame makes the preview ok again.
+        hub.set_preview_source("1", Some("sb2".into()));
+        assert!(hub.publish("1", MonitorSource::Preview, Some("sb2"), frame(3)));
         assert_eq!(hub.preview_state("1"), Some(PreviewState::Ok));
         assert!(hub.set_preview_state("1", PreviewState::Unavailable));
         assert!(
-            !hub.publish("1", MonitorSource::Preview, frame(4)),
+            !hub.publish("1", MonitorSource::Preview, Some("sb2"), frame(4)),
             "a stray preview frame with the standby off is dropped"
         );
         assert_eq!(hub.preview_state("1"), Some(PreviewState::Unavailable));

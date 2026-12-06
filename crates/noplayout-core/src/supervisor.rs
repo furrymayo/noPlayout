@@ -637,6 +637,16 @@ impl Supervisor {
         }
     }
 
+    /// No standby hosts the preview any more (promotion, rebuild, retirement): the relay says
+    /// `restarting` and forgets the source, so a frame still in flight from that renderer is
+    /// dropped instead of turning the state back to `ok` (review R-D2 finding 2).
+    fn preview_restarting(&self) {
+        if let Some(hub) = &self.env.hub {
+            hub.set_preview_source(&self.env.channel, None);
+        }
+        self.set_preview_state(crate::monitor::PreviewState::Restarting);
+    }
+
     /// `Down::ConfigureOutput` (M2-D2): after the output's `Hello` and after every respawn.
     async fn configure_output(&self) {
         if let Some(out) = &self.output {
@@ -784,7 +794,7 @@ impl Supervisor {
                         Event::PreviewLoaded { .. } => s.preview.loaded = true,
                         Event::PreviewTerminated { .. } => {
                             s.preview.gone(now, PREVIEW_RETRY);
-                            self.set_preview_state(crate::monitor::PreviewState::Restarting);
+                            self.preview_restarting();
                         }
                         Event::PreviewFailed { .. } => s.preview.gone(now, PREVIEW_RETRY_FAILED),
                         Event::PreviewClosed => s.preview = PreviewLife::default(),
@@ -1077,6 +1087,10 @@ impl Supervisor {
                     // renderer answers PreviewLoaded (or PreviewFailed); frames turn the
                     // monitor's state to `ok`.
                     s.preview.asked(now);
+                    let token = s.handle.hello.token().to_owned();
+                    if let Some(hub) = &self.env.hub {
+                        hub.set_preview_source(&self.env.channel, Some(token));
+                    }
                     let send = s.handle.send(Down::OpenPreview).await;
                     tracing::info!(
                         inc = s.inc,
@@ -1113,7 +1127,7 @@ impl Supervisor {
             let _ = s.handle.kill().await;
             self.retire(s).await;
             // Its preview went with it (ADR 0124 §3).
-            self.set_preview_state(crate::monitor::PreviewState::Restarting);
+            self.preview_restarting();
         }
         self.start_standby();
     }
@@ -1194,7 +1208,7 @@ impl Supervisor {
             if let Err(e) = sb.handle.send(Down::ClosePreview).await {
                 tracing::warn!("ClosePreview to the standby: {e}");
             }
-            self.set_preview_state(crate::monitor::PreviewState::Restarting);
+            self.preview_restarting();
             if let Err(e) = sb.handle.send(Down::Role { active: true }).await {
                 tracing::warn!("Role{{active}} to the standby: {e}");
             }
@@ -1220,7 +1234,7 @@ impl Supervisor {
             }
             if let Some(sb) = self.standby.take() {
                 self.retire(sb).await;
-                self.set_preview_state(crate::monitor::PreviewState::Restarting);
+                self.preview_restarting();
             }
             let slot = failed.slot;
             self.retire(failed).await;

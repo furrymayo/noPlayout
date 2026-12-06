@@ -233,11 +233,24 @@ async fn promotion_closes_the_preview_before_role_active_and_the_replacement_reo
     // Collect the client's text frames while the replacement standby comes up.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let back = ["restarting".to_owned(), "ok".to_owned()];
+    // Which replacement standby had been asked for a preview when each `ok` arrived: the
+    // promoted renderer's in-flight frame (the fake sends one after ClosePreview) must not be
+    // what turned the state back to `ok` (R-D2 #2).
+    let mut ok_after_replacement_open = Vec::new();
     while tokio::time::Instant::now() < deadline && !states.ends_with(&back) {
         match tokio::time::timeout(Duration::from_millis(500), client.next()).await {
             Ok(Some(Ok(Message::Text(t)))) => {
                 let v: Value = serde_json::from_str(t.as_str()).unwrap();
-                states.push(v["state"].as_str().unwrap().to_owned());
+                let state = v["state"].as_str().unwrap().to_owned();
+                if state == "ok" {
+                    ok_after_replacement_open.push(r.log().iter().any(|v| {
+                        v["openPreview"] == true
+                            && v["pid"]
+                                .as_u64()
+                                .is_some_and(|p| p != u64::from(standby_pid))
+                    }));
+                }
+                states.push(state);
             }
             Ok(Some(Ok(Message::Binary(_)))) => {
                 client
@@ -253,6 +266,11 @@ async fn promotion_closes_the_preview_before_role_active_and_the_replacement_reo
         states,
         vec!["restarting", "ok"],
         "the client sees the preview restart and come back"
+    );
+    assert_eq!(
+        ok_after_replacement_open,
+        vec![true],
+        "`ok` came from the replacement standby's preview, not the promoted renderer's last frame"
     );
     let log = r.log();
     let promoted_recs: Vec<&Value> = log

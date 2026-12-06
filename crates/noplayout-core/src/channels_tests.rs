@@ -208,25 +208,38 @@ fn fake_preview_monitor(
         }
         let mut credits = proto::MONITOR_CREDITS;
         let mut k = 0u64;
+        let mut send_one = |k: u64, credits: &mut u32| -> bool {
+            *credits -= 1;
+            let frame = proto::MonitorUp::Frame(proto::MonitorFrame {
+                k,
+                width: 480,
+                height: 270,
+                jpeg: vec![0xff, 0xd8, k as u8, 0xff, 0xd9],
+            });
+            if proto::write_frame(&mut tx, &frame).is_err() {
+                return false;
+            }
+            match proto::read_frame::<_, proto::MonitorDown>(&mut rx) {
+                Ok(proto::MonitorDown::Credit { n }) => {
+                    *credits += n;
+                    true
+                }
+                Err(_) => false,
+            }
+        };
         while open.load(Ordering::Relaxed) {
             if credits > 0 {
                 k += 1;
-                credits -= 1;
-                let frame = proto::MonitorUp::Frame(proto::MonitorFrame {
-                    k,
-                    width: 480,
-                    height: 270,
-                    jpeg: vec![0xff, 0xd8, k as u8, 0xff, 0xd9],
-                });
-                if proto::write_frame(&mut tx, &frame).is_err() {
+                if !send_one(k, &mut credits) {
                     return;
-                }
-                match proto::read_frame::<_, proto::MonitorDown>(&mut rx) {
-                    Ok(proto::MonitorDown::Credit { n }) => credits += n,
-                    Err(_) => return,
                 }
             }
             std::thread::sleep(Duration::from_millis(200));
+        }
+        // Closed (ClosePreview or Role{active}): one paint was still in flight, as a real
+        // renderer's can be until CEF's on_before_close. The relay must drop it (R-D2 #2).
+        if credits > 0 {
+            send_one(k + 1, &mut credits);
         }
     })
 }
