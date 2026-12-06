@@ -230,6 +230,22 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
     let monitor = noplayout_core::monitor::Hub::new();
     let ui_token = std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty());
+    // ADR 0136 §2: an app that attaches later reads the launch token from `<data>/engine.token`
+    // (0600, removed when this guard drops at the end of `run`, so on every clean exit).
+    let _token_file = ui_token.as_deref().and_then(|t| {
+        match noplayout_core::instance::TokenFile::write(&data, t) {
+            Ok(f) => Some(f),
+            Err(e) => {
+                tracing::error!(error = %e, "cannot write the engine token file; an attaching app has no token");
+                None
+            }
+        }
+    });
+    if let Some(origin) = http::dev_origin() {
+        // ADR 0136 §4: a development origin widens the gate and CORS; never set in the kit or
+        // the app, so say so loudly.
+        tracing::warn!(%origin, "development origin admitted to the control API ({})", http::ENV_DEV_ORIGIN);
+    }
     let manager = ChannelManager::start(channels::Context {
         bus: bus.clone(),
         health: health.clone(),

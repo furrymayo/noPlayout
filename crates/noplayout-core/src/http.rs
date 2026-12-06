@@ -14,7 +14,8 @@ pub use problem::ApiProblem;
 #[cfg(test)]
 pub(crate) use rebind::refuse;
 pub use rebind::{
-    ListenerApplied, ListenerStatus, RebindableServer, RouterPublisher, gated, suggest_port,
+    ENV_DEV_ORIGIN, ListenerApplied, ListenerStatus, RebindableServer, RouterPublisher, dev_origin,
+    gated, suggest_port,
 };
 
 use crate::TOKEN_HEADER;
