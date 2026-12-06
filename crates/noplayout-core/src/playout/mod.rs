@@ -202,6 +202,17 @@ impl PlayoutHandle {
         self.ask(|r| Msg::EditData(item_id, field.to_owned(), value, r))
             .await
     }
+    /// Several fields of one item as ONE edit (`PATCH …/data`, M4-E; review R-E finding 2):
+    /// every field is validated before any is applied, so a refused patch changes nothing;
+    /// the result is one `Change`, one undo entry and one live-update tick. A single field
+    /// takes the typing path of [`Self::edit_data`].
+    pub async fn edit_data_many(
+        &self,
+        item_id: Uuid,
+        fields: Vec<(String, Option<Value>)>,
+    ) -> Result<Change, PlayoutError> {
+        self.ask(|r| Msg::EditDataMany(item_id, fields, r)).await
+    }
     pub async fn undo(&self) -> Result<Change, PlayoutError> {
         self.ask(Msg::Undo).await
     }

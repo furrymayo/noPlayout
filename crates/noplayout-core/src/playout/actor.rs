@@ -5,7 +5,7 @@
 //! truth (§2.14). Show file I/O runs on blocking threads; the autosave write posts its outcome
 //! back as a message.
 
-use super::error::{ErrorKind, PlayoutError, wording};
+use super::error::{ErrorKind, FieldError, PlayoutError, wording};
 use super::events::*;
 use super::files::{ShowFiles, ShowSummary};
 use super::graphics::{GraphicError, GraphicSource, ResolvedGraphic};
@@ -147,6 +147,7 @@ pub(super) enum Msg {
     Document(Reply<Show>),
     Edit(Edit, Reply<Change>),
     EditData(Uuid, String, Option<Value>, Reply<Change>),
+    EditDataMany(Uuid, Vec<(String, Option<Value>)>, Reply<Change>),
     Undo(Reply<Change>),
     Redo(Reply<Change>),
     UpdateNow(Uuid, Reply<Vec<ActionOutcome>>),
@@ -837,6 +838,9 @@ impl Actor {
             }
             Msg::EditData(item, field, value, reply) => {
                 let _ = reply.send(self.edit_data(item, field, value).await);
+            }
+            Msg::EditDataMany(item, fields, reply) => {
+                let _ = reply.send(self.edit_data_many(item, fields).await);
             }
             Msg::Undo(reply) => {
                 let _ = reply.send(self.undo_redo(false).await);
@@ -2221,6 +2225,57 @@ impl Actor {
         let change = self
             .show
             .edit_data_field(item, field, value, self.started.elapsed())?;
+        self.after_change(&before, &change).await;
+        Ok(change)
+    }
+
+    /// A merge patch of several fields as one edit (review R-E finding 2). Each field is
+    /// checked against the caps on its own (so the 422 names the field), then the merged
+    /// data as a whole; only then is the one `SetData` applied: one `Change`, one undo entry,
+    /// and `after_change` notes every changed key in one live-update tick.
+    async fn edit_data_many(
+        &mut self,
+        item: Uuid,
+        mut fields: Vec<(String, Option<Value>)>,
+    ) -> Result<Change, PlayoutError> {
+        if fields.len() == 1 {
+            let (field, value) = fields.remove(0);
+            return self.edit_data(item, field, value).await;
+        }
+        let current = self.item(item)?;
+        let mut data = current.data.clone();
+        let mut errors = vec![];
+        for (field, value) in fields {
+            if let Err(e) = self.capped(&Edit::PatchData {
+                item_id: item,
+                field: field.clone(),
+                value: value.clone(),
+            }) {
+                errors.push(FieldError {
+                    path: format!("/data/{field}"),
+                    message: e.message,
+                });
+                continue;
+            }
+            match value {
+                Some(v) => {
+                    data.insert(field, v);
+                }
+                None => {
+                    data.remove(&field);
+                }
+            }
+        }
+        if let Some(first) = errors.first() {
+            return Err(PlayoutError::invalid(first.message.clone()).with_fields(errors));
+        }
+        let edit = Edit::SetData {
+            item_id: item,
+            data,
+        };
+        self.capped(&edit)?;
+        let before = self.show.document().clone();
+        let change = self.show.apply(edit)?;
         self.after_change(&before, &change).await;
         Ok(change)
     }

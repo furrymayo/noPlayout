@@ -606,12 +606,13 @@ pub async fn item_cue(
     Ok(cue_response(playout(&state)?.cue(id).await?))
 }
 
-/// Partial data edit (JSON merge patch: a `null` removes the field). Live-update items send the
-/// change to air after 150 ms; others keep it pending.
+/// Partial data edit (JSON merge patch: a `null` removes the field), applied as ONE edit: every
+/// field is validated before any is applied (R-E finding 2). Live-update items send the change
+/// to air after 150 ms; others keep it pending.
 #[utoipa::path(patch, path = "/api/v1/rundown/items/{itemId}/data", tag = "rundown",
     params(("itemId" = String, Path, description = "Rundown item id (UUID)")),
     request_body(content = Object, description = "Top-level fields to set; null removes"),
-    responses((status = 200, description = "The last committed Change", body = Object),
+    responses((status = 200, description = "The committed Change", body = Object),
         (status = 404, body = ApiProblem), (status = 422, body = ApiProblem)))]
 pub async fn item_patch_data(
     State(state): State<Arc<ApiState>>,
@@ -620,16 +621,18 @@ pub async fn item_patch_data(
 ) -> ApiResult<Json<Value>> {
     let id = item_id(&id)?;
     let patch: Map<String, Value> = parse_body(&body(b)?)?;
-    let handle = playout(&state)?;
-    let mut last = None;
-    for (field, value) in patch {
-        let value = if value.is_null() { None } else { Some(value) };
-        last = Some(handle.edit_data(id, &field, value).await?);
+    if patch.is_empty() {
+        return Err(ApiProblem::invalid(wording::BODY_MISSING_FIELDS));
     }
-    match last {
-        Some(change) => Ok(Json(serde_json::to_value(change).unwrap_or(Value::Null))),
-        None => Err(ApiProblem::invalid(wording::BODY_MISSING_FIELDS)),
-    }
+    let fields = patch
+        .into_iter()
+        .map(|(field, value)| {
+            let value = if value.is_null() { None } else { Some(value) };
+            (field, value)
+        })
+        .collect();
+    let change = playout(&state)?.edit_data_many(id, fields).await?;
+    Ok(Json(serde_json::to_value(change).unwrap_or(Value::Null)))
 }
 
 /// Send an item's pending changes (Live updates off) to its on-air instances.

@@ -727,3 +727,84 @@ async fn restore_accept_answers_the_failed_list() {
     assert_eq!(r.body["failed"], json!([]));
     assert!(r.body["skipped"].is_array());
 }
+
+/// Review R-E finding 2: `PATCH …/data` is one edit. A patch whose second field fails
+/// validation leaves the first untouched, adds no undo entry and sends nothing; a valid
+/// two-field patch is one `Change`, one undo entry and one live update.
+#[tokio::test(flavor = "multi_thread")]
+async fn patch_data_is_atomic_across_fields() {
+    use crate::hostbus::wire::Method;
+    use crate::playout::{LIVE_UPDATE_DEBOUNCE, Selector};
+    let h = HttpRig::start().await;
+    let a = h
+        .rig
+        .add("Scorebug", &hash('a'), "1", 1, json!({"homeScore": 0}))
+        .await;
+    h.rig
+        .handle
+        .take(Selector::Item { item_id: a })
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    let updates = |page: &crate::playout::tests::rig::FakePage| {
+        page.methods()
+            .iter()
+            .filter(|m| **m == Method::UpdateAction)
+            .count()
+    };
+    let sent_before = updates(h.rig.page("1"));
+    // The second field alone pushes the item's data over the cap: the whole patch is refused.
+    let big = "x".repeat(crate::show::limits::MAX_ITEM_DATA_BYTES);
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/v1/rundown/items/{a}/data"),
+            Some(json!({"homeScore": 5, "notes": big})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{}", r.headers);
+    assert!(r.is_problem());
+    let doc = h.get("/api/v1/rundown").await;
+    assert_eq!(doc.body["items"][0]["data"], json!({"homeScore": 0}));
+    tokio::time::sleep(LIVE_UPDATE_DEBOUNCE * 2).await;
+    h.rig.settle().await;
+    assert_eq!(updates(h.rig.page("1")), sent_before, "nothing sent to air");
+    // Nothing was added to the undo journal: the next undo would remove the Add itself
+    // (refused because the item is on air, which proves what the top entry is).
+    let r = h.post("/api/v1/rundown/undo", None).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (409, "Undo would remove 1 Scorebug, which is on air."),
+        "{r:?}"
+    );
+    // A valid two-field patch: one Change, one undo entry, one merged live update.
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/v1/rundown/items/{a}/data"),
+            Some(json!({"homeScore": 7, "awayScore": 3})),
+        )
+        .await;
+    assert_eq!((r.status, r.body["kind"].as_str()), (200, Some("edit")));
+    assert_eq!(r.body["affectedItems"], json!([a]));
+    tokio::time::sleep(LIVE_UPDATE_DEBOUNCE * 2).await;
+    h.rig.settle().await;
+    assert_eq!(updates(h.rig.page("1")), sent_before + 1, "one live update");
+    let data = &h.rig.page("1").instance_on(1).unwrap().data;
+    assert_eq!(
+        (data["homeScore"].as_u64(), data["awayScore"].as_u64()),
+        (Some(7), Some(3))
+    );
+    let r = h.post("/api/v1/rundown/undo", None).await;
+    assert_eq!(
+        (r.status, r.body["kind"].as_str()),
+        (200, Some("undo")),
+        "{r:?}"
+    );
+    let doc = h.get("/api/v1/rundown").await;
+    assert_eq!(
+        doc.body["items"][0]["data"],
+        json!({"homeScore": 0}),
+        "one undo reverts both fields"
+    );
+}
