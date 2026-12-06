@@ -71,7 +71,15 @@ async fn preview_url_reaches_the_standby_only_and_opens_once_its_page_is_synced(
         "no OpenPreview within 15 s: {:?}",
         r.log()
     );
-    let log = r.log();
+    let log = r
+        .wait_log("Configure for both renderer slots", |log| {
+            ["a", "b"].iter().all(|slot| {
+                renderer_records(log, slot)
+                    .iter()
+                    .any(|v| v.get("inc").is_some())
+            })
+        })
+        .await;
     let active: Vec<_> = renderer_records(&log, "a");
     let standby: Vec<_> = renderer_records(&log, "b");
     let configure = |recs: &[&Value]| {
@@ -272,7 +280,18 @@ async fn promotion_closes_the_preview_before_role_active_and_the_replacement_reo
         vec![true],
         "`ok` came from the replacement standby's preview, not the promoted renderer's last frame"
     );
-    let log = r.log();
+    let log = r
+        .wait_log(
+            "ClosePreview and Role{active} for the promoted renderer",
+            |log| {
+                ["closePreview", "roleActive"].iter().all(|key| {
+                    log.iter().any(|v| {
+                        v["pid"].as_u64() == Some(u64::from(standby_pid)) && v[*key] == true
+                    })
+                })
+            },
+        )
+        .await;
     let promoted_recs: Vec<&Value> = log
         .iter()
         .filter(|v| v["pid"].as_u64() == Some(u64::from(standby_pid)))
@@ -430,7 +449,11 @@ async fn no_standby_means_the_preview_is_unavailable_and_health_says_off() {
         crate::recovery::StandbyEligibility::NotReady
     );
     let cfg = r
-        .log()
+        .wait_log(
+            "Configure for the active renderer without a standby",
+            |log| log.iter().any(|v| v.get("inc").is_some()),
+        )
+        .await
         .into_iter()
         .find(|v| v.get("inc").is_some())
         .unwrap();

@@ -128,6 +128,29 @@ impl Rig {
             .map(|s| serde_json::from_str(s).unwrap())
             .collect()
     }
+    /// Child launch/configure sends do not prove that the fake has logged them yet.
+    async fn wait_log(
+        &self,
+        expected: &str,
+        ready: impl Fn(&[serde_json::Value]) -> bool,
+    ) -> Vec<serde_json::Value> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let log = self.log();
+                if ready(&log) {
+                    break log;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "fake child log did not contain {expected} within 5 s; log so far: {:?}",
+                self.log()
+            )
+        })
+    }
     async fn stop(self) {
         self.manager.shutdown().await.unwrap();
         self.stop.notify_one();
@@ -591,7 +614,15 @@ async fn manager_restart_preserves_host_state_journal_and_reconfigures_new_outpu
         1,
         "cue is not on a layer"
     );
-    let old_pid = r.health.snapshot().output.pid;
+    let old_pid = r.health.snapshot().output.pid.expect("initial output pid");
+    r.wait_log("ConfigureOutput for the initial output", |log| {
+        log.iter().any(|v| {
+            v["role"] == "output"
+                && v["pid"].as_u64() == Some(u64::from(old_pid))
+                && v.get("config").is_some()
+        })
+    })
+    .await;
     s.format = crate::channelspec::FORMATS[1].1;
     s.layers = 12;
     r.manager.restart(s.clone()).await.unwrap();
@@ -603,10 +634,23 @@ async fn manager_restart_preserves_host_state_journal_and_reconfigures_new_outpu
             (&b.instance_id, b.generation, b.journal_len)
         );
     }
-    assert_ne!(r.health.snapshot().output.pid, old_pid);
+    let output_pid = r
+        .health
+        .snapshot()
+        .output
+        .pid
+        .expect("restarted output pid");
+    assert_ne!(output_pid, old_pid);
     assert_eq!(r.manager.specs().await.unwrap(), vec![s]);
     let outputs: Vec<_> = r
-        .log()
+        .wait_log("ConfigureOutput for the restarted output", |log| {
+            log.iter().any(|v| {
+                v["role"] == "output"
+                    && v["pid"].as_u64() == Some(u64::from(output_pid))
+                    && v.get("config").is_some()
+            })
+        })
+        .await
         .into_iter()
         .filter(|v| v["role"] == "output" && v.get("config").is_some())
         .collect();

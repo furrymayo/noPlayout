@@ -90,9 +90,33 @@ async fn restart_keeps_persisted_onair_entries_and_passes_new_rate_to_output() {
     expected[0].journal[0].1 = after[0].journal[0].1.clone();
     assert_eq!(after, expected);
     let expected = format!("--rate {}/{}", s.format.rate_num, s.format.rate_den);
-    assert!(r.log().iter().any(
-        |v| v["role"] == "output" && v["args"].as_str().is_some_and(|a| a.contains(&expected))
-    ));
+    let output_pid = r
+        .health
+        .snapshot()
+        .output
+        .pid
+        .expect("restarted output pid");
+    let log = r
+        .wait_log("launch arguments for the restarted output", |log| {
+            log.iter().any(|v| {
+                v["role"] == "output"
+                    && v["pid"].as_u64() == Some(u64::from(output_pid))
+                    && v.get("args").is_some()
+            })
+        })
+        .await;
+    let output = log
+        .iter()
+        .find(|v| {
+            v["role"] == "output"
+                && v["pid"].as_u64() == Some(u64::from(output_pid))
+                && v.get("args").is_some()
+        })
+        .unwrap();
+    assert!(
+        output["args"].as_str().unwrap().contains(&expected),
+        "restarted output arguments: {output}"
+    );
     r.stop().await;
 }
 
