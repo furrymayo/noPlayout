@@ -193,3 +193,64 @@ with its own `Instant`s and only reports. The rules, also in the module doc:
   one predicate, not a new flag.
 - `Spec` constructions in tests gained the two fields (mechanical; the output crate's detector tests
   pass `None`, the model rows in `tests.rs` pass 1920 × 1080 with `first_air: false`).
+
+## Amendment (re-review round 2, 2026-12-06): pair-arrival timing, re-judgeable S7b, strict offline re-judge
+
+Independent re-review t_8827e0ef of fd39c14 reproduced two synthetic oracle safety defects. Neither
+changes a historical verdict (every retained run passed or failed under its own oracle as reported);
+both could have produced a false PASS. This section is additive; Decisions 1–3 stand except where it
+says "supersedes".
+
+### R3: t1 is the restored pair's availability
+
+1. **Rule.** t1 is the **availability** of the first fresh, matched, correct pair after the picture
+   broke: `max(FILL arrival, arrival of the KEY with the same timecode and the same paint)`. A KEY
+   that arrives after its FILL moves t1 to the KEY's arrival; a KEY that leads its FILL never dates
+   t1 before the FILL. The 2 s stay (`STAY`) runs from that availability: every FILL frame arriving
+   until `t1 + 2 s` must pair correctly (same matching rule), and **both** planes must have data
+   through `t1 + 2 s`; a FILL whose KEY has not been seen yet (and no later-timecode KEY has either)
+   is undecided, never good; a FILL whose KEY is known missing (a later KEY has arrived) is a bad
+   pair. A future KEY never backdates restoration and never shortens the observation window.
+   Unchanged: the per-plane >100 ms gap rule over `[t0, t1 + stay]` with the open interval, the
+   K1 500 ms and K3a/K4 1000 ms fail lines, `recorded`/`provisional` labels.
+2. **Implementation (supersedes Decision 2 item 2's last sentence).** `judge_run` no longer feeds
+   `dump::outage_timed`; it carries the same fresh / continuity / held / wrong accounting itself
+   with the pair availability as the candidate time. S7a still uses `outage_timed` unchanged.
+   K5 stuck and K6 now restore through `judge_run` too (they used a FILL-only `outage_timed`).
+   Per-run JSON gains `t1FillMs` / `t1KeyMs` beside `outageMs` (the later of the two).
+3. **Re-judgeable evidence.** Each run (and the K5 stuck / K6 cases) keeps a bounded receiver excerpt
+   in `s7b.json` (`rx`: FILL `[arrivalNs, tc, a, b, probe]` from 0.5 s before t0 to `t1 + 3 s`, KEY
+   one second wider each side; decoded patches, timecodes and monotonic times only), and the summary
+   gains `judge.periodNs` / `judge.stayNs`. `noplayout-conformance s7b-rejudge FILE [--out FILE]`
+   re-runs `judge_run` and `series_verdict` from the excerpts, independently of the recorded
+   summary; results without excerpts are refused, and a run without its excerpt is never passed.
+4. **Tests** call the real `judge_run` / `rx_excerpt` / `rejudge` path: the reviewer's control
+   (continuous planes, KEY 700 ms behind: t1 at the KEY, ≈ 901 ms, K1 FAIL; the same run passes the
+   1000 ms line, a 900 ms lag fails it), a small KEY lag passes dated at the KEY, KEY leading FILL is
+   dated at the FILL, a FILL regression inside `[t1_pair, t1_pair + 2 s]` but after `t1_fill + 2 s`
+   breaks the candidate, one missing KEY inside the stay, delayed stale and wrong KEY, short tails on
+   either plane (including both planes ending after `t1_fill + 2 s` but before `t1_pair + 2 s`), the
+   excerpt round trip, and the offline re-judge (FAIL against a recorded FILL-dated "pass", refusal
+   without excerpts). RED: with the FILL-dated rule restored, 4 of the new tests fail; the reviewer's
+   `review_probe.rs` fails before and passes after (901.2 ms, FAIL).
+5. **History.** The 12-06 S7b (`20261206T134731Z`, kit m1-212) passed under the old rule and kept no
+   receiver frames, so it cannot be re-judged; a fresh S7b on the fixed kit replaces it. S7a and the
+   D-043 rows are untouched by this change.
+
+### R4: a withheld exception is re-judged strictly from the observations
+
+1. **`scripts/rejudge-d039.py`.** When the D-038 exception is withheld (geometry not exactly
+   1920 × 1080 or unknown or contradicting the label, mode, rate, `repeatBar: zero`, or a judge host
+   other than macOS arm64 via `--judge-host`), repeats, skips, the whole-row lag band and every step
+   error are recomputed as written in PLAN §5.5 from the report counters or `frames.csv`; the
+   report's own failure list is never kept for those four checks (bar-independent failures are).
+   Mode B fractional skips the report cannot decide fail closed (`skips?`). The genuine rows keep
+   their verdicts: D-043 Dec 5 run 3 PASS (0 repeats, 2.317 ms), Dec 6 PASS (partial, two repeats,
+   1.718 ms between events). `scripts/tests/test_rejudge_d039.py` runs under CI's unittest discover;
+   6 of its 11 tests fail against fd39c14's script.
+2. **Dump CLI identity.** `dump::geometry` returns `Empty | Uniform(w, h) | Mixed` over every FILL and
+   KEY line; `dump::row_identity` lets `--size` only confirm a uniform dump. It is refused when it
+   disagrees **or the dump is mixed**, and never stands in for an empty dump (strict). Supersedes
+   the gap in Decision 1 item 2, where `--size` stood in for an empty or mixed dump.
+   `crates/noplayout-oracle/tests/dump_identity_cli.rs` drives the real binary; 3 of its 5 tests fail
+   against fd39c14 (mixed HD/UHD + `--size 1920x1080` selected `d038FirstAir`, cap 3).
