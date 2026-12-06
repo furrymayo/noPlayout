@@ -2832,6 +2832,7 @@ dependencies = [
  "cef",
  "interprocess",
  "noplayout-frames",
+ "noplayout-pixels",
  "noplayout-proto",
 ]
 

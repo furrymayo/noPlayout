@@ -1,5 +1,6 @@
 import type { GraphicsAPI } from 'ograf';
 import { ServerClock } from './clock';
+import type { Presentation } from './loader';
 import type { Action, HostDown, HostUp, LoadParams, Method, Params, Snapshot, SnapshotLayer, Timestamp } from './protocol';
 
 export type Graphic = Pick<GraphicsAPI.Graphic, Method>;
@@ -12,6 +13,13 @@ export interface RuntimeAdapters {
   send(message: HostUp): void;
   create(params: LoadParams): Promise<CreatedGraphic>;
   now(): number;
+  /**
+   * `preview` (ADR 0124 §2): a cued load is played locally with `skipAnimation` once it has
+   * loaded, so the Preview monitor shows the item as it will look on air (XPression's preview).
+   * That instance's copy then differs from the program pages' by design, so the page reports
+   * none of its results; it stays a mirror and nothing commits. Default `program`.
+   */
+  presentation?: Presentation;
 }
 interface Outcome { statusCode: number; statusMessage?: string; currentStep?: number; payload?: unknown }
 interface Instance {
@@ -20,6 +28,8 @@ interface Instance {
   pending: Set<number>; unsettled: number; frontier: number;
   checkpointRequested: boolean; checkpointInFlight: boolean;
   currentStep?: number; atEnd: boolean; stateSeq: number; loadFailed: boolean;
+  /** Played locally by the preview presentation: its results are never reported. */
+  localPlayed: boolean;
 }
 class CheckpointRestoreError extends Error {
   constructor(readonly layer: SnapshotLayer) { super('Checkpoint restore failed'); }
@@ -159,6 +169,7 @@ export class HostRuntime {
       id, generation, layer: p.layer, cued: !!p.cued, alive: true, data: structuredClone(p.data ?? {}),
       ready: Promise.resolve({ statusCode: 200 }), pending: new Set(), unsettled: 0, frontier: 0,
       checkpointRequested: false, checkpointInFlight: false, atEnd: false, stateSeq: 0, loadFailed: false,
+      localPlayed: false,
     };
     this.instances.set(id, i);
     i.ready = this.bounded(i, async () => {
@@ -171,6 +182,12 @@ export class HostRuntime {
       return value;
     }, 10000).then((outcome) => {
       if (!ok(outcome)) { i.loadFailed = true; i.created?.surface.remove(); }
+      else if (i.cued && i.alive && this.adapters.presentation === 'preview') {
+        // Preview only (ADR 0124 §2): show the cued item at its first step. Local, never a
+        // sequenced action: no seq, no Result, and from here on this copy reports nothing.
+        i.localPlayed = true;
+        void this.invoke(i, 'playAction', { skipAnimation: true, v_noplayout: { ts, replay: false, serverNow: this.serverNow } });
+      }
       return outcome;
     });
     return i;
@@ -210,7 +227,7 @@ export class HostRuntime {
           if (a.method === 'playAction') { instance.currentStep = outcome.currentStep; instance.atEnd = outcome.currentStep === undefined; }
           if (a.method === 'stopAction') { instance.currentStep = undefined; instance.atEnd = true; }
         }
-        this.result(a, outcome, replay);
+        if (!instance.localPlayed) this.result(a, outcome, replay);
         this.checkpoint(instance);
       }
       return outcome;

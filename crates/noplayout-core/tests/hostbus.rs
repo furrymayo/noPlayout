@@ -62,6 +62,71 @@ fn ctl(port: u16, req: Ctl) -> tokio::task::JoinHandle<Value> {
     })
 }
 
+/// ADR 0124 §2: `/out/<ch>/preview` is the host runtime in role `preview` (a redirect to the
+/// built page); an unknown channel is 404. The page then registers token-less as a mirror.
+#[tokio::test(flavor = "multi_thread")]
+async fn out_preview_route_serves_the_host_runtime_in_role_preview() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let bus = HostBus::start(&["1"], TimeSource::new(), None, None);
+    let listener = http::bind(0).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stop = Arc::new(Notify::new());
+    let state = Arc::new(ApiState {
+        health: HealthState::new(),
+        library: None,
+        ui_token: None,
+        shutdown: stop.clone(),
+        hostbus: Some(bus.clone()),
+        host_dir: None,
+        faults: None,
+        monitor: None,
+        outputs: None,
+    });
+    let server = tokio::spawn(http::serve(listener, state, stop.clone()));
+    let get = |path: &'static str| async move {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        s.write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
+        let mut out = Vec::new();
+        s.read_to_end(&mut out).await.unwrap();
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    let ok = get("/out/1/preview").await;
+    assert!(ok.starts_with("HTTP/1.1 307"), "{ok}");
+    assert!(
+        ok.to_ascii_lowercase()
+            .contains("location: /host/renderer.html?channel=1&role=preview"),
+        "{ok}"
+    );
+    assert!(get("/out/2/preview").await.starts_with("HTTP/1.1 404"));
+    assert!(
+        get("/out/1/program").await.starts_with("HTTP/1.1 404"),
+        "M3's route"
+    );
+    // The page the redirect lands on registers as a mirror: no token, never authoritative.
+    let mut page = open(
+        port,
+        json!({"type":"Register","channel":"1","role":"preview","hostVersion":"0.0.1"}),
+    )
+    .await;
+    assert_eq!(next_json(&mut page).await["type"], "Snapshot");
+    let view = bus.channel("1").unwrap().inspect().await.unwrap();
+    assert_eq!(view.pages.len(), 1);
+    assert_eq!(
+        view.pages[0].role,
+        noplayout_core::hostbus::wire::Role::Preview
+    );
+    assert_eq!(view.pages[0].inc, None);
+    stop.notify_one();
+    let _ = server.await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn dynamic_channels_remove_routes_and_stop_retained_handles_without_touching_others() {
     let bus = HostBus::start(&["1"], TimeSource::new(), None, None);

@@ -143,6 +143,8 @@ pub struct PageState {
     pub actions: Vec<Action>,
     pub instances: HashMap<String, FakeInstance>,
     pub snapshots: usize,
+    /// The `lastSeq` of the latest Snapshot applied (replayed seqs are not in `actions`).
+    pub synced_seq: u64,
     /// Do not answer `stopAction`s (OUT's 5 s fallback).
     pub hold_stops: bool,
     /// Do not answer `playAction`s (a result still in flight).
@@ -288,6 +290,7 @@ impl FakePage {
                         let results = {
                             let mut s = state.lock().unwrap();
                             s.snapshots += 1;
+                            s.synced_seq = s.synced_seq.max(snap.last_seq);
                             s.instances.clear();
                             let mut replay = vec![];
                             for l in snap.layers.iter().chain(snap.cued.iter()) {
@@ -596,6 +599,36 @@ impl Rig {
             tokio::task::yield_now().await;
         }
         let _ = self.handle.snapshot().await;
+        let channels: Vec<String> = self.pages.keys().cloned().collect();
+        for ch in channels {
+            self.page_caught_up(&ch).await;
+        }
+    }
+
+    /// The barrier between the bus and the fake page: true once the page has received every
+    /// seq the bus dispatched on `ch` (a dispatched dispose empties the mirror before the page
+    /// has recorded it). A channel without a page is trivially caught up.
+    pub async fn page_caught_up(&self, ch: &str) -> bool {
+        let Some(page) = self.pages.get(ch) else {
+            return true;
+        };
+        for _ in 0..1000 {
+            let last = self.last_seq(ch).await;
+            let seen = {
+                let s = page.state();
+                s.actions
+                    .iter()
+                    .map(|a| a.seq)
+                    .max()
+                    .unwrap_or(0)
+                    .max(s.synced_seq)
+            };
+            if seen >= last {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        false
     }
 
     pub async fn last_seq(&self, ch: &str) -> u64 {
@@ -641,7 +674,8 @@ impl Rig {
     pub async fn wait_gone(&self, ch: &str, layer: u32) -> bool {
         for _ in 0..1000 {
             if self.on_layer(ch, layer).await.is_none() {
-                return true;
+                // The mirror drops the layer at dispatch; the page records the dispose later.
+                return self.page_caught_up(ch).await;
             }
             tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }

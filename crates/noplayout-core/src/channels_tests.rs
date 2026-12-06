@@ -6,6 +6,8 @@ mod contract_tests;
 mod error_tests;
 #[path = "channels_failure_tests.rs"]
 mod failure_tests;
+#[path = "channels_preview_tests.rs"]
+mod preview_tests;
 #[path = "channels_settings_tests.rs"]
 mod settings_tests;
 use crate::{health::HealthState, hostbus::HostBus, monitor::Hub, time::TimeSource};
@@ -18,6 +20,9 @@ struct Rig {
     health: HealthState,
     monitor: Hub,
     root: PathBuf,
+    /// The rig's loopback HTTP server (host WebSocket, monitor WebSocket), for fake pages.
+    port: u16,
+    stop: std::sync::Arc<tokio::sync::Notify>,
 }
 impl Rig {
     fn start() -> Self {
@@ -27,7 +32,9 @@ impl Rig {
         for role in ["output", "renderer"] {
             // Markers the tests drop into `root`: `fail-standby` (slot b exits 7),
             // `fail-channel-2` (channel 2's children exit 7), `hold-hello` (every child
-            // delays its Hello 3 s: a lifecycle step that blocks the manager actor).
+            // delays its Hello 3 s: a lifecycle step that blocks the manager actor),
+            // `fake-pages` (each fake renderer runs a program page on the host bus and, on
+            // `OpenPreview`, a preview page plus a preview monitor source; ADR 0124 tests).
             let script = format!(
                 "#!/bin/sh\nexport C0_FAKE_ROLE='{role}'\nexport C0_FAKE_LOG='{}'\nexport C0_FAKE_ARGS=\"$*\"\ncase \"$*\" in *'--slot b'*) test ! -f '{root}'/fail-standby || exit 7;; esac\ncase \"$*\" in *'--channel 2'*) test ! -f '{root}'/fail-channel-2 || exit 7;; esac\ntest ! -f '{root}'/hold-hello || sleep 3\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
                 root.join("events.jsonl").display(),
@@ -42,13 +49,32 @@ impl Rig {
         let bus = HostBus::start(&[], TimeSource::new(), Some(onair), None);
         let health = HealthState::new();
         let monitor = Hub::new();
+        // A real loopback server so fake pages can register on `/ws/host/<ch>` (the program
+        // URL the supervisor hands each fake renderer names this port).
+        let std_listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        std_listener.set_nonblocking(true).unwrap();
+        let port = std_listener.local_addr().unwrap().port();
+        let listener = tokio::net::TcpListener::from_std(std_listener).unwrap();
+        let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+        let state = std::sync::Arc::new(crate::http::ApiState {
+            health: health.clone(),
+            library: None,
+            ui_token: Some("rig".into()),
+            shutdown: stop.clone(),
+            hostbus: Some(bus.clone()),
+            host_dir: None,
+            faults: None,
+            monitor: Some(monitor.clone()),
+            outputs: None,
+        });
+        tokio::spawn(crate::http::serve(listener, state, stop.clone()));
         let manager = ChannelManager::start(Context {
             bus: bus.clone(),
             health: health.clone(),
             monitor: monitor.clone(),
             data: root.clone(),
             run: crate::new_token(),
-            port: 1,
+            port,
             rings: noplayout_frames::shm::Registry::new(root.join("rings.txt")),
             mode: proto::DriveMode::A,
             output_exe: root.join("output"),
@@ -60,6 +86,8 @@ impl Rig {
             health,
             monitor,
             root,
+            port,
+            stop,
         }
     }
     fn spec(&self, id: &str) -> ChannelSpec {
@@ -102,8 +130,142 @@ impl Rig {
     }
     async fn stop(self) {
         self.manager.shutdown().await.unwrap();
+        self.stop.notify_one();
         fs::remove_dir_all(&self.root).unwrap();
     }
+}
+
+/// A fake host page (ADR 0124 tests): registers on the rig's host bus with `role` (and the
+/// program identity when given), answers every `Snapshot` with `Synced`, every `Action` with a
+/// 200 `Result`, and beats every 100 ms with the newest applied seq. It never runs a graphic.
+/// Runs on its own thread with its own small runtime: the fake child's control loop is
+/// synchronous.
+fn fake_page(
+    port: u16,
+    channel: String,
+    role: &'static str,
+    identity: Option<(u64, String)>,
+    run: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::{Value, json};
+        use std::sync::atomic::Ordering;
+        use tokio_tungstenite::tungstenite::Message;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let url = format!("ws://127.0.0.1:{port}/ws/host/{channel}");
+            let Ok((mut ws, _)) = tokio_tungstenite::connect_async(url).await else {
+                return;
+            };
+            let mut reg = json!({"type":"Register","channel":channel,"role":role,"hostVersion":"0.0.1"});
+            if let Some((inc, token)) = identity {
+                reg["inc"] = json!(inc);
+                reg["token"] = json!(token);
+            }
+            if ws.send(Message::Text(reg.to_string().into())).await.is_err() {
+                return;
+            }
+            let mut applied = 0u64;
+            let mut n = 0u64;
+            let mut beats = tokio::time::interval(Duration::from_millis(100));
+            loop {
+                tokio::select! {
+                    _ = beats.tick() => {
+                        if !run.load(Ordering::Relaxed) { return; }
+                        n += 1;
+                        let beat = json!({"type":"Beat","n":n,"rafCount":n,"lagMs":1.0,"lastAppliedSeq":applied});
+                        if ws.send(Message::Text(beat.to_string().into())).await.is_err() { return; }
+                    }
+                    msg = ws.next() => {
+                        let Some(Ok(Message::Text(t))) = msg else { return };
+                        let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
+                        match v["type"].as_str() {
+                            Some("Snapshot") => {
+                                applied = applied.max(v["lastSeq"].as_u64().unwrap_or(0));
+                                let synced = json!({"type":"Synced","seq":applied});
+                                if ws.send(Message::Text(synced.to_string().into())).await.is_err() { return; }
+                            }
+                            Some("Action") => {
+                                let seq = v["seq"].as_u64().unwrap_or(0);
+                                applied = applied.max(seq);
+                                let mut result = json!({"type":"Result","seq":seq,"instanceId":v["instanceId"],
+                                    "generation":v["generation"],"statusCode":200});
+                                if v["method"] == "playAction" { result["currentStep"] = json!(0); }
+                                if ws.send(Message::Text(result.to_string().into())).await.is_err() { return; }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        });
+    })
+}
+
+/// A fake preview monitor source (ADR 0124 tests): `Hello{Preview}` on the channel's monitor
+/// socket with this launch's token, then one small frame every 200 ms while `open`, each
+/// paid for by a returned credit (so the engine's credit flow is exercised, not bypassed).
+fn fake_preview_monitor(
+    name: String,
+    token: String,
+    open: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        use interprocess::local_socket::{Stream, prelude::*};
+        use std::sync::atomic::Ordering;
+        let Ok(stream) = Stream::connect(proto::socket_name(&name).unwrap()) else {
+            return;
+        };
+        let mut tx = &stream;
+        let mut rx = &stream;
+        let hello = proto::MonitorUp::Hello {
+            proto: proto::PROTO_VERSION,
+            token,
+            source: proto::MonitorSource::Preview,
+        };
+        if proto::write_frame(&mut tx, &hello).is_err() {
+            return;
+        }
+        let mut credits = proto::MONITOR_CREDITS;
+        let mut k = 0u64;
+        let mut send_one = |k: u64, credits: &mut u32| -> bool {
+            *credits -= 1;
+            let frame = proto::MonitorUp::Frame(proto::MonitorFrame {
+                k,
+                width: 480,
+                height: 270,
+                jpeg: vec![0xff, 0xd8, k as u8, 0xff, 0xd9],
+            });
+            if proto::write_frame(&mut tx, &frame).is_err() {
+                return false;
+            }
+            match proto::read_frame::<_, proto::MonitorDown>(&mut rx) {
+                Ok(proto::MonitorDown::Credit { n }) => {
+                    *credits += n;
+                    true
+                }
+                Err(_) => false,
+            }
+        };
+        while open.load(Ordering::Relaxed) {
+            if credits > 0 {
+                k += 1;
+                if !send_one(k, &mut credits) {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        // Closed (ClosePreview or Role{active}): one paint was still in flight, as a real
+        // renderer's can be until CEF's on_before_close. The relay must drop it (R-D2 #2).
+        if credits > 0 {
+            send_one(k + 1, &mut credits);
+        }
+    })
 }
 
 #[test]
@@ -151,7 +313,16 @@ fn fake_child_process() {
         serde_json::json!({"pid":pid,"role":role,"args":std::env::var("C0_FAKE_ARGS").unwrap()}),
     );
     let mut current = None;
+    // `fake-pages` marker (ADR 0124 tests): run the pages a real renderer would.
+    let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
+    let root = log_path.parent().unwrap().to_path_buf();
+    let pages = root.join("fake-pages").exists();
+    let mut channel_and_port: Option<(String, u16)> = None;
+    let mut preview_open: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
+    let page_run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut order = 0u64;
     while let Ok(msg) = proto::read_frame::<_, Down>(&mut stream) {
+        order += 1;
         match msg {
             Down::Ping { seq } => proto::write_frame(
                 &mut stream,
@@ -217,13 +388,80 @@ fn fake_child_process() {
             Down::Configure(config) => {
                 record(
                     &mut log,
-                    serde_json::json!({"pid":pid,"role":role,"inc":config.page_inc,"format":config.format}),
+                    serde_json::json!({"pid":pid,"role":role,"inc":config.page_inc,"format":config.format,
+                        "previewUrl":config.preview_url,"active":config.active,"order":order}),
                 );
+                // The program URL names the rig's server: `http://127.0.0.1:<port>/host/…`.
+                let port = config
+                    .url
+                    .split(':')
+                    .nth(2)
+                    .and_then(|rest| rest.split('/').next())
+                    .and_then(|p| p.parse::<u16>().ok());
+                let channel = config
+                    .url
+                    .split("channel=")
+                    .nth(1)
+                    .and_then(|c| c.split('&').next())
+                    .map(str::to_owned);
+                if pages && let (Some(port), Some(ch)) = (port, channel) {
+                    channel_and_port = Some((ch.clone(), port));
+                    fake_page(
+                        port,
+                        ch,
+                        "program",
+                        Some((config.page_inc, config.page_token.clone())),
+                        page_run.clone(),
+                    );
+                }
+            }
+            Down::OpenPreview => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"openPreview":true,"order":order}),
+                );
+                if pages && let Some((ch, port)) = &channel_and_port {
+                    let open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                    fake_page(*port, ch.clone(), "preview", None, open.clone());
+                    if let Ok(name) = std::env::var(proto::ENV_MONITOR_NAME) {
+                        fake_preview_monitor(
+                            name,
+                            std::env::var(proto::ENV_IPC_TOKEN).unwrap(),
+                            open.clone(),
+                        );
+                    }
+                    preview_open = Some(open);
+                    proto::write_frame(
+                        &mut stream,
+                        &Up::Event(Event::PreviewLoaded { http_status: 200 }),
+                    )
+                    .unwrap();
+                }
+            }
+            Down::ClosePreview => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"closePreview":true,"order":order}),
+                );
+                if let Some(open) = preview_open.take() {
+                    open.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+                proto::write_frame(&mut stream, &Up::Event(Event::PreviewClosed)).unwrap();
+            }
+            Down::Role { active } => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"roleActive":active,"order":order}),
+                );
+                if active && let Some(open) = preview_open.take() {
+                    open.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
             }
             Down::Shutdown => break,
             _ => {}
         }
     }
+    page_run.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[tokio::test(flavor = "multi_thread")]

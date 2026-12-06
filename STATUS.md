@@ -92,6 +92,23 @@ on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's con
 count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
 warning (`TODO(M6)`), and anything on the mini.
 
+**D2 (preview browser, §2.14 CEF-page tests, Health recovery data; ADR 0124):** the standby
+renderer hosts the channel's preview browser (`/out/<ch>/preview`, a token-less mirror page that
+draws the cue slot alone over black, D-007) at 30 fps on CEF's own timer; its paints become
+480×270 JPEGs on the monitor socket under credits, at most one per 66 ms. The engine opens it once
+the standby's program page is `Synced`, sends `ClosePreview` before `Role{active}` at a promotion,
+and the preview monitor client gets state frames (`restarting` / `ok` / `unavailable`) for UI.md
+§2.9 "Preview restarting…". In role `preview` the page plays the cued item locally with
+`skipAnimation` so the monitor shows it as it will look on air, reporting none of that copy's
+results. Protocol 6 (a mixed install fails at `Hello`). Health
+`channels[].recovery` carries the standby state and eligibility, each instance's journal length
+and the lag of the three CEF pages. `cef_authority_*` (five `#[ignore]` tests, real CEF) pass on
+the dev Mac after `cargo xtask web` (the engine serves the pages from `web/dist/host`, which
+`cargo xtask bundle` does not rebuild; the harness refuses a dist older than `web/host`, since a
+page `Register` carries no protocol number and a stale host runs silently); budget numbers (release: +120 MB RSS, ≈ +4.5 % of a core with an animating cued
+graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). The timing path
+is untouched (no hunk in `noplayout-frames`, `cef_host.rs` or the output's per-frame code).
+
 **R (RossTalk-compatible listener, `m4/r-rosstalk`; ADR 0127):** `noplayout_core::rosstalk`
 replaces the disabled-only placeholder of ADR 0121 §10. Framing per connection (CRLF/LF/CR, CRLF
 one terminator even split across segments, 4 KiB line cap reported once and resynced, nothing
@@ -126,8 +143,8 @@ read "RossTalk TAKE refused: No item 12 in this show" with Health `rosstalk.last
 (section C stays provisional), `UNCUE`, a configurable GPI table, the UI's Remote control switch
 and Health presentation (later packages), and anything on the mini.
 
-Remaining: settings events are `TODO(M4-D)`; Health presentation is `TODO(M4-E)`. APIs, UI,
-preview browser and the mini acceptance runs are later packages. I1 does not complete M4.
+Remaining: settings events are `TODO(M4-D)`; Health presentation is `TODO(M4-E)`. APIs, UI and
+the mini acceptance runs are later packages. I1 does not complete M4.
 
 ## M2
 

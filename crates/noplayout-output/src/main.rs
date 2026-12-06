@@ -345,7 +345,9 @@ fn run() -> Result<ExitCode, String> {
                 Down::HangPage { .. }
                 | Down::HangUi { .. }
                 | Down::Configure(_)
-                | Down::Role { .. },
+                | Down::Role { .. }
+                | Down::OpenPreview
+                | Down::ClosePreview,
             ) => {
                 eprintln!("noplayout-output: renderer-only message ignored");
             }

@@ -277,6 +277,9 @@ pub struct ChannelHealth {
     pub standby: Option<crate::health::ChildHealth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supervisor: Option<serde_json::Value>,
+    /// The Health Recovery block (UI.md §6; ADR 0124 §5), from the channel's supervisor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<crate::health::RecoveryHealth>,
 }
 
 fn kind(k: SenderKind) -> SenderKindHealth {
@@ -480,6 +483,7 @@ impl ChannelOutputs {
             output: None,
             standby: None,
             supervisor: None,
+            recovery: None,
         }
     }
 }

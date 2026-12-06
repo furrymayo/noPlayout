@@ -91,6 +91,21 @@ impl Monitor {
         )
     }
 
+    /// One monitor frame from premultiplied BGRA that is already composited (the preview
+    /// browser paints the cue slot over the page's black background, D-007 / ADR 0124): no
+    /// checkerboard, the alpha byte is ignored, downscale and JPEG only. The cheapest path for
+    /// the standby renderer's non-real-time preview-monitor thread.
+    pub fn encode_opaque(
+        &mut self,
+        bgra: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<&[u8], MonitorError> {
+        let src = ImageRef::new(width, height, bgra, PixelType::U8x4)
+            .map_err(|e| MonitorError::Resize(e.to_string()))?;
+        self.resize_and_encode(&src)
+    }
+
     /// One monitor frame from a converted slot (any M2-D1 row): the fill plane with its alpha
     /// in the 4th byte or in a separate 1-bpp key, straight or premultiplied.
     pub fn encode_planes(
@@ -102,17 +117,32 @@ impl Monitor {
         composite(planes, width, height, &mut self.composite);
         let src = ImageRef::new(width, height, &self.composite, PixelType::U8x4)
             .map_err(|e| MonitorError::Resize(e.to_string()))?;
+        // The borrow of `self.composite` ends inside this call, so split the method.
+        let small = &mut self.small;
+        let resizer = &mut self.resizer;
+        let (w, h) = (self.width, self.height);
+        if small.width() != w || small.height() != h {
+            *small = Image::new(w, h, PixelType::U8x4);
+        }
+        resizer
+            .resize(&src, small, &resize_options())
+            .map_err(|e| MonitorError::Resize(e.to_string()))?;
+        self.encode_small()
+    }
+
+    /// Downscale `src` (opaque 4 bpp) into the monitor size and JPEG it.
+    fn resize_and_encode(&mut self, src: &ImageRef<'_>) -> Result<&[u8], MonitorError> {
         if self.small.width() != self.width || self.small.height() != self.height {
             self.small = Image::new(self.width, self.height, PixelType::U8x4);
         }
-        // The composite is opaque, so alpha needs no multiply/divide. Bilinear is plenty for
-        // a 4:1 monitor and about half the cost of Lanczos3.
-        let opts = ResizeOptions::new()
-            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-            .use_alpha(false);
         self.resizer
-            .resize(&src, &mut self.small, &opts)
+            .resize(src, &mut self.small, &resize_options())
             .map_err(|e| MonitorError::Resize(e.to_string()))?;
+        self.encode_small()
+    }
+
+    /// JPEG the downscaled frame in `self.small`.
+    fn encode_small(&mut self) -> Result<&[u8], MonitorError> {
         let (w, h) = (u16::try_from(self.width), u16::try_from(self.height));
         let (Ok(w), Ok(h)) = (w, h) else {
             return Err(MonitorError::TooLarge {
@@ -126,6 +156,15 @@ impl Monitor {
             .map_err(|e| MonitorError::Jpeg(e.to_string()))?;
         Ok(&self.jpeg)
     }
+}
+
+/// The one downscale rule for both monitor paths (program composite and opaque preview): the
+/// source is opaque, so alpha needs no multiply/divide; bilinear is plenty for a 4:1 monitor and
+/// about half the cost of Lanczos3.
+fn resize_options() -> ResizeOptions {
+    ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .use_alpha(false)
 }
 
 /// A converted slot as the monitor sees it: `fill` is BGRA/BGRX (4 bpp, packed); the alpha is
@@ -299,6 +338,48 @@ mod tests {
         // A second frame reuses the buffers and gives the same bytes.
         let first = jpeg.to_vec();
         assert_eq!(m.encode(&src, w, h).unwrap(), first.as_slice());
+    }
+
+    /// ADR 0124: the preview path has no checkerboard. A transparent (all-zero) source encodes
+    /// as black, not grey squares, and an opaque block lands where the program path puts it.
+    #[test]
+    fn opaque_encode_skips_the_checkerboard_and_keeps_the_monitor_size() {
+        let (w, h) = (1920u32, 1080u32);
+        let mut m = Monitor::new(480, 270, 80);
+        let clear = vec![0u8; (w * h * 4) as usize];
+        let black = m.encode_opaque(&clear, w, h).unwrap().to_vec();
+        assert_eq!(&black[..2], &[0xFF, 0xD8]);
+        assert_eq!(&black[black.len() - 2..], &[0xFF, 0xD9]);
+        let sof = black.windows(2).position(|p| p == [0xFF, 0xC0]).unwrap();
+        let hgt = u16::from_be_bytes([black[sof + 5], black[sof + 6]]);
+        let wid = u16::from_be_bytes([black[sof + 7], black[sof + 8]]);
+        assert_eq!((wid, hgt), (480, 270));
+        // The same transparent source through the program path is a checkerboard: a visibly
+        // larger JPEG than a flat black frame.
+        let checker = m.encode(&clear, w, h).unwrap().to_vec();
+        assert!(
+            checker.len() > black.len() * 2,
+            "checkerboard {} bytes vs black {} bytes",
+            checker.len(),
+            black.len()
+        );
+        // An opaque block encodes identically whether or not the alpha byte is set: the
+        // preview ignores alpha (the page is over black already).
+        let mut src = clear.clone();
+        for y in 400..680usize {
+            for x in 800..1120usize {
+                let i = (y * w as usize + x) * 4;
+                src[i..i + 4].copy_from_slice(&[200, 50, 20, 255]);
+            }
+        }
+        let with_alpha = m.encode_opaque(&src, w, h).unwrap().to_vec();
+        for px in src.as_chunks_mut::<4>().0 {
+            px[3] = 0;
+        }
+        assert_eq!(m.encode_opaque(&src, w, h).unwrap(), with_alpha.as_slice());
+        // Alternating paths share the buffers without disturbing each other.
+        assert_eq!(m.encode(&clear, w, h).unwrap(), checker.as_slice());
+        assert_eq!(m.encode_opaque(&clear, w, h).unwrap(), black.as_slice());
     }
 
     #[test]
