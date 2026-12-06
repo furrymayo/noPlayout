@@ -95,16 +95,22 @@ def parse_sender(path):
             if BLOCKED.search(line):
                 other.append((last, line.strip()[:160]))
     # Two renderers interleave; split the stats by the @ms stamp (one line a second each).
+    # Each line joins the stream whose last stamp is about one second before it AND whose paints
+    # counter (cumulative, monotonic per renderer) it continues most closely. Taking the first
+    # stream inside the 700–1300 ms window instead swapped the two renderers whenever their
+    # stamps sat < 300 ms apart (pin-0 row 20261206T013109Z: the standby's 10/s was reported as
+    # the active renderer's).
     streams = []
     for t, d in stats:
         at = d[12]
-        for s in streams:
-            if 700 < at - s["last"] < 1300:
-                s["rows"].append((t, d))
-                s["last"] = at
-                break
+        near = [s for s in streams if 700 < at - s["last"] < 1300 and d[0] >= s["paints"]]
+        if near:
+            s = min(near, key=lambda s: d[0] - s["paints"])
+            s["rows"].append((t, d))
+            s["last"] = at
+            s["paints"] = d[0]
         else:
-            streams.append({"last": at, "rows": [(t, d)]})
+            streams.append({"last": at, "paints": d[0], "rows": [(t, d)]})
     # The active one paints ~60/s, the standby ~10/s.
     def rate(s):
         r = s["rows"]

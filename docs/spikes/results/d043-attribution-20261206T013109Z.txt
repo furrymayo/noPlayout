@@ -1,0 +1,30 @@
+D-043 attribution, receiver <host>-20261206T013109Z-d043-receiver, sender <host>-20261206T013127Z-d043-sender
+
+1. Sender hold timeline (pacer 1 Hz lines where `held` grew; the active renderer's deltas for that second)
+   time (UTC)      slots   t+s    held  +   | renderer: paints  begin-frames  late max  pump max  deferred forced
+   01:32:41.186Z     312     4.2    1  +1  |  60       60          514 us   10000 us   +0      +0
+   01:33:36.658Z    3637    59.7    2  +1  |  60       60          517 us   10002 us   +0      +0
+   late begin-frame lines in the whole log: 0
+   blocked send / late lane wake / PaintStall / SenderStall lines: 0
+   late paint lines: 2 — slot 261 held x1 +0.40 ms; slot 3616 held x1 +0.50 ms
+   deferred-pump-carried-a-paint lines: 19 — 01:32:36.346Z 1 paint(s), deferred 10608 us, pump 2788 us; 01:33:05.247Z 1 paint(s), deferred 2674 us, pump 10000 us; 01:33:05.247Z 1 paint(s), deferred 6445 us, pump 10004 us; 01:33:20.932Z 1 paint(s), deferred 6337 us, pump 10000 us; 01:34:05.972Z 1 paint(s), deferred 6791 us, pump 10001 us; 01:34:20.649Z 1 paint(s), deferred 6851 us, pump 10000 us; 01:34:35.283Z 1 paint(s), deferred 5277 us, pump 10001 us; 01:35:20.366Z 1 paint(s), deferred 6366 us, pump 10003 us; 01:35:36.002Z 1 paint(s), deferred 6310 us, pump 10000 us; 01:36:21.014Z 1 paint(s), deferred 6631 us, pump 10001 us; 01:36:35.628Z 1 paint(s), deferred 4563 us, pump 10001 us; 01:38:20.496Z 1 paint(s), deferred 7585 us, pump 10001 us; 01:38:35.591Z 1 paint(s), deferred 6385 us, pump 10000 us; 01:38:35.591Z 1 paint(s), deferred 6907 us, pump 10001 us; 01:40:35.920Z 1 paint(s), deferred 6170 us, pump 10001 us; 01:40:35.920Z 1 paint(s), deferred 6694 us, pump 10006 us; 01:40:35.920Z 1 paint(s), deferred 6612 us, pump 10001 us; 01:42:35.072Z 1 paint(s), deferred 6637 us, pump 10000 us; 01:42:35.072Z 1 paint(s), deferred 6676 us, pump 10008 us
+
+2. Receiver events (report.json events[]) on the wall clock by the held frame's tcUs, matched to a sender hold increment within ±1.5 s
+   frame   tcUs (UTC)        held  catch-up      sender hold increment
+       68  01:32:40.305Z  x1                  held 1 (+1) at 01:32:41.186Z
+     3423  01:33:36.278Z  x1                  held 2 (+1) at 01:33:36.658Z
+   matched 2 of 2 events to a sender hold increment
+
+3. Event clusters and the beat
+   cluster frames 68–68: 1 events, 1 repeats, centroid 68 (t+1.1 s)
+   cluster frames 3423–3423: 1 events, 1 repeats, centroid 3423 (t+57.1 s)
+
+4. Arrival gaps (receiver) against the sender
+   sender NdiSenderStats receivers-count transitions over the whole run: 01:32:36.985Z Waiting 0; 01:32:38.036Z Sending 1; 01:42:40.498Z Waiting 0
+
+5. Cause table
+   (a) late paint: 2 of 2 repeats — every matched hold second shows the active renderer on time (no hold second(s) with forced pumps, late max > 2 ms or < 58 begin-frames); held ≈ superseded in the counters (the late paint was freed by the next one): the paint reached the ring after the cut-off.
+   (b) late pacer wake: 0 — pacer late max 4 us over the run, slots skipped 0.
+   (c) selector: 0 — mode A, cut-off fixed at T_k − 1 ms, no relock/burst.
+   receiver-side or network: 0 arrival gap(s), 1 unpaired skip(s), 0 tc error(s) — see §4.
+   unclassified: 0 event(s) without a sender hold increment within ±1.5 s.
