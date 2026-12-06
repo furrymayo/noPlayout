@@ -2465,12 +2465,15 @@ impl Actor {
     }
 
     fn save_done(&mut self, token: u64, show_id: Uuid, revision: u64, result: Result<(), String>) {
-        self.autosave.in_flight = None;
-        if show_id != self.show_id {
-            // A write of the previous show finishing late: nothing to track.
+        // Only the write this show has in flight counts; a previous show's or an already
+        // joined write (the flush waited for it) changes nothing (finding 7).
+        if self.autosave.in_flight.as_ref().map(|f| f.token) != Some(token) {
             return;
         }
-        let _ = token;
+        self.autosave.in_flight = None;
+        if show_id != self.show_id {
+            return;
+        }
         match result {
             Ok(()) => {
                 let was_failing = self.autosave.failing.take().is_some();
@@ -2494,11 +2497,20 @@ impl Actor {
     }
 
     /// Write the show if it has unsaved edits, waiting for the write (show switch, shutdown).
+    /// A write already in flight is waited for first, so two writes never race for the rename
+    /// and the newest revision is what the file holds (finding 7).
     async fn flush(&mut self) {
-        if !self.autosave.dirty
-            && self.autosave.in_flight.is_none()
-            && self.autosave.failing.is_none()
-        {
+        let mut in_flight_ok = None;
+        if let Some(mut f) = self.autosave.in_flight.take() {
+            in_flight_ok = Some(matches!((&mut f.done).await, Ok(Ok(()))));
+        }
+        let unsaved = self.autosave.dirty || self.autosave.failing.is_some();
+        if !unsaved && in_flight_ok != Some(false) {
+            if in_flight_ok == Some(true) {
+                self.autosave.failing = None;
+            }
+            self.autosave.due = None;
+            self.autosave.retry_at = None;
             return;
         }
         let bytes = ShowFiles::encode(self.show.document());
