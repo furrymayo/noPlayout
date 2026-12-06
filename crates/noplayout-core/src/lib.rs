@@ -19,6 +19,7 @@ pub mod logging;
 pub mod monitor;
 pub mod outputs;
 pub mod paths;
+pub mod playout;
 pub mod program;
 pub mod recovery;
 pub mod selftest;

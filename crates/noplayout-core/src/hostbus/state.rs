@@ -69,6 +69,16 @@ pub enum Target {
     Cued,
 }
 
+/// The rundown item a load came from (PLAN §2.7 `Instance.itemId`; ADR 0122 §5): journalled
+/// with the load so the cold-start restore offer can name "10 Scorebug" instead of the graphic.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadOrigin {
+    pub item_id: uuid::Uuid,
+    pub take_id: u16,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dispatched {
@@ -131,6 +141,7 @@ struct Inst {
     at_end: bool,
     checkpoint: Option<CheckpointRec>,
     recovery: ResolvedDeclaration,
+    origin: Option<LoadOrigin>,
 }
 
 #[derive(Debug)]
@@ -220,6 +231,8 @@ pub enum OnAirRecord {
         render_characteristics: Value,
         seq: u64,
         ts: Ts,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<LoadOrigin>,
     },
     Action {
         channel: String,
@@ -310,6 +323,8 @@ pub struct LayerView {
     pub current_step: Option<u64>,
     pub at_end: bool,
     pub journal_len: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<LoadOrigin>,
 }
 
 /// An action quarantined by K3b (§2.13.3): named on the On-air strip and in Health.
@@ -517,6 +532,7 @@ impl ChannelState {
                 current_step: i.current_step,
                 at_end: i.at_end,
                 journal_len: i.journal.len(),
+                origin: i.origin.clone(),
             })
             .collect();
         instances.sort_by_key(|i| (i.cued, i.layer));
@@ -618,6 +634,7 @@ impl ChannelState {
                     at_end,
                     checkpoint: r.checkpoint,
                     recovery,
+                    origin: r.origin,
                 },
             );
         }
@@ -1079,6 +1096,16 @@ impl ChannelState {
         cmd: Command,
         recovery: ResolvedDeclaration,
     ) -> Result<(Dispatched, Out), CmdError> {
+        self.dispatch_from(cmd, recovery, None)
+    }
+
+    /// `origin` names the rundown item a `Load` came from (ignored for other commands).
+    pub fn dispatch_from(
+        &mut self,
+        cmd: Command,
+        recovery: ResolvedDeclaration,
+        origin: Option<LoadOrigin>,
+    ) -> Result<(Dispatched, Out), CmdError> {
         let mut out = Out::default();
         let skip = |p: &mut Value, s: bool| {
             if s {
@@ -1137,6 +1164,7 @@ impl ChannelState {
                         at_end: false,
                         checkpoint: None,
                         recovery,
+                        origin,
                     },
                 );
                 let params = json!({
@@ -1251,6 +1279,7 @@ impl ChannelState {
                 render_characteristics: inst.render_characteristics.clone(),
                 seq,
                 ts: ts.clone(),
+                origin: inst.origin.clone(),
             }),
             Method::Dispose => {}
             _ => {

@@ -12,7 +12,8 @@ mod tests;
 use crate::time::TimeSource;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use state::{
-    ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, LayersView, Out,
+    ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, LayersView,
+    LoadOrigin, Out,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -47,6 +48,7 @@ enum Msg {
     Command(
         Command,
         crate::recovery::ResolvedDeclaration,
+        Option<LoadOrigin>,
         oneshot::Sender<Result<(Dispatched, oneshot::Receiver<PageResult>), CmdError>>,
     ),
     Register {
@@ -125,6 +127,15 @@ impl ChannelHandle {
         &self,
         cmd: Command,
     ) -> Result<(Dispatched, oneshot::Receiver<PageResult>), BusError> {
+        self.command_from(cmd, None).await
+    }
+
+    /// [`Self::command`] with the rundown item a `Load` came from, journalled with it.
+    pub async fn command_from(
+        &self,
+        cmd: Command,
+        origin: Option<LoadOrigin>,
+    ) -> Result<(Dispatched, oneshot::Receiver<PageResult>), BusError> {
         let declaration =
             if let (Command::Load { graphic_url, .. }, Some(library)) = (&cmd, &self.library) {
                 let library = library.clone();
@@ -136,7 +147,9 @@ impl ChannelHandle {
             } else {
                 Default::default()
             };
-        Ok(self.ask(|r| Msg::Command(cmd, declaration, r)).await??)
+        Ok(self
+            .ask(|r| Msg::Command(cmd, declaration, origin, r))
+            .await??)
     }
 
     pub async fn new_incarnation(&self, token: String) -> Result<u64, BusError> {
@@ -503,8 +516,8 @@ impl Actor {
 
     fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Command(cmd, declaration, reply) => {
-                match self.state.dispatch_with_recovery(cmd, declaration) {
+            Msg::Command(cmd, declaration, origin, reply) => {
+                match self.state.dispatch_from(cmd, declaration, origin) {
                     Ok((d, out)) => {
                         let (tx, rx) = oneshot::channel();
                         self.waiters.insert(d.seq, tx);

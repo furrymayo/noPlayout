@@ -1030,6 +1030,11 @@ fn restored(channel: &str) -> Vec<onair::RestoredInstance> {
                 ),
             ],
             checkpoint: None,
+            origin: Some(LoadOrigin {
+                item_id: uuid::Uuid::now_v7(),
+                take_id: 10,
+                name: "Scorebug".into(),
+            }),
         },
         onair::RestoredInstance {
             channel: channel.into(),
@@ -1044,6 +1049,7 @@ fn restored(channel: &str) -> Vec<onair::RestoredInstance> {
             load_ts: ts,
             journal: vec![],
             checkpoint: None,
+            origin: None,
         },
     ]
 }
@@ -1076,6 +1082,16 @@ fn seeding_rebuilds_instances_steps_and_data_and_continues_the_seq_space() {
     assert_eq!(a.pending, 0);
     assert_eq!(a.data, json!({"homeScore": 0, "name": "C"}));
     assert!(v.iter().any(|i| i.cued && i.layer == 11));
+    assert_eq!(
+        s.layers_view()
+            .instances
+            .iter()
+            .find(|i| i.layer == 10)
+            .and_then(|i| i.origin.as_ref())
+            .map(|o| o.take_id),
+        Some(10),
+        "the journal's origin names the item"
+    );
     assert_eq!(s.last_seq(), 10);
     assert_eq!(s.onair_count(), 1);
     // New work continues after the journal's seqs, with a generation past the seeded ones.

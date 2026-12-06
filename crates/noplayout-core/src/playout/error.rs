@@ -1,0 +1,179 @@
+//! One error shape for every `PlayoutHandle` method (ADR 0123 §1): a `kind` package E maps to
+//! an HTTP status without string matching, and a plain message in UI.md rev 4's words. Field
+//! errors (a custom action payload that fails its schema) ride along for the 422 body.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ErrorKind {
+    /// No such item, Take ID, show or running channel (404).
+    NotFound,
+    /// The engine's state refuses it: on air when it must be clear, last item, undo guard (409).
+    Conflict,
+    /// The request is malformed: reserved layer, unknown action, payload fails its schema (422).
+    Invalid,
+    /// The op needs an on-air instance and there is none (409 in E; UI.md §2.10 wording).
+    NotOnAir,
+    /// The channel is being changed by a settings transaction (409/503, E's choice).
+    Held,
+    /// The engine cannot take playout ops yet: the restore prompt is unanswered (409/503).
+    Busy,
+    /// Something the engine could not do: a channel that did not answer, a save that failed.
+    Failed,
+}
+
+/// One field of a payload or document that failed, by JSON path (`/points`).
+pub type FieldError = crate::show::ValidationError;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+#[error("{message}")]
+pub struct PlayoutError {
+    pub kind: ErrorKind,
+    pub message: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FieldError>,
+}
+
+impl PlayoutError {
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            fields: vec![],
+        }
+    }
+    pub fn with_fields(mut self, fields: Vec<FieldError>) -> Self {
+        self.fields = fields;
+        self
+    }
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::NotFound, message)
+    }
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Conflict, message)
+    }
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Invalid, message)
+    }
+    pub fn not_on_air(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::NotOnAir, message)
+    }
+    pub fn held(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Held, message)
+    }
+    pub fn busy(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Busy, message)
+    }
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Failed, message)
+    }
+}
+
+impl From<crate::show::ShowError> for PlayoutError {
+    fn from(e: crate::show::ShowError) -> Self {
+        use crate::show::ShowError as S;
+        let kind = match &e {
+            S::ItemNotFound(_) | S::GroupNotFound(_) | S::KeyNotFound(_) => ErrorKind::NotFound,
+            S::TakeIdTaken { .. } | S::TakeIdsExhausted => ErrorKind::Conflict,
+            S::InvalidPosition | S::Invalid(_) | S::InvalidRenumber => ErrorKind::Invalid,
+        };
+        let fields = match &e {
+            S::Invalid(errors) => errors.clone(),
+            _ => vec![],
+        };
+        Self::new(kind, e.message()).with_fields(fields)
+    }
+}
+
+/// User-facing words. UI.md rev 4 texts are quoted as written; the rest carry
+/// `// WORDING: Usopp to confirm`.
+pub mod wording {
+    /// UI.md §2.7 / §2.10, `{n}` is the Take ID.
+    pub const NO_ITEM_IN_SHOW: &str = "No item {n} in this show";
+    /// UI.md §2.10, `{item}` is "10 Scorebug".
+    pub const ITEM_NOT_ON_AIR: &str = "{item} isn't on air";
+    /// UI.md §2.5 (a rundown row whose graphic the library no longer has).
+    pub const GRAPHIC_MISSING: &str = "This graphic is no longer in the library.";
+    /// Package decision 3.
+    pub const CLEAR_BEFORE_OPEN: &str = "Clear the graphics on air before opening another show."; // WORDING: Usopp to confirm
+    /// Package decision 5.
+    pub const ANSWER_RESTORE_FIRST: &str = "Answer the restore prompt first."; // WORDING: Usopp to confirm
+    /// Package decision 7 (TAKE & ADVANCE at the last item; UI.md §2.2 "Disabled on the last item").
+    pub const LAST_ITEM: &str = "This is the last item."; // WORDING: Usopp to confirm
+    /// Package decision 12, `{n}` is the channel id.
+    pub const CHANNEL_HELD: &str = "Channel {n} is being changed. Try again in a moment."; // WORDING: Usopp to confirm
+    /// Package decision 12, `{n}` is the channel id.
+    pub const CHANNEL_NOT_RUNNING: &str = "Channel {n} isn't running."; // WORDING: Usopp to confirm
+    /// Package decision 11, `{item}` is "10 Scorebug"; `{op}` is Undo or Redo.
+    pub const UNDO_WOULD_REMOVE: &str = "{op} would remove {item}, which is on air."; // WORDING: Usopp to confirm
+    pub const UNDO_WOULD_CHANGE: &str = "{op} would change {item}, which is on air."; // WORDING: Usopp to confirm
+    pub const NOTHING_SELECTED: &str = "Nothing is selected."; // WORDING: Usopp to confirm
+    /// `{n}` is the channel id.
+    pub const NOTHING_CUED: &str = "Nothing is cued on Channel {n}."; // WORDING: Usopp to confirm
+    pub const NOTHING_ON_AIR: &str = "Nothing is on air."; // WORDING: Usopp to confirm
+    /// `{n}` channel id, `{layer}` layer number.
+    pub const NOTHING_ON_LAYER: &str = "Nothing is on air on Channel {n} · Layer {layer}."; // WORDING: Usopp to confirm
+    /// UI.md §2.3 "NEXT STEP disabled on the last step".
+    pub const LAST_STEP: &str = "This is the last step."; // WORDING: Usopp to confirm
+    pub const LAYER_RESERVED: &str = "Layer 999 is reserved for the test pattern."; // WORDING: Usopp to confirm
+    /// `{id}` is the action id.
+    pub const NO_SUCH_ACTION: &str = "This graphic has no action called {id}."; // WORDING: Usopp to confirm
+    pub const CHECK_FIELDS: &str = "Check the highlighted fields."; // WORDING: Usopp to confirm
+    pub const SHOW_NOT_FOUND: &str = "That show isn't in the shows folder."; // WORDING: Usopp to confirm
+    pub const SHOW_FILE_UNREADABLE: &str = "This show file can't be read."; // WORDING: Usopp to confirm
+    pub const SHOW_FILE_INVALID: &str = "This show file isn't a valid noPlayout show."; // WORDING: Usopp to confirm
+    pub const SHOW_NAME_EMPTY: &str = "Enter a show name."; // WORDING: Usopp to confirm
+    pub const SAVE_FAILED: &str = "The show couldn't be saved. noPlayout keeps trying."; // WORDING: Usopp to confirm
+    pub const CHANNEL_NOT_ANSWERING: &str = "The channel didn't answer. Try again."; // WORDING: Usopp to confirm
+    pub const ENGINE_NOT_ANSWERING: &str = "noPlayout didn't answer. Try again."; // WORDING: Usopp to confirm
+    pub const ENGINE_STOPPED: &str = "noPlayout has stopped."; // WORDING: Usopp to confirm
+    pub const NO_PENDING_CHANGES: &str = "There are no changes to send."; // WORDING: Usopp to confirm
+    pub const ACTIONS_UNKNOWN: &str = "This graphic's actions aren't known to noPlayout."; // WORDING: Usopp to confirm
+    /// Restore offer note for a channel that is not running, `{n}` channel id.
+    pub const CHANNEL_SKIPPED: &str = "Channel {n} isn't running, so its graphics can't come back."; // WORDING: Usopp to confirm
+    /// PLAN §2.13.2 Health warning above 50,000 journal entries; `{name}`, `{s}` seconds.
+    pub const RESTORE_WOULD_TAKE: &str = "Restoring {name} after a crash would take about {s} s";
+    /// Default show name at start (package decision 2).
+    pub const UNTITLED_SHOW: &str = "Untitled show";
+    /// On-air strip name of an instance not from the rundown (PLAN §2.9.1); `{name}` graphic name.
+    pub const API_INSTANCE: &str = "API: {name}";
+
+    pub fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
+        let mut s = template.to_owned();
+        for (k, v) in pairs {
+            s = s.replace(&format!("{{{k}}}"), v);
+        }
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_serialize_camel_case_and_show_errors_map_to_kinds() {
+        let e = PlayoutError::not_found(wording::fill(wording::NO_ITEM_IN_SHOW, &[("n", "47")]));
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["kind"], "notFound");
+        assert_eq!(v["message"], "No item 47 in this show");
+        assert!(v.get("fields").is_none());
+        let e: PlayoutError = crate::show::ShowError::Invalid(vec![FieldError {
+            path: "items[0].takeId".into(),
+            message: "Duplicate Take ID.".into(),
+        }])
+        .into();
+        assert_eq!(e.kind, ErrorKind::Invalid);
+        assert_eq!(e.fields.len(), 1);
+        let e: PlayoutError = crate::show::ShowError::ItemNotFound(uuid::Uuid::now_v7()).into();
+        assert_eq!(
+            (e.kind, e.message.as_str()),
+            (ErrorKind::NotFound, "Item not found.")
+        );
+        assert_eq!(
+            wording::fill(wording::ITEM_NOT_ON_AIR, &[("item", "10 Scorebug")]),
+            "10 Scorebug isn't on air"
+        );
+    }
+}
