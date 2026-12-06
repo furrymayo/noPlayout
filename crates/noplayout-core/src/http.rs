@@ -76,6 +76,7 @@ fn base_router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/library/{hash}/{*asset}", get(library_asset))
         .route("/host/{*asset}", get(host_asset))
+        .route("/out/{channel}/preview", get(preview_page))
         .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
         .route("/ws/host/{channel}", get(host_ws))
         .route("/ws/monitor/{channel}/{source}", get(monitor_ws))
@@ -90,6 +91,27 @@ fn base_router(state: Arc<ApiState>) -> Router {
 #[derive(Debug, Default, serde::Deserialize)]
 struct TokenQuery {
     token: Option<String>,
+}
+
+/// `/out/<channel>/preview` (PLAN §2.10.2 role page; ADR 0124 §2): the host runtime in role
+/// `preview`, which the standby renderer's preview browser loads. Served as a redirect to the
+/// built `renderer.html` so its relative assets resolve under `/host/`; a page that lands here
+/// registers token-less as a mirror (§2.14), never with authority. The other `/out/` roles are
+/// M3's (D-031). An unknown channel is 404.
+async fn preview_page(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(channel): axum::extract::Path<String>,
+) -> Result<axum::response::Redirect, StatusCode> {
+    let known = state
+        .hostbus
+        .as_ref()
+        .is_some_and(|bus| bus.channel(&channel).is_some());
+    if !known || !channel.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(axum::response::Redirect::temporary(&format!(
+        "/host/renderer.html?channel={channel}&role=preview"
+    )))
 }
 
 async fn monitor_ws(

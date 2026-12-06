@@ -179,6 +179,55 @@ pub struct Env {
     pub output_config: noplayout_proto::OutputConfig,
     /// Renderer executable selected once by the manager (also enables isolated test children).
     pub renderer_exe: PathBuf,
+    /// The channel's monitor socket (ADR 0124): each renderer connects to it for the preview
+    /// source; `None` sends no preview frames (unit tests, self-test).
+    pub monitor: Option<crate::monitor::Tap>,
+    /// The monitor relay, for the preview state (`restarting` / `unavailable`; `ok` comes from
+    /// the frames themselves).
+    pub hub: Option<crate::monitor::Hub>,
+}
+
+/// After `PreviewTerminated` the standby is asked for a new preview this much later.
+const PREVIEW_RETRY: Duration = Duration::from_secs(2);
+/// After `PreviewFailed` (CEF refused, or no URL) the next ask waits this long.
+const PREVIEW_RETRY_FAILED: Duration = Duration::from_secs(5);
+/// An `OpenPreview` with no `PreviewLoaded` this long after is asked again.
+const PREVIEW_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The preview browser's life in a standby renderer, as the engine drives it (ADR 0124 §3).
+#[derive(Debug, Default)]
+struct PreviewLife {
+    /// `OpenPreview` was sent at this time; `None`: not asked (or asked again later).
+    asked: Option<Instant>,
+    /// `PreviewLoaded` arrived for the current ask.
+    loaded: bool,
+    /// Do not ask before this (after a terminated or failed preview).
+    retry_at: Option<Instant>,
+}
+
+impl PreviewLife {
+    /// Whether to send `OpenPreview` now, given the program page is `Synced`.
+    fn due(&self, now: Instant) -> bool {
+        if self.retry_at.is_some_and(|t| now < t) {
+            return false;
+        }
+        match self.asked {
+            None => true,
+            Some(at) => !self.loaded && now.duration_since(at) >= PREVIEW_OPEN_TIMEOUT,
+        }
+    }
+
+    fn asked(&mut self, now: Instant) {
+        self.asked = Some(now);
+        self.loaded = false;
+        self.retry_at = None;
+    }
+
+    fn gone(&mut self, now: Instant, wait: Duration) {
+        self.asked = None;
+        self.loaded = false;
+        self.retry_at = Some(now + wait);
+    }
 }
 
 /// What woke the supervisor; pass it to [`Supervisor::handle`].
@@ -217,6 +266,8 @@ struct Renderer {
     /// D-028: its program page's first `PageLoaded` (or, if that event was lost, the first
     /// tick its page was registered on the bus). `None` = still starting.
     loaded_at: Option<Instant>,
+    /// The preview browser (standby only, ADR 0124).
+    preview: PreviewLife,
 }
 
 /// Display preserves the legacy diagnostic logs; settings callers use plain_reason only.
@@ -260,8 +311,8 @@ async fn launch(
                 cache.into_os_string(),
             ],
             env_remove: vec![],
-            // TODO(M3): the standby's preview tap (STATUS.md, "M2 (in progress)").
-            monitor: None,
+            // The channel's monitor socket, for the preview source (ADR 0124).
+            monitor: env.monitor.clone(),
         },
         health.clone(),
     )
@@ -298,6 +349,7 @@ async fn launch(
         slot,
         since: Instant::now(),
         loaded_at: None,
+        preview: PreviewLife::default(),
     })
 }
 
@@ -353,6 +405,8 @@ pub struct Supervisor {
     active: Option<Renderer>,
     standby: Option<Renderer>,
     standby_enabled: bool,
+    /// The last standby launch failed and no standby is up or starting (Health `failed`).
+    standby_failed: bool,
     /// A renderer being launched: `(slot, as active, task)`.
     pending: Option<(
         bool,
@@ -380,6 +434,17 @@ pub struct Supervisor {
 impl Supervisor {
     pub fn new(env: Env, health: HealthState, output: Option<ChildHandle>) -> Self {
         let standby_enabled = std::env::var(ENV_STANDBY).map_or(true, |v| v != "0");
+        Self::with_standby(env, health, output, standby_enabled)
+    }
+
+    /// [`Supervisor::new`] with the warm standby on or off explicitly (`NOPLAYOUT_STANDBY`
+    /// decides for the engine; tests of the no-standby path pass `false`).
+    pub fn with_standby(
+        env: Env,
+        health: HealthState,
+        output: Option<ChildHandle>,
+        standby_enabled: bool,
+    ) -> Self {
         let view = Arc::new(Mutex::new(View {
             standby_enabled,
             ..View::default()
@@ -400,6 +465,7 @@ impl Supervisor {
             active: None,
             standby: None,
             standby_enabled,
+            standby_failed: false,
             pending: None,
             last_promotion: None,
             cold_attempts: 0,
@@ -425,6 +491,12 @@ impl Supervisor {
 
     async fn start_inner(&mut self) -> Result<(), RendererStartError> {
         self.configure_output().await;
+        // ADR 0124 §3: no preview until a standby hosts one; none at all without a standby.
+        self.set_preview_state(if self.standby_enabled {
+            crate::monitor::PreviewState::Restarting
+        } else {
+            crate::monitor::PreviewState::Unavailable
+        });
         match launch(self.env.clone(), "a", true).await {
             Ok(r) => {
                 self.activate_output(&r).await;
@@ -557,6 +629,14 @@ impl Supervisor {
         self.pending = Some((false, tokio::spawn(launch(env, slot, false))));
     }
 
+    /// The preview monitor's state on the relay (ADR 0124 §3). `Ok` is never set here: the
+    /// relay sets it when preview frames arrive.
+    fn set_preview_state(&self, state: crate::monitor::PreviewState) {
+        if let Some(hub) = &self.env.hub {
+            hub.set_preview_state(&self.env.channel, state);
+        }
+    }
+
     /// `Down::ConfigureOutput` (M2-D2): after the output's `Hello` and after every respawn.
     async fn configure_output(&self) {
         if let Some(out) = &self.output {
@@ -671,6 +751,13 @@ impl Supervisor {
                         a.loaded_at.get_or_insert(now);
                     }
                 }
+                // A promoted standby's preview closing (the `ClosePreview` sent before its
+                // `Role{active}`) arrives here; an active never hosts a preview otherwise.
+                if let Some(a) = &mut self.active
+                    && matches!(ev, Event::PreviewClosed | Event::PreviewTerminated { .. })
+                {
+                    a.preview = PreviewLife::default();
+                }
                 log_event("active", ev);
             }
             Woke::ActiveEvent(None) => {
@@ -683,11 +770,25 @@ impl Supervisor {
                 self.drop_standby().await;
             }
             Woke::StandbyEvent(Some(ev)) => {
+                let now = Instant::now();
                 if matches!(ev, Event::PageLoaded { .. }) {
-                    let now = Instant::now();
                     self.page_load.loaded(now);
                     if let Some(s) = &mut self.standby {
                         s.loaded_at.get_or_insert(now);
+                    }
+                }
+                // The preview's life in the standby (ADR 0124 §3). It is not on air: a lost
+                // or refused preview is asked for again after a short wait, never a failure.
+                if let Some(s) = &mut self.standby {
+                    match &ev {
+                        Event::PreviewLoaded { .. } => s.preview.loaded = true,
+                        Event::PreviewTerminated { .. } => {
+                            s.preview.gone(now, PREVIEW_RETRY);
+                            self.set_preview_state(crate::monitor::PreviewState::Restarting);
+                        }
+                        Event::PreviewFailed { .. } => s.preview.gone(now, PREVIEW_RETRY_FAILED),
+                        Event::PreviewClosed => s.preview = PreviewLife::default(),
+                        _ => {}
                     }
                 }
                 log_event("standby", ev);
@@ -947,7 +1048,8 @@ impl Supervisor {
         self.check_standby(&view).await;
     }
 
-    /// The standby's health (rebuilt when unhealthy or diverged once) and the loop guard reset.
+    /// The standby's health (rebuilt when unhealthy or diverged once), its preview browser
+    /// (opened once its program page is `Synced`, ADR 0124 §3) and the loop guard reset.
     async fn check_standby(&mut self, view: &crate::hostbus::ChannelView) {
         let page = |inc: u64| view.pages.iter().find(|p| p.inc == Some(inc));
         if let Some(s) = &self.standby {
@@ -966,6 +1068,25 @@ impl Supervisor {
                 tracing::warn!(inc = s.inc, "the standby diverged; rebuilding it");
                 self.diverged_rebuilds += 1;
                 self.drop_standby().await;
+            } else if page(s.inc).is_some_and(|p| p.synced_seq.is_some()) {
+                let now = Instant::now();
+                if let Some(s) = &mut self.standby
+                    && s.preview.due(now)
+                {
+                    // The standby holds the channel's state: open its preview now. The
+                    // renderer answers PreviewLoaded (or PreviewFailed); frames turn the
+                    // monitor's state to `ok`.
+                    s.preview.asked(now);
+                    let send = s.handle.send(Down::OpenPreview).await;
+                    tracing::info!(
+                        inc = s.inc,
+                        ok = send.is_ok(),
+                        "opening the preview browser"
+                    );
+                    if let Err(e) = send {
+                        tracing::warn!("OpenPreview to the standby: {e}");
+                    }
+                }
             }
         }
         // Loop guard reset: a renderer that has been fine for the whole window.
@@ -991,6 +1112,8 @@ impl Supervisor {
         if let Some(s) = self.standby.take() {
             let _ = s.handle.kill().await;
             self.retire(s).await;
+            // Its preview went with it (ADR 0124 §3).
+            self.set_preview_state(crate::monitor::PreviewState::Restarting);
         }
         self.start_standby();
     }
@@ -1066,6 +1189,12 @@ impl Supervisor {
             // Warm promotion (§2.13.3).
             self.activate_output(&sb).await;
             record.switched_ms = Some(t0.elapsed().as_secs_f64() * 1e3);
+            // ADR 0124 §3: the new active closes its preview before its frame rate rises; the
+            // preview monitor shows "Preview restarting…" until the replacement standby has one.
+            if let Err(e) = sb.handle.send(Down::ClosePreview).await {
+                tracing::warn!("ClosePreview to the standby: {e}");
+            }
+            self.set_preview_state(crate::monitor::PreviewState::Restarting);
             if let Err(e) = sb.handle.send(Down::Role { active: true }).await {
                 tracing::warn!("Role{{active}} to the standby: {e}");
             }
@@ -1091,6 +1220,7 @@ impl Supervisor {
             }
             if let Some(sb) = self.standby.take() {
                 self.retire(sb).await;
+                self.set_preview_state(crate::monitor::PreviewState::Restarting);
             }
             let slot = failed.slot;
             self.retire(failed).await;
@@ -1332,6 +1462,7 @@ impl Supervisor {
                     slot = r.slot,
                     "standby renderer up; rebuilding"
                 );
+                self.standby_failed = false;
                 self.standby = Some(r);
             }
             Ok(Err(e)) => {
@@ -1346,6 +1477,9 @@ impl Supervisor {
     }
 
     fn after_launch_failure(&mut self, as_active: bool) {
+        if !as_active {
+            self.standby_failed = true;
+        }
         if as_active {
             if self.cold_attempts >= COLD_BACKOFF.len() {
                 self.view.lock().unwrap_or_else(|p| p.into_inner()).red = true;
@@ -1431,6 +1565,8 @@ impl Supervisor {
             self.active.as_ref().and_then(|r| read(&r.health)),
             self.standby.as_ref().and_then(|r| read(&r.health)),
         );
+        self.health
+            .publish_recovery(self.recovery_health(channel.as_ref(), eligibility));
         let mut v = self.view.lock().unwrap_or_else(|p| p.into_inner());
         v.active_inc = self.active.as_ref().map(|r| r.inc);
         v.active_pid = self.active.as_ref().and_then(|r| r.handle.pid);
@@ -1447,6 +1583,70 @@ impl Supervisor {
         v.bus = bus;
         if let Ok(json) = serde_json::to_value(&*v) {
             self.health.publish_supervisor(json);
+        }
+    }
+
+    /// The Health Recovery block (ADR 0124 §5): standby state, journal lengths and page lag,
+    /// read from the `inspect` view (counts only; no journal is cloned).
+    fn recovery_health(
+        &self,
+        view: Option<&crate::hostbus::ChannelView>,
+        eligibility: crate::recovery::StandbyEligibility,
+    ) -> crate::health::RecoveryHealth {
+        use crate::health::{InstanceRecovery, PageKind, PageLag, StandbyHealth, StandbyState};
+        let state = if !self.standby_enabled {
+            StandbyState::Off
+        } else if self.standby.is_some() && eligibility.promotable() {
+            StandbyState::Ready
+        } else if self.standby_failed && self.standby.is_none() && self.pending.is_none() {
+            StandbyState::Failed
+        } else {
+            StandbyState::Rebuilding
+        };
+        let active_inc = self.active.as_ref().map(|r| r.inc);
+        let standby_inc = self.standby.as_ref().map(|r| r.inc);
+        let (instances, pages) = match view {
+            None => (vec![], vec![]),
+            Some(v) => (
+                v.instances
+                    .iter()
+                    .map(|i| InstanceRecovery {
+                        instance_id: i.instance_id.clone(),
+                        generation: i.generation,
+                        layer: i.layer,
+                        cued: i.cued,
+                        journal_len: i.journal_len,
+                    })
+                    .collect(),
+                v.pages
+                    .iter()
+                    .filter_map(|p| {
+                        let page = match p.role {
+                            crate::hostbus::wire::Role::Program if p.inc == active_inc => {
+                                PageKind::ProgramActive
+                            }
+                            crate::hostbus::wire::Role::Program if p.inc == standby_inc => {
+                                PageKind::ProgramStandby
+                            }
+                            crate::hostbus::wire::Role::Preview => PageKind::Preview,
+                            // Web mirrors and the editor join in M3/M5 (D-031).
+                            _ => return None,
+                        };
+                        Some(PageLag {
+                            page,
+                            inc: p.inc,
+                            since_last_ms: p.beat_age_ms,
+                            lag_ms: p.lag_ms,
+                            behind_seq: v.last_seq.saturating_sub(p.last_applied_seq.unwrap_or(0)),
+                        })
+                    })
+                    .collect(),
+            ),
+        };
+        crate::health::RecoveryHealth {
+            standby: StandbyHealth { state, eligibility },
+            instances,
+            pages,
         }
     }
 

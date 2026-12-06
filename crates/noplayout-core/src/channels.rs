@@ -537,7 +537,7 @@ impl Manager {
             exe: c.output_exe.clone(),
             args,
             env_remove: vec![],
-            monitor: Some(tap),
+            monitor: Some(tap.clone()),
         };
         let health = c.health.channel_scope(&spec.id);
         let output = children::launch(output_spec.clone(), health.output())
@@ -584,6 +584,10 @@ impl Manager {
                 output: Some(output_spec),
                 output_config: spec.output.clone(),
                 renderer_exe: c.renderer_exe.clone(),
+                // ADR 0124: the renderers share the channel's monitor socket for the preview
+                // source, and the supervisor sets the preview state on the relay.
+                monitor: Some(tap),
+                hub: Some(c.monitor.clone()),
             },
             health,
             Some(output),

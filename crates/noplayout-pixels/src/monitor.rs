@@ -372,7 +372,7 @@ mod tests {
             }
         }
         let with_alpha = m.encode_opaque(&src, w, h).unwrap().to_vec();
-        for px in src.chunks_exact_mut(4) {
+        for px in src.as_chunks_mut::<4>().0 {
             px[3] = 0;
         }
         assert_eq!(m.encode_opaque(&src, w, h).unwrap(), with_alpha.as_slice());

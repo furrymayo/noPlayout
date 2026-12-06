@@ -51,6 +51,75 @@ impl ChildHealth {
     }
 }
 
+/// The Health "Recovery" block's data for one channel (UI.md §6, PLAN §7 M4 task 6, ADR 0124
+/// §5): the standby's state, each live instance's journal length (the cold-restore cost) and
+/// the lag of each CEF page. Built by the channel supervisor from the host-bus `inspect` view
+/// (journal lengths are counted there, never cloned) and published once per tick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryHealth {
+    pub standby: StandbyHealth,
+    pub instances: Vec<InstanceRecovery>,
+    pub pages: Vec<PageLag>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandbyHealth {
+    pub state: StandbyState,
+    /// §2.13.3a eligibility (`exact`, `ready-inexact`, `not-ready`); the detail behind `ready`.
+    pub eligibility: crate::recovery::StandbyEligibility,
+}
+
+/// UI.md §2.9 standby light, as the engine knows it: `ready` (promotable, exact or not),
+/// `rebuilding` (starting, replaying, or not yet eligible), `off` (`NOPLAYOUT_STANDBY=0`),
+/// `failed` (its last launch failed; the next heartbeat retries).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StandbyState {
+    Ready,
+    Rebuilding,
+    Off,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceRecovery {
+    pub instance_id: String,
+    pub generation: u64,
+    pub layer: u32,
+    pub cued: bool,
+    /// Journal entries a cold restore replays (UI.md §6 "1,284 actions").
+    pub journal_len: usize,
+}
+
+/// Which CEF page a lag row describes (UI.md §6 "Page lag: program · standby · preview").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PageKind {
+    ProgramActive,
+    ProgramStandby,
+    Preview,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageLag {
+    pub page: PageKind,
+    /// The renderer incarnation hosting the page (program pages; a preview registers without).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inc: Option<u64>,
+    /// Milliseconds since the page's last `Beat` (or its registration; §2.13.1 K3a reads it).
+    pub since_last_ms: u64,
+    /// The page's own `lagMs` from its last beat: receipt time minus the action's `ts`
+    /// (§4.3); `None` before the first beat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lag_ms: Option<f64>,
+    /// How many seqs the page's `lastAppliedSeq` is behind the bus's newest dispatched seq.
+    pub behind_seq: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineHealth {
     /// Always `running` when the engine answers.
@@ -85,6 +154,7 @@ struct ProcessScope {
     output: Arc<RwLock<ChildHealth>>,
     standby: Arc<RwLock<Option<ChildHealth>>>,
     supervisor: Arc<RwLock<Option<serde_json::Value>>>,
+    recovery: Arc<RwLock<Option<RecoveryHealth>>>,
 }
 
 /// Shared, cheaply cloned health state. Writers hold the lock only to copy small values.
@@ -95,6 +165,8 @@ pub struct HealthState {
     output: Arc<RwLock<ChildHealth>>,
     standby: Arc<RwLock<Option<ChildHealth>>>,
     supervisor: Arc<RwLock<Option<serde_json::Value>>>,
+    /// The channel's Recovery block (ADR 0124 §5), published by its supervisor.
+    recovery: Arc<RwLock<Option<RecoveryHealth>>>,
     outputs: Arc<RwLock<crate::outputs::OutputsHealth>>,
     scopes: Arc<RwLock<std::collections::BTreeMap<String, ProcessScope>>>,
 }
@@ -113,6 +185,7 @@ impl HealthState {
             output: Arc::new(RwLock::new(ChildHealth::starting())),
             standby: Arc::new(RwLock::new(None)),
             supervisor: Arc::new(RwLock::new(None)),
+            recovery: Arc::new(RwLock::new(None)),
             outputs: Arc::new(RwLock::new(Default::default())),
             scopes: Arc::new(RwLock::new(Default::default())),
         }
@@ -164,6 +237,7 @@ impl HealthState {
                     output: scoped.output.clone(),
                     standby: scoped.standby.clone(),
                     supervisor: scoped.supervisor.clone(),
+                    recovery: scoped.recovery.clone(),
                 },
             );
         scoped
@@ -180,6 +254,15 @@ impl HealthState {
             update(&self.output, |h| *h = ChildHealth::starting());
             *self.standby.write().unwrap_or_else(|p| p.into_inner()) = None;
             *self.supervisor.write().unwrap_or_else(|p| p.into_inner()) = None;
+            *self.recovery.write().unwrap_or_else(|p| p.into_inner()) = None;
+        }
+    }
+
+    /// The supervisor publishes its channel's Recovery block here (ADR 0124 §5).
+    pub fn publish_recovery(&self, r: RecoveryHealth) {
+        match self.recovery.write() {
+            Ok(mut s) => *s = Some(r),
+            Err(p) => *p.into_inner() = Some(r),
         }
     }
 
@@ -260,6 +343,7 @@ impl HealthState {
                     .read()
                     .unwrap_or_else(|p| p.into_inner())
                     .clone();
+                ch.recovery = s.recovery.read().unwrap_or_else(|p| p.into_inner()).clone();
             }
         }
         Health {

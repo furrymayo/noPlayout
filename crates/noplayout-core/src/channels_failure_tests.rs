@@ -248,6 +248,8 @@ async fn legacy_supervisor_start_keeps_cold_retry_after_initial_renderer_failure
             output: None,
             output_config: r.spec("1").output,
             renderer_exe: r.root.join("missing-renderer"),
+            monitor: None,
+            hub: None,
         },
         r.health.clone(),
         None,
