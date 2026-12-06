@@ -73,7 +73,8 @@ pub enum KeyAction {
     CueAndTake,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ValidationError {
     pub path: String,
     pub message: String,

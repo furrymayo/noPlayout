@@ -14,7 +14,8 @@ pub enum AssignmentRule {
 
 /// Insert below `after` within the named group. `None` means end of that block,
 /// not end of the entire show. Ungrouped items form the final block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Position {
     pub group_id: Option<Uuid>,
     pub after: Option<Uuid>,
@@ -29,7 +30,8 @@ impl Position {
 }
 
 /// Content for a new item. Identity, group and Take ID are assigned by the model.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ItemDraft {
     pub name: String,
     pub graphic: GraphicRef,
@@ -56,7 +58,10 @@ impl ItemDraft {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Wire shape: one object per edit, tagged by `op` (camelCase variant name) with camelCase
+/// fields, e.g. `{"op":"renameItem","itemId":"…","name":"Scorebug"}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Edit {
     Add {
         items: Vec<ItemDraft>,
@@ -92,8 +97,12 @@ pub enum Edit {
         replace: Option<String>,
         binding: TakeIdKey,
     },
-    RemoveTakeIdKey(String),
-    RenameShow(String),
+    RemoveTakeIdKey {
+        key: String,
+    },
+    RenameShow {
+        name: String,
+    },
     Delete {
         item_ids: Vec<Uuid>,
     },
@@ -113,10 +122,17 @@ pub enum Edit {
         item_id: Uuid,
         data: Map<String, Value>,
     },
-    /// Top-level field patch; `None` removes, `Some(Null)` stores JSON null.
+    /// Top-level field patch; `None` removes, `Some(Null)` stores JSON null. On the wire an
+    /// absent `value` removes and a present `value` (even `null`) is stored, so the two
+    /// stay distinct.
     PatchData {
         item_id: Uuid,
         field: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_value"
+        )]
         value: Option<Value>,
     },
     SetLiveUpdate {
@@ -127,12 +143,16 @@ pub enum Edit {
         item_id: Uuid,
         actions: Vec<String>,
     },
-    AddGroup(Group),
+    AddGroup {
+        group: Group,
+    },
     RenameGroup {
         group_id: Uuid,
         name: String,
     },
-    DeleteGroup(Uuid),
+    DeleteGroup {
+        group_id: Uuid,
+    },
     CollapseGroup {
         group_id: Uuid,
         collapsed: bool,
@@ -168,6 +188,19 @@ pub enum ShowError {
     KeyNotFound(String),
 }
 impl ShowError {
+    /// The camelCase variant name, the `kind` tag on the wire.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::TakeIdTaken { .. } => "takeIdTaken",
+            Self::TakeIdsExhausted => "takeIdsExhausted",
+            Self::ItemNotFound(_) => "itemNotFound",
+            Self::GroupNotFound(_) => "groupNotFound",
+            Self::InvalidPosition => "invalidPosition",
+            Self::Invalid(_) => "invalid",
+            Self::InvalidRenumber => "invalidRenumber",
+            Self::KeyNotFound(_) => "keyNotFound",
+        }
+    }
     pub fn message(&self) -> String {
         self.to_string()
     }
@@ -190,7 +223,44 @@ impl ShowError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A present `value` field, including JSON `null`, is a value to store (never a removal).
+fn present_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
+/// Serialize only: `kind` tag, the variant's camelCase fields, then the UI.md `message`
+/// and `options` so a client never formats an error itself.
+impl Serialize for ShowError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("kind", self.kind())?;
+        match self {
+            Self::TakeIdTaken {
+                number,
+                holder_item_id,
+                holder_name,
+                next_free,
+            } => {
+                map.serialize_entry("number", number)?;
+                map.serialize_entry("holderItemId", holder_item_id)?;
+                map.serialize_entry("holderName", holder_name)?;
+                map.serialize_entry("nextFree", next_free)?;
+            }
+            Self::ItemNotFound(id) => map.serialize_entry("itemId", id)?,
+            Self::GroupNotFound(id) => map.serialize_entry("groupId", id)?,
+            Self::Invalid(errors) => map.serialize_entry("errors", errors)?,
+            Self::KeyNotFound(key) => map.serialize_entry("key", key)?,
+            Self::TakeIdsExhausted | Self::InvalidPosition | Self::InvalidRenumber => {}
+        }
+        map.serialize_entry("message", &self.message())?;
+        map.serialize_entry("options", &self.options())?;
+        map.end()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ChangeKind {
     Edit,
     Undo,
@@ -202,7 +272,8 @@ pub enum ChangeKind {
 /// One committed transaction. Remaps are simultaneous old→new mappings, not sequential edits.
 /// Item sets compare by item id, never by rundown position: an insert near the top shifts
 /// every later item without affecting it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Change {
     pub revision: u64,
     pub kind: ChangeKind,
@@ -468,7 +539,7 @@ impl Rundown {
                     candidate.take_id_keys.push(binding);
                 }
             }
-            Edit::RemoveTakeIdKey(key) => {
+            Edit::RemoveTakeIdKey { key } => {
                 let i = key_index(&candidate, &key)?;
                 candidate.take_id_keys.remove(i);
             }
@@ -522,7 +593,7 @@ impl Rundown {
                 }
                 candidate.items.splice(index..index, items);
             }
-            Edit::RenameShow(name) => candidate.name = name,
+            Edit::RenameShow { name } => candidate.name = name,
             Edit::Delete { item_ids } => {
                 let ids = selected_ids(&candidate, &item_ids)?;
                 candidate.items.retain(|i| !ids.contains(&i.id));
@@ -581,7 +652,7 @@ impl Rundown {
                 let i = item_index(&candidate, item_id)?;
                 candidate.items[i].pinned_actions = actions;
             }
-            Edit::AddGroup(group) => candidate.groups.push(group),
+            Edit::AddGroup { group } => candidate.groups.push(group),
             Edit::RenameGroup { group_id, name } => {
                 let i = group_index(&candidate, group_id)?;
                 candidate.groups[i].name = name;
@@ -593,7 +664,7 @@ impl Rundown {
                 let i = group_index(&candidate, group_id)?;
                 candidate.groups[i].collapsed = collapsed;
             }
-            Edit::DeleteGroup(group_id) => {
+            Edit::DeleteGroup { group_id } => {
                 let i = group_index(&candidate, group_id)?;
                 candidate.groups.remove(i);
                 let (mut ungrouped, rest): (Vec<_>, Vec<_>) = candidate

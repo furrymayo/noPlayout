@@ -199,7 +199,9 @@ fn direct_batch_duplicates_and_invalid_content_leave_document_index_and_journal_
                 action: KeyAction::Cue,
             },
         },
-        Edit::RemoveTakeIdKey("missing".into()),
+        Edit::RemoveTakeIdKey {
+            key: "missing".into(),
+        },
         Edit::Move {
             item_ids: vec![before.items[0].id],
             position: Position::end(Some(Uuid::now_v7())),
@@ -341,7 +343,10 @@ fn undo_journal_stays_inside_the_byte_budget_on_a_realistic_show() {
     let snapshot_bytes = serde_json::to_vec(r.document()).unwrap().len();
     assert!(snapshot_bytes > 400 * 1024, "{snapshot_bytes}");
     for n in 0..250 {
-        r.apply(Edit::RenameShow(format!("{n}"))).unwrap();
+        r.apply(Edit::RenameShow {
+            name: format!("{n}"),
+        })
+        .unwrap();
     }
     let (depth, _) = r.history_depths();
     assert!(depth <= UNDO_DEPTH);

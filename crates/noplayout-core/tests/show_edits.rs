@@ -139,8 +139,8 @@ fn item_content_delete_and_group_operations_return_changes_and_preserve_invarian
         collapsed: false,
     };
     let g2 = group2.id;
-    r.apply(Edit::AddGroup(group)).unwrap();
-    r.apply(Edit::AddGroup(group2)).unwrap();
+    r.apply(Edit::AddGroup { group }).unwrap();
+    r.apply(Edit::AddGroup { group: group2 }).unwrap();
     r.apply(Edit::Move {
         item_ids: vec![a],
         position: Position::end(Some(g)),
@@ -157,7 +157,10 @@ fn item_content_delete_and_group_operations_return_changes_and_preserve_invarian
     })
     .unwrap();
     assert_eq!(r.document().items[0].id, b);
-    r.apply(Edit::RenameShow("Renamed".into())).unwrap();
+    r.apply(Edit::RenameShow {
+        name: "Renamed".into(),
+    })
+    .unwrap();
     r.apply(Edit::RenameItem {
         item_id: a,
         name: "New A".into(),
@@ -220,7 +223,7 @@ fn item_content_delete_and_group_operations_return_changes_and_preserve_invarian
         actions: vec![],
     })
     .unwrap();
-    let deleted = r.apply(Edit::DeleteGroup(g2)).unwrap();
+    let deleted = r.apply(Edit::DeleteGroup { group_id: g2 }).unwrap();
     assert!(deleted.affected_items.contains(&b));
     assert_eq!(r.document().items[0].id, a);
     assert_eq!(r.document().items[1].group_id, None);
@@ -285,7 +288,9 @@ fn multi_move_preserves_rundown_selection_order_and_bad_edits_are_atomic() {
             item_id: a,
             actions: vec!["x".into(), "x".into()],
         },
-        Edit::DeleteGroup(Uuid::now_v7()),
+        Edit::DeleteGroup {
+            group_id: Uuid::now_v7(),
+        },
         Edit::MoveGroup {
             group_id: Uuid::now_v7(),
             index: 0,
@@ -442,7 +447,7 @@ fn key_edits_swap_and_renumber_follow_numbers_with_a_nonmutating_preview() {
         },
     })
     .unwrap();
-    r.apply(Edit::RemoveTakeIdKey("F2".into())).unwrap();
+    r.apply(Edit::RemoveTakeIdKey { key: "F2".into() }).unwrap();
     assert_eq!(
         r.document()
             .take_id_keys
@@ -468,17 +473,21 @@ fn renumber_group_tens_hundreds_and_limits_are_atomic() {
     }
     let g = Uuid::now_v7();
     let g2 = Uuid::now_v7();
-    r.apply(Edit::AddGroup(Group {
-        id: g,
-        name: "G".into(),
-        collapsed: false,
-    }))
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g,
+            name: "G".into(),
+            collapsed: false,
+        },
+    })
     .unwrap();
-    r.apply(Edit::AddGroup(Group {
-        id: g2,
-        name: "G2".into(),
-        collapsed: false,
-    }))
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g2,
+            name: "G2".into(),
+            collapsed: false,
+        },
+    })
     .unwrap();
     let ids: Vec<_> = r.document().items.iter().map(|i| i.id).collect();
     r.apply(Edit::Move {
@@ -545,11 +554,13 @@ fn deleting_a_group_appends_its_items_after_existing_ungrouped_items() {
     let a = add(&mut r, "Grouped", None, AssignmentRule::HighestPlusOne);
     let b = add(&mut r, "Ungrouped", None, AssignmentRule::HighestPlusOne);
     let g = Uuid::now_v7();
-    r.apply(Edit::AddGroup(Group {
-        id: g,
-        name: "G".into(),
-        collapsed: false,
-    }))
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g,
+            name: "G".into(),
+            collapsed: false,
+        },
+    })
     .unwrap();
     r.apply(Edit::Move {
         item_ids: vec![a],
@@ -557,7 +568,7 @@ fn deleting_a_group_appends_its_items_after_existing_ungrouped_items() {
     })
     .unwrap();
     let before = r.document().clone();
-    r.apply(Edit::DeleteGroup(g)).unwrap();
+    r.apply(Edit::DeleteGroup { group_id: g }).unwrap();
     assert_eq!(
         r.document().items.iter().map(|i| i.id).collect::<Vec<_>>(),
         [b, a]
@@ -608,11 +619,13 @@ fn change_reports_content_changes_not_positional_shifts() {
     // Append: only the new item.
     let appended = add(&mut r, "Appended", None, AssignmentRule::HighestPlusOne);
     let g = Uuid::now_v7();
-    r.apply(Edit::AddGroup(Group {
-        id: g,
-        name: "Top".into(),
-        collapsed: false,
-    }))
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g,
+            name: "Top".into(),
+            collapsed: false,
+        },
+    })
     .unwrap();
     // Add into a new first group shifts every other item's position, not its content.
     let top = r

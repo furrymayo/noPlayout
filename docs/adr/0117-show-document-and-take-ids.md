@@ -33,8 +33,9 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    `Show::validate` collects all semantic errors: schema/id versions, duplicate owned ids and
    Take IDs, item/key numbers outside 1–9999, unknown groups, invalid group ordering, channel ids,
    layers outside 1–998 (999 is reserved), empty graphic versions, duplicate/empty pins and keys.
-   Missing Take ID key targets are valid. `Rundown::new` validates; the model exposes its document
-   immutably. Every edit stages a private candidate, validates and commits once, or changes
+   Missing Take ID key targets are valid. A duplicate JSON key in a hand-edited file resolves
+   last-wins (serde_json) before the unknown-field check; this is accepted and not reported.
+   `Rundown::new` validates; the model exposes its document immutably. Every edit stages a private candidate, validates and commits once, or changes
    nothing (document, revision, index, history). There is no unvalidated mutable document escape.
 4. **Rundown order.** `items` is rundown order. Items form contiguous blocks in `groups` order,
    followed by one ungrouped tail; empty groups are valid. `Position {group_id, after}` inserts
@@ -92,6 +93,16 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    `removed_items` are the items present before and absent afterwards, and `order_changed` is
    true when the rundown order of the items present both before and after differs; a top insert
    therefore affects one item, and a move within a group affects none.
+9. **Wire shapes.** The model's input and output types are the wire types for `/api/v1`,
+   `/ws/events` and Tauri IPC; no DTO layer re-describes them. `Position`, `ItemDraft`,
+   `ChangeKind`, `Change`, `RenumberScope` (`"show"` or `{"group": id}`), `GroupNumbering`,
+   `Renumber`, `RenumberPreview` and `ValidationError` derive serde in camelCase. `Edit` is one
+   object per edit, internally tagged by `op` (camelCase variant name) with camelCase fields,
+   e.g. `{"op":"renameItem","itemId":…,"name":"Scorebug"}`; every variant is a struct variant
+   except `renumber`, whose `Renumber` fields sit beside the tag. `patchData` omits `value` to
+   remove a field and stores a present `value`, even `null` (0118 §3). `ShowError` serializes
+   (never deserializes) as `kind` (camelCase variant), the variant's fields, then `message` and
+   `options` in the exact UI.md words, so clients never compose error text.
 
 ## Consequences
 
