@@ -94,8 +94,8 @@ async fn real_two_channels_from_settings_keep_renderer_origin_after_public_rebin
     ]) {
         command.env_remove(key);
     }
+    // Ordinary launch: no `--port` (an explicit `--port` selects harness mode, ADR 0121 §6/§8).
     let mut engine = command
-        .args(["--port", "0"]) // ordinary launch must use the document, not this harness port
         .env(noplayout_core::paths::ENV_DATA_DIR, &root)
         .env(
             noplayout_core::paths::ENV_HOST_DIR,
