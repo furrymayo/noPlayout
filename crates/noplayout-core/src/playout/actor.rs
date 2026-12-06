@@ -2467,10 +2467,14 @@ impl Actor {
             self.dispose_records(&live);
         }
         if write_now {
-            // The answer to "new show" / "save as" waits for the file: a listing that runs on
-            // another thread right after the reply must find it (PR #12, Windows CI).
             self.save_now();
-            self.wait_for_save().await;
+            // The answer to "new show" / "save as" waits for the file: a listing that runs on
+            // another thread right after the reply must find it (PR #12, Windows CI). Start-up
+            // does not wait: a slow disk must not hold the engine's start, and nothing lists
+            // the folder before the handle exists.
+            if !at_start {
+                self.wait_for_save().await;
+            }
         } else {
             // The `onAir` block went into the document; the debounce writes it.
             self.mark_dirty();
