@@ -55,11 +55,17 @@ async fn free_port() -> u16 {
         .port()
 }
 
+/// TCP connects and UDP is bound if either probe fails: Windows lets a loopback UDP bind
+/// coexist with a wildcard listener, so probe both loopback and wildcard addresses.
 async fn listening(port: u16) -> bool {
-    TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+    let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
         .await
-        .is_ok()
-        && UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await.is_err()
+        .is_ok();
+    let udp_loopback = UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await.is_err();
+    let udp_wildcard = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))
+        .await
+        .is_err();
+    tcp && (udp_loopback || udp_wildcard)
 }
 
 async fn open(fs: &FaultFs, doc: &Settings) -> (SettingsHandle, HealthState) {
