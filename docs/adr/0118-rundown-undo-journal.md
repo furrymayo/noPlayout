@@ -23,12 +23,12 @@ not require one Ctrl+Z per letter, and editor undo must never replay or roll bac
    would restore and `preview_undo` / `preview_redo` return the exact `Change` it would
    produce (same diff, next revision), all without mutating; the actor uses them to refuse a
    step before applying it, e.g. when `removed_items` names an on-air item.
-2. **Depth 200 and a 64 MiB structural budget.** At most 200 transactions are retained across
+2. **Depth 200 and a 16 MiB structural budget.** At most 200 transactions are retained across
    undo/redo, evicting the oldest when a new edit exceeds the limit. Snapshots are structurally
    shared: `Show.items` is `Vec<Arc<RundownItem>>` (the JSON shape is unchanged, a plain array),
    so a snapshot clone copies pointers and an edit replaces only the `Arc`s of the items it
    touched (copy-on-write through `Arc::make_mut`); entry N's `before` is entry N−1's `after`.
-   Beside `UNDO_DEPTH`, `UNDO_BYTES = 64 × 1024 × 1024` bounds what the undo stack owns: each
+   Beside `UNDO_DEPTH`, `UNDO_BYTES = 16 × 1024 × 1024` bounds what the undo stack owns: each
    snapshot is charged, once when created, the serialized size of the items whose `Arc` is not
    shared with its predecessor, plus 8 bytes per item and the serialized header (name, groups,
    data sources, keys); the oldest snapshot is charged in full, and when the oldest entry is
@@ -41,11 +41,12 @@ not require one Ctrl+Z per letter, and editor undo must never replay or roll bac
    serialized, ≈ 2 KB per item): before sharing, 200 edits of any kind cost ≈ 6.5 MB resident
    per entry (≈ 1.3 GB at depth 200). Now 200 single-field edits charge ≈ 7 KB each (1.4 MB
    total, ≈ 3 MB resident) and 200 show renames ≈ 5 KB each (≈ 1 MB resident), both at full
-   depth 200; 200 whole-show renumbers, which replace every item, settle at 108 entries,
-   63 MiB charged and ≈ 354 MB resident, because an in-memory item is about 5.6× its JSON size.
-   The budget is therefore a real bound on what edits newly own, but in resident terms it is
-   ≈ 6× the constant for whole-show edits; lowering `UNDO_BYTES` or charging a calibrated
-   in-memory factor is a one-line change if the D-021 memory gate needs it. Failed edits and
+   depth 200. Whole-show renumbers replace every item: under a first 64 MiB budget, 200 of them
+   settled at 108 entries, 63 MiB charged and ≈ 354 MB resident, because an in-memory item is
+   about 5.6× its JSON size. That is too much beside two channels of CEF renderers on the 8 GB
+   reference mini (D-021), so the budget is 16 MiB (franky, F1 review): whole-show renumbers keep
+   about 27 entries (≈ 90 MB resident) and ordinary edits are unaffected (full depth 200 at a few
+   MB). Charging a calibrated in-memory factor is the next step if the D-021 run needs more. Failed edits and
    noops do not record history, increment revision, or erase redo. A successful new mutation
    after undo clears redo.
 3. **Typing coalesces only through `edit_data_field`.** The actor supplies a monotonic elapsed

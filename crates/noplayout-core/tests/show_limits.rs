@@ -362,7 +362,7 @@ fn undo_journal_stays_inside_the_byte_budget_on_a_realistic_show() {
     );
     assert!(r.history_bytes() <= UNDO_BYTES, "{}", r.history_bytes());
     assert!(r.history_bytes() > UNDO_BYTES - 2 * snapshot_bytes);
-    assert!(depth >= 32, "budget evicts too aggressively: depth {depth}");
+    assert!(depth >= 24, "budget evicts too aggressively: depth {depth}");
     // Undo still reaches the oldest retained entry, and no further.
     for _ in 0..depth {
         assert!(r.undo().is_some());

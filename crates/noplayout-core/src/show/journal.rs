@@ -12,7 +12,7 @@ pub const UNDO_DEPTH: usize = 200;
 /// the items it does not share (by `Arc`) with its predecessor, plus `POINTER_BYTES` per item
 /// and its header; the oldest snapshot is charged in full. The newest entry is always kept,
 /// even when it alone is over budget.
-pub const UNDO_BYTES: usize = 64 * 1024 * 1024;
+pub const UNDO_BYTES: usize = 16 * 1024 * 1024;
 /// Fixed per-item charge for the pointer a snapshot holds to a shared item.
 const POINTER_BYTES: usize = 8;
 pub const DATA_COALESCE_WINDOW: Duration = Duration::from_millis(500);

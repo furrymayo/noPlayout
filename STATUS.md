@@ -54,6 +54,16 @@ channel needs the 428 confirmation (wording pending Usopp); `--port` alone selec
 WebSocket work with an access token set (ADR 0115); "This computer only" survives a host without
 IPv6. Left for later: R3-3 (PR #13 reconciliation), R3-4 (mini S7a), R3-8/9, R1-8, R1-11.
 
+**F1 fixes (show model, R2):** `Change` compares items by id and reports `removed_items` and
+`order_changed`. Undo snapshots are structurally shared (`Show.items` holds `Arc<RundownItem>`,
+JSON unchanged): an edit copies only the items it touches, and the journal charges each snapshot
+what it newly owns against a 16 MiB budget beside depth 200 (ADR 0118 §2). On a realistic
+300-item show, 200 single-field edits cost ≈ 3 MB resident (was ≈ 1.3 GB); whole-show renumbers
+keep about 27 entries. `peek_undo/redo` and `preview_undo/redo` let playout refuse an undo that
+would remove an on-air item. Model input/output types carry camelCase serde (ADR 0117 §9; `Edit`
+tagged by `op`); `ShowError` serializes with kind, UI.md message and options. Batch edits report
+the caller's `items[i]` path. Settings store `show::AssignmentRule` (same wire names).
+
 Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
 `TODO(M4-E)`; show persistence/service retains `TODO(M4-B)`. Playout, APIs, UI, preview browser
 and the mini acceptance runs are later packages. I1 does not complete M4.
