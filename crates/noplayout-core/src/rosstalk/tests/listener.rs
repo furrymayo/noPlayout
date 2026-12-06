@@ -295,6 +295,52 @@ async fn commands_before_the_playout_actor_exists_are_dropped_not_crashed() {
     listener.shutdown().await;
 }
 
+/// Review R-R finding 5: a same-port family switch stops the old sockets first; when the new
+/// bind fails and the old one cannot be rebound either, nothing listens, Health says `failed`
+/// and the running configuration is reported disabled so the next apply re-plans the step.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_double_bind_failure_on_a_family_switch_reports_the_listener_as_off_so_the_next_apply_replans()
+ {
+    let (rig, mut listener, addr) = listening_rig(Scope::Anyone).await;
+    let config = RossTalk {
+        enabled: true,
+        port: addr.port(),
+    };
+    listener.fail_next_binds(2);
+    let error = listener
+        .apply(config.clone(), Scope::Localhost)
+        .await
+        .err()
+        .expect("the switch fails");
+    assert!(
+        error.ends_with("The old listener couldn't be restored."),
+        "{error}"
+    );
+    assert!(listener.local_addr().is_none());
+    let h = rig.health.snapshot().rosstalk.unwrap();
+    assert_eq!((h.state.as_str(), h.port), ("failed", addr.port()));
+    assert!(h.reason.is_some());
+    assert_eq!(
+        listener.snapshot(),
+        Some(RossTalk {
+            enabled: false,
+            port: addr.port(),
+        })
+    );
+    // The same enabled document applies again (the store plans a step because running says
+    // off) and the listener comes back.
+    let lease = listener.apply(config, Scope::Localhost).await.unwrap();
+    listener.commit(lease);
+    assert_eq!(listener.local_addr().map(|a| a.port()), Some(addr.port()));
+    assert_eq!(rig.health.snapshot().rosstalk.unwrap().state, "listening");
+    let mut c = TcpStream::connect(addr).await.unwrap();
+    c.write_all(b"TAKE 12:0:1\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.on_layer("1", 1).await.is_some() })
+            .await
+    );
+}
+
 /// Wait until the listener closed `c`: a read returns EOF or an error (ADR 0127 §7/§8: a stop
 /// closes its clients at commit).
 async fn assert_closed_by_listener(c: &mut TcpStream) {

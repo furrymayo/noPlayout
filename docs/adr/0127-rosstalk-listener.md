@@ -99,14 +99,22 @@ and its channels by slot (ADR 0108), so the listener is a map from that grammar 
    same-port family switch closes the old sockets' clients before the new bind (§7). A port in
    use fails the apply with "Port N is in
    use by another program." (franky's text; UI.md §4 words the HTTP port's as "already used")
-   and the old listener keeps running. Off by default (D-010). Harness mode keeps RossTalk
+   and the old listener keeps running. If, on a same-port family switch, the new bind fails
+   and the old sockets cannot be rebound either, nothing listens: Health says `failed` with
+   the reason and the running configuration is reported as disabled, so the next apply of an
+   enabled document plans the step again instead of seeing it as already running. Off by
+   default (D-010). Harness mode keeps RossTalk
    steps as before (the harness filter excludes listener and channel steps only).
 9. **Health** gains `rosstalk: {enabled, port, state: off|listening|failed, reason?, tcpClients,
    lastCommandAt?, unknownCount}` (additive, `health.rs`). `failed` with a reason means the
-   last attempt to enable the listener failed and nothing listens; it is kept across the
-   settings startup fallback (a disabled apply that follows a failed enable before any
-   configuration was applied), and cleared by a later successful apply or an operator's
-   disable. `unknownCount` counts commands not understood; unknown Take IDs are D1's
+   last attempt to enable the listener failed and nothing listens. It is set by a failed
+   enable at settings startup (before any configuration was applied) and kept across the
+   startup fallback (the disabled apply that follows), and by the double failure of §8; it is
+   cleared by a later successful apply or an operator's disable. A failed enable at runtime
+   does not set it: the previously applied configuration is still running, so Health reports
+   that one (`listening` on the old port, or `off`), and the settings store's "Nothing changed:
+   your previous settings are still running" carries the reason. `unknownCount` counts
+   commands not understood; unknown Take IDs are D1's
    (`playout.unknownTakeIds`, logged through the same op the API uses).
 10. **Concurrency.** One task per TCP connection, commands awaited in arrival order per
     connection through `PlayoutHandle` (its 10 s timeout); a slow op never blocks reading

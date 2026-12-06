@@ -267,6 +267,9 @@ pub struct RossTalkListener {
     config: Option<RossTalk>,
     /// Why the last enable attempt failed, while nothing listens (Health `failed`).
     failure: Option<String>,
+    /// Test seam: this many upcoming binds fail as if the port were in use.
+    #[cfg(test)]
+    bind_faults: std::sync::atomic::AtomicU32,
 }
 
 impl RossTalkListener {
@@ -281,7 +284,15 @@ impl RossTalkListener {
             current: None,
             config: None,
             failure: None,
+            #[cfg(test)]
+            bind_faults: std::sync::atomic::AtomicU32::new(0),
         }
+    }
+
+    /// Make the next `n` binds fail with "port in use" (tests of the failure paths).
+    #[cfg(test)]
+    pub(super) fn fail_next_binds(&self, n: u32) {
+        self.bind_faults.store(n, Ordering::Relaxed);
     }
 
     /// The bound address while listening (tests).
@@ -326,6 +337,17 @@ impl RossTalkListener {
                 wording::CANNOT_START.into()
             }
         };
+        #[cfg(test)]
+        if self
+            .bind_faults
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Err(plain(
+                "TCP",
+                &std::io::Error::from(std::io::ErrorKind::AddrInUse),
+            ));
+        }
         // Both sockets or neither: a UDP failure never leaves a TCP listener behind.
         let tcp = TcpListener::bind(addr)
             .await
@@ -437,7 +459,14 @@ impl RossTalkOps for RossTalkListener {
                     match self.bind(&old, old_scope).await {
                         Ok(bound) => self.current = Some(bound),
                         Err(undo) => {
+                            // Nothing listens now: report the running configuration as
+                            // disabled so the next apply of an enabled document plans the
+                            // step again, and keep the reason in Health (ADR 0127 §8).
                             tracing::error!(error = %undo, "old RossTalk listener could not be restored");
+                            self.config = Some(RossTalk {
+                                enabled: false,
+                                port: config.port,
+                            });
                             self.failure = Some(message.clone());
                             self.publish_state();
                             return Err(format!(
@@ -446,7 +475,11 @@ impl RossTalkOps for RossTalkListener {
                         }
                     }
                 }
-                if self.current.is_none() {
+                // A failed enable before any configuration was applied is the settings
+                // startup: Health says `failed` with the reason until the fallback disables
+                // it (kept, §9). At runtime the previously applied configuration is still
+                // running (listening on the old port, or off), so Health reports that.
+                if previous_config.is_none() {
                     self.failure = Some(message.clone());
                 }
                 self.publish_state();

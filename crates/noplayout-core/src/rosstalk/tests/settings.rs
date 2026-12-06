@@ -224,6 +224,40 @@ async fn a_port_in_use_fails_the_apply_with_plain_words_and_the_old_listener_kee
     h.close().await;
 }
 
+/// Review R-R finding 4: a failed enable while the running configuration is "off" leaves
+/// Health "off" (settings still say off; nothing would re-plan a `failed`). `failed` is kept
+/// for the startup fallback only (the test below).
+#[tokio::test]
+async fn a_failed_enable_from_off_leaves_health_off_not_failed() {
+    let (fs, doc) = fixture().await;
+    let (h, health) = open(&fs, &doc).await;
+    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, doc.rosstalk.port))
+        .await
+        .unwrap();
+    let rev = h.snapshot().rev;
+    let mut on = doc.clone();
+    on.rosstalk.enabled = true;
+    let error = h
+        .put(rev, serde_json::to_value(&on).unwrap(), false)
+        .await
+        .unwrap_err();
+    assert_eq!(error.status, 503);
+    let hb = rosstalk_health(&health);
+    assert_eq!(
+        (hb.enabled, hb.state.as_str(), hb.reason),
+        (false, "off", None)
+    );
+    assert!(!h.snapshot().document.rosstalk.enabled);
+    // The same document applies once the port is free: the step is planned again.
+    drop(taken);
+    h.put(rev, serde_json::to_value(&on).unwrap(), false)
+        .await
+        .unwrap();
+    assert!(listening(on.rosstalk.port).await);
+    assert_eq!(rosstalk_health(&health).state, "listening");
+    h.close().await;
+}
+
 #[tokio::test]
 async fn startup_with_the_port_taken_reports_failed_and_a_later_free_port_recovers() {
     let (fs, mut doc) = fixture().await;
