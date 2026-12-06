@@ -2319,7 +2319,6 @@ impl Actor {
             data,
         };
         self.capped(&revert)?;
-        let before = self.show.document().clone();
         let change = self.show.apply(revert)?;
         // The revert restores on-air values: nothing to send, nothing pending.
         if !change.is_noop() {
@@ -2327,7 +2326,6 @@ impl Actor {
             let payload = serde_json::to_value(&change).unwrap_or(Value::Null);
             self.emit(EventKind::Show, payload);
         }
-        let _ = before;
         self.emit(
             EventKind::Playout,
             json!({"op": "discardPending", "itemId": item}),
@@ -2348,10 +2346,10 @@ impl Actor {
     }
 
     async fn open_show(&mut self, id: Uuid) -> Result<ShowInfo, PlayoutError> {
-        self.switch_checks()?;
         if id == self.show_id {
             return Ok(self.show_info());
         }
+        self.switch_checks()?;
         let files = self.files.clone();
         let loaded = tokio::task::spawn_blocking(move || files.load(id))
             .await
