@@ -103,7 +103,9 @@ and the preview monitor client gets state frames (`restarting` / `ok` / `unavail
 results. Protocol 6 (a mixed install fails at `Hello`). Health
 `channels[].recovery` carries the standby state and eligibility, each instance's journal length
 and the lag of the three CEF pages. `cef_authority_*` (five `#[ignore]` tests, real CEF) pass on
-the dev Mac; budget numbers (release: +120 MB RSS, ≈ +4.5 % of a core with an animating cued
+the dev Mac after `cargo xtask web` (the engine serves the pages from `web/dist/host`, which
+`cargo xtask bundle` does not rebuild; the harness refuses a dist older than `web/host`, since a
+page `Register` carries no protocol number and a stale host runs silently); budget numbers (release: +120 MB RSS, ≈ +4.5 % of a core with an animating cued
 graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). The timing path
 is untouched (no hunk in `noplayout-frames`, `cef_host.rs` or the output's per-frame code).
 

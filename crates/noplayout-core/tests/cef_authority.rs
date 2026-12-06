@@ -11,7 +11,7 @@ use noplayout_core::monitor::{NEXT, PreviewState};
 use noplayout_core::{children, client, ctl};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -26,6 +26,74 @@ fn repo() -> PathBuf {
 
 fn fixture(name: &str) -> PathBuf {
     repo().join("fixtures").join(name)
+}
+
+/// The engine serves the pages from `dist` (`web/dist/host`), built from `src` (`web/host`) by
+/// `cargo xtask web`; `cargo xtask bundle` does not rebuild it. A dist older than a host source
+/// runs the previous page logic silently (the page `Register` carries no protocol number), which
+/// read as a bus fault once: the preview page built before ADR 0124 §2 never played its cued copy
+/// and the monitor sent no second frame. Refuse to start on a missing or stale dist instead.
+fn check_host_dist(dist: &Path, src: &Path) -> Result<(), String> {
+    fn modified(dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
+        std::fs::read_dir(dir)
+            .map(|d| {
+                d.filter_map(Result::ok)
+                    .filter(|e| e.path().is_file())
+                    .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    let built = modified(dist);
+    let Some(oldest) = built.iter().min_by_key(|(_, t)| *t) else {
+        return Err(format!(
+            "no host pages at {}; run `cargo xtask web` first",
+            dist.display()
+        ));
+    };
+    if let Some(newest) = modified(src).into_iter().max_by_key(|(_, t)| *t)
+        && newest.1 > oldest.1
+    {
+        return Err(format!(
+            "{} is older than {}; run `cargo xtask web` first",
+            oldest.0.display(),
+            newest.0.display()
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn check_host_dist_refuses_a_missing_or_stale_dist() {
+    let root = std::env::temp_dir().join(format!(
+        "cef-authority-dist-{}",
+        noplayout_core::new_token()
+    ));
+    let (dist, src) = (root.join("dist"), root.join("src"));
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("ograf-host.ts"), "src").unwrap();
+    let missing = check_host_dist(&dist, &src).unwrap_err();
+    assert!(missing.contains("no host pages"), "{missing}");
+    std::fs::create_dir_all(&dist).unwrap();
+    std::fs::write(dist.join("ograf-host.js"), "built").unwrap();
+    let base = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let set = |p: PathBuf, t: std::time::SystemTime| {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    };
+    // Built before the source changed (a merge touched `web/host` after the last `xtask web`).
+    set(dist.join("ograf-host.js"), base);
+    set(src.join("ograf-host.ts"), base + Duration::from_secs(60));
+    let stale = check_host_dist(&dist, &src).unwrap_err();
+    assert!(stale.contains("is older than"), "{stale}");
+    // Rebuilt after it.
+    set(dist.join("ograf-host.js"), base + Duration::from_secs(120));
+    check_host_dist(&dist, &src).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 struct Engine {
@@ -66,6 +134,10 @@ impl Engine {
             });
         assert!(renderer.is_file(), "build the renderer bundle first");
         assert!(output.is_file(), "build the output process first");
+        let host = repo.join("web/dist/host");
+        if let Err(e) = check_host_dist(&host, &repo.join("web/host")) {
+            panic!("{e}");
+        }
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_noplayout-engine"));
         for key in [
             "NOPLAYOUT_RATE",
