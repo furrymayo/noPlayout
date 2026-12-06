@@ -500,6 +500,24 @@ impl Actor {
                 })
             })
         });
+        // Pending and debounced changes belong to an on-air instance; off air they end, and
+        // the UI learns the pending set emptied (finding 1).
+        let gone: Vec<Uuid> = self
+            .pending
+            .keys()
+            .chain(self.live.keys())
+            .copied()
+            .filter(|id| self.on_air_of(*id).is_empty())
+            .collect();
+        for id in gone {
+            self.live.remove(&id);
+            if self.pending.remove(&id).is_some() {
+                self.emit(
+                    EventKind::Playout,
+                    json!({"op": "pending", "itemId": id, "keys": []}),
+                );
+            }
+        }
         let tally = self.tally();
         if self.last_tally.as_ref() != Some(&tally) {
             let payload = serde_json::to_value(&tally).unwrap_or(Value::Null);
@@ -2140,10 +2158,17 @@ impl Actor {
 
     /// Revert the pending fields to the on-air values: one undoable edit (decision 9).
     async fn discard_pending(&mut self, item: Uuid) -> Result<Change, PlayoutError> {
+        let current = self.item(item)?;
+        // Off air there is nothing to revert to: refuse, apply nothing (finding 1).
+        if self.on_air_of(item).is_empty() {
+            return Err(PlayoutError::not_on_air(wording::fill(
+                wording::ITEM_NOT_ON_AIR,
+                &[("item", &Self::label(&current))],
+            )));
+        }
         let Some(keys) = self.pending.remove(&item) else {
             return Err(PlayoutError::conflict(wording::NO_PENDING_CHANGES));
         };
-        let current = self.item(item)?;
         let on_air = self
             .on_air_of(item)
             .into_iter()
