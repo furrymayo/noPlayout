@@ -415,12 +415,25 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
             },
         }
     }
-    // Flush the show before the channels go (ADR 0122 §2); the journal file closes with the bus.
-    playout.shutdown().await;
+    // Flush the show before the channels go (ADR 0122 §2); the journal writer is joined after
+    // the channel actors (its last clones) stop, so the final records reach the disk.
+    let journal_thread = playout.shutdown().await;
     drop(bus);
 
     settings.close().await;
     let shutdown = manager.shutdown().await;
+    if let Some(thread) = journal_thread {
+        let joined = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            tokio::task::spawn_blocking(move || thread.join()),
+        )
+        .await;
+        match joined {
+            Ok(Ok(Ok(()))) => {}
+            Ok(_) => tracing::error!("the on-air journal writer ended with an error"),
+            Err(_) => tracing::warn!("the on-air journal writer did not finish within 2 s"),
+        }
+    }
     let _ = rings.sweep();
     server_stop.notify_one();
     match server.await {

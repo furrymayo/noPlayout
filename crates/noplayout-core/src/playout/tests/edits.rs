@@ -118,6 +118,7 @@ async fn pending_changes_wait_until_update_now_or_are_discarded_undoably_and_tak
         snap.pending[&s],
         vec!["homeScore".to_string(), "period".to_string()]
     );
+    rig.page_caught_up("1").await;
     assert!(
         !rig.page("1").methods().contains(&Method::UpdateAction),
         "frozen"

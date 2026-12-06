@@ -308,21 +308,24 @@ async fn committed_held_removal_disposes_so_the_onair_file_has_no_live_instance(
     })
     .await
     .unwrap();
-    let file = r.root.join("onair.jsonl");
-    assert_eq!(crate::hostbus::onair::read(&file).unwrap().len(), 2);
+    // `command` returns when the bus queued the action; the journal line lands later.
+    r.wait_onair(|live| live.len() == 2).await;
     ops.hold("2");
     ops.remove("2").await.unwrap();
+    // The bus state is authoritative and `inspect` is an actor round trip: no dispose ran.
     assert_eq!(
-        crate::hostbus::onair::read(&file).unwrap().len(),
+        ch.inspect().await.unwrap().instances.len(),
         2,
         "held removal keeps the graphics for undo"
     );
+    assert_eq!(r.wait_onair(|live| live.len() == 2).await.len(), 2);
     ops.release("2");
-    // Release's cleanup is actor-ordered before this barrier; the journal writer flushes per
-    // record, so the file is current once the actor has retired the channel.
+    // Release's cleanup is actor-ordered before this barrier.
     r.manager.specs().await.unwrap();
     assert!(r.bus.channel("2").is_none());
-    let live = crate::hostbus::onair::read(&file).unwrap();
+    let live = r
+        .wait_onair(|live| live.iter().all(|i| i.channel != "2"))
+        .await;
     assert!(
         live.iter().all(|i| i.channel != "2"),
         "removed channel still live in the on-air file: {live:?}"

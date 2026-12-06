@@ -142,6 +142,7 @@ async fn reconfigure_during_output_backoff_is_refused_and_the_respawn_still_happ
     let _fork = crate::FORK_GUARD.read().await;
     let r = Rig::start();
     let s = r.spec("1");
+    let added_ns = noplayout_frames::clock::mono_ns();
     r.manager.add(s.clone()).await.unwrap();
     let first = pids(&r, "1");
     let kill = || async {
@@ -180,14 +181,41 @@ async fn reconfigure_during_output_backoff_is_refused_and_the_respawn_still_happ
     assert!(!err.message.contains("could not be restored"), "{err}");
     assert_eq!(r.manager.specs().await.unwrap(), vec![s.clone()]);
     assert!(r.health.channel_name("1").is_some(), "health entry retired");
-    // The back-off ends and the respawn happens on the old config.
-    wait_output(Box::new(move |pid| pid.is_some() && pid != second)).await;
-    // The active renderer kept painting throughout. (The fake standby never registers a page,
-    // so the supervisor rebuilds it as stale after 2 s; its pid is not evidence here.)
+    // The refusal touched no renderer: the active is the one started by `add`.
     assert_eq!(
         pids(&r, "1").0,
         first.0,
-        "the active renderer was untouched"
+        "the refused reconfigure replaced the active renderer"
+    );
+    // The back-off ends and the respawn happens on the old config.
+    wait_output(Box::new(move |pid| pid.is_some() && pid != second)).await;
+    // The fake renderers never register a program page, so the D-028 start-up bound fails the
+    // active as K3a five seconds after its launch and cold-restores it (the standby is rebuilt
+    // as stale after 2 s). That is the supervisor working on a page-less fake, not this
+    // test's subject; the back-off ends around the same moment, so the pid read here is not
+    // evidence. What is: every renderer-side record was detected after the start-up bound,
+    // so nothing on this path (the refusal, the back-off, the respawn) failed a renderer.
+    let supervisor = r.health.snapshot().channels[0]
+        .supervisor
+        .clone()
+        .expect("supervisor view");
+    let records = supervisor["records"].as_array().expect("records").clone();
+    let bound_ns = added_ns + supervisor::STARTUP_BOUND.as_nanos() as u64;
+    for record in &records {
+        if record["path"] == "output" {
+            continue;
+        }
+        let detected = record["detectedNs"].as_u64().expect("detectedNs");
+        assert!(
+            detected >= bound_ns,
+            "a renderer failed {:.3} s after add, before the start-up bound: {records:?}",
+            detected.saturating_sub(added_ns) as f64 / 1e9
+        );
+    }
+    assert_eq!(
+        records.iter().filter(|r| r["path"] == "output").count(),
+        2,
+        "exactly the two injected output kills: {records:?}"
     );
     let configs: Vec<_> = r
         .log()

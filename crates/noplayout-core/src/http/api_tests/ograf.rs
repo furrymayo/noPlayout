@@ -476,3 +476,108 @@ async fn instance_responses_map_the_result_statuses() {
         (500, Some("The graphic didn't answer in time."))
     );
 }
+
+/// Decision 15 (D1 review round): the instance ops pass the `graphicInstanceId` and generation
+/// the route saw on the layer; a re-take between that look-up and the dispatch is refused
+/// (404, D1's text) and nothing reaches the page, instead of acting on the new instance.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_re_take_between_the_snapshot_and_the_call_is_refused() {
+    use crate::http::problem::ApiProblem;
+    use crate::playout::ErrorKind;
+    let h = HttpRig::with_library().await;
+    let graphics = h.get("/ograf/v1/graphics").await;
+    let scorebug_id = graphics.body["graphics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["name"] == "Basketball – Scorebug")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let load = "/ograf/v1/renderers/1/target/graphicInstance/load";
+    let load_body =
+        json!({"renderTarget": {"layer": 1}, "graphicId": scorebug_id, "params": {"data": {}}});
+    let r = h.post(load, Some(load_body.clone())).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let stale = r.body["graphicInstanceId"].as_str().unwrap().to_owned();
+    h.rig.settle().await;
+
+    // The route's own look-up, exactly as the action handlers do it before dispatching.
+    let c = crate::http::ograf::channel(&h.state, "1").await.unwrap();
+    let (layer, expect) = crate::http::ograf::target_instance(
+        &h.state,
+        &c,
+        &json!({"renderTarget": {"layer": 1}, "graphicInstanceId": stale}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(layer, 1);
+    assert_eq!(
+        expect.as_ref().map(|(id, _)| id.as_str()),
+        Some(stale.as_str())
+    );
+
+    // A re-take lands on the layer in between.
+    let r = h.post(load, Some(load_body)).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let fresh = r.body["graphicInstanceId"].as_str().unwrap().to_owned();
+    assert_ne!(fresh, stale);
+    h.rig.settle().await;
+    let sent = h.rig.page("1").methods().len();
+
+    let e = h
+        .rig
+        .handle
+        .instance_play("1", layer, None, None, false, expect)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.kind, e.message.as_str()),
+        (
+            ErrorKind::NotFound,
+            "That graphic instance is no longer on air."
+        )
+    );
+    let p = ApiProblem::from(e);
+    assert_eq!(
+        (p.status, p.title.as_str()),
+        (404, "That graphic instance is no longer on air.")
+    );
+    h.rig.settle().await;
+    assert_eq!(h.rig.page("1").methods().len(), sent, "nothing was sent");
+    assert_eq!(
+        h.rig.page("1").instance_on(1).unwrap().step,
+        None,
+        "the new instance was not played"
+    );
+
+    // Over HTTP the stale id is refused the same way, nothing sent.
+    for path in [
+        "/ograf/v1/renderers/1/target/graphicInstance/playAction",
+        "/ograf/v1/renderers/1/target/graphicInstance/stopAction",
+        "/ograf/v1/renderers/1/target/graphicInstance/updateAction",
+        "/ograf/v1/renderers/1/target/graphicInstance/customActions/addPoints",
+    ] {
+        let r = h
+            .post(
+                path,
+                Some(
+                    json!({"renderTarget": {"layer": 1}, "graphicInstanceId": stale,
+                    "params": {"data": {}, "payload": {"team": "home", "points": 1}}}),
+                ),
+            )
+            .await;
+        assert_eq!(r.status, 404, "{path}: {r:?}");
+    }
+    h.rig.settle().await;
+    assert_eq!(h.rig.page("1").methods().len(), sent, "nothing was sent");
+    // The fresh instance still answers.
+    let r = h
+        .post(
+            "/ograf/v1/renderers/1/target/graphicInstance/playAction",
+            Some(json!({"renderTarget": {"layer": 1}, "graphicInstanceId": fresh, "params": {}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+}

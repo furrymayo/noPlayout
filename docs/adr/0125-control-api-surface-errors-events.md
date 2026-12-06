@@ -31,7 +31,9 @@ redact (R1-11).
 2. **`/api/v1` routes** (PLAN §2.9.2 for M4): `GET /rundown` (the show document), `GET /playout`
    (D1's snapshot), `POST /rundown/take|take-and-advance|next-step|out` (optional
    `{selector}` body, default the selected item), `/rundown/clear-layer` (`{channel, layer}` or
-   nothing), `/rundown/clear-all`, `POST /rundown/items/{itemId}/cue|update-now|discard-pending`,
+   nothing), `/rundown/clear-all` (every running channel is attempted; 200 `{actions, failed:
+   [{channel, note}]}`, an error only when nothing could be cleared), `POST
+   /rundown/items/{itemId}/cue|update-now|discard-pending` (discard on an off-air item is 409),
    `PATCH /rundown/items/{itemId}/data` (merge patch, `null` removes), `POST
    /rundown/items/{itemId}/action/{actionId}` (pinned actions, D-032 a), **`POST /rundown/edits`**
    with ADR 0117's `Edit` tagged by `op` (add, insert, delete, move, duplicate, paste, import,
@@ -44,7 +46,9 @@ redact (R1-11).
    /library`, `GET|DELETE /library/{graphicId}`, `POST /library/import` (multipart `file`, 512 MiB,
    streamed to a temp file into the library's import). Shows: `GET|POST /shows`, `POST
    /shows/{showId}/open`, `/shows/save` (202; a new thin `PlayoutHandle::save_now`),
-   `/shows/save-as`, `/shows/rename`. Restore: `GET /restore`, `POST /restore {accept}`. Health:
+   `/shows/save-as`, `/shows/rename`. Restore: `GET /restore`, `POST /restore {accept}` (answers
+   `{accepted, restored, skipped, failed: [{channel, note}]}`, the same `failed` shape as CLEAR
+   ALL). Health:
    `GET /health` (plus `settings` status and `listener`), `GET /diagnostics`. Settings and the M2
    output routes are unchanged. Data-source routes are M4.5: absent (plain 404), not stubs. Every
    body is capped at 1 MiB (413) except the import.

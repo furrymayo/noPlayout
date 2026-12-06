@@ -9,6 +9,9 @@ pub trait SettingsFs: Send + Sync + 'static {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn sync_dir(&self, path: &Path) -> io::Result<()>;
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+    /// The file's size without reading it (a size cap is checked before the bytes are in
+    /// memory, ADR 0122 §2).
+    fn len(&self, path: &Path) -> io::Result<u64>;
     fn remove(&self, path: &Path) -> io::Result<()>;
     fn list(&self, path: &Path) -> io::Result<Vec<PathBuf>>;
     fn mkdir(&self, path: &Path) -> io::Result<()>;
@@ -88,6 +91,9 @@ impl SettingsFs for RealFs {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         std::fs::read(path)
     }
+    fn len(&self, path: &Path) -> io::Result<u64> {
+        std::fs::metadata(path).map(|m| m.len())
+    }
     fn remove(&self, path: &Path) -> io::Result<()> {
         std::fs::remove_file(path)
     }
@@ -164,6 +170,7 @@ mod fault {
         Rename,
         SyncDir,
         Read,
+        Len,
         Remove,
         List,
         Mkdir,
@@ -298,6 +305,14 @@ mod fault {
         fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
             self.run(Op::Read, path, |s| {
                 s.files.get(path).cloned().ok_or_else(missing)
+            })
+        }
+        fn len(&self, path: &Path) -> io::Result<u64> {
+            self.run(Op::Len, path, |s| {
+                s.files
+                    .get(path)
+                    .map(|b| b.len() as u64)
+                    .ok_or_else(missing)
             })
         }
         fn remove(&self, path: &Path) -> io::Result<()> {

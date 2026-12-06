@@ -9,7 +9,9 @@ use super::problem::wording;
 use super::{ApiProblem, ApiState};
 use crate::channelspec::{DEFAULT_LAYERS, MAX_LAYERS};
 use crate::library::GraphicEntry;
-use crate::playout::{ActionOutcome, PlayoutHandle, RendererState, wording as playout_wording};
+use crate::playout::{
+    ActionOutcome, Expect, PlayoutHandle, RendererState, wording as playout_wording,
+};
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -160,7 +162,7 @@ fn layer_of(target: &Value) -> ApiResult<u32> {
 }
 
 /// A channel the engine runs (by slot id), with its spec when the manager is present.
-struct Channel {
+pub(crate) struct Channel {
     id: String,
     name: String,
     layers: u32,
@@ -204,7 +206,7 @@ async fn channels(state: &ApiState) -> ApiResult<Vec<Channel>> {
         .collect())
 }
 
-async fn channel(state: &ApiState, id: &str) -> ApiResult<Channel> {
+pub(crate) async fn channel(state: &ApiState, id: &str) -> ApiResult<Channel> {
     channels(state)
         .await?
         .into_iter()
@@ -250,7 +252,17 @@ fn renderer_status(health: &crate::health::Health, id: &str) -> Value {
 }
 
 /// What is on each layer of a channel: `(layer, instanceId, graphic {id, name})`.
-async fn occupancies(state: &ApiState, channel: &str) -> Vec<(u32, String, Value)> {
+/// One on-air instance as the Server API sees it (preloads and the test pattern excluded).
+struct OccupiedLayer {
+    layer: u32,
+    instance_id: String,
+    /// The engine's generation for `instance_id`: the `Expect` an op on it carries.
+    generation: u64,
+    /// `GraphicListInfo` for the instance's graphic.
+    graphic: Value,
+}
+
+async fn occupancies(state: &ApiState, channel: &str) -> Vec<OccupiedLayer> {
     let Some(bus) = &state.hostbus else {
         return vec![];
     };
@@ -266,7 +278,12 @@ async fn occupancies(state: &ApiState, channel: &str) -> Vec<(u32, String, Value
             continue;
         }
         let graphic = graphic_list_info(state, &i.graphic_url).await;
-        out.push((i.layer, i.instance_id, graphic));
+        out.push(OccupiedLayer {
+            layer: i.layer,
+            instance_id: i.instance_id,
+            generation: i.generation,
+            graphic,
+        });
     }
     out
 }
@@ -506,11 +523,11 @@ async fn renderers(State(state): State<Arc<ApiState>>) -> ApiResult<Json<Value>>
     Ok(Json(json!({"renderers": list})))
 }
 
-fn render_target_info(layer: u32, occupancies: &[(u32, String, Value)]) -> Value {
+fn render_target_info(layer: u32, occupancies: &[OccupiedLayer]) -> Value {
     let instances: Vec<Value> = occupancies
         .iter()
-        .filter(|(l, _, _)| *l == layer)
-        .map(|(_, id, graphic)| json!({"graphicInstanceId": id, "graphic": graphic}))
+        .filter(|o| o.layer == layer)
+        .map(|o| json!({"graphicInstanceId": o.instance_id, "graphic": o.graphic}))
         .collect();
     json!({
         "renderTarget": {"layer": layer},
@@ -634,8 +651,15 @@ pub(crate) async fn instance_response(o: ActionOutcome) -> Response {
     }
 }
 
-/// The layer whose on-air instance is `instance_id`, within the body's RenderTarget.
-async fn target_instance(state: &ApiState, c: &Channel, body: &Value) -> ApiResult<u32> {
+/// The layer whose on-air instance is `instance_id`, within the body's RenderTarget, and the
+/// occupancy the op must still find there (`graphicInstanceId` + generation, decision 15): a
+/// re-take between this look-up and the dispatch is refused by the engine, not applied to the
+/// new instance.
+pub(crate) async fn target_instance(
+    state: &ApiState,
+    c: &Channel,
+    body: &Value,
+) -> ApiResult<(u32, Expect)> {
     let layer = layer_of(required(body, "renderTarget")?)?;
     if layer > c.layers {
         return Err(ApiProblem::not_found(wording::RENDER_TARGET_INVALID));
@@ -644,13 +668,11 @@ async fn target_instance(state: &ApiState, c: &Channel, body: &Value) -> ApiResu
         .as_str()
         .ok_or_else(|| ApiProblem::invalid(wording::BODY_MISSING_FIELDS))?;
     let occ = occupancies(state, &c.id).await;
-    if !occ
+    let held = occ
         .iter()
-        .any(|(l, id, _)| *l == layer && id == instance_id)
-    {
-        return Err(ApiProblem::not_found(wording::NO_SUCH_INSTANCE));
-    }
-    Ok(layer)
+        .find(|o| o.layer == layer && o.instance_id == instance_id)
+        .ok_or_else(|| ApiProblem::not_found(wording::NO_SUCH_INSTANCE))?;
+    Ok((layer, Some((held.instance_id.clone(), held.generation))))
 }
 
 fn skip_animation(params: &Value) -> bool {
@@ -687,10 +709,12 @@ async fn update_action(
 ) -> ApiResult<Response> {
     let body = body(b)?;
     let c = channel(&state, &id).await?;
-    let layer = target_instance(&state, &c, &body).await?;
+    let (layer, expect) = target_instance(&state, &c, &body).await?;
     let params = required(&body, "params")?;
     let data = required(params, "data")?.clone();
-    let o = playout(&state)?.instance_update(&c.id, layer, data).await?;
+    let o = playout(&state)?
+        .instance_update(&c.id, layer, data, expect)
+        .await?;
     Ok(instance_response(o).await)
 }
 
@@ -701,12 +725,12 @@ async fn play_action(
 ) -> ApiResult<Response> {
     let body = body(b)?;
     let c = channel(&state, &id).await?;
-    let layer = target_instance(&state, &c, &body).await?;
+    let (layer, expect) = target_instance(&state, &c, &body).await?;
     let params = body.get("params").cloned().unwrap_or(json!({}));
     let delta = params.get("delta").and_then(Value::as_i64);
     let goto = params.get("goto").and_then(Value::as_u64);
     let o = playout(&state)?
-        .instance_play(&c.id, layer, delta, goto, skip_animation(&params))
+        .instance_play(&c.id, layer, delta, goto, skip_animation(&params), expect)
         .await?;
     Ok(instance_response(o).await)
 }
@@ -718,10 +742,10 @@ async fn stop_action(
 ) -> ApiResult<Response> {
     let body = body(b)?;
     let c = channel(&state, &id).await?;
-    let layer = target_instance(&state, &c, &body).await?;
+    let (layer, expect) = target_instance(&state, &c, &body).await?;
     let params = body.get("params").cloned().unwrap_or(json!({}));
     let o = playout(&state)?
-        .instance_stop(&c.id, layer, skip_animation(&params))
+        .instance_stop(&c.id, layer, skip_animation(&params), expect)
         .await?;
     Ok(instance_response(o).await)
 }
@@ -733,11 +757,11 @@ async fn custom_action(
 ) -> ApiResult<Response> {
     let body = body(b)?;
     let c = channel(&state, &id).await?;
-    let layer = target_instance(&state, &c, &body).await?;
+    let (layer, expect) = target_instance(&state, &c, &body).await?;
     let params = required(&body, "params")?;
     let payload = params.get("payload").cloned();
     let o = playout(&state)?
-        .instance_custom_action(&c.id, layer, &action, payload)
+        .instance_custom_action(&c.id, layer, &action, payload, expect)
         .await?;
     Ok(instance_response(o).await)
 }
@@ -758,10 +782,10 @@ async fn clear(
     let occ = occupancies(&state, &c.id).await;
     let handle = playout(&state)?;
     // Which layers match: every filter property that is set must match.
-    let mut layers: BTreeMap<u32, String> = BTreeMap::new();
+    let mut layers: BTreeMap<u32, (String, u64)> = BTreeMap::new();
     if filters.is_empty() {
-        for (l, id, _) in &occ {
-            layers.insert(*l, id.clone());
+        for o in &occ {
+            layers.insert(o.layer, (o.instance_id.clone(), o.generation));
         }
     }
     for f in &filters {
@@ -771,22 +795,28 @@ async fn clear(
         };
         let want_graphic = f.get("graphicId").and_then(Value::as_str);
         let want_instance = f.get("graphicInstanceId").and_then(Value::as_str);
-        for (l, id, graphic) in &occ {
-            let ok = want_layer.is_none_or(|w| w == *l)
-                && want_instance.is_none_or(|w| w == id)
-                && want_graphic.is_none_or(|w| graphic["id"].as_str() == Some(w));
+        for o in &occ {
+            let ok = want_layer.is_none_or(|w| w == o.layer)
+                && want_instance.is_none_or(|w| w == o.instance_id)
+                && want_graphic.is_none_or(|w| o.graphic["id"].as_str() == Some(w));
             if ok {
-                layers.insert(*l, id.clone());
+                layers.insert(o.layer, (o.instance_id.clone(), o.generation));
             }
         }
     }
     let mut cleared = vec![];
-    for (layer, instance_id) in layers {
-        match handle.instance_clear(&c.id, Some(layer)).await {
+    for (layer, (instance_id, generation)) in layers {
+        // The instance the look-up matched must still hold the layer (decision 15).
+        let expect = Some((instance_id.clone(), generation));
+        match handle.instance_clear(&c.id, Some(layer), expect).await {
             Ok(_) => cleared
                 .push(json!({"renderTarget": {"layer": layer}, "graphicInstanceId": instance_id})),
-            // Already gone between the look-up and the clear: nothing to report.
-            Err(e) if e.kind == crate::playout::ErrorKind::NotOnAir => {}
+            // Gone or re-taken between the look-up and the clear: not ours to report.
+            Err(e)
+                if matches!(
+                    e.kind,
+                    crate::playout::ErrorKind::NotOnAir | crate::playout::ErrorKind::NotFound
+                ) => {}
             Err(e) => return Err(e.into()),
         }
     }

@@ -106,6 +106,28 @@ refuses, and must give E and the UI one state and one event stream.
     the snapshot's rev, and drains to the tail so the next send does not lag it again: never a
     gap. Lagged receivers get a snapshot, never a gap.
 
+## Round-2 review amendments (2026-12-06, report `review-r2/report-d1-playout.md`)
+
+- **Pending ends with the instance (finding 1).** When an item has no on-air occupancy any
+  more, its pending and debounced keys are dropped and a `pending` event with empty keys is
+  emitted; `discard_pending` on an item not on air answers `NotOnAir` and applies nothing.
+- **Health follows the mirror (finding 3).** The `playout` Health block is republished on
+  every `LayersView` change, not only when the tally changes, so journal lengths and the
+  50,000-entry warning are current.
+- **One preload per item (finding 4).** A cue on another channel (a retarget, a RossTalk
+  override) disposes the item's preload on every other channel first.
+- **CLEAR ALL attempts every channel (finding 8).** `clear_all` returns `ClearOutcome
+  {actions, failed}`; the event is emitted regardless; `Err` only when every channel with
+  something to clear failed.
+- **Expected occupancy (finding 12).** Every instance op takes `expect: Option<(instanceId,
+  generation)>`; a layer held by another instance answers `NotFound` "That graphic instance is
+  no longer on air." before anything is sent. Package E passes OGraf's `graphicInstanceId`.
+- **Step 0 until the first play commits (finding 14).** A dispatched play marks the instance
+  played; NEXT STEP treats an uncommitted step as 0, so a one-step graphic is refused at once.
+  An instance never played (API load) has no last step yet.
+- **Selection after dispatch (finding 15); pending per instance (finding 16); re-open of the
+  open show answers its info even on air (finding 17).**
+
 ## Consequences and verification
 
 - Nothing is sent on a refusal: every error test asserts the channel's `last_seq` unchanged.

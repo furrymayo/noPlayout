@@ -68,8 +68,12 @@ model fills (ADR 0026): renderer = channel, RenderTarget = `{layer}`, graphics =
    graphic's status; no result in time is 500. While the channel has no active renderer the op
    is accepted and journalled and answers **202** `{graphicInstanceId, renderer: "restarting"}`
    (ADR 0125 §1). `updateAction/playAction/stopAction/customActions` require the body's
-   `graphicInstanceId` to be the one on the body's layer (404 otherwise). `clear` matches any
-   filter (`renderTarget`, `graphicId`, `graphicInstanceId`; all set properties must match);
+   `graphicInstanceId` to be the one on the body's layer (404 otherwise), and pass that id with
+   its generation to the engine as the expected occupancy (ADR 0123 decision 15): a re-take
+   between the look-up and the dispatch is refused with 404 "That graphic instance is no longer
+   on air.", nothing sent to the new instance. `clear` matches any filter (`renderTarget`,
+   `graphicId`, `graphicInstanceId`; all set properties must match) and clears each matched
+   layer with the same expectation (a layer re-taken in between is left alone and not listed);
    no filters clears every layer except the reserved one; preloads stay.
 7. **Errors** are the `/api/v1` problems (ADR 0125 §1): the spec's `ErrorResponse` fields plus
    `kind` and `errors[]`; its `instance` field is not set. Statuses the spec does not list are

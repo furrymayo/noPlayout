@@ -551,3 +551,150 @@ async fn bodies_are_validated_at_the_edge_and_a_starting_engine_answers_503() {
 fn ApiState_starting() -> crate::http::ApiState {
     crate::http::ApiState::default()
 }
+
+/// D1 review round (finding 8): CLEAR ALL attempts every channel and answers 200 with the ones
+/// that refused in `failed: [{channel, note}]`; only when nothing could be cleared is it an error.
+#[tokio::test(flavor = "multi_thread")]
+async fn clear_all_lists_the_channels_that_refused() {
+    use crate::playout::Selector;
+    let h = HttpRig::start().await;
+    let a = h.rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    let c = h.rig.add("Ticker", &hash('c'), "2", 5, json!({})).await;
+    for i in [a, c] {
+        h.rig
+            .handle
+            .take(Selector::Item { item_id: i })
+            .await
+            .unwrap();
+    }
+    h.rig.settle().await;
+    h.rig.handle.test_fail_dispatch(Some("1".into())).await;
+    let r = h.post("/api/v1/rundown/clear-all", None).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let channels: Vec<&str> = r.body["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["channel"].as_str().unwrap())
+        .collect();
+    assert!(
+        !channels.is_empty() && channels.iter().all(|c| *c == "2"),
+        "{r:?}"
+    );
+    assert_eq!(
+        r.body["failed"],
+        json!([{"channel": "1", "note": "The channel didn't answer. Try again."}])
+    );
+    h.rig.settle().await;
+    assert!(h.rig.wait_gone("2", 5).await);
+    // Only the failing channel has anything left: nothing cleared, an error.
+    let r = h.post("/api/v1/rundown/clear-all", None).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (500, "The channel didn't answer. Try again."),
+        "{r:?}"
+    );
+    h.rig.handle.test_fail_dispatch(None).await;
+    let r = h.post("/api/v1/rundown/clear-all", None).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["failed"], json!([]));
+    assert!(!r.body["actions"].as_array().unwrap().is_empty());
+    h.rig.settle().await;
+    assert!(h.rig.wait_gone("1", 1).await);
+}
+
+/// D1 review round (finding 1): discarding pending changes on an item that is off air is a 409
+/// with the UI.md "isn't on air" text; the operator's edited field is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn discard_pending_on_an_off_air_item_is_a_409() {
+    use crate::playout::Selector;
+    use crate::show::Edit;
+    let h = HttpRig::start().await;
+    let s = h
+        .rig
+        .add("Scorebug", &hash('a'), "1", 1, json!({"homeScore": 0}))
+        .await;
+    h.rig
+        .handle
+        .edit(Edit::SetLiveUpdate {
+            item_id: s,
+            live_update: false,
+        })
+        .await
+        .unwrap();
+    h.rig
+        .handle
+        .take(Selector::Item { item_id: s })
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/v1/rundown/items/{s}/data"),
+            Some(json!({"homeScore": 3})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    h.rig
+        .handle
+        .out(Some(Selector::Item { item_id: s }))
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    assert!(h.rig.wait_gone("1", 1).await);
+    let r = h
+        .post(&format!("/api/v1/rundown/items/{s}/discard-pending"), None)
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (409, "1 Scorebug isn't on air"),
+        "{r:?}"
+    );
+    assert!(r.is_problem());
+    let doc = h.get("/api/v1/rundown").await;
+    assert_eq!(doc.body["items"][0]["data"]["homeScore"], 3);
+}
+
+/// D1 review round (finding 6): `POST /restore {accept: true}` answers the outcome with the
+/// same `failed: [{channel, note}]` list as CLEAR ALL (empty when every channel was seeded).
+#[tokio::test(flavor = "multi_thread")]
+async fn restore_accept_answers_the_failed_list() {
+    use crate::playout::Selector;
+    use crate::playout::tests::rig::{Rig, RigOptions, temp_dir};
+    let dir = temp_dir("http-restore");
+    {
+        let rig = Rig::start(RigOptions {
+            dir: Some(dir.clone()),
+            ..RigOptions::default()
+        })
+        .await;
+        let s = rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+        rig.handle
+            .take(Selector::Item { item_id: s })
+            .await
+            .unwrap();
+        rig.settle().await;
+        // The journal's fsync is debounced; a kill is simulated by dropping without flush.
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        rig.handle.shutdown().await;
+        std::mem::forget(rig);
+    }
+    let rig = Rig::start(RigOptions {
+        dir: Some(dir),
+        ..RigOptions::default()
+    })
+    .await;
+    let h = HttpRig::serve_rig(rig).await;
+    let r = h.get("/api/v1/restore").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body["offer"].is_object(), "{r:?}");
+    let r = h
+        .post("/api/v1/restore", Some(json!({"accept": true})))
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["accepted"], true);
+    assert_eq!(r.body["restored"], json!([["1", 1]]));
+    assert_eq!(r.body["failed"], json!([]));
+    assert!(r.body["skipped"].is_array());
+}

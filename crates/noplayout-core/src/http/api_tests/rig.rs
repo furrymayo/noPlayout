@@ -233,9 +233,14 @@ pub async fn request(
         );
         stream.write_all(data.as_bytes()).await.unwrap();
         let mut bytes = Vec::new();
-        stream.read_to_end(&mut bytes).await.unwrap();
+        stream
+            .read_to_end(&mut bytes)
+            .await
+            .unwrap_or_else(|e| panic!("{method} {path}: the reply could not be read: {e}"));
         let text = String::from_utf8_lossy(&bytes).into_owned();
-        let (head, raw) = text.split_once("\r\n\r\n").unwrap();
+        let (head, raw) = text
+            .split_once("\r\n\r\n")
+            .unwrap_or_else(|| panic!("{method} {path}: empty reply"));
         let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
         let raw = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
             dechunk(raw)
@@ -296,9 +301,14 @@ pub async fn request_raw(
         stream.write_all(head.as_bytes()).await.unwrap();
         stream.write_all(body).await.unwrap();
         let mut bytes = Vec::new();
-        stream.read_to_end(&mut bytes).await.unwrap();
+        stream
+            .read_to_end(&mut bytes)
+            .await
+            .unwrap_or_else(|e| panic!("{method} {path}: the reply could not be read: {e}"));
         let text = String::from_utf8_lossy(&bytes).into_owned();
-        let (head, raw) = text.split_once("\r\n\r\n").unwrap();
+        let (head, raw) = text
+            .split_once("\r\n\r\n")
+            .unwrap_or_else(|| panic!("{method} {path}: empty reply"));
         let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
         let raw = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
             dechunk(raw)

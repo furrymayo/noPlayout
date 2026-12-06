@@ -11,6 +11,7 @@ use crate::show::{AssignmentRule, Edit, GraphicRef, ItemDraft, Position, Target}
 use crate::time::TimeSource;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -142,8 +143,12 @@ pub struct PageState {
     pub actions: Vec<Action>,
     pub instances: HashMap<String, FakeInstance>,
     pub snapshots: usize,
+    /// The `lastSeq` of the latest Snapshot applied (replayed seqs are not in `actions`).
+    pub synced_seq: u64,
     /// Do not answer `stopAction`s (OUT's 5 s fallback).
     pub hold_stops: bool,
+    /// Do not answer `playAction`s (a result still in flight).
+    pub hold_plays: bool,
     pub closed: Option<u16>,
 }
 
@@ -200,6 +205,7 @@ impl FakePage {
                     result.status_code = 404;
                     return Some(result);
                 };
+                let held = state.hold_plays && !replay;
                 if let Some(layer) = a.params["layer"].as_u64() {
                     // A cued instance goes on air at its layer; the page retires the holder.
                     let id = a.instance_id.clone();
@@ -221,6 +227,9 @@ impl FakePage {
                 };
                 i.step = Some(step);
                 result.current_step = Some(step);
+                if held {
+                    return None;
+                }
             }
             Method::StopAction => {
                 if state.hold_stops && !replay {
@@ -281,6 +290,7 @@ impl FakePage {
                         let results = {
                             let mut s = state.lock().unwrap();
                             s.snapshots += 1;
+                            s.synced_seq = s.synced_seq.max(snap.last_seq);
                             s.instances.clear();
                             let mut replay = vec![];
                             for l in snap.layers.iter().chain(snap.cued.iter()) {
@@ -351,6 +361,75 @@ pub struct RigOptions {
     pub dir: Option<PathBuf>,
     pub options: PlayoutOptions,
     pub graphics: Option<Arc<MapGraphics>>,
+    /// A real library for the bus (recovery metadata for loads and seeds).
+    pub library: Option<crate::library::Library>,
+}
+
+/// A filesystem whose `sync_file` on paths matching `hold` blocks until released: a slow or
+/// stalled disk for the autosave tests (findings 5 and 7).
+pub struct GatedFs {
+    inner: Arc<dyn SettingsFs>,
+    hold: String,
+    gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
+}
+impl GatedFs {
+    pub fn new(inner: Arc<dyn SettingsFs>, hold: &str) -> (Self, GateKey) {
+        let gate = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
+        (
+            Self {
+                inner,
+                hold: hold.into(),
+                gate: gate.clone(),
+            },
+            GateKey(gate),
+        )
+    }
+}
+#[derive(Clone)]
+pub struct GateKey(Arc<(Mutex<bool>, std::sync::Condvar)>);
+impl GateKey {
+    pub fn release(&self) {
+        *self.0.0.lock().unwrap() = false;
+        self.0.1.notify_all();
+    }
+}
+impl SettingsFs for GatedFs {
+    fn create(&self, path: &std::path::Path) -> std::io::Result<()> {
+        self.inner.create(path)
+    }
+    fn write(&self, path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+        self.inner.write(path, bytes)
+    }
+    fn sync_file(&self, path: &std::path::Path) -> std::io::Result<()> {
+        if path.to_string_lossy().contains(&self.hold) {
+            let mut closed = self.gate.0.lock().unwrap();
+            while *closed {
+                closed = self.gate.1.wait(closed).unwrap();
+            }
+        }
+        self.inner.sync_file(path)
+    }
+    fn rename(&self, from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn sync_dir(&self, path: &std::path::Path) -> std::io::Result<()> {
+        self.inner.sync_dir(path)
+    }
+    fn read(&self, path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        self.inner.read(path)
+    }
+    fn len(&self, path: &std::path::Path) -> std::io::Result<u64> {
+        self.inner.len(path)
+    }
+    fn remove(&self, path: &std::path::Path) -> std::io::Result<()> {
+        self.inner.remove(path)
+    }
+    fn list(&self, path: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {
+        self.inner.list(path)
+    }
+    fn mkdir(&self, path: &std::path::Path) -> std::io::Result<()> {
+        self.inner.mkdir(path)
+    }
 }
 
 impl Default for RigOptions {
@@ -365,6 +444,7 @@ impl Default for RigOptions {
                 after_take_select_next: false,
             },
             graphics: None,
+            library: None,
         }
     }
 }
@@ -378,7 +458,13 @@ pub fn temp_dir(tag: &str) -> PathBuf {
 impl Rig {
     pub async fn start(opts: RigOptions) -> Self {
         let dir = opts.dir.unwrap_or_else(|| temp_dir("rig"));
-        let bus = HostBus::start(&opts.channels, TimeSource::new(), None, None);
+        let bus = HostBus::start_with_library(
+            &opts.channels,
+            TimeSource::new(),
+            None,
+            None,
+            opts.library,
+        );
         let mut pages = BTreeMap::new();
         for ch in &opts.program_pages {
             pages.insert((*ch).to_owned(), Self::program_page(&bus, ch).await);
@@ -513,6 +599,36 @@ impl Rig {
             tokio::task::yield_now().await;
         }
         let _ = self.handle.snapshot().await;
+        let channels: Vec<String> = self.pages.keys().cloned().collect();
+        for ch in channels {
+            self.page_caught_up(&ch).await;
+        }
+    }
+
+    /// The barrier between the bus and the fake page: true once the page has received every
+    /// seq the bus dispatched on `ch` (a dispatched dispose empties the mirror before the page
+    /// has recorded it). A channel without a page is trivially caught up.
+    pub async fn page_caught_up(&self, ch: &str) -> bool {
+        let Some(page) = self.pages.get(ch) else {
+            return true;
+        };
+        for _ in 0..1000 {
+            let last = self.last_seq(ch).await;
+            let seen = {
+                let s = page.state();
+                s.actions
+                    .iter()
+                    .map(|a| a.seq)
+                    .max()
+                    .unwrap_or(0)
+                    .max(s.synced_seq)
+            };
+            if seen >= last {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        false
     }
 
     pub async fn last_seq(&self, ch: &str) -> u64 {
@@ -542,12 +658,24 @@ impl Rig {
         self.layers(ch).await.into_iter().find(|i| i.cued)
     }
 
+    /// Wait (up to 2 s) until `cond` holds.
+    pub async fn wait_until<F: Future<Output = bool>>(&self, mut cond: impl FnMut() -> F) -> bool {
+        for _ in 0..1000 {
+            if cond().await {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        false
+    }
+
     /// Wait (up to 2 s of real or paused time) until nothing is on `layer` of `ch`: OUT's
     /// dispose follows the stop's result through the relay task.
     pub async fn wait_gone(&self, ch: &str, layer: u32) -> bool {
         for _ in 0..1000 {
             if self.on_layer(ch, layer).await.is_none() {
-                return true;
+                // The mirror drops the layer at dispatch; the page records the dispose later.
+                return self.page_caught_up(ch).await;
             }
             tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }

@@ -82,7 +82,12 @@ validation (refusals not journalled), live update debounced 150 ms, pending chan
 update/discard, the undo guard, OGraf Server API instance ops, a `LayersView` watch from the
 bus (per committed change) feeding tally and a `rev`-ordered event stream whose lagging
 subscribers get a snapshot. Tests: real bus actors with a fake page, real files with
-`FaultFs` faults, a 10-step smoke on the Basketball fixture. **Not here:** HTTP/RossTalk/UI
+`FaultFs` faults, a 10-step smoke on the Basketball fixture. Round-2 review (17 findings) fixed
+on the branch with one test each (ADR 0122/0123 amendments): caps at the edit boundary,
+pending ends with the instance, Health follows the mirror, one preload per item, no autosave
+spin, write tokens and a waiting flush, restore / CLEAR ALL attempt every channel, journal
+writer joined at exit, size checked before read, stale journal records ended on a later open,
+`expect` on instance ops. **Not here:** HTTP/RossTalk/UI
 on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's configured layer
 count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
 warning (`TODO(M6)`), and anything on the mini.
@@ -99,7 +104,11 @@ vendored schemas). `/ws/events` with `?since` snapshot, tally by Take ID, health
 frames. OpenAPI by construction (`/api/docs`, `/api/openapi.json`) with a completeness test. R1-8:
 a LAN peer reads `accessToken: {set}`. A public port held at startup no longer stops the engine:
 Health says `listener: failed` with a suggested free port and the app reaches Settings through the
-private origin, which now serves the user routes behind the access token. **Not here:** RossTalk
+private origin, which now serves the user routes behind the access token. Merged D1's review
+round (`m4/integrate-1`): the OGraf instance ops and `clear` pass the `graphicInstanceId` +
+generation the route saw as the expected occupancy (a re-take in between is 404, nothing sent);
+`POST /rundown/clear-all` and `POST /restore` answer `failed: [{channel, note}]`; discard on an
+off-air item is 409. **Not here:** RossTalk
 (`TODO(M4-D)`), the UI, the Take ID conflict options across `PlayoutError` (UI round), anything
 on the mini or with real CEF pages.
 

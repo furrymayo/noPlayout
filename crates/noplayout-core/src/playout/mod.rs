@@ -20,9 +20,9 @@ mod restore;
 pub(crate) mod tests;
 
 pub use actor::{
-    AUTOSAVE_DEBOUNCE, AUTOSAVE_RETRY, ActionOutcome, AdvanceOutcome, CueOutcome,
-    JOURNAL_WARN_ENTRIES, KeyOutcome, LIVE_UPDATE_DEBOUNCE, OUT_DISPOSE_FALLBACK, RestoreOutcome,
-    TakeOutcome,
+    AUTOSAVE_DEBOUNCE, AUTOSAVE_RETRY, ActionOutcome, AdvanceOutcome, ClearOutcome, CueOutcome,
+    Expect, JOURNAL_WARN_ENTRIES, KeyOutcome, LIVE_UPDATE_DEBOUNCE, OUT_DISPOSE_FALLBACK,
+    RestoreOutcome, TakeOutcome,
 };
 pub use error::{ErrorKind, FieldError, PlayoutError, wording};
 pub use events::*;
@@ -248,7 +248,8 @@ impl PlayoutHandle {
     ) -> Result<Vec<ActionOutcome>, PlayoutError> {
         self.ask(|r| Msg::ClearLayer(target, r)).await
     }
-    pub async fn clear_all(&self) -> Result<Vec<ActionOutcome>, PlayoutError> {
+    /// Every running channel is attempted; `failed` lists the ones that refused.
+    pub async fn clear_all(&self) -> Result<ClearOutcome, PlayoutError> {
         self.ask(Msg::ClearAll).await
     }
 
@@ -318,16 +319,20 @@ impl PlayoutHandle {
         })
         .await
     }
+    /// `expect` is the OGraf `graphicInstanceId` (and its generation) the caller addressed: a
+    /// layer now held by another instance answers `NotFound`, nothing sent (decision 15).
     pub async fn instance_update(
         &self,
         channel: &str,
         layer: u32,
         data: Value,
+        expect: Expect,
     ) -> Result<ActionOutcome, PlayoutError> {
         self.ask(|reply| Msg::InstanceUpdate {
             channel: channel.to_owned(),
             layer,
             data,
+            expect,
             reply,
         })
         .await
@@ -339,6 +344,7 @@ impl PlayoutHandle {
         delta: Option<i64>,
         goto: Option<u64>,
         skip_animation: bool,
+        expect: Expect,
     ) -> Result<ActionOutcome, PlayoutError> {
         self.ask(|reply| Msg::InstancePlay {
             channel: channel.to_owned(),
@@ -346,6 +352,7 @@ impl PlayoutHandle {
             delta,
             goto,
             skip_animation,
+            expect,
             reply,
         })
         .await
@@ -355,11 +362,13 @@ impl PlayoutHandle {
         channel: &str,
         layer: u32,
         skip_animation: bool,
+        expect: Expect,
     ) -> Result<ActionOutcome, PlayoutError> {
         self.ask(|reply| Msg::InstanceStop {
             channel: channel.to_owned(),
             layer,
             skip_animation,
+            expect,
             reply,
         })
         .await
@@ -370,26 +379,29 @@ impl PlayoutHandle {
         layer: u32,
         action_id: &str,
         payload: Option<Value>,
+        expect: Expect,
     ) -> Result<ActionOutcome, PlayoutError> {
-        self.custom_action(
-            ActionTarget::Instance {
-                channel: channel.to_owned(),
-                layer,
-            },
-            action_id,
+        self.ask(|reply| Msg::InstanceCustomAction {
+            channel: channel.to_owned(),
+            layer,
+            action_id: action_id.to_owned(),
             payload,
-        )
+            expect,
+            reply,
+        })
         .await
     }
-    /// `layer: None` clears every layer of the channel except 999.
+    /// `layer: None` clears every layer of the channel except 999 (`expect` is then ignored).
     pub async fn instance_clear(
         &self,
         channel: &str,
         layer: Option<u32>,
+        expect: Expect,
     ) -> Result<Vec<ActionOutcome>, PlayoutError> {
         self.ask(|reply| Msg::InstanceClear {
             channel: channel.to_owned(),
             layer,
+            expect,
             reply,
         })
         .await
@@ -422,11 +434,29 @@ impl PlayoutHandle {
     pub async fn set_options(&self, options: PlayoutOptions) {
         let _ = self.tx.send(Msg::SetOptions(options)).await;
     }
-    /// Flush the show to disk and stop the actor.
-    pub async fn shutdown(&self) {
+    /// Flush the show to disk and stop the actor. Returns the on-air journal writer thread:
+    /// it ends once every channel actor dropped its clone, so the engine joins it (with a
+    /// bound) after the channels stop, and the last records reach the disk (finding 9).
+    pub async fn shutdown(&self) -> Option<std::thread::JoinHandle<()>> {
         let (tx, rx) = oneshot::channel();
-        if self.tx.send(Msg::Shutdown(tx)).await.is_ok() {
-            let _ = tokio::time::timeout(HANDLE_TIMEOUT, rx).await;
+        if self.tx.send(Msg::Shutdown(tx)).await.is_ok()
+            && let Ok(Ok(thread)) = tokio::time::timeout(HANDLE_TIMEOUT, rx).await
+        {
+            return thread;
         }
+        None
+    }
+
+    /// Tests: every dispatch on `channel` fails as if the bus did not answer.
+    #[cfg(test)]
+    pub(crate) async fn test_fail_dispatch(&self, channel: Option<String>) {
+        let _ = self.tx.send(Msg::TestFailDispatch(channel)).await;
+    }
+    /// Tests: the actor's timer ticks so far.
+    #[cfg(test)]
+    pub(crate) async fn test_ticks(&self) -> u64 {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.tx.send(Msg::TestTicks(tx)).await;
+        rx.await.unwrap_or(u64::MAX)
     }
 }

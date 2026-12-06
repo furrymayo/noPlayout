@@ -26,8 +26,11 @@ use crate::show::{Change, ChangeKind, Edit, GraphicRef, Rundown, RundownItem, Sh
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// The actor's timers run on tokio's clock: identical to the system clock at runtime, and
+// controllable in paused-time tests (a std `Instant` would let real load fire a debounce early).
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 /// Autosave: this long after the last committed edit (ADR 0122 §2).
@@ -111,7 +114,22 @@ pub struct RestoreOutcome {
     pub restored: Vec<(String, usize)>,
     /// Channels in the journal that were not running.
     pub skipped: Vec<String>,
+    /// Channels that could not be seeded, with a plain note; their records stay live in the
+    /// journal and are offered again at the next start.
+    pub failed: Vec<(String, String)>,
 }
+
+/// CLEAR ALL's answer: every channel is attempted; the ones that refused are listed.
+#[derive(Debug)]
+pub struct ClearOutcome {
+    pub actions: Vec<ActionOutcome>,
+    /// Channels whose clear failed, with a plain note.
+    pub failed: Vec<(String, String)>,
+}
+
+/// The occupancy an OGraf Server API call expects on a layer (`graphicInstanceId` and its
+/// generation, decision 15): a mismatch is refused before anything is sent.
+pub type Expect = Option<(String, u64)>;
 
 /// Which page result the relay task waits for and what the actor does when it lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +157,7 @@ pub(super) enum Msg {
     NextStep(Option<Selector>, Reply<ActionOutcome>),
     Out(Option<Selector>, Reply<ActionOutcome>),
     ClearLayer(Option<(String, u32)>, Reply<Vec<ActionOutcome>>),
-    ClearAll(Reply<Vec<ActionOutcome>>),
+    ClearAll(Reply<ClearOutcome>),
     TakeIdCue(u16, Option<crate::show::Target>, Reply<CueOutcome>),
     TakeIdTake(u16, Reply<TakeOutcome>),
     TakeIdNextStep(u16, Reply<ActionOutcome>),
@@ -158,6 +176,7 @@ pub(super) enum Msg {
         channel: String,
         layer: u32,
         data: Value,
+        expect: Expect,
         reply: Reply<ActionOutcome>,
     },
     InstancePlay {
@@ -166,17 +185,28 @@ pub(super) enum Msg {
         delta: Option<i64>,
         goto: Option<u64>,
         skip_animation: bool,
+        expect: Expect,
         reply: Reply<ActionOutcome>,
     },
     InstanceStop {
         channel: String,
         layer: u32,
         skip_animation: bool,
+        expect: Expect,
+        reply: Reply<ActionOutcome>,
+    },
+    InstanceCustomAction {
+        channel: String,
+        layer: u32,
+        action_id: String,
+        payload: Option<Value>,
+        expect: Expect,
         reply: Reply<ActionOutcome>,
     },
     InstanceClear {
         channel: String,
         layer: Option<u32>,
+        expect: Expect,
         reply: Reply<Vec<ActionOutcome>>,
     },
     GraphicInUse(String, Reply<bool>),
@@ -187,7 +217,14 @@ pub(super) enum Msg {
     /// `SaveDone`, so the reply is the autosave status at the moment the write started.
     SaveNow(Reply<AutosaveStatus>),
     SetOptions(PlayoutOptions),
-    Shutdown(oneshot::Sender<()>),
+    /// Flush and stop; answers the journal writer's thread so the engine can join it.
+    Shutdown(oneshot::Sender<Option<std::thread::JoinHandle<()>>>),
+    /// Tests: make every dispatch on this channel fail (a bus that does not answer).
+    #[cfg(test)]
+    TestFailDispatch(Option<String>),
+    /// Tests: how often the timer branch of the loop ran (finding 5: no spin).
+    #[cfg(test)]
+    TestTicks(oneshot::Sender<u64>),
     // Internal.
     ResultArrived {
         channel: String,
@@ -196,6 +233,7 @@ pub(super) enum Msg {
         purpose: Purpose,
     },
     SaveDone {
+        token: u64,
         show_id: Uuid,
         revision: u64,
         result: Result<(), String>,
@@ -223,6 +261,8 @@ struct Origin {
     graphic: Arc<ResolvedGraphic>,
     /// What the on-air graphic holds: data at load merged with every update sent since.
     data: Map<String, Value>,
+    /// A `playAction` was dispatched: until its result commits the instance is at step 0.
+    played: bool,
 }
 
 impl Origin {
@@ -234,13 +274,21 @@ impl Origin {
     }
 }
 
+/// One write of the show file, identified by its token (finding 7).
+#[derive(Debug)]
+struct InFlight {
+    token: u64,
+    done: tokio::task::JoinHandle<Result<(), String>>,
+}
+
 #[derive(Debug, Default)]
 struct Autosave {
     dirty: bool,
     due: Option<Instant>,
-    in_flight: bool,
+    in_flight: Option<InFlight>,
     failing: Option<String>,
     retry_at: Option<Instant>,
+    next_token: u64,
 }
 
 pub(super) struct Actor {
@@ -256,8 +304,16 @@ pub(super) struct Actor {
     show: Rundown,
     show_id: Uuid,
     log: Option<OnAirLog>,
+    /// The journal writer thread of the open show; joined by the engine at shutdown.
+    log_thread: Option<std::thread::JoinHandle<()>>,
+    #[cfg(test)]
+    fail_dispatch: Option<String>,
+    #[cfg(test)]
+    ticks: u64,
     layers_rx: watch::Receiver<BTreeMap<String, LayersView>>,
     layers: BTreeMap<String, LayersView>,
+    /// The mirror moved since the last `sync_layers` (a dispatch refreshes it too).
+    layers_changed: bool,
     selected: Option<Uuid>,
     cued: BTreeMap<String, Cued>,
     origins: HashMap<(String, String), Origin>,
@@ -298,8 +354,14 @@ impl Actor {
             show: Rundown::new(show).expect("an empty show is valid"),
             show_id,
             log: None,
+            log_thread: None,
+            #[cfg(test)]
+            fail_dispatch: None,
+            #[cfg(test)]
+            ticks: 0,
             layers_rx,
             layers,
+            layers_changed: false,
             selected: None,
             cued: BTreeMap::new(),
             origins: HashMap::new(),
@@ -344,17 +406,19 @@ impl Actor {
             }
             None => (Show::new(wording::UNTITLED_SHOW), true),
         };
-        if let Err(e) = self.install(show, fresh).await {
+        if let Err(e) = self.install(show, fresh, true).await {
             tracing::error!("cannot open the start show: {}", e.message);
         }
-        self.offer_restore().await;
         self.publish_health();
     }
 
-    /// Flush and stop. Awaiting the write here is fine: no request is served any more.
-    pub(super) async fn shutdown(&mut self) {
+    /// Flush and stop. Awaiting the write here is fine: no request is served any more. The
+    /// journal writer thread is handed back: it ends when the channel actors drop their clones
+    /// (after the channels stop), and the engine joins it then with a bound (finding 9).
+    pub(super) async fn shutdown(&mut self) -> Option<std::thread::JoinHandle<()>> {
         self.flush().await;
         self.log = None;
+        self.log_thread.take()
     }
 
     pub(super) async fn run(mut self, mut rx: mpsc::Receiver<Msg>) {
@@ -363,8 +427,8 @@ impl Actor {
             tokio::select! {
                 msg = rx.recv() => match msg {
                     Some(Msg::Shutdown(reply)) => {
-                        self.shutdown().await;
-                        let _ = reply.send(());
+                        let thread = self.shutdown().await;
+                        let _ = reply.send(thread);
                         break;
                     }
                     Some(m) => {
@@ -381,7 +445,7 @@ impl Actor {
                     if changed.is_err() { break; }
                     self.sync_layers();
                 }
-                _ = tokio::time::sleep_until(deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(3600)).into()), if deadline.is_some() => {
+                _ = tokio::time::sleep_until(deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(3600))), if deadline.is_some() => {
                     self.tick().await;
                     self.sync_layers();
                 }
@@ -398,6 +462,10 @@ impl Actor {
     }
 
     async fn tick(&mut self) {
+        #[cfg(test)]
+        {
+            self.ticks += 1;
+        }
         let now = Instant::now();
         if self.autosave.due.is_some_and(|t| t <= now)
             || self.autosave.retry_at.is_some_and(|t| t <= now)
@@ -422,11 +490,16 @@ impl Actor {
     /// Pull the bus's latest view (it publishes before it answers a command). Always a clone:
     /// `changed()` in the loop marks the value seen, so `has_changed()` cannot be the gate.
     fn refresh(&mut self) {
-        self.layers = self.layers_rx.borrow_and_update().clone();
+        let latest = self.layers_rx.borrow_and_update().clone();
+        if latest != self.layers {
+            self.layers = latest;
+            self.layers_changed = true;
+        }
     }
 
     fn sync_layers(&mut self) {
         self.refresh();
+        let layers_changed = std::mem::take(&mut self.layers_changed);
         let present: std::collections::HashSet<(String, String)> = self
             .layers
             .iter()
@@ -445,11 +518,32 @@ impl Actor {
                 })
             })
         });
+        // Pending and debounced changes belong to an on-air instance; off air they end, and
+        // the UI learns the pending set emptied (finding 1).
+        let gone: Vec<Uuid> = self
+            .pending
+            .keys()
+            .chain(self.live.keys())
+            .copied()
+            .filter(|id| self.on_air_of(*id).is_empty())
+            .collect();
+        for id in gone {
+            self.live.remove(&id);
+            if self.pending.remove(&id).is_some() {
+                self.emit(
+                    EventKind::Playout,
+                    json!({"op": "pending", "itemId": id, "keys": []}),
+                );
+            }
+        }
         let tally = self.tally();
         if self.last_tally.as_ref() != Some(&tally) {
             let payload = serde_json::to_value(&tally).unwrap_or(Value::Null);
             self.last_tally = Some(tally);
             self.emit(EventKind::Tally, payload);
+            self.publish_health();
+        } else if layers_changed {
+            // Journal lengths and steps move without the tally (finding 3).
             self.publish_health();
         }
     }
@@ -557,7 +651,7 @@ impl Actor {
         AutosaveStatus {
             state: if let Some(_reason) = &self.autosave.failing {
                 AutosaveState::Failing
-            } else if self.autosave.dirty || self.autosave.in_flight {
+            } else if self.autosave.dirty || self.autosave.in_flight.is_some() {
                 AutosaveState::Saving
             } else {
                 AutosaveState::Saved
@@ -789,6 +883,14 @@ impl Actor {
             Msg::ClearAll(reply) => {
                 let _ = reply.send(self.clear_all().await);
             }
+            #[cfg(test)]
+            Msg::TestFailDispatch(channel) => {
+                self.fail_dispatch = channel;
+            }
+            #[cfg(test)]
+            Msg::TestTicks(reply) => {
+                let _ = reply.send(self.ticks);
+            }
             Msg::TakeIdCue(n, target, reply) => {
                 let r = match self.item_by_take_id(n) {
                     Ok(item) => self.cue(item, target).await,
@@ -850,9 +952,10 @@ impl Actor {
                 channel,
                 layer,
                 data,
+                expect,
                 reply,
             } => {
-                let r = match self.instance_checks(&channel, layer) {
+                let r = match self.expected_checks(&channel, layer, &expect) {
                     Ok(()) => self.update_on(&channel, layer, data, false).await,
                     Err(e) => Err(e),
                 };
@@ -864,22 +967,32 @@ impl Actor {
                 delta,
                 goto,
                 skip_animation,
+                expect,
                 reply,
             } => {
-                let r = match self.instance_checks(&channel, layer) {
+                let r = match self.expected_checks(&channel, layer, &expect) {
                     Ok(()) => {
-                        self.dispatch(
-                            &channel,
-                            Command::Play {
-                                target: BusTarget::Layer(layer),
-                                delta,
-                                goto,
-                                skip_animation,
-                            },
-                            None,
-                            Purpose::Plain,
-                        )
-                        .await
+                        let r = self
+                            .dispatch(
+                                &channel,
+                                Command::Play {
+                                    target: BusTarget::Layer(layer),
+                                    delta,
+                                    goto,
+                                    skip_animation,
+                                },
+                                None,
+                                Purpose::Plain,
+                            )
+                            .await;
+                        if let Ok(o) = &r
+                            && let Some(origin) = self
+                                .origins
+                                .get_mut(&(channel.clone(), o.dispatched.instance_id.clone()))
+                        {
+                            origin.played = true;
+                        }
+                        r
                     }
                     Err(e) => Err(e),
                 };
@@ -889,9 +1002,10 @@ impl Actor {
                 channel,
                 layer,
                 skip_animation,
+                expect,
                 reply,
             } => {
-                let r = match self.instance_checks(&channel, layer) {
+                let r = match self.expected_checks(&channel, layer, &expect) {
                     Ok(()) => {
                         self.dispatch(
                             &channel,
@@ -908,13 +1022,34 @@ impl Actor {
                 };
                 let _ = reply.send(r);
             }
+            Msg::InstanceCustomAction {
+                channel,
+                layer,
+                action_id,
+                payload,
+                expect,
+                reply,
+            } => {
+                let r = match self.expected_checks(&channel, layer, &expect) {
+                    Ok(()) => {
+                        self.custom_action_on(&channel, layer, &action_id, payload)
+                            .await
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(r);
+            }
             Msg::InstanceClear {
                 channel,
                 layer,
+                expect,
                 reply,
             } => {
                 let r = match layer {
-                    Some(l) => self.clear_layer(Some((channel, l))).await,
+                    Some(l) => match self.expected_checks(&channel, l, &expect) {
+                        Ok(()) => self.clear_layer(Some((channel, l))).await,
+                        Err(e) => Err(e),
+                    },
                     None => match self.op_checks(&channel) {
                         Ok(()) => self.clear_channel(&channel).await,
                         Err(e) => Err(e),
@@ -985,10 +1120,11 @@ impl Actor {
                 }
             }
             Msg::SaveDone {
+                token,
                 show_id,
                 revision,
                 result,
-            } => self.save_done(show_id, revision, result),
+            } => self.save_done(token, show_id, revision, result),
         }
     }
 
@@ -1072,6 +1208,23 @@ impl Actor {
                 wording::NOTHING_ON_LAYER,
                 &[("n", channel), ("layer", &layer.to_string())],
             )));
+        }
+        Ok(())
+    }
+
+    /// `instance_checks` plus the caller's expected occupancy (decision 15, finding 12).
+    fn expected_checks(
+        &self,
+        channel: &str,
+        layer: u32,
+        expect: &Expect,
+    ) -> Result<(), PlayoutError> {
+        self.instance_checks(channel, layer)?;
+        if let Some((id, generation)) = expect {
+            let held = self.on_layer(channel, layer).expect("checked above");
+            if held.instance_id != *id || held.generation != *generation {
+                return Err(PlayoutError::not_found(wording::INSTANCE_GONE));
+            }
         }
         Ok(())
     }
@@ -1208,6 +1361,10 @@ impl Actor {
                 &[("n", channel)],
             ))
         })?;
+        #[cfg(test)]
+        if self.fail_dispatch.as_deref() == Some(channel) {
+            return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));
+        }
         let sent = tokio::time::timeout(BUS_TIMEOUT, handle.command_from(cmd, origin)).await;
         let (dispatched, rx) = match sent {
             Ok(Ok(d)) => d,
@@ -1288,6 +1445,7 @@ impl Actor {
                 item: item.map(|i| (i.id, i.take_id, i.name.clone())),
                 graphic,
                 data,
+                played: false,
             },
         );
         Ok(outcome)
@@ -1340,7 +1498,6 @@ impl Actor {
         self.channel_checks(&channel)?;
         Self::layer_checks(layer)?;
         let graphic = self.graphic(&item.graphic)?;
-        self.selected = Some(item.id);
         let same = self.cued.get(&channel).is_some_and(|c| {
             c.item == item.id
                 && c.data == item.data
@@ -1352,6 +1509,7 @@ impl Actor {
                     .is_some_and(|s| s.instance_id == c.instance_id && s.phase != Phase::LoadFailed)
         });
         if same {
+            self.selected = Some(item.id);
             self.emit_tally_now();
             return Ok(CueOutcome {
                 item_id: item.id,
@@ -1361,6 +1519,29 @@ impl Actor {
                 preloaded: false,
                 load: None,
             });
+        }
+        // One preload per item: a cue elsewhere (a retarget, an override) drops the item's
+        // preload on any other channel first (finding 4).
+        let elsewhere: Vec<String> = self
+            .cued
+            .iter()
+            .filter(|(ch, c)| **ch != channel && c.item == item.id)
+            .map(|(ch, _)| ch.clone())
+            .collect();
+        for ch in elsewhere {
+            self.cued.remove(&ch);
+            if self.cue_slot(&ch).is_some() && self.channel_checks(&ch).is_ok() {
+                let _ = self
+                    .dispatch(
+                        &ch,
+                        Command::Dispose {
+                            target: BusTarget::Cued,
+                        },
+                        None,
+                        Purpose::Plain,
+                    )
+                    .await;
+            }
         }
         if self.cue_slot(&channel).is_some() {
             self.dispatch(
@@ -1383,6 +1564,8 @@ impl Actor {
                 Some(&item),
             )
             .await?;
+        // The selection moves once the preload is on its way (finding 15).
+        self.selected = Some(item.id);
         self.cued.insert(
             channel.clone(),
             Cued {
@@ -1505,10 +1688,29 @@ impl Actor {
             )
             .await?;
         self.cued.remove(&channel);
+        if let Some(o) = self
+            .origins
+            .get_mut(&(channel.clone(), play.dispatched.instance_id.clone()))
+        {
+            o.played = true;
+        }
         self.taken
             .push((channel.clone(), play.dispatched.instance_id.clone()));
-        self.pending.remove(&item.id);
-        self.live.remove(&item.id);
+        // The taken instance holds the current data; pending keys are cleared only when no
+        // other on-air instance of the item is still behind (finding 16).
+        let others_on_air = self
+            .on_air_of(item.id)
+            .iter()
+            .any(|(ch, v)| !(*ch == channel && v.instance_id == play.dispatched.instance_id));
+        if !others_on_air {
+            if self.pending.remove(&item.id).is_some() {
+                self.emit(
+                    EventKind::Playout,
+                    json!({"op": "pending", "itemId": item.id, "keys": []}),
+                );
+            }
+            self.live.remove(&item.id);
+        }
         self.emit(
             EventKind::Playout,
             json!({"op": "take", "itemId": item.id, "takeId": item.take_id, "channel": channel,
@@ -1597,10 +1799,23 @@ impl Actor {
             .origin(channel, &inst.instance_id)
             .map(|o| o.graphic.clone())
             .or_else(|| self.graphic_by_url(&inst.graphic_url));
+        // Until the first play's result commits the step is unknown to the bus; a dispatched
+        // play means step 0 (finding 14). An instance never played has no last step yet.
+        let step = inst.current_step.or_else(|| {
+            self.origin(channel, &inst.instance_id)
+                .filter(|o| o.played)
+                .map(|_| 0)
+        });
         if let Some(g) = graphic
-            && (inst.at_end || inst.current_step.is_some_and(|s| g.is_last_step(s)))
+            && (inst.at_end || step.is_some_and(|s| g.is_last_step(s)))
         {
             return Err(PlayoutError::conflict(wording::LAST_STEP));
+        }
+        if let Some(o) = self
+            .origins
+            .get_mut(&(channel.to_owned(), inst.instance_id.clone()))
+        {
+            o.played = true;
         }
         let outcome = self
             .dispatch(
@@ -1711,17 +1926,45 @@ impl Actor {
     }
 
     /// CLEAR ALL: every layer of every channel except 999 (decision 7).
-    async fn clear_all(&mut self) -> Result<Vec<ActionOutcome>, PlayoutError> {
+    async fn clear_all(&mut self) -> Result<ClearOutcome, PlayoutError> {
         self.ensure_no_restore()?;
         let channels: Vec<String> = self.layers.keys().cloned().collect();
-        let mut out = vec![];
+        let mut out = ClearOutcome {
+            actions: vec![],
+            failed: vec![],
+        };
+        // The panic button attempts every channel; failures are reported, not stopped at
+        // (finding 8). Channels with nothing to clear are not attempts.
+        let mut attempted = 0;
         for ch in channels {
             if self.channel_checks(&ch).is_err() {
                 continue;
             }
-            out.extend(self.clear_channel(&ch).await?);
+            let has_layers = self.view(&ch).is_some_and(|v| {
+                v.instances
+                    .iter()
+                    .any(|i| !i.cued && i.layer != RESERVED_LAYER)
+            });
+            if !has_layers {
+                continue;
+            }
+            attempted += 1;
+            match self.clear_channel(&ch).await {
+                Ok(actions) => out.actions.extend(actions),
+                Err(e) => {
+                    tracing::error!(channel = %ch, "clear all: {}", e.message);
+                    out.failed.push((ch, e.message));
+                }
+            }
         }
-        self.emit(EventKind::Playout, json!({"op": "clearAll"}));
+        self.emit(
+            EventKind::Playout,
+            json!({"op": "clearAll", "failed": out.failed.iter().map(|(ch, _)| ch).collect::<Vec<_>>()}),
+        );
+        if attempted > 0 && out.failed.len() == attempted {
+            let (_, note) = &out.failed[0];
+            return Err(PlayoutError::failed(note.clone()));
+        }
         Ok(out)
     }
 
@@ -1948,7 +2191,15 @@ impl Actor {
         Ok(out)
     }
 
+    /// The size caps at the edit boundary (finding 2): the engine never commits, and so never
+    /// writes, a show it would refuse to load.
+    fn capped(&self, edit: &Edit) -> Result<(), PlayoutError> {
+        crate::show::limits::check_edit(self.show.document(), edit)
+            .map_err(|e| PlayoutError::invalid(e.to_string()))
+    }
+
     async fn edit(&mut self, edit: Edit) -> Result<Change, PlayoutError> {
+        self.capped(&edit)?;
         let before = self.show.document().clone();
         let change = self.show.apply(edit)?;
         self.after_change(&before, &change).await;
@@ -1961,6 +2212,11 @@ impl Actor {
         field: String,
         value: Option<Value>,
     ) -> Result<Change, PlayoutError> {
+        self.capped(&Edit::PatchData {
+            item_id: item,
+            field: field.clone(),
+            value: value.clone(),
+        })?;
         let before = self.show.document().clone();
         let change = self
             .show
@@ -2040,10 +2296,17 @@ impl Actor {
 
     /// Revert the pending fields to the on-air values: one undoable edit (decision 9).
     async fn discard_pending(&mut self, item: Uuid) -> Result<Change, PlayoutError> {
+        let current = self.item(item)?;
+        // Off air there is nothing to revert to: refuse, apply nothing (finding 1).
+        if self.on_air_of(item).is_empty() {
+            return Err(PlayoutError::not_on_air(wording::fill(
+                wording::ITEM_NOT_ON_AIR,
+                &[("item", &Self::label(&current))],
+            )));
+        }
         let Some(keys) = self.pending.remove(&item) else {
             return Err(PlayoutError::conflict(wording::NO_PENDING_CHANGES));
         };
-        let current = self.item(item)?;
         let on_air = self
             .on_air_of(item)
             .into_iter()
@@ -2061,18 +2324,18 @@ impl Actor {
                 }
             }
         }
-        let before = self.show.document().clone();
-        let change = self.show.apply(Edit::SetData {
+        let revert = Edit::SetData {
             item_id: item,
             data,
-        })?;
+        };
+        self.capped(&revert)?;
+        let change = self.show.apply(revert)?;
         // The revert restores on-air values: nothing to send, nothing pending.
         if !change.is_noop() {
             self.mark_dirty();
             let payload = serde_json::to_value(&change).unwrap_or(Value::Null);
             self.emit(EventKind::Show, payload);
         }
-        let _ = before;
         self.emit(
             EventKind::Playout,
             json!({"op": "discardPending", "itemId": item}),
@@ -2088,15 +2351,15 @@ impl Actor {
             return Err(PlayoutError::invalid(wording::SHOW_NAME_EMPTY));
         }
         self.switch_checks()?;
-        self.install(Show::new(name), true).await?;
+        self.install(Show::new(name), true, false).await?;
         Ok(self.show_info())
     }
 
     async fn open_show(&mut self, id: Uuid) -> Result<ShowInfo, PlayoutError> {
-        self.switch_checks()?;
         if id == self.show_id {
             return Ok(self.show_info());
         }
+        self.switch_checks()?;
         let files = self.files.clone();
         let loaded = tokio::task::spawn_blocking(move || files.load(id))
             .await
@@ -2110,7 +2373,7 @@ impl Actor {
             };
             PlayoutError::new(kind, r.reason)
         })?;
-        self.install(show, false).await?;
+        self.install(show, false, false).await?;
         Ok(self.show_info())
     }
 
@@ -2124,7 +2387,7 @@ impl Actor {
         copy.id = Uuid::now_v7();
         copy.name = name;
         copy.on_air = None;
-        self.install(copy, true).await?;
+        self.install(copy, true, false).await?;
         Ok(self.show_info())
     }
 
@@ -2138,7 +2401,12 @@ impl Actor {
     /// Make `show` the open show: flush the old one, drop the old preloads, swap the journal,
     /// write the `onAir` block and the app state. `write_now` saves the file at once (a new
     /// or copied show must exist on disk before anything else refers to it).
-    async fn install(&mut self, show: Show, write_now: bool) -> Result<(), PlayoutError> {
+    async fn install(
+        &mut self,
+        show: Show,
+        write_now: bool,
+        at_start: bool,
+    ) -> Result<(), PlayoutError> {
         self.flush().await;
         let channels: Vec<String> = self.cued.keys().cloned().collect();
         for ch in channels {
@@ -2163,13 +2431,21 @@ impl Actor {
         let mut on_air = Map::new();
         on_air.insert("journal".into(), Value::String(ShowFiles::journal_name(id)));
         rundown.store_on_air(Some(on_air));
+        // Read the journal BEFORE the bus writes to it (finding 13): what it holds now is what
+        // an earlier run left behind. A fresh file (new / save as) has nothing to read.
+        let live = if write_now {
+            vec![]
+        } else {
+            self.read_journal(id).await
+        };
         // The journal: the bus writes nothing to the old file from here on (empty air).
         self.log = None;
         let path = self.files.journal_path(id);
         let opened = tokio::task::spawn_blocking(move || OnAirLog::open(path)).await;
         match opened {
-            Ok(Ok((log, _thread))) => {
+            Ok(Ok((log, thread))) => {
                 self.log = Some(log.clone());
+                self.log_thread = Some(thread);
                 let _ = tokio::time::timeout(BUS_TIMEOUT, self.bus.set_onair_log(Some(log))).await;
             }
             Ok(Err(e)) => {
@@ -2185,6 +2461,18 @@ impl Actor {
         self.pending.clear();
         self.live.clear();
         self.autosave = Autosave::default();
+        if at_start {
+            self.offer_from(live);
+        } else if !live.is_empty() {
+            // Opened later, with empty air (decision 3): records an earlier run left live are
+            // stale; end them so they never resurface as an offer (finding 11).
+            tracing::warn!(
+                show = %id,
+                instances = live.len(),
+                "the show's journal still listed graphics as live; ended as stale"
+            );
+            self.dispose_records(&live);
+        }
         if write_now {
             self.save_now();
         } else {
@@ -2220,36 +2508,49 @@ impl Actor {
 
     /// Serialize now, write on a blocking thread, learn the outcome by message.
     fn save_now(&mut self) {
-        if self.autosave.in_flight {
+        if self.autosave.in_flight.is_some() {
+            // The write in flight re-arms the debounce when it lands (`save_done` sees the
+            // moved revision); no deadline stays armed in the past (finding 5).
+            self.autosave.dirty = true;
+            self.autosave.due = None;
+            self.autosave.retry_at = None;
             return;
         }
         self.autosave.due = None;
         self.autosave.retry_at = None;
         self.autosave.dirty = false;
-        self.autosave.in_flight = true;
+        self.autosave.next_token += 1;
+        let token = self.autosave.next_token;
         let bytes = ShowFiles::encode(self.show.document());
         let (show_id, revision) = (self.show_id, self.show.revision());
         let files = self.files.clone();
         let tx = self.tx.clone();
-        tokio::spawn(async move {
+        let done = tokio::spawn(async move {
             let result = tokio::task::spawn_blocking(move || files.save_bytes(show_id, &bytes))
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|r| r.map_err(|e| e.to_string()));
             let _ = tx
                 .send(Msg::SaveDone {
+                    token,
                     show_id,
                     revision,
-                    result,
+                    result: result.clone(),
                 })
                 .await;
+            result
         });
+        self.autosave.in_flight = Some(InFlight { token, done });
     }
 
-    fn save_done(&mut self, show_id: Uuid, revision: u64, result: Result<(), String>) {
-        self.autosave.in_flight = false;
+    fn save_done(&mut self, token: u64, show_id: Uuid, revision: u64, result: Result<(), String>) {
+        // Only the write this show has in flight counts; a previous show's or an already
+        // joined write (the flush waited for it) changes nothing (finding 7).
+        if self.autosave.in_flight.as_ref().map(|f| f.token) != Some(token) {
+            return;
+        }
+        self.autosave.in_flight = None;
         if show_id != self.show_id {
-            // A write of the previous show finishing late: nothing to track.
             return;
         }
         match result {
@@ -2275,8 +2576,20 @@ impl Actor {
     }
 
     /// Write the show if it has unsaved edits, waiting for the write (show switch, shutdown).
+    /// A write already in flight is waited for first, so two writes never race for the rename
+    /// and the newest revision is what the file holds (finding 7).
     async fn flush(&mut self) {
-        if !self.autosave.dirty && !self.autosave.in_flight && self.autosave.failing.is_none() {
+        let mut in_flight_ok = None;
+        if let Some(mut f) = self.autosave.in_flight.take() {
+            in_flight_ok = Some(matches!((&mut f.done).await, Ok(Ok(()))));
+        }
+        let unsaved = self.autosave.dirty || self.autosave.failing.is_some();
+        if !unsaved && in_flight_ok != Some(false) {
+            if in_flight_ok == Some(true) {
+                self.autosave.failing = None;
+            }
+            self.autosave.due = None;
+            self.autosave.retry_at = None;
             return;
         }
         let bytes = ShowFiles::encode(self.show.document());
@@ -2296,22 +2609,27 @@ impl Actor {
 
     // ---- restore (decision 5) ----
 
-    async fn offer_restore(&mut self) {
-        let path = self.files.journal_path(self.show_id);
+    /// The live instances a show's journal holds (none when there is no file or it is unreadable).
+    async fn read_journal(&self, id: Uuid) -> Vec<RestoredInstance> {
+        let path = self.files.journal_path(id);
         let read = tokio::task::spawn_blocking(move || match onair::read(&path) {
             Ok(v) => Ok(v),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
             Err(e) => Err(e),
         })
         .await;
-        let live = match read {
+        match read {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => {
                 tracing::error!(error = %e, "the show's on-air journal could not be read; nothing to restore");
                 vec![]
             }
             Err(_) => vec![],
-        };
+        }
+    }
+
+    /// Hold the restore offer for what the start show's journal left live (decision 5).
+    fn offer_from(&mut self, live: Vec<RestoredInstance>) {
         if live.is_empty() {
             return;
         }
@@ -2372,6 +2690,7 @@ impl Actor {
         let mut outcome = RestoreOutcome {
             accepted: accept,
             restored: vec![],
+            failed: vec![],
             skipped: offer
                 .channels
                 .iter()
@@ -2417,6 +2736,10 @@ impl Actor {
                                 .map(|o| (o.item_id, o.take_id, o.name.clone())),
                             graphic,
                             data,
+                            played: i
+                                .journal
+                                .iter()
+                                .any(|(e, _)| e.method == crate::hostbus::wire::Method::PlayAction),
                         },
                     );
                 }
@@ -2427,22 +2750,45 @@ impl Actor {
                 outcome.skipped.push(channel);
                 continue;
             };
+            // A channel that cannot be seeded is reported and its records stay live in the
+            // journal for the next start; the others are still restored (finding 6).
             match tokio::time::timeout(SEED_TIMEOUT, handle.seed(instances.clone())).await {
                 Ok(Ok(n)) => outcome.restored.push((channel, n)),
                 Ok(Err(e)) => {
                     tracing::error!(channel, error = %e, "restore: the channel could not be seeded");
-                    return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));
+                    self.forget_origins(&channel, &instances);
+                    outcome.failed.push((
+                        channel.clone(),
+                        wording::fill(wording::CHANNEL_NOT_RESTORED, &[("n", &channel)]),
+                    ));
                 }
                 Err(_) => {
                     tracing::error!(channel, "restore: seeding did not finish in time");
-                    return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));
+                    self.forget_origins(&channel, &instances);
+                    outcome.failed.push((
+                        channel.clone(),
+                        wording::fill(wording::CHANNEL_NOT_RESTORED, &[("n", &channel)]),
+                    ));
                 }
             }
         }
         let payload = serde_json::to_value(&outcome).unwrap_or(Value::Null);
         self.emit(EventKind::Restore, json!({"answered": payload}));
         self.publish_health();
+        if accept && outcome.restored.is_empty() && !outcome.failed.is_empty() {
+            return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));
+        }
         Ok(outcome)
+    }
+
+    /// Undo the bookkeeping of a seed that did not happen.
+    fn forget_origins(&mut self, channel: &str, instances: &[RestoredInstance]) {
+        for i in instances {
+            self.origins
+                .remove(&(channel.to_owned(), i.instance_id.clone()));
+        }
+        self.taken
+            .retain(|(ch, id)| ch != channel || !instances.iter().any(|i| i.instance_id == *id));
     }
 }
 

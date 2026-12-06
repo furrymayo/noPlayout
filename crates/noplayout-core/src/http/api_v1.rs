@@ -8,8 +8,8 @@ use super::problem::wording;
 use super::{ApiProblem, ApiState};
 use crate::library::GraphicEntry;
 use crate::playout::{
-    ActionOutcome, AdvanceOutcome, CueOutcome, PlayoutHandle, RendererState, Selector, TakeOutcome,
-    wording as playout_wording,
+    ActionOutcome, AdvanceOutcome, ClearOutcome, CueOutcome, PlayoutHandle, RendererState,
+    RestoreOutcome, Selector, TakeOutcome, wording as playout_wording,
 };
 use crate::show::{Edit, Target};
 use axum::Json;
@@ -283,6 +283,52 @@ pub struct ActionsResponse {
     pub actions: Vec<ActionResponse>,
 }
 
+/// A channel an all-channels op could not act on, with the plain note (ADR 0125 §2).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelFailure {
+    pub channel: String,
+    pub note: String,
+}
+
+impl From<(String, String)> for ChannelFailure {
+    fn from((channel, note): (String, String)) -> Self {
+        Self { channel, note }
+    }
+}
+
+/// CLEAR ALL's answer: every running channel was attempted; `failed` lists the ones that
+/// refused (empty when all cleared). Nothing clearable at all is an error instead.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearAllResponse {
+    pub actions: Vec<ActionResponse>,
+    pub failed: Vec<ChannelFailure>,
+}
+
+/// `POST /restore`'s answer: `restored` is `[channel, instances]` pairs; `failed` lists the
+/// channels that could not be seeded (their records are offered again next start).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResponse {
+    pub accepted: bool,
+    #[schema(value_type = Vec<Object>)]
+    pub restored: Vec<(String, usize)>,
+    pub skipped: Vec<String>,
+    pub failed: Vec<ChannelFailure>,
+}
+
+impl From<RestoreOutcome> for RestoreResponse {
+    fn from(o: RestoreOutcome) -> Self {
+        Self {
+            accepted: o.accepted,
+            restored: o.restored,
+            skipped: o.skipped,
+            failed: o.failed.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
 /// 200 when every renderer is active, 202 `{renderer: "restarting"}` otherwise (ADR 0125 §1).
 fn with_renderer_status<T: Serialize>(renderers: &[RendererState], body: T) -> Response {
     let status = if renderers.contains(&RendererState::Restarting) {
@@ -495,11 +541,21 @@ pub async fn rundown_clear_layer(
     ))
 }
 
-/// CLEAR ALL: every layer of every running channel except 999; preloads stay.
+/// CLEAR ALL: every layer of every running channel except 999; preloads stay. Every channel is
+/// attempted; the ones that refused are listed in `failed`.
 #[utoipa::path(post, path = "/api/v1/rundown/clear-all", tag = "rundown",
-    responses((status = 200, body = ActionsResponse), (status = 202, body = ActionsResponse), (status = 409, body = ApiProblem)))]
+    responses((status = 200, body = ClearAllResponse), (status = 202, body = ClearAllResponse),
+        (status = 409, body = ApiProblem), (status = 500, body = ApiProblem)))]
 pub async fn rundown_clear_all(State(state): State<Arc<ApiState>>) -> ApiResult<Response> {
-    Ok(actions_response(playout(&state)?.clear_all().await?))
+    let ClearOutcome { actions, failed } = playout(&state)?.clear_all().await?;
+    let renderers: Vec<RendererState> = actions.iter().map(|o| o.renderer).collect();
+    Ok(with_renderer_status(
+        &renderers,
+        ClearAllResponse {
+            actions: actions.into_iter().map(Into::into).collect(),
+            failed: failed.into_iter().map(Into::into).collect(),
+        },
+    ))
 }
 
 /// One show edit (ADR 0117 `Edit`, tagged by `op`: add, insert, delete, move, duplicate, paste,
@@ -1020,7 +1076,7 @@ pub struct RestoreBody {
 /// Answer the restore prompt.
 #[utoipa::path(post, path = "/api/v1/restore", tag = "restore",
     request_body = RestoreBody,
-    responses((status = 200, description = "`{accepted, restored, skipped}`", body = Object), (status = 404, body = ApiProblem), (status = 422, body = ApiProblem)))]
+    responses((status = 200, body = RestoreResponse), (status = 404, body = ApiProblem), (status = 422, body = ApiProblem)))]
 pub async fn restore_post(
     State(state): State<Arc<ApiState>>,
     b: Result<Bytes, BytesRejection>,
@@ -1030,6 +1086,6 @@ pub async fn restore_post(
     if handle.restore_offer().await?.is_none() {
         return Err(ApiProblem::not_found(wording::NO_RESTORE_OFFER));
     }
-    let outcome = handle.restore(accept).await?;
+    let outcome = RestoreResponse::from(handle.restore(accept).await?);
     Ok(Json(serde_json::to_value(outcome).unwrap_or(Value::Null)))
 }
