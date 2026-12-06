@@ -73,7 +73,11 @@ redact (R1-11).
 6. **Library graphic ids.** The library keeps `index.json` (`Library::graphics/graphic/
    graphic_id_of/delete_graphic`): each manifest `id` gets one stable UUIDv7 at its first
    import, with its versions (content hashes) newest last; a missing index is rebuilt from the
-   version directories. That id is the `/ograf/v1` `graphicId`, the `GET /api/v1/library` id and
+   version directories, each of which carries its graphic id in `.graphic-id` so the rebuild
+   keeps the ids (review R-E finding 10). The index is held in memory: loaded and reconciled at
+   `open`, rewritten by imports and deletes (and `rescan`); every read, including the playout
+   actor's `graphicId` resolution and `/ograf/v1`'s instance listing, comes from memory and
+   scans no directory (review R-E finding 5). That id is the `/ograf/v1` `graphicId`, the `GET /api/v1/library` id and
    the show model's `graphic.id` (ADR 0117); `LibraryGraphics::resolve_url` accepts it and loads
    the current version (closes D1's `TODO(M4-E)`). Delete removes every version's directory;
    it is refused 409 while any instance or rundown item uses the graphic (any version).

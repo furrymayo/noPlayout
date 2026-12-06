@@ -582,3 +582,48 @@ async fn a_re_take_between_the_snapshot_and_the_call_is_refused() {
         .await;
     assert_eq!(r.status, 200, "{r:?}");
 }
+
+/// Review R-E finding 5: the library index lives in memory. A load through the actor (its
+/// `graphicId` is the library id) scans no directory, and listing a renderer with on-air
+/// instances reads the index from memory, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn ograf_load_and_renderer_listing_scan_no_library_directory() {
+    let h = HttpRig::with_library().await;
+    let library = h.state.library.clone().unwrap();
+    let r = h.get("/ograf/v1/graphics").await;
+    let ids: Vec<String> = ids_of(&r, "graphics");
+    assert_eq!(ids.len(), 4);
+    let scans = library.index_scans();
+    for (layer, id) in ids.iter().enumerate() {
+        let r = h
+            .post(
+                "/ograf/v1/renderers/1/target/graphicInstance/load",
+                Some(json!({"renderTarget": {"layer": layer + 1}, "graphicId": id, "params": {"data": {}}})),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{r:?}");
+    }
+    h.rig.settle().await;
+    assert_eq!(library.index_scans(), scans, "a load scanned the library");
+    let r = h.get("/ograf/v1/renderers/1").await;
+    assert_eq!(r.status, 200);
+    let occupied = r.body["renderer"]["renderTargets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| !t["graphicInstances"].as_array().unwrap().is_empty())
+        .count();
+    assert_eq!(occupied, 4);
+    assert_eq!(
+        library.index_scans(),
+        scans,
+        "the listing scanned the library"
+    );
+    // An import still reconciles the index against the directories (one scan).
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/basketball-ograf-package");
+    library
+        .import_folder(&fixtures.join("bball-scorebug"))
+        .unwrap();
+    assert_eq!(library.index_scans(), scans + 1);
+}

@@ -274,12 +274,18 @@ async fn occupancies(state: &ApiState, channel: &str) -> Vec<OccupiedLayer> {
         .get(channel)
         .map(|v| v.instances.clone())
         .unwrap_or_default();
+    // The index in memory, read once for the whole request (R-E finding 5).
+    let ids = state
+        .library
+        .as_ref()
+        .map(|lib| lib.version_graphic_ids())
+        .unwrap_or_default();
     let mut out = vec![];
     for i in instances {
         if i.cued || i.layer == crate::testpattern::LAYER {
             continue;
         }
-        let graphic = graphic_list_info(state, &i.graphic_url).await;
+        let graphic = graphic_list_info(state, &i.graphic_url, &ids).await;
         out.push(OccupiedLayer {
             layer: i.layer,
             instance_id: i.instance_id,
@@ -290,23 +296,26 @@ async fn occupancies(state: &ApiState, channel: &str) -> Vec<OccupiedLayer> {
     out
 }
 
-/// `GraphicListInfo` for a manifest URL: the library's stable id and name when it is one of
-/// ours, else the URL as id.
-async fn graphic_list_info(state: &ApiState, manifest_url: &str) -> Value {
+/// `GraphicListInfo` for a manifest URL: the library's stable id (from `ids`, the index read
+/// once per request) and the manifest's name when it is one of ours, else the URL as id.
+async fn graphic_list_info(
+    state: &ApiState,
+    manifest_url: &str,
+    ids: &BTreeMap<String, Uuid>,
+) -> Value {
     let hash = manifest_url
         .strip_prefix("/library/")
         .and_then(|rest| rest.split('/').next())
         .map(str::to_owned);
     if let (Some(lib), Some(hash)) = (state.library.clone(), hash) {
-        let found = tokio::task::spawn_blocking(move || -> Option<(Option<Uuid>, Value)> {
-            let id = lib.graphic_id_of(&hash).ok().flatten();
-            let version = lib.version(&hash).ok()?;
-            Some((id, version.manifest))
-        })
-        .await
-        .ok()
-        .flatten();
-        if let Some((id, manifest)) = found {
+        let id = ids.get(&hash).copied();
+        // The one manifest read is disk I/O: off the async handlers.
+        let manifest = tokio::task::spawn_blocking(move || lib.version(&hash).ok())
+            .await
+            .ok()
+            .flatten()
+            .map(|v| v.manifest);
+        if let Some(manifest) = manifest {
             let mut info = json!({
                 "id": id.map(|u| u.to_string()).unwrap_or_else(|| manifest_url.to_owned()),
                 "name": manifest["name"].as_str().or(manifest["id"].as_str()).unwrap_or(""),

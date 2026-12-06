@@ -124,12 +124,13 @@ impl GraphicSource for LibraryGraphics {
     /// §6): the OGraf Server API's `graphicId` names a graphic, whose current version loads.
     fn resolve_url(&self, manifest_url: &str) -> Result<ResolvedGraphic, GraphicError> {
         if let Ok(id) = uuid::Uuid::parse_str(manifest_url) {
-            let entry = self
+            // The index in memory names the current version (no directory scan on the actor's
+            // path, R-E finding 5); its one manifest is then read as for any hash.
+            let current = self
                 .library
-                .graphic(id)
-                .map_err(|e| GraphicError::Invalid(e.to_string()))?
+                .current_version_of(id)
                 .ok_or(GraphicError::Missing)?;
-            return self.by_hash(&entry.current);
+            return self.by_hash(&current);
         }
         let hash = manifest_url
             .strip_prefix("/library/")

@@ -50,9 +50,14 @@ model fills (ADR 0026): renderer = channel, RenderTarget = `{layer}`, graphics =
 4. **RenderTarget** is `{layer}` with 1 ≤ layer ≤ 998 and ≤ the channel's layer count; anything
    else (999 reserved for the test pattern, ADR 0092/0108) answers 404 "No RenderTarget found"
    in the spec's terms, as a problem.
-5. **Graphics** are the library's, by the library's stable graphic id (UUIDv7, ADR 0125 §6), not
-   the manifest `id`: manifest ids are not unique across packages and the show model's
-   `graphic.id` is a UUID (ADR 0117). `GET /graphics/{id}` answers the current version's manifest
+5. **Graphics** are the library's. The manifest `id` IS a graphic's identity: a re-import whose
+   manifest carries the same `id` is a new version of the same graphic and becomes its current
+   version (that is the design, review R-E finding 10). The spec's `graphicId` is nevertheless
+   the library's stable id (UUIDv7, ADR 0125 §6): the show model's `graphic.id` is a UUID (ADR
+   0117), and a stable public id survives a manifest whose `id` the author later renames (the
+   renamed package is then a new graphic). Each version directory carries its graphic id in
+   `.graphic-id`, so a rebuilt index keeps the ids saved shows refer to. `GET /graphics/{id}`
+   answers the current version's manifest
    under **both `graphic` and `manifest`** (spec bug O13: `manifest` required, `metadata` listed)
    plus `metadata {createdAt, updatedAt}` from the import times. `GraphicListInfo` carries the
    manifest's `thumbnails[]`; `GET …/thumbnail?file=` serves only a file the manifest lists,
@@ -96,6 +101,7 @@ model fills (ADR 0026): renderer = channel, RenderTarget = `{layer}`, graphics =
 
 - Parsing the YAML at test time with a hand-written reader: rejected; a partial YAML parser is
   a liability and the conversion is a one-line, recorded command.
-- Manifest ids as `graphicId`: rejected (not unique; the model's id is a UUID).
+- Manifest ids as `graphicId`: rejected; the manifest `id` is the identity the index keys on,
+  but the public id stays a UUID (the model's `graphic.id`, stable across a manifest rename).
 - Unlisting a deleted graphic and keeping its files (the spec's suggestion without `force`):
   rejected for M4; the in-use refusal protects air and the operator asked to delete.
