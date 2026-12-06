@@ -2066,7 +2066,15 @@ impl Actor {
         Ok(out)
     }
 
+    /// The size caps at the edit boundary (finding 2): the engine never commits, and so never
+    /// writes, a show it would refuse to load.
+    fn capped(&self, edit: &Edit) -> Result<(), PlayoutError> {
+        crate::show::limits::check_edit(self.show.document(), edit)
+            .map_err(|e| PlayoutError::invalid(e.to_string()))
+    }
+
     async fn edit(&mut self, edit: Edit) -> Result<Change, PlayoutError> {
+        self.capped(&edit)?;
         let before = self.show.document().clone();
         let change = self.show.apply(edit)?;
         self.after_change(&before, &change).await;
@@ -2079,6 +2087,11 @@ impl Actor {
         field: String,
         value: Option<Value>,
     ) -> Result<Change, PlayoutError> {
+        self.capped(&Edit::PatchData {
+            item_id: item,
+            field: field.clone(),
+            value: value.clone(),
+        })?;
         let before = self.show.document().clone();
         let change = self
             .show
@@ -2186,11 +2199,13 @@ impl Actor {
                 }
             }
         }
-        let before = self.show.document().clone();
-        let change = self.show.apply(Edit::SetData {
+        let revert = Edit::SetData {
             item_id: item,
             data,
-        })?;
+        };
+        self.capped(&revert)?;
+        let before = self.show.document().clone();
+        let change = self.show.apply(revert)?;
         // The revert restores on-air values: nothing to send, nothing pending.
         if !change.is_noop() {
             self.mark_dirty();

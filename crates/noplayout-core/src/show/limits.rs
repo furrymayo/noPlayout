@@ -205,4 +205,70 @@ mod tests {
         assert_eq!(err.to_string(), "12 Scorebug has too much data.");
         assert!(!err.to_string().contains("serde"));
     }
+
+    /// Finding 2: the batch edits are capped before they are applied.
+    #[test]
+    fn edits_that_grow_the_show_are_checked_against_the_caps() {
+        use crate::show::{Edit, Position};
+        let mut show = Show::new("Demo");
+        show.items = (1..=MAX_ITEMS as u16 - 1).map(item).map(Arc::new).collect();
+        let one = vec![item(9000)];
+        let two = vec![item(9001), item(9002)];
+        for (edit, ok) in [
+            (
+                Edit::Insert {
+                    items: one.clone(),
+                    position: Position::end(None),
+                },
+                true,
+            ),
+            (
+                Edit::Insert {
+                    items: two.clone(),
+                    position: Position::end(None),
+                },
+                false,
+            ),
+            (
+                Edit::Paste {
+                    items: two.clone(),
+                    position: Position::end(None),
+                },
+                false,
+            ),
+            (
+                Edit::Import {
+                    items: two,
+                    position: Position::end(None),
+                },
+                false,
+            ),
+            (
+                Edit::Duplicate {
+                    item_id: show.items[0].id,
+                },
+                true,
+            ),
+        ] {
+            assert_eq!(check_edit(&show, &edit).is_ok(), ok, "{edit:?}");
+        }
+        let mut big = item(9003);
+        big.data.insert(
+            "blob".into(),
+            serde_json::Value::String("x".repeat(MAX_ITEM_DATA_BYTES)),
+        );
+        assert_eq!(
+            check_edit(
+                &show,
+                &Edit::Insert {
+                    items: vec![big],
+                    position: Position::end(None)
+                }
+            ),
+            Err(LimitError::ItemDataTooLarge {
+                item: "9003 Item 9003".into()
+            })
+        );
+        assert!(check_edit(&show, &Edit::RenameShow { name: "x".into() }).is_ok());
+    }
 }
