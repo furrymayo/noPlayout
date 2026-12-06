@@ -469,7 +469,8 @@ pub async fn rundown(State(state): State<Arc<ApiState>>) -> ApiResult<Json<Value
 #[serde(rename_all = "camelCase")]
 pub struct SelectorBody {
     /// `{"by":"selected"}` | `{"by":"channel","channel":"1"}` | `{"by":"item","itemId":"…"}` |
-    /// `{"by":"takeId","takeId":10}`
+    /// `{"by":"takeId","takeId":10}` | `{"by":"layer","channel":"1","layer":5}` (`out` and
+    /// `next-step` only: whatever is on that layer, selection untouched; GAP-E2)
     #[schema(value_type = Option<Object>)]
     pub selector: Option<Selector>,
 }

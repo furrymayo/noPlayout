@@ -1373,6 +1373,12 @@ impl Actor {
             }
             Some(Selector::Item { item_id }) => self.item(item_id)?,
             Some(Selector::TakeId { take_id }) => self.item_by_take_id(take_id)?,
+            Some(Selector::Layer { channel, layer }) => {
+                // GAP-E2: the layer's occupant, rundown item or API instance alike; the
+                // selection is untouched ("Nothing is on air on Channel 1 · Layer 5" otherwise).
+                self.instance_checks(&channel, layer)?;
+                return Ok((channel, layer));
+            }
         };
         self.on_air_of(item.id)
             .into_iter()
@@ -1700,6 +1706,8 @@ impl Actor {
             }
             Selector::Item { item_id } => self.item(item_id),
             Selector::TakeId { take_id } => self.item_by_take_id(take_id),
+            // A layer names an on-air occupant, not a rundown item to take (GAP-E2).
+            Selector::Layer { .. } => Err(PlayoutError::invalid(wording::LAYER_IS_NOT_AN_ITEM)),
         }
     }
 
@@ -2154,13 +2162,58 @@ impl Actor {
 
     // ---- edits and live update (decisions 9, 11) ----
 
+    /// The `show` event's payload (GAP-E3, ADR 0137 §3): the `Change` plus what a client
+    /// needs to apply it without refetching the document: `items` (the affected items'
+    /// content), `order` and `groups` when the rundown order, the item set or a group changed,
+    /// `takeIdKeys` when the keys changed, and `show {id, name}` always. `GET /rundown` stays
+    /// the resync path; the snapshot is unchanged.
+    fn show_event_payload(
+        &self,
+        change: &Change,
+        groups_changed: bool,
+        keys_changed: bool,
+    ) -> Value {
+        let doc = self.show.document();
+        let mut payload = serde_json::to_value(change).unwrap_or(Value::Null);
+        let items: Vec<Value> = doc
+            .items
+            .iter()
+            .filter(|i| change.affected_items.contains(&i.id))
+            .map(|i| serde_json::to_value(&**i).unwrap_or(Value::Null))
+            .collect();
+        payload["items"] = Value::Array(items);
+        if change.order_changed
+            || !change.inserted_items.is_empty()
+            || !change.removed_items.is_empty()
+            || groups_changed
+        {
+            payload["order"] = Value::Array(
+                doc.items
+                    .iter()
+                    .map(|i| Value::from(i.id.to_string()))
+                    .collect(),
+            );
+            payload["groups"] = serde_json::to_value(&doc.groups).unwrap_or(Value::Null);
+        }
+        if keys_changed {
+            payload["takeIdKeys"] = serde_json::to_value(&doc.take_id_keys).unwrap_or(Value::Null);
+        }
+        payload["show"] = json!({"id": self.show_id, "name": doc.name});
+        payload
+    }
+
     /// A committed document change: schedule the autosave and act on what it changed.
     async fn after_change(&mut self, before: &Show, change: &Change) {
         if change.is_noop() {
             return;
         }
         self.mark_dirty();
-        let payload = serde_json::to_value(change).unwrap_or(Value::Null);
+        let doc = self.show.document();
+        let payload = self.show_event_payload(
+            change,
+            before.groups != doc.groups,
+            before.take_id_keys != doc.take_id_keys,
+        );
         self.emit(EventKind::Show, payload);
         for id in &change.removed_items {
             self.pending.remove(id);
@@ -2461,10 +2514,11 @@ impl Actor {
         };
         self.capped(&revert)?;
         let change = self.show.apply(revert)?;
-        // The revert restores on-air values: nothing to send, nothing pending.
+        // The revert restores on-air values: nothing to send, nothing pending. It touches one
+        // item's data only (no group or key change).
         if !change.is_noop() {
             self.mark_dirty();
-            let payload = serde_json::to_value(&change).unwrap_or(Value::Null);
+            let payload = self.show_event_payload(&change, false, false);
             self.emit(EventKind::Show, payload);
         }
         self.emit(

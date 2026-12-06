@@ -974,3 +974,92 @@ async fn late_request_bodies_are_drained_not_reset() {
         .unwrap();
     assert_eq!((r.status, r.title()), (413, "The request is too large."));
 }
+
+/// GAP-E2 (ADR 0137 §2): `{"by":"layer","channel","layer"}` on `out` and `next-step` acts on
+/// whatever is on that layer, here an instance loaded through `/ograf/v1` ("API: …" on the
+/// strip, no rundown item to select); TAKE refuses a layer; an empty layer is the usual 409.
+#[tokio::test(flavor = "multi_thread")]
+async fn out_and_next_step_by_layer_act_on_an_ograf_instance() {
+    let h = HttpRig::with_library().await;
+    let graphics = h.get("/api/v1/library").await;
+    let matchup_id = graphics.body["graphics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| {
+            g["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("Basketball – Matchup"))
+        })
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = h
+        .post(
+            "/ograf/v1/renderers/1/target/graphicInstance/load",
+            Some(json!({"renderTarget": {"layer": 5}, "graphicId": matchup_id, "params": {"data": {}}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let instance = r.body["graphicInstanceId"].as_str().unwrap().to_owned();
+    let r = h
+        .post(
+            "/ograf/v1/renderers/1/target/graphicInstance/playAction",
+            Some(
+                json!({"renderTarget": {"layer": 5}, "graphicInstanceId": instance, "params": {}}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    h.rig.settle().await;
+    assert_eq!(h.rig.on_layer("1", 5).await.unwrap().current_step, Some(0));
+    let by_layer =
+        |layer: u32| Some(json!({"selector": {"by": "layer", "channel": "1", "layer": layer}}));
+    // The strip shows "API: Basketball – Matchup" on layer 5 and nothing is selected.
+    let s = h.get("/api/v1/playout").await;
+    assert_eq!(s.body["channels"]["1"]["onAir"][0]["layer"], 5);
+    assert!(
+        s.body["channels"]["1"]["onAir"][0]["label"]
+            .as_str()
+            .unwrap()
+            .starts_with("API: "),
+        "{s:?}"
+    );
+    assert!(s.body["selected"].is_null());
+    let r = h.post("/api/v1/rundown/next-step", by_layer(5)).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["channel"], "1");
+    h.rig.settle().await;
+    assert_eq!(h.rig.on_layer("1", 5).await.unwrap().current_step, Some(1));
+    let r = h.post("/api/v1/rundown/take", by_layer(5)).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "Choose an item to take, not a layer."),
+        "{r:?}"
+    );
+    let r = h.post("/api/v1/rundown/out", by_layer(7)).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (409, "Nothing is on air on Channel 1 · Layer 7."),
+        "{r:?}"
+    );
+    let r = h.post("/api/v1/rundown/out", by_layer(5)).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["channel"], "1");
+    h.rig.settle().await;
+    let s = h.get("/api/v1/playout").await;
+    let selected_after = &s.body["selected"];
+    assert!(
+        selected_after.is_null(),
+        "OUT by layer never selects: {s:?}"
+    );
+    assert!(
+        s.body["channels"]["1"]["onAir"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["layer"] != 5 || e["phase"] != "playing"),
+        "{s:?}"
+    );
+}

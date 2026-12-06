@@ -147,6 +147,8 @@ pub mod wording {
     pub const NOTHING_ON_LAYER: &str = "Nothing is on air on Channel {n} · Layer {layer}."; // WORDING: Usopp to confirm
     /// UI.md §2.3 "NEXT STEP disabled on the last step".
     pub const LAST_STEP: &str = "This is the last step."; // WORDING: Usopp to confirm
+    /// TAKE with a layer selector (GAP-E2): a layer is an on-air occupant, not an item.
+    pub const LAYER_IS_NOT_AN_ITEM: &str = "Choose an item to take, not a layer."; // WORDING: Usopp to confirm
     pub const LAYER_RESERVED: &str = "Layer 999 is reserved for the test pattern."; // WORDING: Usopp to confirm
     /// `{id}` is the action id.
     pub const NO_SUCH_ACTION: &str = "This graphic has no action called {id}."; // WORDING: Usopp to confirm
