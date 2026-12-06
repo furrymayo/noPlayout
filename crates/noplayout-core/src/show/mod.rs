@@ -1,0 +1,26 @@
+//! Pure show/rundown model (ADR 0111–0112). [`Show`] is the persisted v1 document;
+//! [`Rundown`] owns a validated document, lookup indexes and the edit journal.
+//! Wrap one `Rundown` in the playout actor: immutable `document()` / `item_by_take_id()`
+//! reads, `apply(Edit)` mutations returning [`Change`], and `undo()` / `redo()`.
+//! No file, network, runtime or playout actions happen here.
+//!
+//! `Position::end(group)` appends to that group's block; `after` inserts below an
+//! item in the same block. `Edit::Add` assigns ids/numbers; `Insert` validates exact
+//! numbers; `Paste`/`Import` remap conflicts. The immutable document is ready for
+//! serialization. Failed edits are atomic; noops do not consume revision/history.
+//! Data-panel typing uses `edit_data_field` with the actor's monotonic timestamp;
+//! ordinary `apply(PatchData)` calls do not coalesce. `store_on_air` stores only the
+//! opaque saved-file field and is intentionally outside editing history.
+//!
+//! TODO(M4-B): persistence, actor/API adapters and live playout belong to the later
+//! M4 packages (STATUS.md). Opaque dataSources/mappings stay uninterpreted until
+//! M4.5 (STATUS.md); this module never performs a graphics or data-source action.
+
+mod document;
+mod journal;
+mod model;
+mod numbering;
+pub use document::*;
+pub use journal::{DATA_COALESCE_WINDOW, UNDO_DEPTH};
+pub use model::*;
+pub use numbering::*;
