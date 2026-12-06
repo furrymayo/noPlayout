@@ -17,7 +17,7 @@ mod files;
 mod graphics;
 mod restore;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use actor::{
     AUTOSAVE_DEBOUNCE, AUTOSAVE_RETRY, ActionOutcome, AdvanceOutcome, ClearOutcome, CueOutcome,
@@ -108,6 +108,21 @@ pub enum Selector {
     TakeId {
         take_id: u16,
     },
+}
+
+/// RossTalk's partial `takeid:buffer:layer` override (ADR 0127 §5): an absent half is the
+/// item's own; an override equal to the item's target is a plain cue.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CueOverride {
+    pub channel_id: Option<String>,
+    pub layer: Option<u32>,
+}
+
+/// `UP` / `DOWN` (and the `selectPrevious` / `selectNext` hotkeys).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Previous,
+    Next,
 }
 
 /// Which on-air instance a custom action goes to (decision 10).
@@ -259,7 +274,41 @@ impl PlayoutHandle {
     }
     /// Cue and take in one (the Stream Deck route).
     pub async fn takeid_take(&self, n: u16) -> Result<TakeOutcome, PlayoutError> {
-        self.ask(|r| Msg::TakeIdTake(n, r)).await
+        self.ask(|r| Msg::TakeIdTake(n, None, r)).await
+    }
+    /// RossTalk `CUE id:fb[:layer]` / `SEQI id:layer`: cue with a partial override.
+    pub async fn takeid_cue_at(
+        &self,
+        n: u16,
+        over: CueOverride,
+    ) -> Result<CueOutcome, PlayoutError> {
+        self.ask(|r| Msg::TakeIdCueAt(n, over, r)).await
+    }
+    /// RossTalk `TAKE id[:fb[:layer]]` / `SEQI` / `GPI`: cue with the override, then take.
+    pub async fn takeid_take_at(
+        &self,
+        n: u16,
+        over: Option<CueOverride>,
+    ) -> Result<TakeOutcome, PlayoutError> {
+        self.ask(|r| Msg::TakeIdTake(n, over, r)).await
+    }
+    /// RossTalk `CUE` with no arguments: cue (re-preload) the selected item.
+    pub async fn cue_selected(&self) -> Result<CueOutcome, PlayoutError> {
+        self.ask(Msg::CueSelected).await
+    }
+    /// RossTalk `UP` / `DOWN`: select (cue) the previous or next rundown item, clamped at the
+    /// ends; the first item when nothing is selected.
+    pub async fn select_adjacent(&self, direction: Direction) -> Result<CueOutcome, PlayoutError> {
+        self.ask(|r| Msg::SelectAdjacent(direction, r)).await
+    }
+    /// RossTalk `CLFB fb:layer` / `LAYEROFF`: OUT whatever is on that layer.
+    pub async fn out_layer(
+        &self,
+        channel: &str,
+        layer: u32,
+    ) -> Result<ActionOutcome, PlayoutError> {
+        self.ask(|r| Msg::OutLayer(channel.to_owned(), layer, r))
+            .await
     }
     pub async fn takeid_next_step(&self, n: u16) -> Result<ActionOutcome, PlayoutError> {
         self.ask(|r| Msg::TakeIdNextStep(n, r)).await
