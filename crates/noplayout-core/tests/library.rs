@@ -190,9 +190,20 @@ fn zip_import_is_immutable_and_rejects_escape_links_and_bombs_without_publicatio
             .to_string()
             .contains("ratio")
     );
+    // Exactly the one published version and the library's index (M4-E, ADR 0125 §6): a failed
+    // import leaves no staging or published files behind.
+    let mut entries: Vec<String> = std::fs::read_dir(root.join("library"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    let mut expected = vec![
+        folder.content_hash.clone(),
+        noplayout_core::library::INDEX_FILE.to_string(),
+    ];
+    expected.sort();
     assert_eq!(
-        std::fs::read_dir(root.join("library")).unwrap().count(),
-        1,
+        entries, expected,
         "failed imports leaked staging/published files"
     );
     assert!(!root.join("escape").exists());
