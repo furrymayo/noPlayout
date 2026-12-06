@@ -120,7 +120,17 @@ impl GraphicSource for LibraryGraphics {
     fn resolve(&self, graphic: &GraphicRef) -> Result<ResolvedGraphic, GraphicError> {
         self.by_hash(&graphic.version_hash)
     }
+    /// A `/library/<hash>/…` manifest URL, or the library's stable graphic id (M4-E, ADR 0125
+    /// §6): the OGraf Server API's `graphicId` names a graphic, whose current version loads.
     fn resolve_url(&self, manifest_url: &str) -> Result<ResolvedGraphic, GraphicError> {
+        if let Ok(id) = uuid::Uuid::parse_str(manifest_url) {
+            let entry = self
+                .library
+                .graphic(id)
+                .map_err(|e| GraphicError::Invalid(e.to_string()))?
+                .ok_or(GraphicError::Missing)?;
+            return self.by_hash(&entry.current);
+        }
         let hash = manifest_url
             .strip_prefix("/library/")
             .and_then(|rest| rest.split('/').next())
@@ -190,6 +200,17 @@ mod tests {
         assert_eq!(source.resolve_url(&graphic.manifest_url).unwrap(), graphic);
         assert_eq!(
             source.resolve_url("/builtin/test-pattern/x.ograf.json"),
+            Err(GraphicError::Missing)
+        );
+        // M4-E: the library's stable graphic id resolves to the current version.
+        let id = source
+            .library
+            .graphic_id_of(&imported.content_hash)
+            .unwrap()
+            .unwrap();
+        assert_eq!(source.resolve_url(&id.to_string()).unwrap(), graphic);
+        assert_eq!(
+            source.resolve_url(&uuid::Uuid::now_v7().to_string()),
             Err(GraphicError::Missing)
         );
         assert_eq!(

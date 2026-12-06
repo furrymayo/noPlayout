@@ -6,12 +6,15 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use jsonschema::{Retrieve, Uri};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use uuid::Uuid;
 
 pub const MANIFEST_SCHEMA: &str =
     "https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json";
@@ -56,9 +59,60 @@ fn url_path(path: &str) -> String {
     result
 }
 
+/// The library index (`<root>/index.json`, M4-E, ADR 0125 §6): the stable graphic id each
+/// manifest `id` was given at its first import, and the versions (content hashes) imported
+/// for it, newest last. The OGraf Server API's `graphicId`, `GET /api/v1/library` and the show
+/// model's `graphic.id` (ADR 0117) all use the stable id; a version is still addressed by hash.
+pub const INDEX_FILE: &str = "index.json";
+
 #[derive(Debug, Clone)]
 pub struct Library {
     root: PathBuf,
+    /// Serializes index read-modify-write across clones (imports and deletes).
+    index_lock: Arc<Mutex<()>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IndexFile {
+    schema_version: u32,
+    /// Stable graphic id → its manifest id and versions.
+    graphics: BTreeMap<Uuid, IndexGraphic>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct IndexGraphic {
+    manifest_id: String,
+    /// Oldest first; the last entry is the current version.
+    versions: Vec<VersionEntry>,
+}
+
+/// One imported version of a graphic.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionEntry {
+    pub hash: String,
+    pub imported_at_utc_ms: u64,
+}
+
+/// One graphic of the library as `GET /api/v1/library` and `/ograf/v1/graphics` list it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphicEntry {
+    /// The library's stable id (UUIDv7, assigned at first import).
+    pub id: Uuid,
+    /// The manifest's `id`.
+    pub manifest_id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The manifest's `thumbnails[]`, verbatim.
+    pub thumbnails: Vec<Value>,
+    /// The current version's content hash (the newest import).
+    pub current: String,
+    pub manifest_url: String,
+    pub versions: Vec<VersionEntry>,
 }
 
 #[derive(Debug, Clone)]
@@ -99,7 +153,176 @@ impl Library {
         );
         Ok(Self {
             root: root.canonicalize()?,
+            index_lock: Arc::new(Mutex::new(())),
         })
+    }
+
+    // ---- the index (M4-E) ----
+
+    /// Every graphic with a current version, by manifest id then name.
+    pub fn graphics(&self) -> Result<Vec<GraphicEntry>> {
+        let _guard = self.index_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let index = self.load_index()?;
+        let mut out = Vec::new();
+        for (id, g) in &index.graphics {
+            if let Some(entry) = self.entry(*id, g)? {
+                out.push(entry);
+            }
+        }
+        out.sort_by(|a, b| a.manifest_id.cmp(&b.manifest_id).then(a.id.cmp(&b.id)));
+        Ok(out)
+    }
+
+    /// One graphic by its stable id; `None` when the library has none with that id.
+    pub fn graphic(&self, id: Uuid) -> Result<Option<GraphicEntry>> {
+        let _guard = self.index_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let index = self.load_index()?;
+        match index.graphics.get(&id) {
+            Some(g) => self.entry(id, g),
+            None => Ok(None),
+        }
+    }
+
+    /// The stable graphic id a version belongs to.
+    pub fn graphic_id_of(&self, hash: &str) -> Result<Option<Uuid>> {
+        let _guard = self.index_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let index = self.load_index()?;
+        Ok(index
+            .graphics
+            .iter()
+            .find(|(_, g)| g.versions.iter().any(|v| v.hash == hash))
+            .map(|(id, _)| *id))
+    }
+
+    /// Remove a graphic and every one of its versions from storage. `Ok(false)` when there was
+    /// no such graphic. The caller checks `graphic_in_use` first (409 while in use).
+    pub fn delete_graphic(&self, id: Uuid) -> Result<bool> {
+        let _guard = self.index_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut index = self.load_index()?;
+        let Some(g) = index.graphics.remove(&id) else {
+            return Ok(false);
+        };
+        for v in &g.versions {
+            if valid_hash(&v.hash) {
+                let dir = self.root.join(&v.hash);
+                if dir.is_dir() {
+                    fs::remove_dir_all(&dir)
+                        .with_context(|| format!("removing version {}", v.hash))?;
+                }
+            }
+        }
+        self.save_index(&index)?;
+        Ok(true)
+    }
+
+    fn entry(&self, id: Uuid, g: &IndexGraphic) -> Result<Option<GraphicEntry>> {
+        let Some(current) = g.versions.last() else {
+            return Ok(None);
+        };
+        let version = match self.version(&current.hash) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(graphic = %id, hash = %current.hash, error = %e, "library index names a version that cannot be read");
+                return Ok(None);
+            }
+        };
+        let m = &version.manifest;
+        Ok(Some(GraphicEntry {
+            id,
+            manifest_id: g.manifest_id.clone(),
+            name: m["name"]
+                .as_str()
+                .or(m["id"].as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            description: m["description"].as_str().map(str::to_owned),
+            thumbnails: m["thumbnails"].as_array().cloned().unwrap_or_default(),
+            current: current.hash.clone(),
+            manifest_url: version.manifest_url(),
+            versions: g.versions.clone(),
+        }))
+    }
+
+    /// Read the index and reconcile it with the version directories on disk: a version the
+    /// index does not know (imported by an older build) joins the graphic with its manifest
+    /// id; a version whose directory is gone leaves. Writes back only when something changed.
+    /// Callers hold `index_lock`.
+    fn load_index(&self) -> Result<IndexFile> {
+        let path = self.root.join(INDEX_FILE);
+        let mut index: IndexFile = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "library index unreadable; rebuilding it");
+                IndexFile::default()
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => IndexFile::default(),
+            Err(e) => return Err(e.into()),
+        };
+        index.schema_version = 1;
+        let mut changed = false;
+        let on_disk: std::collections::BTreeSet<String> = fs::read_dir(&self.root)?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .filter(|n| valid_hash(n))
+            .collect();
+        for g in index.graphics.values_mut() {
+            let before = g.versions.len();
+            g.versions.retain(|v| on_disk.contains(&v.hash));
+            changed |= g.versions.len() != before;
+        }
+        index.graphics.retain(|_, g| !g.versions.is_empty());
+        for hash in &on_disk {
+            if index
+                .graphics
+                .values()
+                .any(|g| g.versions.iter().any(|v| &v.hash == hash))
+            {
+                continue;
+            }
+            let Ok(version) = self.version(hash) else {
+                continue;
+            };
+            let Some(manifest_id) = version.manifest["id"].as_str() else {
+                continue;
+            };
+            let imported_at = fs::metadata(self.root.join(hash))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+                .unwrap_or(0);
+            record(&mut index, manifest_id, hash, imported_at);
+            changed = true;
+        }
+        if changed {
+            self.save_index(&index)?;
+        }
+        Ok(index)
+    }
+
+    fn save_index(&self, index: &IndexFile) -> Result<()> {
+        let bytes = serde_json::to_vec_pretty(index)?;
+        crate::settings::fs::atomic_write(
+            &crate::settings::fs::RealFs,
+            &self.root.join(INDEX_FILE),
+            &bytes,
+        )
+        .map_err(|e| anyhow::anyhow!("writing the library index: {}", e.source))
+    }
+
+    /// Record a just-published version under its manifest id (idempotent for a re-import).
+    fn index_version(&self, manifest_id: &str, hash: &str) -> Result<()> {
+        let _guard = self.index_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut index = self.load_index()?;
+        if index
+            .graphics
+            .values()
+            .any(|g| g.versions.iter().any(|v| v.hash == hash))
+        {
+            return Ok(());
+        }
+        record(&mut index, manifest_id, hash, crate::outputs::utc_ms());
+        self.save_index(&index)
     }
 
     pub fn import_folder(&self, source: &Path) -> Result<PackageVersion> {
@@ -214,8 +437,8 @@ impl Library {
     }
 
     /// A published version by content hash: its one manifest, read and parsed. The playout
-    /// engine resolves a rundown item's `graphic.versionHash` through this (ADR 0123 §6).
-    /// TODO(M4-E): the library index (graphic id ↔ versions, `GET /library`) is package E's.
+    /// engine resolves a rundown item's `graphic.versionHash` through this (ADR 0123 §6); the
+    /// stable graphic id ↔ versions index is [`Library::graphics`] (M4-E).
     pub fn version(&self, hash: &str) -> Result<PackageVersion> {
         ensure!(valid_hash(hash), "invalid content hash");
         let root = self.root.join(hash);
@@ -377,12 +600,40 @@ impl Library {
                 );
             }
         }
+        if let Some(id) = manifest["id"].as_str() {
+            self.index_version(id, &content_hash)?;
+        }
         Ok(PackageVersion {
             content_hash,
             manifest_path,
             manifest,
         })
     }
+}
+
+/// Add `hash` to the graphic with `manifest_id`, creating the graphic with a fresh stable id
+/// when the library has none. The newest version goes last.
+fn record(index: &mut IndexFile, manifest_id: &str, hash: &str, imported_at_utc_ms: u64) {
+    let entry = VersionEntry {
+        hash: hash.to_owned(),
+        imported_at_utc_ms,
+    };
+    if let Some(g) = index
+        .graphics
+        .values_mut()
+        .find(|g| g.manifest_id == manifest_id)
+    {
+        g.versions.push(entry);
+        g.versions.sort_by_key(|v| v.imported_at_utc_ms);
+        return;
+    }
+    index.graphics.insert(
+        Uuid::now_v7(),
+        IndexGraphic {
+            manifest_id: manifest_id.to_owned(),
+            versions: vec![entry],
+        },
+    );
 }
 
 fn valid_hash(hash: &str) -> bool {
@@ -732,6 +983,95 @@ mod tests {
         budget.entry().unwrap();
         assert!(budget.entry().is_err());
         assert!(safe_relative(&"x/".repeat(65)).is_err());
+    }
+
+    /// M4-E (ADR 0125 §6): the index gives each manifest id one stable graphic id at its first
+    /// import, lists versions newest last, survives a missing index file (rebuilt from the
+    /// directories), and a delete removes the versions and the entry.
+    #[test]
+    fn index_assigns_stable_graphic_ids_lists_versions_and_deletes() {
+        let root = std::env::temp_dir().join(format!("np-lib-{}", crate::new_token()));
+        let library = Library::open(root.join("library")).unwrap();
+        assert!(library.graphics().unwrap().is_empty());
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/basketball-ograf-package");
+        let scorebug = library
+            .import_folder(&fixtures.join("bball-scorebug"))
+            .unwrap();
+        let ticker = library
+            .import_folder(&fixtures.join("bball-ticker"))
+            .unwrap();
+        let list = library.graphics().unwrap();
+        assert_eq!(
+            list.iter()
+                .map(|g| g.manifest_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["bball-scorebug", "bball-ticker"]
+        );
+        let sb = &list[0];
+        assert_eq!(sb.name, "Basketball – Scorebug");
+        assert_eq!(sb.current, scorebug.content_hash);
+        assert_eq!(sb.manifest_url, scorebug.manifest_url());
+        assert_eq!(sb.versions.len(), 1);
+        assert_eq!(sb.thumbnails.len(), 2);
+        assert!(sb.description.is_some());
+        // Re-importing the same content keeps one version and the same id.
+        library
+            .import_folder(&fixtures.join("bball-scorebug"))
+            .unwrap();
+        let again = library.graphic(sb.id).unwrap().unwrap();
+        assert_eq!(again.versions.len(), 1);
+        assert_eq!(
+            library.graphic_id_of(&scorebug.content_hash).unwrap(),
+            Some(sb.id)
+        );
+        assert_eq!(library.graphic_id_of(&"0".repeat(64)).unwrap(), None);
+        // A changed package with the same manifest id is a second version of the same graphic,
+        // and becomes the current one.
+        let edited = root.join("edited");
+        copy_dir(&fixtures.join("bball-scorebug"), &edited);
+        fs::write(edited.join("extra.txt"), b"v2").unwrap();
+        let v2 = library.import_folder(&edited).unwrap();
+        assert_ne!(v2.content_hash, scorebug.content_hash);
+        let sb2 = library.graphic(sb.id).unwrap().unwrap();
+        assert_eq!(sb2.current, v2.content_hash);
+        assert_eq!(sb2.versions.len(), 2);
+        assert_eq!(sb2.versions[0].hash, scorebug.content_hash);
+        // The index file is rebuilt from the directories when it is missing.
+        fs::remove_file(root.join("library").join(INDEX_FILE)).unwrap();
+        let rebuilt = Library::open(root.join("library")).unwrap();
+        let list = rebuilt.graphics().unwrap();
+        assert_eq!(list.len(), 2, "{list:?}");
+        let sb3 = list
+            .iter()
+            .find(|g| g.manifest_id == "bball-scorebug")
+            .unwrap();
+        assert_eq!(sb3.versions.len(), 2);
+        assert_ne!(sb3.id, sb.id, "a rebuilt index cannot know the old id");
+        // Delete removes every version directory and the entry; an unknown id is `false`.
+        let tk = list
+            .iter()
+            .find(|g| g.manifest_id == "bball-ticker")
+            .unwrap();
+        assert!(rebuilt.delete_graphic(tk.id).unwrap());
+        assert!(!rebuilt.delete_graphic(tk.id).unwrap());
+        assert!(rebuilt.version(&ticker.content_hash).is_err());
+        assert_eq!(rebuilt.graphics().unwrap().len(), 1);
+        assert!(rebuilt.graphic(tk.id).unwrap().is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn copy_dir(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for e in fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let dest = to.join(e.file_name());
+            if e.path().is_dir() {
+                copy_dir(&e.path(), &dest);
+            } else {
+                fs::copy(e.path(), dest).unwrap();
+            }
+        }
     }
 
     /// M4-D1: a published version is found again by its hash, with its one manifest, and its
