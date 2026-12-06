@@ -124,7 +124,7 @@ pub fn user_router(state: Arc<ApiState>) -> Router {
         .merge(openapi::router(doc))
         .merge(
             // Settings routes read their body as `Json` or not at all; the same drain applies.
-            crate::settings::pending_routes(state.settings.clone())
+            crate::settings::pending_routes(state.settings.clone(), state.data.clone())
                 .layer(axum::middleware::from_fn(api_v1::buffer_body)),
         )
 }

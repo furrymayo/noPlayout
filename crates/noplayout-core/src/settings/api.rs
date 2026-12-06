@@ -11,26 +11,35 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 type PublishedSettings = Arc<OnceLock<SettingsHandle>>;
 
+/// The routes' state: the settings handle once published, and the engine's data directory
+/// for the storage paths `GET /settings` reports (GAP-E7; `None` in tests without one).
+#[derive(Clone)]
+pub struct RouteState {
+    slot: PublishedSettings,
+    data: Option<PathBuf>,
+}
+
 pub fn routes(handle: SettingsHandle) -> Router {
     let slot = Arc::new(OnceLock::new());
     let _ = slot.set(handle);
-    pending_routes(slot)
+    pending_routes(slot, None)
 }
 /// Harness host routes must serve before children start. Settings stay unavailable until
 /// recovery finishes, without rebinding or changing the host's original origin.
-pub fn pending_routes(slot: PublishedSettings) -> Router {
+pub fn pending_routes(slot: PublishedSettings, data: Option<PathBuf>) -> Router {
     Router::new()
         .route("/api/v1/settings", get(snapshot).put(put))
         .route("/api/v1/settings/reapply", post(reapply))
         .route("/api/v1/settings/replace-newer", post(replace_newer))
-        .with_state(slot)
+        .with_state(RouteState { slot, data })
 }
-fn available(slot: &PublishedSettings) -> Result<SettingsHandle, Problem> {
-    slot.get().cloned().ok_or_else(Problem::stopped)
+fn available(state: &RouteState) -> Result<SettingsHandle, Problem> {
+    state.slot.get().cloned().ok_or_else(Problem::stopped)
 }
 impl IntoResponse for Problem {
     fn into_response(self) -> Response {
@@ -45,15 +54,17 @@ impl IntoResponse for Problem {
 /// The settings document, its revision (also the `ETag`) and status. A LAN peer never sees
 /// the access token in clear: it reads `accessToken: {set: true|false}` (R1-8, ADR 0115
 /// amendment); a loopback peer (the app, for its Copy button) gets the document as saved.
+/// `status.paths` names the storage folders (GAP-E7): as they are for a loopback peer (Settings
+/// → Storage shows the folder by design, UI.md §4), home reduced to `~` for a LAN peer.
 #[utoipa::path(get, path = "/api/v1/settings", tag = "settings",
-    responses((status = 200, description = "`{document, rev, status}` with `ETag: \"<rev>\"`", body = Object), (status = 503, description = "settings not available yet")))]
+    responses((status = 200, description = "`{document, rev, status}` with `ETag: \"<rev>\"`; `status.paths {data, shows, library, logs, backups}`, `status.runningNow[]`", body = Object), (status = 503, description = "settings not available yet")))]
 async fn snapshot(
-    State(slot): State<PublishedSettings>,
+    State(state): State<RouteState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
 ) -> Result<Response, Problem> {
-    let h = available(&slot)?;
+    let h = available(&state)?;
     let snapshot = h.snapshot();
-    let body = snapshot_for_peer(&snapshot, peer.ip().is_loopback());
+    let body = snapshot_for_peer(&snapshot, peer.ip().is_loopback(), state.data.as_deref());
     Ok((
         [(header::ETAG, format!("\"{}\"", snapshot.rev))],
         Json(body),
@@ -63,13 +74,30 @@ async fn snapshot(
 /// The `GET /settings` body for a peer: the document as saved from loopback, with the access
 /// token replaced by `{set}` otherwise (one home: `diagnostics::settings_for_export`). The
 /// status (rejected files, backups, degraded steps) is redacted for every peer, as Health and
-/// the diagnostics bundle redact it (ADR 0125 §7, R1-11; review R-E finding 4).
-pub fn snapshot_for_peer(snapshot: &super::SettingsSnapshot, loopback: bool) -> Value {
+/// the diagnostics bundle redact it (ADR 0125 §7, R1-11; review R-E finding 4). The storage
+/// paths (GAP-E7, ADR 0137 §4) are the exception: a loopback peer reads them as they are, a
+/// LAN peer with the home directory reduced to `~`.
+pub fn snapshot_for_peer(
+    snapshot: &super::SettingsSnapshot,
+    loopback: bool,
+    data: Option<&Path>,
+) -> Value {
     let mut v = serde_json::to_value(snapshot).unwrap_or(Value::Null);
     if !loopback {
         v["document"] = crate::diagnostics::settings_for_export(&snapshot.document);
     }
     v["status"] = crate::diagnostics::settings_status_for_export(&snapshot.status);
+    if let Some(data) = data {
+        let mut paths =
+            serde_json::to_value(crate::paths::storage_paths(data)).unwrap_or(Value::Null);
+        if !loopback {
+            let home = std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(PathBuf::from);
+            crate::diagnostics::redact_value(&mut paths, &[], home.as_deref());
+        }
+        v["status"]["paths"] = paths;
+    }
     v
 }
 /// A PUT that sends `accessToken: {set: true}` (the shape a LAN peer read) keeps the stored
@@ -113,12 +141,12 @@ struct Options {
     request_body(content = Object, description = "The settings document"),
     responses((status = 200, description = "`{rev, warnings}`", body = Object), (status = 409, description = "stale revision"), (status = 422, description = "`{errors}`"), (status = 428, description = "restart confirmation or If-Match needed"), (status = 503, description = "apply failed; `{step, message}` or `{degraded}`")))]
 async fn put(
-    State(slot): State<PublishedSettings>,
+    State(state): State<RouteState>,
     headers: HeaderMap,
     Query(q): Query<Options>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<ApplyResult>, Problem> {
-    let h = available(&slot)?;
+    let h = available(&state)?;
     let rev = revision(&headers)?;
     let Json(mut value) = body.map_err(|_| Problem::new(422, "Check your settings.", json!({"errors":[FieldError { path: "/".into(), message: "Check this setting.".into() }]})))?;
     keep_stored_token(
@@ -132,8 +160,8 @@ async fn put(
 /// Retry the saved document from the actual running resource set.
 #[utoipa::path(post, path = "/api/v1/settings/reapply", tag = "settings",
     responses((status = 200, description = "`{rev, warnings}`", body = Object), (status = 503, description = "apply failed")))]
-async fn reapply(State(slot): State<PublishedSettings>) -> Result<Json<ApplyResult>, Problem> {
-    let h = available(&slot)?;
+async fn reapply(State(state): State<RouteState>) -> Result<Json<ApplyResult>, Problem> {
+    let h = available(&state)?;
     h.reapply().await.map(Json)
 }
 /// Replace a settings file written by a newer noPlayout (backed up first), with `If-Match`.
@@ -141,10 +169,10 @@ async fn reapply(State(slot): State<PublishedSettings>) -> Result<Json<ApplyResu
     params(("If-Match" = String, Header, description = "The revision read, quoted")),
     responses((status = 200, description = "`{rev, warnings}`", body = Object), (status = 409, description = "stale revision"), (status = 428, description = "If-Match needed")))]
 async fn replace_newer(
-    State(slot): State<PublishedSettings>,
+    State(state): State<RouteState>,
     headers: HeaderMap,
 ) -> Result<Json<ApplyResult>, Problem> {
-    let h = available(&slot)?;
+    let h = available(&state)?;
     h.replace_newer(revision(&headers)?).await.map(Json)
 }
 

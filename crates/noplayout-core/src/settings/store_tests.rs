@@ -129,6 +129,7 @@ async fn pending_write_fails_before_any_resource_changes() {
     fs.fail(Op::Write, "settings.pending.json.tmp");
     let error = h.put(old.rev, value(&candidate), false).await.unwrap_err();
     assert_eq!(error.status, 503);
+    assert_eq!(error.extra["outcome"], "pendingWriteFailed", "GAP-E9 row 2");
     check(&h, &fake, &old.document, old.rev).await;
     assert_eq!(stored(&fs, "settings.json"), old.document);
     assert!(
@@ -389,4 +390,105 @@ async fn future_version_refused_never_overwritten_and_replace_newer_backs_up_fir
     check(&fresh, &resources, &doc, fresh.snapshot().rev).await;
     assert!(!fresh.snapshot().status.newer_version_held);
     fresh.close().await;
+}
+
+/// GAP-E9 (UI.md §4.1 row 8): `status.runningNow` lists every resource against the saved
+/// document from the actual running set, and a failed step's 503 says `stepFailed` (row 1).
+#[tokio::test]
+async fn running_now_follows_the_running_set_and_a_failed_step_is_step_failed() {
+    let fs = FaultFs::default();
+    let (h, fake) = open(&fs).await;
+    let rows = h.snapshot().status.running_now;
+    assert_eq!(
+        rows,
+        vec![
+            RunningNow {
+                resource: "Main".into(),
+                as_saved: true,
+                note: None
+            },
+            RunningNow {
+                resource: "Remote control".into(),
+                as_saved: true,
+                note: None
+            },
+            RunningNow {
+                resource: "RossTalk".into(),
+                as_saved: true,
+                note: None
+            },
+        ]
+    );
+    let old = h.snapshot();
+    let mut doc = old.document.clone();
+    doc.server.port += 1;
+    doc.channels.push(super::Channel {
+        id: "2".into(),
+        name: "Video Board".into(),
+        ..doc.channels[0].clone()
+    });
+    {
+        let mut s = fake.0.lock().unwrap();
+        s.fail = Some("Video Board, starting the channel".into());
+        // The failed channel start leaves the channel running (row 8 material).
+        s.failed_internal_restore = true;
+    }
+    let error = h.put(old.rev, value(&doc), true).await.unwrap_err();
+    assert_eq!(error.status, 503);
+    assert_eq!(error.extra["outcome"], "degraded", "{error:?}");
+    let rows = h.snapshot().status.running_now;
+    assert_eq!(rows[0].resource, "Main");
+    assert!(rows[0].as_saved);
+    let board = rows.iter().find(|r| r.resource == "Video Board").unwrap();
+    assert_eq!(
+        (board.as_saved, board.note.as_deref()),
+        (false, Some("not in the saved settings")),
+        "{rows:?}"
+    );
+    let remote = rows
+        .iter()
+        .find(|r| r.resource == "Remote control")
+        .unwrap();
+    assert!(remote.as_saved, "the listener step was undone: {rows:?}");
+    // A plain failed step (every undo fine) is row 1; a listener found running on another port
+    // than the saved one reads "on port N".
+    fake.0.lock().unwrap().failed_internal_restore = false;
+    h.reapply().await.unwrap();
+    let old = h.snapshot();
+    {
+        let mut s = fake.0.lock().unwrap();
+        s.fail = Some("Video Board, starting the channel".into());
+        s.running.listener = Some(doc.server.clone());
+    }
+    let error = h.put(old.rev, value(&doc), true).await.unwrap_err();
+    assert_eq!(error.status, 503);
+    assert_eq!(error.extra["outcome"], "stepFailed", "{error:?}");
+    assert!(
+        error.extra["step"]
+            .as_str()
+            .unwrap()
+            .starts_with("Video Board")
+    );
+    let rows = h.snapshot().status.running_now;
+    let remote = rows
+        .iter()
+        .find(|r| r.resource == "Remote control")
+        .unwrap();
+    assert_eq!(
+        (remote.as_saved, remote.note.as_deref()),
+        (false, Some(format!("on port {}", doc.server.port).as_str())),
+        "{rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|r| r.resource == "Video Board"),
+        "{rows:?}"
+    );
+    fake.0.lock().unwrap().running.listener = Some(old.document.server.clone());
+    h.reapply().await.unwrap();
+    assert!(
+        h.snapshot().status.running_now.iter().all(|r| r.as_saved),
+        "{:?}",
+        h.snapshot().status.running_now
+    );
+    h.close().await;
 }

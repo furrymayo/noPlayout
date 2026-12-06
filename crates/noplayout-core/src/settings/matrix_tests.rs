@@ -59,6 +59,7 @@ async fn save_fault(op: Op) {
     );
     let e = h.put(old.rev, value(&doc), true).await.unwrap_err();
     assert_eq!(e.status, 503);
+    assert_eq!(e.extra["outcome"], "saveFailedUndone", "GAP-E9 row 3");
     assert!(e.detail.contains("couldn't be saved"));
     assert_eq!(
         f.0.lock().unwrap().applied.len(),
@@ -104,10 +105,9 @@ async fn pending_fault(op: Op) {
             "settings.pending.json.tmp"
         },
     );
-    assert_eq!(
-        h.put(old.rev, value(&doc), true).await.unwrap_err().status,
-        503
-    );
+    let e = h.put(old.rev, value(&doc), true).await.unwrap_err();
+    assert_eq!(e.status, 503);
+    assert_eq!(e.extra["outcome"], "pendingWriteFailed", "GAP-E9 row 2");
     assert_view(&h, &f, &old.document, old.rev).await;
     assert_eq!(f.0.lock().unwrap().applied.len(), before);
     assert_eq!(stored(&fs, "settings.json"), old.document);
@@ -288,6 +288,7 @@ async fn failed_undo_reports_degraded_following_put_plans_running_set_and_reappl
     let error = h.put(old.rev, value(&doc), true).await.unwrap_err();
     assert_eq!(error.status, 503);
     assert!(error.extra["degraded"].is_array());
+    assert_eq!(error.extra["outcome"], "degraded", "GAP-E9 row 8");
     let snapshot = get(&h).await;
     assert_eq!(snapshot.document, old.document);
     assert_eq!(snapshot.rev, old.rev);

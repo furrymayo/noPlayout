@@ -421,6 +421,9 @@ impl SettingsFs for GatedFs {
     fn len(&self, path: &std::path::Path) -> std::io::Result<u64> {
         self.inner.len(path)
     }
+    fn modified(&self, path: &std::path::Path) -> std::io::Result<std::time::SystemTime> {
+        self.inner.modified(path)
+    }
     fn remove(&self, path: &std::path::Path) -> std::io::Result<()> {
         self.inner.remove(path)
     }

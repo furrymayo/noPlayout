@@ -58,6 +58,44 @@ pub struct SettingsStatus {
     pub newer_version_held: bool,
     pub degraded: Vec<Degraded>,
     pub warnings: Vec<Warning>,
+    /// UI.md §4.1 row 8 "Running now: Main as saved · Video Board with no NDI output · Remote
+    /// control as saved": one row per saved resource (and per running one the document no
+    /// longer has), from the actual running set (GAP-E9).
+    #[serde(default)]
+    pub running_now: Vec<RunningNow>,
+}
+/// One "Running now" row (GAP-E9, ADR 0137 §5). `note` is `None` when `as_saved`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningNow {
+    /// The channel's name, "Remote control" or "RossTalk".
+    pub resource: String,
+    pub as_saved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+/// The §4.1 row a settings 503 belongs to, so the UI picks it by field, never by text
+/// (GAP-E9): `stepFailed` (row 1), `pendingWriteFailed` (row 2), `saveFailedUndone` (row 3),
+/// `degraded` (row 8); `saveNotConfirmed` refuses a new apply while the last one's directory
+/// sync is still unconfirmed (row 4's warning, retried in the background).
+pub mod outcome {
+    pub const STEP_FAILED: &str = "stepFailed";
+    pub const PENDING_WRITE_FAILED: &str = "pendingWriteFailed";
+    pub const SAVE_FAILED_UNDONE: &str = "saveFailedUndone";
+    pub const DEGRADED: &str = "degraded";
+    pub const SAVE_NOT_CONFIRMED: &str = "saveNotConfirmed";
+}
+/// "Running now" notes (UI.md §4.1 row 8 gives "as saved" and "with no NDI output").
+pub mod running_wording {
+    pub const REMOTE_CONTROL: &str = "Remote control";
+    pub const ROSSTALK: &str = "RossTalk";
+    pub const NO_NDI_OUTPUT: &str = "with no NDI output";
+    pub const NOT_RUNNING: &str = "not running"; // WORDING: Usopp to confirm
+    pub const PREVIOUS_SETTINGS: &str = "with the previous settings"; // WORDING: Usopp to confirm
+    /// `{p}` is the port.
+    pub const ON_PORT: &str = "on port {p}"; // WORDING: Usopp to confirm
+    pub const NOT_SAVED: &str = "not in the saved settings"; // WORDING: Usopp to confirm
+    pub const HARNESS: &str = "set by the test harness for this run"; // WORDING: Usopp to confirm
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SettingsSnapshot {
@@ -400,7 +438,73 @@ impl<R: SettingsResources> Actor<R> {
         self.put(self.view.rev, value, true).await
     }
     fn publish(&self) {
-        *self.snapshot.write().expect("settings snapshot") = self.view.clone();
+        let mut view = self.view.clone();
+        view.status.running_now = self.running_now();
+        *self.snapshot.write().expect("settings snapshot") = view;
+    }
+    /// UI.md §4.1 row 8's per-resource list, from the running set against the saved document
+    /// (GAP-E9): saved channels in slot order, then running channels the document no longer
+    /// has, then Remote control and RossTalk. In harness mode the environment owns channels
+    /// and the listener (ADR 0121 §8), and the rows say so.
+    fn running_now(&self) -> Vec<RunningNow> {
+        use running_wording as w;
+        let running = self.resources.running();
+        let doc = &self.view.document;
+        let harness = self.mode == SettingsMode::Harness;
+        let row = |resource: &str, as_saved: bool, note: Option<String>| RunningNow {
+            resource: resource.to_owned(),
+            as_saved,
+            note,
+        };
+        let mut rows = Vec::new();
+        let mut saved = super::to_channel_specs(doc);
+        saved.sort_by(|a, b| a.id.cmp(&b.id));
+        for spec in &saved {
+            if harness {
+                rows.push(row(&spec.name, false, Some(w::HARNESS.into())));
+                continue;
+            }
+            let (as_saved, note) = match running.channels.get(&spec.id) {
+                None => (false, Some(w::NOT_RUNNING.to_owned())),
+                Some(r) if *r == *spec => (true, None),
+                Some(r) if r.output.ndi.is_none() && spec.output.ndi.is_some() => {
+                    (false, Some(w::NO_NDI_OUTPUT.to_owned()))
+                }
+                Some(_) => (false, Some(w::PREVIOUS_SETTINGS.to_owned())),
+            };
+            rows.push(row(&spec.name, as_saved, note));
+        }
+        if !harness {
+            for (id, spec) in &running.channels {
+                if !saved.iter().any(|s| s.id == *id) {
+                    rows.push(row(&spec.name, false, Some(w::NOT_SAVED.into())));
+                }
+            }
+        }
+        let listener = if harness {
+            (false, Some(w::HARNESS.to_owned()))
+        } else {
+            match &running.listener {
+                None => (false, Some(w::NOT_RUNNING.to_owned())),
+                Some(l) if *l == doc.server => (true, None),
+                Some(l) if l.port != doc.server.port => {
+                    (false, Some(w::ON_PORT.replace("{p}", &l.port.to_string())))
+                }
+                Some(_) => (false, Some(w::PREVIOUS_SETTINGS.to_owned())),
+            }
+        };
+        rows.push(row(w::REMOTE_CONTROL, listener.0, listener.1));
+        let rosstalk = match &running.rosstalk {
+            None if !doc.rosstalk.enabled => (true, None),
+            None => (false, Some(w::NOT_RUNNING.to_owned())),
+            Some(r) if *r == doc.rosstalk => (true, None),
+            Some(r) if r.port != doc.rosstalk.port && r.enabled => {
+                (false, Some(w::ON_PORT.replace("{p}", &r.port.to_string())))
+            }
+            Some(_) => (false, Some(w::PREVIOUS_SETTINGS.to_owned())),
+        };
+        rows.push(row(w::ROSSTALK, rosstalk.0, rosstalk.1));
+        rows
     }
     async fn put(&mut self, rev: u64, value: Value, confirm: bool) -> Result<ApplyResult, Problem> {
         if rev != self.view.rev {
@@ -445,7 +549,7 @@ impl<R: SettingsResources> Actor<R> {
             return Err(Problem::new(
                 503,
                 DIR_WARNING,
-                json!({"step": "save confirmation"}),
+                json!({"step": "save confirmation", "outcome": outcome::SAVE_NOT_CONFIRMED}),
             ));
         }
         let steps = self.plan(&doc);
@@ -470,7 +574,7 @@ impl<R: SettingsResources> Actor<R> {
             return Err(Problem::new(
                 503,
                 PENDING_FAILED,
-                json!({"step": "saving pending settings", "message": PENDING_FAILED}),
+                json!({"step": "saving pending settings", "message": PENDING_FAILED, "outcome": outcome::PENDING_WRITE_FAILED}),
             ));
         }
         let mut applied = Vec::new();
@@ -486,7 +590,13 @@ impl<R: SettingsResources> Actor<R> {
                         error.message
                     );
                     return Err(self
-                        .rollback(applied, &label, &message, &error.message)
+                        .rollback(
+                            applied,
+                            &label,
+                            &message,
+                            &error.message,
+                            outcome::STEP_FAILED,
+                        )
                         .await);
                 }
             }
@@ -500,6 +610,7 @@ impl<R: SettingsResources> Actor<R> {
                         "saving settings",
                         SAVE_FAILED,
                         "The new settings couldn't be saved.",
+                        outcome::SAVE_FAILED_UNDONE,
                     )
                     .await);
             }
@@ -566,12 +677,14 @@ impl<R: SettingsResources> Actor<R> {
             )
         })
     }
+    /// `outcome` is the §4.1 row when every undo succeeded; a failed undo makes it `degraded`.
     async fn rollback(
         &mut self,
         applied: Vec<(String, R::Applied)>,
         step: &str,
         message: &str,
         cause: &str,
+        outcome: &str,
     ) -> Problem {
         let mut degraded = Vec::new();
         for (label, lease) in applied.into_iter().rev() {
@@ -614,12 +727,16 @@ impl<R: SettingsResources> Actor<R> {
             }
         }
         if self.view.status.degraded.is_empty() {
-            Problem::new(503, message, json!({"step": step, "message": message}))
+            Problem::new(
+                503,
+                message,
+                json!({"step": step, "message": message, "outcome": outcome}),
+            )
         } else {
             Problem::new(
                 503,
                 "Settings not fully applied. Your saved settings didn't change.",
-                json!({"step": step, "degraded": self.view.status.degraded}),
+                json!({"step": step, "degraded": self.view.status.degraded, "outcome": outcome::DEGRADED}),
             )
         }
     }
@@ -719,7 +836,7 @@ impl<R: SettingsResources> Actor<R> {
             Problem::new(
                 503,
                 PENDING_FAILED,
-                json!({"step": "keeping the newer settings"}),
+                json!({"step": "keeping the newer settings", "outcome": outcome::PENDING_WRITE_FAILED}),
             )
         })?;
         let version = serde_json::from_slice::<Value>(&bytes)
@@ -731,7 +848,7 @@ impl<R: SettingsResources> Actor<R> {
             Problem::new(
                 503,
                 PENDING_FAILED,
-                json!({"step": "keeping the newer settings"}),
+                json!({"step": "keeping the newer settings", "outcome": outcome::PENDING_WRITE_FAILED}),
             )
         })?;
         self.view.status.newer_version_held = false;
@@ -840,7 +957,15 @@ impl<R: SettingsResources> Actor<R> {
                 Ok(lease) => applied.push((label, lease)),
                 Err(e) => {
                     self.note_failed_restore(&before, &label, &e.message);
-                    let problem = self.rollback(applied, &label, &e.message, &e.message).await;
+                    let problem = self
+                        .rollback(
+                            applied,
+                            &label,
+                            &e.message,
+                            &e.message,
+                            outcome::STEP_FAILED,
+                        )
+                        .await;
                     // The recorded reason names the failed action (ADR 0116).
                     return Err(anyhow::anyhow!("{label}: {}", problem.detail));
                 }
@@ -859,6 +984,7 @@ impl<R: SettingsResources> Actor<R> {
                 "saving settings",
                 SAVE_FAILED,
                 "The new settings couldn't be saved.",
+                outcome::SAVE_FAILED_UNDONE,
             )
             .await;
             return Err(anyhow::anyhow!(SAVE_FAILED));
