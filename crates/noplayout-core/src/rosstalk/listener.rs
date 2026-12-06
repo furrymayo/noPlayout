@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 /// Concurrent TCP clients; the next one is accepted and closed (ADR 0127 §7).
 pub const MAX_TCP_CLIENTS: usize = 16;
@@ -503,7 +503,10 @@ impl RossTalkOps for RossTalkListener {
     }
 }
 
-/// Accept loop: scope check, client cap, reconnect-churn log, one task per connection.
+/// Accept loop: scope check, client cap, reconnect-churn log, one task per connection. The
+/// connections are owned by the acceptor's `JoinSet`: when the acceptor is aborted (stop,
+/// drop, disable, port change, scope rebind, shutdown) every client is closed and its slot
+/// released with it (ADR 0127 §7).
 async fn accept_loop(
     listener: TcpListener,
     scope: Arc<RwLock<Scope>>,
@@ -511,7 +514,9 @@ async fn accept_loop(
     playout: Arc<OnceLock<PlayoutHandle>>,
 ) {
     let mut churn = ChurnLog::default();
+    let mut connections = JoinSet::new();
     loop {
+        while connections.try_join_next().is_some() {}
         let (stream, peer) = match listener.accept().await {
             Ok(a) => a,
             Err(e) => {
@@ -540,7 +545,7 @@ async fn accept_loop(
             tracing::info!(%peer, reconnects_not_logged = n, "RossTalk client connected");
         }
         let _ = stream.set_nodelay(true);
-        tokio::spawn(serve_connection(
+        connections.spawn(serve_connection(
             stream,
             peer,
             slot,

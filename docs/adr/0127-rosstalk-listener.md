@@ -80,8 +80,11 @@ and its channels by slot (ADR 0108), so the listener is a map from that grammar 
    per connection and per datagram through `Scope::allows` and refused connections closed at
    once. At most 16 concurrent TCP clients: the 17th is accepted and closed, logged. No idle
    timeout. Reconnect churn is logged at most once per minute per peer IP, with the count of
-   connections not logged. Both sockets are acquired or neither: a UDP bind failure leaves no
-   TCP listener behind.
+   connections not logged. Both sockets are
+   acquired or neither: a UDP bind failure leaves no TCP listener behind. The acceptor owns its
+   connections (a `JoinSet`): stopping a listener closes every client it accepted and releases
+   their slots, so "RossTalk off", a port change, a scope tightening and shutdown leave no
+   connection in control.
 8. **Settings integration.** `rosstalk::RossTalkListener` implements `RossTalkOps` and replaces
    ADR 0121 §10's disabled-only placeholder. `RossTalkOps::apply` now takes the HTTP port's
    `Scope` and `Step::RossTalk` carries it; `plan` emits the step when the block changes, and
@@ -89,7 +92,10 @@ and its channels by slot (ADR 0108), so the listener is a map from that grammar 
    running sockets when the bind family is the same; a rebind on the same port when it moves
    between loopback and wildcard, the old sockets stopped first and rebound if the new bind
    fails). A port change binds the new port before the old one is released; the old listener
-   is held until commit and restored on undo. A port in use fails the apply with "Port N is in
+   is held until commit (its clients stay connected and in control until then) and restored on
+   undo; at commit it stops and closes its clients. A disable does the same at commit, and a
+   same-port family switch closes the old sockets' clients before the new bind (§7). A port in
+   use fails the apply with "Port N is in
    use by another program." (franky's text; UI.md §4 words the HTTP port's as "already used")
    and the old listener keeps running. Off by default (D-010). Harness mode keeps RossTalk
    steps as before (the harness filter excludes listener and channel steps only).

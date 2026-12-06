@@ -295,6 +295,137 @@ async fn commands_before_the_playout_actor_exists_are_dropped_not_crashed() {
     listener.shutdown().await;
 }
 
+/// Wait until the listener closed `c`: a read returns EOF or an error (ADR 0127 §7/§8: a stop
+/// closes its clients at commit).
+async fn assert_closed_by_listener(c: &mut TcpStream) {
+    let mut byte = [0u8; 1];
+    let read = tokio::time::timeout(Duration::from_secs(2), c.read(&mut byte)).await;
+    match read {
+        Ok(Ok(0)) | Ok(Err(_)) => {}
+        other => panic!("client still open: {other:?}"),
+    }
+}
+
+/// `TAKE 12:0:1` on a connection the listener should have dropped changes nothing.
+async fn assert_take_is_dead(rig: &Rig, c: &mut TcpStream) {
+    let seq = rig.last_seq("1").await;
+    let _ = c.write_all(b"TAKE 12:0:1\r\n").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(rig.on_layer("1", 1).await.is_none(), "orphan client took");
+    assert_eq!(rig.last_seq("1").await, seq);
+    assert!(
+        rig.wait_until(|| async { rig.health.snapshot().rosstalk.unwrap().tcp_clients == 0 })
+            .await,
+        "slot not released: {:?}",
+        rig.health.snapshot().rosstalk.unwrap()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn disabling_closes_connected_clients_at_commit() {
+    let (rig, mut listener, addr) = listening_rig(Scope::Localhost).await;
+    let mut c = TcpStream::connect(addr).await.unwrap();
+    c.write_all(b"NOOP\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.health.snapshot().rosstalk.unwrap().tcp_clients == 1 })
+            .await
+    );
+    let lease = listener
+        .apply(
+            RossTalk {
+                enabled: false,
+                port: addr.port(),
+            },
+            Scope::Localhost,
+        )
+        .await
+        .unwrap();
+    listener.commit(lease);
+    assert_closed_by_listener(&mut c).await;
+    assert_take_is_dead(&rig, &mut c).await;
+    assert_eq!(rig.health.snapshot().rosstalk.unwrap().state, "off");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_port_change_closes_clients_of_the_old_port_at_commit() {
+    let (rig, mut listener, addr) = listening_rig(Scope::Localhost).await;
+    let mut c = TcpStream::connect(addr).await.unwrap();
+    c.write_all(b"NOOP\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.health.snapshot().rosstalk.unwrap().tcp_clients == 1 })
+            .await
+    );
+    let new_port = free_port().await;
+    let lease = listener
+        .apply(
+            RossTalk {
+                enabled: true,
+                port: new_port,
+            },
+            Scope::Localhost,
+        )
+        .await
+        .unwrap();
+    listener.commit(lease);
+    assert_closed_by_listener(&mut c).await;
+    assert_take_is_dead(&rig, &mut c).await;
+    // The new port serves.
+    let mut n = TcpStream::connect((Ipv4Addr::LOCALHOST, new_port))
+        .await
+        .unwrap();
+    n.write_all(b"TAKE 12:0:1\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.on_layer("1", 1).await.is_some() })
+            .await
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_closes_connected_clients() {
+    let (rig, mut listener, addr) = listening_rig(Scope::Localhost).await;
+    let mut c = TcpStream::connect(addr).await.unwrap();
+    c.write_all(b"NOOP\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.health.snapshot().rosstalk.unwrap().tcp_clients == 1 })
+            .await
+    );
+    listener.shutdown().await;
+    assert_closed_by_listener(&mut c).await;
+    assert_take_is_dead(&rig, &mut c).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tightening_the_scope_to_this_computer_only_drops_existing_clients() {
+    let (rig, mut listener, addr) = listening_rig(Scope::Anyone).await;
+    let mut c = TcpStream::connect(addr).await.unwrap();
+    c.write_all(b"NOOP\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.health.snapshot().rosstalk.unwrap().tcp_clients == 1 })
+            .await
+    );
+    // Same port, other bind family: the old sockets stop before the new ones bind.
+    let lease = listener
+        .apply(
+            RossTalk {
+                enabled: true,
+                port: addr.port(),
+            },
+            Scope::Localhost,
+        )
+        .await
+        .unwrap();
+    listener.commit(lease);
+    assert_closed_by_listener(&mut c).await;
+    assert_take_is_dead(&rig, &mut c).await;
+    assert_eq!(rig.health.snapshot().rosstalk.unwrap().state, "listening");
+    let mut n = TcpStream::connect(addr).await.unwrap();
+    n.write_all(b"TAKE 12:0:1\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.on_layer("1", 1).await.is_some() })
+            .await
+    );
+}
+
 #[test]
 fn bind_address_follows_the_access_scope() {
     assert_eq!(
