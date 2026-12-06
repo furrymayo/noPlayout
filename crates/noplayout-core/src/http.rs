@@ -2,8 +2,12 @@
 //! loopback-only internal routes (E-034: they need the per-launch token), and the M2 output
 //! routes: the monitor WebSocket, NDI "Check again", the test pattern and its embedded package.
 
+pub mod problem;
 mod rebind;
-pub use rebind::{ListenerApplied, RebindableServer, RouterPublisher};
+pub use problem::ApiProblem;
+pub use rebind::{
+    ListenerApplied, ListenerStatus, RebindableServer, RouterPublisher, gated, suggest_port,
+};
 
 use crate::TOKEN_HEADER;
 use crate::health::{Health, HealthState};
@@ -16,7 +20,6 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 
 /// State shared by the handlers.
-#[derive(Debug)]
 pub struct ApiState {
     pub health: HealthState,
     /// Validated package snapshots; `None` is used by health-only test servers.
@@ -35,6 +38,55 @@ pub struct ApiState {
     pub monitor: Option<crate::monitor::Hub>,
     /// Requests for the output process (`NdiCheckAgain`), carried out by the supervisor.
     pub outputs: Option<tokio::sync::mpsc::UnboundedSender<crate::outputs::Request>>,
+    /// The playout service (M4-E, ADR 0125): set once it has started; routes answer 503
+    /// "still starting" before that.
+    pub playout: Arc<std::sync::OnceLock<crate::playout::PlayoutHandle>>,
+    /// The channel manager: names, layer counts and formats for `/ograf/v1` renderers.
+    pub channels: Option<crate::channels::ChannelManager>,
+    /// The settings store, once published (shared with the settings routes).
+    pub settings: Arc<std::sync::OnceLock<crate::settings::SettingsHandle>>,
+    /// The public listener's state for Health (`listener`, ADR 0125 §8).
+    pub listener: Option<tokio::sync::watch::Receiver<ListenerStatus>>,
+    /// The engine's data directory (`logs/` for the diagnostics bundle).
+    pub data: Option<std::path::PathBuf>,
+}
+
+impl Default for ApiState {
+    /// A health-only state: every optional service absent, no launch token.
+    fn default() -> Self {
+        Self {
+            health: HealthState::new(),
+            library: None,
+            ui_token: None,
+            shutdown: Arc::new(Notify::new()),
+            hostbus: None,
+            host_dir: None,
+            faults: None,
+            monitor: None,
+            outputs: None,
+            playout: Arc::new(std::sync::OnceLock::new()),
+            channels: None,
+            settings: Arc::new(std::sync::OnceLock::new()),
+            listener: None,
+            data: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for ApiState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApiState")
+            .field("library", &self.library)
+            .field("ui_token", &self.ui_token.as_ref().map(|_| "[redacted]"))
+            .field("hostbus", &self.hostbus.is_some())
+            .field("host_dir", &self.host_dir)
+            .field("monitor", &self.monitor.is_some())
+            .field("playout", &self.playout.get().is_some())
+            .field("channels", &self.channels.is_some())
+            .field("settings", &self.settings.get().is_some())
+            .field("data", &self.data)
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn router(state: Arc<ApiState>) -> Router {
@@ -550,6 +602,7 @@ mod tests {
             faults: None,
             monitor: None,
             outputs: None,
+            ..ApiState::default()
         });
         let stop = Arc::new(Notify::new());
         tokio::spawn(serve(listener, state.clone(), stop.clone()));

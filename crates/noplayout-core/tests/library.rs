@@ -50,6 +50,7 @@ async fn actual_http_routes_serve_manifest_modules_and_assets_but_not_escapes() 
         faults: None,
         monitor: None,
         outputs: None,
+        ..ApiState::default()
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     for (path, mime) in [

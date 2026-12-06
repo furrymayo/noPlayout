@@ -174,6 +174,7 @@ async fn launch_token_from_loopback_satisfies_the_access_token_gate_for_app_and_
         faults: None,
         monitor: Some(monitor),
         outputs: None,
+        ..crate::http::ApiState::default()
     });
     publisher.set_router(crate::http::router(state));
     let lease = server.apply(config.clone()).await.unwrap();
@@ -244,6 +245,7 @@ async fn optional_access_token_covers_user_routes_but_does_not_replace_internal_
         faults: None,
         monitor: None,
         outputs: None,
+        ..crate::http::ApiState::default()
     });
     publisher.set_router(crate::http::router(state));
     let lease = server.apply(config.clone()).await.unwrap();

@@ -51,6 +51,7 @@ async fn engine() -> Engine {
         faults: None,
         monitor: None,
         outputs: Some(outputs),
+        ..ApiState::default()
     });
     tokio::spawn(http::serve(listener, state, stop.clone()));
     Engine {

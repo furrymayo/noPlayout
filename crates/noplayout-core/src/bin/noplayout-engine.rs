@@ -241,6 +241,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         faults: Some(faults),
         monitor: Some(monitor.clone()),
         outputs: Some(outputs),
+        ..ApiState::default()
     });
     let settings_slot = Arc::new(std::sync::OnceLock::new());
     let app = http::router_with_settings(state.clone(), settings_slot.clone());

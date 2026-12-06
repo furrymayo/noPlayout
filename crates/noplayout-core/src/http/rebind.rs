@@ -30,6 +30,63 @@ pub struct RebindableServer {
     /// The per-launch UI token (`NOPLAYOUT_UI_TOKEN`); from a loopback peer it satisfies the
     /// user access-token gate (ADR 0115). Never granted to LAN peers or internal routes here.
     ui_token: Option<String>,
+    /// What Health reports under `listener` (ADR 0125 §8).
+    status: watch::Sender<ListenerStatus>,
+}
+
+/// The public listener as Health reports it (`listener`, ADR 0125 §8). `Failed` is the
+/// startup outcome when the configured port is held by another program: the engine keeps
+/// running without a public listener and the app reaches it through the private loopback
+/// origin, so the operator can pick `suggestedPort` in Settings → Remote control (UI.md §4).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ListenerStatus {
+    /// No public listener has been asked for yet.
+    Starting,
+    Listening {
+        port: u16,
+        #[schema(value_type = String)]
+        scope: Scope,
+    },
+    Failed {
+        port: u16,
+        #[schema(value_type = String)]
+        scope: Scope,
+        /// UI.md §4 words ("Port 8686 is already used by another program.").
+        reason: String,
+        /// The next free port above the configured one, probed and released, not bound.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggested_port: Option<u16>,
+    },
+}
+
+/// How many ports above the configured one `suggest_port` probes.
+const SUGGEST_PROBE_SPAN: u16 = 200;
+
+/// The next free port above `config.port` for the same scope: probed by binding and released
+/// at once, never kept. `None` when nothing within the span binds.
+pub async fn suggest_port(config: &Server) -> Option<u16> {
+    let mut port = config.port;
+    for _ in 0..SUGGEST_PROBE_SPAN {
+        port = port.checked_add(1)?;
+        let ok = if local(config.scope) {
+            tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+                .await
+                .is_ok()
+        } else {
+            tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
+                .await
+                .is_ok()
+        };
+        if ok {
+            return Some(port);
+        }
+    }
+    None
 }
 struct Bound {
     config: Server,
@@ -66,6 +123,8 @@ enum Previous {
         held: Option<Bound>,
         restore: Option<Server>,
     },
+    /// Startup tolerated a failed bind (ADR 0125 §8): nothing to undo or commit.
+    Unbound,
 }
 impl RebindableServer {
     pub fn new() -> (Self, RouterPublisher) {
@@ -78,6 +137,7 @@ impl RebindableServer {
                 current: None,
                 router: rx,
                 ui_token,
+                status: watch::channel(ListenerStatus::Starting).0,
             },
             RouterPublisher(tx),
         )
@@ -85,7 +145,57 @@ impl RebindableServer {
     pub fn config(&self) -> Option<Server> {
         self.current.as_ref().map(|b| b.config.clone())
     }
+    /// Health's `listener` block follows this.
+    pub fn status(&self) -> watch::Receiver<ListenerStatus> {
+        self.status.subscribe()
+    }
+    fn publish_status(&self, failed: Option<(Server, String, Option<u16>)>) {
+        let status = match (&self.current, failed) {
+            (Some(bound), _) => ListenerStatus::Listening {
+                port: bound.config.port,
+                scope: bound.config.scope,
+            },
+            (None, Some((config, reason, suggested_port))) => ListenerStatus::Failed {
+                port: config.port,
+                scope: config.scope,
+                reason,
+                suggested_port,
+            },
+            (None, None) => ListenerStatus::Starting,
+        };
+        self.status.send_if_modified(|s| {
+            if *s == status {
+                false
+            } else {
+                *s = status;
+                true
+            }
+        });
+    }
+    /// Before the router is published the engine is still starting (ADR 0121 §7 installs it
+    /// right after settings startup), so a failed bind is tolerated there (ADR 0125 §8).
+    fn starting(&self) -> bool {
+        self.router.borrow().is_none()
+    }
     pub async fn apply(&mut self, config: Server) -> Result<ListenerApplied, StepError> {
+        let result = self.apply_inner(config.clone()).await;
+        match &result {
+            Ok(_) => self.publish_status(None),
+            Err(e) if self.starting() && self.current.is_none() => {
+                // Startup: keep running without a public listener; the operator fixes the port
+                // through the private origin. Health names the reason and a free port.
+                tracing::error!(port = config.port, reason = %e.message, "public listener not started; the engine runs without it");
+                let suggested = suggest_port(&config).await;
+                self.publish_status(Some((config, e.message.clone(), suggested)));
+                return Ok(ListenerApplied {
+                    previous: Previous::Unbound,
+                });
+            }
+            Err(_) => {}
+        }
+        result
+    }
+    async fn apply_inner(&mut self, config: Server) -> Result<ListenerApplied, StepError> {
         let old = self.config();
         if old
             .as_ref()
@@ -148,7 +258,9 @@ impl RebindableServer {
                     self.current = Some(self.bind(old).await?);
                 }
             }
+            Previous::Unbound => {}
         }
+        self.publish_status(None);
         Ok(())
     }
     pub fn commit(&mut self, applied: ListenerApplied) {
@@ -166,6 +278,7 @@ impl RebindableServer {
         if let Some(bound) = self.current.take() {
             bound.stop().await;
         }
+        self.publish_status(None);
     }
     async fn bind(&self, config: Server) -> Result<Bound, StepError> {
         let plain = |e: &std::io::Error| {
@@ -271,6 +384,17 @@ impl Scope {
 struct Gate {
     policy: Arc<RwLock<Server>>,
     ui_token: Option<String>,
+}
+
+/// Wrap `router` in the same scope/token gate the public listener applies, following a policy
+/// the caller updates (the engine's private loopback origin serves the user routes behind the
+/// document's access token too, ADR 0125 §8; its peers are loopback, so only the token rule
+/// applies there).
+pub fn gated(router: Router, policy: Arc<RwLock<Server>>, ui_token: Option<String>) -> Router {
+    router.layer(middleware::from_fn_with_state(
+        Gate { policy, ui_token },
+        gate_request,
+    ))
 }
 async fn gate_request(
     State(gate): State<Gate>,
@@ -466,6 +590,79 @@ mod tests {
             ),
             Some(403)
         );
+    }
+
+    /// ADR 0125 §8 (R1-1 follow-up): with the configured port held by another socket, startup
+    /// keeps the engine running with no public listener and Health says why and which port is
+    /// free; once the router is published the same failure is a plain refused step again.
+    #[tokio::test]
+    async fn held_port_at_startup_is_tolerated_and_suggests_the_next_free_port() {
+        let holder = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = holder.local_addr().unwrap().port();
+        let (mut server, publisher) = RebindableServer::new();
+        let status = server.status();
+        assert_eq!(*status.borrow(), ListenerStatus::Starting);
+        let config = Server {
+            port,
+            scope: Scope::Localhost,
+            access_token: None,
+        };
+        let lease = server
+            .apply(config.clone())
+            .await
+            .expect("tolerated at startup");
+        assert_eq!(server.config(), None, "nothing is bound");
+        let suggested = match status.borrow().clone() {
+            ListenerStatus::Failed {
+                port: p,
+                scope,
+                reason,
+                suggested_port,
+            } => {
+                assert_eq!((p, scope), (port, Scope::Localhost));
+                assert_eq!(
+                    reason,
+                    format!("Port {port} is already used by another program.")
+                );
+                suggested_port.expect("a free port above the configured one")
+            }
+            other => panic!("{other:?}"),
+        };
+        assert!(suggested > port);
+        // Probed, not bound: the suggestion is still free.
+        let probe = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, suggested)).await;
+        assert!(probe.is_ok());
+        drop(probe);
+        server.commit(lease);
+        // After startup the router is published: the same failure is refused as a step and the
+        // status keeps naming the failure (nothing else is bound).
+        publisher.set_router(Router::new());
+        let err = server
+            .apply(config.clone())
+            .await
+            .err()
+            .expect("refused once published");
+        assert!(err.message.contains("already used"), "{}", err.message);
+        assert!(matches!(*status.borrow(), ListenerStatus::Failed { .. }));
+        // The operator's fix: the suggested port binds and Health reports it.
+        let fixed = Server {
+            port: suggested,
+            ..config
+        };
+        let lease = server.apply(fixed).await.unwrap();
+        server.commit(lease);
+        assert_eq!(
+            *status.borrow(),
+            ListenerStatus::Listening {
+                port: suggested,
+                scope: Scope::Localhost
+            }
+        );
+        server.shutdown().await;
+        assert_eq!(*status.borrow(), ListenerStatus::Starting);
+        drop(holder);
     }
 
     /// R1-4: "This computer only" survives a host without IPv6.

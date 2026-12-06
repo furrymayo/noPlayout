@@ -77,6 +77,7 @@ async fn engine_health_exposes_recovery_status_not_settings_document() {
         faults: None,
         monitor: None,
         outputs: None,
+        ..crate::http::ApiState::default()
     });
     let app = crate::http::router_with_settings(state, slot);
     let (status, _, body) = request(app, "GET", "/api/v1/health", "", "").await;

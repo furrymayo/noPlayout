@@ -34,6 +34,7 @@ async fn server(hub: Hub) -> (u16, Arc<Notify>) {
         faults: None,
         monitor: Some(hub),
         outputs: None,
+        ..ApiState::default()
     });
     tokio::spawn(http::serve(listener, state, stop.clone()));
     (port, stop)

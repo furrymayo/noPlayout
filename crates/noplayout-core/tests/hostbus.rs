@@ -92,6 +92,7 @@ async fn dynamic_channels_remove_routes_and_stop_retained_handles_without_touchi
         faults: None,
         monitor: None,
         outputs: None,
+        ..ApiState::default()
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     let (mut page, _) =
@@ -148,6 +149,7 @@ async fn registration_snapshot_live_actions_and_ctl_results() {
         faults: None,
         monitor: None,
         outputs: None,
+        ..ApiState::default()
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     let ch = bus.channel("1").unwrap();
@@ -367,6 +369,7 @@ async fn commands_before_the_program_page_registers_get_results() {
         faults: None,
         monitor: None,
         outputs: None,
+        ..ApiState::default()
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     let ch = bus.channel("1").unwrap();

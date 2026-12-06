@@ -10,6 +10,7 @@ pub mod channelspec;
 pub mod children;
 pub mod client;
 pub mod ctl;
+pub mod diagnostics;
 pub mod health;
 pub mod hostbus;
 pub mod http;
