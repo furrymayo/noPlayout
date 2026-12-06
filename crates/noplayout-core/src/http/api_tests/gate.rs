@@ -193,3 +193,148 @@ async fn gated_listener_on_loopback_needs_a_token_for_http_and_the_event_socket(
     ws2.close(None).await.unwrap();
     gated.shutdown().await;
 }
+
+/// R-E findings 1 and 6 on real sockets: a cross-site POST is refused on the public listener
+/// before the token is looked at; the engine's own origin passes; a GET with a foreign Host is
+/// refused. On the private origin a renderer-page POST (its own origin, no launch token) is
+/// refused, the same POST with the launch token passes, and the app relay (launch token, no
+/// Origin) keeps working.
+#[tokio::test(flavor = "multi_thread")]
+async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_works() {
+    let h = HttpRig::start().await;
+    let (mut gated, publisher) =
+        crate::http::RebindableServer::with_ui_token(Some("launch_token_111".into()));
+    publisher.set_router(crate::http::router_with_settings(h.state.clone()));
+    let port = {
+        let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let lease = gated
+        .apply(server(
+            port,
+            crate::settings::Scope::Localhost,
+            Some("user_token_000000"),
+        ))
+        .await
+        .unwrap();
+    gated.commit(lease);
+    let addr: std::net::SocketAddr = (Ipv4Addr::LOCALHOST, port).into();
+    let bearer = ("authorization", "Bearer user_token_000000");
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/rundown/take",
+        &[bearer, ("origin", "https://evil.example")],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 403, "{r:?}");
+    assert!(r.is_problem());
+    assert_eq!(
+        r.body["detail"],
+        "This page isn't allowed to control noPlayout."
+    );
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/rundown/take",
+        &[bearer, ("sec-fetch-site", "cross-site")],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 403, "{r:?}");
+    let own = format!("http://127.0.0.1:{port}");
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/rundown/take",
+        &[bearer, ("origin", &own)],
+        None,
+    )
+    .await;
+    assert!(r.status != 403 && r.status != 401, "{r:?}");
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/rundown/take",
+        &[bearer, ("origin", "tauri://localhost")],
+        None,
+    )
+    .await;
+    assert!(r.status != 403 && r.status != 401, "{r:?}");
+    // Reads with a foreign Host (DNS rebinding) are refused; our own Host is fine.
+    let head = format!(
+        "GET /api/v1/playout HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\nAuthorization: Bearer user_token_000000\r\n\r\n"
+    );
+    let r = exchange(addr, &head, &[]).await.unwrap();
+    assert_eq!(r.status, 403, "{r:?}");
+    let r = request(addr, "GET", "/api/v1/playout", &[bearer], None).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    gated.shutdown().await;
+
+    // The private origin: the renderer page's origin needs the launch token.
+    let socket = crate::http::bind(0).await.unwrap();
+    let private_port = socket.local_addr().unwrap().port();
+    let policy = std::sync::Arc::new(std::sync::RwLock::new(server(
+        8686,
+        crate::settings::Scope::Anyone,
+        None,
+    )));
+    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    tokio::spawn(crate::http::serve_router(
+        socket,
+        crate::http::private_router(
+            h.state.clone(),
+            policy,
+            Some("launch_token_111".into()),
+            private_port,
+        ),
+        stop.clone(),
+    ));
+    let addr: std::net::SocketAddr = (Ipv4Addr::LOCALHOST, private_port).into();
+    let renderer = format!("http://127.0.0.1:{private_port}");
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/rundown/take",
+        &[("origin", &renderer)],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 403, "a graphic in CEF cannot take: {r:?}");
+    assert!(r.is_problem());
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/rundown/take",
+        &[
+            ("origin", &renderer),
+            (crate::TOKEN_HEADER, "launch_token_111"),
+        ],
+        None,
+    )
+    .await;
+    assert!(r.status != 403 && r.status != 401, "{r:?}");
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/rundown/take",
+        &[(crate::TOKEN_HEADER, "launch_token_111")],
+        None,
+    )
+    .await;
+    assert!(r.status != 403 && r.status != 401, "the app relay: {r:?}");
+    // The renderer page itself reads its assets and the host protocol ungated.
+    let r = request(
+        addr,
+        "GET",
+        "/api/v1/playout",
+        &[("origin", &renderer)],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    stop.notify_one();
+}

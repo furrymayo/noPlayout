@@ -2745,6 +2745,7 @@ dependencies = [
  "futures-util",
  "interprocess",
  "jsonschema",
+ "libc",
  "noplayout-frames",
  "noplayout-proto",
  "serde",

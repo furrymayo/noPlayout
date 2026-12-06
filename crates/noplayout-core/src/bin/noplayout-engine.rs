@@ -275,7 +275,12 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let internal_app = if harness {
         app.clone()
     } else {
-        http::private_router(state, private_policy.clone(), ui_token.clone())
+        http::private_router(
+            state,
+            private_policy.clone(),
+            ui_token.clone(),
+            bound.port(),
+        )
     };
     let server = tokio::spawn(http::serve_router(
         listener,

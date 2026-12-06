@@ -133,13 +133,16 @@ pub fn user_router(state: Arc<ApiState>) -> Router {
 /// protocol and internal routes ungated as before, and the user routes behind the document's
 /// access token (`policy` follows the settings document; every peer here is loopback, so the
 /// launch token admits the app). This is how the app reaches Settings → Remote control when
-/// the public port could not be bound.
+/// the public port could not be bound. `private_port` is this origin's port: a state-changing
+/// request whose `Origin` is this origin comes from a page the renderer loaded and needs the
+/// launch token (graphics running in CEF have none; R-E finding 6).
 pub fn private_router(
     state: Arc<ApiState>,
     policy: Arc<std::sync::RwLock<crate::settings::Server>>,
     ui_token: Option<String>,
+    private_port: u16,
 ) -> Router {
-    base_router(state.clone()).merge(gated(user_router(state), policy, ui_token))
+    base_router(state.clone()).merge(gated(user_router(state), policy, ui_token, private_port))
 }
 
 fn base_router(state: Arc<ApiState>) -> Router {

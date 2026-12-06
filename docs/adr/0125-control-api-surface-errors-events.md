@@ -103,6 +103,21 @@ redact (R1-11).
    (UI.md §4 "Port 8686 is already used by another program. [ Use 8687 ]"). After publication the
    same failure is a refused step with a rollback, as before.
 
+   **Browser rules** (review R-E findings 1 and 6; `http::rebind::refuse_origin`, ahead of the
+   scope/token rule on both the public listener and the private origin). Every request's `Host`
+   must be an IP literal, `localhost`, the OS host name or `<hostname>.local` (any port); anything
+   else is a DNS-rebinding read and answers 403. For every method other than GET/HEAD/OPTIONS:
+   a request without `Origin` is unchanged (curl, Companion, RossTalk bridges); `Sec-Fetch-Site:
+   cross-site` is 403; an `Origin` that is the app's (`tauri://localhost`, `http://tauri.localhost`,
+   `https://tauri.localhost`) or one of the engine's own public origins (scheme `http`, host
+   `127.0.0.1` / `localhost` / `[::1]` / the address the request reached, port = the public port)
+   is admitted; the private renderer origin (`http://127.0.0.1:<private port>`) is admitted only
+   with the launch token from loopback, which the app relay (ADR 0093) carries and an OGraf
+   graphic running in CEF does not; anything else is 403, logged once per origin per minute
+   (the origin only, never the URI or a token). A browser page on another site can therefore not
+   fire a take, a clear or a settings change with a "simple" cross-site POST, and a third-party
+   graphic cannot reach the user routes from inside the renderer.
+
 ## Consequences and verification
 
 - Nothing above `PlayoutHandle` matches strings; adding a `PlayoutError` kind fails the table test.

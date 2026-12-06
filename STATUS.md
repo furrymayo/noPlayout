@@ -108,9 +108,17 @@ private origin, which now serves the user routes behind the access token. Merged
 round (`m4/integrate-1`): the OGraf instance ops and `clear` pass the `graphicInstanceId` +
 generation the route saw as the expected occupancy (a re-take in between is 404, nothing sent);
 `POST /rundown/clear-all` and `POST /restore` answer `failed: [{channel, note}]`; discard on an
-off-air item is 409. **Not here:** RossTalk
-(`TODO(M4-D)`), the UI, the Take ID conflict options across `PlayoutError` (UI round), anything
-on the mini or with real CEF pages.
+off-air item is 409. Review R-E (13 findings) fixed on the branch, one test each: cross-origin
+POSTs and foreign `Host`s refused at the gate (app origins, own origins and the launch-token
+app relay admitted; graphics in CEF cannot reach the user routes; ADR 0125 §8), `PATCH …/data`
+atomic (one Change, one undo entry, one live update), uploads staged under the library root with
+an RAII guard, `GET /settings` status redacted, the library index in memory with the graphic id
+persisted beside each version (`.graphic-id`; manifest id is the identity, ADR 0126 §5), late
+request bodies drained (no resets), `/ws/events` floor/400/32-socket cap, clear-layer bounded,
+`::1` probed by the port suggestion, private policy starting with a random token. **Not here:**
+RossTalk (`TODO(M4-D)`), the UI, the Take ID conflict options across `PlayoutError` (UI round),
+anything on the mini or with real CEF pages; the Tauri webview's exact `Origin` values are to be
+confirmed by package F before the UI round.
 
 Remaining: the real RossTalk listener is `TODO(M4-D)`. UI, preview browser and the mini
 acceptance runs are later packages. I1 does not complete M4.
