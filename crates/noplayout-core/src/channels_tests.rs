@@ -69,6 +69,30 @@ impl Rig {
         s.output.ndi.as_mut().unwrap().name = format!("Source {id}");
         s
     }
+    /// The on-air journal once `ready` holds. The bus actor hands records to the journal's
+    /// writer thread, so no actor round trip proves a line is on disk: poll (5 s bound).
+    async fn wait_onair(
+        &self,
+        ready: impl Fn(&[crate::hostbus::onair::RestoredInstance]) -> bool,
+    ) -> Vec<crate::hostbus::onair::RestoredInstance> {
+        let file = self.root.join("onair.jsonl");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let live = crate::hostbus::onair::read(&file).unwrap_or_default();
+                if ready(&live) {
+                    break live;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "on-air journal never reached the expected state: {:?}",
+                crate::hostbus::onair::read(&file)
+            )
+        })
+    }
     fn log(&self) -> Vec<serde_json::Value> {
         fs::read_to_string(self.root.join("events.jsonl"))
             .unwrap_or_default()
