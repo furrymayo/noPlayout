@@ -1,0 +1,9 @@
+m1-209-pin1 bball-scorebug load=200 play=504 (5063 ms) stop=504
+m1-209-pin1 bball-sponsor-bug load=200 play=504 (5064 ms) stop=504
+m1-209-pin1 bball-lower-third load=200 play=504 (5034 ms) stop=504
+m1-209-pin1 bball-matchup load=200 play=504 (5050 ms) stop=504
+m1-209-pin1 bball-stat-card load=200 play=504 (5055 ms) stop=504
+m1-209-pin1 bball-ticker load=200 play=504 (5025 ms) stop=504
+   2 compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on
+   2 timing profile: rt=tc-pacer (default) pin=1 (explicit) kind="renderer"
+m1-209-pin1 recovery lines: 0

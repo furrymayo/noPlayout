@@ -224,6 +224,43 @@ jobs:
           path: target/conformance/
           if-no-files-found: ignore
 
+      # D-049 / ADR 0113: every Basketball graphic's intro awaits Web Animations `finished`.
+      # Under the compositor pin without main-thread animations that never resolves (play 504),
+      # and the timing rows' canvas oracle cannot show it. This step runs the six Basketball
+      # cases with the pin ON (the macOS arm64 first-air setting), after the unpinned run's
+      # artifact is uploaded (it reuses target/conformance/). Gates where conformance gates.
+      - name: Conformance under the compositor pin (Basketball, ADR 0113)
+        id: conformance_pin
+        if: matrix.conformance == 'required' || matrix.conformance == 'informational'
+        continue-on-error: ${{ matrix.conformance == 'informational' }}
+        env:
+          NOPLAYOUT_CEF_PIN_FRAMES: "1"
+          NOPLAYOUT_RENDERER_STATS: "1"
+          NOPLAYOUT_CONFORMANCE_KEEP_LOGS: "1"
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a cargo xtask conformance --release conformance --only 'bball-*'
+          else
+            cargo xtask conformance --release conformance --only 'bball-*'
+          fi
+
+      - name: Conformance under the pin, result
+        if: always() && steps.conformance_pin.outcome != 'skipped'
+        env:
+          OUTCOME: ${{ steps.conformance_pin.outcome }}
+          LANE: ${{ matrix.lane }}
+          MODE: ${{ matrix.conformance }}
+        run: |
+          echo "conformance under the pin ${LANE} (${MODE}): ${OUTCOME}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Conformance under the pin, logs
+        if: always() && steps.conformance_pin.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-pin-${{ matrix.lane }}
+          path: target/conformance/
+          if-no-files-found: ignore
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest

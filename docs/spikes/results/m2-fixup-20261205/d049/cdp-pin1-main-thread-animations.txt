@@ -1,0 +1,18 @@
+pin1-main-thread-animations load: "statusCode":200
+pin1-main-thread-animations pre-play t+0ms {"perf":2386,"tl":2384,"vis":"visible","anims":[]}
+pin1-main-thread-animations pre-play t+403ms {"perf":2809,"tl":2726,"vis":"visible","anims":[]}
+pin1-main-thread-animations pre-play t+874ms {"perf":3270,"tl":3200,"vis":"visible","anims":[]}
+pin1-main-thread-animations during-play t+0ms {"perf":3872,"tl":3788,"vis":"visible","anims":[{"ps":"running","pend":false,"ct":17,"st":3771,"dur":650},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":500},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":500},{"ps":"running","pend":false,"ct":17,"st":3771,"dur":500}]}
+pin1-main-thread-animations during-play t+483ms {"perf":4322,"tl":4317,"vis":"visible","anims":[{"ps":"running","pend":false,"ct":545,"st":3771,"dur":650},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":500},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":500},{"ps":"running","pend":false,"ct":545,"st":3771,"dur":500}]}
+pin1-main-thread-animations during-play t+933ms {"perf":4773,"tl":4702,"vis":"visible","anims":[{"ps":"running","pend":false,"ct":930,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":600},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":500},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":500},{"ps":"running","pend":false,"ct":930,"st":3771,"dur":500}]}
+pin1-main-thread-animations play: "statusCode":200  (1 s)
+pin1-main-thread-animations during-play t+1416ms {"perf":5264,"tl":5227,"vis":"visible","anims":[]}
+pin1-main-thread-animations during-play t+1885ms {"perf":5744,"tl":5676,"vis":"visible","anims":[]}
+pin1-main-thread-animations during-play t+2443ms {"perf":6239,"tl":6238,"vis":"visible","anims":[]}
+pin1-main-thread-animations during-play t+2850ms {"perf":6643,"tl":6604,"vis":"visible","anims":[]}
+pin1-main-thread-animations during-play after-one-rAF rafFired=7189.199999928474 {"perf":8194,"tl":8183,"vis":"visible","anims":[]}
+pin1-main-thread-animations after-play t+0ms {"perf":8378,"tl":8283,"vis":"visible","anims":[]}
+pin1-main-thread-animations after-play t+404ms {"perf":8803,"tl":8784,"vis":"visible","anims":[]}
+pin1-main-thread-animations after-play t+852ms {"perf":9278,"tl":9277,"vis":"visible","anims":[]}
+timing profile: rt=tc-pacer (default) pin=1 (explicit) [3m
+pin1-main-thread-animations switch lines: 2

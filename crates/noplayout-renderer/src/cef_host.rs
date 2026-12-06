@@ -46,7 +46,26 @@ pub fn is_subprocess(args: &[String]) -> bool {
 /// D-043 evidence), so a renderer launched by the engine there runs pinned unless the engine's
 /// environment set the knob explicitly. The kit records it per row.
 pub const ENV_CEF_PIN_FRAMES: &str = "NOPLAYOUT_CEF_PIN_FRAMES";
-const PIN_SWITCH: &str = "run-all-compositor-stages-before-draw";
+
+/// The Chromium switches the compositor pin appends, in order (ADR 0085, ADR 0113).
+///
+/// `run-all-compositor-stages-before-draw` is the pin itself. `disable-threaded-animation` runs
+/// Web Animations and CSS animations on Blink's main thread instead of the compositor thread.
+/// Without it, under the pin, Blink gets no further main frame once a compositor-thread animation
+/// is running: `document.timeline` freezes, a new `requestAnimationFrame` never fires and
+/// `Animation.finished` never resolves, so a graphic whose `play` awaits its intro times out (504
+/// at the host's 5 s method timeout; D-049, every Basketball graphic, measured with a CDP sampler
+/// on CEF 156). Chromium's own begin-frame-controlled mode (`--deterministic-mode`) sets the two
+/// together. The pin-off path appends neither.
+pub const PIN_SWITCHES: &[&str] = &[
+    "run-all-compositor-stages-before-draw",
+    "disable-threaded-animation",
+];
+
+/// The switches to append for a pin setting: [`PIN_SWITCHES`] when on, none when off.
+pub fn pin_switches(pin: bool) -> &'static [&'static str] {
+    if pin { PIN_SWITCHES } else { &[] }
+}
 
 pub fn pin_frames_from_env() -> bool {
     matches!(
@@ -522,10 +541,11 @@ wrap_app! {
                 let value = with_feature_disabled(&given.to_string(), CODE_SIGN_CLONE_FEATURE);
                 command_line.append_switch_with_value(Some(&name), Some(&value.as_str().into()));
             }
-            // Compositor pin (ADR 0085). Chromium copies this cc switch to the renderer
-            // processes it launches; the helpers see the same environment and add it too.
-            if pin_frames_from_env() {
-                command_line.append_switch(Some(&PIN_SWITCH.into()));
+            // Compositor pin (ADR 0085) and its main-thread animations (ADR 0113). Chromium
+            // copies these cc switches to the renderer processes it launches; the helpers see
+            // the same environment and add them too.
+            for switch in pin_switches(pin_frames_from_env()) {
+                command_line.append_switch(Some(&(*switch).into()));
             }
             // Background services off (ADR 0102): browser process only (empty process type);
             // Chromium hands `--disable-features` to the processes it launches itself.
@@ -773,6 +793,20 @@ impl RendererClientBuilder {
 mod tests {
     use super::*;
 
+    /// ADR 0113 (D-049): the pin always comes with main-thread animations, and pin off adds
+    /// nothing, so the unpinned path is byte-for-byte what S7a/S7b passed at pin 0.
+    #[test]
+    fn pin_brings_main_thread_animations_and_pin_off_adds_nothing() {
+        assert_eq!(
+            pin_switches(true),
+            &[
+                "run-all-compositor-stages-before-draw",
+                "disable-threaded-animation"
+            ]
+        );
+        assert!(pin_switches(false).is_empty());
+    }
+
     /// ADR 0102: `--disable-features` is merged, never replaced.
     #[test]
     fn disable_features_merge_keeps_existing_entries_and_adds_ours_once() {
@@ -825,7 +859,9 @@ mod tests {
                 "{s}: a switch name, no `--`, no value"
             );
         }
-        assert!(!QUIET_SWITCHES.contains(&PIN_SWITCH), "the pin stays gated");
+        for pin in PIN_SWITCHES {
+            assert!(!QUIET_SWITCHES.contains(pin), "{pin}: the pin stays gated");
+        }
     }
 
     #[test]

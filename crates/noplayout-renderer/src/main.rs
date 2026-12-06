@@ -488,9 +488,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "noplayout-renderer: compositor pin ({}) {}",
         cef_host::ENV_CEF_PIN_FRAMES,
         if cef_host::pin_frames_from_env() {
-            "on: run-all-compositor-stages-before-draw"
+            format!("on: {}", cef_host::PIN_SWITCHES.join(" + "))
         } else {
-            "off"
+            "off".to_owned()
         }
     );
     let mut config: Option<proto::RendererConfig> = None;
