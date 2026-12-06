@@ -1488,6 +1488,29 @@ impl Actor {
                 load: None,
             });
         }
+        // One preload per item: a cue elsewhere (a retarget, an override) drops the item's
+        // preload on any other channel first (finding 4).
+        let elsewhere: Vec<String> = self
+            .cued
+            .iter()
+            .filter(|(ch, c)| **ch != channel && c.item == item.id)
+            .map(|(ch, _)| ch.clone())
+            .collect();
+        for ch in elsewhere {
+            self.cued.remove(&ch);
+            if self.cue_slot(&ch).is_some() && self.channel_checks(&ch).is_ok() {
+                let _ = self
+                    .dispatch(
+                        &ch,
+                        Command::Dispose {
+                            target: BusTarget::Cued,
+                        },
+                        None,
+                        Purpose::Plain,
+                    )
+                    .await;
+            }
+        }
         if self.cue_slot(&channel).is_some() {
             self.dispatch(
                 &channel,
