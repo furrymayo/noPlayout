@@ -879,7 +879,7 @@ Sender `<host>-20261205T161708Z-d043-sender` (M2 mini, kit m1-180, Aqua, hands o
 `tc-pacer+pin+lead125`: rt tc-pacer, pin, guard 10,500 µs, **begin-frame lead 1.25 periods** —
 `beginFrameLeadPeriods 1.25` in `sender.json`), receiver `<host>-20261205T161702Z-d043-receiver`
 (the second Apple-silicon mini "Mac18,5", NDI runtime 6.4.0.2, kit m1-176's oracle — the receiver side is
-unchanged since m1-176 — on Ethernet, **OBS quit**; exact-name match `NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT D043)`).
+unchanged since m1-176 — on Ethernet, **OBS quit**; exact-name match `<host> (NOPLAYOUT D043)`).
 Both windows reached DONE (receiver 16:28:15Z, sender 16:31:14Z). Raw files
 `results/d043-receiver-m4mini-20261205T161702Z-*` and `results/d043-sender-m2mini-20261205T161708Z-*`;
 attribution `results/d043-attribution-20261205T161702Z.{txt,json}` from `scripts/d043-attribute.py` (unchanged).

@@ -1,4 +1,4 @@
-noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT D043)"] (NDI runtime NDI SDK APPLE 14:03:18 Nov 17 2026 6.4.0.2)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT D043)"] (NDI runtime NDI SDK APPLE 14:03:18 Nov 17 2026 6.4.0.2)
 noplayout-oracle: first readable frame after 0 lead-in frame(s), 2.1 s
 noplayout-oracle: 1675 FILL / 0 KEY frames received
 noplayout-oracle: 3474 FILL / 0 KEY frames received

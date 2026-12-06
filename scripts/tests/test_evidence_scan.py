@@ -160,6 +160,29 @@ class ScanFindings(unittest.TestCase):
             "the M2 Mac mini (m2mini) and m4mini are labels, not names\n",
         )
 
+    def test_ndi_upper_case_source_names_are_found_and_redacted_whole(self):
+        # NDI upper-cases the machine name in source names; the 2026-12-05 formats log carried
+        # them past the case-sensitive pattern.
+        up = FAKE_HOST.upper()
+        self.write(
+            "receiver.log",
+            f"oracle: receiving [\"{up}-4.LOCAL (NOPLAYOUT D043)\", \"{up}.LOCAL (NOPLAYOUT Main)\"]\n"
+            f"peer {FAKE_HOST.lower()}.local and {up}\n",
+        )
+        r = run([str(self.dir)])
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(
+            [l.rsplit(": ", 1)[1] for l in r.stdout.splitlines()], ["host", "host", "host", "host"], r.stdout
+        )
+        self.assert_no_values(r.stdout + r.stderr)
+        run(["--redact", str(self.dir)])
+        self.assertEqual(
+            (self.dir / "receiver.log").read_text(),
+            "oracle: receiving [\"<host> (NOPLAYOUT D043)\", \"<host> (NOPLAYOUT Main)\"]\n"
+            "peer <host> and <host>\n",
+        )
+        self.assertEqual(run([str(self.dir)]).returncode, 0)
+
     def test_users_shared_is_allowed(self):
         self.write("a.txt", "/Users/Shared/noplayout-kit-m2/results/x\n")
         r = run([str(self.dir)])
