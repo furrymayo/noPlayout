@@ -7,7 +7,7 @@ use crate::rosstalk::listener::*;
 use crate::settings::{RossTalk, RossTalkOps, Scope};
 use crate::show::Edit;
 use serde_json::json;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -472,20 +472,130 @@ async fn tightening_the_scope_to_this_computer_only_drops_existing_clients() {
     );
 }
 
+/// "This computer only" binds both loopbacks like the HTTP port (`http/rebind.rs`); anyone
+/// and LAN bind the IPv4 wildcard.
 #[test]
-fn bind_address_follows_the_access_scope() {
+fn bind_addresses_follow_the_access_scope() {
     assert_eq!(
-        bind_addr(Scope::Localhost, 7788),
-        SocketAddr::from((Ipv4Addr::LOCALHOST, 7788))
+        bind_addrs(Scope::Localhost, 7788),
+        vec![
+            SocketAddr::from((Ipv4Addr::LOCALHOST, 7788)),
+            SocketAddr::from((Ipv6Addr::LOCALHOST, 7788)),
+        ]
     );
     assert_eq!(
-        bind_addr(Scope::Anyone, 7788),
-        SocketAddr::from((Ipv4Addr::UNSPECIFIED, 7788))
+        bind_addrs(Scope::Anyone, 7788),
+        vec![SocketAddr::from((Ipv4Addr::UNSPECIFIED, 7788))]
     );
     assert_eq!(
-        bind_addr(Scope::Lan, 7788),
-        SocketAddr::from((Ipv4Addr::UNSPECIFIED, 7788))
+        bind_addrs(Scope::Lan, 7788),
+        vec![SocketAddr::from((Ipv4Addr::UNSPECIFIED, 7788))]
     );
+}
+
+/// A host without IPv6 (`::1` not available) still gets "This computer only" on IPv4 alone;
+/// any other `::1` failure fails the step like an IPv4 one.
+#[test]
+fn only_a_missing_ipv6_loopback_is_tolerated() {
+    use std::io::{Error, ErrorKind};
+    assert!(ipv6_loopback_unavailable(&Error::from(
+        ErrorKind::AddrNotAvailable
+    )));
+    assert!(ipv6_loopback_unavailable(&Error::from(
+        ErrorKind::Unsupported
+    )));
+    assert!(!ipv6_loopback_unavailable(&Error::from(
+        ErrorKind::AddrInUse
+    )));
+    assert!(!ipv6_loopback_unavailable(&Error::from(
+        ErrorKind::PermissionDenied
+    )));
+}
+
+/// `::1` is bindable on this host (the real-socket IPv6 tests return early where it is not).
+async fn ipv6_loopback_available() -> bool {
+    tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0))
+        .await
+        .is_ok()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn this_computer_only_serves_ipv6_loopback_over_tcp_and_udp() {
+    if !ipv6_loopback_available().await {
+        eprintln!("no IPv6 loopback on this host; skipped");
+        return;
+    }
+    let (rig, listener, addr) = listening_rig(Scope::Localhost).await;
+    // `local_addr` still reports the IPv4 loopback.
+    assert_eq!(listener.local_addr(), Some(addr));
+    let v6: SocketAddr = (Ipv6Addr::LOCALHOST, addr.port()).into();
+    let mut c = TcpStream::connect(v6).await.unwrap();
+    c.write_all(b"TAKE 12:0:1\r\n").await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.on_layer("1", 1).await.is_some() })
+            .await
+    );
+    assert_eq!(rig.health.snapshot().rosstalk.unwrap().tcp_clients, 1);
+    let udp = UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).await.unwrap();
+    udp.send_to(b"TAKE 13:0:2\r\n", v6).await.unwrap();
+    assert!(
+        rig.wait_until(|| async { rig.on_layer("1", 2).await.is_some() })
+            .await
+    );
+    assert_silent(&mut c).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_taken_ipv6_loopback_port_fails_the_step_and_leaves_no_ipv4_listener() {
+    if !ipv6_loopback_available().await {
+        eprintln!("no IPv6 loopback on this host; skipped");
+        return;
+    }
+    let health = HealthState::new();
+    let mut listener = RossTalkListener::new(health.clone(), Arc::new(OnceLock::new()));
+    let port = free_port().await;
+    let taken = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    let error = listener
+        .apply(
+            RossTalk {
+                enabled: true,
+                port,
+            },
+            Scope::Localhost,
+        )
+        .await
+        .err()
+        .expect("the taken ::1 port fails the apply");
+    assert_eq!(error, format!("Port {port} is in use by another program."));
+    assert!(listener.local_addr().is_none());
+    assert!(
+        TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .await
+            .is_err(),
+        "no IPv4 listener left behind"
+    );
+    assert!(UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok());
+    drop(taken);
+    // Anyone binds the IPv4 wildcard only: `::1` stays free.
+    let lease = listener
+        .apply(
+            RossTalk {
+                enabled: true,
+                port,
+            },
+            Scope::Anyone,
+        )
+        .await
+        .unwrap();
+    listener.commit(lease);
+    assert!(
+        tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port))
+            .await
+            .is_ok()
+    );
+    listener.shutdown().await;
 }
 
 /// PLAN §2.12 rail 4: a state change from a non-loopback address is logged at info with its

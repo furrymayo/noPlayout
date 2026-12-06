@@ -77,15 +77,20 @@ and its channels by slot (ADR 0108), so the listener is a map from that grammar 
    `exec::gpi_take_id` alone, so a configurable GPI table can replace it.
 7. **Transport.** A TCP listener and a UDP socket on the same port (a Carbonite device can be
    set to UDP; a datagram carries one or more terminated commands, run in order). Both bind
-   where the HTTP port's access scope binds (§2.12): "This computer only" → `127.0.0.1`;
-   anyone or LAN → all interfaces (IPv4; IPv6 loopback is not bound), with LAN peers checked
+   where the HTTP port's access scope binds (§2.12, `http/rebind.rs`): "This computer only" →
+   `127.0.0.1` and `::1` (TCP and UDP each), so a controller whose `localhost` resolves to
+   IPv6 first reaches it; a `::1` bind that fails because the host has no IPv6
+   (`AddrNotAvailable`/`Unsupported`) is tolerated and logged once, any other `::1` failure
+   fails the step like an IPv4 one. Anyone or LAN → all IPv4 interfaces (the IPv6 wildcard is
+   not bound), with LAN peers checked
    per connection and per datagram through `Scope::allows` and refused connections closed at
    once. At most 16 concurrent TCP clients: the 17th is accepted and closed, logged like
    reconnect churn. No idle timeout. Reconnect churn (admitted connections, scope refusals and
    cap refusals) is logged at most once per minute per peer IP, with the count of connections
    not logged; the churn table remembers at most 1024 peer IPs, the oldest evicted first, so a
    spoofed-source UDP flood cannot grow it. Both sockets are
-   acquired or neither: a UDP bind failure leaves no TCP listener behind. The acceptor owns its
+   acquired or neither (every address's pair, before any task starts): a UDP or `::1` bind
+   failure leaves no TCP or IPv4 listener behind. The acceptor owns its
    connections (a `JoinSet`): stopping a listener closes every client it accepted and releases
    their slots, so "RossTalk off", a port change, a scope tightening and shutdown leave no
    connection in control.

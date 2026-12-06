@@ -11,4 +11,4 @@ pub mod parser;
 #[cfg(test)]
 mod tests;
 
-pub use listener::{MAX_TCP_CLIENTS, RossTalkLease, RossTalkListener, bind_addr};
+pub use listener::{MAX_TCP_CLIENTS, RossTalkLease, RossTalkListener, bind_addrs};

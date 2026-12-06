@@ -104,12 +104,17 @@ override (D1 gained `takeid_cue_at`/`takeid_take_at` with a partial override, `c
 `CLFB`, `LAYEROFF` ranges, `CLRA`; `GPI n` = TAKE n (`:0` ignored; one function for a future table);
 `UNCUE*` logged as not supported; everything else unknown, logged rate-limited (first 5, then one
 summary a minute per connection), never fatal, nothing ever written back. TCP and UDP on one port,
-bound where the HTTP access scope binds (127.0.0.1 for "This computer only", all interfaces
-otherwise, LAN peers checked per connection/datagram), 16 TCP clients (the 17th accepted and closed),
-reconnect churn logged once a minute per peer IP. `RossTalkOps` with the settings transaction's
+bound where the HTTP access scope binds (127.0.0.1 and ::1 for "This computer only", all IPv4
+interfaces otherwise, LAN peers checked per connection/datagram), 16 TCP clients (the 17th accepted and
+closed), reconnect and cap-refusal churn logged once a minute per peer IP (table capped at 1024 peers);
+the acceptor owns its connections, so disable, port change, scope tightening and shutdown close every
+client; a command that ran from a non-loopback peer is logged at info (§2.12). `RossTalkOps` with the settings transaction's
 acquire/hold/undo/commit shape: the new port is bound before the old one closes, a port in use fails
 the apply with "Port N is in use by another program." and the old listener keeps running;
-`Step::RossTalk` now carries the scope so a scope-only change re-applies an enabled listener.
+`Step::RossTalk` now carries the scope so a scope-only change re-applies an enabled listener; a
+failed runtime enable leaves Health on the still-running configuration (`failed` is the startup
+fallback's and the double-failure's), and a same-port family switch that loses both binds reports the
+listener disabled so the next apply re-plans. Review R-R (round 2) findings 1, 2, 4–8 fixed.
 Health gains `rosstalk {enabled, port, state off|listening|failed, reason?, tcpClients,
 lastCommandAt?, unknownCount}`. Tests: the fixture table from Robin's file (A/B/D hard, C
 provisional, E behaviour), framing edge cases, the command map and a byte-exact Companion

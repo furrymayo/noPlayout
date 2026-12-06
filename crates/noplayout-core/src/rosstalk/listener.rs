@@ -11,7 +11,7 @@ use crate::health::{HealthState, RossTalkHealth};
 use crate::playout::PlayoutHandle;
 use crate::settings::{RossTalk, RossTalkOps, Scope};
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -36,13 +36,36 @@ pub mod wording {
     pub const CANNOT_START: &str = "Couldn't start the RossTalk listener."; // WORDING: Usopp to confirm
 }
 
-/// Where the listener binds for a scope: "This computer only" → IPv4 loopback; anyone / LAN →
-/// every interface, with LAN peers filtered per connection and datagram (§7).
-pub fn bind_addr(scope: Scope, port: u16) -> SocketAddr {
+/// Where the listener binds for a scope, IPv4 first: "This computer only" → both loopbacks
+/// like the HTTP port (`http/rebind.rs`); anyone / LAN → every IPv4 interface, with LAN peers
+/// filtered per connection and datagram (§7).
+pub fn bind_addrs(scope: Scope, port: u16) -> Vec<SocketAddr> {
     match scope {
-        Scope::Localhost => (Ipv4Addr::LOCALHOST, port).into(),
-        Scope::Anyone | Scope::Lan => (Ipv4Addr::UNSPECIFIED, port).into(),
+        Scope::Localhost => vec![
+            (Ipv4Addr::LOCALHOST, port).into(),
+            (Ipv6Addr::LOCALHOST, port).into(),
+        ],
+        Scope::Anyone | Scope::Lan => vec![(Ipv4Addr::UNSPECIFIED, port).into()],
     }
+}
+
+/// A host without IPv6 cannot bind `::1` (`AddrNotAvailable`, or `Unsupported` where the
+/// stack is absent): tolerated, logged once per bind. Anything else on `::1` (the port taken,
+/// permission) fails the step like an IPv4 failure (both or neither, §7).
+pub(super) fn ipv6_loopback_unavailable(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
+    )
+}
+
+/// Both sockets of one address or neither.
+async fn bind_pair(
+    addr: SocketAddr,
+) -> Result<(TcpListener, UdpSocket), (&'static str, std::io::Error)> {
+    let tcp = TcpListener::bind(addr).await.map_err(|e| ("TCP", e))?;
+    let udp = UdpSocket::bind(addr).await.map_err(|e| ("UDP", e))?;
+    Ok((tcp, udp))
 }
 
 /// `Localhost` binds loopback, the other two bind every interface: same family → a scope
@@ -344,7 +367,6 @@ impl RossTalkListener {
     }
 
     async fn bind(&self, config: &RossTalk, scope: Scope) -> Result<Bound, String> {
-        let addr = bind_addr(scope, config.port);
         let plain = |what: &str, e: &std::io::Error| {
             tracing::error!(port = config.port, error = %e, "RossTalk {what} bind failed");
             if e.kind() == std::io::ErrorKind::AddrInUse {
@@ -359,7 +381,7 @@ impl RossTalkListener {
         #[cfg(test)]
         if self
             .bind_faults
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
             .is_ok()
         {
             return Err(plain(
@@ -367,27 +389,41 @@ impl RossTalkListener {
                 &std::io::Error::from(std::io::ErrorKind::AddrInUse),
             ));
         }
-        // Both sockets or neither: a UDP failure never leaves a TCP listener behind.
-        let tcp = TcpListener::bind(addr)
-            .await
+        // Every socket or none: acquire the whole set before spawning anything, so a UDP or
+        // `::1` failure never leaves a TCP or IPv4 listener behind.
+        let mut pairs = Vec::new();
+        for addr in bind_addrs(scope, config.port) {
+            match bind_pair(addr).await {
+                Ok(pair) => pairs.push(pair),
+                Err((_, e)) if addr.is_ipv6() && ipv6_loopback_unavailable(&e) => {
+                    tracing::warn!(port = config.port, error = %e,
+                        "IPv6 loopback is not available; RossTalk this computer only binds IPv4 loopback");
+                }
+                Err((what, e)) => return Err(plain(what, &e)),
+            }
+        }
+        let local = pairs
+            .first()
+            .ok_or_else(|| wording::CANNOT_START.to_string())?
+            .0
+            .local_addr()
             .map_err(|e| plain("TCP", &e))?;
-        let udp = UdpSocket::bind(addr).await.map_err(|e| plain("UDP", &e))?;
-        let local = tcp.local_addr().map_err(|e| plain("TCP", &e))?;
         let policy = Arc::new(RwLock::new(scope));
-        let tasks = vec![
-            tokio::spawn(accept_loop(
+        let mut tasks = Vec::with_capacity(pairs.len() * 2);
+        for (tcp, udp) in pairs {
+            tasks.push(tokio::spawn(accept_loop(
                 tcp,
                 policy.clone(),
                 self.stats.clone(),
                 self.playout.clone(),
-            )),
-            tokio::spawn(udp_loop(
+            )));
+            tasks.push(tokio::spawn(udp_loop(
                 udp,
                 policy.clone(),
                 self.stats.clone(),
                 self.playout.clone(),
-            )),
-        ];
+            )));
+        }
         tracing::info!(port = local.port(), scope = ?scope, "RossTalk listener started");
         Ok(Bound {
             config: config.clone(),
