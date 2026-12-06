@@ -373,3 +373,37 @@ fn show_errors_serialize_with_kind_and_ui_text() {
         assert_eq!(serde_json::to_value(&err).unwrap(), expected);
     }
 }
+
+#[test]
+fn settings_new_item_take_id_is_the_show_assignment_rule_with_unchanged_bytes() {
+    use noplayout_core::settings::Settings;
+    let mut serialized = vec![];
+    for (rule, wire) in [
+        (AssignmentRule::NextFreeAfterAbove, "nextFreeAfterAbove"),
+        (AssignmentRule::HighestPlusOne, "highestPlusOne"),
+    ] {
+        let mut settings = Settings::default();
+        settings.ui.new_item_take_id = rule;
+        let text = serde_json::to_string(&settings).unwrap();
+        // The pre-F1 settings format: the same bare camelCase string in the same field.
+        assert!(
+            text.contains(&format!("\"newItemTakeId\":\"{wire}\"")),
+            "{text}"
+        );
+        assert_eq!(text.matches(wire).count(), 1);
+        assert_eq!(serde_json::to_string(&rule).unwrap(), format!("\"{wire}\""));
+        let parsed: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.ui.new_item_take_id, rule);
+        assert_eq!(parsed, settings);
+        serialized.push(text);
+    }
+    // The two documents differ only in that one value: byte-identical otherwise.
+    assert_eq!(
+        serialized[0].replace("nextFreeAfterAbove", "highestPlusOne"),
+        serialized[1]
+    );
+    assert_eq!(
+        Settings::default().ui.new_item_take_id,
+        AssignmentRule::default()
+    );
+}

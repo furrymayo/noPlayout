@@ -53,7 +53,9 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    With no above, use highest + 1 (empty show gives 1). `HighestPlusOne` always uses highest + 1.
    Batch adds assign in order, each newly added item becoming the above item. These two rules
    refuse overflow even if gaps remain; the actor supplies the settings value rather than this
-   module owning settings. Exact insert/direct set never remaps or permits a duplicate.
+   module owning settings, and the settings document stores this same `show::AssignmentRule`
+   (one enum, one home; wire names `nextFreeAfterAbove` / `highestPlusOne` unchanged).
+   Exact insert/direct set never remaps or permits a duplicate.
 6. **Conflicts and copying.** `TakeIdTaken {number, holder_item_id, holder_name, next_free}`
    produces exactly `10 is already Scorebug.` with `Use 16 (next free)` and
    `Swap with Scorebug` for that example. A next-free suggestion starts at the destination's
