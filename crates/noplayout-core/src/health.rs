@@ -69,11 +69,16 @@ pub struct StandbyHealth {
     pub state: StandbyState,
     /// §2.13.3a eligibility (`exact`, `ready-inexact`, `not-ready`); the detail behind `ready`.
     pub eligibility: crate::recovery::StandbyEligibility,
+    /// Failed standby launches since the last one that succeeded (0 after a success). With
+    /// `state: failed` this is the attempt count the UI shows; the supervisor retries on every
+    /// heartbeat and the state stays `failed` until a launch succeeds (ADR 0124 §5).
+    #[serde(default)]
+    pub launch_failures: u32,
 }
 
 /// UI.md §2.9 standby light, as the engine knows it: `ready` (promotable, exact or not),
 /// `rebuilding` (starting, replaying, or not yet eligible), `off` (`NOPLAYOUT_STANDBY=0`),
-/// `failed` (its last launch failed; the next heartbeat retries).
+/// `failed` (a standby launch failed and none has succeeded since; sticky, with the count).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StandbyState {

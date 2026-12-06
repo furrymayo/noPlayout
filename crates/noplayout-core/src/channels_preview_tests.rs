@@ -319,6 +319,70 @@ async fn promotion_closes_the_preview_before_role_active_and_the_replacement_reo
     r.stop().await;
 }
 
+/// R-D2 #7: a failed standby launch reads `failed` with its attempt count until a launch
+/// succeeds, however many heartbeats retry it in between; then the count resets.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_standby_launch_is_reported_failed_until_one_succeeds() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    r.bus.add_channel("1");
+    r.monitor.add_channel("1");
+    r.health.add_channel(crate::outputs::ChannelOutputs::new(
+        "1",
+        proto::Format::HD1080P5994,
+        r.spec("1").output,
+    ));
+    let health = r.health.channel_scope("1");
+    fs::write(r.root.join("fail-standby"), "").unwrap();
+    let mut sup = Supervisor::new(
+        supervisor::Env {
+            channel: "1".into(),
+            run: crate::new_token(),
+            port: r.port,
+            data: r.root.clone(),
+            format: proto::Format::HD1080P5994,
+            mode: proto::DriveMode::A,
+            epoch_mono_ns: noplayout_frames::clock::mono_ns(),
+            bus: r.bus.clone(),
+            rings: noplayout_frames::shm::Registry::new(r.root.join("rings.txt")),
+            output: None,
+            output_config: r.spec("1").output,
+            renderer_exe: r.root.join("renderer"),
+            monitor: None,
+            hub: Some(r.monitor.clone()),
+        },
+        health,
+        None,
+    );
+    sup.start().await.unwrap();
+    // Drive the supervisor until the standby launch has failed at least twice.
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    let failures = |r: &Rig| recovery(r).map(|h| (h.standby.state, h.standby.launch_failures));
+    while tokio::time::Instant::now() < until
+        && !matches!(failures(&r), Some((StandbyState::Failed, n)) if n >= 2)
+    {
+        let wake = sup.wait().await;
+        sup.handle(wake).await;
+    }
+    let (state, n) = failures(&r).unwrap();
+    assert_eq!(state, StandbyState::Failed);
+    assert!(n >= 2, "attempt count: {n}");
+    // Let the launch succeed: the state leaves `failed` and the count resets.
+    fs::remove_file(r.root.join("fail-standby")).unwrap();
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < until
+        && !matches!(failures(&r), Some((s, 0)) if s != StandbyState::Failed)
+    {
+        let wake = sup.wait().await;
+        sup.handle(wake).await;
+    }
+    let (state, n) = failures(&r).unwrap();
+    assert_ne!(state, StandbyState::Failed);
+    assert_eq!(n, 0);
+    sup.shutdown().await;
+    r.stop().await;
+}
+
 /// Decision 3, "no standby": `NOPLAYOUT_STANDBY=0` leaves the preview `unavailable` and Health's
 /// standby `off`; a renderer configured active never carries a preview URL.
 #[tokio::test(flavor = "multi_thread")]

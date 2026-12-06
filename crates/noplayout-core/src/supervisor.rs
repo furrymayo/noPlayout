@@ -405,8 +405,9 @@ pub struct Supervisor {
     active: Option<Renderer>,
     standby: Option<Renderer>,
     standby_enabled: bool,
-    /// The last standby launch failed and no standby is up or starting (Health `failed`).
-    standby_failed: bool,
+    /// Failed standby launches since the last one that succeeded (Health `failed` with the
+    /// count, sticky until a launch succeeds; R-D2 #7). 0: the last launch succeeded or none ran.
+    standby_launch_failures: u32,
     /// A renderer being launched: `(slot, as active, task)`.
     pending: Option<(
         bool,
@@ -465,7 +466,7 @@ impl Supervisor {
             active: None,
             standby: None,
             standby_enabled,
-            standby_failed: false,
+            standby_launch_failures: 0,
             pending: None,
             last_promotion: None,
             cold_attempts: 0,
@@ -791,7 +792,14 @@ impl Supervisor {
                 // or refused preview is asked for again after a short wait, never a failure.
                 if let Some(s) = &mut self.standby {
                     match &ev {
-                        Event::PreviewLoaded { .. } => s.preview.loaded = true,
+                        // A page that did not load (404, 500) is not a preview: ask again
+                        // later; the renderer reopens on the re-ask (R-D2 #6).
+                        Event::PreviewLoaded { http_status }
+                            if (200..300).contains(http_status) =>
+                        {
+                            s.preview.loaded = true;
+                        }
+                        Event::PreviewLoaded { .. } => s.preview.gone(now, PREVIEW_RETRY_FAILED),
                         Event::PreviewTerminated { .. } => {
                             s.preview.gone(now, PREVIEW_RETRY);
                             self.preview_restarting();
@@ -1476,7 +1484,7 @@ impl Supervisor {
                     slot = r.slot,
                     "standby renderer up; rebuilding"
                 );
-                self.standby_failed = false;
+                self.standby_launch_failures = 0;
                 self.standby = Some(r);
             }
             Ok(Err(e)) => {
@@ -1492,7 +1500,7 @@ impl Supervisor {
 
     fn after_launch_failure(&mut self, as_active: bool) {
         if !as_active {
-            self.standby_failed = true;
+            self.standby_launch_failures = self.standby_launch_failures.saturating_add(1);
         }
         if as_active {
             if self.cold_attempts >= COLD_BACKOFF.len() {
@@ -1612,7 +1620,8 @@ impl Supervisor {
             StandbyState::Off
         } else if self.standby.is_some() && eligibility.promotable() {
             StandbyState::Ready
-        } else if self.standby_failed && self.standby.is_none() && self.pending.is_none() {
+        } else if self.standby_launch_failures > 0 && self.standby.is_none() {
+            // Sticky until a launch succeeds (the retry on the next heartbeat does not hide it).
             StandbyState::Failed
         } else {
             StandbyState::Rebuilding
@@ -1658,7 +1667,11 @@ impl Supervisor {
             ),
         };
         crate::health::RecoveryHealth {
-            standby: StandbyHealth { state, eligibility },
+            standby: StandbyHealth {
+                state,
+                eligibility,
+                launch_failures: self.standby_launch_failures,
+            },
             instances,
             pages,
         }
