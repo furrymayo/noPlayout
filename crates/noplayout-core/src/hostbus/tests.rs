@@ -1149,7 +1149,7 @@ fn seeding_resyncs_every_registered_page_with_a_snapshot_and_treats_their_result
 #[test]
 fn layers_view_names_every_occupancy_with_its_committed_step_and_phase() {
     let mut s = ch();
-    assert_eq!(s.layers_view().active, false);
+    assert!(!s.layers_view().active);
     active(&mut s, 1);
     let d = load(&mut s, 10);
     s.dispatch(Command::Load {
