@@ -56,15 +56,55 @@ fn lines(dir: &Path, plane: &str) -> io::Result<Vec<Line>> {
     Ok(out)
 }
 
-/// The dump's FILL geometry when every FILL frame line agrees on one; `None` when the dump is
-/// empty or its frames differ (the judge then has no row identity and stays strict, ADR 0110).
-pub fn geometry(dir: &Path) -> io::Result<Option<(u32, u32)>> {
+/// A dump's row geometry as observed in its frame lines (ADR 0110).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Geometry {
+    /// No FILL frame: nothing observed.
+    Empty,
+    /// Every FILL and KEY frame line has this `(width, height)`.
+    Uniform(u32, u32),
+    /// The frames disagree (FILL with FILL, or KEY with FILL): no row identity.
+    Mixed,
+}
+
+/// The dump's geometry from every FILL and KEY frame line. Only [`Geometry::Uniform`] is a row
+/// identity; an empty or mixed dump has none and is judged strictly, whatever a caller asserts
+/// (re-review round 2, R4).
+pub fn geometry(dir: &Path) -> io::Result<Geometry> {
     let fills = lines(dir, "fill")?;
-    let mut it = fills.iter().map(|f| (f.width, f.height));
-    let Some(first) = it.next() else {
-        return Ok(None);
+    let keys = lines(dir, "key").unwrap_or_default();
+    let mut it = fills.iter().chain(&keys).map(|f| (f.width, f.height));
+    let Some(first) = (!fills.is_empty()).then(|| it.next()).flatten() else {
+        return Ok(Geometry::Empty);
     };
-    Ok(it.all(|g| g == first).then_some(first))
+    Ok(if it.all(|g| g == first) {
+        Geometry::Uniform(first.0, first.1)
+    } else {
+        Geometry::Mixed
+    })
+}
+
+/// The judged row geometry from the observed [`Geometry`] and an optional asserted `--size`
+/// (ADR 0110; re-review round 2, R4): the observation decides. `--size` may only confirm a
+/// uniform dump; it is refused when it disagrees and when the dump is mixed, and never stands in
+/// for an empty one. An empty or mixed dump has no identity: `(None, None)`, judged strictly.
+pub fn row_identity(
+    observed: Geometry,
+    asserted: Option<(u32, u32)>,
+) -> Result<(Option<u32>, Option<u32>), String> {
+    match (observed, asserted) {
+        (Geometry::Uniform(w, h), Some(s)) if (w, h) != s => Err(format!(
+            "--size {}x{} does not match the dump's frames ({w}x{h})",
+            s.0, s.1
+        )),
+        (Geometry::Uniform(w, h), _) => Ok((Some(w), Some(h))),
+        (Geometry::Mixed, Some(s)) => Err(format!(
+            "--size {}x{} refused: the dump's frames have more than one geometry (no row identity; \
+             judged strictly without --size)",
+            s.0, s.1
+        )),
+        (Geometry::Mixed | Geometry::Empty, _) => Ok((None, None)),
+    }
 }
 
 /// Decode a dump directory: FILL frames in order (with the KEY of the same timecode) and the

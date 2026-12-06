@@ -1,7 +1,8 @@
 //! `noplayout-oracle <dump-dir> --mode A|B [--rate 60000/1001] [--warmup 120] [--size WxH]`:
 //! decode an output-process paint dump and judge it against PLAN §5.5. Prints one JSON report;
 //! exits 0 on pass, 1 on fail, 2 on a usage or read error. The row's geometry is read from the
-//! dump's frames (`--size` may state it but is refused when it disagrees); it is part of the
+//! dump's frames (`--size` may only confirm it: refused when it disagrees or the frames are mixed,
+//! and never used for an empty dump); it is part of the
 //! row identity the D-038 exception is bound to (ADR 0110), never assumed.
 //!
 //! `noplayout-oracle receive --name "NOPLAYOUT Main" [--layout fill-alpha|fill-key]
@@ -31,7 +32,7 @@ use noplayout_frames::clock::Rate;
 use noplayout_oracle::analyze::{Mode, Spec, analyze};
 use noplayout_oracle::receiver::{self, AlphaReference, Fill, Layout, Options, RunError};
 use noplayout_oracle::send_ref::{self, SendOptions};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -127,20 +128,7 @@ fn run() -> Result<Verdict, String> {
         }
     }
     let dir = dir.ok_or(usage)?;
-    // Row identity (ADR 0110): the dump's own frame geometry; `--size` may state it, but never
-    // against the frames. Unknown geometry judges strictly (no D-038 exception), never 1080.
-    let dumped = noplayout_oracle::dump::geometry(&dir)
-        .map_err(|e| format!("cannot read the dump in {}: {e}", dir.display()))?;
-    (spec.width, spec.height) = match (dumped, size) {
-        (Some(d), Some(s)) if d != s => {
-            return Err(format!(
-                "--size {}x{} does not match the dump's frames ({}x{})",
-                s.0, s.1, d.0, d.1
-            ));
-        }
-        (Some((w, h)), _) | (None, Some((w, h))) => (Some(w), Some(h)),
-        (None, None) => (None, None),
-    };
+    (spec.width, spec.height) = row_identity(&dir, size)?;
     let (mut frames, mut key_tcs) = noplayout_oracle::dump::read(&dir)
         .map_err(|e| format!("cannot read the dump in {}: {e}", dir.display()))?;
     // The lead-in: slots before the page first painted a readable frame (loading). A dump that
@@ -170,6 +158,15 @@ fn run() -> Result<Verdict, String> {
     } else {
         Verdict::Fail
     })
+}
+
+fn row_identity(
+    dir: &Path,
+    size: Option<(u32, u32)>,
+) -> Result<(Option<u32>, Option<u32>), String> {
+    let observed = noplayout_oracle::dump::geometry(dir)
+        .map_err(|e| format!("cannot read the dump in {}: {e}", dir.display()))?;
+    noplayout_oracle::dump::row_identity(observed, size)
 }
 
 fn parse_layout(v: &str) -> Result<Layout, String> {
