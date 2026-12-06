@@ -87,9 +87,24 @@ on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's con
 count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
 warning (`TODO(M6)`), and anything on the mini.
 
-Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
-`TODO(M4-E)`. APIs, UI, preview browser and the mini acceptance runs are later packages. I1
-does not complete M4.
+**E (control APIs, `m4/e-api`; ADRs 0125, 0126, ADR 0115 amendment):** `/api/v1` over
+`PlayoutHandle` with one RFC 7807 problem model and one `kind` → status table (Held + `Retry-After:
+1`, 202 while a renderer restarts): rundown ops, one `Edit` route, undo/redo, the Take ID routes
+incl. `POST /takeid/{n}/action/{actionId}` (D-032 b, UI.md §2.10 texts), library (stable graphic-id
+`index.json`, import streamed to a temp file, delete 409 while in use), shows (open/save/save-as/
+rename/new/list), restore, health (`settings` status + `listener`), diagnostics (one redaction
+function; R1-11). `/ograf/v1` per ADR 0026 with a conformance test over the committed
+`server-api.json` (YAML hash guard, router walk, live-response schema validation against the
+vendored schemas). `/ws/events` with `?since` snapshot, tally by Take ID, health and settings
+frames. OpenAPI by construction (`/api/docs`, `/api/openapi.json`) with a completeness test. R1-8:
+a LAN peer reads `accessToken: {set}`. A public port held at startup no longer stops the engine:
+Health says `listener: failed` with a suggested free port and the app reaches Settings through the
+private origin, which now serves the user routes behind the access token. **Not here:** RossTalk
+(`TODO(M4-D)`), the UI, the Take ID conflict options across `PlayoutError` (UI round), anything
+on the mini or with real CEF pages.
+
+Remaining: the real RossTalk listener is `TODO(M4-D)`. UI, preview browser and the mini
+acceptance runs are later packages. I1 does not complete M4.
 
 ## M2
 

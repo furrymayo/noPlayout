@@ -38,8 +38,26 @@ pub mod wording {
     pub const SETTINGS_UNAVAILABLE: &str = "Settings aren't available. Try again.";
 }
 
+/// Boxed so a `Result<_, ApiProblem>` stays small on every handler path (clippy
+/// `result_large_err`); fields read through `Deref`.
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
-pub struct ApiProblem {
+#[serde(transparent)]
+pub struct ApiProblem(Box<ProblemBody>);
+
+impl std::ops::Deref for ApiProblem {
+    type Target = ProblemBody;
+    fn deref(&self) -> &ProblemBody {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for ApiProblem {
+    fn deref_mut(&mut self) -> &mut ProblemBody {
+        &mut self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct ProblemBody {
     /// Always `about:blank`: the title and status carry the meaning.
     #[serde(rename = "type")]
     pub kind: String,
@@ -63,7 +81,7 @@ pub struct ApiProblem {
 
 impl ApiProblem {
     pub fn new(status: StatusCode, title: impl Into<String>) -> Self {
-        Self {
+        Self(Box::new(ProblemBody {
             kind: "about:blank".into(),
             title: title.into(),
             status: status.as_u16(),
@@ -71,7 +89,7 @@ impl ApiProblem {
             errors: vec![],
             extra: Map::new(),
             retry_after: None,
-        }
+        }))
     }
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
@@ -127,7 +145,7 @@ impl ApiProblem {
     }
 
     pub fn retry_after(&self) -> Option<u32> {
-        self.retry_after
+        self.0.retry_after
     }
 }
 
@@ -139,7 +157,7 @@ impl From<PlayoutError> for ApiProblem {
             serde_json::to_value(e.kind).unwrap_or(Value::Null),
         );
         if e.kind == ErrorKind::Held {
-            p.retry_after = Some(HELD_RETRY_AFTER_SECONDS);
+            p.0.retry_after = Some(HELD_RETRY_AFTER_SECONDS);
         }
         p
     }
@@ -174,7 +192,7 @@ impl From<axum::extract::rejection::JsonRejection> for ApiProblem {
 impl IntoResponse for ApiProblem {
     fn into_response(self) -> Response {
         let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        let retry = self.retry_after;
+        let retry = self.0.retry_after;
         let body = serde_json::to_vec(&self).unwrap_or_default();
         let mut response = (
             status,

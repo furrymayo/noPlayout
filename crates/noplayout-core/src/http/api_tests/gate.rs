@@ -169,10 +169,11 @@ async fn gated_listener_on_loopback_needs_a_token_for_http_and_the_event_socket(
     assert_eq!(r.status, 401);
     // The event socket: refused without a token, upgraded with `?token=` (browser WebSockets
     // cannot set headers).
-    let err = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws/events"))
-        .await
-        .err()
-        .expect("refused");
+    let Err(err) =
+        tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws/events")).await
+    else {
+        panic!("refused without a token");
+    };
     assert!(err.to_string().contains("401"), "{err}");
     let (mut ws, resp) = tokio_tungstenite::connect_async(format!(
         "ws://127.0.0.1:{port}/ws/events?token=user_token_000000"

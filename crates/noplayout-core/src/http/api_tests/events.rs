@@ -138,10 +138,11 @@ async fn events_socket_needs_the_playout_service() {
         crate::http::router_with_settings(state),
         stop.clone(),
     ));
-    let err = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws/events", addr.port()))
-        .await
-        .err()
-        .expect("refused while starting");
+    let Err(err) =
+        tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws/events", addr.port())).await
+    else {
+        panic!("refused while starting");
+    };
     assert!(err.to_string().contains("503"), "{err}");
     stop.notify_one();
 }
