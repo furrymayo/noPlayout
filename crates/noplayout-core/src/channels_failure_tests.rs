@@ -41,6 +41,114 @@ async fn timeout_with_failed_recycle_never_reports_the_old_spec_as_running() {
     r.stop().await;
 }
 
+/// The channel's live process pids as the supervisor publishes them (renderer, standby,
+/// output); `None` while that process is absent (an output in back-off reads `None`).
+fn pids(r: &Rig, id: &str) -> (Option<u64>, Option<u64>, Option<u64>) {
+    let h = r.health.snapshot();
+    let c = h
+        .channels
+        .iter()
+        .find(|c| c.id == id)
+        .expect("channel health");
+    let v = c.supervisor.as_ref().expect("supervisor view");
+    (
+        v["activePid"].as_u64(),
+        v["standbyPid"].as_u64(),
+        v["outputPid"].as_u64(),
+    )
+}
+
+/// R3-1 (a): the output answers `ok=false` to the new config AND to the restore of the old one
+/// (no NDI runtime does exactly this). The output is alive on its old config, so the channel
+/// keeps running on the old spec; nothing is retired.
+#[tokio::test(flavor = "multi_thread")]
+async fn nack_on_both_configs_keeps_the_channel_running_on_the_old_spec() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let mut s = r.spec("1");
+    s.output.ndi.as_mut().unwrap().name = "NACK old".into();
+    r.manager.add(s.clone()).await.unwrap();
+    let before = pids(&r, "1");
+    assert!(before.0.is_some() && before.1.is_some() && before.2.is_some());
+    let mut bad = s.clone();
+    bad.output.ndi.as_mut().unwrap().name = "NACK new".into();
+    let err = r.manager.reconfigure_output(bad).await.unwrap_err();
+    assert!(err.message.contains("name is in use"), "{err}");
+    assert!(
+        !err.message.contains("could not be restored"),
+        "a live output that nacked the restore is on its old config: {err}"
+    );
+    assert_eq!(r.manager.specs().await.unwrap(), vec![s.clone()]);
+    assert_eq!(r.health.channel_name("1").as_deref(), Some(s.name.as_str()));
+    assert_eq!(pids(&r, "1"), before, "no process was retired or recycled");
+    // The output's current config is the old one again.
+    assert_eq!(r.log().last().unwrap()["config"]["ndi"]["name"], "NACK old");
+    r.stop().await;
+}
+
+/// R3-1 (b): a reconfigure while the output is in a loop-guard back-off (no output process,
+/// respawn due) is refused as "restored" and the pending respawn still happens.
+#[tokio::test(flavor = "multi_thread")]
+async fn reconfigure_during_output_backoff_is_refused_and_the_respawn_still_happens() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let s = r.spec("1");
+    r.manager.add(s.clone()).await.unwrap();
+    let first = pids(&r, "1");
+    let kill = || async {
+        r.manager
+            .fault(crate::ctl::Fault::KillOutput {
+                channel: "1".into(),
+            })
+            .await
+            .unwrap();
+    };
+    let rig = &r;
+    let wait_output = move |want: Box<dyn Fn(Option<u64>) -> bool>| async move {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if want(pids(rig, "1").2) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("output pid change");
+    };
+    // First recycle respawns at once; the second within 60 s backs off 5 s (§5.4).
+    kill().await;
+    wait_output(Box::new(move |pid| pid.is_some() && pid != first.2)).await;
+    let second = pids(&r, "1").2;
+    kill().await;
+    wait_output(Box::new(move |pid| pid.is_none() || pid != second)).await;
+    let mut renamed = s.clone();
+    renamed.output.ndi.as_mut().unwrap().name = "Renamed".into();
+    let at = std::time::Instant::now();
+    let err = r.manager.reconfigure_output(renamed).await.unwrap_err();
+    assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
+    assert!(err.message.contains("restarting"), "{err}");
+    assert!(!err.message.contains("could not be restored"), "{err}");
+    assert_eq!(r.manager.specs().await.unwrap(), vec![s.clone()]);
+    assert!(r.health.channel_name("1").is_some(), "health entry retired");
+    // The back-off ends and the respawn happens on the old config.
+    wait_output(Box::new(move |pid| pid.is_some() && pid != second)).await;
+    // The active renderer kept painting throughout. (The fake standby never registers a page,
+    // so the supervisor rebuilds it as stale after 2 s; its pid is not evidence here.)
+    assert_eq!(
+        pids(&r, "1").0,
+        first.0,
+        "the active renderer was untouched"
+    );
+    let configs: Vec<_> = r
+        .log()
+        .into_iter()
+        .filter(|v| v["role"] == "output" && v.get("config").is_some())
+        .collect();
+    assert_eq!(configs.last().unwrap()["config"]["ndi"]["name"], "Source 1");
+    r.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn manager_rejects_impossible_frame_allocations_before_launch() {
     let r = Rig::start();

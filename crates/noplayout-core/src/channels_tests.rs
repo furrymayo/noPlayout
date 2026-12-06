@@ -25,11 +25,14 @@ impl Rig {
         fs::create_dir_all(&root).unwrap();
         let exe = std::env::current_exe().unwrap();
         for role in ["output", "renderer"] {
+            // Markers the tests drop into `root`: `fail-standby` (slot b exits 7),
+            // `fail-channel-2` (channel 2's children exit 7), `hold-hello` (every child
+            // delays its Hello 3 s: a lifecycle step that blocks the manager actor).
             let script = format!(
-                "#!/bin/sh\nexport C0_FAKE_ROLE='{role}'\nexport C0_FAKE_LOG='{}'\nexport C0_FAKE_ARGS=\"$*\"\ncase \"$*\" in *'--slot b'*) test ! -f '{}'/fail-standby || exit 7;; esac\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
+                "#!/bin/sh\nexport C0_FAKE_ROLE='{role}'\nexport C0_FAKE_LOG='{}'\nexport C0_FAKE_ARGS=\"$*\"\ncase \"$*\" in *'--slot b'*) test ! -f '{root}'/fail-standby || exit 7;; esac\ncase \"$*\" in *'--channel 2'*) test ! -f '{root}'/fail-channel-2 || exit 7;; esac\ntest ! -f '{root}'/hold-hello || sleep 3\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
                 root.join("events.jsonl").display(),
-                root.display(),
-                exe.display()
+                exe.display(),
+                root = root.display(),
             );
             let p = root.join(role);
             fs::write(&p, script).unwrap();
@@ -161,7 +164,9 @@ fn fake_child_process() {
                 if name == "DELAY" {
                     std::thread::sleep(Duration::from_millis(200));
                 }
-                let ok = name != "NACK";
+                // Every "NACK…" name is refused, so a channel can start on a nacking config
+                // (startup ignores the ack) and then nack on both configure and restore.
+                let ok = !name.starts_with("NACK");
                 let why = (!ok).then(|| "the name is in use".to_owned());
                 current = Some(config.clone());
                 proto::write_frame(

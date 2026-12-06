@@ -313,10 +313,34 @@ pub struct ConfigurationError {
     pub restored: bool,
 }
 
+/// How one `ConfigureOutput` ended (ADR 0120 §5–6). Only `Timeout` and `Lost` leave the
+/// output's configuration uncertain; a `Nacked` output is alive and still on its old config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ConfigureOutcome {
+    Acked,
+    /// The output refused the change and says why (an NDI runtime or sender error).
+    Nacked(String),
+    /// No acknowledgement within five seconds.
+    Timeout,
+    /// No output process to ask, or it exited / was recycled before answering.
+    Lost,
+}
+
+impl ConfigureOutcome {
+    fn message(&self) -> String {
+        match self {
+            Self::Acked => "the output applied the change".into(),
+            Self::Nacked(why) => why.clone(),
+            Self::Timeout => "the output did not acknowledge the change within 5 seconds".into(),
+            Self::Lost => "the output stopped while applying settings".into(),
+        }
+    }
+}
+
 pub struct Supervisor {
     config_ack: Option<(
         noplayout_proto::OutputConfig,
-        tokio::sync::oneshot::Sender<Result<(), String>>,
+        tokio::sync::oneshot::Sender<ConfigureOutcome>,
     )>,
     env: Env,
     health: HealthState,
@@ -438,41 +462,60 @@ impl Supervisor {
         if config == self.env.output_config {
             return Ok(());
         }
+        // An output in a K5/K6 loop-guard back-off (ADR 0120 §6): nothing was sent, so nothing
+        // needs restoring, and the pending respawn (`output_due`) still carries the old config.
+        if self.output.is_none() {
+            return Err(ConfigurationError {
+                message: "the output is restarting; try again in a moment".into(),
+                restored: true,
+            });
+        }
         let old = self.env.output_config.clone();
-        match self.wait_for_configuration(config.clone()).await {
-            Ok(()) => {
-                self.env.output_config = config;
-                Ok(())
+        let outcome = self.wait_for_configuration(config.clone()).await;
+        if outcome == ConfigureOutcome::Acked {
+            self.env.output_config = config;
+            return Ok(());
+        }
+        let message = outcome.message();
+        // Close an uncertain wire before restoring: a late ack on it cannot finish a
+        // subsequent operation. A nack is an answer, not uncertainty. Keep the K5/K6 loop guard.
+        if outcome == ConfigureOutcome::Timeout
+            || self.output.as_ref().is_none_or(|o| o.handle.has_exited())
+        {
+            self.recycle_output(Failure::K6).await;
+        }
+        match self.wait_for_configuration(old).await {
+            ConfigureOutcome::Acked => Err(ConfigurationError {
+                message,
+                restored: true,
+            }),
+            ConfigureOutcome::Nacked(why) => {
+                // A live output answered: its config is the old one again and its NDI health
+                // carries the error (no runtime, a taken name). The channel stays as it was.
+                tracing::warn!(
+                    reason = %why,
+                    "the output refused its previous configuration too; the channel keeps running on it"
+                );
+                Err(ConfigurationError {
+                    message,
+                    restored: true,
+                })
             }
-            Err(e) => {
-                // Close an uncertain wire before restoring: a late ack on it cannot finish
-                // a subsequent operation. Keep the existing K5/K6 loop guard intact.
-                if e.contains("5 seconds")
-                    || self.output.as_ref().is_none_or(|o| o.handle.has_exited())
-                {
-                    self.recycle_output(Failure::K6).await;
+            undo @ (ConfigureOutcome::Timeout | ConfigureOutcome::Lost) => {
+                // Never advertise a partial sender set as the previous config. The manager
+                // retires this channel but keeps its host-bus journal.
+                if let Some(out) = self.output.take() {
+                    let _ = out.handle.kill().await;
+                    out.handle.wait_exit().await;
                 }
-                match self.wait_for_configuration(old).await {
-                    Ok(()) => Err(ConfigurationError {
-                        message: e,
-                        restored: true,
-                    }),
-                    Err(undo) => {
-                        // Never advertise a partial sender set as the previous config. The
-                        // manager retires this channel but keeps its host-bus journal.
-                        if let Some(out) = self.output.take() {
-                            let _ = out.handle.kill().await;
-                            out.handle.wait_exit().await;
-                        }
-                        self.output_due = None;
-                        Err(ConfigurationError {
-                            message: format!(
-                                "{e}; the previous output could not be restored: {undo}"
-                            ),
-                            restored: false,
-                        })
-                    }
-                }
+                self.output_due = None;
+                Err(ConfigurationError {
+                    message: format!(
+                        "{message}; the previous output could not be restored: {}",
+                        undo.message()
+                    ),
+                    restored: false,
+                })
             }
         }
     }
@@ -480,22 +523,27 @@ impl Supervisor {
     async fn wait_for_configuration(
         &mut self,
         config: noplayout_proto::OutputConfig,
-    ) -> Result<(), String> {
+    ) -> ConfigureOutcome {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
-        self.send_output(Down::ConfigureOutput(config.clone()))
-            .await?;
+        if let Err(e) = self
+            .send_output(Down::ConfigureOutput(config.clone()))
+            .await
+        {
+            tracing::warn!(error = %e, "ConfigureOutput could not be sent");
+            return ConfigureOutcome::Lost;
+        }
         self.config_ack = Some((config, tx));
         let timeout = tokio::time::sleep(Duration::from_secs(5));
         tokio::pin!(timeout);
-        let result = loop {
+        let outcome = loop {
             tokio::select! {
-                r = &mut rx => break r.unwrap_or_else(|_| Err("the output stopped while applying settings".into())),
-                _ = &mut timeout => break Err("the output did not acknowledge the change within 5 seconds".into()),
+                r = &mut rx => break r.unwrap_or(ConfigureOutcome::Lost),
+                _ = &mut timeout => break ConfigureOutcome::Timeout,
                 w = self.wait() => self.handle(w).await,
             }
         };
         self.config_ack = None;
-        result
+        outcome
     }
 
     fn start_standby(&mut self) {
@@ -684,9 +732,11 @@ impl Supervisor {
                     && let Some((_, reply)) = self.config_ack.take()
                 {
                     let _ = reply.send(if ok {
-                        Ok(())
+                        ConfigureOutcome::Acked
                     } else {
-                        Err(why.unwrap_or_else(|| "the output could not apply the change".into()))
+                        ConfigureOutcome::Nacked(
+                            why.unwrap_or_else(|| "the output could not apply the change".into()),
+                        )
                     });
                 }
             }
@@ -1104,7 +1154,8 @@ impl Supervisor {
     /// after the loop guard's back-off. The renderers keep painting into their rings.
     async fn recycle_output(&mut self, kind: Failure) {
         if let Some((_, reply)) = self.config_ack.take() {
-            let _ = reply.send(Err("the output restarted while applying settings".into()));
+            tracing::warn!("the output restarted while applying settings");
+            let _ = reply.send(ConfigureOutcome::Lost);
         }
         let Some(old) = self.output.take() else {
             return;

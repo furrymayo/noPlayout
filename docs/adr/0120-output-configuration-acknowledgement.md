@@ -26,14 +26,24 @@ the latest accepted configuration, not the initial environment configuration.
 4. The supervisor waits up to five seconds, ignoring unrelated echoed configurations and
    continuing to drive its normal recovery detectors while waiting. Success records the config
    for every subsequent K5/K6 respawn and updates the manager's running spec.
-5. A nack restores and acknowledges the old config before returning the apply error. A timeout
-   or output loss first closes/recycles the uncertain output wire through the existing K6 path,
-   preserving the loop guard and output phase. It then verifies the old config on the replacement.
-   A late reply on the retired wire cannot satisfy a later request.
-6. If restoration cannot be verified (including a failed respawn or loop-guard-delayed output),
-   return an explicit failed-undo result. The manager retires that channel's process resources
-   and stops reporting its old spec as running, while retaining the host-bus journal. A future
-   settings transaction must plan from the actual running snapshot, not assume rollback worked.
+5. Each `ConfigureOutput` ends in one of four typed outcomes: acked, nacked with the output's
+   reason, timed out, or lost (no process to ask, or it exited/was recycled before answering).
+   Decisions are made on the outcome, never on message text. A nack restores and acknowledges
+   the old config before returning the apply error. A timeout or loss first closes/recycles the
+   uncertain output wire through the existing K6 path, preserving the loop guard and output
+   phase. It then verifies the old config on the replacement. A late reply on the retired wire
+   cannot satisfy a later request.
+6. Restoration is unverified only when the restore request itself times out or the output is
+   lost on that path (exit, failed respawn). Then an explicit failed-undo result is returned:
+   the manager retires that channel's process resources and stops reporting its old spec as
+   running, while retaining the host-bus journal; a future settings transaction must plan from
+   the actual running snapshot, not assume rollback worked. Two states are *not* failed undos:
+   - A live output that nacks the restore too (no NDI runtime, a name in use) is on its old
+     config again with the error on its NDI health. The apply error is returned as restored,
+     carrying the original reason; the restore reason goes to tracing only.
+   - A reconfigure while the output is in a K5/K6 loop-guard back-off (no process, respawn
+     due) is refused up front, before anything is sent, with "the output is restarting; try
+     again in a moment" and restored = true. The pending respawn and its old config are untouched.
 7. Startup still sends `ConfigureOutput` after Hello without requiring receiver discovery or an
    acknowledgement to add the channel. A missing NDI runtime remains a channel-health problem,
    not an engine crash. Settings reconfiguration has the stricter acknowledgement boundary.
