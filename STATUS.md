@@ -82,7 +82,12 @@ validation (refusals not journalled), live update debounced 150 ms, pending chan
 update/discard, the undo guard, OGraf Server API instance ops, a `LayersView` watch from the
 bus (per committed change) feeding tally and a `rev`-ordered event stream whose lagging
 subscribers get a snapshot. Tests: real bus actors with a fake page, real files with
-`FaultFs` faults, a 10-step smoke on the Basketball fixture. **Not here:** HTTP/RossTalk/UI
+`FaultFs` faults, a 10-step smoke on the Basketball fixture. Round-2 review (17 findings) fixed
+on the branch with one test each (ADR 0122/0123 amendments): caps at the edit boundary,
+pending ends with the instance, Health follows the mirror, one preload per item, no autosave
+spin, write tokens and a waiting flush, restore / CLEAR ALL attempt every channel, journal
+writer joined at exit, size checked before read, stale journal records ended on a later open,
+`expect` on instance ops. **Not here:** HTTP/RossTalk/UI
 on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's configured layer
 count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
 warning (`TODO(M6)`), and anything on the mini.

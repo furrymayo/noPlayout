@@ -90,6 +90,30 @@ journal (R3-9).
    9 s", using a provisional 5,500 entries/s until S7 measures it, `TODO(M6)`), and the last 20
    unknown Take IDs asked for (UI.md §2.7). Recovery presentation stays the supervisor's.
 
+## Round-2 review amendments (2026-12-06, report `review-r2/report-d1-playout.md`)
+
+- **Caps at the edit boundary (finding 2).** `show::limits::check_edit` validates every edit
+  that can grow the show (`Add`, `Insert`, `Paste`, `Import`, `Duplicate`, `AddGroup`,
+  `SetData`, `PatchData`, the discard revert) against the same caps before it is applied;
+  refusals are kind `Invalid` with the limit's text. The engine never writes a file it would
+  refuse at load; a test applies max-size edits, flushes, restarts and reopens the show.
+- **Size before read (finding 10).** `SettingsFs::len` (RealFs, FaultFs) gives the file size;
+  the 16 MiB cap is refused before `read`.
+- **One write at a time (findings 5, 7).** Each write carries a token; `SaveDone` for another
+  token is ignored. A save that is due while one is in flight arms nothing (the landing write
+  re-arms the debounce when the revision moved), so the loop never spins. `flush` waits for the
+  in-flight write, then writes again only if there is anything unsaved.
+- **Journal writer joined (finding 9).** `PlayoutHandle::shutdown` returns the writer thread;
+  the engine joins it with a 2 s bound after the channels stop, so the final records (the
+  504s of a clean stop, R3-9) reach the disk.
+- **Journal read before the bus writes to it (findings 11, 13).** `install` reads the show's
+  journal, then points the bus at it. At start the live records become the offer; when a
+  non-fresh show is opened later (air is empty by §3) they are stale and are ended with
+  `Dispose` records and a log line, so they never resurface as an offer.
+- **Restore attempts every channel (finding 6).** A channel that cannot be seeded is listed in
+  `RestoreOutcome.failed` with a plain note; its records stay live for the next start; the
+  event is emitted; `Err` only when nothing could be seeded.
+
 ## Consequences and verification
 
 - Show state survives an engine kill within the autosave debounce plus the journal's 200 ms
