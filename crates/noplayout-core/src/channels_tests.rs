@@ -6,6 +6,8 @@ mod contract_tests;
 mod error_tests;
 #[path = "channels_failure_tests.rs"]
 mod failure_tests;
+#[path = "channels_settings_tests.rs"]
+mod settings_tests;
 use crate::{health::HealthState, hostbus::HostBus, monitor::Hub, time::TimeSource};
 use noplayout_proto::{self as proto, Down, Event, Hello, Up};
 use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};

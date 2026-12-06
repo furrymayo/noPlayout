@@ -445,6 +445,10 @@ impl ChannelState {
         ts
     }
 
+    pub fn onair_count(&self) -> usize {
+        self.instances.values().filter(|i| !i.cued).count()
+    }
+
     pub fn instances(&self) -> Vec<InstanceView> {
         self.instances
             .values()

@@ -11,6 +11,25 @@ settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`)
 types: ADR 0108 (`channelspec::ChannelSpec`, channel ids `"1"`–`"4"`). Build tier: Codex gpt-6.1-sol for the
 work packages (Anthropic week ≥ 80 %, Caleb's 2026-11-11 rule), frontier design and review.
 
+**I1 integration checkpoint (t_613c05f1, `m4/integrate-1`):** A `2e7182a`, B `70d9fe1`,
+C0 `1bebe53`, and main through `4059148` are merge-committed, in that order. All foreground
+gates passed after each merge. M4 ADRs renumbered to **0115–0120**; every old-number reference
+in docs/crates/STATUS/PLAN removed. PR #13 is deliberately not merged.
+
+`ManagerChannelOps` (ADR 0121) supplies the snapshot mirror, actual-set refresh after failed
+operations, synchronous on-air watch, and idempotent transaction holds. A held remove keeps
+graphics for undo/cold replay; release retires a removed channel's journal. The real settings
+actor/EngineResources test adds channel 2 and refuses an unconfirmed on-air restart with 428.
+The exact M2 harness environment-name list and parser-read coverage test are present.
+
+**Not complete:** settings-driven engine startup, merged settings HTTP routes/status and the
+real-process two-channel-from-settings run. `TODO(M4-A)` remains in the engine startup until
+the renderer's stable HTTP origin / listener-rebind policy is settled on t_613c05f1; harness
+channel-edit refusal will be wired with that startup change. RossTalk's real adapter and
+settings events remain `TODO(M4-D)`; Health presentation remains `TODO(M4-E)`. Playout, UI,
+preview browser and the mini acceptance runs are still later packages. This checkpoint does
+not close I1 or M4.
+
 ## M2
 
 **Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:

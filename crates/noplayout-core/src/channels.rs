@@ -3,7 +3,25 @@
 use crate::channelspec::{ChannelSpec, DEFAULT_LAYERS};
 use noplayout_proto::{MonitorConfig, NdiConfig, NdiLayout, OutputConfig};
 
-/// Dev/test startup until the settings actor supplies the running specs (TODO(M4-A), STATUS.md).
+/// Every environment input read by `specs_from_env` and its delegated parsers.
+/// Keep this list exact: the test records the actual parser reads (PR #13 is not here).
+pub const HARNESS_ENV_NAMES: &[&str] = &[
+    "NOPLAYOUT_CHANNELS",
+    crate::program::ENV_RATE,
+    crate::outputs::ENV_NDI,
+    crate::outputs::ENV_NDI_NAME,
+    crate::outputs::ENV_NDI_LAYOUT,
+    crate::outputs::ENV_NDI_FILL,
+];
+
+pub fn harness_mode() -> bool {
+    harness_with_env(|key| std::env::var_os(key).is_some())
+}
+fn harness_with_env(is_set: impl Fn(&str) -> bool) -> bool {
+    HARNESS_ENV_NAMES.iter().any(|key| is_set(key))
+}
+
+/// The unchanged M2 environment startup parser, used only for harness launches.
 pub fn specs_from_env() -> Vec<ChannelSpec> {
     specs_with_env(|k| std::env::var(k).ok())
 }
@@ -85,9 +103,8 @@ impl ChannelOpError {
     }
 }
 
-// TODO(M4-A): implement settings::resources::ChannelOps at integration (STATUS.md).
-// That seam owns synchronous snapshot/onair_count and hold/release; do not define a
-// competing trait here. Lifecycle methods below are the manager's actor commands.
+mod settings_ops;
+pub use settings_ops::ManagerChannelOps;
 
 /// Engine-wide services, shared by otherwise independent per-channel supervisors.
 #[derive(Clone)]
@@ -107,6 +124,7 @@ pub struct Context {
 enum Msg {
     Add(ChannelSpec, Reply<()>),
     Remove(String, Reply<()>),
+    Release(String),
     Reconfigure(ChannelSpec, Reply<()>),
     Restart(ChannelSpec, Reply<()>),
     Count(String, Reply<usize>),
@@ -122,19 +140,24 @@ enum Msg {
 #[derive(Clone)]
 pub struct ChannelManager {
     tx: mpsc::Sender<Msg>,
+    held: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
+    counts: tokio::sync::watch::Receiver<BTreeMap<String, usize>>,
 }
 impl ChannelManager {
     pub fn start(context: Context) -> Self {
+        let counts = context.bus.onair_watch();
+        let held = std::sync::Arc::new(std::sync::Mutex::new(BTreeSet::new()));
         let (tx, rx) = mpsc::channel(32);
         tokio::spawn(
             Manager {
+                held: held.clone(),
                 context,
                 running: BTreeMap::new(),
                 owned: BTreeSet::new(),
             }
             .run(rx),
         );
-        Self { tx }
+        Self { tx, counts, held }
     }
     async fn ask<T>(&self, f: impl FnOnce(Reply<T>) -> Msg) -> Result<T, ChannelOpError> {
         let (tx, rx) = oneshot::channel();
@@ -158,6 +181,29 @@ impl ChannelManager {
     }
     pub async fn onair_count(&self, id: &str) -> Result<usize, ChannelOpError> {
         self.ask(|r| Msg::Count(id.into(), r)).await
+    }
+    pub fn onair_watch(&self) -> tokio::sync::watch::Receiver<BTreeMap<String, usize>> {
+        self.counts.clone()
+    }
+    pub fn is_held(&self, id: &str) -> bool {
+        self.held.lock().expect("channel holds").contains(id)
+    }
+    fn hold(&self, id: &str) {
+        self.held.lock().expect("channel holds").insert(id.into());
+    }
+    fn release(&self, id: &str) {
+        if !self.held.lock().expect("channel holds").remove(id) {
+            return;
+        }
+        // Synchronous trait, asynchronous destruction. Keep the bounded control queue;
+        // a saturated mailbox defers cleanup rather than dropping the release.
+        if let Err(mpsc::error::TrySendError::Full(msg)) = self.tx.try_send(Msg::Release(id.into()))
+        {
+            let tx = self.tx.clone();
+            tokio::spawn(async move {
+                let _ = tx.send(msg).await;
+            });
+        }
     }
     pub async fn specs(&self) -> Result<Vec<ChannelSpec>, ChannelOpError> {
         self.ask(Msg::Specs).await
@@ -227,6 +273,7 @@ async fn run_supervisor(mut sup: Supervisor, mut rx: mpsc::Receiver<RunCmd>) {
 }
 struct Manager {
     context: Context,
+    held: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
     running: BTreeMap<String, Running>,
     // Includes bus actors retained after failed settings undo, even with no running process.
     owned: BTreeSet<String>,
@@ -240,6 +287,12 @@ impl Manager {
                 }
                 Msg::Remove(id, r) => {
                     let _ = r.send(self.remove(&id).await);
+                }
+                Msg::Release(id) => {
+                    let held = self.held.lock().expect("channel holds").contains(&id);
+                    if !held && !self.running.contains_key(&id) && self.owned.remove(&id) {
+                        self.context.bus.remove_channel(&id).await;
+                    }
                 }
                 Msg::Reconfigure(s, r) => {
                     let _ = r.send(self.reconfigure(s).await);
@@ -440,9 +493,13 @@ impl Manager {
         }
         let (tx, rx) = mpsc::channel(16);
         let task = tokio::spawn(run_supervisor(sup, rx));
+        if let Some(ch) = c.bus.channel(&spec.id) {
+            let _ = ch.track_onair().await;
+        }
         Ok(Running { spec, tx, task })
     }
     fn clean_outputs(&self, id: &str) {
+        self.context.bus.track_onair(id, None);
         self.context.monitor.remove_channel(id);
         self.context.health.remove_channel(id);
     }
@@ -496,7 +553,8 @@ impl Manager {
                 "the last channel cannot be removed",
             ));
         }
-        if let Some(ch) = self.context.bus.channel(id) {
+        let held = self.held.lock().expect("channel holds").contains(id);
+        if let Some(ch) = self.context.bus.channel(id).filter(|_| !held) {
             let view = ch
                 .inspect()
                 .await
@@ -516,8 +574,15 @@ impl Manager {
         if let Some(r) = self.running.remove(id) {
             r.stop().await;
         }
-        self.context.bus.remove_channel(id).await;
-        self.owned.remove(id);
+        self.context.bus.track_onair(id, None);
+        if held {
+            if let Some(ch) = self.context.bus.channel(id) {
+                ch.set_slot_clock(None).await;
+            }
+        } else {
+            self.context.bus.remove_channel(id).await;
+            self.owned.remove(id);
+        }
         self.clean_outputs(id);
         Ok(())
     }
@@ -616,6 +681,24 @@ mod tests {
                 .find(|(key, _)| key == k)
                 .map(|(_, v)| v.clone())
         }
+    }
+
+    #[test]
+    fn harness_detection_and_parser_reads_share_one_complete_name_list() {
+        assert!(!harness_with_env(|_| false));
+        for key in HARNESS_ENV_NAMES {
+            assert!(harness_with_env(|read| read == *key), "{key}");
+        }
+        assert!(!harness_with_env(|key| key == "NOPLAYOUT_UI_TOKEN"));
+        let reads = std::cell::RefCell::new(BTreeSet::new());
+        specs_with_env(|key| {
+            reads.borrow_mut().insert(key.to_owned());
+            None
+        });
+        assert_eq!(
+            *reads.borrow(),
+            HARNESS_ENV_NAMES.iter().map(|k| k.to_string()).collect()
+        );
     }
 
     #[test]

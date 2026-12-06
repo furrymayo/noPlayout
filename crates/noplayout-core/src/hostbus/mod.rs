@@ -12,12 +12,12 @@ mod tests;
 use crate::time::TimeSource;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use state::{ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, Out};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use wire::{HostDown, HostUp, PageResult, Register, close};
 
 /// Per-page outbound queue depth. A page this far behind is closed and resyncs by snapshot.
@@ -63,6 +63,7 @@ enum Msg {
     Quarantine(u64, oneshot::Sender<Option<state::Quarantined>>),
     SlotClock(Option<crate::time::SlotClock>),
     Inspect(oneshot::Sender<ChannelView>),
+    TrackOnAir(oneshot::Sender<()>),
     Stop(oneshot::Sender<()>),
 }
 
@@ -150,11 +151,15 @@ impl ChannelHandle {
     pub async fn inspect(&self) -> Result<ChannelView, BusError> {
         self.ask(Msg::Inspect).await
     }
+    pub(crate) async fn track_onair(&self) -> Result<(), BusError> {
+        self.ask(Msg::TrackOnAir).await
+    }
 }
 
 /// All channels of the engine.
 #[derive(Clone, Debug)]
 pub struct HostBus {
+    counts: watch::Sender<BTreeMap<String, usize>>,
     channels: Arc<RwLock<HashMap<String, ChannelHandle>>>,
     next_conn: Arc<AtomicU64>,
     time: TimeSource,
@@ -182,6 +187,7 @@ impl HostBus {
         library: Option<crate::library::Library>,
     ) -> Self {
         let bus = Self {
+            counts: watch::channel(BTreeMap::new()).0,
             channels: Arc::new(RwLock::new(HashMap::new())),
             next_conn: Arc::new(AtomicU64::new(1)),
             time,
@@ -202,8 +208,10 @@ impl HostBus {
             return false;
         }
         let (tx, rx) = mpsc::channel(1024);
+        self.track_onair(id, Some(0));
         tokio::spawn(
             Actor {
+                counts: self.counts.clone(),
                 state: ChannelState::new(id, self.time.clone()),
                 pages: HashMap::new(),
                 waiters: HashMap::new(),
@@ -224,6 +232,7 @@ impl HostBus {
 
     /// Unpublish the route and stop the actor, even if callers retained handles.
     pub async fn remove_channel(&self, id: &str) -> bool {
+        self.track_onair(id, None);
         let handle = self
             .channels
             .write()
@@ -234,6 +243,21 @@ impl HostBus {
         };
         let _ = handle.ask(Msg::Stop).await;
         true
+    }
+
+    pub(crate) fn onair_watch(&self) -> watch::Receiver<BTreeMap<String, usize>> {
+        self.counts.subscribe()
+    }
+
+    /// Removed-but-held actors keep their journal, not a running-channel count.
+    pub(crate) fn track_onair(&self, id: &str, count: Option<usize>) {
+        self.counts.send_modify(|counts| {
+            if let Some(count) = count {
+                counts.insert(id.into(), count);
+            } else {
+                counts.remove(id);
+            }
+        });
     }
 
     pub fn channel(&self, ch: &str) -> Option<ChannelHandle> {
@@ -308,6 +332,7 @@ async fn close_socket(mut socket: WebSocket, code: u16, reason: &str) {
 }
 
 struct Actor {
+    counts: watch::Sender<BTreeMap<String, usize>>,
     state: ChannelState,
     pages: HashMap<ConnId, mpsc::Sender<Outbound>>,
     waiters: HashMap<u64, oneshot::Sender<PageResult>>,
@@ -417,6 +442,12 @@ impl Actor {
                 let _ = reply.send(q);
             }
             Msg::Stop(_) => unreachable!("handled by actor loop"),
+            Msg::TrackOnAir(reply) => {
+                self.counts.send_modify(|counts| {
+                    counts.insert(self.state.channel().into(), self.state.onair_count());
+                });
+                let _ = reply.send(());
+            }
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
             Msg::Inspect(reply) => {
                 let now = std::time::Instant::now();
@@ -455,6 +486,18 @@ impl Actor {
     }
 
     fn apply(&mut self, out: Out) {
+        // Publish before command/result replies, without polling or runtime re-entry.
+        let count = self.state.onair_count();
+        self.counts.send_if_modified(|counts| {
+            if let Some(old) = counts.get_mut(self.state.channel())
+                && *old != count
+            {
+                *old = count;
+                true
+            } else {
+                false
+            }
+        });
         if let Some(log) = &self.onair {
             for r in out.log {
                 log.append(r);

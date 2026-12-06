@@ -1,0 +1,253 @@
+use super::*;
+use crate::settings::ChannelOps;
+
+#[derive(Default)]
+struct Ross(Option<crate::settings::RossTalk>);
+impl crate::settings::RossTalkOps for Ross {
+    type Lease = Option<crate::settings::RossTalk>;
+    fn snapshot(&self) -> Option<crate::settings::RossTalk> {
+        self.0.clone()
+    }
+    async fn apply(&mut self, config: crate::settings::RossTalk) -> Result<Self::Lease, String> {
+        Ok(self.0.replace(config))
+    }
+    async fn undo(&mut self, previous: Self::Lease) -> Result<(), String> {
+        self.0 = previous;
+        Ok(())
+    }
+    fn commit(&mut self, _: Self::Lease) {}
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_actor_adds_channel_and_requires_real_onair_restart_confirmation() {
+    use crate::settings::{self, EngineResources, SettingsStore};
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut doc = settings::Settings::default();
+    doc.server.port = port;
+    doc.server.scope = settings::Scope::Localhost;
+    fs::write(
+        r.root.join("settings.json"),
+        serde_json::to_vec_pretty(&doc).unwrap(),
+    )
+    .unwrap();
+    let (http, router) = crate::http::RebindableServer::new();
+    let ops = ManagerChannelOps::new(r.manager.clone()).await.unwrap();
+    let (handle, report) = SettingsStore::open(
+        r.root.clone(),
+        std::sync::Arc::new(settings::fs::RealFs),
+        EngineResources::new(http, ops, Ross::default()),
+    )
+    .await
+    .unwrap();
+    router.set_router(settings::routes(handle.clone()));
+    assert_eq!(report.running.channels.len(), 1);
+    let mut second = doc.channels[0].clone();
+    second.id = "2".into();
+    second.name = "Video Board".into();
+    doc.channels.push(second);
+    let applied = handle
+        .put(
+            handle.snapshot().rev,
+            serde_json::to_value(&doc).unwrap(),
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.manager.specs().await.unwrap().len(), 2);
+    let ch = r.bus.channel("2").unwrap();
+    ch.command(Command::Load {
+        layer: 1,
+        graphic_url: "/g".into(),
+        data: None,
+        cued: false,
+    })
+    .await
+    .unwrap();
+    doc.channels[1].format = crate::channelspec::FORMATS[1].1.into();
+    let problem = handle
+        .put(applied.rev, serde_json::to_value(&doc).unwrap(), false)
+        .await
+        .unwrap_err();
+    assert_eq!(problem.status, 428);
+    assert_eq!(problem.extra["restartNeeded"][0]["channel"], "2");
+    assert_eq!(problem.extra["restartNeeded"][0]["onAir"], 1);
+    assert!(
+        !r.manager.is_held("2"),
+        "confirmation rejection must not begin a transaction"
+    );
+    handle.close().await;
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn adapter_hold_remove_undo_replays_and_release_drops_committed_journal() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    r.manager.add(r.spec("1")).await.unwrap();
+    r.manager.add(r.spec("2")).await.unwrap();
+    let mut ops = ManagerChannelOps::new(r.manager.clone()).await.unwrap();
+    let ch = r.bus.channel("2").unwrap();
+    ch.command(Command::Load {
+        layer: 1,
+        graphic_url: "/g".into(),
+        data: None,
+        cued: false,
+    })
+    .await
+    .unwrap();
+    ch.command(Command::Update {
+        target: Target::Layer(1),
+        data: serde_json::json!({"score":42}),
+        skip_animation: true,
+    })
+    .await
+    .unwrap();
+    let before = ch.inspect().await.unwrap();
+    ops.hold("2");
+    ops.hold("2");
+    assert!(r.manager.is_held("2"));
+    ops.remove("2").await.unwrap();
+    assert_eq!(ops.onair_count("2"), 0);
+    assert!(r.bus.channel("2").is_some());
+    ops.add(r.spec("2")).await.unwrap();
+    assert_eq!(ops.onair_count("2"), 1);
+    let mut changed = r.spec("2");
+    changed.layers = 12;
+    ops.restart(changed).await.unwrap();
+    assert_eq!(
+        ops.onair_count("2"),
+        1,
+        "restart keeps the real on-air guard"
+    );
+    let after = ch.inspect().await.unwrap();
+    assert_eq!(
+        after.instances[0].instance_id,
+        before.instances[0].instance_id
+    );
+    assert_eq!(after.instances[0].journal_len, 1);
+    assert_eq!(ops.onair_count("2"), 1);
+    // A newly registered cold page receives the retained load and ordered action journal.
+    use futures_util::{SinkExt, StreamExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let bus = r.bus.clone();
+    let app = axum::Router::new().route(
+        "/ws",
+        axum::routing::get(move |ws: axum::extract::ws::WebSocketUpgrade| async move {
+            ws.on_upgrade(move |s| bus.serve_socket("2".into(), addr, s))
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let inc = ch.new_incarnation("cold-test".into()).await.unwrap();
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+        .await
+        .unwrap();
+    ws.send(tokio_tungstenite::tungstenite::Message::Text(serde_json::json!({"type":"Register", "channel":"2", "hostVersion":"test", "role":"program", "inc":inc, "token":"cold-test"}).to_string().into())).await.unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(2), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+    assert_eq!(value["type"], "Snapshot");
+    assert_eq!(value["layers"][0]["graphicUrl"], "/g");
+    assert_eq!(
+        value["layers"][0]["journal"][0]["params"]["data"]["score"],
+        42
+    );
+    ws.close(None).await.unwrap();
+    server.abort();
+    ops.release("2");
+    ops.release("2");
+    assert!(!r.manager.is_held("2"));
+    assert!(r.bus.channel("2").is_some());
+    ops.hold("2");
+    ops.remove("2").await.unwrap();
+    ops.release("2");
+    // Release's cold-path cleanup is actor-ordered before this barrier.
+    r.manager.specs().await.unwrap();
+    assert!(r.bus.channel("2").is_none());
+    assert!(ch.inspect().await.is_err());
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn adapter_count_is_synchronous_after_take_cue_and_dispose() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    r.manager.add(r.spec("1")).await.unwrap();
+    r.manager.add(r.spec("2")).await.unwrap();
+    let ops = ManagerChannelOps::new(r.manager.clone()).await.unwrap();
+    let ch = r.bus.channel("2").unwrap();
+    ch.command(Command::Load {
+        layer: 1,
+        graphic_url: "/g".into(),
+        data: None,
+        cued: false,
+    })
+    .await
+    .unwrap();
+    assert_eq!(ops.onair_count("2"), 1);
+    ch.command(Command::Load {
+        layer: 2,
+        graphic_url: "/cue".into(),
+        data: None,
+        cued: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(ops.onair_count("2"), 1);
+    ch.command(Command::Dispose {
+        target: Target::Layer(1),
+    })
+    .await
+    .unwrap();
+    assert_eq!(ops.onair_count("2"), 0);
+    assert_eq!(ops.onair_count("missing"), 0);
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn adapter_mirrors_success_and_failed_restart_actual_set() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    r.manager.add(r.spec("1")).await.unwrap();
+    let mut ops = ManagerChannelOps::new(r.manager.clone()).await.unwrap();
+    assert_eq!(ops.snapshot().len(), 1);
+    let mut second = r.spec("2");
+    ops.add(second.clone()).await.unwrap();
+    assert_eq!(ops.snapshot()["2"], second);
+    second.output.ndi.as_mut().unwrap().name = "New source".into();
+    ops.reconfigure_output(second.clone()).await.unwrap();
+    assert_eq!(ops.snapshot()["2"], second);
+    second.layers = 12;
+    ops.restart(second.clone()).await.unwrap();
+    assert_eq!(ops.snapshot()["2"], second);
+    ops.remove("2").await.unwrap();
+    assert!(!ops.snapshot().contains_key("2"));
+    fs::rename(r.root.join("output"), r.root.join("output.saved")).unwrap();
+    let mut first = r.spec("1");
+    first.layers = 13;
+    let error = ops.restart(first).await.unwrap_err();
+    assert!(
+        error.contains("previous channel could not be restored"),
+        "{error}"
+    );
+    let actual: BTreeMap<_, _> = r
+        .manager
+        .specs()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.id.clone(), s))
+        .collect();
+    assert_eq!(ops.snapshot(), actual);
+    assert!(actual.is_empty());
+    r.stop().await;
+}

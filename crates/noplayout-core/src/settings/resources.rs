@@ -110,7 +110,7 @@ pub trait SettingsResources: Send + 'static {
 /// Package C0's adapter. Each operation preserves its prior configuration on Err. It must
 /// acquire new senders before releasing old where possible; `hold` pins old resources for
 /// the surrounding transaction, `release` drops them after commit or a successful rollback.
-/// TODO(M4-C0): wire the channel manager into EngineResources at integration (STATUS.md).
+/// Implemented by channels::ManagerChannelOps (ADR 0121).
 pub trait ChannelOps: Send + 'static {
     fn snapshot(&self) -> BTreeMap<String, ChannelSpec>;
     fn onair_count(&self, channel: &str) -> usize;
