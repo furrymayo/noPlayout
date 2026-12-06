@@ -155,11 +155,12 @@ async fn since_that_is_no_number_is_a_400_problem() {
     assert_eq!(r.status, 400, "{r:?}");
     assert!(r.is_problem(), "{}", r.headers);
     assert_eq!(r.title(), "The since parameter must be a revision number.");
-    let err =
+    let Err(err) =
         tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws/events?since=abc", h.port))
             .await
-            .err()
-            .expect("refused");
+    else {
+        panic!("refused");
+    };
     assert!(err.to_string().contains("400"), "{err}");
 }
 
@@ -176,10 +177,9 @@ async fn event_sockets_are_capped_and_a_slot_frees_on_close() {
         open.push(ws);
     }
     let url = format!("ws://127.0.0.1:{}/ws/events", h.port);
-    let err = tokio_tungstenite::connect_async(&url)
-        .await
-        .err()
-        .expect("the 33rd is refused");
+    let Err(err) = tokio_tungstenite::connect_async(&url).await else {
+        panic!("the 33rd is refused");
+    };
     let tokio_tungstenite::tungstenite::Error::Http(response) = err else {
         panic!("{err}");
     };

@@ -265,10 +265,8 @@ async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_work
     .await;
     assert!(r.status != 403 && r.status != 401, "{r:?}");
     // Reads with a foreign Host (DNS rebinding) are refused; our own Host is fine.
-    let head = format!(
-        "GET /api/v1/playout HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\nAuthorization: Bearer user_token_000000\r\n\r\n"
-    );
-    let r = exchange(addr, &head, &[]).await.unwrap();
+    let head = "GET /api/v1/playout HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\nAuthorization: Bearer user_token_000000\r\n\r\n";
+    let r = exchange(addr, head, &[]).await.unwrap();
     assert_eq!(r.status, 403, "{r:?}");
     let r = request(addr, "GET", "/api/v1/playout", &[bearer], None).await;
     assert_eq!(r.status, 200, "{r:?}");

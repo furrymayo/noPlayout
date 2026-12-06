@@ -110,22 +110,26 @@ pub async fn events_ws(
     q: Result<Query<SinceQuery>, QueryRejection>,
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
-) -> Result<Response, Response> {
+) -> Result<Response, ApiProblem> {
     use axum::response::IntoResponse;
     // The query is judged before the upgrade headers, so `?since=abc` is this problem even on
     // a plain GET; the slot is taken before the upgrade so the refusal is an HTTP 503.
     let Query(q) = q.map_err(|e| {
         tracing::info!(reason = %e.body_text(), "event socket query refused");
-        ApiProblem::new(StatusCode::BAD_REQUEST, wording::SINCE_NOT_A_NUMBER).into_response()
+        ApiProblem::new(StatusCode::BAD_REQUEST, wording::SINCE_NOT_A_NUMBER)
     })?;
-    let ws = ws.map_err(IntoResponse::into_response)?;
+    let ws = match ws {
+        Ok(ws) => ws,
+        // Not a WebSocket handshake: axum's own answer (426), as before.
+        Err(e) => return Ok(e.into_response()),
+    };
     let playout = state
         .playout
         .get()
         .cloned()
-        .ok_or_else(|| ApiProblem::starting().into_response())?;
+        .ok_or_else(ApiProblem::starting)?;
     let slot = SocketSlot::take(&state.event_sockets)
-        .ok_or_else(|| ApiProblem::unavailable(wording::TOO_MANY_EVENT_SOCKETS).into_response())?;
+        .ok_or_else(|| ApiProblem::unavailable(wording::TOO_MANY_EVENT_SOCKETS))?;
     Ok(ws.on_upgrade(move |socket| serve(socket, state, playout, q.since, headers, slot)))
 }
 

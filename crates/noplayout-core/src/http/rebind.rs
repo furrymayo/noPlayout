@@ -549,9 +549,7 @@ pub(crate) fn refuse_origin(
             header("origin").map(str::to_owned),
         );
     }
-    let Some(origin) = header("origin") else {
-        return None;
-    };
+    let origin = header("origin")?;
     let logged = Some(origin.chars().take(256).collect::<String>());
     let Some(o) = parse_origin(origin) else {
         return refused(gate_wording::ORIGIN_REFUSED, logged);
