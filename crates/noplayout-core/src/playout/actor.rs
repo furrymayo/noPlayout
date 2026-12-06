@@ -400,10 +400,9 @@ impl Actor {
             }
             None => (Show::new(wording::UNTITLED_SHOW), true),
         };
-        if let Err(e) = self.install(show, fresh).await {
+        if let Err(e) = self.install(show, fresh, true).await {
             tracing::error!("cannot open the start show: {}", e.message);
         }
-        self.offer_restore().await;
         self.publish_health();
     }
 
@@ -2296,7 +2295,7 @@ impl Actor {
             return Err(PlayoutError::invalid(wording::SHOW_NAME_EMPTY));
         }
         self.switch_checks()?;
-        self.install(Show::new(name), true).await?;
+        self.install(Show::new(name), true, false).await?;
         Ok(self.show_info())
     }
 
@@ -2318,7 +2317,7 @@ impl Actor {
             };
             PlayoutError::new(kind, r.reason)
         })?;
-        self.install(show, false).await?;
+        self.install(show, false, false).await?;
         Ok(self.show_info())
     }
 
@@ -2332,7 +2331,7 @@ impl Actor {
         copy.id = Uuid::now_v7();
         copy.name = name;
         copy.on_air = None;
-        self.install(copy, true).await?;
+        self.install(copy, true, false).await?;
         Ok(self.show_info())
     }
 
@@ -2346,7 +2345,12 @@ impl Actor {
     /// Make `show` the open show: flush the old one, drop the old preloads, swap the journal,
     /// write the `onAir` block and the app state. `write_now` saves the file at once (a new
     /// or copied show must exist on disk before anything else refers to it).
-    async fn install(&mut self, show: Show, write_now: bool) -> Result<(), PlayoutError> {
+    async fn install(
+        &mut self,
+        show: Show,
+        write_now: bool,
+        at_start: bool,
+    ) -> Result<(), PlayoutError> {
         self.flush().await;
         let channels: Vec<String> = self.cued.keys().cloned().collect();
         for ch in channels {
@@ -2371,6 +2375,13 @@ impl Actor {
         let mut on_air = Map::new();
         on_air.insert("journal".into(), Value::String(ShowFiles::journal_name(id)));
         rundown.store_on_air(Some(on_air));
+        // Read the journal BEFORE the bus writes to it (finding 13): what it holds now is what
+        // an earlier run left behind. A fresh file (new / save as) has nothing to read.
+        let live = if write_now {
+            vec![]
+        } else {
+            self.read_journal(id).await
+        };
         // The journal: the bus writes nothing to the old file from here on (empty air).
         self.log = None;
         let path = self.files.journal_path(id);
@@ -2394,6 +2405,18 @@ impl Actor {
         self.pending.clear();
         self.live.clear();
         self.autosave = Autosave::default();
+        if at_start {
+            self.offer_from(live);
+        } else if !live.is_empty() {
+            // Opened later, with empty air (decision 3): records an earlier run left live are
+            // stale; end them so they never resurface as an offer (finding 11).
+            tracing::warn!(
+                show = %id,
+                instances = live.len(),
+                "the show's journal still listed graphics as live; ended as stale"
+            );
+            self.dispose_records(&live);
+        }
         if write_now {
             self.save_now();
         } else {
@@ -2530,22 +2553,27 @@ impl Actor {
 
     // ---- restore (decision 5) ----
 
-    async fn offer_restore(&mut self) {
-        let path = self.files.journal_path(self.show_id);
+    /// The live instances a show's journal holds (none when there is no file or it is unreadable).
+    async fn read_journal(&self, id: Uuid) -> Vec<RestoredInstance> {
+        let path = self.files.journal_path(id);
         let read = tokio::task::spawn_blocking(move || match onair::read(&path) {
             Ok(v) => Ok(v),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
             Err(e) => Err(e),
         })
         .await;
-        let live = match read {
+        match read {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => {
                 tracing::error!(error = %e, "the show's on-air journal could not be read; nothing to restore");
                 vec![]
             }
             Err(_) => vec![],
-        };
+        }
+    }
+
+    /// Hold the restore offer for what the start show's journal left live (decision 5).
+    fn offer_from(&mut self, live: Vec<RestoredInstance>) {
         if live.is_empty() {
             return;
         }
