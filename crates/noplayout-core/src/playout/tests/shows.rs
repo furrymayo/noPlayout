@@ -269,6 +269,92 @@ async fn a_refused_last_show_opens_untitled_reports_it_and_leaves_the_file_alone
     assert_ne!(snap2.show.id, snap.show.id);
 }
 
+/// PR #12 Windows CI: `list_shows()` right after `save_as("C")` returned `["A","B"]`. `install`
+/// with `write_now` only spawned the write (`save_now`) and answered at once, so the listing
+/// could run before the rename landed: an operator could "Save as" and not see the show in the
+/// Open list. The file's fsync is held at the gate, so an answer before the file is on disk
+/// fails here on every platform, every run.
+#[tokio::test(flavor = "multi_thread")]
+async fn save_as_and_new_show_answer_only_once_the_show_file_is_on_disk() {
+    let dir = temp_dir("saveas-landed");
+    let (fs, key) = GatedFs::new(Arc::new(crate::settings::fs::RealFs), SHOW_SUFFIX);
+    // A failed assertion must not leave the write at the gate: the runtime's drop would wait
+    // for that blocking thread forever and the suite would hang instead of failing.
+    struct ReleaseOnDrop(GateKey);
+    impl Drop for ReleaseOnDrop {
+        fn drop(&mut self) {
+            self.0.release();
+        }
+    }
+    let _release = ReleaseOnDrop(key.clone());
+    key.release();
+    let rig = Rig::start(RigOptions {
+        fs: Arc::new(fs),
+        dir: Some(dir.clone()),
+        ..RigOptions::default()
+    })
+    .await;
+    rig.handle.rename_show("A").await.unwrap();
+    rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    // The open show's own autosave has landed: nothing else writes a show file from here on.
+    for _ in 0..600 {
+        let a = rig.handle.snapshot().await.unwrap().autosave;
+        if a.state == AutosaveState::Saved {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let shows = dir.join("shows");
+    let temp_file_present = |shows: &std::path::Path| {
+        std::fs::read_dir(shows).is_ok_and(|rd| {
+            rd.flatten()
+                .any(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+        })
+    };
+    for (what, new_show) in [("save as", false), ("new show", true)] {
+        key.close();
+        let handle = rig.handle.clone();
+        let name = if new_show { "D" } else { "C" };
+        let task = tokio::spawn(async move {
+            if new_show {
+                handle.new_show(name).await
+            } else {
+                handle.save_as(name).await
+            }
+        });
+        // The write reached the gate: its temp file exists, its fsync is held.
+        for _ in 0..600 {
+            if temp_file_present(&shows) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(temp_file_present(&shows), "{what}: the write never started");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(
+            !task.is_finished(),
+            "{what} answered before the show file was on disk"
+        );
+        key.release();
+        let info = task.await.unwrap().unwrap();
+        assert_eq!(info.name, name);
+        assert!(show_file(&rig, info.id).is_file(), "{what}: file on disk");
+        let names: Vec<String> = rig
+            .handle
+            .list_shows()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert!(
+            names.contains(&name.to_owned()),
+            "{what}: {name} missing from {names:?}"
+        );
+    }
+    rig.handle.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn switching_shows_is_refused_on_air_and_moves_the_journal_to_the_new_show() {
     let rig = Rig::start(RigOptions::default()).await;

@@ -172,6 +172,16 @@ anything on the mini or with real CEF pages; the Tauri webview's exact `Origin` 
 confirmed by package F before the UI round. Merged with R on `m4/integrate-1`: the RossTalk
 listener shares the API's playout slot (one `OnceLock<PlayoutHandle>` in the engine binary).
 
+**PR #12 CI fixes (`m4/fix-ci-1`):** `conformance/weather` failed only in the preview page: an
+on-air slot there was `display: none`, so lottie's SVG text measured a 0×0 box and set a NaN
+transform (a console error, a misrender). The preview now hides on-air instances with
+`visibility: hidden; opacity: 0` (layout kept, nothing painted; ADR 0124 amendment); vitest
+asserts it and the weather case passes on this Mac. The Windows unit flake (`list_shows()`
+without a just-saved show) was a real race: "new show" / "save as" answered before the file
+write had landed; the actor now waits for that write before replying, and a gated-fs test
+holds the fsync so an early answer fails on every platform. Fake-child log reads in the
+channel tests wait on a bounded barrier (Linux preview-test flake).
+
 Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
 acceptance runs are later packages. I1 does not complete M4.
 

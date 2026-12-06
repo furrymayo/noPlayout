@@ -49,18 +49,26 @@ describe('browser loader adapters (no simulated rendering claims)', () => {
     const d = dom(); const loader = new GraphicLoader({ ...d, baseUrl: 'https://engine.invalid/', presentation: 'preview',
       fetchManifest: async () => ({ main: 'graphic.mjs', supportsRealTime: true }), importModule: async () => ({ default: FakeGraphic }) } as never);
     // An on-air instance is loaded (so seq bookkeeping and results match the program page) but never drawn.
+    // It keeps its layout box (visibility, not display): a graphic that measures its text in the DOM
+    // (lottie's SVG text, the weather example) gets NaN geometry inside `display: none`, a console error
+    // and a misrender the program page never produces (PR #12 CI, conformance/weather).
+    const offPreview = (slot: Element) => {
+      expect(slot.style.display).not.toBe('none');
+      expect(slot.style.visibility).toBe('hidden'); expect(slot.style.opacity).toBe('0');
+    };
     const onAir = await loader.create({ ...params, layer: 4 });
     const layer = d.stage.children[0]; const onAirSlot = layer.children[0];
-    expect(onAirSlot.style.display).toBe('none');
+    offPreview(onAirSlot);
+    expect(onAirSlot.style.width).toBe('1920px'); expect(onAirSlot.style.height).toBe('1080px');
     // The cued instance is the one thing visible, full size, above every layer.
     const cued = await loader.create({ ...params, layer: 7, cued: true });
     const cuedSlot = d.stage.children[1];
     expect(cuedSlot.style.visibility).toBe('visible'); expect(cuedSlot.style.display).not.toBe('none');
     expect(cuedSlot.style.width).toBe('1920px'); expect(cuedSlot.style.height).toBe('1080px');
     expect(Number(cuedSlot.style.zIndex)).toBeGreaterThan(999);
-    // A take promotes the cued instance onto its layer: in the preview it leaves the picture.
+    // A take promotes the cued instance onto its layer: in the preview it leaves the picture, layout kept.
     cued.surface.show(7);
-    expect(cuedSlot.style.display).toBe('none'); expect(cuedSlot.parent).toBe(d.stage);
+    offPreview(cuedSlot); expect(cuedSlot.parent).toBe(d.stage);
     onAir.surface.remove(); cued.surface.remove();
     expect(layer.children).toHaveLength(0); expect(d.stage.children).toHaveLength(1);
   });

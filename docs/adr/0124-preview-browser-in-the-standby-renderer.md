@@ -175,6 +175,20 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
   entry in the journal); a step disagreement with nothing overlapping it is still a divergence. Test (c)
   asserts no divergence, the original standby and at least one step pending at the kill, and no synthetic
   504.
+- **Amendment (PR #12 CI, `conformance/weather`):** §2's "on-air layers loaded but `display: none`" is
+  replaced by `visibility: hidden; opacity: 0` on the on-air slot (and on a cued slot a take promotes).
+  `display: none` removes the layout box, and a graphic that measures its text in the DOM gets NaN
+  geometry: lottie's SVG text in the weather example set `transform="matrix(1,0,0,1,NaN,0)"` on its
+  first frame (`waitForFontsLoaded → renderFrame`, confirmed by instrumenting the preview page: the
+  slot was `display: none`, 0×0, the page 1920×1080 and visible), a console error on every
+  conformance run and a misrender the program page never produces. `visibility: hidden` keeps layout
+  (as the program page's hidden cue slot already does) and paints nothing; `opacity: 0` stops a
+  graphic's own `visibility: visible` from showing through. The preview browser's size and visibility
+  were not the cause. The conformance harness's "any console error fails" rule stays: a preview
+  console error is a real misrender of the cued copy, never noise. Cost: hidden on-air graphics now
+  keep style and layout in the preview page (no paint); §7's budget was measured with hidden cued
+  graphics on the program pages doing the same. Vitest (`browser.test.ts`) asserts the on-air slot's
+  layout box is kept in role `preview`.
 - Rejected: forcing preview repaints at the monitor cadence (`invalidate`) to guarantee frames: measured
   unnecessary (CEF's OSR timer painted an animating cued graphic 85 times in 6 s on its own) and it would
   repaint a static page 15 times a second. Rejected: an opaque black `background_color` for the preview

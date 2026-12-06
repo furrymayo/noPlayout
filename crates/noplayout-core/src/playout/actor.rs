@@ -2600,6 +2600,13 @@ impl Actor {
         }
         if write_now {
             self.save_now();
+            // The answer to "new show" / "save as" waits for the file: a listing that runs on
+            // another thread right after the reply must find it (PR #12, Windows CI). Start-up
+            // does not wait: a slow disk must not hold the engine's start, and nothing lists
+            // the folder before the handle exists.
+            if !at_start {
+                self.wait_for_save().await;
+            }
         } else {
             // The `onAir` block went into the document; the debounce writes it.
             self.mark_dirty();
@@ -2698,6 +2705,22 @@ impl Actor {
                 self.emit_autosave();
             }
         }
+    }
+
+    /// Wait for the write in flight and account for it now (`save_done`): a failure goes into
+    /// the autosave status and its retry as usual. The `SaveDone` message that write also
+    /// posts arrives later with a token no longer in flight and changes nothing.
+    async fn wait_for_save(&mut self) {
+        let Some(f) = self.autosave.in_flight.as_mut() else {
+            return;
+        };
+        let token = f.token;
+        let result = match (&mut f.done).await {
+            Ok(r) => r,
+            Err(e) => Err(e.to_string()),
+        };
+        let (show_id, revision) = (self.show_id, self.show.revision());
+        self.save_done(token, show_id, revision, result);
     }
 
     /// Write the show if it has unsaved edits, waiting for the write (show switch, shutdown).

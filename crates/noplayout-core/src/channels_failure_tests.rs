@@ -217,12 +217,25 @@ async fn reconfigure_during_output_backoff_is_refused_and_the_respawn_still_happ
         2,
         "exactly the two injected output kills: {records:?}"
     );
-    let configs: Vec<_> = r
-        .log()
-        .into_iter()
-        .filter(|v| v["role"] == "output" && v.get("config").is_some())
-        .collect();
-    assert_eq!(configs.last().unwrap()["config"]["ndi"]["name"], "Source 1");
+    let output_pid = pids(&r, "1").2.expect("respawned output pid");
+    let log = r
+        .wait_log("ConfigureOutput for the current respawn", |log| {
+            log.iter().any(|v| {
+                v["role"] == "output"
+                    && v["pid"].as_u64() == Some(output_pid)
+                    && v.get("config").is_some()
+            })
+        })
+        .await;
+    let config = log
+        .iter()
+        .find(|v| {
+            v["role"] == "output"
+                && v["pid"].as_u64() == Some(output_pid)
+                && v.get("config").is_some()
+        })
+        .unwrap();
+    assert_eq!(config["config"]["ndi"]["name"], "Source 1");
     r.stop().await;
 }
 

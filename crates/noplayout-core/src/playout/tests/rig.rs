@@ -392,6 +392,10 @@ impl GateKey {
         *self.0.0.lock().unwrap() = false;
         self.0.1.notify_all();
     }
+    /// Close the gate again: the next matching `sync_file` blocks until `release`.
+    pub fn close(&self) {
+        *self.0.0.lock().unwrap() = true;
+    }
 }
 impl SettingsFs for GatedFs {
     fn create(&self, path: &std::path::Path) -> std::io::Result<()> {
