@@ -217,6 +217,7 @@ pub(super) struct ChurnLog {
 
 impl ChurnLog {
     /// Peer IPs currently remembered (tests).
+    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.by_ip.len()
     }
