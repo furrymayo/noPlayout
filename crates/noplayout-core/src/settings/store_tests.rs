@@ -49,7 +49,7 @@ impl SettingsResources for Fake {
         }
         match step {
             Step::Listener(_) => s.running.listener = old.listener,
-            Step::RossTalk(_) => s.running.rosstalk = old.rosstalk,
+            Step::RossTalk(..) => s.running.rosstalk = old.rosstalk,
             Step::ChannelRemove(id) => {
                 if let Some(c) = old.channels.get(&id) {
                     s.running.channels.insert(id, c.clone());
@@ -78,7 +78,7 @@ fn set(r: &mut RunningResources, step: &Step) {
         Step::ChannelRemove(id) => {
             r.channels.remove(id);
         }
-        Step::RossTalk(s) => r.rosstalk = Some(s.clone()),
+        Step::RossTalk(s, _) => r.rosstalk = Some(s.clone()),
     }
 }
 fn value(d: &Settings) -> serde_json::Value {

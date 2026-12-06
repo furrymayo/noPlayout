@@ -10,7 +10,7 @@ use super::events::*;
 use super::files::{ShowFiles, ShowSummary};
 use super::graphics::{GraphicError, GraphicSource, ResolvedGraphic};
 use super::restore::RestoreOffer;
-use super::{ActionTarget, ChannelGate, Config, PlayoutOptions, Selector};
+use super::{ActionTarget, ChannelGate, Config, CueOverride, Direction, PlayoutOptions, Selector};
 use crate::health::{
     PlayoutAutosaveHealth, PlayoutHealth, PlayoutInstanceHealth, PlayoutShowHealth,
     RefusedShowFile, UnknownTakeId,
@@ -159,7 +159,15 @@ pub(super) enum Msg {
     ClearLayer(Option<(String, u32)>, Reply<Vec<ActionOutcome>>),
     ClearAll(Reply<ClearOutcome>),
     TakeIdCue(u16, Option<crate::show::Target>, Reply<CueOutcome>),
-    TakeIdTake(u16, Reply<TakeOutcome>),
+    /// Package R (ADR 0127 §5): a partial override, the item fills the missing half.
+    TakeIdCueAt(u16, CueOverride, Reply<CueOutcome>),
+    TakeIdTake(u16, Option<CueOverride>, Reply<TakeOutcome>),
+    /// Package R: `CUE` with no arguments.
+    CueSelected(Reply<CueOutcome>),
+    /// Package R: `UP` / `DOWN`.
+    SelectAdjacent(Direction, Reply<CueOutcome>),
+    /// Package R: OUT by channel and layer (`CLFB fb:layer`, `LAYEROFF`).
+    OutLayer(String, u32, Reply<ActionOutcome>),
     TakeIdNextStep(u16, Reply<ActionOutcome>),
     TakeIdOut(u16, Reply<ActionOutcome>),
     TakeIdAction(u16, String, Option<Value>, Reply<ActionOutcome>),
@@ -895,15 +903,45 @@ impl Actor {
                 };
                 let _ = reply.send(r);
             }
-            Msg::TakeIdTake(n, reply) => {
+            Msg::TakeIdCueAt(n, over, reply) => {
                 let r = match self.item_by_take_id(n) {
-                    Ok(item) => match self.cue(item.clone(), None).await {
-                        Ok(_) => self.take(Selector::Item { item_id: item.id }).await,
-                        Err(e) => Err(e),
-                    },
+                    Ok(item) => {
+                        let target = Self::resolve_override(&item, over);
+                        self.cue(item, target).await
+                    }
                     Err(e) => Err(e),
                 };
                 let _ = reply.send(r);
+            }
+            Msg::TakeIdTake(n, over, reply) => {
+                let r = match self.item_by_take_id(n) {
+                    Ok(item) => {
+                        let target = over.and_then(|o| Self::resolve_override(&item, o));
+                        match self.cue(item.clone(), target).await {
+                            Ok(_) => self.take(Selector::Item { item_id: item.id }).await,
+                            Err(e) => Err(e),
+                        }
+                    }
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(r);
+            }
+            Msg::CueSelected(reply) => {
+                let r = match self.selector_item(Selector::Selected) {
+                    Ok(item) => self.cue(item, None).await,
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(r);
+            }
+            Msg::SelectAdjacent(direction, reply) => {
+                let r = match self.adjacent_item(direction) {
+                    Ok(item) => self.cue(item, None).await,
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(r);
+            }
+            Msg::OutLayer(channel, layer, reply) => {
+                let _ = reply.send(self.out_on(&channel, layer).await);
             }
             Msg::TakeIdNextStep(n, reply) => {
                 let r = match self.take_id_on_air(n) {
@@ -1154,6 +1192,38 @@ impl Actor {
 
     fn label(item: &RundownItem) -> String {
         format!("{} {}", item.take_id, item.name)
+    }
+
+    /// A RossTalk override with the item's own channel or layer filling the missing half; an
+    /// override equal to the item's target is a plain cue (ADR 0127 §5).
+    fn resolve_override(item: &RundownItem, over: CueOverride) -> Option<crate::show::Target> {
+        let target = crate::show::Target {
+            channel_id: over
+                .channel_id
+                .unwrap_or_else(|| item.target.channel_id.clone()),
+            layer: over.layer.unwrap_or(item.target.layer),
+        };
+        (target != item.target).then_some(target)
+    }
+
+    /// `UP` / `DOWN`: the item before or after the selection in rundown order, clamped at the
+    /// ends; with no selection, the first item.
+    fn adjacent_item(&self, direction: Direction) -> Result<RundownItem, PlayoutError> {
+        let items = &self.show.document().items;
+        if items.is_empty() {
+            return Err(PlayoutError::not_found(wording::SHOW_EMPTY));
+        }
+        let index = match self
+            .selected
+            .and_then(|sel| items.iter().position(|i| i.id == sel))
+        {
+            None => 0,
+            Some(pos) => match direction {
+                Direction::Previous => pos.saturating_sub(1),
+                Direction::Next => (pos + 1).min(items.len() - 1),
+            },
+        };
+        Ok((*items[index]).clone())
     }
 
     fn ensure_no_restore(&self) -> Result<(), PlayoutError> {

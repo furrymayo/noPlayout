@@ -20,7 +20,7 @@ fn plan_uses_running_not_saved_and_classifies_channel_changes() {
             Step::Listener(_),
             Step::ChannelRestart(_),
             Step::ChannelAdd(_),
-            Step::RossTalk(_)
+            Step::RossTalk(..)
         ]
     ));
     running.channels.remove("1");

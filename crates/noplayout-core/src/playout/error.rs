@@ -109,6 +109,8 @@ pub mod wording {
     pub const UNDO_WOULD_REMOVE: &str = "{op} would remove {item}, which is on air."; // WORDING: Usopp to confirm
     pub const UNDO_WOULD_CHANGE: &str = "{op} would change {item}, which is on air."; // WORDING: Usopp to confirm
     pub const NOTHING_SELECTED: &str = "Nothing is selected."; // WORDING: Usopp to confirm
+    /// Package R (`UP` / `DOWN` on an empty show).
+    pub const SHOW_EMPTY: &str = "This show has no items."; // WORDING: Usopp to confirm
     /// `{n}` is the channel id.
     pub const NOTHING_CUED: &str = "Nothing is cued on Channel {n}."; // WORDING: Usopp to confirm
     pub const NOTHING_ON_AIR: &str = "Nothing is on air."; // WORDING: Usopp to confirm

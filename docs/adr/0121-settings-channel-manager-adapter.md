@@ -105,3 +105,8 @@ the saved document then differs from the running process set.
 - Polling async on-air counts: rejected; the next PUT could miss a take that already completed.
 - Dropping a removed channel's journal before commit: rejected; rollback could restore a process
   but not the graphics it had on air.
+
+## Amendment (2026-12-06, package R)
+
+- §10's `DisabledRossTalk` placeholder is replaced by the real listener, `rosstalk::RossTalkListener`
+  (ADR 0127 §8). `RossTalkOps::apply` takes the HTTP port's access scope and `Step::RossTalk` carries it.

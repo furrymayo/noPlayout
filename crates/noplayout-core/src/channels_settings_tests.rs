@@ -8,7 +8,11 @@ impl crate::settings::RossTalkOps for Ross {
     fn snapshot(&self) -> Option<crate::settings::RossTalk> {
         self.0.clone()
     }
-    async fn apply(&mut self, config: crate::settings::RossTalk) -> Result<Self::Lease, String> {
+    async fn apply(
+        &mut self,
+        config: crate::settings::RossTalk,
+        _: crate::settings::Scope,
+    ) -> Result<Self::Lease, String> {
         Ok(self.0.replace(config))
     }
     async fn undo(&mut self, previous: Self::Lease) -> Result<(), String> {

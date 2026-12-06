@@ -1,32 +1,11 @@
-//! Transaction adapter. Runtime-specific channels and RossTalk are supplied at integration;
-//! no successful no-op implementations are shipped for unavailable resources.
+//! Transaction adapter. Runtime-specific channels and the RossTalk listener are supplied at
+//! integration (`channels::ManagerChannelOps`, `rosstalk::RossTalkListener`); no successful
+//! no-op implementations are shipped for unavailable resources.
 use super::*;
 use crate::{
     channelspec::ChannelSpec,
     http::{ListenerApplied, RebindableServer},
 };
-
-/// TODO(M4-D): replace with the real RossTalk listener. Disabled configuration is real;
-/// enabled configuration always fails, never a successful no-op.
-#[derive(Default)]
-pub struct DisabledRossTalk(Option<RossTalk>);
-impl RossTalkOps for DisabledRossTalk {
-    type Lease = Option<RossTalk>;
-    fn snapshot(&self) -> Option<RossTalk> {
-        self.0.clone()
-    }
-    async fn apply(&mut self, config: RossTalk) -> Result<Self::Lease, String> {
-        if config.enabled {
-            return Err("RossTalk is not available in this build".into());
-        }
-        Ok(self.0.replace(config))
-    }
-    async fn undo(&mut self, lease: Self::Lease) -> Result<(), String> {
-        self.0 = lease;
-        Ok(())
-    }
-    fn commit(&mut self, _: Self::Lease) {}
-}
 
 pub struct EngineResources<C: ChannelOps, T: RossTalkOps> {
     http: RebindableServer,
@@ -79,10 +58,10 @@ impl<C: ChannelOps, T: RossTalkOps> SettingsResources for EngineResources<C, T> 
                     .await
                     .map(EngineApplied::Listener);
             }
-            Step::RossTalk(config) => {
+            Step::RossTalk(config, scope) => {
                 return self
                     .rosstalk
-                    .apply(config.clone())
+                    .apply(config.clone(), *scope)
                     .await
                     .map(EngineApplied::RossTalk)
                     .map_err(Into::into);

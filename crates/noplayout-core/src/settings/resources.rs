@@ -1,4 +1,4 @@
-use super::{RossTalk, Server, Settings, to_channel_specs};
+use super::{RossTalk, Scope, Server, Settings, to_channel_specs};
 use crate::channelspec::{ChannelChange, ChannelSpec};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -28,7 +28,8 @@ pub enum Step {
     ChannelRemove(String),
     ChannelReconfigure(ChannelSpec),
     ChannelRestart(ChannelSpec),
-    RossTalk(RossTalk),
+    /// The RossTalk block and the access scope it binds under (the HTTP port's, §2.12).
+    RossTalk(RossTalk, Scope),
 }
 impl Step {
     /// Resource + action, for UI.md §4.1. Never Debug-print this as a user message.
@@ -39,7 +40,7 @@ impl Step {
             Self::ChannelRemove(c) => format!("Channel {c}, stopping the channel"),
             Self::ChannelReconfigure(c) => format!("{}, starting the NDI sender", c.name),
             Self::ChannelRestart(c) => format!("{}, restarting the renderer", c.name),
-            Self::RossTalk(_) => "RossTalk, starting the listener".into(),
+            Self::RossTalk(..) => "RossTalk, starting the listener".into(),
         }
     }
 }
@@ -79,8 +80,18 @@ pub fn plan(running: &RunningResources, candidate: &Settings) -> Vec<Step> {
         steps.extend(removes);
         steps.extend(changes);
     }
-    if running.rosstalk.as_ref() != Some(&candidate.rosstalk) {
-        steps.push(Step::RossTalk(candidate.rosstalk.clone()));
+    // An enabled listener follows the HTTP port's scope (ADR 0127 §7): a scope-only change
+    // re-applies it too (a policy change on the running sockets, no rebind).
+    let scope_changed = candidate.rosstalk.enabled
+        && running
+            .listener
+            .as_ref()
+            .is_some_and(|l| l.scope != candidate.server.scope);
+    if running.rosstalk.as_ref() != Some(&candidate.rosstalk) || scope_changed {
+        steps.push(Step::RossTalk(
+            candidate.rosstalk.clone(),
+            candidate.server.scope,
+        ));
     }
     steps
 }
@@ -138,13 +149,17 @@ pub trait ChannelOps: Send + 'static {
     ) -> impl Future<Output = Result<(), String>> + Send;
     fn restart(&mut self, spec: ChannelSpec) -> impl Future<Output = Result<(), String>> + Send;
 }
-/// TODO(M4-D): RossTalk's listener adapter, with identical acquire/hold semantics (STATUS.md).
+/// The RossTalk listener's adapter, with the same acquire/hold semantics as `ChannelOps`:
+/// `apply` binds the new port before the old one is released and keeps the old listener on a
+/// failure; `commit` releases the held old listener; `undo` restores it. `scope` is the HTTP
+/// port's access scope (ADR 0127 §7). Implemented by `rosstalk::RossTalkListener`.
 pub trait RossTalkOps: Send + 'static {
     type Lease: Send;
     fn snapshot(&self) -> Option<RossTalk>;
     fn apply(
         &mut self,
         config: RossTalk,
+        scope: Scope,
     ) -> impl Future<Output = Result<Self::Lease, String>> + Send;
     fn undo(&mut self, lease: Self::Lease) -> impl Future<Output = Result<(), String>> + Send;
     fn commit(&mut self, lease: Self::Lease);
