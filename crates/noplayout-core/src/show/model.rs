@@ -922,6 +922,9 @@ impl Allocator {
             highest: items.iter().map(|i| i.take_id).max().unwrap_or(0),
         }
     }
+    /// The next number: highest + 1 scanning upward, else (G7, ADR 0117 §5 as amended) the
+    /// lowest free number; `None` only when all 9999 are used. The ONE place the Take ID
+    /// ceiling wraps: `Add`, `Duplicate`, paste remaps and renumber collisions all come here.
     pub(super) fn next_free(&self) -> Option<u16> {
         (self.highest + 1..=MAX_TAKE_ID)
             .find(|n| !self.used.contains(n))
@@ -934,13 +937,47 @@ impl Allocator {
             {
                 n + 1
             }
-            _ => self.highest + 1,
+            _ => self.next_free().ok_or(ShowError::TakeIdsExhausted)?,
         };
-        if next > MAX_TAKE_ID {
-            return Err(ShowError::TakeIdsExhausted);
-        }
         self.used.insert(next);
         self.highest = self.highest.max(next);
         Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn allocator(used: impl IntoIterator<Item = u16>) -> Allocator {
+        let used: HashSet<u16> = used.into_iter().collect();
+        Allocator {
+            highest: used.iter().copied().max().unwrap_or(0),
+            used,
+        }
+    }
+
+    /// G7 (ADR 0117 §5 amendment): past 9999 the allocator wraps to the lowest free number
+    /// under both rules; `TakeIdsExhausted` only when every number is used.
+    #[test]
+    fn take_ids_wrap_to_the_lowest_free_number_at_the_ceiling() {
+        let mut a = allocator((1..=MAX_TAKE_ID).filter(|n| *n != 7));
+        assert_eq!(a.next_free(), Some(7));
+        assert_eq!(a.assign(Some(9999), AssignmentRule::HighestPlusOne), Ok(7));
+        assert_eq!(
+            a.assign(Some(7), AssignmentRule::NextFreeAfterAbove),
+            Err(ShowError::TakeIdsExhausted)
+        );
+        let mut a = allocator((1..=MAX_TAKE_ID).filter(|n| *n != 7));
+        assert_eq!(
+            a.assign(Some(9999), AssignmentRule::NextFreeAfterAbove),
+            Ok(7)
+        );
+        let a = allocator(1..=MAX_TAKE_ID);
+        assert_eq!(a.next_free(), None);
+        // Below the ceiling nothing changes: highest + 1 even with a gap lower down.
+        let mut a = allocator([1, 2, 9]);
+        assert_eq!(a.assign(None, AssignmentRule::HighestPlusOne), Ok(10));
+        assert_eq!(a.assign(Some(2), AssignmentRule::NextFreeAfterAbove), Ok(3));
     }
 }

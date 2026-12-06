@@ -242,8 +242,66 @@ async fn rundown_ops_edits_and_the_undo_guard() {
     assert_eq!(r.status, 409, "{r:?}");
     assert!(r.title().ends_with("is already Matchup."), "{r:?}");
     assert_eq!(r.body["kind"], "conflict");
-    // The model's "Use 16 (next free) / Swap with …" options do not cross `PlayoutError`
-    // (kind + message only, ADR 0123 §1); the UI round needs them (reported to franky).
+    // GAP-E1 (ADR 0137 §1): the conflict's facts ride in the 409 body so the rundown's ID
+    // field can offer [Use 3 (next free)] (setTakeId) and [Swap with Matchup] (swapTakeIds).
+    assert_eq!(r.body["number"], m_take, "{r:?}");
+    assert_eq!(r.body["holderItemId"], m.to_string());
+    assert_eq!(r.body["holderName"], "Matchup");
+    let next_free = r.body["nextFree"].as_u64().expect("nextFree") as u16;
+    assert!(next_free > m_take, "{r:?}");
+    assert_eq!(
+        r.body["options"],
+        json!([format!("Use {next_free} (next free)"), "Swap with Matchup"])
+    );
+    // GAP-E4: the renumber preview plans without mutating; a collision is the same 409.
+    let r = h
+        .post(
+            "/api/v1/rundown/renumber/preview",
+            Some(json!({"scope": "show", "start": 10, "step": 5, "grouping": "continuous"})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["assignments"][0]["itemId"], a.to_string());
+    assert_eq!(r.body["assignments"][0]["to"], 10);
+    assert_eq!(r.body["assignments"][1]["from"], m_take);
+    assert_eq!(r.body["assignments"][1]["to"], 15);
+    assert_eq!(r.body["range"], json!({"from": 10, "to": 15}));
+    assert_eq!(r.body["message"], "New Take IDs: 10–15");
+    let doc = h.get("/api/v1/rundown").await;
+    assert_eq!(
+        doc.body["items"][0]["takeId"], 1,
+        "the preview changed nothing: {doc:?}"
+    );
+    let r = h
+        .post(
+            "/api/v1/rundown/renumber/preview",
+            Some(json!({"scope": "show", "start": 0, "step": 1, "grouping": "continuous"})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{r:?}");
+    // GAP-E6: a paste that remapped answers the model's message; other edits carry none.
+    let pasted = doc.body["items"][0].clone();
+    let r = h
+        .post(
+            "/api/v1/rundown/edits",
+            Some(json!({"op": "paste", "items": [pasted], "position": {"groupId": null, "after": null}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let remapped = r.body["takeIdRemap"][0][1].as_u64().expect("remap");
+    assert_eq!(
+        r.body["message"],
+        format!("1 pasted items got new Take IDs: 1 → {remapped}")
+    );
+    let dup = r.body["insertedItems"][0].as_str().unwrap().to_owned();
+    let r = h
+        .post(
+            "/api/v1/rundown/edits",
+            Some(json!({"op": "delete", "itemIds": [dup]})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert!(r.body.get("message").is_none(), "{r:?}");
     let r = h
         .post("/api/v1/rundown/edits", Some(json!({"op": "nonsense"})))
         .await;

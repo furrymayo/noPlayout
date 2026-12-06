@@ -116,7 +116,7 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0115](0115-settings-document-resource-api.md) | Settings v1, shared validation, revisioned API, actual running resource plans and undo leases, rebindable HTTP scope/token enforcement. Amended 2026-12-06 (M4-E): `accessToken: {set}` for LAN peers with a token-keeping PUT (R1-8); a public bind failing at startup is tolerated with `listener` status and a suggested port (R1-1) | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 | [0116](0116-settings-filesystem-faults-migrations.md) | SettingsFs, rename as commit point, last-good/startup recovery, cfg(test) fault and power-cut model, backed-up migration framework, explicit Windows write-through rename | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 
-| [0117](0117-show-document-and-take-ids.md) | Show document v1, contiguous group blocks, pinned actions, strict validation and transactional Take IDs (assignment, conflicts, paste remaps, renumber/swap with following keys) | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0117](0117-show-document-and-take-ids.md) | Show document v1, contiguous group blocks, pinned actions, strict validation and transactional Take IDs (assignment, conflicts, paste remaps, renumber/swap with following keys). Amended 2026-12-06 (G7, M4-U0): past 9999 a new number wraps to the lowest free one; exhausted only when all 9999 are used | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 | [0118](0118-rundown-undo-journal.md) | Rundown undo/redo: snapshot inverses, 200-transaction bound, 500 ms per-item/field typing coalescing, no playout undo | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 
 

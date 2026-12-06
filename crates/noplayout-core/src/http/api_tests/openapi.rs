@@ -20,6 +20,7 @@ const EXPECTED: &[(&str, &str)] = &[
     ("post", "/api/v1/rundown/items/{itemId}/discard-pending"),
     ("post", "/api/v1/rundown/items/{itemId}/action/{actionId}"),
     ("post", "/api/v1/rundown/edits"),
+    ("post", "/api/v1/rundown/renumber/preview"),
     ("post", "/api/v1/rundown/undo"),
     ("post", "/api/v1/rundown/redo"),
     ("get", "/api/v1/rundown"),

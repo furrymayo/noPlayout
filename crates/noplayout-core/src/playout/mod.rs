@@ -195,6 +195,14 @@ impl PlayoutHandle {
     pub async fn document(&self) -> Result<Show, PlayoutError> {
         self.ask(Msg::Document).await
     }
+    /// What `Edit::Renumber(spec)` would assign, without changing anything (GAP-E4; the
+    /// Renumber dialog's "New Take IDs: 10–15"). A collision is the edit's own conflict.
+    pub async fn preview_renumber(
+        &self,
+        spec: crate::show::Renumber,
+    ) -> Result<crate::show::RenumberPreview, PlayoutError> {
+        self.ask(|r| Msg::PreviewRenumber(spec, r)).await
+    }
     /// Write the open show now instead of after the autosave debounce (M4-E, `POST
     /// /api/v1/shows/save`). The write finishes in the background; the returned status is
     /// `saving` until `SaveDone`, then an `Autosave` event follows.

@@ -51,11 +51,15 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    13 if free; if 13 is occupied it does not scan past that occupied number for a gap. The item
    above is the preceding item in global rundown order, including across a group boundary.
    With no above, use highest + 1 (empty show gives 1). `HighestPlusOne` always uses highest + 1.
-   Batch adds assign in order, each newly added item becoming the above item. These two rules
-   refuse overflow even if gaps remain; the actor supplies the settings value rather than this
-   module owning settings, and the settings document stores this same `show::AssignmentRule`
-   (one enum, one home; wire names `nextFreeAfterAbove` / `highestPlusOne` unchanged).
-   Exact insert/direct set never remaps or permits a duplicate.
+   Batch adds assign in order, each newly added item becoming the above item. The actor supplies
+   the settings value rather than this module owning settings, and the settings document stores
+   this same `show::AssignmentRule` (one enum, one home; wire names `nextFreeAfterAbove` /
+   `highestPlusOne` unchanged). Exact insert/direct set never remaps or permits a duplicate.
+   **Amended 2026-12-06 (M4 UI round, G7; supersedes "refuse overflow even if gaps remain"):**
+   when highest + 1 would pass 9999 under either rule, the new item takes the lowest free
+   number (`Allocator::next_free`, the one place the ceiling wraps, shared with Duplicate, paste
+   remaps and the renumber collision suggestion); `TakeIdsExhausted` is answered only when all
+   9999 numbers are used, and then the whole batch is refused atomically as before.
 6. **Conflicts and copying.** `TakeIdTaken {number, holder_item_id, holder_name, next_free}`
    produces exactly `10 is already Scorebug.` with `Use 16 (next free)` and
    `Swap with Scorebug` for that example. A next-free suggestion starts at the destination's
@@ -114,9 +118,9 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
   data-source interpretation remains M4.5 (STATUS.md).
 - Explicit destination groups prevent accidental broken block order; callers translate a
   selection to `Position`. Deleting a group moves its items rather than discarding content.
-- An allocation at highest 9999 can still duplicate/paste into a gap, but an automatic
-  highest+1 add fails until the operator changes numbering. This avoids silently changing
-  the selected new-item assignment rule.
+- An allocation at highest 9999 wraps to the lowest free number for adds, duplicates and
+  pastes alike (G7 amendment above); a show only refuses a new item when all 9999 numbers are
+  in use. The assignment rule the operator chose is not changed by the wrap.
 
 ## Alternatives considered
 

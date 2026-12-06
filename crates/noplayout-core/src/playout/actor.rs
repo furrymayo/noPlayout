@@ -145,6 +145,7 @@ pub(super) enum Msg {
     OpenShow(Uuid, Reply<ShowInfo>),
     SaveAs(String, Reply<ShowInfo>),
     Document(Reply<Show>),
+    PreviewRenumber(crate::show::Renumber, Reply<crate::show::RenumberPreview>),
     Edit(Edit, Reply<Change>),
     EditData(Uuid, String, Option<Value>, Reply<Change>),
     EditDataMany(Uuid, Vec<(String, Option<Value>)>, Reply<Change>),
@@ -840,6 +841,11 @@ impl Actor {
             }
             Msg::Document(reply) => {
                 let _ = reply.send(Ok(self.show.document().clone()));
+            }
+            Msg::PreviewRenumber(spec, reply) => {
+                // Pure: the model plans without mutating (GAP-E4); a collision is the same
+                // Take ID conflict the edit would answer.
+                let _ = reply.send(self.show.preview_renumber(spec).map_err(Into::into));
             }
             Msg::Edit(edit, reply) => {
                 let _ = reply.send(self.edit(edit).await);
