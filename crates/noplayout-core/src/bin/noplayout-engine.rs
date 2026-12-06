@@ -271,11 +271,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let server_stop = Arc::new(Notify::new());
     // The private loopback origin serves the user routes behind the document's access token
     // (ADR 0125 §8); the policy follows the settings document once it is loaded.
-    let private_policy = Arc::new(std::sync::RwLock::new(Server {
-        port: 0,
-        scope: Scope::Localhost,
-        access_token: None,
-    }));
+    let private_policy = Arc::new(std::sync::RwLock::new(starting_private_policy()));
     let internal_app = if harness {
         app.clone()
     } else {
@@ -447,6 +443,17 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The private origin's policy until the settings document arrives: loopback only and a random
+/// token nobody holds, so only the launch token admits the user routes in that window (R-E
+/// finding 12). The document's policy replaces it right after settings startup.
+fn starting_private_policy() -> Server {
+    Server {
+        port: 0,
+        scope: Scope::Localhost,
+        access_token: Some(noplayout_core::new_token()),
+    }
+}
+
 /// Resolves on Ctrl+C, and on Unix also on SIGTERM (what launchd and systemd send). If a
 /// handler can't be installed, that source never fires instead of stopping the engine at once.
 async fn terminate_signal() -> &'static str {
@@ -515,5 +522,17 @@ mod tests {
         assert!(parse_args(args(&["--port"])).is_err());
         assert!(parse_args(args(&["--port", "x"])).is_err());
         assert!(parse_args(args(&["--bogus"])).is_err());
+    }
+
+    /// R-E finding 12: until the settings document arrives, the private origin's user routes
+    /// admit the launch token only: the starting policy carries a random, unguessable token.
+    #[test]
+    fn starting_private_policy_has_a_random_token() {
+        let a = starting_private_policy();
+        let b = starting_private_policy();
+        assert_eq!(a.scope, Scope::Localhost);
+        let token = a.access_token.as_deref().expect("a token");
+        assert!(token.len() >= 16, "{}", token.len());
+        assert_ne!(a.access_token, b.access_token, "random per call");
     }
 }

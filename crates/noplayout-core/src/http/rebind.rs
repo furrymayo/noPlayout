@@ -68,15 +68,16 @@ pub enum ListenerStatus {
 const SUGGEST_PROBE_SPAN: u16 = 200;
 
 /// The next free port above `config.port` for the same scope: probed by binding and released
-/// at once, never kept. `None` when nothing within the span binds.
+/// at once, never kept. `None` when nothing within the span binds. "This computer only" probes
+/// both loopback sides, as the real bind does (`localhost_set`; R-E finding 11).
 pub async fn suggest_port(config: &Server) -> Option<u16> {
     let mut port = config.port;
     for _ in 0..SUGGEST_PROBE_SPAN {
         port = port.checked_add(1)?;
         let ok = if local(config.scope) {
-            tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-                .await
-                .is_ok()
+            let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await;
+            let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await;
+            localhost_set(v4, v6).is_ok()
         } else {
             tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
                 .await
@@ -663,6 +664,35 @@ mod tests {
         server.shutdown().await;
         assert_eq!(*status.borrow(), ListenerStatus::Starting);
         drop(holder);
+    }
+
+    /// R-E finding 11: for "This computer only" the suggestion must bind on `::1` too, so a
+    /// port whose IPv6 side is taken is skipped.
+    #[tokio::test]
+    async fn suggest_port_skips_a_port_whose_ipv6_loopback_side_is_taken() {
+        let holder = match tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).await {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("no IPv6 loopback here ({e}); nothing to probe");
+                return;
+            }
+        };
+        let taken = holder.local_addr().unwrap().port();
+        let config = Server {
+            port: taken - 1,
+            scope: Scope::Localhost,
+            access_token: None,
+        };
+        let suggested = suggest_port(&config).await.expect("a free port");
+        assert_ne!(suggested, taken, "suggested a port whose ::1 side is held");
+        assert!(suggested > taken - 1);
+        let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, suggested)).await;
+        let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, suggested)).await;
+        assert!(
+            v4.is_ok() && v6.is_ok(),
+            "the suggestion binds on both sides"
+        );
+        drop((v4, v6, holder));
     }
 
     /// R1-4: "This computer only" survives a host without IPv6.
