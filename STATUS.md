@@ -109,6 +109,15 @@ page `Register` carries no protocol number and a stale host runs silently); budg
 graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). The timing path
 is untouched (no hunk in `noplayout-frames`, `cef_host.rs` or the output's per-frame code).
 
+**PR #12 CI fixes (`m4/fix-ci-1`):** `conformance/weather` failed only in the preview page: an
+on-air slot there was `display: none`, so lottie's SVG text measured a 0×0 box and set a NaN
+transform (a console error, a misrender). The preview now hides on-air instances with
+`visibility: hidden; opacity: 0` (layout kept, nothing painted; ADR 0124 amendment); vitest
+asserts it and the weather case passes on this Mac. The Windows unit flake (`list_shows()`
+without a just-saved show) was a real race: "new show" / "save as" answered before the file
+write had landed; the actor now waits for that write before replying, and a gated-fs test
+holds the fsync so an early answer fails on every platform.
+
 Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
 `TODO(M4-E)`. APIs, RossTalk, UI and the mini acceptance runs are later packages.
 
