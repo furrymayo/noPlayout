@@ -402,6 +402,9 @@ impl Rundown {
         let mut candidate = self.document.clone();
         let mut inserted_items = vec![];
         let mut take_id_remap = vec![];
+        // Where a batch landed in the candidate, so validation paths can name the caller's
+        // `items[i]` rather than the candidate's index.
+        let mut batch: Option<(usize, usize)> = None;
         match edit {
             Edit::Renumber(spec) => {
                 let preview = super::numbering::plan(&candidate, spec)?;
@@ -431,15 +434,16 @@ impl Rundown {
                 let mut keep = Vec::with_capacity(items.len());
                 // Reserve every free original before assigning a remap, otherwise a
                 // conflict early in the batch steals a later item's free number.
-                for item in &items {
+                for (i, item) in items.iter().enumerate() {
                     if !(1..=MAX_TAKE_ID).contains(&item.take_id) {
                         return Err(ShowError::Invalid(vec![ValidationError {
-                            path: "items.takeId".into(),
+                            path: format!("items[{i}].takeId"),
                             message: "Use a whole number from 1 to 9999.".into(),
                         }]));
                     }
                     keep.push(allocator.used.insert(item.take_id));
                 }
+                batch = Some((index, items.len()));
                 let mut pasted = Vec::with_capacity(items.len());
                 for (mut item, keep) in items.into_iter().zip(keep) {
                     if !keep {
@@ -477,6 +481,7 @@ impl Rundown {
                 let mut allocator = Allocator::new(&candidate.items);
                 let mut above = index.checked_sub(1).map(|i| candidate.items[i].take_id);
                 let mut added = Vec::with_capacity(items.len());
+                batch = Some((index, items.len()));
                 for draft in items {
                     let number = allocator.assign(above, rule)?;
                     let item = draft.into_item(number, position.group_id);
@@ -491,14 +496,26 @@ impl Rundown {
                 position,
             } => {
                 let index = insertion_index(&candidate, position)?;
-                let mut holders: HashMap<u16, &RundownItem> =
+                // Batch-internal duplicates first: a TakeIdTaken must name a holder that is
+                // in the show, and the other new item is not.
+                let mut seen = HashSet::new();
+                for (i, item) in items.iter().enumerate() {
+                    if !seen.insert(item.take_id) {
+                        return Err(ShowError::Invalid(vec![ValidationError {
+                            path: format!("items[{i}].takeId"),
+                            message: "Duplicate Take ID.".into(),
+                        }]));
+                    }
+                }
+                let holders: HashMap<u16, &RundownItem> =
                     candidate.items.iter().map(|i| (i.take_id, i)).collect();
                 let allocator = Allocator::new(&candidate.items);
                 for item in &items {
-                    if let Some(holder) = holders.insert(item.take_id, item) {
+                    if let Some(holder) = holders.get(&item.take_id) {
                         return Err(taken(holder, allocator.next_free()));
                     }
                 }
+                batch = Some((index, items.len()));
                 for item in &mut items {
                     item.group_id = position.group_id;
                     inserted_items.push(item.id);
@@ -606,7 +623,7 @@ impl Rundown {
                 candidate.items[index].take_id = take_id;
             }
         }
-        validate(&candidate)?;
+        validate(&candidate).map_err(|e| rebase_batch_paths(e, batch))?;
         let kind = if candidate == self.document {
             ChangeKind::Noop
         } else {
@@ -646,6 +663,28 @@ impl Rundown {
     }
 }
 
+/// Content errors on a freshly inserted batch report the caller's `items[i]` index.
+fn rebase_batch_paths(error: ShowError, batch: Option<(usize, usize)>) -> ShowError {
+    let (errors, start, count) = match (error, batch) {
+        (ShowError::Invalid(errors), Some((start, count))) => (errors, start, count),
+        (error, _) => return error,
+    };
+    ShowError::Invalid(
+        errors
+            .into_iter()
+            .map(|mut e| {
+                if let Some(rest) = e.path.strip_prefix("items[")
+                    && let Some((index, tail)) = rest.split_once(']')
+                    && let Ok(index) = index.parse::<usize>()
+                    && (start..start + count).contains(&index)
+                {
+                    e.path = format!("items[{}]{tail}", index - start);
+                }
+                e
+            })
+            .collect(),
+    )
+}
 fn validate(show: &Show) -> Result<(), ShowError> {
     let errors = show.validate();
     if errors.is_empty() {

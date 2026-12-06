@@ -64,7 +64,11 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    new ids and the destination group replace source identities/membership. All other item
    content is preserved. Existing destination keys never follow a copied item's remap.
    The change returns remapped pairs in input order and the exact UI toast, e.g.
-   `3 pasted items got new Take IDs: 2 → 16, 3 → 17, 10 → 18`.
+   `3 pasted items got new Take IDs: 2 → 16, 3 → 17, 10 → 18`. `TakeIdTaken` always names an
+   item that is in the show: an exact insert whose batch repeats a number is refused first as
+   `Invalid` at `items[i].takeId` (`Duplicate Take ID.`), and content or range errors on added,
+   inserted or pasted items use the caller's batch index `items[i]…`, not the position the
+   item would have had in the document.
 7. **Renumber and swap.** A preview computes all assignments and `New Take IDs: 10–15` without
    mutation. Start/step are 1–9999. Group-only renumber is continuous and must not collide with
    untouched items. Whole-show renumber is continuous or groups spaced by tens/hundreds:

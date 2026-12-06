@@ -361,3 +361,67 @@ fn undo_journal_stays_inside_the_byte_budget_on_a_realistic_show() {
     assert!(r.undo().is_none());
     assert_eq!(r.document().name, format!("{}", 249 - depth));
 }
+
+fn invalid_paths(err: ShowError) -> Vec<String> {
+    match err {
+        ShowError::Invalid(errors) => errors.into_iter().map(|e| e.path).collect(),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+}
+
+#[test]
+fn batch_errors_use_the_callers_item_index_and_never_name_a_holder_outside_the_show() {
+    let mut r = model([1]);
+    let before = r.document().clone();
+    // Batch-internal duplicates are refused with the batch index, not as TakeIdTaken by an
+    // item that is not in the show.
+    let err = r
+        .apply(Edit::Insert {
+            items: vec![item(2), item(2)],
+            position: Position::end(None),
+        })
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ShowError::Invalid(vec![ValidationError {
+            path: "items[1].takeId".into(),
+            message: "Duplicate Take ID.".into(),
+        }])
+    );
+    // Content errors report the input batch index (candidate index would be one higher).
+    let mut bad = draft();
+    bad.target.layer = 999;
+    let err = r
+        .apply(Edit::Add {
+            items: vec![draft(), bad],
+            position: Position::end(None),
+            rule: AssignmentRule::HighestPlusOne,
+        })
+        .unwrap_err();
+    assert_eq!(invalid_paths(err), ["items[1].target.layer"]);
+    let mut bad = item(5);
+    bad.target.layer = 999;
+    let err = r
+        .apply(Edit::Insert {
+            items: vec![bad.clone()],
+            position: Position::end(None),
+        })
+        .unwrap_err();
+    assert_eq!(invalid_paths(err), ["items[0].target.layer"]);
+    let err = r
+        .apply(Edit::Paste {
+            items: vec![item(5), item(0)],
+            position: Position::end(None),
+        })
+        .unwrap_err();
+    assert_eq!(invalid_paths(err), ["items[1].takeId"]);
+    let err = r
+        .apply(Edit::Paste {
+            items: vec![item(5), bad],
+            position: Position::end(None),
+        })
+        .unwrap_err();
+    assert_eq!(invalid_paths(err), ["items[1].target.layer"]);
+    assert_eq!(r.document(), &before);
+    assert_eq!(r.history_depths(), (0, 0));
+}
