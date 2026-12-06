@@ -2,6 +2,9 @@
 //! loopback-only internal routes (E-034: they need the per-launch token), and the M2 output
 //! routes: the monitor WebSocket, NDI "Check again", the test pattern and its embedded package.
 
+mod rebind;
+pub use rebind::{ListenerApplied, RebindableServer, RouterPublisher};
+
 use crate::TOKEN_HEADER;
 use crate::health::{Health, HealthState};
 use axum::extract::{ConnectInfo, Query, State};
@@ -35,10 +38,45 @@ pub struct ApiState {
 }
 
 pub fn router(state: Arc<ApiState>) -> Router {
+    base_router(state.clone()).route("/api/v1/health", get(health).with_state(state))
+}
+
+/// Full control surface with live startup/recovery status. The one-time publication lets
+/// harness host traffic start before settings recovery without exposing a partial document.
+pub fn router_with_settings(
+    state: Arc<ApiState>,
+    settings: Arc<std::sync::OnceLock<crate::settings::SettingsHandle>>,
+) -> Router {
+    let health_state = state.health.clone();
+    let slot = settings.clone();
+    base_router(state)
+        .route(
+            "/api/v1/health",
+            get(move || {
+                let health = health_state.clone();
+                let slot = slot.clone();
+                async move {
+                    let mut view =
+                        serde_json::to_value(health.snapshot()).expect("health serialize");
+                    view["settings"] = slot
+                        .get()
+                        .map(|h| {
+                            serde_json::to_value(h.snapshot().status)
+                                .expect("settings status serialize")
+                        })
+                        .unwrap_or(serde_json::Value::Null);
+                    Json(view)
+                }
+            }),
+        )
+        .merge(crate::settings::pending_routes(settings))
+}
+
+fn base_router(state: Arc<ApiState>) -> Router {
     Router::new()
-        .route("/api/v1/health", get(health))
         .route("/library/{hash}/{*asset}", get(library_asset))
         .route("/host/{*asset}", get(host_asset))
+        .route("/out/{channel}/preview", get(preview_page))
         .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
         .route("/ws/host/{channel}", get(host_ws))
         .route("/ws/monitor/{channel}/{source}", get(monitor_ws))
@@ -53,6 +91,30 @@ pub fn router(state: Arc<ApiState>) -> Router {
 #[derive(Debug, Default, serde::Deserialize)]
 struct TokenQuery {
     token: Option<String>,
+}
+
+/// `/out/<channel>/preview` (PLAN §2.10.2 role page; ADR 0124 §2): the host runtime in role
+/// `preview`, which the standby renderer's preview browser loads. Served as a redirect to the
+/// built `renderer.html` so its relative assets resolve under `/host/`; a page that lands here
+/// registers token-less as a mirror (§2.14), never with authority. The other `/out/` roles are
+/// M3's (D-031). An unknown channel is 404.
+// TODO(M4-E): this route sits on the base router with no scope check, which is right on the
+// private renderer origin; package E's public bind (ADR 0121) decides whether `/out/` is public
+// and under the §2.12 access scope (STATUS.md).
+async fn preview_page(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(channel): axum::extract::Path<String>,
+) -> Result<axum::response::Redirect, StatusCode> {
+    let known = state
+        .hostbus
+        .as_ref()
+        .is_some_and(|bus| bus.channel(&channel).is_some());
+    if !known || !channel.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(axum::response::Redirect::temporary(&format!(
+        "/host/renderer.html?channel={channel}&role=preview"
+    )))
 }
 
 async fn monitor_ws(
@@ -203,6 +265,7 @@ async fn host_ws(
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> Result<axum::response::Response, StatusCode> {
     let bus = state.hostbus.clone().ok_or(StatusCode::NOT_FOUND)?;
+    bus.channel(&channel).ok_or(StatusCode::NOT_FOUND)?;
     Ok(ws
         .max_message_size(noplayout_proto::MAX_FRAME)
         .on_upgrade(move |socket| bus.serve_socket(channel, peer, socket)))
@@ -479,7 +542,15 @@ pub async fn serve(
     state: Arc<ApiState>,
     stop: Arc<Notify>,
 ) -> std::io::Result<()> {
-    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    serve_router(listener, router(state), stop).await
+}
+
+pub async fn serve_router(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    stop: Arc<Notify>,
+) -> std::io::Result<()> {
+    let app = router.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move { stop.notified().await })
         .await

@@ -4,9 +4,9 @@
 //! schemas do. `POST /api/v1/outputs/test-pattern {"on": bool}` loads and plays it on the
 //! reserved top layer through the host bus, the same path a rundown take uses (CEF → convert →
 //! NDI), and disposes it on `off`. The rundown is untouched: the pattern is one more instance
-//! on a layer nothing else uses.
-//
-// TODO(M4): the rundown must refuse `LAYER` as an item target (STATUS.md, "M2 (in progress)").
+//! on a layer nothing else uses. The rundown never targets it: the show model refuses layer
+//! 999 for items (`channelspec::MAX_LAYERS`), and the playout engine refuses it for cue
+//! overrides, OGraf Server API instances and clears (ADR 0123 §7).
 
 use crate::hostbus::HostBus;
 use crate::hostbus::state::{CmdError, Command, Target};

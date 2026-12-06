@@ -51,6 +51,80 @@ impl ChildHealth {
     }
 }
 
+/// The Health "Recovery" block's data for one channel (UI.md §6, PLAN §7 M4 task 6, ADR 0124
+/// §5): the standby's state, each live instance's journal length (the cold-restore cost) and
+/// the lag of each CEF page. Built by the channel supervisor from the host-bus `inspect` view
+/// (journal lengths are counted there, never cloned) and published once per tick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryHealth {
+    pub standby: StandbyHealth,
+    pub instances: Vec<InstanceRecovery>,
+    pub pages: Vec<PageLag>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandbyHealth {
+    pub state: StandbyState,
+    /// §2.13.3a eligibility (`exact`, `ready-inexact`, `not-ready`); the detail behind `ready`.
+    pub eligibility: crate::recovery::StandbyEligibility,
+    /// Failed standby launches since the last one that succeeded (0 after a success). With
+    /// `state: failed` this is the attempt count the UI shows; the supervisor retries on every
+    /// heartbeat and the state stays `failed` until a launch succeeds (ADR 0124 §5).
+    #[serde(default)]
+    pub launch_failures: u32,
+}
+
+/// UI.md §2.9 standby light, as the engine knows it: `ready` (promotable, exact or not),
+/// `rebuilding` (starting, replaying, or not yet eligible), `off` (`NOPLAYOUT_STANDBY=0`),
+/// `failed` (a standby launch failed and none has succeeded since; sticky, with the count).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StandbyState {
+    Ready,
+    Rebuilding,
+    Off,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceRecovery {
+    pub instance_id: String,
+    pub generation: u64,
+    pub layer: u32,
+    pub cued: bool,
+    /// Journal entries a cold restore replays (UI.md §6 "1,284 actions").
+    pub journal_len: usize,
+}
+
+/// Which CEF page a lag row describes (UI.md §6 "Page lag: program · standby · preview").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PageKind {
+    ProgramActive,
+    ProgramStandby,
+    Preview,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageLag {
+    pub page: PageKind,
+    /// The renderer incarnation hosting the page (program pages; a preview registers without).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inc: Option<u64>,
+    /// Milliseconds since the page's last `Beat` (or its registration; §2.13.1 K3a reads it).
+    pub since_last_ms: u64,
+    /// The page's own `lagMs` from its last beat: receipt time minus the action's `ts`
+    /// (§4.3); `None` before the first beat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lag_ms: Option<f64>,
+    /// How many seqs the page's `lastAppliedSeq` is behind the bus's newest dispatched seq.
+    pub behind_seq: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineHealth {
     /// Always `running` when the engine answers.
@@ -77,6 +151,82 @@ pub struct Health {
     /// Per-channel format, frame counters, NDI senders and test pattern (M2-D5).
     #[serde(default)]
     pub channels: Vec<crate::outputs::ChannelHealth>,
+    /// The playout engine: open show, autosave, restore offer, journal lengths (M4-D1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playout: Option<PlayoutHealth>,
+}
+
+/// The `playout` block (ADR 0122 §2/§5, ADR 0123 §14). Recovery presentation (standby state,
+/// per-page lag) is the supervisor's, not here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutHealth {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<PlayoutShowHealth>,
+    #[serde(default)]
+    pub autosave: PlayoutAutosaveHealth,
+    #[serde(default)]
+    pub restore_offer_pending: bool,
+    /// The last show could not be opened at start; the file was left untouched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_show_file: Option<RefusedShowFile>,
+    /// On-air instances with their journal length and the §2.13.2 warning above 50,000.
+    #[serde(default)]
+    pub instances: Vec<PlayoutInstanceHealth>,
+    /// Take IDs asked for that no item has (UI.md §2.7), newest last.
+    #[serde(default)]
+    pub unknown_take_ids: Vec<UnknownTakeId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutShowHealth {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutAutosaveHealth {
+    /// `saved`, `saving` or `failing`.
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedShowFile {
+    /// The file name only, never a path.
+    pub file: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayoutInstanceHealth {
+    pub channel: String,
+    pub layer: u32,
+    pub name: String,
+    pub journal_len: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnknownTakeId {
+    pub take_id: u16,
+    pub at_utc_ms: u64,
+}
+
+#[derive(Debug, Clone)]
+struct ProcessScope {
+    renderer: Arc<RwLock<ChildHealth>>,
+    output: Arc<RwLock<ChildHealth>>,
+    standby: Arc<RwLock<Option<ChildHealth>>>,
+    supervisor: Arc<RwLock<Option<serde_json::Value>>>,
+    recovery: Arc<RwLock<Option<RecoveryHealth>>>,
 }
 
 /// Shared, cheaply cloned health state. Writers hold the lock only to copy small values.
@@ -87,7 +237,11 @@ pub struct HealthState {
     output: Arc<RwLock<ChildHealth>>,
     standby: Arc<RwLock<Option<ChildHealth>>>,
     supervisor: Arc<RwLock<Option<serde_json::Value>>>,
+    /// The channel's Recovery block (ADR 0124 §5), published by its supervisor.
+    recovery: Arc<RwLock<Option<RecoveryHealth>>>,
     outputs: Arc<RwLock<crate::outputs::OutputsHealth>>,
+    scopes: Arc<RwLock<std::collections::BTreeMap<String, ProcessScope>>>,
+    playout: Arc<RwLock<Option<PlayoutHealth>>>,
 }
 
 impl Default for HealthState {
@@ -104,7 +258,10 @@ impl HealthState {
             output: Arc::new(RwLock::new(ChildHealth::starting())),
             standby: Arc::new(RwLock::new(None)),
             supervisor: Arc::new(RwLock::new(None)),
+            recovery: Arc::new(RwLock::new(None)),
             outputs: Arc::new(RwLock::new(Default::default())),
+            scopes: Arc::new(RwLock::new(Default::default())),
+            playout: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -130,6 +287,67 @@ impl HealthState {
     /// process reports anything.
     pub fn add_channel(&self, c: crate::outputs::ChannelOutputs) {
         self.outputs_mut(|o| o.add_channel(c));
+    }
+
+    /// Legacy top-level process fields belong to channel 1. Other supervisors share the
+    /// channel output table, but never overwrite channel 1's recovery view.
+    pub fn channel_scope(&self, id: &str) -> Self {
+        let scoped = if id == "1" {
+            self.clone()
+        } else {
+            Self {
+                outputs: self.outputs.clone(),
+                scopes: self.scopes.clone(),
+                playout: self.playout.clone(),
+                ..Self::new()
+            }
+        };
+        self.scopes
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                id.into(),
+                ProcessScope {
+                    renderer: scoped.renderer.clone(),
+                    output: scoped.output.clone(),
+                    standby: scoped.standby.clone(),
+                    supervisor: scoped.supervisor.clone(),
+                    recovery: scoped.recovery.clone(),
+                },
+            );
+        scoped
+    }
+
+    pub fn remove_channel(&self, id: &str) {
+        self.outputs_mut(|o| o.remove_channel(id));
+        self.scopes
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(id);
+        if id == "1" {
+            update(&self.renderer, |h| *h = ChildHealth::starting());
+            update(&self.output, |h| *h = ChildHealth::starting());
+            *self.standby.write().unwrap_or_else(|p| p.into_inner()) = None;
+            *self.supervisor.write().unwrap_or_else(|p| p.into_inner()) = None;
+            *self.recovery.write().unwrap_or_else(|p| p.into_inner()) = None;
+        }
+    }
+
+    /// The supervisor publishes its channel's Recovery block here (ADR 0124 §5).
+    pub fn publish_recovery(&self, r: RecoveryHealth) {
+        match self.recovery.write() {
+            Ok(mut s) => *s = Some(r),
+            Err(p) => *p.into_inner() = Some(r),
+        }
+    }
+
+    pub fn configure_channel(&self, id: &str, name: &str, config: noplayout_proto::OutputConfig) {
+        self.outputs_mut(|o| {
+            if let Some(c) = o.channel_mut(id) {
+                c.set_name(name);
+                c.set_config(config);
+            }
+        });
     }
 
     /// The output process's `Event::NdiRuntime` (M2-D4).
@@ -183,11 +401,34 @@ impl HealthState {
         self.output.clone()
     }
 
+    /// The playout actor publishes its block here on every change (M4-D1).
+    pub fn publish_playout(&self, v: PlayoutHealth) {
+        match self.playout.write() {
+            Ok(mut p) => *p = Some(v),
+            Err(p) => *p.into_inner() = Some(v),
+        }
+    }
+
     pub fn snapshot(&self) -> Health {
         let read = |slot: &Arc<RwLock<ChildHealth>>| match slot.read() {
             Ok(h) => h.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         };
+        let mut channels = self.outputs(|o| o.channels(Instant::now()));
+        let scopes = self.scopes.read().unwrap_or_else(|p| p.into_inner());
+        for ch in &mut channels {
+            if let Some(s) = scopes.get(&ch.id) {
+                ch.renderer = Some(read(&s.renderer));
+                ch.output = Some(read(&s.output));
+                ch.standby = s.standby.read().unwrap_or_else(|p| p.into_inner()).clone();
+                ch.supervisor = s
+                    .supervisor
+                    .read()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .clone();
+                ch.recovery = s.recovery.read().unwrap_or_else(|p| p.into_inner()).clone();
+            }
+        }
         Health {
             engine: EngineHealth {
                 state: "running".into(),
@@ -206,7 +447,12 @@ impl HealthState {
                 Err(p) => p.into_inner().clone(),
             },
             ndi: self.outputs(|o| o.ndi()),
-            channels: self.outputs(|o| o.channels(Instant::now())),
+            channels,
+            playout: self
+                .playout
+                .read()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
         }
     }
 }
@@ -222,6 +468,38 @@ pub fn update(slot: &Arc<RwLock<ChildHealth>>, f: impl FnOnce(&mut ChildHealth))
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_health_names_order_and_removal_follow_specs() {
+        let h = HealthState::new();
+        let mut c = crate::outputs::ChannelOutputs::new(
+            "2",
+            noplayout_proto::Format::HD1080P5994,
+            crate::outputs::output_config("2", |_| None),
+        );
+        c.set_name("Video Board");
+        h.add_channel(c);
+        h.add_channel(crate::outputs::ChannelOutputs::new(
+            "1",
+            noplayout_proto::Format::HD1080P5994,
+            crate::outputs::output_config("1", |_| None),
+        ));
+        assert_eq!(
+            h.snapshot()
+                .channels
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["1", "2"]
+        );
+        assert_eq!(h.channel_name("2").as_deref(), Some("Video Board"));
+        let other = h.channel_scope("2");
+        update(&other.output(), |v| v.pid = Some(42));
+        assert_eq!(h.snapshot().output.pid, None);
+        h.remove_channel("2");
+        assert_eq!(h.snapshot().channels.len(), 1);
+        assert_eq!(h.channel_name("2"), None);
+    }
 
     #[test]
     fn snapshot_serialises_with_snake_case_states() {

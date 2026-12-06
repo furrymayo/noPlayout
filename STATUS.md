@@ -1,8 +1,118 @@
 # noPlayout status
 
-**Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
+**Milestone:** M4 (in progress, card t_d0d66944, branch `m4/playout`). M1 and M2 are merged (PR #2, #7). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
-## M2 (in progress)
+## M4 (in progress)
+
+Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
+controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:
+settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`), multi-channel engine
+(`m4/c0-channels`), then playout, APIs, RossTalk, UI, show script and the mini acceptance runs. Shared ids and
+types: ADR 0108 (`channelspec::ChannelSpec`, channel ids `"1"`–`"4"`). Build tier: Codex gpt-6.1-sol for the
+work packages (Anthropic week ≥ 80 %, Caleb's 2026-11-11 rule), frontier design and review.
+
+**I1 integration (t_613c05f1, `m4/integrate-1`; pending parent frontier review):** A `2e7182a`, B `70d9fe1`,
+C0 `1bebe53`, and main through `4059148` are merge-committed, in that order. All foreground
+gates passed after each merge. M4 ADRs renumbered to **0115–0120**; every old-number reference
+in docs/crates/STATUS/PLAN removed. PR #13 is deliberately not merged.
+
+`ManagerChannelOps` (ADR 0121) supplies the snapshot mirror, actual-set refresh after failed
+operations, synchronous on-air watch, and idempotent transaction holds. A held remove keeps
+graphics for undo/cold replay; release retires a removed channel's journal. The real settings
+actor/EngineResources test adds channel 2 and refuses an unconfirmed on-air restart with 428.
+The exact M2 harness environment-name list and parser-read coverage test are present.
+
+Ordinary engine launches now open the settings store in the data directory, including defaults,
+last-good/rejected recovery and newer-version hold. Channels and the public listener come from
+that document; `--port` is a harness-only override. A stable process-lifetime loopback-only
+internal listener serves renderer URLs/host routes, independent of public listener rebinds.
+The settings API is mounted; health adds live settings recovery/status, without the document.
+
+Any listed parser input selects harness mode (even if empty): the original CLI-port listener,
+environment channel specs and child launch profile stay in place. Settings recovery still
+opens for other sections; channel/server edits return 409 before persistence/resources change,
+and Reapply cannot replace environment channels. Status includes `harnessMode`. A disabled-only
+RossTalk placeholder refuses enabling it with "RossTalk is not available in this build".
+
+The real-process settings test was run: two channels/six healthy children from the saved file,
+public rebind with old port closed, unchanged child PIDs, then successful pattern load/play and
+two channel-2 monitor JPEGs. The inherited real harness smoke also passed, including Reapply
+preserving all six child PIDs. These are local functional checks, not timing/mini acceptance.
+
+**F1 fixes (round-1 review, settings/HTTP/channels):** a failed output restore no longer retires
+a live channel: a reconfigure during an output back-off is refused as "restarting" and a live
+output that nacks the restore (no NDI runtime) keeps the channel on its old spec; typed
+configure outcomes replace message matching (ADR 0120 §5–6). A committed held removal journals
+its disposes. Faults, superseded-incarnation kills and `NdiCheckAgain` go straight to the
+channel's supervisor instead of queuing behind lifecycle steps (ADR 0119 §1). `ChannelOpError`
+carries a `kind`; refusals log at info; not-running errors say `Channel {id}`; a rename-only
+reconfigure keeps NDI stats. Settings startup never moves or overwrites the operator's file for
+a resource failure and keeps going when `rejected/` cannot be written (ADR 0116); Reapply with
+nothing to do keeps the revision; a slot swap plans adds before removes; removing an on-air
+channel needs the 428 confirmation (wording pending Usopp); `--port` alone selects harness mode
+(ADR 0121 §6/§8); the public gate accepts the launch token from loopback so the app and monitor
+WebSocket work with an access token set (ADR 0115); "This computer only" survives a host without
+IPv6. Left for later: R3-3 (PR #13 reconciliation), R3-4 (mini S7a), R3-8/9, R1-8, R1-11.
+
+**F1 fixes (show model, R2):** `Change` compares items by id and reports `removed_items` and
+`order_changed`. Undo snapshots are structurally shared (`Show.items` holds `Arc<RundownItem>`,
+JSON unchanged): an edit copies only the items it touches, and the journal charges each snapshot
+what it newly owns against a 16 MiB budget beside depth 200 (ADR 0118 §2). On a realistic
+300-item show, 200 single-field edits cost ≈ 3 MB resident (was ≈ 1.3 GB); whole-show renumbers
+keep about 27 entries. `peek_undo/redo` and `preview_undo/redo` let playout refuse an undo that
+would remove an on-air item. Model input/output types carry camelCase serde (ADR 0117 §9; `Edit`
+tagged by `op`); `ShowError` serializes with kind, UI.md message and options. Batch edits report
+the caller's `items[i]` path. Settings store `show::AssignmentRule` (same wire names).
+
+**D1 (show service + playout engine, `m4/d1-playout`; ADRs 0122, 0123):** one `Playout` actor
+owns the open show, its files and the per-channel playout state; `PlayoutHandle` is the only
+API for show edits and playout ops, every method answering `PlayoutError { kind, message }`
+in UI.md words. Shows live in `shows/<uuid>.show.json` (atomic write through the settings fs
+layer; autosave 1 s after the last edit, retried every 5 s on failure with Health `playout.autosave`
+failing; flushed on switch and shutdown; caps 16 MiB / 5,000 items / 200 groups / 256 KiB per
+item's data) with `app-state.json` naming the last show; a refused file opens "Untitled show"
+and is reported, never touched. The on-air journal moved from `shows/dev.onair.jsonl` to
+`shows/<show-uuid>.onair.jsonl` (`HostBus::set_onair_log`); each load records its rundown item,
+so the cold-start restore offer names "10 Scorebug" and its step; accept seeds the channel
+actors and every registered page rebuilds from a fresh `Snapshot`, decline appends disposes.
+Cue preloads (one per channel), TAKE (Update before Play when data changed, cut replace), TAKE &
+ADVANCE, NEXT STEP (refused at the last step), OUT (dispose on the stop's result or after 5 s),
+CLEAR LAYER / ALL (999 left alone), the Take ID routes incl. D-032 (b) actions with schema
+validation (refusals not journalled), live update debounced 150 ms, pending changes with
+update/discard, the undo guard, OGraf Server API instance ops, a `LayersView` watch from the
+bus (per committed change) feeding tally and a `rev`-ordered event stream whose lagging
+subscribers get a snapshot. Tests: real bus actors with a fake page, real files with
+`FaultFs` faults, a 10-step smoke on the Basketball fixture. Round-2 review (17 findings) fixed
+on the branch with one test each (ADR 0122/0123 amendments): caps at the edit boundary,
+pending ends with the instance, Health follows the mirror, one preload per item, no autosave
+spin, write tokens and a waiting flush, restore / CLEAR ALL attempt every channel, journal
+writer joined at exit, size checked before read, stale journal records ended on a later open,
+`expect` on instance ops. **Not here:** HTTP/RossTalk/UI
+on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's configured layer
+count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
+warning (`TODO(M6)`), and anything on the mini.
+
+**D2 (preview browser, §2.14 CEF-page tests, Health recovery data; ADR 0124):** the standby
+renderer hosts the channel's preview browser (`/out/<ch>/preview`, a token-less mirror page that
+draws the cue slot alone over black, D-007) at 30 fps on CEF's own timer; its paints become
+480×270 JPEGs on the monitor socket under credits, at most one per 66 ms. The engine opens it once
+the standby's program page is `Synced`, sends `ClosePreview` before `Role{active}` at a promotion,
+and the preview monitor client gets state frames (`restarting` / `ok` / `unavailable`) for UI.md
+§2.9 "Preview restarting…". In role `preview` the page plays the cued item locally with
+`skipAnimation` so the monitor shows it as it will look on air, reporting none of that copy's
+results. Protocol 6 (a mixed install fails at `Hello`). Health
+`channels[].recovery` carries the standby state and eligibility, each instance's journal length
+and the lag of the three CEF pages. `cef_authority_*` (five `#[ignore]` tests, real CEF) pass on
+the dev Mac after `cargo xtask web` (the engine serves the pages from `web/dist/host`, which
+`cargo xtask bundle` does not rebuild; the harness refuses a dist older than `web/host`, since a
+page `Register` carries no protocol number and a stale host runs silently); budget numbers (release: +120 MB RSS, ≈ +4.5 % of a core with an animating cued
+graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). The timing path
+is untouched (no hunk in `noplayout-frames`, `cef_host.rs` or the output's per-frame code).
+
+Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
+`TODO(M4-E)`. APIs, RossTalk, UI and the mini acceptance runs are later packages.
+
+## M2
 
 **Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:
 Separate Fill & Key keyed correctly in both Shaped and Unshaped on Caleb's switcher, **Shaped stays the
@@ -46,7 +156,8 @@ and bundled, not opened).
 Deliberate limits of part B, each marked in code:
 - `TODO(M4)` `outputs.rs`: the `NOPLAYOUT_NDI*` environment variables stand in for the settings
   store; channel display names are `1`/`main` → "Main", else the id capitalised (ADR 0090 §2).
-- `TODO(M4)` `testpattern.rs`: the rundown must refuse layer 999 (reserved for the pattern).
+- Closed in M4-D1: the rundown refuses layer 999 (show model) and so does the playout engine
+  for cue overrides, API instances and clears (ADR 0123 §7).
 - `TODO(M4)` `health.ts`: the engine's sender state `off` means "configured, not yet reporting"
   (ADR 0090 §3) and reads "Starting…"; a turned-off output (UI.md §6 "Off", receivers "—") and the
   "Outputs start after noPlayout restarts. [ Restart now ]" fallback need the settings store and a
@@ -817,7 +928,7 @@ token route. Every action's `ts.slot` is `{k, epoch}` from the output process's 
 first slot whose deadline is after issue); when no output process is up (it failed to start)
 actions carry no `ts.slot`. Gaps:
 `hang` busy-loops the program page (K3a) and `hang-ui` blocks the CEF UI thread (K4); the
-dev show path stands in for M4's show files (`TODO(M4)`).
+dev show path stood in for M4's show files until M4-D1 moved the journal per show.
 
 Deliberate task-1 boundaries: engine-owned storage must not be edited externally; no global
 concurrent-request memory cap, package GC, crash-left staging cleanup or power-loss durability

@@ -1,7 +1,6 @@
 import { HostRuntime } from './runtime';
 import { browserLoader } from './loader';
-import { HostConnection, type LaunchIdentity } from './connection';
-import type { Role } from './protocol';
+import { HostConnection, pageIdentity, type LaunchIdentity } from './connection';
 
 export { HostRuntime } from './runtime';
 export { GraphicLoader } from './loader';
@@ -15,20 +14,17 @@ declare global {
     v_noplayout: { serverNow: HostRuntime['serverNow'] };
   }
 }
-const search = new URLSearchParams(location.search);
-const roles: Role[] = ['program', 'preview', 'web-program', 'web-fill', 'web-key', 'editor'];
-const role = search.get('role') as Role | null;
-const channel = search.get('channel');
-if (!role || !roles.includes(role) || !channel) throw new Error('Renderer requires channel and role');
+const { channel, role } = pageIdentity(location.search, location.pathname);
 document.documentElement.dataset.role = role;
-// TODO(M3): fill/key presentation filters and public /out routes; see STATUS.md.
+// TODO(M3): fill/key presentation filters and the public /out routes; see STATUS.md.
 const stage = document.getElementById('layers')!;
-const loader = browserLoader(stage);
+const presentation = role === 'preview' ? 'preview' : 'program';
+const loader = browserLoader(stage, presentation);
 let runtime: HostRuntime | undefined;
 const connection = new HostConnection({ channel, role, origin: location.origin,
   onOpen() {
     runtime?.close();
-    runtime = new HostRuntime({ send: (m) => connection.send(m), create: (p) => loader.create(p), now: () => performance.now() });
+    runtime = new HostRuntime({ send: (m) => connection.send(m), create: (p) => loader.create(p), now: () => performance.now(), presentation });
     runtime.startBeats();
   },
   onMessage(message, roundTripMs) { void runtime?.receive(message, roundTripMs).catch(() => connection.send({ type: 'PageError', text: 'Host action dispatch failed' })); },

@@ -261,7 +261,8 @@ fake graphics that misbehave on purpose (slow load, throwing actions, overlappin
 
 ### 2.6 Data model
 
-All files are JSON with `schemaVersion` and are written atomically (§2.11). Ids are UUIDv7 strings.
+All files are JSON with `schemaVersion` and are written atomically (§2.11). Ids are UUIDv7 strings, except channel ids,
+which are slot strings `"1"`…`"4"` (ADR 0108: OGraf `rendererId`, RossTalk framebuffer n = channel n + 1).
 
 ```text
 Settings (per computer) { schemaVersion, server {port=8686, scope: anyone|lan|localhost, accessToken?}, channels[1..=4] {

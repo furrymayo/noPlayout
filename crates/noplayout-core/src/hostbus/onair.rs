@@ -97,6 +97,8 @@ pub struct RestoredInstance {
     pub load_ts: Ts,
     pub journal: Vec<(JournalEntry, Option<PageResult>)>,
     pub checkpoint: Option<CheckpointRec>,
+    /// The rundown item the load came from, when it did (ADR 0122 §5).
+    pub origin: Option<super::state::LoadOrigin>,
 }
 
 /// Rebuild the live instances from a journal file. A torn last line (power loss mid-write) is
@@ -134,6 +136,7 @@ pub fn read(path: &Path) -> std::io::Result<Vec<RestoredInstance>> {
                 render_characteristics,
                 seq,
                 ts,
+                origin,
             } => {
                 live.insert(
                     instance_id.clone(),
@@ -150,6 +153,7 @@ pub fn read(path: &Path) -> std::io::Result<Vec<RestoredInstance>> {
                         load_ts: ts,
                         journal: vec![],
                         checkpoint: None,
+                        origin,
                     },
                 );
             }

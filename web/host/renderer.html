@@ -7,6 +7,8 @@
     <style>
       html, body, #layers { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
       #layers { position: absolute; inset: 0; }
+      /* Preview: the cued item alone over black (D-007, ADR 0124); the app draws "Nothing cued". */
+      html[data-role="preview"] body { background: #000; }
     </style>
   </head>
   <body>

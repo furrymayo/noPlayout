@@ -268,6 +268,18 @@ pub struct ChannelHealth {
     pub frames: FramesHealth,
     pub ndi: ChannelNdiHealth,
     pub test_pattern: bool,
+    /// Exact process scope, populated by HealthState rather than copied from channel 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renderer: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supervisor: Option<serde_json::Value>,
+    /// The Health Recovery block (UI.md §6; ADR 0124 §5), from the channel's supervisor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<crate::health::RecoveryHealth>,
 }
 
 fn kind(k: SenderKind) -> SenderKindHealth {
@@ -314,6 +326,20 @@ impl ChannelOutputs {
             last_drop_utc_ms: None,
             test_pattern: false,
         }
+    }
+
+    pub fn set_name(&mut self, name: &str) {
+        self.name = name.to_owned();
+    }
+
+    /// A changed output config starts the sender set over, so its stats start over too; a
+    /// rename-only reconfigure re-applies the same config and keeps them (R3-11).
+    pub fn set_config(&mut self, config: OutputConfig) {
+        if self.config != config {
+            self.stats = None;
+            self.rate_fps = 0.0;
+        }
+        self.config = config;
     }
 
     pub fn id(&self) -> &str {
@@ -453,6 +479,11 @@ impl ChannelOutputs {
                 senders: self.senders(),
             },
             test_pattern: self.test_pattern,
+            renderer: None,
+            output: None,
+            standby: None,
+            supervisor: None,
+            recovery: None,
         }
     }
 }
@@ -468,6 +499,11 @@ impl OutputsHealth {
     pub fn add_channel(&mut self, c: ChannelOutputs) {
         self.channels.retain(|x| x.id != c.id);
         self.channels.push(c);
+        self.channels.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+
+    pub fn remove_channel(&mut self, id: &str) {
+        self.channels.retain(|c| c.id != id);
     }
 
     pub fn channel(&self, id: &str) -> Option<&ChannelOutputs> {
@@ -689,6 +725,30 @@ mod tests {
         let t4 = t3 + Duration::from_secs(1);
         c.apply_stats(stats(30, 0, 0, vec![]), t4, 5_000);
         assert_eq!(c.health(t4).frames.rate_fps, 0.0);
+    }
+
+    /// R3-11: a rename-only reconfigure re-applies the same output config; the NDI stats and
+    /// rate survive it. A real config change still resets them.
+    #[test]
+    fn same_config_keeps_stats_but_a_changed_config_resets_them() {
+        let config = output_config("1", env(&[]));
+        let mut c = ChannelOutputs::new("1", Format::HD1080P5994, config.clone());
+        let t0 = Instant::now();
+        c.apply_stats(stats(1000, 0, 0, vec![]), t0, 1_000);
+        let t1 = t0 + Duration::from_secs(1);
+        c.apply_stats(stats(1060, 0, 0, vec![]), t1, 2_000);
+        assert_eq!(c.health(t1).frames.rate_fps, 60.0);
+        c.set_name("Video Board");
+        c.set_config(config.clone());
+        assert_eq!(
+            c.health(t1).frames.rate_fps,
+            60.0,
+            "same config: stats kept"
+        );
+        let mut changed = config;
+        changed.ndi.as_mut().unwrap().name = "Other".into();
+        c.set_config(changed);
+        assert_eq!(c.health(t1).frames.rate_fps, 0.0, "new config: stats reset");
     }
 
     #[test]

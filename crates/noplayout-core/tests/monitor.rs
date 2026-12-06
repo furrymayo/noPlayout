@@ -6,7 +6,7 @@ use futures_util::{SinkExt, StreamExt};
 use interprocess::local_socket::tokio::{Stream, prelude::*};
 use noplayout_core::health::HealthState;
 use noplayout_core::http::{self, ApiState};
-use noplayout_core::monitor::{Hub, NEXT, NO_SIGNAL, Tap};
+use noplayout_core::monitor::{Hub, NEXT, NO_SIGNAL, PreviewState, Tap};
 use noplayout_proto::{self as proto, MonitorDown, MonitorFrame, MonitorSource, MonitorUp};
 use std::sync::Arc;
 use std::time::Duration;
@@ -158,6 +158,31 @@ async fn frames_reach_the_client_and_credits_come_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn removing_channel_closes_a_monitor_client_that_never_returns_its_credit() {
+    let hub = Hub::new();
+    let tap = hub.listen("2").unwrap();
+    tap.expect_token("launch-token".into());
+    let (port, stop) = server(hub.clone()).await;
+    let child = Child::connect(&tap, "launch-token", MonitorSource::Program).await;
+    let mut client = ws(port, "/ws/monitor/2/program", Some(TOKEN))
+        .await
+        .unwrap();
+    child.frame(1).await;
+    assert_eq!(child.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert!(matches!(
+        next(&mut client, Duration::from_secs(5)).await,
+        Some(Message::Binary(_))
+    ));
+    hub.remove_channel("2");
+    let closed = next(&mut client, Duration::from_secs(2)).await;
+    assert!(
+        matches!(closed, Some(Message::Close(_))),
+        "removed monitor client still owns its socket: {closed:?}"
+    );
+    stop.notify_one();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_slow_client_never_stalls_the_child_and_gets_the_newest_frame() {
     let hub = Hub::new();
     let tap = hub.listen("1").unwrap();
@@ -197,19 +222,19 @@ async fn no_signal_after_a_second_without_a_frame_and_preview_has_a_route() {
     let tap = hub.listen("1").unwrap();
     tap.expect_token("launch-token".into());
     let (port, stop) = server(hub).await;
-    // Preview: route and plumbing, no source yet (TODO(M3)).
+    // Preview (ADR 0124 §3): before any standby hosts a preview the client gets the state
+    // frame `restarting`, and no `no_signal` on top of it however long it waits.
     let mut preview = ws(port, "/ws/monitor/1/preview", Some(TOKEN))
         .await
         .unwrap();
-    let t0 = std::time::Instant::now();
     assert_eq!(
         next(&mut preview, Duration::from_secs(5)).await.unwrap(),
-        Message::Text(NO_SIGNAL.into())
+        Message::Text(PreviewState::Restarting.frame().into())
     );
-    assert!(
-        t0.elapsed() >= Duration::from_millis(900),
-        "{:?}",
-        t0.elapsed()
+    assert_eq!(
+        next(&mut preview, Duration::from_millis(1500)).await,
+        None,
+        "a restarting preview is not also `no_signal`"
     );
     // Program: a frame, then silence → no_signal once; a new frame resumes.
     let child = Child::connect(&tap, "launch-token", MonitorSource::Program).await;
@@ -237,6 +262,164 @@ async fn no_signal_after_a_second_without_a_frame_and_preview_has_a_route() {
     assert_eq!(
         next(&mut client, Duration::from_secs(5)).await.unwrap(),
         Message::Binary(jpeg(2).into())
+    );
+    stop.notify_one();
+}
+
+/// ADR 0124 §3: the preview client sees the supervisor's states (`restarting`, `unavailable`)
+/// and `ok` when frames flow again; a frame while the standby is off is dropped; the standby
+/// renderer's own launch token is accepted beside the output's on the same socket.
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_client_sees_state_frames_and_frames_turn_the_state_ok() {
+    let hub = Hub::new();
+    let tap = hub.listen("1").unwrap();
+    tap.expect_token("output-token".into());
+    tap.expect_token("renderer-token".into());
+    hub.set_preview_source("1", Some("renderer-token".into()));
+    let (port, stop) = server(hub.clone()).await;
+    let mut client = ws(port, "/ws/monitor/1/preview", Some(TOKEN))
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Restarting.frame().into())
+    );
+    // No standby: unavailable; a stray preview frame is dropped (no credit lost: it is
+    // still answered, and the client sees no picture).
+    hub.set_preview_state("1", PreviewState::Unavailable);
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Unavailable.frame().into())
+    );
+    let renderer = Child::connect(&tap, "renderer-token", MonitorSource::Preview).await;
+    renderer.frame(1).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(next(&mut client, Duration::from_millis(500)).await, None);
+    // A standby is being built, then its preview paints: `ok`, then the frame.
+    hub.set_preview_state("1", PreviewState::Restarting);
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Restarting.frame().into())
+    );
+    renderer.frame(2).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Ok.frame().into())
+    );
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(2).into())
+    );
+    // A cued item at rest paints once: the preview route never says `no_signal` (R-D2 #1).
+    client.send(Message::Text(NEXT.into())).await.unwrap();
+    assert_eq!(
+        next(&mut client, Duration::from_millis(1500)).await,
+        None,
+        "no `no_signal` on the preview route, whatever the silence"
+    );
+    // Promotion: the supervisor says restarting and forgets the source; a frame still in
+    // flight from the promoted renderer is credited but neither stored nor turns the state
+    // back to `ok` (R-D2 #2).
+    hub.set_preview_state("1", PreviewState::Restarting);
+    hub.set_preview_source("1", None);
+    renderer.frame(3).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Restarting.frame().into())
+    );
+    assert_eq!(
+        next(&mut client, Duration::from_millis(1500)).await,
+        None,
+        "restarting: no `no_signal`, no stale picture"
+    );
+    assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+    // The replacement standby is named; its frame makes the preview ok again.
+    let replacement = Child::connect(&tap, "output-token", MonitorSource::Preview).await;
+    hub.set_preview_source("1", Some("output-token".into()));
+    replacement.frame(4).await;
+    assert_eq!(
+        replacement.credit().await,
+        Some(MonitorDown::Credit { n: 1 })
+    );
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Ok.frame().into())
+    );
+    assert_eq!(
+        next(&mut client, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(4).into())
+    );
+    // The output's token still works on the same socket.
+    let output = Child::connect(&tap, "output-token", MonitorSource::Program).await;
+    output.frame(9).await;
+    assert_eq!(output.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    stop.notify_one();
+}
+
+/// Preview monitor credits (ADR 0124 §1): a preview client that never returns `next` gets no
+/// further frames, the renderer still gets every credit back (it never blocks on a browser),
+/// and the program monitor is unaffected.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preview_client_withholding_credit_gets_no_frames_and_never_blocks_the_program_monitor() {
+    let hub = Hub::new();
+    let tap = hub.listen("1").unwrap();
+    tap.expect_token("output-token".into());
+    tap.expect_token("renderer-token".into());
+    hub.set_preview_source("1", Some("renderer-token".into()));
+    let (port, stop) = server(hub).await;
+    let output = Child::connect(&tap, "output-token", MonitorSource::Program).await;
+    let renderer = Child::connect(&tap, "renderer-token", MonitorSource::Preview).await;
+    let mut preview = ws(port, "/ws/monitor/1/preview", Some(TOKEN))
+        .await
+        .unwrap();
+    let mut program = ws(port, "/ws/monitor/1/program", Some(TOKEN))
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut preview, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Restarting.frame().into())
+    );
+    renderer.frame(1).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(
+        next(&mut preview, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Ok.frame().into())
+    );
+    assert_eq!(
+        next(&mut preview, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(1).into())
+    );
+    // The preview client withholds `next`; the renderer keeps painting and is credited.
+    for k in 2..=12 {
+        renderer.frame(k).await;
+        assert_eq!(
+            renderer.credit().await,
+            Some(MonitorDown::Credit { n: 1 }),
+            "preview credit for frame {k}"
+        );
+    }
+    assert_eq!(
+        next(&mut preview, Duration::from_millis(300)).await,
+        None,
+        "no frame without `next`"
+    );
+    // The program monitor flows as before.
+    for k in 1..=3 {
+        output.frame(100 + k).await;
+        assert_eq!(output.credit().await, Some(MonitorDown::Credit { n: 1 }));
+        assert_eq!(
+            next(&mut program, Duration::from_secs(5)).await.unwrap(),
+            Message::Binary(jpeg(100 + k).into())
+        );
+        program.send(Message::Text(NEXT.into())).await.unwrap();
+    }
+    preview.send(Message::Text(NEXT.into())).await.unwrap();
+    assert_eq!(
+        next(&mut preview, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(12).into()),
+        "the newest preview frame, not the queue"
     );
     stop.notify_one();
 }
