@@ -472,7 +472,8 @@ pub fn plane_gaps(arrivals: &[u64], from: u64, to: u64) -> (f64, u32) {
 ///
 /// **t1** is the arrival of the first FILL frame after which the picture is a restored *keyed*
 /// picture: the FILL shows `want`, a KEY frame with the **same timecode** has arrived and its
-/// alpha patch is the **same paint** as the FILL's (`alphaN == a`), and the pair stays matched
+/// alpha patch is the **same paint** as the FILL's (`alphaN == b`: the oracle's patch B, because
+/// the probe covers patch A in this scene), and the pair stays matched
 /// and correct for `stay_ns` (the existing FILL stability interval, [`STAY`]). A stale KEY (the
 /// previous paint's content under this timecode), a wrong KEY or a missing KEY does not
 /// establish t1; the FILL frame counts as `wrong` in the outage, as a wrong FILL does.
@@ -489,10 +490,14 @@ pub fn judge_run(
     for k in key {
         key_by_tc.entry(k.tc).or_insert(k);
     }
+    // The FILL's paint counter is the frame oracle's patch **B** (bottom-right) here: in the
+    // S7b scene the probe (layer 50) draws its patch P over the oracle's A at the top-left, so
+    // `f.a` decodes the probe's `counter | hash << 16`, never a paint. Pairing on `f.a` made t1
+    // unreachable on the wire (kit m1-206 S7b, every restore-judged run "not restored").
     let key_matches = |f: &RxFrame| {
         key_by_tc
             .get(&f.tc)
-            .is_some_and(|k| k.alpha_n.is_some() && k.alpha_n == f.a)
+            .is_some_and(|k| k.alpha_n.is_some() && k.alpha_n == f.b)
     };
     // `probe` carries the pair judgement into `outage_timed`: `None` when the KEY is missing,
     // stale or wrong, so the frame is "wrong" there exactly as a FILL with the wrong state.
@@ -1346,17 +1351,24 @@ mod tests {
         step: Some(0),
     };
 
-    /// FILL slot `k`: arrival `k·P`, timecode `k`, paint `n = k`; the probe shows the new state
-    /// from [`RESTORED`] on.
+    /// Patch A's `n` as the receiver decodes it in the S7b scene: the probe (layer 50) draws its
+    /// patch P over the frame oracle's A at the top-left, so A reads `counter | (hash & 0xff) << 16`.
+    fn probe_n(p: &Probe) -> u32 {
+        u32::from(p.counter) | (p.hash & 0xff) << 16
+    }
+
+    /// FILL slot `k`: arrival `k·P`, timecode `k`, the oracle's paint `n = k` in patch B (patch A
+    /// is the probe's, as on the wire); the probe shows the new state from [`RESTORED`] on.
     fn fill_at(k: u64) -> RxFrame {
         let t = k * P_NS;
+        let probe = if t >= RESTORED { WANT } else { OLD };
         RxFrame {
             plane: "fill".into(),
             arrival_ns: t,
             tc: k as i64,
-            a: Some(k as u32),
+            a: Some(probe_n(&probe)),
             b: Some(k as u32),
-            probe: Some(if t >= RESTORED { WANT } else { OLD }),
+            probe: Some(probe),
             alpha_n: None,
         }
     }

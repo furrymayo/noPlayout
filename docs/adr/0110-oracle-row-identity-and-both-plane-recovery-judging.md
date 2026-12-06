@@ -50,7 +50,10 @@ plane of every S7b run**. In `tests/conformance/src/s7b.rs`:
    else about the harness (injection, spacing, readiness, the K5/K6 cases) changes.
 2. **t1 is the matched pair.** t1 is the arrival of the first FILL frame after which the FILL shows
    the expected probe state **and** a KEY frame with the **same timecode** has arrived whose alpha
-   patch is the **same paint** as the FILL's (`alphaN == a`, the receiver stream's decoded patches),
+   patch is the **same paint** as the FILL's (`alphaN == b`: the frame oracle's patch **B**, the
+   receiver stream's decoded patches; in the S7b scene the probe's patch P sits over the oracle's A,
+   so A carries the probe, not a paint — amended in-PR 2026-12-05 after kit m1-206's S7b found
+   pairing on A unreachable on the wire, see Consequences (R3)),
    and the pair stays matched and correct for the existing stability interval (`STAY`, 2 s —
    §2.13.1; no new threshold). A stale KEY (the previous paint's content under this timecode, as
    injection 4 produces), a wrong KEY or a missing KEY does not establish t1: the FILL frame is
@@ -93,6 +96,13 @@ plane of every S7b run**. In `tests/conformance/src/s7b.rs`:
   right too; a KEY-only loss over 100 ms fails a K1–K4 series as a FILL loss does.
 - Per-run JSON gains `keyGapsOver100ms`; the summary gains `keyMaxGapMs`; `sourceGapRule` and the
   `receiver` description name both planes. Nothing is removed.
+- **In-PR amendment (2026-12-05, kit m1-206 S7b `…20261205T233833Z`):** the first build paired KEY
+  with the FILL's patch A. In the S7b scene the probe covers A, so no pair could ever match and
+  every restore-judged K1–K4/cold run read "not restored within 15 s" (`wrongFrames` ≈ 900,
+  `keyMaxGapMs` 0 because t1 was never set) while S7a's paint-side recovery passed 22/22. The unit
+  fixtures had A = B = the paint, which hid it. Pairing now uses patch B; the fixtures now decode A
+  as the probe, as the wire does, and fail on the old rule. That S7b run is a harness defect, not
+  recovery evidence either way; S7b is rerun on the fixed kit.
 
 ## Decision 3 (R8): the receiver's watchdog is per required plane
 
