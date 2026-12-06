@@ -1488,7 +1488,6 @@ impl Actor {
         self.channel_checks(&channel)?;
         Self::layer_checks(layer)?;
         let graphic = self.graphic(&item.graphic)?;
-        self.selected = Some(item.id);
         let same = self.cued.get(&channel).is_some_and(|c| {
             c.item == item.id
                 && c.data == item.data
@@ -1500,6 +1499,7 @@ impl Actor {
                     .is_some_and(|s| s.instance_id == c.instance_id && s.phase != Phase::LoadFailed)
         });
         if same {
+            self.selected = Some(item.id);
             self.emit_tally_now();
             return Ok(CueOutcome {
                 item_id: item.id,
@@ -1554,6 +1554,8 @@ impl Actor {
                 Some(&item),
             )
             .await?;
+        // The selection moves once the preload is on its way (finding 15).
+        self.selected = Some(item.id);
         self.cued.insert(
             channel.clone(),
             Cued {
