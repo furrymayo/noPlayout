@@ -82,6 +82,12 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    per-item scans. The actor wraps `&mut Rundown` and owns persistence, live sends, event mapping,
    error logging, manifest checks and channel-existence checks. `Change.take_id_remap` is a report,
    not an instruction to replay edits or mutate keys again; the document already contains them.
+   `Change` item sets compare by item id, never by position: `affected_items` are the items
+   present afterwards whose content (any field, including `takeId` and `groupId`) differs from
+   before or that were added (`inserted_items` is that added subset in input order),
+   `removed_items` are the items present before and absent afterwards, and `order_changed` is
+   true when the rundown order of the items present both before and after differs; a top insert
+   therefore affects one item, and a move within a group affects none.
 
 ## Consequences
 

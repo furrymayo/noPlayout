@@ -200,12 +200,20 @@ pub enum ChangeKind {
 }
 
 /// One committed transaction. Remaps are simultaneous old→new mappings, not sequential edits.
+/// Item sets compare by item id, never by rundown position: an insert near the top shifts
+/// every later item without affecting it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub revision: u64,
     pub kind: ChangeKind,
+    /// Items present afterwards whose content differs from before, or that were added.
     pub affected_items: Vec<Uuid>,
+    /// Items added by this transaction, in input order (a subset of `affected_items`).
     pub inserted_items: Vec<Uuid>,
+    /// Items present before and absent afterwards.
+    pub removed_items: Vec<Uuid>,
+    /// The rundown order of the items present both before and after changed.
+    pub order_changed: bool,
     pub take_id_remap: Vec<(u16, u16)>,
 }
 impl Change {
@@ -314,22 +322,17 @@ impl Rundown {
         kind: ChangeKind,
     ) -> Change {
         snapshot.on_air = self.document.on_air.take();
-        let present: HashSet<_> = self.document.items.iter().map(|i| i.id).collect();
-        let inserted_items = snapshot
-            .items
-            .iter()
-            .filter(|i| !present.contains(&i.id))
-            .map(|i| i.id)
-            .collect();
-        let affected_items = changed_items(&self.document, &snapshot);
+        let diff = diff_items(&self.document, &snapshot);
         self.document = snapshot;
         self.revision += 1;
         self.reindex();
         Change {
             revision: self.revision,
             kind,
-            affected_items,
-            inserted_items,
+            affected_items: diff.affected,
+            inserted_items: diff.inserted,
+            removed_items: diff.removed,
+            order_changed: diff.order_changed,
             take_id_remap,
         }
     }
@@ -348,6 +351,8 @@ impl Rundown {
             kind,
             affected_items: vec![],
             inserted_items: vec![],
+            removed_items: vec![],
+            order_changed: false,
             take_id_remap: vec![],
         }
     }
@@ -570,7 +575,8 @@ impl Rundown {
         } else {
             ChangeKind::Edit
         };
-        let affected_items = changed_items(&self.document, &candidate);
+        // The operation's own `inserted_items` keeps input order; the diff supplies the rest.
+        let diff = diff_items(&self.document, &candidate);
         if kind != ChangeKind::Noop {
             self.journal.record(
                 self.document.clone(),
@@ -585,8 +591,10 @@ impl Rundown {
         Ok(Change {
             revision: self.revision,
             kind,
-            affected_items,
+            affected_items: diff.affected,
             inserted_items,
+            removed_items: diff.removed,
+            order_changed: diff.order_changed,
             take_id_remap,
         })
     }
@@ -681,29 +689,50 @@ fn insertion_index(show: &Show, position: Position) -> Result<usize, ShowError> 
         .position(|i| i.group_id.map_or(show.groups.len(), |g| ranks[&g]) > rank)
         .unwrap_or(show.items.len()))
 }
-fn changed_items(before: &Show, after: &Show) -> Vec<Uuid> {
-    let old: HashMap<Uuid, (usize, &RundownItem)> = before
+/// Item-level difference between two snapshots; the one home for the `Change` item sets.
+struct ItemDiff {
+    affected: Vec<Uuid>,
+    inserted: Vec<Uuid>,
+    removed: Vec<Uuid>,
+    order_changed: bool,
+}
+fn diff_items(before: &Show, after: &Show) -> ItemDiff {
+    let old: HashMap<Uuid, &RundownItem> = before.items.iter().map(|i| (i.id, i)).collect();
+    let present: HashSet<Uuid> = after.items.iter().map(|i| i.id).collect();
+    let affected = after
         .items
         .iter()
-        .enumerate()
-        .map(|(n, i)| (i.id, (n, i)))
+        .filter(|i| old.get(&i.id) != Some(i))
+        .map(|i| i.id)
         .collect();
-    let mut changed: Vec<_> = after
+    let inserted = after
         .items
         .iter()
-        .enumerate()
-        .filter(|(n, i)| old.get(&i.id) != Some(&(*n, *i)))
-        .map(|(_, i)| i.id)
+        .filter(|i| !old.contains_key(&i.id))
+        .map(|i| i.id)
         .collect();
-    let present: HashSet<_> = after.items.iter().map(|i| i.id).collect();
-    changed.extend(
-        before
+    let removed = before
+        .items
+        .iter()
+        .filter(|i| !present.contains(&i.id))
+        .map(|i| i.id)
+        .collect();
+    let order_changed = !before
+        .items
+        .iter()
+        .filter(|i| present.contains(&i.id))
+        .map(|i| i.id)
+        .eq(after
             .items
             .iter()
-            .filter(|i| !present.contains(&i.id))
-            .map(|i| i.id),
-    );
-    changed
+            .filter(|i| old.contains_key(&i.id))
+            .map(|i| i.id));
+    ItemDiff {
+        affected,
+        inserted,
+        removed,
+        order_changed,
+    }
 }
 fn taken(holder: &RundownItem, next_free: Option<u16>) -> ShowError {
     ShowError::TakeIdTaken {
