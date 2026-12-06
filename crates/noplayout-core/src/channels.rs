@@ -362,10 +362,14 @@ impl Manager {
             crate::outputs::ChannelOutputs::new(&spec.id, spec.format, spec.output.clone());
         outputs.set_name(&spec.name);
         c.health.add_channel(outputs);
-        let tap = c
-            .monitor
-            .listen(&spec.id)
-            .map_err(|e| ChannelOpError::new(&spec.name, "starting the program monitor", e))?;
+        let tap = c.monitor.listen(&spec.id).map_err(|e| {
+            tracing::error!(channel = %spec.id, error = %e, "cannot start the program monitor");
+            ChannelOpError::new(
+                &spec.name,
+                "starting the program monitor",
+                children::plain_io_reason(e.kind()),
+            )
+        })?;
         let mut args = vec!["--channel".into(), spec.id.clone().into()];
         // Keep channel 1's original M2 argv and environment exactly on its startup format.
         // Other formats must set the output clock explicitly; renderers receive Configure.
@@ -385,7 +389,9 @@ impl Manager {
         let health = c.health.channel_scope(&spec.id);
         let output = children::launch(output_spec.clone(), health.output())
             .await
-            .map_err(|e| ChannelOpError::new(&spec.name, "starting the output process", e))?;
+            .map_err(|e| {
+                ChannelOpError::new(&spec.name, "starting the output process", e.plain_reason())
+            })?;
         let noplayout_proto::Hello::Output(h) = &output.hello else {
             let _ = output.shutdown().await;
             return Err(ChannelOpError::new(
@@ -424,11 +430,12 @@ impl Manager {
             Some(output),
         );
         if let Err(e) = sup.start_checked().await {
+            tracing::error!(channel = %spec.id, error = %e, "cannot start the program renderer");
             sup.shutdown().await;
             return Err(ChannelOpError::new(
                 &spec.name,
                 "starting the program renderer",
-                e,
+                e.plain_reason(),
             ));
         }
         let (tx, rx) = mpsc::channel(16);

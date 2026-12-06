@@ -192,7 +192,7 @@ enum Woke {
     ActiveExit,
     ActiveEvent(Option<Event>),
     StandbyEvent(Option<Event>),
-    Launched(Result<Result<Renderer, String>, tokio::task::JoinError>),
+    Launched(Result<Result<Renderer, RendererStartError>, tokio::task::JoinError>),
     ColdDue,
     OutputExit,
     OutputEvent(Option<Event>),
@@ -219,7 +219,32 @@ struct Renderer {
     loaded_at: Option<Instant>,
 }
 
-async fn launch(env: Env, slot: &'static str, active: bool) -> Result<Renderer, String> {
+/// Display preserves the legacy diagnostic logs; settings callers use plain_reason only.
+#[derive(Debug, thiserror::Error)]
+pub enum RendererStartError {
+    #[error("{0}")]
+    Launch(#[from] children::LaunchError),
+    #[error("{0}")]
+    Program(#[from] program::OpenError),
+    #[error("{0}")]
+    Task(#[from] tokio::task::JoinError),
+}
+
+impl RendererStartError {
+    pub(crate) fn plain_reason(&self) -> String {
+        match self {
+            Self::Launch(e) => e.plain_reason(),
+            Self::Program(e) => e.plain_reason(),
+            Self::Task(_) => "the renderer startup task stopped unexpectedly".into(),
+        }
+    }
+}
+
+async fn launch(
+    env: Env,
+    slot: &'static str,
+    active: bool,
+) -> Result<Renderer, RendererStartError> {
     let health = Arc::new(RwLock::new(ChildHealth::starting()));
     let cache = crate::paths::cef_cache_dir(&env.data, &env.channel, slot);
     let handle = children::launch(
@@ -240,8 +265,7 @@ async fn launch(env: Env, slot: &'static str, active: bool) -> Result<Renderer, 
         },
         health.clone(),
     )
-    .await
-    .map_err(|e| e.to_string())?;
+    .await?;
     let events = handle.take_events();
     let opened = program::open(
         &env.bus,
@@ -306,7 +330,10 @@ pub struct Supervisor {
     standby: Option<Renderer>,
     standby_enabled: bool,
     /// A renderer being launched: `(slot, as active, task)`.
-    pending: Option<(bool, tokio::task::JoinHandle<Result<Renderer, String>>)>,
+    pending: Option<(
+        bool,
+        tokio::task::JoinHandle<Result<Renderer, RendererStartError>>,
+    )>,
     /// When the current active took over, and after which failure (the loop guard, §2.13.1).
     last_promotion: Option<(Instant, Failure)>,
     cold_attempts: usize,
@@ -369,6 +396,10 @@ impl Supervisor {
     /// Start the first active renderer (slot `a`) and, behind it, the standby.
     /// Legacy callers retain M2's cold retry if the initial active cannot start.
     pub async fn start(&mut self) -> Result<(), String> {
+        self.start_inner().await.map_err(|e| e.to_string())
+    }
+
+    async fn start_inner(&mut self) -> Result<(), RendererStartError> {
         self.configure_output().await;
         match launch(self.env.clone(), "a", true).await {
             Ok(r) => {
@@ -389,10 +420,10 @@ impl Supervisor {
 
     /// A settings add/restart has a stricter completion point than M2's recoverable boot:
     /// both renderer launches must have succeeded. No receiver or page-sync wait.
-    pub async fn start_checked(&mut self) -> Result<(), String> {
-        self.start().await?;
+    pub async fn start_checked(&mut self) -> Result<(), RendererStartError> {
+        self.start_inner().await?;
         if let Some((_, task)) = self.pending.take() {
-            self.standby = Some(task.await.map_err(|e| e.to_string())??);
+            self.standby = Some(task.await.map_err(RendererStartError::Task)??);
         }
         self.publish().await;
         Ok(())
@@ -1209,7 +1240,10 @@ impl Supervisor {
         self.pending = Some((true, tokio::spawn(launch(env, self.cold_slot, true))));
     }
 
-    async fn launched(&mut self, r: Result<Result<Renderer, String>, tokio::task::JoinError>) {
+    async fn launched(
+        &mut self,
+        r: Result<Result<Renderer, RendererStartError>, tokio::task::JoinError>,
+    ) {
         let Some((as_active, _)) = self.pending.take() else {
             return;
         };

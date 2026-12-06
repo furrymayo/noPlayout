@@ -2,6 +2,8 @@
 use super::*;
 #[path = "channels_contract_tests.rs"]
 mod contract_tests;
+#[path = "channels_error_tests.rs"]
+mod error_tests;
 #[path = "channels_failure_tests.rs"]
 mod failure_tests;
 use crate::{health::HealthState, hostbus::HostBus, monitor::Hub, time::TimeSource};

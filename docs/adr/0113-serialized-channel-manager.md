@@ -60,6 +60,15 @@ The settings package is developed separately; its transaction seam must not acqu
 9. The standalone supervisor retains M2's cold retry after initial active-renderer failure;
    the manager uses a checked startup completion instead of treating that retry as a successful
    settings step. Recovery detectors, K1–K6 rules, pump guard, lead and frame pacing are unchanged.
+10. `ChannelOpError` is settings-facing copy (UI.md §4.1): channel, operation and a plain cause,
+    never executable/data paths, exit codes or raw OS/protocol text. Child launch errors stay
+    typed through checked active/standby startup; program-open errors distinguish unavailable
+    channel, picture-buffer record I/O and renderer disconnect before configuration. These
+    boundaries select plain reasons (including typed I/O causes), not regex path removal.
+    Diagnostic Display text and legacy supervisor logs remain intact; tracing records launch
+    details and picture-buffer registry errors separately. Failed restart undo composes only
+    plain causes for both attempts. The standalone supervisor's String API and cold retry stay
+    unchanged.
 
 ## Consequences
 
