@@ -249,7 +249,7 @@ pub enum Event {
     /// `NdiCheckAgain` (PLAN §2.10.1).
     NdiRuntime(NdiRuntime),
     /// Configure-path acknowledgement, after sender creation/drop. The echoed config binds
-    /// the result to the request, not a queued startup acknowledgement (ADR 0114).
+    /// the result to the request, not a queued startup acknowledgement (ADR 0120).
     OutputConfigured {
         config: OutputConfig,
         ok: bool,

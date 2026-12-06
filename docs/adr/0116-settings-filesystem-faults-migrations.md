@@ -1,9 +1,9 @@
-# 0110. Settings filesystem, rename commit point, fault injection and migrations
+# 0116. Settings filesystem, rename commit point, fault injection and migrations
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-05
 - **Deciders:** franky (M4 package A, card t_5257ea50; integrating card t_d0d66944)
-- **Related:** PLAN §2.11, §7 M4 task 1; E-020/E-050/E-054; ADR 0109
+- **Related:** PLAN §2.11, §7 M4 task 1; E-020/E-050/E-054; ADR 0115
 
 ## Context
 

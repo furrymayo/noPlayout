@@ -469,7 +469,7 @@ impl NdiState {
         self.stats.set_ndi_reports(reports);
     }
 
-    /// Result of the last configure, read only on the control path (ADR 0114).
+    /// Result of the last configure, read only on the control path (ADR 0120).
     pub fn configuration_error(&self) -> Option<String> {
         self.configure_error.clone().or_else(|| {
             (self.dropping.load(Ordering::Acquire) != 0)

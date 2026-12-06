@@ -1,9 +1,9 @@
-# 0111. Show document v1, rundown invariants and Take ID transactions
+# 0117. Show document v1, rundown invariants and Take ID transactions
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-05
 - **Deciders:** franky (card t_4acb40ce, M4-B; integration t_d0d66944)
-- **Related:** PLAN §2.6 / §7 M4 task 2, E-021 / ADR 0021, ADR 0108, ADR 0112, D-005, D-009, D-010, D-031, D-032, D-035, UI.md rev 4 §2.2 / §2.7 / §2.10
+- **Related:** PLAN §2.6 / §7 M4 task 2, E-021 / ADR 0021, ADR 0108, ADR 0118, D-005, D-009, D-010, D-031, D-032, D-035, UI.md rev 4 §2.2 / §2.7 / §2.10
 
 ## Context
 
@@ -74,7 +74,7 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    tail is the final block. Any result above 9999 refuses the entire operation and preview.
    Renumber/swap simultaneously map old numbers to new numbers for existing Take ID keys;
    dangling key numbers remain unchanged. Ordinary direct number edits do not rewrite keys.
-   Undo restores the full old numbers and bindings (0112).
+   Undo restores the full old numbers and bindings (0118).
 8. **Lookup and integration.** Rebuild a hash index `takeId → item position` on every committed
    edit/undo/redo; `item_by_take_id` is O(1) expected and `describe_take_id` returns
    `<takeId> <item name>` or None. Renumber planning/application, index rebuild, changed-item

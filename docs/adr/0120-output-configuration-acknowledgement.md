@@ -1,9 +1,9 @@
-# 0114. Configure-only OutputConfigured acknowledgement
+# 0120. Configure-only OutputConfigured acknowledgement
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-05
 - **Deciders:** franky (card t_ed1f3146, M4-C0)
-- **Related:** PLAN §2.10.1, §2.11, §4.2; ADR 0050, 0054, 0055, 0067, 0082, 0113
+- **Related:** PLAN §2.10.1, §2.11, §4.2; ADR 0050, 0054, 0055, 0067, 0082, 0119
 
 ## Context
 

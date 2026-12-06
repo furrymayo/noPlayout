@@ -1,9 +1,9 @@
-# 0113. Serialized channel lifecycle and startup from ChannelSpec
+# 0119. Serialized channel lifecycle and startup from ChannelSpec
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-05
 - **Deciders:** franky (card t_ed1f3146, M4-C0)
-- **Related:** PLAN §2.1, §2.10.1, §2.11 (Other persistence), §2.13.3, §4.2, §7 M4; ADR 0062, 0079, 0090, 0091, 0106, 0107, 0108, 0114; D-027, D-033, D-041
+- **Related:** PLAN §2.1, §2.10.1, §2.11 (Other persistence), §2.13.3, §4.2, §7 M4; ADR 0062, 0079, 0090, 0091, 0106, 0107, 0108, 0120; D-027, D-033, D-041
 
 ## Context
 
@@ -38,7 +38,7 @@ The settings package is developed separately; its transaction seam must not acqu
    not a new instance or journal rewrite. Failure tries the old spec before returning an error;
    failed undo leaves no advertised running spec and no slot clock, with the owned bus journal
    retained for recovery by `add`. Shutdown retires the actor even if recovery was never retried.
-5. `reconfigure_output` completes at the correlated configure acknowledgement (ADR 0114). Only
+5. `reconfigure_output` completes at the correlated configure acknowledgement (ADR 0120). Only
    an accepted config becomes the supervisor's respawn config and the manager's running spec.
    A failed apply verifies restoration of the previous config. Failed restoration retires the
    channel processes and removes the running spec rather than inventing a successful rollback.

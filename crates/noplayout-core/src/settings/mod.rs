@@ -1,4 +1,4 @@
-//! Transactional per-computer settings (PLAN §2.11; ADRs 0109–0110).
+//! Transactional per-computer settings (PLAN §2.11; ADRs 0115–0116).
 mod api;
 pub use api::routes;
 #[cfg(test)]

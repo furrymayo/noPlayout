@@ -1,4 +1,4 @@
-//! Serialized channel lifecycle (M4-C0, ADR 0113).
+//! Serialized channel lifecycle (M4-C0, ADR 0119).
 
 use crate::channelspec::{ChannelSpec, DEFAULT_LAYERS};
 use noplayout_proto::{MonitorConfig, NdiConfig, NdiLayout, OutputConfig};

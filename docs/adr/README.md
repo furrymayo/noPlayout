@@ -113,13 +113,13 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0108](0108-m4-identities-and-module-layout.md) | M4 identities and module layout: channel ids are slot strings `"1"`–`"4"` (OGraf `rendererId`, RossTalk framebuffer n = channel n+1), the shared `channelspec::ChannelSpec` and its change classifier (none / output reconfigure / restart), the eight product formats, layers 1–998 (999 = test pattern), one `noplayout-core` module per concern | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 
 
-| [0109](0109-settings-document-resource-api.md) | Settings v1, shared validation, revisioned API, actual running resource plans and undo leases, rebindable HTTP scope/token enforcement | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
-| [0110](0110-settings-filesystem-faults-migrations.md) | SettingsFs, rename as commit point, last-good/startup recovery, cfg(test) fault and power-cut model, backed-up migration framework, explicit Windows write-through rename | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0115](0115-settings-document-resource-api.md) | Settings v1, shared validation, revisioned API, actual running resource plans and undo leases, rebindable HTTP scope/token enforcement | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0116](0116-settings-filesystem-faults-migrations.md) | SettingsFs, rename as commit point, last-good/startup recovery, cfg(test) fault and power-cut model, backed-up migration framework, explicit Windows write-through rename | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 
-| [0111](0111-show-document-and-take-ids.md) | Show document v1, contiguous group blocks, pinned actions, strict validation and transactional Take IDs (assignment, conflicts, paste remaps, renumber/swap with following keys) | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
-| [0112](0112-rundown-undo-journal.md) | Rundown undo/redo: snapshot inverses, 200-transaction bound, 500 ms per-item/field typing coalescing, no playout undo | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0117](0117-show-document-and-take-ids.md) | Show document v1, contiguous group blocks, pinned actions, strict validation and transactional Take IDs (assignment, conflicts, paste remaps, renumber/swap with following keys) | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0118](0118-rundown-undo-journal.md) | Rundown undo/redo: snapshot inverses, 200-transaction bound, 500 ms per-item/field typing coalescing, no playout undo | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 
 
-| [0113](0113-serialized-channel-manager.md) | Serialized channel lifecycle, checked completion, isolated health/monitor resources, journal-preserving restart and environment startup specs | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
-| [0114](0114-output-configuration-acknowledgement.md) | Configure-only correlated OutputConfigured acknowledgement, five-second wait and verified rollback; no per-frame change | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0119](0119-serialized-channel-manager.md) | Serialized channel lifecycle, checked completion, isolated health/monitor resources, journal-preserving restart and environment startup specs | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0120](0120-output-configuration-acknowledgement.md) | Configure-only correlated OutputConfigured acknowledgement, five-second wait and verified rollback; no per-frame change | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 

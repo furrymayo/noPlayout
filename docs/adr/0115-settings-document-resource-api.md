@@ -1,4 +1,4 @@
-# 0109. Settings v1, resource plans and the revisioned control API
+# 0115. Settings v1, resource plans and the revisioned control API
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-05
@@ -10,7 +10,7 @@
 Settings describe both preferences and resources that can fail to start. Parsing a file is not proof
 that its channels or listener work. Concurrent UI and remote writes also need one conflict rule.
 The document shape and API decisions below were fixed in the package-A brief, not delegated to
-individual resource implementations. The filesystem/crash contract is recorded separately in ADR 0110.
+individual resource implementations. The filesystem/crash contract is recorded separately in ADR 0116.
 
 ## Decision
 

@@ -1,9 +1,9 @@
-# 0112. Bounded rundown undo journal and coalesced data typing
+# 0118. Bounded rundown undo journal and coalesced data typing
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-05
 - **Deciders:** franky (card t_4acb40ce, M4-B; integration t_d0d66944)
-- **Related:** PLAN §7 M4 task 2, ADR 0111, ADR 0044 (separate on-air action journal), UI.md rev 4 §2.7
+- **Related:** PLAN §7 M4 task 2, ADR 0117, ADR 0044 (separate on-air action journal), UI.md rev 4 §2.7
 
 ## Context
 

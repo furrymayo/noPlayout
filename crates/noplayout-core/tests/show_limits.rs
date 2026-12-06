@@ -74,7 +74,7 @@ fn three_hundred_items_batch_renumber_index_and_history_stay_fast() {
     }
     assert!(r.document().validate().is_empty());
     // Gross regression guard, not a broadcast timing benchmark. Complexity is also
-    // established by the hash-index / single-pass planner (ADR 0111).
+    // established by the hash-index / single-pass planner (ADR 0117).
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 
