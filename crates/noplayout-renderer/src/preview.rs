@@ -26,9 +26,11 @@ use std::time::{Duration, Instant};
 
 /// `windowless_frame_rate` of the preview browser (PLAN §2.3).
 pub const PREVIEW_FRAME_RATE: i32 = 30;
-/// Every n-th preview paint is encoded: 30 paints/s → ≈ 15 monitor frames/s (PLAN §4.1
-/// "monitors ≈15 fps"); the slot drops the rest unencoded.
-pub const PREVIEW_EVERY_N: u64 = 2;
+/// Preview paints are offered to the monitor at most this often: 30 paints/s → ≈ 15 monitor
+/// frames/s (PLAN §4.1 "monitors ≈15 fps"); paints inside the interval are dropped unencoded.
+/// A time gate, not "every n-th paint": a static preview (nothing cued, or a graphic at rest)
+/// paints once, and that one paint must reach the monitor.
+pub const PREVIEW_MIN_INTERVAL: Duration = Duration::from_millis(66);
 /// How long `close_and_wait` pumps CEF for the preview browser to report itself closed.
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
@@ -45,12 +47,14 @@ struct Slot {
 /// and the main loop. Nothing in here is reachable from the program browser's handlers.
 pub struct PreviewShared {
     pub paints: AtomicU64,
-    /// Paints not copied: no monitor client, no credit, or skipped by [`PREVIEW_EVERY_N`].
+    /// Paints not copied: no monitor client, no credit, or inside [`PREVIEW_MIN_INTERVAL`].
     pub skipped: AtomicU64,
     /// Monitor frames sent on the socket.
     pub sent: AtomicU64,
     /// Nanoseconds since `started` at the last paint (diagnostics only).
     last_paint_ns: AtomicU64,
+    /// Nanoseconds since `started` at the last paint offered to the monitor (0: none yet).
+    last_offer_ns: AtomicU64,
     started: Instant,
     width: AtomicU32,
     height: AtomicU32,
@@ -73,6 +77,7 @@ impl PreviewShared {
             skipped: AtomicU64::new(0),
             sent: AtomicU64::new(0),
             last_paint_ns: AtomicU64::new(0),
+            last_offer_ns: AtomicU64::new(0),
             started: Instant::now(),
             width: AtomicU32::new(1920),
             height: AtomicU32::new(1080),
@@ -94,16 +99,27 @@ impl PreviewShared {
         }
     }
 
-    /// Whether a paint is worth copying now: a monitor client with a credit, and this paint
-    /// is one of every [`PREVIEW_EVERY_N`]. Decided before the copy so an unwatched preview
-    /// costs the UI thread nothing beyond the callback.
-    fn wants(&self, paint_seq: u64) -> bool {
-        self.connected.load(Ordering::Relaxed)
-            && self.credits.load(Ordering::Acquire) > 0
-            && paint_seq.is_multiple_of(PREVIEW_EVERY_N)
+    /// Nanoseconds since `started`.
+    fn now_ns(&self) -> u64 {
+        // Never 0: 0 means "no paint yet" in the atomics.
+        (self.started.elapsed().as_nanos() as u64).max(1)
     }
 
-    fn offer(&self, pixels: &[u8], width: u32, height: u32, seq: u64) {
+    /// Whether a paint at `now_ns` is worth copying: a monitor client with a credit, and at
+    /// least [`PREVIEW_MIN_INTERVAL`] since the last paint offered (the first always is).
+    /// Decided before the copy so an unwatched preview costs the UI thread nothing beyond the
+    /// callback.
+    fn wants(&self, now_ns: u64) -> bool {
+        self.connected.load(Ordering::Relaxed)
+            && self.credits.load(Ordering::Acquire) > 0
+            && match self.last_offer_ns.load(Ordering::Relaxed) {
+                0 => true,
+                last => now_ns.saturating_sub(last) >= PREVIEW_MIN_INTERVAL.as_nanos() as u64,
+            }
+    }
+
+    fn offer(&self, pixels: &[u8], width: u32, height: u32, seq: u64, now_ns: u64) {
+        self.last_offer_ns.store(now_ns, Ordering::Relaxed);
         let mut g = self.slot.lock().unwrap_or_else(|p| p.into_inner());
         let slot = g.get_or_insert_with(|| Slot {
             pixels: Vec::new(),
@@ -348,9 +364,9 @@ wrap_render_handler! {
             }
             let s = &self.shared;
             let seq = s.paints.fetch_add(1, Ordering::Relaxed) + 1;
-            s.last_paint_ns
-                .store(s.started.elapsed().as_nanos() as u64, Ordering::Relaxed);
-            if !s.wants(seq) {
+            let now = s.now_ns();
+            s.last_paint_ns.store(now, Ordering::Relaxed);
+            if !s.wants(now) {
                 s.skipped.fetch_add(1, Ordering::Relaxed);
                 return;
             }
@@ -359,7 +375,7 @@ wrap_render_handler! {
             // CEF's BGRA buffer is only valid inside this callback: one copy into the slot.
             // SAFETY: CEF guarantees `width * height * 4` readable bytes at `buffer`.
             let src = unsafe { std::slice::from_raw_parts(buffer, len) };
-            s.offer(src, w, h, seq);
+            s.offer(src, w, h, seq, now);
         }
     }
 }
@@ -505,7 +521,11 @@ mod tests {
         let b = browser_settings();
         assert_eq!(b.windowless_frame_rate, 30);
         assert_eq!(b.background_color, 0);
-        assert_eq!(PREVIEW_EVERY_N, 2, "30 paints/s → ≈ 15 monitor frames/s");
+        assert_eq!(
+            PREVIEW_MIN_INTERVAL,
+            Duration::from_millis(66),
+            "30 paints/s → ≈ 15 monitor frames/s"
+        );
     }
 
     /// Structural separation (ADR 0124 §1): the preview module cannot name the paint ring,
@@ -537,22 +557,28 @@ mod tests {
         }
     }
 
-    /// The paint slot copies only for a connected client with a credit, every n-th paint,
-    /// and the newest paint replaces an unread one.
+    /// The paint slot copies only for a connected client with a credit, at most one paint per
+    /// [`PREVIEW_MIN_INTERVAL`] (the first one always: a static page paints once), and the
+    /// newest paint replaces an unread one.
     #[test]
     fn paints_are_copied_only_when_wanted_and_newest_wins() {
         let (tx, _rx) = std::sync::mpsc::channel();
         let s = PreviewShared::new(tx);
-        assert!(!s.wants(2), "no client connected");
+        let ms = |n: u64| n * 1_000_000;
+        assert!(!s.wants(ms(1)), "no client connected");
         s.connected.store(true, Ordering::Relaxed);
-        assert!(!s.wants(2), "no credit");
+        assert!(!s.wants(ms(1)), "no credit");
         s.credits.store(2, Ordering::Release);
-        assert!(!s.wants(1), "odd paints are skipped at every_n = 2");
-        assert!(s.wants(2));
-        s.offer(&[1, 2, 3, 4], 1, 1, 2);
-        s.offer(&[5, 6, 7, 8], 1, 1, 4);
+        assert!(s.wants(ms(1)), "the first paint is always offered");
+        s.offer(&[1, 2, 3, 4], 1, 1, 1, ms(1));
+        assert!(
+            !s.wants(ms(40)),
+            "inside the 66 ms interval: dropped unencoded"
+        );
+        assert!(s.wants(ms(70)));
+        s.offer(&[5, 6, 7, 8], 1, 1, 3, ms(70));
         let slot = s.take().unwrap();
-        assert_eq!((slot.seq, slot.pixels.as_slice()), (4, &[5u8, 6, 7, 8][..]));
+        assert_eq!((slot.seq, slot.pixels.as_slice()), (3, &[5u8, 6, 7, 8][..]));
         assert_eq!(
             s.ms_since_paint(),
             u64::MAX,
