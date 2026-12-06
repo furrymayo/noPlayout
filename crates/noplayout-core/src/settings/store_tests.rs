@@ -1,0 +1,323 @@
+use super::fs::{FaultFs, Op, SettingsFs, atomic_write};
+use super::*;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+#[derive(Default)]
+pub(super) struct FakeState {
+    pub running: RunningResources,
+    pub fail: Option<String>,
+    pub failed_internal_restore: bool,
+    pub undo_fail: Option<String>,
+    pub applied: Vec<Step>,
+    pub onair: usize,
+}
+#[derive(Clone, Default)]
+pub(super) struct Fake(pub Arc<Mutex<FakeState>>);
+impl SettingsResources for Fake {
+    type Applied = (Step, RunningResources);
+    fn running(&self) -> RunningResources {
+        self.0.lock().unwrap().running.clone()
+    }
+    fn onair_count(&self, _: &str) -> usize {
+        self.0.lock().unwrap().onair
+    }
+    async fn apply(&mut self, step: Step) -> Result<Self::Applied, StepError> {
+        let mut s = self.0.lock().unwrap();
+        if s.fail.as_ref() == Some(&step.label()) {
+            s.fail = None;
+            if s.failed_internal_restore {
+                set(&mut s.running, &step);
+            }
+            return Err("the name is in use on the network.".into());
+        }
+        let old = s.running.clone();
+        s.applied.push(step.clone());
+        set(&mut s.running, &step);
+        Ok((step, old))
+    }
+    async fn undo(&mut self, (step, old): Self::Applied) -> Result<(), StepError> {
+        let mut s = self.0.lock().unwrap();
+        if s.undo_fail.as_ref() == Some(&step.label()) {
+            s.undo_fail = None;
+            return Err("the old setting couldn't be restored.".into());
+        }
+        match step {
+            Step::Listener(_) => s.running.listener = old.listener,
+            Step::RossTalk(_) => s.running.rosstalk = old.rosstalk,
+            Step::ChannelRemove(id) => {
+                if let Some(c) = old.channels.get(&id) {
+                    s.running.channels.insert(id, c.clone());
+                } else {
+                    s.running.channels.remove(&id);
+                }
+            }
+            Step::ChannelAdd(c) | Step::ChannelRestart(c) | Step::ChannelReconfigure(c) => {
+                if let Some(old) = old.channels.get(&c.id) {
+                    s.running.channels.insert(c.id, old.clone());
+                } else {
+                    s.running.channels.remove(&c.id);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn commit(&mut self, _: Self::Applied) {}
+}
+fn set(r: &mut RunningResources, step: &Step) {
+    match step {
+        Step::Listener(s) => r.listener = Some(s.clone()),
+        Step::ChannelAdd(c) | Step::ChannelRestart(c) | Step::ChannelReconfigure(c) => {
+            r.channels.insert(c.id.clone(), c.clone());
+        }
+        Step::ChannelRemove(id) => {
+            r.channels.remove(id);
+        }
+        Step::RossTalk(s) => r.rosstalk = Some(s.clone()),
+    }
+}
+fn value(d: &Settings) -> serde_json::Value {
+    serde_json::to_value(d).unwrap()
+}
+fn stored(fs: &FaultFs, file: &str) -> Settings {
+    parse_document(
+        serde_json::from_slice(&fs.read(&Path::new("profile").join(file)).unwrap()).unwrap(),
+    )
+    .unwrap()
+}
+pub(super) async fn open(fs: &FaultFs) -> (SettingsHandle, Fake) {
+    let fake = Fake::default();
+    let (h, _) = SettingsStore::open(PathBuf::from("profile"), Arc::new(fs.clone()), fake.clone())
+        .await
+        .unwrap();
+    (h, fake)
+}
+async fn check(h: &SettingsHandle, fake: &Fake, doc: &Settings, rev: u64) {
+    let snapshot = super::api_tests::get(h).await;
+    assert_eq!(snapshot.document, *doc);
+    assert_eq!(snapshot.rev, rev);
+    assert!(plan(&fake.running(), doc).is_empty());
+}
+#[tokio::test]
+async fn clean_profile_creates_last_good_on_first_successful_startup_apply() {
+    let fs = FaultFs::default();
+    let (h, fake) = open(&fs).await;
+    let doc = Settings::default();
+    let rev = h.snapshot().rev;
+    check(&h, &fake, &doc, rev).await;
+    assert_eq!(h.snapshot().status.loaded_from, LoadedFrom::Defaults);
+    assert_eq!(stored(&fs, "settings.json"), doc);
+    assert_eq!(stored(&fs, "settings.last-good.json"), doc);
+    h.close().await;
+    let (fresh, resources) = open(&fs).await;
+    check(&fresh, &resources, &doc, fresh.snapshot().rev).await;
+    assert_eq!(fresh.snapshot().status.loaded_from, LoadedFrom::Settings);
+    fresh.close().await;
+}
+#[tokio::test]
+async fn pending_write_fails_before_any_resource_changes() {
+    let fs = FaultFs::default();
+    let (h, fake) = open(&fs).await;
+    let old = h.snapshot();
+    let mut candidate = old.document.clone();
+    candidate.server.port += 1;
+    fs.fail(Op::Write, "settings.pending.json.tmp");
+    let error = h.put(old.rev, value(&candidate), false).await.unwrap_err();
+    assert_eq!(error.status, 503);
+    check(&h, &fake, &old.document, old.rev).await;
+    assert_eq!(stored(&fs, "settings.json"), old.document);
+    assert!(
+        !fs.files()
+            .keys()
+            .any(|p| p.to_string_lossy().contains("tmp"))
+    );
+    h.close().await;
+    let (fresh, resources) = open(&fs).await;
+    check(&fresh, &resources, &old.document, fresh.snapshot().rev).await;
+    fresh.close().await;
+}
+#[tokio::test]
+async fn two_concurrent_writers_commit_once_and_one_gets_409() {
+    let fs = FaultFs::default();
+    let (h, fake) = open(&fs).await;
+    let old = h.snapshot();
+    let mut candidate = old.document.clone();
+    candidate.ui.clock24h = false;
+    let mut events = h.subscribe();
+    let (a, b) = tokio::join!(
+        h.put(old.rev, value(&candidate), false),
+        h.put(old.rev, value(&candidate), false)
+    );
+    assert!(a.is_ok() ^ b.is_ok());
+    assert_eq!(a.err().or_else(|| b.err()).unwrap().status, 409);
+    assert_eq!(events.recv().await.unwrap().rev, old.rev + 1);
+    assert!(events.try_recv().is_err());
+    check(&h, &fake, &candidate, old.rev + 1).await;
+    assert_eq!(stored(&fs, "settings.json"), candidate);
+    assert_eq!(stored(&fs, "settings.last-good.json"), candidate);
+    h.close().await;
+    let (fresh, resources) = open(&fs).await;
+    check(&fresh, &resources, &candidate, fresh.snapshot().rev).await;
+    fresh.close().await;
+}
+fn seed(fs: &FaultFs, name: &str, data: &[u8]) {
+    fs.mkdir(Path::new("profile")).unwrap();
+    atomic_write(fs, &Path::new("profile").join(name), data).unwrap();
+}
+async fn rejected_startup(data: &[u8]) {
+    let fs = FaultFs::default();
+    let old = Settings::default();
+    seed(
+        &fs,
+        "settings.last-good.json",
+        &serde_json::to_vec_pretty(&old).unwrap(),
+    );
+    seed(&fs, "settings.json", data);
+    let (h, fake) = open(&fs).await;
+    check(&h, &fake, &old, h.snapshot().rev).await;
+    assert_eq!(h.snapshot().status.loaded_from, LoadedFrom::LastGood);
+    assert_eq!(h.snapshot().status.rejected.len(), 1);
+    assert!(
+        fs.files()
+            .iter()
+            .any(|(p, b)| p.parent() == Some(Path::new("profile/rejected")) && b == data)
+    );
+    assert_eq!(stored(&fs, "settings.json"), old);
+    h.close().await;
+    let (fresh, resources) = open(&fs).await;
+    check(&fresh, &resources, &old, fresh.snapshot().rev).await;
+    fresh.close().await;
+}
+#[tokio::test]
+async fn truncated_file_loads_last_good_and_archives_original_bytes() {
+    rejected_startup(b"{\"schemaVersion\":1,").await;
+}
+#[tokio::test]
+async fn invalid_value_loads_last_good_and_archives_original_bytes() {
+    let mut bad = Settings::default();
+    bad.channels[0].layers = 0;
+    rejected_startup(&serde_json::to_vec(&bad).unwrap()).await;
+}
+fn migrate_v0(mut v: serde_json::Value) -> Result<serde_json::Value, String> {
+    v["schemaVersion"] = serde_json::json!(1);
+    Ok(v)
+}
+const MIGRATIONS: &[Migration] = &[(0, migrate_v0)];
+async fn migration_open(fs: &FaultFs) -> (SettingsHandle, Fake) {
+    let fake = Fake::default();
+    let (h, _) = SettingsStore::open_with_migrations(
+        PathBuf::from("profile"),
+        Arc::new(fs.clone()),
+        fake.clone(),
+        MIGRATIONS,
+    )
+    .await
+    .unwrap();
+    (h, fake)
+}
+#[tokio::test]
+async fn old_version_migrated_only_after_backup_written_and_synced() {
+    let fs = FaultFs::default();
+    let mut v = value(&Settings::default());
+    v["schemaVersion"] = serde_json::json!(0);
+    let bytes = serde_json::to_vec(&v).unwrap();
+    seed(&fs, "settings.json", &bytes);
+    let (h, fake) = migration_open(&fs).await;
+    let doc = Settings::default();
+    check(&h, &fake, &doc, h.snapshot().rev).await;
+    assert_eq!(
+        h.snapshot().status.migrated.as_ref().unwrap().from_version,
+        0
+    );
+    assert!(
+        fs.files()
+            .iter()
+            .any(|(p, b)| p.parent() == Some(Path::new("profile/backups")) && *b == bytes)
+    );
+    let trace = fs.trace();
+    let backup = trace
+        .iter()
+        .position(|(op, p)| *op == Op::Rename && p.parent() == Some(Path::new("profile/backups")))
+        .unwrap();
+    let save = trace
+        .iter()
+        .rposition(|(op, p)| *op == Op::Rename && p.file_name().unwrap() == "settings.json")
+        .unwrap();
+    assert!(backup < save);
+    assert_eq!(stored(&fs, "settings.json"), doc);
+    h.close().await;
+    let (fresh, resources) = open(&fs).await;
+    check(&fresh, &resources, &doc, fresh.snapshot().rev).await;
+    fresh.close().await;
+}
+#[tokio::test]
+async fn old_version_migration_fails_validation_original_and_backup_stay() {
+    let fs = FaultFs::default();
+    let doc = Settings::default();
+    seed(
+        &fs,
+        "settings.last-good.json",
+        &serde_json::to_vec_pretty(&doc).unwrap(),
+    );
+    let mut v = value(&doc);
+    v["schemaVersion"] = serde_json::json!(0);
+    v["channels"][0]["layers"] = serde_json::json!(0);
+    let bytes = serde_json::to_vec(&v).unwrap();
+    seed(&fs, "settings.json", &bytes);
+    let (h, fake) = migration_open(&fs).await;
+    check(&h, &fake, &doc, h.snapshot().rev).await;
+    assert_eq!(h.snapshot().status.loaded_from, LoadedFrom::LastGood);
+    assert_eq!(fs.read(Path::new("profile/settings.json")).unwrap(), bytes);
+    assert!(
+        fs.files()
+            .iter()
+            .any(|(p, b)| p.parent() == Some(Path::new("profile/backups")) && *b == bytes)
+    );
+    h.close().await;
+    let (fresh, resources) = migration_open(&fs).await;
+    check(&fresh, &resources, &doc, fresh.snapshot().rev).await;
+    fresh.close().await;
+}
+#[tokio::test]
+async fn future_version_refused_never_overwritten_and_replace_newer_backs_up_first() {
+    let fs = FaultFs::default();
+    let doc = Settings::default();
+    seed(
+        &fs,
+        "settings.last-good.json",
+        &serde_json::to_vec_pretty(&doc).unwrap(),
+    );
+    let mut v = value(&doc);
+    v["schemaVersion"] = serde_json::json!(999);
+    v["future"] = serde_json::json!({"keep": true});
+    let bytes = serde_json::to_vec(&v).unwrap();
+    seed(&fs, "settings.json", &bytes);
+    let (h, fake) = open(&fs).await;
+    check(&h, &fake, &doc, h.snapshot().rev).await;
+    assert!(h.snapshot().status.newer_version_held);
+    let rev = h.snapshot().rev;
+    assert_eq!(
+        h.put(rev, value(&doc), false).await.unwrap_err().status,
+        409
+    );
+    assert_eq!(fs.read(Path::new("profile/settings.json")).unwrap(), bytes);
+    h.close().await;
+    let (h, fake) = open(&fs).await;
+    check(&h, &fake, &doc, h.snapshot().rev).await;
+    assert!(h.snapshot().status.newer_version_held);
+    let rev = h.snapshot().rev;
+    assert_eq!(h.replace_newer(rev - 1).await.unwrap_err().status, 409);
+    h.replace_newer(rev).await.unwrap();
+    check(&h, &fake, &doc, rev + 1).await;
+    assert!(!h.snapshot().status.newer_version_held);
+    assert_eq!(stored(&fs, "settings.json"), doc);
+    assert!(
+        fs.files()
+            .iter()
+            .any(|(p, b)| p.parent() == Some(Path::new("profile/backups")) && *b == bytes)
+    );
+    h.close().await;
+    let (fresh, resources) = open(&fs).await;
+    check(&fresh, &resources, &doc, fresh.snapshot().rev).await;
+    assert!(!fresh.snapshot().status.newer_version_held);
+    fresh.close().await;
+}

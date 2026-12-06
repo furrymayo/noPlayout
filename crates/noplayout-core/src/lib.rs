@@ -21,6 +21,7 @@ pub mod paths;
 pub mod program;
 pub mod recovery;
 pub mod selftest;
+pub mod settings;
 pub mod supervisor;
 pub mod testpattern;
 pub mod time;
