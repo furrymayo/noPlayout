@@ -64,9 +64,24 @@ would remove an on-air item. Model input/output types carry camelCase serde (ADR
 tagged by `op`); `ShowError` serializes with kind, UI.md message and options. Batch edits report
 the caller's `items[i]` path. Settings store `show::AssignmentRule` (same wire names).
 
+**D2 (preview browser, §2.14 CEF-page tests, Health recovery data; ADR 0124):** the standby
+renderer hosts the channel's preview browser (`/out/<ch>/preview`, a token-less mirror page that
+draws the cue slot alone over black, D-007) at 30 fps on CEF's own timer; its paints become
+480×270 JPEGs on the monitor socket under credits, at most one per 66 ms. The engine opens it once
+the standby's program page is `Synced`, sends `ClosePreview` before `Role{active}` at a promotion,
+and the preview monitor client gets state frames (`restarting` / `ok` / `unavailable`) for UI.md
+§2.9 "Preview restarting…". Protocol additions are appended; the number stays 5. Health
+`channels[].recovery` carries the standby state and eligibility, each instance's journal length
+and the lag of the three CEF pages. `cef_authority_*` (five `#[ignore]` tests, real CEF) pass on
+the dev Mac; budget numbers (release: +120 MB RSS, ≈ +4.5 % of a core with an animating cued
+graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). **Open:** a cued OGraf graphic
+draws nothing before `playAction`, so with the fixtures the preview shows black until the playout
+package decides how a cued item is shown in the preview (ADR 0124, Consequences). The timing path
+is untouched (no hunk in `noplayout-frames`, `cef_host.rs` or the output's per-frame code).
+
 Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
-`TODO(M4-E)`; show persistence/service retains `TODO(M4-B)`. Playout, APIs, UI, preview browser
-and the mini acceptance runs are later packages. I1 does not complete M4.
+`TODO(M4-E)`; show persistence/service retains `TODO(M4-B)`. Playout, APIs, UI and the mini
+acceptance runs are later packages. I1 does not complete M4.
 
 ## M2
 
