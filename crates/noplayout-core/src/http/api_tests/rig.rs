@@ -212,7 +212,9 @@ impl Reply {
     }
 }
 
-/// One HTTP/1.1 request over a fresh connection.
+/// One HTTP/1.1 request over a fresh connection. Retried once when the connection fails before
+/// any reply byte arrived (connect refused, reset, EOF: ~1000 one-shot sockets per test run
+/// put the loopback backlog under pressure; review R-E finding 7).
 pub async fn request(
     addr: SocketAddr,
     method: &str,
@@ -225,37 +227,83 @@ pub async fn request(
     for (k, v) in headers {
         extra.push_str(&format!("{k}: {v}\r\n"));
     }
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let data = format!(
-            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}\r\n{body}",
-            body.len()
-        );
-        stream.write_all(data.as_bytes()).await.unwrap();
-        let mut bytes = Vec::new();
-        stream
-            .read_to_end(&mut bytes)
-            .await
-            .unwrap_or_else(|e| panic!("{method} {path}: the reply could not be read: {e}"));
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let (head, raw) = text
-            .split_once("\r\n\r\n")
-            .unwrap_or_else(|| panic!("{method} {path}: empty reply"));
-        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
-        let raw = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-            dechunk(raw)
-        } else {
-            raw.to_owned()
-        };
-        Reply {
-            status,
-            headers: head.to_owned(),
-            body: serde_json::from_str(&raw).unwrap_or(Value::Null),
-            raw,
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}\r\n",
+        body.len()
+    );
+    exchange_with_retry(addr, method, path, &head, body.as_bytes()).await
+}
+
+async fn exchange_with_retry(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    head: &str,
+    body: &[u8],
+) -> Reply {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        match exchange(addr, head, &[body]).await {
+            Ok(reply) => reply,
+            Err(first) => {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                exchange(addr, head, &[body]).await.unwrap_or_else(|e| {
+                    panic!("{method} {path}: no reply twice: {first}; then {e}")
+                })
+            }
         }
     })
     .await
     .expect("HTTP request bounded")
+}
+
+/// Write `head` then each part of `parts` as its own write (a short pause between parts), read
+/// the whole reply. `Err` is a connection-level failure before any reply byte.
+pub async fn exchange(addr: SocketAddr, head: &str, parts: &[&[u8]]) -> Result<Reply, String> {
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .map_err(|e| format!("connect: {e}"))?;
+    stream
+        .write_all(head.as_bytes())
+        .await
+        .map_err(|e| format!("write head: {e}"))?;
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        stream
+            .write_all(part)
+            .await
+            .map_err(|e| format!("write part {i}: {e}"))?;
+    }
+    let mut bytes = Vec::new();
+    if let Err(e) = stream.read_to_end(&mut bytes).await
+        && bytes.is_empty()
+    {
+        return Err(format!("read: {e}"));
+    }
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let (head, raw) = text
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| format!("empty reply ({} bytes)", bytes.len()))?;
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("no status line: {head:?}"))?;
+    let raw = if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        dechunk(raw)
+    } else {
+        raw.to_owned()
+    };
+    Ok(Reply {
+        status,
+        headers: head.to_owned(),
+        body: serde_json::from_str(&raw).unwrap_or(Value::Null),
+        raw,
+    })
 }
 
 fn dechunk(body: &str) -> String {
@@ -292,38 +340,32 @@ pub async fn request_raw(
     content_type: &str,
     body: &[u8],
 ) -> Reply {
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let head = format!(
-            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
-            body.len()
-        );
-        stream.write_all(head.as_bytes()).await.unwrap();
-        stream.write_all(body).await.unwrap();
-        let mut bytes = Vec::new();
-        stream
-            .read_to_end(&mut bytes)
-            .await
-            .unwrap_or_else(|e| panic!("{method} {path}: the reply could not be read: {e}"));
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let (head, raw) = text
-            .split_once("\r\n\r\n")
-            .unwrap_or_else(|| panic!("{method} {path}: empty reply"));
-        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
-        let raw = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-            dechunk(raw)
-        } else {
-            raw.to_owned()
-        };
-        Reply {
-            status,
-            headers: head.to_owned(),
-            body: serde_json::from_str(&raw).unwrap_or(Value::Null),
-            raw,
-        }
-    })
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    exchange_with_retry(addr, method, path, &head, body).await
+}
+
+/// A JSON request whose body arrives in two writes (the second after a pause), with no retry:
+/// what a slow client over Wi-Fi does, and the shape that exposed unread bodies (finding 7).
+pub async fn request_split(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> Result<Reply, String> {
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let (a, b) = body.split_at(body.len() / 2);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        exchange(addr, &head, &[a, b]),
+    )
     .await
-    .expect("HTTP request bounded")
+    .map_err(|_| "timed out".to_owned())?
 }
 
 pub fn ids_of(reply: &Reply, key: &str) -> Vec<String> {

@@ -872,3 +872,47 @@ async fn aborted_import_upload_leaves_no_file_behind() {
     assert_eq!(r.status, 422, "{r:?}");
     assert!(leftovers().is_empty(), "{:?}", leftovers());
 }
+
+/// Review R-E finding 7: a body-less handler (CLEAR ALL) never resets a body that arrives after
+/// it answered. 64 KiB in two writes, 100 runs, every reply read; the same for the body-less
+/// settings route.
+#[tokio::test(flavor = "multi_thread")]
+async fn late_request_bodies_are_drained_not_reset() {
+    let h = HttpRig::start().await;
+    let body = json!({"pad": "x".repeat(64 * 1024)}).to_string();
+    let mut failures = vec![];
+    for i in 0..100 {
+        match request_split(
+            h.addr(),
+            "POST",
+            "/api/v1/rundown/clear-all",
+            body.as_bytes(),
+        )
+        .await
+        {
+            Ok(r) if r.status == 200 || r.status == 409 || r.status == 500 => {}
+            Ok(r) => failures.push(format!("run {i}: status {}", r.status)),
+            Err(e) => failures.push(format!("run {i}: {e}")),
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{}/100 failed: {failures:?}",
+        failures.len()
+    );
+    let r = request_split(
+        h.addr(),
+        "POST",
+        "/api/v1/settings/reapply",
+        body.as_bytes(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status, 200, "{r:?}");
+    // The cap still holds through the drain: 413 as a problem.
+    let big = vec![b' '; crate::http::api_v1::BODY_LIMIT + 1];
+    let r = request_split(h.addr(), "POST", "/api/v1/rundown/clear-all", &big)
+        .await
+        .unwrap();
+    assert_eq!((r.status, r.title()), (413, "The request is too large."));
+}

@@ -119,7 +119,11 @@ pub fn user_router(state: Arc<ApiState>) -> Router {
     routed
         .merge(ograf::router(state.clone()))
         .merge(openapi::router(doc))
-        .merge(crate::settings::pending_routes(state.settings.clone()))
+        .merge(
+            // Settings routes read their body as `Json` or not at all; the same drain applies.
+            crate::settings::pending_routes(state.settings.clone())
+                .layer(axum::middleware::from_fn(api_v1::buffer_body)),
+        )
 }
 
 /// The private loopback origin's router (ADR 0121 §7, ADR 0125 §8): renderer assets, host

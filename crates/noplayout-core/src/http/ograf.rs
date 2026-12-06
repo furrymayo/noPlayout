@@ -73,6 +73,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(custom_action),
         )
         .layer(DefaultBodyLimit::max(super::api_v1::BODY_LIMIT))
+        .layer(axum::middleware::from_fn(super::api_v1::buffer_body))
         .with_state(state)
 }
 

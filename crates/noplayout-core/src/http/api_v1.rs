@@ -71,8 +71,34 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(shows_save_as))
         .routes(routes!(shows_rename))
         .routes(routes!(restore_get, restore_post))
-        .layer(DefaultBodyLimit::max(BODY_LIMIT));
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(axum::middleware::from_fn(buffer_body));
     rest.merge(import).with_state(state)
+}
+
+/// Read the whole request body (capped at [`BODY_LIMIT`]) before the handler runs, so a
+/// handler that reads no body never answers while bytes are still arriving: hyper would then
+/// close with unread data and the client sees a reset instead of the reply (R-E finding 7). The
+/// import route streams its own body and is not behind this layer.
+pub(crate) async fn buffer_body(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let (parts, body) = request.into_parts();
+    match axum::body::to_bytes(body, BODY_LIMIT).await {
+        Ok(bytes) => {
+            next.run(axum::extract::Request::from_parts(
+                parts,
+                axum::body::Body::from(bytes),
+            ))
+            .await
+        }
+        Err(e) => {
+            // Over the cap, or the client went away mid-body (then nobody reads the answer).
+            tracing::info!(reason = %e, "request body refused");
+            ApiProblem::new(StatusCode::PAYLOAD_TOO_LARGE, wording::BODY_TOO_LARGE).into_response()
+        }
+    }
 }
 
 // ---- shared pieces ----
