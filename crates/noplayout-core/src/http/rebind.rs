@@ -318,9 +318,8 @@ fn refuse(
             serde_json::json!({}),
         ));
     }
-    let Some(expected) = config.access_token.as_deref() else {
-        return None;
-    };
+    // No access token in the document: the scope alone decides.
+    let expected = config.access_token.as_deref()?;
     let header = |name: axum::http::HeaderName| {
         request
             .headers()
