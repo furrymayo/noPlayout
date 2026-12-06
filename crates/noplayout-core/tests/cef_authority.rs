@@ -248,44 +248,6 @@ impl Engine {
     }
 }
 
-/// A throwaway OGraf package that draws a moving box and a counter from `load` on (test-local;
-/// deliberately non-conformant so a *cued* instance is visible). Written under the engine's
-/// data directory, imported through `ctl import` like any package.
-fn animate_on_load_graphic(root: &std::path::Path) -> PathBuf {
-    let dir = root.join("anim-on-load");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("anim.ograf.json"),
-        r#"{"$schema":"https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json",
-"name":"animate on load (test)","id":"np-test-anim-on-load","version":"1","main":"graphic.mjs",
-"supportsRealTime":true,"supportsNonRealTime":false,"stepCount":1,
-"schema":{"type":"object","properties":{}}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("graphic.mjs"),
-        r#"export default class extends HTMLElement {
-  async load() {
-    const c = document.createElement('canvas'); c.width = 1920; c.height = 1080;
-    c.style.cssText = 'position:absolute;inset:0'; this.appendChild(c);
-    const g = c.getContext('2d'); let n = 0;
-    const draw = () => { n++; g.clearRect(0, 0, 1920, 1080); g.fillStyle = '#f80';
-      g.fillRect((n * 7) % 1700, 300, 220, 220); g.fillStyle = '#fff'; g.font = '120px sans-serif';
-      g.fillText(String(n), 100, 900); this.raf = requestAnimationFrame(draw); };
-    draw(); return { statusCode: 200 };
-  }
-  async dispose() { cancelAnimationFrame(this.raf); return { statusCode: 200 }; }
-  async playAction() { return { statusCode: 200, currentStep: 0 }; }
-  async stopAction() { return { statusCode: 200 }; }
-  async updateAction() { return { statusCode: 200 }; }
-  async customAction() { return { statusCode: 200 }; }
-}
-"#,
-    )
-    .unwrap();
-    dir
-}
-
 /// Every seq in `1..=last` has exactly one committed result, none twice.
 fn assert_one_result_each(results: &BTreeMap<u64, Vec<Value>>, last: u64) -> (usize, usize) {
     let mut synthetic = 0;
@@ -472,6 +434,17 @@ async fn cef_authority_warm_promotion_at_a_seq_barrier_loses_nothing() {
         tasks.push(e.ctl_background(&["play", LAYER, "--goto", goto]));
         tokio::time::sleep(Duration::from_millis(150)).await;
         if i == 1 {
+            // The kill lands while steps are in flight, on a standby that is eligible at that
+            // moment (its beat may lag a step by up to 100 ms; a kill on a not-ready standby
+            // would be the cold path, which is not what this test measures).
+            assert!(
+                e.until(5, |e| e
+                    .supervisor()
+                    .is_some_and(|s| s["standbyReady"] == true))
+                    .await,
+                "standby not eligible with steps in flight: {:?}",
+                e.supervisor()
+            );
             e.ctl(&["kill-renderer"]).await;
         }
     }
@@ -619,8 +592,9 @@ async fn cef_authority_replacement_standby_rebuilt_by_snapshot_matches_the_activ
 }
 
 /// (e) The preview page never commits: it registers token-less as a mirror on the standby,
-/// applies every action (its applied seq follows the bus), renders the cue slot (the monitor
-/// JPEG grows from a flat black frame to a graphic) and leaves one committed result per seq.
+/// applies every action (its applied seq follows the bus), shows the cued fixture graphic as it
+/// will look on air (its local `playAction`, ADR 0124 §2; the monitor JPEG is no longer the
+/// flat black frame) and leaves one committed result per seq.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "real CEF renderers; needs the renderer bundle, output and web host (cargo xtask)"]
 async fn cef_authority_preview_page_never_commits() {
@@ -671,25 +645,23 @@ async fn cef_authority_preview_page_never_commits() {
         "no preview page on the bus: {:?}",
         e.supervisor().map(|s| s["pages"].clone())
     );
-    // Cue a graphic that draws from `load` on (every repo fixture, like a conformant OGraf
-    // graphic, draws nothing before `playAction`, so a cued fixture leaves the preview black;
-    // this test-local graphic exists to prove the preview renders and animates the cue slot).
-    let m = e.import(animate_on_load_graphic(&e.root)).await;
+    // Cue a fixture graphic that, like every conformant OGraf graphic, draws nothing before
+    // `playAction`: the preview page plays its cued copy locally with `skipAnimation` (ADR 0124
+    // §2), so the monitor shows the item as it will look on air, not a black frame.
+    let m = e
+        .import(fixture("basketball-ograf-package/bball-lower-third"))
+        .await;
     assert_eq!(
         e.ctl(&["load", LAYER, &m, "--cued"]).await["result"]["statusCode"],
         200
     );
-    // The cued graphic shows (frames differ from the flat black one) and animates (two later
-    // frames differ: the moving box and counter change every animation frame).
-    let mut cued: Vec<Vec<u8>> = Vec::new();
+    let mut cued: Vec<u8> = Vec::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    while tokio::time::Instant::now() < deadline
-        && !(cued.len() >= 3 && cued[cued.len() - 1] != cued[cued.len() - 2])
-    {
+    while tokio::time::Instant::now() < deadline && cued.is_empty() {
         match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
             Ok(Some(Ok(Message::Binary(b)))) => {
                 if b.as_ref() != black.as_slice() {
-                    cued.push(b.to_vec());
+                    cued = b.to_vec();
                 }
                 ws.send(Message::Text(NEXT.into())).await.unwrap();
             }
@@ -697,16 +669,22 @@ async fn cef_authority_preview_page_never_commits() {
             other => panic!("preview monitor: {other:?}"),
         }
     }
-    let cued_len = cued.last().map_or(0, Vec::len);
+    let cued_len = cued.len();
     assert!(
-        cued.len() >= 3,
-        "the preview did not show the cued graphic: black {black_len} B, cued frames {}",
-        cued.len()
+        cued_len > 0 && cued_len > black_len,
+        "the preview did not show the cued graphic: black {black_len} B, cued {cued_len} B"
     );
-    assert_ne!(
-        cued[cued.len() - 1],
-        cued[cued.len() - 2],
-        "the cued graphic did not animate in the preview"
+    // The preview's local play is never a sequenced action: the bus saw only the load.
+    assert_eq!(e.ctl(&["inspect"]).await["lastSeq"], 1);
+    assert_eq!(
+        e.ctl(&[
+            "update",
+            "cued",
+            r#"{"firstName":"Pre","lastName":"View"}"#,
+            "--skip"
+        ])
+        .await["result"]["statusCode"],
+        200
     );
     // Take it, then act on it: three pages (active, standby, preview) run every action.
     assert_eq!(
@@ -714,7 +692,8 @@ async fn cef_authority_preview_page_never_commits() {
         200
     );
     assert_eq!(
-        e.ctl(&["custom", LAYER, "poke", "{}"]).await["result"]["statusCode"],
+        e.ctl(&["update", LAYER, r#"{"detail":"On air"}"#, "--skip"])
+            .await["result"]["statusCode"],
         200
     );
     let last = e.ctl(&["inspect"]).await["lastSeq"].as_u64().unwrap();

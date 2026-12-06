@@ -55,7 +55,17 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
    never committed. Presentation only (§2.5): in role `preview` the loader shows the **cue slot alone**
    over a black page (D-007) and keeps on-air layers loaded but `display: none`, so seqs, results and
    beats match the program page while nothing on air is drawn; a take (`show(layer)`) hides the promoted
-   instance. The app, not the page, draws "Nothing cued" (UI.md §2.5).
+   instance. The app, not the page, draws "Nothing cued" (UI.md §2.5). **The cued item is shown as it
+   will look on air** (franky, D2 review, final): in role `preview` only, once the cue slot's `load`
+   resolves, the page calls the graphic's `playAction({skipAnimation: true})` locally, so the Preview
+   monitor shows the item at its first step, like XPression's preview. It stays a mirror: the local play
+   is not a sequenced action (no seq, nothing sent as a result, nothing commits), and because that copy
+   now differs from the program pages' by design, the page reports none of that instance's results (so
+   the engine's mirror comparison is never fed a step the program never took). A later `update` to the
+   cued item is applied in the preview like every other action; when the cue slot is disposed or
+   replaced the local instance goes with it (runtime `retire`). The program and standby program pages
+   never do this. Served by `http.rs`'s `/out/{channel}/preview` route (added by D2; `http.rs` was
+   outside D2's ownership list and the route is recorded here).
 3. **Lifecycle.** `Configure` carries `preview_url: Some(..)` only when `active == false`; an active
    renderer never hosts a preview. The engine sends `Down::OpenPreview` when the standby's program page
    has registered and is `Synced` (supervisor tick); the renderer opens the browser on the configured URL
@@ -73,14 +83,13 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
    §2.9 "⟳ Preview restarting… Usually a few seconds. Air is not affected; TAKE still works." The program
    source's contract is unchanged. The relay's `Tap` now accepts every live child's launch token (the
    output and both renderers share the socket; at most 8 remembered, oldest forgotten).
-4. **Protocol, additive, no bump.** `RendererConfig.preview_url: Option<String>` is **appended** as the
-   last field; `Down::OpenPreview`, `Down::ClosePreview`, `Event::PreviewLoaded/PreviewTerminated/
-   PreviewFailed/PreviewClosed` are appended variants. No existing message changes meaning, so
-   `PROTO_VERSION` stays 5. Postcard is positional: a reader of the previous `RendererConfig` shape
-   still decodes the new encoding (trailing bytes are ignored; tested), while the previous engine's
-   `Configure` would not decode for this renderer. Both halves ship together; a mixed install is still a
-   hard plain error at `Hello` (`HelloError::ProtoMismatch`) only when the number differs, so if franky
-   prefers the number to carry this change it is a one-line bump.
+4. **Protocol 6.** `RendererConfig.preview_url: Option<String>` (appended), `Down::OpenPreview`,
+   `Down::ClosePreview` and `Event::PreviewLoaded/PreviewTerminated/PreviewFailed/PreviewClosed` (appended
+   variants) are additions and no existing message changes meaning, but postcard is positional, so the
+   previous `RendererConfig` shape and this one are different wire shapes (tested: the old bytes do not
+   decode). `PROTO_VERSION` is therefore **6** (franky, D2 review): a mixed install (an older renderer
+   with this engine) fails at `Hello` with the existing plain mismatch error, never as a decode error on
+   a later `Configure`.
 5. **Health recovery fields** (UI.md §6 Recovery block; data only, the UI is a later package). Each
    `channels[]` entry gains `recovery` (camelCase): `standby: {state: ready | rebuilding | off | failed,
    eligibility: exact | ready-inexact | not-ready}`; `instances[]: {instanceId, generation, layer, cued,
@@ -101,9 +110,9 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
    exactly one committed result (the new active's or the engine's 504), none twice; (d) the replacement
    standby rebuilt by snapshot is eligible `exact` again and applies a data update and a step like the
    active with no mirror or replay divergence; (e) the preview page registers as a mirror with no `inc`,
-   applies every seq, never commits, and its monitor shows the cue slot (a cued animate-on-load graphic
-   written by the test; every repo fixture, like a conformant OGraf graphic, draws nothing before
-   `playAction`). All five passed on this Mac (M4 Max, macOS 26.3, CEF 156.0.31).
+   applies every seq, never commits, and its monitor shows the cued `bball-lower-third` as it will look
+   on air (a non-black JPEG, the preview's local play; the bus saw only the `load`). All five passed on
+   this Mac (M4 Max, macOS 26.3, CEF 156.0.31).
 7. **Budget check on this Mac** (standby renderer process tree = browser process + CEF helpers;
    `cputime` delta over 10 s, RSS summed; one 1080p59.94 channel, mode A, no NDI runtime):
 
@@ -133,11 +142,16 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
   `ClosePreview` before `Role{active}` and the preview client sees `ok → restarting → ok` as the
   replacement standby's preview comes up; `NOPLAYOUT_STANDBY=0` gives `unavailable` and Health `off`.
   Web: vitest covers the preview presentation and `pageIdentity`.
-- **Open product point for franky/Usopp:** a cued OGraf graphic draws nothing before `playAction`
-  (PLAN §2.7 cue = `load` only, ADR 0015), so with the fixtures the preview monitor shows black until
-  the playout package decides how a cued item is shown (e.g. a preview-only play the engine marks
-  non-journalled, or the cue slot played with `skipAnimation`). This ADR renders the cue slot as the
-  engine feeds it; it does not invent a preview-side play.
+- A cued OGraf graphic draws nothing before `playAction` (PLAN §2.7 cue = `load` only, ADR 0015);
+  §2's preview-local play is what makes the Preview monitor show the cued item. Test (e) cues
+  `bball-lower-third` and asserts a non-black JPEG.
+- File ownership outside D2's list, recorded here: `crates/noplayout-core/src/http.rs` gained the
+  `/out/{channel}/preview` route (§2); `crates/noplayout-core/src/supervisor.rs` gained
+  `Supervisor::with_standby(env, health, output, standby_enabled)`, the constructor `Supervisor::new`
+  now delegates to after reading `NOPLAYOUT_STANDBY`, so the no-standby path (`unavailable`, Health
+  `off`) is testable without touching the process environment; `crates/noplayout-core/src/outputs.rs`
+  gained the `recovery` field of `ChannelHealth` and `recovery.rs` a `Deserialize` derive on
+  `StandbyEligibility` (both for §5).
 - Observation from test (c): `mirrorDivergence` 1–2 after a kill mid-sequence, attributed to the killed
   active's last answers (no live page carried `diverged`); the preview page never diverged.
 - Rejected: forcing preview repaints at the monitor cadence (`invalidate`) to guarantee frames: measured

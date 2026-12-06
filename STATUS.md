@@ -70,13 +70,13 @@ draws the cue slot alone over black, D-007) at 30 fps on CEF's own timer; its pa
 480×270 JPEGs on the monitor socket under credits, at most one per 66 ms. The engine opens it once
 the standby's program page is `Synced`, sends `ClosePreview` before `Role{active}` at a promotion,
 and the preview monitor client gets state frames (`restarting` / `ok` / `unavailable`) for UI.md
-§2.9 "Preview restarting…". Protocol additions are appended; the number stays 5. Health
+§2.9 "Preview restarting…". In role `preview` the page plays the cued item locally with
+`skipAnimation` so the monitor shows it as it will look on air, reporting none of that copy's
+results. Protocol 6 (a mixed install fails at `Hello`). Health
 `channels[].recovery` carries the standby state and eligibility, each instance's journal length
 and the lag of the three CEF pages. `cef_authority_*` (five `#[ignore]` tests, real CEF) pass on
 the dev Mac; budget numbers (release: +120 MB RSS, ≈ +4.5 % of a core with an animating cued
-graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). **Open:** a cued OGraf graphic
-draws nothing before `playAction`, so with the fixtures the preview shows black until the playout
-package decides how a cued item is shown in the preview (ADR 0124, Consequences). The timing path
+graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). The timing path
 is untouched (no hunk in `noplayout-frames`, `cef_host.rs` or the output's per-frame code).
 
 Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is

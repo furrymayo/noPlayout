@@ -6,15 +6,18 @@
 //! (a mixed install), reported with a plain message.
 //!
 //! v4 (M2) adds `ConfigureOutput`/`NdiCheckAgain`, NDI sender stats and the monitor socket
-//! ([`MonitorUp`]/[`MonitorDown`]). M4 (ADR 0124) adds the preview browser's messages without a
-//! bump: `RendererConfig::preview_url` (appended), `Down::OpenPreview`/`ClosePreview` and the
-//! `Event::Preview*` variants (appended), and `MonitorSource::Preview` gains a publisher.
+//! ([`MonitorUp`]/[`MonitorDown`]). v6 (M4, ADR 0124) adds the preview browser's messages:
+//! `RendererConfig::preview_url`, `Down::OpenPreview`/`ClosePreview` and the `Event::Preview*`
+//! variants; `MonitorSource::Preview` gains a publisher. Postcard is positional, so even an
+//! appended field is a new wire shape: the number is bumped so a mixed install (an older
+//! renderer with this engine) fails at `Hello` with the plain mismatch error, never as a decode
+//! error later.
 
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 /// Control protocol version. Bump on any incompatible change to the types below.
-pub const PROTO_VERSION: u32 = 5;
+pub const PROTO_VERSION: u32 = 6;
 
 /// Largest accepted frame body (1 MiB, PLAN §4.1).
 pub const MAX_FRAME: usize = 1024 * 1024;
@@ -211,9 +214,7 @@ pub struct RendererConfig {
     /// Preview page URL (`/out/<ch>/preview` on the engine's private renderer origin, PLAN
     /// §4.2 `pages{preview_url?}`). `Some` only for a renderer configured as the standby: the
     /// preview browser lives in the standby slot alone (§2.3, ADR 0124). The renderer opens it
-    /// on [`Down::OpenPreview`], never on `Configure` itself. Appended last on purpose: postcard
-    /// is positional, so a reader of the previous shape still decodes this one (the trailing
-    /// field is ignored), and the protocol number stays at 5 (ADR 0124 §4).
+    /// on [`Down::OpenPreview`], never on `Configure` itself. Protocol 6 (ADR 0124 §4).
     #[serde(default)]
     pub preview_url: Option<String>,
 }
@@ -609,7 +610,7 @@ mod tests {
             });
             assert_eq!(round_trip(&msg), msg);
         }
-        assert_eq!(PROTO_VERSION, 5);
+        assert_eq!(PROTO_VERSION, 6);
     }
 
     fn renderer_config(preview_url: Option<String>) -> RendererConfig {
@@ -627,12 +628,12 @@ mod tests {
         }
     }
 
-    /// ADR 0124: the preview messages are additive. Every new `Down`/`Event` variant round
-    /// trips, and `preview_url` is the last field of `RendererConfig`, so a reader of the
-    /// previous shape (M2's field list) still decodes a new `Configure`: postcard is positional
-    /// and ignores trailing bytes. The protocol number therefore stays at 5.
+    /// ADR 0124 §4: every preview message round trips, and the protocol number is 6: postcard
+    /// is positional, so the previous `RendererConfig` shape (M2's field list, below) and this
+    /// one are different wire shapes; an older renderer must be refused at `Hello`, not fail on
+    /// a `Configure` it cannot decode.
     #[test]
-    fn preview_messages_round_trip_and_the_config_field_is_appended() {
+    fn preview_messages_round_trip_and_the_protocol_is_6() {
         for down in [Down::OpenPreview, Down::ClosePreview] {
             assert_eq!(round_trip(&down), down);
         }
@@ -657,7 +658,7 @@ mod tests {
         assert_eq!(round_trip(&without), without);
 
         // The M2 shape of `RendererConfig`, field for field, without `preview_url`.
-        #[derive(Debug, PartialEq, Deserialize)]
+        #[derive(Debug, PartialEq, Serialize)]
         struct OldRendererConfig {
             format: Format,
             mode: DriveMode,
@@ -669,13 +670,32 @@ mod tests {
             ring: String,
             active: bool,
         }
-        let body = postcard::to_stdvec(&renderer_config(Some("u".into()))).unwrap();
-        let old: OldRendererConfig = postcard::from_bytes(&body).expect("old reader, new bytes");
-        assert_eq!(
-            (old.page_inc, old.ring.as_str(), old.active),
-            (3, "np-1-3", false)
-        );
-        assert_eq!(PROTO_VERSION, 5, "additive: no bump (ADR 0124 §4)");
+        // The previous shape's bytes do not decode as this one (the trailing field is missing):
+        // the reason the version carries this change.
+        let old = OldRendererConfig {
+            format: Format::HD1080P5994,
+            mode: DriveMode::A,
+            epoch_mono_ns: 1,
+            lead_ns: 2,
+            url: "u".into(),
+            page_inc: 3,
+            page_token: "t".into(),
+            ring: "np-1-3".into(),
+            active: false,
+        };
+        let body = postcard::to_stdvec(&old).unwrap();
+        assert!(postcard::from_bytes::<RendererConfig>(&body).is_err());
+        assert_eq!(PROTO_VERSION, 6, "ADR 0124 §4");
+        let mut stale = renderer_hello();
+        if let Hello::Renderer(h) = &mut stale {
+            h.proto = 5;
+        }
+        let err = stale.check("t0k3n").unwrap_err();
+        assert!(matches!(
+            err,
+            HelloError::ProtoMismatch { theirs: 5, ours: 6 }
+        ));
+        assert!(err.to_string().contains("reinstall noPlayout"), "{err}");
     }
 
     #[test]

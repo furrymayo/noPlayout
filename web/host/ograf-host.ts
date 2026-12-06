@@ -18,12 +18,13 @@ const { channel, role } = pageIdentity(location.search, location.pathname);
 document.documentElement.dataset.role = role;
 // TODO(M3): fill/key presentation filters and the public /out routes; see STATUS.md.
 const stage = document.getElementById('layers')!;
-const loader = browserLoader(stage, role === 'preview' ? 'preview' : 'program');
+const presentation = role === 'preview' ? 'preview' : 'program';
+const loader = browserLoader(stage, presentation);
 let runtime: HostRuntime | undefined;
 const connection = new HostConnection({ channel, role, origin: location.origin,
   onOpen() {
     runtime?.close();
-    runtime = new HostRuntime({ send: (m) => connection.send(m), create: (p) => loader.create(p), now: () => performance.now() });
+    runtime = new HostRuntime({ send: (m) => connection.send(m), create: (p) => loader.create(p), now: () => performance.now(), presentation });
     runtime.startBeats();
   },
   onMessage(message, roundTripMs) { void runtime?.receive(message, roundTripMs).catch(() => connection.send({ type: 'PageError', text: 'Host action dispatch failed' })); },
