@@ -6,7 +6,9 @@
 //! (a mixed install), reported with a plain message.
 //!
 //! v4 (M2) adds `ConfigureOutput`/`NdiCheckAgain`, NDI sender stats and the monitor socket
-//! ([`MonitorUp`]/[`MonitorDown`]).
+//! ([`MonitorUp`]/[`MonitorDown`]). M4 (ADR 0124) adds the preview browser's messages without a
+//! bump: `RendererConfig::preview_url` (appended), `Down::OpenPreview`/`ClosePreview` and the
+//! `Event::Preview*` variants (appended), and `MonitorSource::Preview` gains a publisher.
 
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -62,6 +64,14 @@ pub enum Down {
     /// Output: run NDI runtime detection again ("Check again", PLAN §2.10.1). Answered with
     /// `Event::NdiRuntime`; senders start if the runtime is now found.
     NdiCheckAgain,
+    /// Renderer (standby only, ADR 0124): open the preview browser on the `preview_url` its
+    /// `Configure` carried. The engine sends it once the standby's program page is `Synced`.
+    /// Ignored (with a log line) by a renderer configured without a preview URL. Answered with
+    /// `Event::PreviewLoaded` or `Event::PreviewFailed`.
+    OpenPreview,
+    /// Renderer: close the preview browser (sent before `Role{active}` at a warm promotion,
+    /// ADR 0124 §3). Idempotent. Answered with `Event::PreviewClosed`.
+    ClosePreview,
 }
 
 /// Output process settings the engine owns (PLAN §2.10.1, §4.2).
@@ -198,6 +208,14 @@ pub struct RendererConfig {
     /// Paint ring object name; the engine has recorded it in its registry already.
     pub ring: String,
     pub active: bool,
+    /// Preview page URL (`/out/<ch>/preview` on the engine's private renderer origin, PLAN
+    /// §4.2 `pages{preview_url?}`). `Some` only for a renderer configured as the standby: the
+    /// preview browser lives in the standby slot alone (§2.3, ADR 0124). The renderer opens it
+    /// on [`Down::OpenPreview`], never on `Configure` itself. Appended last on purpose: postcard
+    /// is positional, so a reader of the previous shape still decodes this one (the trailing
+    /// field is ignored), and the protocol number stays at 5 (ADR 0124 §4).
+    #[serde(default)]
+    pub preview_url: Option<String>,
 }
 
 /// Renderer events the engine acts on (PLAN §2.4, §2.13.1).
@@ -255,6 +273,21 @@ pub enum Event {
         ok: bool,
         why: Option<String>,
     },
+    /// Renderer (standby, ADR 0124): the preview page's main frame finished loading.
+    PreviewLoaded {
+        http_status: i32,
+    },
+    /// Renderer: CEF's render process for the preview page died. Not a failure kind (the
+    /// preview is not on air); the engine asks for a new one.
+    PreviewTerminated {
+        status: String,
+    },
+    /// Renderer: `OpenPreview` could not be carried out (no URL configured, CEF refused).
+    PreviewFailed {
+        why: String,
+    },
+    /// Renderer: the preview browser is closed (after `ClosePreview` or `Role{active}`).
+    PreviewClosed,
 }
 
 /// NDI runtime detection result.
@@ -577,6 +610,72 @@ mod tests {
             assert_eq!(round_trip(&msg), msg);
         }
         assert_eq!(PROTO_VERSION, 5);
+    }
+
+    fn renderer_config(preview_url: Option<String>) -> RendererConfig {
+        RendererConfig {
+            format: Format::HD1080P5994,
+            mode: DriveMode::A,
+            epoch_mono_ns: 1,
+            lead_ns: 2,
+            url: "http://127.0.0.1:1/host/renderer.html?channel=1&role=program".into(),
+            page_inc: 3,
+            page_token: "t".into(),
+            ring: "np-1-3".into(),
+            active: false,
+            preview_url,
+        }
+    }
+
+    /// ADR 0124: the preview messages are additive. Every new `Down`/`Event` variant round
+    /// trips, and `preview_url` is the last field of `RendererConfig`, so a reader of the
+    /// previous shape (M2's field list) still decodes a new `Configure`: postcard is positional
+    /// and ignores trailing bytes. The protocol number therefore stays at 5.
+    #[test]
+    fn preview_messages_round_trip_and_the_config_field_is_appended() {
+        for down in [Down::OpenPreview, Down::ClosePreview] {
+            assert_eq!(round_trip(&down), down);
+        }
+        for ev in [
+            Event::PreviewLoaded { http_status: 200 },
+            Event::PreviewTerminated {
+                status: "Crashed (code 1)".into(),
+            },
+            Event::PreviewFailed {
+                why: "no preview URL".into(),
+            },
+            Event::PreviewClosed,
+        ] {
+            let up = Up::Event(ev);
+            assert_eq!(round_trip(&up), up);
+        }
+        let with = Down::Configure(renderer_config(Some(
+            "http://127.0.0.1:1/out/1/preview".into(),
+        )));
+        assert_eq!(round_trip(&with), with);
+        let without = Down::Configure(renderer_config(None));
+        assert_eq!(round_trip(&without), without);
+
+        // The M2 shape of `RendererConfig`, field for field, without `preview_url`.
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct OldRendererConfig {
+            format: Format,
+            mode: DriveMode,
+            epoch_mono_ns: u64,
+            lead_ns: u64,
+            url: String,
+            page_inc: u64,
+            page_token: String,
+            ring: String,
+            active: bool,
+        }
+        let body = postcard::to_stdvec(&renderer_config(Some("u".into()))).unwrap();
+        let old: OldRendererConfig = postcard::from_bytes(&body).expect("old reader, new bytes");
+        assert_eq!(
+            (old.page_inc, old.ring.as_str(), old.active),
+            (3, "np-1-3", false)
+        );
+        assert_eq!(PROTO_VERSION, 5, "additive: no bump (ADR 0124 §4)");
     }
 
     #[test]

@@ -9,10 +9,15 @@
 //! `ceil(fps)` (10 fps standby). A paint probe forces a repaint after 100 ms without one
 //! (E-057). The message loop runs on CEF's own schedule (`on_schedule_message_pump_work`).
 //! The same executable serves as CEF's helper subprocesses (`--type=...`).
-// TODO(M3): preview browser on the standby slot (web outputs, §7 M3); its monitor JPEGs come
-// with the M2 monitor taps (§7 M2 task 5). (STATUS.md)
+//!
+//! M4 (PLAN §7 M4 task 3, ADR 0124): a standby renderer also hosts the channel's preview
+//! browser (`preview.rs`): opened on `OpenPreview` once the engine has seen its program page
+//! `Synced`, closed on `ClosePreview` and on `Role{active}` before the program frame rate is
+//! raised; its paints become 480×270 JPEGs on the monitor-only socket under credits. The
+//! preview never touches the ring, the begin-frame thread or the program browser.
 
 mod cef_host;
+mod preview;
 
 use noplayout_frames::clock;
 use noplayout_proto::{self as proto, Down, DriveMode, Event, Hello, Pong, RendererHello, Up};
@@ -404,6 +409,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     })?;
     let token = std::env::var(proto::ENV_IPC_TOKEN)
         .map_err(|_| format!("{} is not set", proto::ENV_IPC_TOKEN))?;
+    let monitor_name = std::env::var(proto::ENV_MONITOR_NAME).ok();
 
     use interprocess::local_socket::{Stream, prelude::*};
     let socket = proto::socket_name(&name).map_err(|e| format!("bad socket name {name}: {e}"))?;
@@ -423,9 +429,25 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         cef_version,
         chromium_version,
         pid: std::process::id(),
-        token,
+        token: token.clone(),
     }));
     proto::write_frame(&mut tx, &hello).map_err(|e| format!("hello failed: {e}"))?;
+    // The preview monitor's socket (ADR 0124): connected at start with this launch's token
+    // (the engine checks it at `Hello`); frames flow only while a preview browser paints.
+    let preview_shared = preview::PreviewShared::new(wake_tx.clone());
+    match &monitor_name {
+        Some(name) => {
+            if let Err(e) = preview::start_monitor(
+                preview_shared.clone(),
+                name,
+                token,
+                proto::MonitorConfig::default(),
+            ) {
+                eprintln!("noplayout-renderer: preview monitor socket not connected: {e}");
+            }
+        }
+        None => eprintln!("noplayout-renderer: no monitor socket; the preview sends no frames"),
+    }
     eprintln!(
         "noplayout-renderer: channel {} slot {} up on CEF {}",
         opts.channel,
@@ -494,6 +516,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
     );
     let mut config: Option<proto::RendererConfig> = None;
+    // The preview browser (standby only, ADR 0124); `None` when closed or never opened.
+    let mut preview_browser: Option<preview::Preview> = None;
     let mut orphaned_at: Option<Instant> = None;
     let mut next_pump = Instant::now();
     let pump_guard = pump_guard();
@@ -572,8 +596,21 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             }
             Ok(Wake::BeginFrame) => {} // issued above, before anything else
             Ok(Wake::Event(ev)) => {
-                if let Event::PageTerminated { status } = &ev {
-                    eprintln!("noplayout-renderer: program page terminated: {status}");
+                match &ev {
+                    Event::PageTerminated { status } => {
+                        eprintln!("noplayout-renderer: program page terminated: {status}");
+                    }
+                    Event::PreviewTerminated { status } => {
+                        // Not on air: the engine asks for a new one; drop the dead browser.
+                        eprintln!("noplayout-renderer: preview page terminated: {status}");
+                        if let Some(p) = preview_browser.take() {
+                            p.close();
+                        }
+                    }
+                    Event::PreviewLoaded { http_status } => {
+                        eprintln!("noplayout-renderer: preview page loaded ({http_status})");
+                    }
+                    _ => {}
                 }
                 send(&mut tx, &Up::Event(ev));
             }
@@ -584,6 +621,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 stop.store(true, Ordering::Relaxed);
                 stop = Arc::new(AtomicBool::new(false));
                 active.store(cfg.active, Ordering::Relaxed);
+                // A reconfigure replaces the browsers; the preview is reopened on request.
+                if let Some(p) = preview_browser.take() {
+                    p.close();
+                }
                 match cef.open_program(&cfg) {
                     Ok(()) => {
                         eprintln!(
@@ -625,6 +666,13 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 }
             }
             Ok(Wake::Down(Down::Role { active: a })) => {
+                // ADR 0124 §3: the new active closes its preview BEFORE its frame rate rises;
+                // the active renderer never hosts a preview.
+                if a && let Some(p) = preview_browser.take() {
+                    p.close();
+                    eprintln!("noplayout-renderer: preview browser closed (Role active)");
+                    send(&mut tx, &Up::Event(Event::PreviewClosed));
+                }
                 active.store(a, Ordering::Relaxed);
                 if let Some(cfg) = &config {
                     let rate = clock::Rate {
@@ -633,6 +681,48 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     };
                     cef.set_frame_rate(cfg.mode, a, rate);
                 }
+            }
+            Ok(Wake::Down(Down::OpenPreview)) => {
+                let url = config.as_ref().and_then(|c| c.preview_url.clone());
+                match (url, &preview_browser) {
+                    (_, Some(p)) if !p.is_closed() => {
+                        eprintln!("noplayout-renderer: preview browser already open");
+                    }
+                    (None, _) => {
+                        let why = if config.is_some() {
+                            "this renderer was configured without a preview page (active slot)"
+                        } else {
+                            "no Configure yet"
+                        };
+                        eprintln!("noplayout-renderer: open preview refused: {why}");
+                        send(
+                            &mut tx,
+                            &Up::Event(Event::PreviewFailed { why: why.into() }),
+                        );
+                    }
+                    (Some(url), _) => {
+                        let (w, h) = config
+                            .as_ref()
+                            .map_or((1920, 1080), |c| (c.format.width, c.format.height));
+                        match preview::Preview::open(preview_shared.clone(), &url, w, h) {
+                            Ok(p) => {
+                                eprintln!("noplayout-renderer: preview browser open on {url}");
+                                preview_browser = Some(p);
+                            }
+                            Err(why) => {
+                                eprintln!("noplayout-renderer: open preview failed: {why}");
+                                send(&mut tx, &Up::Event(Event::PreviewFailed { why }));
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Wake::Down(Down::ClosePreview)) => {
+                if let Some(p) = preview_browser.take() {
+                    p.close();
+                    eprintln!("noplayout-renderer: preview browser closed (ClosePreview)");
+                }
+                send(&mut tx, &Up::Event(Event::PreviewClosed));
             }
             Ok(Wake::Down(
                 Down::Activate { .. } | Down::ConfigureOutput(_) | Down::NdiCheckAgain,
@@ -725,7 +815,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
                  (late max {} us this second, collapsed {}), pump max {} us, pumps deferred {} forced {}, \
-                 late lines suppressed {} @{}\n",
+                 late lines suppressed {}, preview paints {} skipped {} sent {} last {} ms ago @{}\n",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
                 clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
@@ -738,6 +828,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 due.pumps_deferred.load(Ordering::Relaxed),
                 due.pumps_forced.load(Ordering::Relaxed),
                 late_lines.as_mut().map_or(0, LateLines::take_suppressed),
+                preview_shared.paints.load(Ordering::Relaxed),
+                preview_shared.skipped.load(Ordering::Relaxed),
+                preview_shared.sent.load(Ordering::Relaxed),
+                preview_shared.ms_since_paint(),
                 utc_ms(),
             );
             let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
@@ -794,6 +888,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
     };
     stop.store(true, Ordering::Relaxed);
+    preview_shared.stop();
+    // `cef::shutdown` needs every browser closed: the preview first, then the program.
+    if let Some(p) = preview_browser.take() {
+        p.close_and_wait(|| cef.pump());
+    }
     cef.shutdown();
     eprintln!("noplayout-renderer: stopped");
     Ok(code)

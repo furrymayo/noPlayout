@@ -1,0 +1,564 @@
+//! The standby renderer's preview browser and its monitor (PLAN §2.3 "preview monitor" thread,
+//! §2.4 CEF settings, §4.1 monitor socket; ADR 0124). One off-screen browser on the channel's
+//! `/out/<ch>/preview` page, `windowless_frame_rate = 30`, no external begin-frames, CPU
+//! `on_paint`. Its paints go into a one-deep slot (newest wins) that the non-real-time
+//! preview-monitor thread downscales to the monitor size, JPEGs (quality 80) and sends as
+//! `MonitorUp::Frame` on the monitor-only local socket under credits, exactly like the output
+//! process's program tap.
+//!
+//! Kept structurally apart from the program browser: this module imports nothing from the
+//! frames crate (no paint ring, no begin-frame clock) and never sees the program browser's
+//! shared state, so nothing here can reach the ring, the begin-frame thread or the program
+//! browser's frame rate. `tests::preview_module_cannot_name_the_timing_path` checks the
+//! source for it.
+
+use crate::Wake;
+use cef::rc::Rc as _;
+use cef::*;
+use noplayout_pixels::monitor::Monitor;
+use noplayout_proto::{
+    self as proto, Event, MonitorConfig, MonitorDown, MonitorFrame, MonitorSource, MonitorUp,
+};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// `windowless_frame_rate` of the preview browser (PLAN §2.3).
+pub const PREVIEW_FRAME_RATE: i32 = 30;
+/// Every n-th preview paint is encoded: 30 paints/s → ≈ 15 monitor frames/s (PLAN §4.1
+/// "monitors ≈15 fps"); the slot drops the rest unencoded.
+pub const PREVIEW_EVERY_N: u64 = 2;
+/// How long `close_and_wait` pumps CEF for the preview browser to report itself closed.
+const CLOSE_WAIT: Duration = Duration::from_secs(3);
+
+/// The newest preview paint, waiting for the monitor thread.
+struct Slot {
+    pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+    /// `on_paint` count at this paint (the monitor frame's `k`).
+    seq: u64,
+}
+
+/// State shared between the preview browser's CEF callbacks (UI thread), the monitor threads
+/// and the main loop. Nothing in here is reachable from the program browser's handlers.
+pub struct PreviewShared {
+    pub paints: AtomicU64,
+    /// Paints not copied: no monitor client, no credit, or skipped by [`PREVIEW_EVERY_N`].
+    pub skipped: AtomicU64,
+    /// Monitor frames sent on the socket.
+    pub sent: AtomicU64,
+    /// Nanoseconds since `started` at the last paint (diagnostics only).
+    last_paint_ns: AtomicU64,
+    started: Instant,
+    width: AtomicU32,
+    height: AtomicU32,
+    slot: Mutex<Option<Slot>>,
+    cv: Condvar,
+    /// A monitor client is connected (its credits are in `credits`).
+    connected: AtomicBool,
+    credits: AtomicU32,
+    /// `on_before_close` ran for the current browser.
+    closed: AtomicBool,
+    /// The monitor threads stop (renderer shutdown).
+    stop: AtomicBool,
+    wake: Sender<Wake>,
+}
+
+impl PreviewShared {
+    pub fn new(wake: Sender<Wake>) -> Arc<Self> {
+        Arc::new(Self {
+            paints: AtomicU64::new(0),
+            skipped: AtomicU64::new(0),
+            sent: AtomicU64::new(0),
+            last_paint_ns: AtomicU64::new(0),
+            started: Instant::now(),
+            width: AtomicU32::new(1920),
+            height: AtomicU32::new(1080),
+            slot: Mutex::new(None),
+            cv: Condvar::new(),
+            connected: AtomicBool::new(false),
+            credits: AtomicU32::new(0),
+            closed: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            wake,
+        })
+    }
+
+    /// Milliseconds since the last preview paint (`u64::MAX` before the first).
+    pub fn ms_since_paint(&self) -> u64 {
+        match self.last_paint_ns.load(Ordering::Relaxed) {
+            0 => u64::MAX,
+            at => (self.started.elapsed().as_nanos() as u64).saturating_sub(at) / 1_000_000,
+        }
+    }
+
+    /// Whether a paint is worth copying now: a monitor client with a credit, and this paint
+    /// is one of every [`PREVIEW_EVERY_N`]. Decided before the copy so an unwatched preview
+    /// costs the UI thread nothing beyond the callback.
+    fn wants(&self, paint_seq: u64) -> bool {
+        self.connected.load(Ordering::Relaxed)
+            && self.credits.load(Ordering::Acquire) > 0
+            && paint_seq.is_multiple_of(PREVIEW_EVERY_N)
+    }
+
+    fn offer(&self, pixels: &[u8], width: u32, height: u32, seq: u64) {
+        let mut g = self.slot.lock().unwrap_or_else(|p| p.into_inner());
+        let slot = g.get_or_insert_with(|| Slot {
+            pixels: Vec::new(),
+            width,
+            height,
+            seq,
+        });
+        slot.pixels.clear();
+        slot.pixels.extend_from_slice(pixels);
+        slot.width = width;
+        slot.height = height;
+        slot.seq = seq;
+        drop(g);
+        self.cv.notify_one();
+    }
+
+    fn take(&self) -> Option<Slot> {
+        let mut g = self.slot.lock().unwrap_or_else(|p| p.into_inner());
+        loop {
+            if self.stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            if let Some(s) = g.take() {
+                return Some(s);
+            }
+            g = self
+                .cv
+                .wait_timeout(g, Duration::from_millis(200))
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
+        }
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.cv.notify_all();
+    }
+}
+
+/// Connect to the engine's monitor socket as the channel's preview source, send `Hello`, and
+/// start the credit reader and the preview-monitor (encode + send) threads. Returns once
+/// connected. Called once at renderer start; frames flow only while a preview browser paints.
+pub fn start_monitor(
+    shared: Arc<PreviewShared>,
+    name: &str,
+    token: String,
+    monitor: MonitorConfig,
+) -> std::io::Result<()> {
+    use interprocess::local_socket::{Stream, prelude::*};
+    let socket = proto::socket_name(name)?;
+    let stream = Arc::new(Stream::connect(socket)?);
+    {
+        let mut tx = &*stream;
+        proto::write_frame(
+            &mut tx,
+            &MonitorUp::Hello {
+                proto: proto::PROTO_VERSION,
+                token,
+                source: MonitorSource::Preview,
+            },
+        )
+        .map_err(std::io::Error::other)?;
+    }
+    shared
+        .credits
+        .store(proto::MONITOR_CREDITS, Ordering::Release);
+    let (rx_stream, rx_shared) = (stream.clone(), shared.clone());
+    std::thread::Builder::new()
+        .name("preview-credits".into())
+        .spawn(move || {
+            let mut rx = &*rx_stream;
+            loop {
+                match proto::read_frame::<_, MonitorDown>(&mut rx) {
+                    Ok(MonitorDown::Credit { n }) => {
+                        rx_shared.credits.fetch_add(n, Ordering::AcqRel);
+                    }
+                    Err(e) => {
+                        eprintln!("noplayout-renderer: preview monitor socket closed ({e})");
+                        rx_shared.connected.store(false, Ordering::Relaxed);
+                        return;
+                    }
+                }
+            }
+        })?;
+    shared.connected.store(true, Ordering::Relaxed);
+    std::thread::Builder::new()
+        .name("preview-monitor".into())
+        .spawn(move || run_monitor(&shared, &stream, monitor))?;
+    Ok(())
+}
+
+fn run_monitor(
+    shared: &PreviewShared,
+    stream: &interprocess::local_socket::Stream,
+    cfg: MonitorConfig,
+) {
+    let mut mon = Monitor::new(cfg.width, cfg.height, cfg.quality);
+    let mut tx = stream;
+    while let Some(slot) = shared.take() {
+        if !shared.connected.load(Ordering::Relaxed) {
+            shared.skipped.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        // Spend a credit before the encode: without one the paint is dropped unencoded.
+        let got = shared
+            .credits
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |c| c.checked_sub(1))
+            .is_ok();
+        if !got {
+            shared.skipped.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        let jpeg = match mon.encode_opaque(&slot.pixels, slot.width, slot.height) {
+            Ok(j) => j.to_vec(),
+            Err(e) => {
+                eprintln!("noplayout-renderer: preview monitor encode: {e}");
+                shared.skipped.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+        };
+        let frame = MonitorUp::Frame(MonitorFrame {
+            k: slot.seq,
+            width: cfg.width,
+            height: cfg.height,
+            jpeg,
+        });
+        if let Err(e) = proto::write_frame(&mut tx, &frame) {
+            eprintln!("noplayout-renderer: preview monitor send failed ({e}); preview monitor off");
+            shared.connected.store(false, Ordering::Relaxed);
+            return;
+        }
+        shared.sent.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// `WindowInfo` of the preview browser: off-screen, CPU paints, **no** external begin-frames
+/// (the preview free-runs on CEF's own timer whatever the program browser's drive mode).
+pub fn window_info() -> WindowInfo {
+    WindowInfo {
+        windowless_rendering_enabled: 1,
+        shared_texture_enabled: 0,
+        external_begin_frame_enabled: 0,
+        ..Default::default()
+    }
+}
+
+/// `BrowserSettings` of the preview browser: 30 fps, transparent (the page itself is black in
+/// role `preview`, D-007), like the program browser's alpha rule (CEF allows 0x00 or 0xFF).
+pub fn browser_settings() -> BrowserSettings {
+    BrowserSettings {
+        windowless_frame_rate: PREVIEW_FRAME_RATE,
+        background_color: 0,
+        ..Default::default()
+    }
+}
+
+/// The open preview browser.
+pub struct Preview {
+    browser: Browser,
+    shared: Arc<PreviewShared>,
+}
+
+impl Preview {
+    /// Open the preview page at `url`, `width`×`height` (the channel format).
+    pub fn open(
+        shared: Arc<PreviewShared>,
+        url: &str,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
+        shared.width.store(width, Ordering::Relaxed);
+        shared.height.store(height, Ordering::Relaxed);
+        shared.closed.store(false, Ordering::Release);
+        let mut client = PreviewClientBuilder::build(shared.clone());
+        let browser = browser_host_create_browser_sync(
+            Some(&window_info()),
+            Some(&mut client),
+            Some(&CefString::from(url)),
+            Some(&browser_settings()),
+            None,
+            None,
+        )
+        .ok_or("CEF could not create the offscreen preview browser")?;
+        if let Some(host) = browser.host() {
+            host.set_audio_muted(1);
+        }
+        Ok(Self { browser, shared })
+    }
+
+    /// Ask CEF to close the browser; `on_before_close` follows inside a later pump.
+    pub fn close(&self) {
+        if let Some(host) = self.browser.host() {
+            host.close_browser(1);
+        }
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.shared.closed.load(Ordering::Acquire)
+    }
+
+    /// Close and pump CEF (through `pump`) until the browser is gone or [`CLOSE_WAIT`] passes:
+    /// renderer shutdown, where `cef::shutdown` needs every browser closed first.
+    pub fn close_and_wait(self, pump: impl Fn()) {
+        self.close();
+        let deadline = Instant::now() + CLOSE_WAIT;
+        while !self.is_closed() && Instant::now() < deadline {
+            pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if !self.is_closed() {
+            eprintln!("noplayout-renderer: preview browser did not close within 3 s");
+        }
+    }
+}
+
+wrap_render_handler! {
+    struct PreviewOsr {
+        shared: Arc<PreviewShared>,
+    }
+
+    impl RenderHandler {
+        fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            if let Some(rect) = rect {
+                rect.x = 0;
+                rect.y = 0;
+                rect.width = self.shared.width.load(Ordering::Relaxed) as i32;
+                rect.height = self.shared.height.load(Ordering::Relaxed) as i32;
+            }
+        }
+
+        fn on_paint(
+            &self,
+            _browser: Option<&mut Browser>,
+            type_: PaintElementType,
+            _dirty_rects: Option<&[Rect]>,
+            buffer: *const u8,
+            width: ::std::os::raw::c_int,
+            height: ::std::os::raw::c_int,
+        ) {
+            if type_ != PaintElementType::VIEW || buffer.is_null() || width <= 0 || height <= 0 {
+                return;
+            }
+            let s = &self.shared;
+            let seq = s.paints.fetch_add(1, Ordering::Relaxed) + 1;
+            s.last_paint_ns
+                .store(s.started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+            if !s.wants(seq) {
+                s.skipped.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+            let (w, h) = (width as u32, height as u32);
+            let len = w as usize * h as usize * 4;
+            // CEF's BGRA buffer is only valid inside this callback: one copy into the slot.
+            // SAFETY: CEF guarantees `width * height * 4` readable bytes at `buffer`.
+            let src = unsafe { std::slice::from_raw_parts(buffer, len) };
+            s.offer(src, w, h, seq);
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct PreviewLifespan {
+        shared: Arc<PreviewShared>,
+    }
+
+    impl LifeSpanHandler {
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            self.shared.closed.store(true, Ordering::Release);
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct PreviewLoads {
+        shared: Arc<PreviewShared>,
+    }
+
+    impl LoadHandler {
+        fn on_load_end(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            http_status_code: ::std::os::raw::c_int,
+        ) {
+            let Some(frame) = frame else { return };
+            if frame.is_main() != 1 {
+                return;
+            }
+            // A mirror role: no identity is injected (§2.14), the page registers token-less.
+            let _ = self.shared.wake.send(Wake::Event(Event::PreviewLoaded {
+                http_status: http_status_code,
+            }));
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct PreviewConsole {
+        shared: Arc<PreviewShared>,
+    }
+
+    impl DisplayHandler {
+        fn on_console_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            level: LogSeverity,
+            message: Option<&CefString>,
+            _source: Option<&CefString>,
+            _line: ::std::os::raw::c_int,
+        ) -> ::std::os::raw::c_int {
+            let text = message.map(|m| m.to_string()).unwrap_or_default();
+            let error = level.get_raw() >= LogSeverity::ERROR.get_raw();
+            // Named as the preview's so the program page's zero-error checks stay its own.
+            let _ = self.shared.wake.send(Wake::Event(Event::Console {
+                error,
+                text: format!("preview: {text}"),
+            }));
+            0
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct PreviewRequests {
+        shared: Arc<PreviewShared>,
+    }
+
+    impl RequestHandler {
+        fn on_render_process_terminated(
+            &self,
+            _browser: Option<&mut Browser>,
+            status: TerminationStatus,
+            error_code: ::std::os::raw::c_int,
+            _error_string: Option<&CefString>,
+        ) {
+            let _ = self.shared.wake.send(Wake::Event(Event::PreviewTerminated {
+                status: format!("{status:?} (code {error_code})"),
+            }));
+        }
+    }
+}
+
+wrap_client! {
+    struct PreviewClientBuilder {
+        render_handler: RenderHandler,
+        life_span_handler: LifeSpanHandler,
+        load_handler: LoadHandler,
+        display_handler: DisplayHandler,
+        request_handler: RequestHandler,
+    }
+
+    impl Client {
+        fn render_handler(&self) -> Option<RenderHandler> {
+            Some(self.render_handler.clone())
+        }
+
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(self.life_span_handler.clone())
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(self.load_handler.clone())
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(self.display_handler.clone())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(self.request_handler.clone())
+        }
+    }
+}
+
+impl PreviewClientBuilder {
+    fn build(shared: Arc<PreviewShared>) -> Client {
+        Self::new(
+            PreviewOsr::new(shared.clone()),
+            PreviewLifespan::new(shared.clone()),
+            PreviewLoads::new(shared.clone()),
+            PreviewConsole::new(shared.clone()),
+            PreviewRequests::new(shared),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ADR 0124 §1: the preview browser free-runs at 30 fps on CEF's timer and never takes an
+    /// external begin-frame; CPU paints, transparent like the program browser.
+    #[test]
+    fn preview_browser_is_30_fps_cpu_paint_without_external_begin_frames() {
+        let w = window_info();
+        assert_eq!(w.windowless_rendering_enabled, 1);
+        assert_eq!(w.shared_texture_enabled, 0);
+        assert_eq!(w.external_begin_frame_enabled, 0);
+        let b = browser_settings();
+        assert_eq!(b.windowless_frame_rate, 30);
+        assert_eq!(b.background_color, 0);
+        assert_eq!(PREVIEW_EVERY_N, 2, "30 paints/s → ≈ 15 monitor frames/s");
+    }
+
+    /// Structural separation (ADR 0124 §1): the preview module cannot name the paint ring,
+    /// the begin-frame path, the program browser's frame-rate switch or the program browser's
+    /// shared state. The program handlers live in the CEF host module; this file is the only
+    /// home of the preview's, and it holds no reference into them.
+    #[test]
+    fn preview_module_cannot_name_the_timing_path() {
+        let src = include_str!("preview.rs");
+        // Everything from the test module on is excluded: the checks themselves name the words.
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert!(
+            code.contains("wrap_render_handler!"),
+            "the preview's own handlers are here"
+        );
+        for forbidden in [
+            "noplayout_frames",
+            "Writer",
+            "send_external_begin_frame",
+            "set_windowless_frame_rate",
+            "BeginFrameDue",
+            "cef_host::",
+            "invalidate(",
+        ] {
+            assert!(
+                !code.contains(forbidden),
+                "preview.rs must not mention `{forbidden}`"
+            );
+        }
+    }
+
+    /// The paint slot copies only for a connected client with a credit, every n-th paint,
+    /// and the newest paint replaces an unread one.
+    #[test]
+    fn paints_are_copied_only_when_wanted_and_newest_wins() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let s = PreviewShared::new(tx);
+        assert!(!s.wants(2), "no client connected");
+        s.connected.store(true, Ordering::Relaxed);
+        assert!(!s.wants(2), "no credit");
+        s.credits.store(2, Ordering::Release);
+        assert!(!s.wants(1), "odd paints are skipped at every_n = 2");
+        assert!(s.wants(2));
+        s.offer(&[1, 2, 3, 4], 1, 1, 2);
+        s.offer(&[5, 6, 7, 8], 1, 1, 4);
+        let slot = s.take().unwrap();
+        assert_eq!((slot.seq, slot.pixels.as_slice()), (4, &[5u8, 6, 7, 8][..]));
+        assert_eq!(
+            s.ms_since_paint(),
+            u64::MAX,
+            "no CEF paint seen in a unit test"
+        );
+        s.stop();
+        assert!(s.take().is_none(), "stopped: the monitor thread returns");
+    }
+}
