@@ -66,6 +66,7 @@ impl Rig {
             faults: None,
             monitor: Some(monitor.clone()),
             outputs: None,
+            ..crate::http::ApiState::default()
         });
         tokio::spawn(crate::http::serve(listener, state, stop.clone()));
         let manager = ChannelManager::start(Context {

@@ -143,8 +143,37 @@ read "RossTalk TAKE refused: No item 12 in this show" with Health `rosstalk.last
 (section C stays provisional), `UNCUE`, a configurable GPI table, the UI's Remote control switch
 and Health presentation (later packages), and anything on the mini.
 
-Remaining: settings events are `TODO(M4-D)`; Health presentation is `TODO(M4-E)`. APIs, UI and
-the mini acceptance runs are later packages. I1 does not complete M4.
+**E (control APIs, `m4/e-api`; ADRs 0125, 0126, ADR 0115 amendment):** `/api/v1` over
+`PlayoutHandle` with one RFC 7807 problem model and one `kind` → status table (Held + `Retry-After:
+1`, 202 while a renderer restarts): rundown ops, one `Edit` route, undo/redo, the Take ID routes
+incl. `POST /takeid/{n}/action/{actionId}` (D-032 b, UI.md §2.10 texts), library (stable graphic-id
+`index.json`, import streamed to a temp file, delete 409 while in use), shows (open/save/save-as/
+rename/new/list), restore, health (`settings` status + `listener`), diagnostics (one redaction
+function; R1-11). `/ograf/v1` per ADR 0026 with a conformance test over the committed
+`server-api.json` (YAML hash guard, router walk, live-response schema validation against the
+vendored schemas). `/ws/events` with `?since` snapshot, tally by Take ID, health and settings
+frames. OpenAPI by construction (`/api/docs`, `/api/openapi.json`) with a completeness test. R1-8:
+a LAN peer reads `accessToken: {set}`. A public port held at startup no longer stops the engine:
+Health says `listener: failed` with a suggested free port and the app reaches Settings through the
+private origin, which now serves the user routes behind the access token. Merged D1's review
+round (`m4/integrate-1`): the OGraf instance ops and `clear` pass the `graphicInstanceId` +
+generation the route saw as the expected occupancy (a re-take in between is 404, nothing sent);
+`POST /rundown/clear-all` and `POST /restore` answer `failed: [{channel, note}]`; discard on an
+off-air item is 409. Review R-E (13 findings) fixed on the branch, one test each: cross-origin
+POSTs and foreign `Host`s refused at the gate (app origins, own origins and the launch-token
+app relay admitted; graphics in CEF cannot reach the user routes; ADR 0125 §8), `PATCH …/data`
+atomic (one Change, one undo entry, one live update), uploads staged under the library root with
+an RAII guard, `GET /settings` status redacted, the library index in memory with the graphic id
+persisted beside each version (`.graphic-id`; manifest id is the identity, ADR 0126 §5), late
+request bodies drained (no resets), `/ws/events` floor/400/32-socket cap, clear-layer bounded,
+`::1` probed by the port suggestion, private policy starting with a random token. **Not here:**
+the UI, the Take ID conflict options across `PlayoutError` (UI round),
+anything on the mini or with real CEF pages; the Tauri webview's exact `Origin` values are to be
+confirmed by package F before the UI round. Merged with R on `m4/integrate-1`: the RossTalk
+listener shares the API's playout slot (one `OnceLock<PlayoutHandle>` in the engine binary).
+
+Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
+acceptance runs are later packages. I1 does not complete M4.
 
 ## M2
 

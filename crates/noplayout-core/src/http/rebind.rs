@@ -30,6 +30,64 @@ pub struct RebindableServer {
     /// The per-launch UI token (`NOPLAYOUT_UI_TOKEN`); from a loopback peer it satisfies the
     /// user access-token gate (ADR 0115). Never granted to LAN peers or internal routes here.
     ui_token: Option<String>,
+    /// What Health reports under `listener` (ADR 0125 §8).
+    status: watch::Sender<ListenerStatus>,
+}
+
+/// The public listener as Health reports it (`listener`, ADR 0125 §8). `Failed` is the
+/// startup outcome when the configured port is held by another program: the engine keeps
+/// running without a public listener and the app reaches it through the private loopback
+/// origin, so the operator can pick `suggestedPort` in Settings → Remote control (UI.md §4).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ListenerStatus {
+    /// No public listener has been asked for yet.
+    Starting,
+    Listening {
+        port: u16,
+        #[schema(value_type = String)]
+        scope: Scope,
+    },
+    Failed {
+        port: u16,
+        #[schema(value_type = String)]
+        scope: Scope,
+        /// UI.md §4 words ("Port 8686 is already used by another program.").
+        reason: String,
+        /// The next free port above the configured one, probed and released, not bound.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggested_port: Option<u16>,
+    },
+}
+
+/// How many ports above the configured one `suggest_port` probes.
+const SUGGEST_PROBE_SPAN: u16 = 200;
+
+/// The next free port above `config.port` for the same scope: probed by binding and released
+/// at once, never kept. `None` when nothing within the span binds. "This computer only" probes
+/// both loopback sides, as the real bind does (`localhost_set`; R-E finding 11).
+pub async fn suggest_port(config: &Server) -> Option<u16> {
+    let mut port = config.port;
+    for _ in 0..SUGGEST_PROBE_SPAN {
+        port = port.checked_add(1)?;
+        let ok = if local(config.scope) {
+            let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await;
+            let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await;
+            localhost_set(v4, v6).is_ok()
+        } else {
+            tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
+                .await
+                .is_ok()
+        };
+        if ok {
+            return Some(port);
+        }
+    }
+    None
 }
 struct Bound {
     config: Server,
@@ -66,6 +124,8 @@ enum Previous {
         held: Option<Bound>,
         restore: Option<Server>,
     },
+    /// Startup tolerated a failed bind (ADR 0125 §8): nothing to undo or commit.
+    Unbound,
 }
 impl RebindableServer {
     pub fn new() -> (Self, RouterPublisher) {
@@ -78,6 +138,7 @@ impl RebindableServer {
                 current: None,
                 router: rx,
                 ui_token,
+                status: watch::channel(ListenerStatus::Starting).0,
             },
             RouterPublisher(tx),
         )
@@ -85,7 +146,57 @@ impl RebindableServer {
     pub fn config(&self) -> Option<Server> {
         self.current.as_ref().map(|b| b.config.clone())
     }
+    /// Health's `listener` block follows this.
+    pub fn status(&self) -> watch::Receiver<ListenerStatus> {
+        self.status.subscribe()
+    }
+    fn publish_status(&self, failed: Option<(Server, String, Option<u16>)>) {
+        let status = match (&self.current, failed) {
+            (Some(bound), _) => ListenerStatus::Listening {
+                port: bound.config.port,
+                scope: bound.config.scope,
+            },
+            (None, Some((config, reason, suggested_port))) => ListenerStatus::Failed {
+                port: config.port,
+                scope: config.scope,
+                reason,
+                suggested_port,
+            },
+            (None, None) => ListenerStatus::Starting,
+        };
+        self.status.send_if_modified(|s| {
+            if *s == status {
+                false
+            } else {
+                *s = status;
+                true
+            }
+        });
+    }
+    /// Before the router is published the engine is still starting (ADR 0121 §7 installs it
+    /// right after settings startup), so a failed bind is tolerated there (ADR 0125 §8).
+    fn starting(&self) -> bool {
+        self.router.borrow().is_none()
+    }
     pub async fn apply(&mut self, config: Server) -> Result<ListenerApplied, StepError> {
+        let result = self.apply_inner(config.clone()).await;
+        match &result {
+            Ok(_) => self.publish_status(None),
+            Err(e) if self.starting() && self.current.is_none() => {
+                // Startup: keep running without a public listener; the operator fixes the port
+                // through the private origin. Health names the reason and a free port.
+                tracing::error!(port = config.port, reason = %e.message, "public listener not started; the engine runs without it");
+                let suggested = suggest_port(&config).await;
+                self.publish_status(Some((config, e.message.clone(), suggested)));
+                return Ok(ListenerApplied {
+                    previous: Previous::Unbound,
+                });
+            }
+            Err(_) => {}
+        }
+        result
+    }
+    async fn apply_inner(&mut self, config: Server) -> Result<ListenerApplied, StepError> {
         let old = self.config();
         if old
             .as_ref()
@@ -148,7 +259,9 @@ impl RebindableServer {
                     self.current = Some(self.bind(old).await?);
                 }
             }
+            Previous::Unbound => {}
         }
+        self.publish_status(None);
         Ok(())
     }
     pub fn commit(&mut self, applied: ListenerApplied) {
@@ -166,6 +279,7 @@ impl RebindableServer {
         if let Some(bound) = self.current.take() {
             bound.stop().await;
         }
+        self.publish_status(None);
     }
     async fn bind(&self, config: Server) -> Result<Bound, StepError> {
         let plain = |e: &std::io::Error| {
@@ -191,10 +305,7 @@ impl RebindableServer {
         let policy = Arc::new(RwLock::new(config.clone()));
         let mut tasks = Vec::new();
         for listener in listeners {
-            let gate = Gate {
-                policy: policy.clone(),
-                ui_token: self.ui_token.clone(),
-            };
+            let gate = Gate::new(policy.clone(), self.ui_token.clone(), None);
             let mut router = self.router.clone();
             tasks.push(tokio::spawn(async move {
                 let app = loop {
@@ -266,11 +377,96 @@ impl Scope {
         }
     }
 }
-/// The gate's state: the live policy of this bind and the per-launch UI token.
+/// Words UI.md rev 4 has none for (the gate's problems keep ADR 0115's shape: the message in
+/// `detail`).
+pub(crate) mod gate_wording {
+    /// A state-changing request from a page that is not the app or the engine's own UI.
+    pub const ORIGIN_REFUSED: &str = "This page isn't allowed to control noPlayout."; // WORDING: Usopp to confirm
+    /// A request whose `Host` names something this engine does not answer for (DNS rebinding).
+    pub const HOST_REFUSED: &str = "This address isn't noPlayout's."; // WORDING: Usopp to confirm
+}
+
+/// Refused origins are logged once per origin per minute; the table holds this many.
+const ORIGIN_LOG_CAP: usize = 64;
+
+/// When each refused origin was last logged (origin only, never a URI or token).
+#[derive(Default)]
+struct OriginLog {
+    seen: std::collections::HashMap<String, std::time::Instant>,
+}
+impl OriginLog {
+    /// `true` when `origin` should be logged now.
+    fn note(&mut self, origin: &str, now: std::time::Instant) -> bool {
+        const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+        if self
+            .seen
+            .get(origin)
+            .is_some_and(|t| now.duration_since(*t) < WINDOW)
+        {
+            return false;
+        }
+        if self.seen.len() >= ORIGIN_LOG_CAP && !self.seen.contains_key(origin) {
+            self.seen.retain(|_, t| now.duration_since(*t) < WINDOW);
+            if self.seen.len() >= ORIGIN_LOG_CAP
+                && let Some(oldest) = self
+                    .seen
+                    .iter()
+                    .min_by_key(|(_, t)| **t)
+                    .map(|(o, _)| o.clone())
+            {
+                self.seen.remove(&oldest);
+            }
+        }
+        self.seen.insert(origin.to_owned(), now);
+        true
+    }
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.seen.len()
+    }
+}
+
+/// The gate's state: the live policy of this bind, the per-launch UI token, and (on the
+/// engine's private loopback origin) that origin's port, so a renderer page's own origin is
+/// told apart from the public one.
 #[derive(Clone)]
 struct Gate {
     policy: Arc<RwLock<Server>>,
     ui_token: Option<String>,
+    private_port: Option<u16>,
+    refused: Arc<std::sync::Mutex<OriginLog>>,
+}
+
+impl Gate {
+    fn new(
+        policy: Arc<RwLock<Server>>,
+        ui_token: Option<String>,
+        private_port: Option<u16>,
+    ) -> Self {
+        Self {
+            policy,
+            ui_token,
+            private_port,
+            refused: Arc::default(),
+        }
+    }
+}
+
+/// Wrap `router` in the same gate the public listener applies (scope, token, cross-origin and
+/// Host rules), following a policy the caller updates: the engine's private loopback origin
+/// serves the user routes behind the document's access token too (ADR 0125 §8). `private_port`
+/// is that origin's port: a request whose `Origin` is that origin comes from a page the
+/// renderer loaded (an OGraf graphic) unless it carries the launch token (the app relay).
+pub fn gated(
+    router: Router,
+    policy: Arc<RwLock<Server>>,
+    ui_token: Option<String>,
+    private_port: u16,
+) -> Router {
+    router.layer(middleware::from_fn_with_state(
+        Gate::new(policy, ui_token, Some(private_port)),
+        gate_request,
+    ))
 }
 async fn gate_request(
     State(gate): State<Gate>,
@@ -279,19 +475,224 @@ async fn gate_request(
     next: Next,
 ) -> Response {
     let config = gate.policy.read().expect("listener policy").clone();
-    if !peer.ip().is_loopback()
-        && !matches!(
-            *request.method(),
-            axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-        )
-    {
+    if !peer.ip().is_loopback() && state_changing(request.method()) {
         tracing::info!(source = %peer, method = %request.method(), "state-changing HTTP request");
+    }
+    if let Some((problem, origin)) = refuse_origin(
+        &config,
+        gate.ui_token.as_deref(),
+        gate.private_port,
+        peer.ip(),
+        &request,
+    ) {
+        if let Some(origin) = origin
+            && gate
+                .refused
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .note(&origin, std::time::Instant::now())
+        {
+            tracing::warn!(%origin, "cross-origin state-changing request refused");
+        }
+        return problem.into_response();
     }
     match refuse(&config, gate.ui_token.as_deref(), peer.ip(), &request) {
         Some(problem) => problem.into_response(),
         None => next.run(request).await,
     }
 }
+
+fn state_changing(method: &axum::http::Method) -> bool {
+    !matches!(
+        *method,
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    )
+}
+
+/// The browser rules (ADR 0125 §8, review R-E findings 1 and 6): `None` admits.
+///
+/// Every request: `Host` (or the URI's authority) must be an IP literal, `localhost`, the OS
+/// host name or `<hostname>.local`, any port; anything else is a DNS-rebinding read and is
+/// refused. State-changing methods: no `Origin` is fine (curl, Companion, RossTalk bridges);
+/// `Sec-Fetch-Site: cross-site` is refused; the app's origins and the engine's own public
+/// origins (`http`, a loopback name or the address the request reached, the public port) are
+/// admitted; the private renderer origin is admitted only with the launch token from loopback
+/// (the app relay has it, graphics running in CEF do not); anything else is refused. The
+/// refused origin is returned for the throttled log.
+pub(crate) fn refuse_origin(
+    config: &Server,
+    ui_token: Option<&str>,
+    private_port: Option<u16>,
+    peer: IpAddr,
+    request: &Request,
+) -> Option<(Problem, Option<String>)> {
+    let refused = |detail: &str, origin: Option<String>| {
+        Some((Problem::new(403, detail, serde_json::json!({})), origin))
+    };
+    let Some(host) = request_host(request).filter(|h| host_allowed(h)) else {
+        tracing::warn!(source = %peer, "HTTP request for a host that is not this engine refused");
+        return refused(gate_wording::HOST_REFUSED, None);
+    };
+    if !state_changing(request.method()) {
+        return None;
+    }
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+    };
+    if header("sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site")) {
+        return refused(
+            gate_wording::ORIGIN_REFUSED,
+            header("origin").map(str::to_owned),
+        );
+    }
+    let origin = header("origin")?;
+    let logged = Some(origin.chars().take(256).collect::<String>());
+    let Some(o) = parse_origin(origin) else {
+        return refused(gate_wording::ORIGIN_REFUSED, logged);
+    };
+    let app = matches!(
+        (o.scheme.as_str(), o.host.as_str()),
+        ("tauri", "localhost") | ("http" | "https", "tauri.localhost")
+    );
+    if app {
+        return None;
+    }
+    let loopback_name = matches!(o.host.as_str(), "127.0.0.1" | "localhost" | "[::1]");
+    if o.scheme == "http"
+        && o.port == config.port
+        && (loopback_name || o.host == host.to_ascii_lowercase())
+    {
+        return None;
+    }
+    if o.scheme == "http" && Some(o.port) == private_port && loopback_name {
+        if peer.is_loopback() && presents_launch_token(request, ui_token) {
+            return None;
+        }
+        return refused(gate_wording::ORIGIN_REFUSED, logged);
+    }
+    refused(gate_wording::ORIGIN_REFUSED, logged)
+}
+
+/// `x-noplayout-token` or `?token=` equal to the per-launch token.
+fn presents_launch_token(request: &Request, ui_token: Option<&str>) -> bool {
+    let Some(launch) = ui_token else {
+        return false;
+    };
+    let header = request
+        .headers()
+        .get(crate::TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok());
+    let query = request
+        .uri()
+        .query()
+        .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("token=")));
+    header
+        .into_iter()
+        .chain(query)
+        .any(|p| crate::hostbus::state::token_eq(p, launch))
+}
+
+struct Origin {
+    scheme: String,
+    /// Lower-cased; an IPv6 literal keeps its brackets.
+    host: String,
+    /// The explicit port, or the scheme's default.
+    port: u16,
+}
+
+fn parse_origin(value: &str) -> Option<Origin> {
+    let uri: axum::http::Uri = value.parse().ok()?;
+    let scheme = uri.scheme_str()?.to_ascii_lowercase();
+    let authority = uri.authority()?;
+    let port = authority.port_u16().unwrap_or(match scheme.as_str() {
+        "https" => 443,
+        _ => 80,
+    });
+    Some(Origin {
+        scheme,
+        host: authority.host().to_ascii_lowercase(),
+        port,
+    })
+}
+
+/// The host the request named, without the port: the URI's authority (HTTP/2) or `Host`.
+fn request_host(request: &Request) -> Option<String> {
+    if let Some(a) = request.uri().authority() {
+        return Some(a.host().to_owned());
+    }
+    let host = request
+        .headers()
+        .get(axum::http::header::HOST)?
+        .to_str()
+        .ok()?
+        .trim();
+    if host.starts_with('[') {
+        return host.find(']').map(|end| host[..=end].to_owned());
+    }
+    Some(host.split(':').next().unwrap_or(host).to_owned())
+}
+
+/// An IP literal, `localhost`, the OS host name or `<hostname>.local` (case-insensitive).
+pub(crate) fn host_allowed(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty() {
+        return false;
+    }
+    if h == "localhost" || h.parse::<Ipv4Addr>().is_ok() {
+        return true;
+    }
+    if let Some(inner) = h.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+        // A zone id (`fe80::1%25en0`) may follow the address.
+        let address = inner.split('%').next().unwrap_or(inner);
+        return address.parse::<Ipv6Addr>().is_ok();
+    }
+    os_host_name().is_some_and(|name| {
+        let name = name.to_ascii_lowercase();
+        let stem = name.strip_suffix(".local").unwrap_or(&name);
+        h == name || h == stem || h == format!("{stem}.local")
+    })
+}
+
+/// This computer's host name, read once.
+pub(crate) fn os_host_name() -> Option<&'static str> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NAME.get_or_init(read_os_host_name).as_deref()
+}
+
+#[cfg(unix)]
+fn read_os_host_name() -> Option<String> {
+    let mut buf = [0u8; 256];
+    // SAFETY: `gethostname` writes at most `buf.len()` bytes into `buf`, which is valid for
+    // writes for its whole length and outlives the call.
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+    if rc != 0 {
+        return None;
+    }
+    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    std::str::from_utf8(&buf[..end])
+        .ok()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+#[cfg(windows)]
+fn read_os_host_name() -> Option<String> {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn read_os_host_name() -> Option<String> {
+    None
+}
+
 /// The scope/token decision for one request (ADR 0115): `None` admits it.
 ///
 /// Internal and host-protocol routes pass through to their own loopback + launch-authority
@@ -300,7 +701,7 @@ async fn gate_request(
 /// the per-launch UI token (`x-noplayout-token` or `?token=`) satisfies that check too, so the
 /// app and the monitor WebSocket work without knowing the document's token (R1-3). A LAN
 /// peer presenting the launch token is refused; the user token never grants internal routes.
-fn refuse(
+pub(crate) fn refuse(
     config: &Server,
     ui_token: Option<&str>,
     peer: IpAddr,
@@ -466,6 +867,383 @@ mod tests {
             ),
             Some(403)
         );
+    }
+
+    /// ADR 0125 §8 (R1-1 follow-up): with the configured port held by another socket, startup
+    /// keeps the engine running with no public listener and Health says why and which port is
+    /// free; once the router is published the same failure is a plain refused step again.
+    #[tokio::test]
+    async fn held_port_at_startup_is_tolerated_and_suggests_the_next_free_port() {
+        let holder = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = holder.local_addr().unwrap().port();
+        let (mut server, publisher) = RebindableServer::new();
+        let status = server.status();
+        assert_eq!(*status.borrow(), ListenerStatus::Starting);
+        let config = Server {
+            port,
+            scope: Scope::Localhost,
+            access_token: None,
+        };
+        let lease = server
+            .apply(config.clone())
+            .await
+            .expect("tolerated at startup");
+        assert_eq!(server.config(), None, "nothing is bound");
+        let suggested = match status.borrow().clone() {
+            ListenerStatus::Failed {
+                port: p,
+                scope,
+                reason,
+                suggested_port,
+            } => {
+                assert_eq!((p, scope), (port, Scope::Localhost));
+                assert_eq!(
+                    reason,
+                    format!("Port {port} is already used by another program.")
+                );
+                suggested_port.expect("a free port above the configured one")
+            }
+            other => panic!("{other:?}"),
+        };
+        assert!(suggested > port);
+        // Probed, not bound: the suggestion is still free.
+        let probe = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, suggested)).await;
+        assert!(probe.is_ok());
+        drop(probe);
+        server.commit(lease);
+        // After startup the router is published: the same failure is refused as a step and the
+        // status keeps naming the failure (nothing else is bound).
+        publisher.set_router(Router::new());
+        let err = server
+            .apply(config.clone())
+            .await
+            .err()
+            .expect("refused once published");
+        assert!(err.message.contains("already used"), "{}", err.message);
+        assert!(matches!(*status.borrow(), ListenerStatus::Failed { .. }));
+        // The operator's fix: the suggested port binds and Health reports it.
+        let fixed = Server {
+            port: suggested,
+            ..config
+        };
+        let lease = server.apply(fixed).await.unwrap();
+        server.commit(lease);
+        assert_eq!(
+            *status.borrow(),
+            ListenerStatus::Listening {
+                port: suggested,
+                scope: Scope::Localhost
+            }
+        );
+        server.shutdown().await;
+        assert_eq!(*status.borrow(), ListenerStatus::Starting);
+        drop(holder);
+    }
+
+    fn req(method: &str, uri: &str, headers: &[(&str, &str)]) -> Request {
+        let mut b = Request::builder().method(method).uri(uri);
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        b.body(Body::empty()).unwrap()
+    }
+
+    /// R-E findings 1 and 6 (ADR 0125 §8): the cross-origin rule for state-changing requests
+    /// and the Host guard for every request, one row per case.
+    #[test]
+    fn cross_origin_posts_and_foreign_hosts_are_refused() {
+        let c = Server {
+            port: 8686,
+            scope: Scope::Anyone,
+            access_token: None,
+        };
+        let launch = Some("launch_token_111");
+        let path = "/api/v1/rundown/take";
+        let public = |method: &str, headers: &[(&str, &str)]| {
+            refuse_origin(&c, launch, None, LAN, &req(method, path, headers)).map(|(p, _)| p.status)
+        };
+        let private = |uri: &str, headers: &[(&str, &str)]| {
+            refuse_origin(&c, launch, Some(51234), LO4, &req("POST", uri, headers))
+                .map(|(p, _)| p.status)
+        };
+        let host = ("host", "127.0.0.1:8686");
+        // No Origin (curl, Companion, RossTalk bridges): unchanged.
+        assert_eq!(public("POST", &[host]), None);
+        // Sec-Fetch-Site: cross-site, with or without an own Origin.
+        assert_eq!(
+            public("POST", &[host, ("sec-fetch-site", "cross-site")]),
+            Some(403)
+        );
+        assert_eq!(
+            public(
+                "POST",
+                &[
+                    host,
+                    ("origin", "http://127.0.0.1:8686"),
+                    ("sec-fetch-site", "cross-site")
+                ]
+            ),
+            Some(403)
+        );
+        assert_eq!(
+            public("POST", &[host, ("sec-fetch-site", "same-origin")]),
+            None
+        );
+        // A foreign or opaque Origin.
+        assert_eq!(
+            public("POST", &[host, ("origin", "https://evil.example")]),
+            Some(403)
+        );
+        assert_eq!(public("POST", &[host, ("origin", "null")]), Some(403));
+        assert_eq!(
+            public("PUT", &[host, ("origin", "https://evil.example")]),
+            Some(403)
+        );
+        assert_eq!(
+            public("DELETE", &[host, ("origin", "https://evil.example")]),
+            Some(403)
+        );
+        assert_eq!(
+            public("PATCH", &[host, ("origin", "https://evil.example")]),
+            Some(403)
+        );
+        // The app's origins.
+        for o in [
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "TAURI://LOCALHOST",
+        ] {
+            assert_eq!(public("POST", &[host, ("origin", o)]), None, "{o}");
+        }
+        // The engine's own public origins: http, a loopback name or the address the request
+        // reached, the public port.
+        for o in [
+            "http://127.0.0.1:8686",
+            "http://localhost:8686",
+            "http://[::1]:8686",
+            "http://LOCALHOST:8686",
+        ] {
+            assert_eq!(public("POST", &[host, ("origin", o)]), None, "{o}");
+        }
+        assert_eq!(
+            public(
+                "POST",
+                &[
+                    ("host", "192.168.1.5:8686"),
+                    ("origin", "http://192.168.1.5:8686")
+                ]
+            ),
+            None
+        );
+        assert_eq!(
+            public(
+                "POST",
+                &[
+                    ("host", "192.168.1.9:8686"),
+                    ("origin", "http://192.168.1.5:8686")
+                ]
+            ),
+            Some(403),
+            "another address on our port is not us"
+        );
+        assert_eq!(
+            public("POST", &[host, ("origin", "http://127.0.0.1:9999")]),
+            Some(403),
+            "another port"
+        );
+        assert_eq!(
+            public("POST", &[host, ("origin", "https://127.0.0.1:8686")]),
+            Some(403),
+            "another scheme"
+        );
+        assert_eq!(
+            public("POST", &[host, ("origin", "http://127.0.0.1")]),
+            Some(403),
+            "port 80 is not the public port"
+        );
+        // Reads are not state-changing: the Origin does not matter.
+        assert_eq!(
+            public("GET", &[host, ("origin", "https://evil.example")]),
+            None
+        );
+        assert_eq!(
+            public("OPTIONS", &[host, ("origin", "https://evil.example")]),
+            None
+        );
+        // The private renderer origin (graphics running in CEF): the launch token only.
+        let phost = ("host", "127.0.0.1:51234");
+        let renderer = ("origin", "http://127.0.0.1:51234");
+        assert_eq!(private(path, &[phost, renderer]), Some(403));
+        assert_eq!(
+            private(
+                path,
+                &[phost, renderer, (crate::TOKEN_HEADER, "launch_token_111")]
+            ),
+            None
+        );
+        assert_eq!(
+            private(
+                "/api/v1/rundown/take?token=launch_token_111",
+                &[phost, renderer]
+            ),
+            None
+        );
+        assert_eq!(
+            private(path, &[phost, renderer, (crate::TOKEN_HEADER, "wrong")]),
+            Some(403)
+        );
+        // The app relay (ADR 0093): the launch token, no Origin.
+        assert_eq!(
+            private(path, &[phost, (crate::TOKEN_HEADER, "launch_token_111")]),
+            None
+        );
+        // The user's access token does not stand in for the launch token there.
+        let with_user = Server {
+            access_token: Some("user_token_000".into()),
+            ..c.clone()
+        };
+        assert_eq!(
+            refuse_origin(
+                &with_user,
+                launch,
+                Some(51234),
+                LO4,
+                &req(
+                    "POST",
+                    path,
+                    &[phost, renderer, ("authorization", "Bearer user_token_000")]
+                )
+            )
+            .map(|(p, _)| p.status),
+            Some(403)
+        );
+        // On the public listener the private port means nothing: another port.
+        assert_eq!(public("POST", &[host, renderer]), Some(403));
+        // Only a loopback peer can be the renderer page.
+        assert_eq!(
+            refuse_origin(
+                &c,
+                launch,
+                Some(51234),
+                LAN,
+                &req(
+                    "POST",
+                    path,
+                    &[phost, renderer, (crate::TOKEN_HEADER, "launch_token_111")]
+                )
+            )
+            .map(|(p, _)| p.status),
+            Some(403)
+        );
+        // The refusal names the origin for the throttled log, never the URI.
+        let (_, origin) = refuse_origin(
+            &c,
+            launch,
+            None,
+            LAN,
+            &req("POST", path, &[host, ("origin", "https://evil.example")]),
+        )
+        .unwrap();
+        assert_eq!(origin.as_deref(), Some("https://evil.example"));
+
+        // The Host guard (DNS rebinding), every method: an IP literal, localhost, the OS host
+        // name or <hostname>.local, any port; anything else, or no Host, is refused.
+        for h in [
+            "127.0.0.1:8686",
+            "127.0.0.1",
+            "localhost",
+            "LOCALHOST:8686",
+            "[::1]:8686",
+            "192.168.1.5",
+            "[fe80::1%25en0]:8686",
+        ] {
+            assert_eq!(public("GET", &[("host", h)]), None, "{h}");
+        }
+        for h in [
+            "evil.example",
+            "evil.example:8686",
+            "noplayout.attacker.com:8686",
+            "localhost.evil.example",
+        ] {
+            assert_eq!(public("GET", &[("host", h)]), Some(403), "{h}");
+            assert_eq!(public("POST", &[("host", h)]), Some(403), "{h}");
+        }
+        assert_eq!(public("GET", &[]), Some(403), "no Host at all");
+        if let Some(name) = os_host_name() {
+            let stem = name.strip_suffix(".local").unwrap_or(name);
+            assert_eq!(public("GET", &[("host", name)]), None, "{name}");
+            assert_eq!(public("GET", &[("host", stem)]), None, "{stem}");
+            assert_eq!(
+                public("GET", &[("host", &format!("{stem}.local:8686"))]),
+                None
+            );
+            assert_eq!(
+                public("GET", &[("host", &format!("{stem}.evil.example"))]),
+                Some(403)
+            );
+        }
+        // Internal and host-protocol routes are behind the same Host guard.
+        assert_eq!(
+            refuse_origin(
+                &c,
+                launch,
+                None,
+                LO4,
+                &req("GET", "/ws/host/1", &[("host", "evil.example")])
+            )
+            .map(|(p, _)| p.status),
+            Some(403)
+        );
+    }
+
+    /// A refused origin is logged once per origin per minute, and the table stays bounded.
+    #[test]
+    fn refused_origins_are_logged_once_a_minute() {
+        let mut log = OriginLog::default();
+        let t0 = std::time::Instant::now();
+        assert!(log.note("https://a.example", t0));
+        assert!(!log.note("https://a.example", t0 + std::time::Duration::from_secs(30)));
+        assert!(log.note("https://b.example", t0 + std::time::Duration::from_secs(30)));
+        assert!(log.note("https://a.example", t0 + std::time::Duration::from_secs(61)));
+        for i in 0..200 {
+            log.note(
+                &format!("https://{i}.example"),
+                t0 + std::time::Duration::from_secs(62),
+            );
+        }
+        assert!(log.len() <= ORIGIN_LOG_CAP);
+    }
+
+    /// R-E finding 11: for "This computer only" the suggestion must bind on `::1` too, so a
+    /// port whose IPv6 side is taken is skipped.
+    #[tokio::test]
+    async fn suggest_port_skips_a_port_whose_ipv6_loopback_side_is_taken() {
+        let holder = match tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).await {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("no IPv6 loopback here ({e}); nothing to probe");
+                return;
+            }
+        };
+        let taken = holder.local_addr().unwrap().port();
+        let config = Server {
+            port: taken - 1,
+            scope: Scope::Localhost,
+            access_token: None,
+        };
+        let suggested = suggest_port(&config).await.expect("a free port");
+        assert_ne!(suggested, taken, "suggested a port whose ::1 side is held");
+        assert!(suggested > taken - 1);
+        let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, suggested)).await;
+        let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, suggested)).await;
+        assert!(
+            v4.is_ok() && v6.is_ok(),
+            "the suggestion binds on both sides"
+        );
+        drop((v4, v6, holder));
     }
 
     /// R1-4: "This computer only" survives a host without IPv6.

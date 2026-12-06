@@ -195,6 +195,12 @@ impl PlayoutHandle {
     pub async fn document(&self) -> Result<Show, PlayoutError> {
         self.ask(Msg::Document).await
     }
+    /// Write the open show now instead of after the autosave debounce (M4-E, `POST
+    /// /api/v1/shows/save`). The write finishes in the background; the returned status is
+    /// `saving` until `SaveDone`, then an `Autosave` event follows.
+    pub async fn save_now(&self) -> Result<AutosaveStatus, PlayoutError> {
+        self.ask(Msg::SaveNow).await
+    }
 
     // ---- edits (decisions 9, 11) ----
 
@@ -210,6 +216,17 @@ impl PlayoutHandle {
     ) -> Result<Change, PlayoutError> {
         self.ask(|r| Msg::EditData(item_id, field.to_owned(), value, r))
             .await
+    }
+    /// Several fields of one item as ONE edit (`PATCH …/data`, M4-E; review R-E finding 2):
+    /// every field is validated before any is applied, so a refused patch changes nothing;
+    /// the result is one `Change`, one undo entry and one live-update tick. A single field
+    /// takes the typing path of [`Self::edit_data`].
+    pub async fn edit_data_many(
+        &self,
+        item_id: Uuid,
+        fields: Vec<(String, Option<Value>)>,
+    ) -> Result<Change, PlayoutError> {
+        self.ask(|r| Msg::EditDataMany(item_id, fields, r)).await
     }
     pub async fn undo(&self) -> Result<Change, PlayoutError> {
         self.ask(Msg::Undo).await

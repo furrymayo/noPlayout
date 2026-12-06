@@ -1,0 +1,124 @@
+//! OpenAPI completeness (ADR 0027, ADR 0125 §6): every PLAN §2.9.2 M4 route is documented,
+//! every documented `/api/v1` path + method is served, `/api/docs` renders, data-source routes
+//! are absent (M4.5).
+
+use super::rig::*;
+use serde_json::json;
+
+/// PLAN §2.9.2 for M4 (data sources are M4.5) plus the D-032 (b) route and this package's
+/// item/show/restore routes.
+const EXPECTED: &[(&str, &str)] = &[
+    ("post", "/api/v1/rundown/take"),
+    ("post", "/api/v1/rundown/next-step"),
+    ("post", "/api/v1/rundown/take-and-advance"),
+    ("post", "/api/v1/rundown/out"),
+    ("post", "/api/v1/rundown/clear-layer"),
+    ("post", "/api/v1/rundown/clear-all"),
+    ("post", "/api/v1/rundown/items/{itemId}/cue"),
+    ("patch", "/api/v1/rundown/items/{itemId}/data"),
+    ("post", "/api/v1/rundown/items/{itemId}/update-now"),
+    ("post", "/api/v1/rundown/items/{itemId}/discard-pending"),
+    ("post", "/api/v1/rundown/items/{itemId}/action/{actionId}"),
+    ("post", "/api/v1/rundown/edits"),
+    ("post", "/api/v1/rundown/undo"),
+    ("post", "/api/v1/rundown/redo"),
+    ("get", "/api/v1/rundown"),
+    ("get", "/api/v1/playout"),
+    ("get", "/api/v1/takeid/{n}"),
+    ("post", "/api/v1/takeid/{n}/cue"),
+    ("post", "/api/v1/takeid/{n}/take"),
+    ("post", "/api/v1/takeid/{n}/next-step"),
+    ("post", "/api/v1/takeid/{n}/out"),
+    ("post", "/api/v1/takeid/{n}/action/{actionId}"),
+    ("post", "/api/v1/library/import"),
+    ("get", "/api/v1/library"),
+    ("get", "/api/v1/library/{graphicId}"),
+    ("delete", "/api/v1/library/{graphicId}"),
+    ("get", "/api/v1/shows"),
+    ("post", "/api/v1/shows"),
+    ("post", "/api/v1/shows/{showId}/open"),
+    ("post", "/api/v1/shows/save"),
+    ("post", "/api/v1/shows/save-as"),
+    ("post", "/api/v1/shows/rename"),
+    ("get", "/api/v1/settings"),
+    ("put", "/api/v1/settings"),
+    ("post", "/api/v1/settings/reapply"),
+    ("post", "/api/v1/settings/replace-newer"),
+    ("get", "/api/v1/health"),
+    ("get", "/api/v1/diagnostics"),
+    ("post", "/api/v1/outputs/test-pattern"),
+    ("post", "/api/v1/outputs/ndi/check"),
+    ("get", "/api/v1/restore"),
+    ("post", "/api/v1/restore"),
+    ("post", "/api/v1/internal/shutdown"),
+    ("post", "/api/v1/internal/ctl"),
+    ("get", "/ws/events"),
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn openapi_documents_every_route_and_the_router_serves_each_documented_one() {
+    let h = HttpRig::start().await;
+    let doc = h.get("/api/openapi.json").await;
+    assert_eq!(doc.status, 200, "{doc:?}");
+    assert_eq!(doc.body["info"]["title"], "noPlayout API");
+    assert_eq!(doc.body["info"]["version"], env!("CARGO_PKG_VERSION"));
+    let paths = doc.body["paths"].as_object().unwrap();
+    for (method, path) in EXPECTED {
+        assert!(
+            paths.get(*path).is_some_and(|p| p.get(*method).is_some()),
+            "{method} {path} missing from /api/openapi.json"
+        );
+    }
+    assert!(doc.body["components"]["schemas"]["ApiProblem"].is_object());
+    assert!(doc.body["components"]["schemas"]["EventFrame"].is_object());
+    assert!(doc.body["components"]["schemas"]["ListenerStatus"].is_object());
+    // Nothing documented for M4.5 data sources.
+    assert!(paths.keys().all(|p| !p.contains("datasources")));
+
+    // Every documented /api/v1 route answers: never axum's bare 404 or a 405.
+    let item = uuid::Uuid::now_v7().to_string();
+    for (path, methods) in paths {
+        if !path.starts_with("/api/v1") {
+            continue;
+        }
+        for method in methods.as_object().unwrap().keys() {
+            let concrete = path
+                .replace("{n}", "1")
+                .replace("{itemId}", &item)
+                .replace("{showId}", &item)
+                .replace("{graphicId}", &item)
+                .replace("{actionId}", "x");
+            let body = match method.as_str() {
+                "post" | "put" | "patch" => Some(json!({})),
+                _ => None,
+            };
+            let r = if path == "/api/v1/library/import" {
+                let (ct, bytes) = multipart("x.zip", b"not a zip");
+                request_raw(h.addr(), "POST", &concrete, &ct, &bytes).await
+            } else {
+                h.req(&method.to_uppercase(), &concrete, body).await
+            };
+            assert_ne!(r.status, 405, "{method} {path}");
+            assert!(
+                r.status < 400
+                    || r.is_problem()
+                    || path.starts_with("/api/v1/internal/")
+                    || path.starts_with("/api/v1/outputs/"),
+                "{method} {path}: {r:?}"
+            );
+            if r.status == 404 {
+                assert!(
+                    r.is_problem(),
+                    "{method} {path} fell through the router: {r:?}"
+                );
+            }
+        }
+    }
+    let docs = h.get("/api/docs").await;
+    assert_eq!(docs.status, 200);
+    assert!(
+        docs.header("content-type")
+            .is_some_and(|c| c.starts_with("text/html"))
+    );
+    assert!(docs.raw.contains("noPlayout API"));
+}

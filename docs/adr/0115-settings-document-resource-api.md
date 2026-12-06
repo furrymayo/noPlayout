@@ -135,3 +135,21 @@ not a claim of native socket/filesystem execution.
 Independent settings writes lose updates; validation-only saves cannot roll back runtime failures.
 A single saved-document view cannot describe failed undos. Keeping legacy HTTP signatures avoids
 forcing a cross-package startup edit before the channel package is integrated.
+
+## Amendment (2026-12-06, M4 package E, R1-8 and R1-1 follow-up; ADR 0125 §7–§8)
+
+- **The access token never reaches a LAN peer in clear.** `GET /api/v1/settings` from a
+  non-loopback peer answers `document.server.accessToken` as `{"set": true|false}`; a `PUT`
+  whose `server.accessToken` is `{"set": true}` keeps the stored token and `{"set": false}` clears
+  it, so a remote client can round-trip the document it read. A loopback peer (the app, for its
+  Copy button) reads the token as saved. One home: `settings::snapshot_for_peer` /
+  `settings::keep_stored_token`, over `diagnostics::settings_for_export`, which the diagnostics
+  bundle uses too (R1-11).
+- **A public bind that fails at startup no longer fails `open`.** Before the router is published
+  (right after settings startup, §"Rebinding and access control"), `RebindableServer::apply`
+  tolerates a failed bind: it records `ListenerStatus::Failed {port, scope, reason,
+  suggestedPort}` for Health, returns a lease with nothing to undo, and reports no listener in
+  `running()`, so the next PUT or Reapply plans the listener step. The document stays the
+  effective one (the resource failed, not the file). After publication the step fails and rolls
+  back as written above. The engine then records the private loopback port for the app and the
+  private origin serves the user routes behind the same gate (ADR 0125 §8).
