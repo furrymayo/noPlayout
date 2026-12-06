@@ -10,13 +10,26 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::sync::{Arc, OnceLock};
+
+type PublishedSettings = Arc<OnceLock<SettingsHandle>>;
 
 pub fn routes(handle: SettingsHandle) -> Router {
+    let slot = Arc::new(OnceLock::new());
+    let _ = slot.set(handle);
+    pending_routes(slot)
+}
+/// Harness host routes must serve before children start. Settings stay unavailable until
+/// recovery finishes, without rebinding or changing the host's original origin.
+pub fn pending_routes(slot: PublishedSettings) -> Router {
     Router::new()
         .route("/api/v1/settings", get(snapshot).put(put))
         .route("/api/v1/settings/reapply", post(reapply))
         .route("/api/v1/settings/replace-newer", post(replace_newer))
-        .with_state(handle)
+        .with_state(slot)
+}
+fn available(slot: &PublishedSettings) -> Result<SettingsHandle, Problem> {
+    slot.get().cloned().ok_or_else(Problem::stopped)
 }
 impl IntoResponse for Problem {
     fn into_response(self) -> Response {
@@ -28,13 +41,14 @@ impl IntoResponse for Problem {
             .into_response()
     }
 }
-async fn snapshot(State(h): State<SettingsHandle>) -> Response {
+async fn snapshot(State(slot): State<PublishedSettings>) -> Result<Response, Problem> {
+    let h = available(&slot)?;
     let snapshot = h.snapshot();
-    (
+    Ok((
         [(header::ETAG, format!("\"{}\"", snapshot.rev))],
         Json(snapshot),
     )
-        .into_response()
+        .into_response())
 }
 fn revision(headers: &HeaderMap) -> Result<u64, Problem> {
     headers
@@ -55,23 +69,26 @@ struct Options {
     confirm_restart: Option<String>,
 }
 async fn put(
-    State(h): State<SettingsHandle>,
+    State(slot): State<PublishedSettings>,
     headers: HeaderMap,
     Query(q): Query<Options>,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<ApplyResult>, Problem> {
+    let h = available(&slot)?;
     let rev = revision(&headers)?;
     let Json(value) = body.map_err(|_| Problem::new(422, "Check your settings.", json!({"errors":[FieldError { path: "/".into(), message: "Check this setting.".into() }]})))?;
     h.put(rev, value, q.confirm_restart.as_deref() == Some("1"))
         .await
         .map(Json)
 }
-async fn reapply(State(h): State<SettingsHandle>) -> Result<Json<ApplyResult>, Problem> {
+async fn reapply(State(slot): State<PublishedSettings>) -> Result<Json<ApplyResult>, Problem> {
+    let h = available(&slot)?;
     h.reapply().await.map(Json)
 }
 async fn replace_newer(
-    State(h): State<SettingsHandle>,
+    State(slot): State<PublishedSettings>,
     headers: HeaderMap,
 ) -> Result<Json<ApplyResult>, Problem> {
+    let h = available(&slot)?;
     h.replace_newer(revision(&headers)?).await.map(Json)
 }

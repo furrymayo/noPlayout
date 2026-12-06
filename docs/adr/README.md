@@ -122,5 +122,5 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 
 | [0119](0119-serialized-channel-manager.md) | Serialized channel lifecycle, checked completion, isolated health/monitor resources, journal-preserving restart and environment startup specs | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 | [0120](0120-output-configuration-acknowledgement.md) | Configure-only correlated OutputConfigured acknowledgement, five-second wait and verified rollback; no per-frame change | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
-| [0121](0121-settings-channel-manager-adapter.md) | Settings adapter mirror, synchronous on-air watch, held remove/undo journal retention and actor-ordered release; exact harness input list | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
+| [0121](0121-settings-channel-manager-adapter.md) | Settings adapter, synchronous on-air watch, transaction holds, settings-driven startup with stable private renderer origin, harness edit refusal and disabled-only RossTalk | proposed (accepted when Caleb approves the PR) | 2026-12-05 |
 

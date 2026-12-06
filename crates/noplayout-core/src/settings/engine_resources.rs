@@ -6,6 +6,28 @@ use crate::{
     http::{ListenerApplied, RebindableServer},
 };
 
+/// TODO(M4-D): replace with the real RossTalk listener. Disabled configuration is real;
+/// enabled configuration always fails, never a successful no-op.
+#[derive(Default)]
+pub struct DisabledRossTalk(Option<RossTalk>);
+impl RossTalkOps for DisabledRossTalk {
+    type Lease = Option<RossTalk>;
+    fn snapshot(&self) -> Option<RossTalk> {
+        self.0.clone()
+    }
+    async fn apply(&mut self, config: RossTalk) -> Result<Self::Lease, String> {
+        if config.enabled {
+            return Err("RossTalk is not available in this build".into());
+        }
+        Ok(self.0.replace(config))
+    }
+    async fn undo(&mut self, lease: Self::Lease) -> Result<(), String> {
+        self.0 = lease;
+        Ok(())
+    }
+    fn commit(&mut self, _: Self::Lease) {}
+}
+
 pub struct EngineResources<C: ChannelOps, T: RossTalkOps> {
     http: RebindableServer,
     channels: C,

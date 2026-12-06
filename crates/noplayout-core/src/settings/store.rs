@@ -49,6 +49,9 @@ pub struct Warning {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsStatus {
+    /// The document's channels/server are saved, but environment resources own this run.
+    #[serde(default)]
+    pub harness_mode: bool,
     pub loaded_from: LoadedFrom,
     pub rejected: Vec<Rejected>,
     pub migrated: Option<Migrated>,
@@ -126,7 +129,7 @@ impl Problem {
             extra: extra.as_object().cloned().unwrap_or_default(),
         }
     }
-    fn stopped() -> Self {
+    pub(super) fn stopped() -> Self {
         Self::new(503, "Settings aren't available. Try again.", json!({}))
     }
 }
@@ -210,7 +213,14 @@ impl SettingsHandle {
 pub type Migration = (u64, fn(Value) -> Result<Value, String>);
 const MIGRATIONS: &[Migration] = &[];
 pub struct SettingsStore;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsMode {
+    #[default]
+    Ordinary,
+    Harness,
+}
 struct Actor<R: SettingsResources> {
+    mode: SettingsMode,
     dir: PathBuf,
     fs: Arc<dyn SettingsFs>,
     resources: R,
@@ -227,11 +237,30 @@ impl SettingsStore {
     ) -> anyhow::Result<(SettingsHandle, StartupReport)> {
         Self::open_with_migrations(dir, fs, resources, MIGRATIONS).await
     }
+    /// Harness channels and the original listener are managed by engine bootstrap, never by
+    /// a settings apply. Recovery and persistence for the remaining sections stay identical.
+    pub async fn open_in_mode<R: SettingsResources>(
+        dir: PathBuf,
+        fs: Arc<dyn SettingsFs>,
+        resources: R,
+        mode: SettingsMode,
+    ) -> anyhow::Result<(SettingsHandle, StartupReport)> {
+        Self::open_options(dir, fs, resources, MIGRATIONS, mode).await
+    }
     pub async fn open_with_migrations<R: SettingsResources>(
         dir: PathBuf,
         fs: Arc<dyn SettingsFs>,
         resources: R,
         migrations: &'static [Migration],
+    ) -> anyhow::Result<(SettingsHandle, StartupReport)> {
+        Self::open_options(dir, fs, resources, migrations, SettingsMode::Ordinary).await
+    }
+    async fn open_options<R: SettingsResources>(
+        dir: PathBuf,
+        fs: Arc<dyn SettingsFs>,
+        resources: R,
+        migrations: &'static [Migration],
+        mode: SettingsMode,
     ) -> anyhow::Result<(SettingsHandle, StartupReport)> {
         let runtime = tokio::runtime::Handle::current();
         let (ready_tx, ready_rx) = oneshot::channel();
@@ -241,11 +270,15 @@ impl SettingsStore {
                 let view = SettingsSnapshot {
                     document: Settings::default(),
                     rev: initial_rev(),
-                    status: SettingsStatus::default(),
+                    status: SettingsStatus {
+                        harness_mode: mode == SettingsMode::Harness,
+                        ..SettingsStatus::default()
+                    },
                 };
                 let snapshot = Arc::new(RwLock::new(view.clone()));
                 let (events, _) = broadcast::channel(64);
                 let mut actor = Actor {
+                    mode,
                     dir,
                     fs,
                     resources,
@@ -290,6 +323,23 @@ fn initial_rev() -> u64 {
     (uuid::Uuid::now_v7().as_u128() as u64) & ((1 << 52) - 1)
 }
 impl<R: SettingsResources> Actor<R> {
+    fn plan(&self, doc: &Settings) -> Vec<Step> {
+        let mut steps = self.resources.plan(doc);
+        if self.mode == SettingsMode::Harness {
+            // These resources belong to the unchanged M2 bootstrap in this mode.
+            steps.retain(|step| {
+                !matches!(
+                    step,
+                    Step::Listener(_)
+                        | Step::ChannelAdd(_)
+                        | Step::ChannelRemove(_)
+                        | Step::ChannelReconfigure(_)
+                        | Step::ChannelRestart(_)
+                )
+            });
+        }
+        steps
+    }
     async fn run(mut self, mut rx: mpsc::Receiver<Command>, mut retry: tokio::time::Interval) {
         loop {
             let command = tokio::select! {
@@ -340,6 +390,18 @@ impl<R: SettingsResources> Actor<R> {
         let doc = super::parse_document(value).map_err(|errors| {
             Problem::new(422, "Check your settings.", json!({"errors": errors}))
         })?;
+        if self.mode == SettingsMode::Harness {
+            let message = if doc.channels != self.view.document.channels {
+                Some("Channels are set by the test harness for this run.")
+            } else if doc.server != self.view.document.server {
+                Some("Remote control is set by the test harness for this run.")
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                return Err(Problem::new(409, message, json!({})));
+            }
+        }
         if self.view.status.newer_version_held {
             return Err(Problem::new(
                 409,
@@ -363,7 +425,7 @@ impl<R: SettingsResources> Actor<R> {
                 json!({"step": "save confirmation"}),
             ));
         }
-        let steps = self.resources.plan(&doc);
+        let steps = self.plan(&doc);
         if !confirm {
             let restart: Vec<_> = steps.iter().filter_map(|step| match step {
                 Step::ChannelRestart(c) if self.resources.onair_count(&c.id) > 0 => Some(json!({"channel": c.id, "name": c.name, "onAir": self.resources.onair_count(&c.id)})), _ => None,
@@ -721,7 +783,7 @@ impl<R: SettingsResources> Actor<R> {
             )?;
         }
         let mut applied = Vec::new();
-        for step in self.resources.plan(doc) {
+        for step in self.plan(doc) {
             let label = step.label();
             let before = self.resources.running();
             match self.resources.apply(step).await {

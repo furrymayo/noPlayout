@@ -8,6 +8,40 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+#[tokio::test]
+async fn harness_startup_keeps_environment_resources_while_loading_other_settings() {
+    let fs = FaultFs::default();
+    let mut saved = Settings::default();
+    saved.channels[0].name = "Saved channel".into();
+    saved.ui.clock24h = false;
+    seed(&fs, "settings.json", &serde_json::to_vec(&saved).unwrap());
+    let fake = Fake::default();
+    let mut environment = RunningResources::from_settings(&Settings::default());
+    environment.channels.get_mut("1").unwrap().name = "Environment channel".into();
+    fake.0.lock().unwrap().running = environment.clone();
+    let (h, report) = SettingsStore::open_in_mode(
+        PathBuf::from("profile"),
+        Arc::new(fs),
+        fake.clone(),
+        SettingsMode::Harness,
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.running, environment);
+    assert_eq!(h.snapshot().document, saved);
+    assert!(h.snapshot().status.harness_mode);
+    assert_eq!(h.snapshot().status.loaded_from, LoadedFrom::Settings);
+    let mut next = saved.clone();
+    next.ui.clock24h = true;
+    h.put(h.snapshot().rev, serde_json::to_value(next).unwrap(), false)
+        .await
+        .unwrap();
+    h.reapply().await.unwrap();
+    assert_eq!(fake.running(), environment);
+    assert!(fake.0.lock().unwrap().applied.is_empty());
+    h.close().await;
+}
+
 fn seed(fs: &FaultFs, name: &str, bytes: &[u8]) {
     fs.mkdir(Path::new("profile")).unwrap();
     atomic_write(fs, &Path::new("profile").join(name), bytes).unwrap();

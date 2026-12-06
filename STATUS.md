@@ -11,7 +11,7 @@ settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`)
 types: ADR 0108 (`channelspec::ChannelSpec`, channel ids `"1"`–`"4"`). Build tier: Codex gpt-6.1-sol for the
 work packages (Anthropic week ≥ 80 %, Caleb's 2026-11-11 rule), frontier design and review.
 
-**I1 integration checkpoint (t_613c05f1, `m4/integrate-1`):** A `2e7182a`, B `70d9fe1`,
+**I1 integration (t_613c05f1, `m4/integrate-1`; pending parent frontier review):** A `2e7182a`, B `70d9fe1`,
 C0 `1bebe53`, and main through `4059148` are merge-committed, in that order. All foreground
 gates passed after each merge. M4 ADRs renumbered to **0115–0120**; every old-number reference
 in docs/crates/STATUS/PLAN removed. PR #13 is deliberately not merged.
@@ -22,13 +22,26 @@ graphics for undo/cold replay; release retires a removed channel's journal. The 
 actor/EngineResources test adds channel 2 and refuses an unconfirmed on-air restart with 428.
 The exact M2 harness environment-name list and parser-read coverage test are present.
 
-**Not complete:** settings-driven engine startup, merged settings HTTP routes/status and the
-real-process two-channel-from-settings run. `TODO(M4-A)` remains in the engine startup until
-the renderer's stable HTTP origin / listener-rebind policy is settled on t_613c05f1; harness
-channel-edit refusal will be wired with that startup change. RossTalk's real adapter and
-settings events remain `TODO(M4-D)`; Health presentation remains `TODO(M4-E)`. Playout, UI,
-preview browser and the mini acceptance runs are still later packages. This checkpoint does
-not close I1 or M4.
+Ordinary engine launches now open the settings store in the data directory, including defaults,
+last-good/rejected recovery and newer-version hold. Channels and the public listener come from
+that document; `--port` is a harness-only override. A stable process-lifetime loopback-only
+internal listener serves renderer URLs/host routes, independent of public listener rebinds.
+The settings API is mounted; health adds live settings recovery/status, without the document.
+
+Any listed parser input selects harness mode (even if empty): the original CLI-port listener,
+environment channel specs and child launch profile stay in place. Settings recovery still
+opens for other sections; channel/server edits return 409 before persistence/resources change,
+and Reapply cannot replace environment channels. Status includes `harnessMode`. A disabled-only
+RossTalk placeholder refuses enabling it with "RossTalk is not available in this build".
+
+The real-process settings test was run: two channels/six healthy children from the saved file,
+public rebind with old port closed, unchanged child PIDs, then successful pattern load/play and
+two channel-2 monitor JPEGs. The inherited real harness smoke also passed, including Reapply
+preserving all six child PIDs. These are local functional checks, not timing/mini acceptance.
+
+Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
+`TODO(M4-E)`; show persistence/service retains `TODO(M4-B)`. Playout, APIs, UI, preview browser
+and the mini acceptance runs are later packages. I1 does not complete M4.
 
 ## M2
 

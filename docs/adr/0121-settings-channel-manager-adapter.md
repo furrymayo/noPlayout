@@ -45,6 +45,33 @@ the saved document then differs from the running process set.
    selects harness mode. A unit test records every actual delegated parser read and compares the
    complete set with the list. The SIZE parser on PR #13 is deliberately not merged here; its
    reconciliation must extend the list when that parser lands.
+7. Ordinary launches open the settings store in the data directory and apply its recovered
+   document to `EngineResources` with `ManagerChannelOps`. The public listener is the existing
+   rebindable server (ADR 0115). Renderer program URLs and host routes use a separate IPv4
+   loopback-only listener: ephemeral port at startup, fixed for the process lifetime. The
+   private listener starts before channels so cold registrations work during settings apply;
+   a public rebind cannot strand a renderer origin. The machine-readable listening line reports
+   the public port only. The holder diagnostic follows successful public-port changes.
+8. Harness launches retain the original single loopback listener, CLI `--port` (including 0),
+   environment parser and renderer/output launch profile. `SettingsMode::Harness` opens the same
+   recovery/persistence actor, but excludes listener/channel steps at startup and Reapply.
+   Its document remains the recovered saved document, not a synthetic copy of the environment.
+   Any valid PUT changing that document's channels or server section returns 409 before pending
+   persistence or resource changes, even with restart confirmation. Unchanged sections can be
+   saved normally. Messages: "Channels are set by the test harness for this run." and
+   "Remote control is set by the test harness for this run." A startup record says
+   `channels from environment (harness mode)`. `--port` is a harness override only; ordinary
+   launches take the port from settings, including first-run defaults.
+9. The merged settings routes are installed on the public listener, under its existing policy;
+   harness routes use the original loopback test surface. A one-time settings-handle slot lets
+   harness host routes serve before recovery: settings requests return 503 until published,
+   never a partially recovered document. Health adds `settings` containing recovery/status
+   fields only, not the settings document. `harnessMode` makes the saved/running exception
+   explicit. Existing internal launch-token/host authority checks remain unchanged.
+10. `DisabledRossTalk` applies/undoes disabled configuration only. Enabled configuration fails
+    with "RossTalk is not available in this build", unchanged running state, and normal
+    transaction rollback. The real listener remains `TODO(M4-D)`, never a successful no-op.
+    These startup decisions follow Rayleigh's engineering ruling on t_613c05f1 (2026-12-06).
 
 ## Consequences and verification
 
@@ -54,9 +81,14 @@ the saved document then differs from the running process set.
   synchronous take/cue/dispose counts, remove/undo with a cold-page Snapshot carrying the graphics
   journal, repeated hold/release and committed-remove cleanup, and the real settings actor with
   EngineResources adding channel 2 and refusing its on-air restart with 428 `restartNeeded`.
-- Engine startup wiring is not complete in this checkpoint. Card t_613c05f1 asks the orchestrator
-  to select the stable renderer HTTP origin / rebind policy, including harness server edits.
-  It must be resolved before settings-driven startup and its real-process gate are claimed.
+- Startup tests exercise harness resource preservation through PUT/Reapply, 409 channel/server
+  edits without disk/revision changes, deferred routes, live last-good/rejected status in health,
+  and disabled-only RossTalk apply/failure/undo. RED/GREEN evidence is retained on t_613c05f1.
+- The ignored real-process settings test starts two channels without harness inputs, verifies
+  all six children, rebinds the public listener, waits for the old socket to close, asserts
+  unchanged child PIDs and then successfully loads/plays the pattern and receives channel-2
+  JPEGs. The inherited real harness smoke also verifies Reapply keeps all environment children.
+  Both were run locally; this is functional evidence, not the reference-mini timing gate.
 
 ## Alternatives considered
 

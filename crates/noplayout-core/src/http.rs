@@ -38,8 +38,42 @@ pub struct ApiState {
 }
 
 pub fn router(state: Arc<ApiState>) -> Router {
+    base_router(state.clone()).route("/api/v1/health", get(health).with_state(state))
+}
+
+/// Full control surface with live startup/recovery status. The one-time publication lets
+/// harness host traffic start before settings recovery without exposing a partial document.
+pub fn router_with_settings(
+    state: Arc<ApiState>,
+    settings: Arc<std::sync::OnceLock<crate::settings::SettingsHandle>>,
+) -> Router {
+    let health_state = state.health.clone();
+    let slot = settings.clone();
+    base_router(state)
+        .route(
+            "/api/v1/health",
+            get(move || {
+                let health = health_state.clone();
+                let slot = slot.clone();
+                async move {
+                    let mut view =
+                        serde_json::to_value(health.snapshot()).expect("health serialize");
+                    view["settings"] = slot
+                        .get()
+                        .map(|h| {
+                            serde_json::to_value(h.snapshot().status)
+                                .expect("settings status serialize")
+                        })
+                        .unwrap_or(serde_json::Value::Null);
+                    Json(view)
+                }
+            }),
+        )
+        .merge(crate::settings::pending_routes(settings))
+}
+
+fn base_router(state: Arc<ApiState>) -> Router {
     Router::new()
-        .route("/api/v1/health", get(health))
         .route("/library/{hash}/{*asset}", get(library_asset))
         .route("/host/{*asset}", get(host_asset))
         .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
@@ -483,7 +517,15 @@ pub async fn serve(
     state: Arc<ApiState>,
     stop: Arc<Notify>,
 ) -> std::io::Result<()> {
-    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    serve_router(listener, router(state), stop).await
+}
+
+pub async fn serve_router(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    stop: Arc<Notify>,
+) -> std::io::Result<()> {
+    let app = router.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move { stop.notified().await })
         .await

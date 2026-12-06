@@ -1,6 +1,6 @@
 //! Transactional per-computer settings (PLAN §2.11; ADRs 0115–0116).
 mod api;
-pub use api::routes;
+pub use api::{pending_routes, routes};
 #[cfg(test)]
 mod api_tests;
 #[cfg(test)]

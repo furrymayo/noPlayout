@@ -1,15 +1,18 @@
 //! `noplayout-engine`: the headless engine (E-001).
 //!
 //! ```text
-//! noplayout-engine [--port N]   run the engine (default port 8686, loopback only in M0)
+//! noplayout-engine [--port N]   run from settings (--port selects the harness listener only)
 //! noplayout-engine --self-test  launch an output process and a renderer, check them, exit
 //! ```
 
-use noplayout_core::channels::{self, ChannelManager};
+use noplayout_core::channels::{self, ChannelManager, ManagerChannelOps};
 use noplayout_core::children::{self, Kind};
 use noplayout_core::health::HealthState;
 use noplayout_core::http::{self, ApiState};
 use noplayout_core::instance::InstanceLock;
+use noplayout_core::settings::{
+    self, DisabledRossTalk, EngineResources, SettingsMode, SettingsStore,
+};
 use noplayout_core::{DEFAULT_PORT, ENV_UI_TOKEN, logging, paths, selftest};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -169,9 +172,14 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     };
     let _log_guard = logging::init(&paths::log_dir(&data), "engine")?;
 
-    let listener = http::bind(port).await?;
+    let harness = channels::harness_mode();
+    // ADR 0121: ordinary renderer origins never follow the rebindable public listener.
+    // Harness mode retains M2's original single loopback origin and CLI port.
+    let listener = http::bind(if harness { port } else { 0 }).await?;
     let bound = listener.local_addr()?;
-    lock.record(bound.port())?;
+    if harness {
+        lock.record(bound.port())?;
+    }
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         data = %data.display(),
@@ -179,12 +187,14 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         "engine starting"
     );
     // Machine-readable line for supervisors and tests (port 0 picks a free port).
-    println!("noplayout-engine: listening on http://{bound}");
+    if harness {
+        println!("noplayout-engine: listening on http://{bound}");
+        tracing::info!("channels from environment (harness mode)");
+    }
 
     let health = HealthState::new();
     let stop = Arc::new(Notify::new());
-    // TODO(M4-A): settings supplies startup specs here after parent integration (STATUS.md).
-    let specs = channels::specs_from_env();
+
     let time = noplayout_core::time::TimeSource::new();
     let run_id = time.run().to_string();
     // Paint rings of a crashed engine outlive it on Unix; sweep them before creating new ones.
@@ -221,8 +231,19 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         monitor: Some(monitor.clone()),
         outputs: Some(outputs),
     });
+    let settings_slot = Arc::new(std::sync::OnceLock::new());
+    let app = http::router_with_settings(state.clone(), settings_slot.clone());
     let server_stop = Arc::new(Notify::new());
-    let server = tokio::spawn(http::serve(listener, state, server_stop.clone()));
+    let internal_app = if harness {
+        app.clone()
+    } else {
+        http::router(state)
+    };
+    let server = tokio::spawn(http::serve_router(
+        listener,
+        internal_app,
+        server_stop.clone(),
+    ));
 
     let manager = ChannelManager::start(channels::Context {
         bus: bus.clone(),
@@ -236,20 +257,72 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         output_exe: children::default_exe(Kind::Output),
         renderer_exe: children::default_exe(Kind::Renderer),
     });
-    for spec in specs {
-        if let Err(e) = manager.add(spec).await {
+    let startup = async {
+        if harness {
+            for spec in channels::specs_from_env() {
+                manager.add(spec).await?;
+            }
+        }
+        let adapter = ManagerChannelOps::new(manager.clone()).await?;
+        let (http, publisher) = http::RebindableServer::new();
+        let (handle, report) = SettingsStore::open_in_mode(
+            data.clone(),
+            Arc::new(settings::fs::RealFs),
+            EngineResources::new(http, adapter, DisabledRossTalk::default()),
+            if harness {
+                SettingsMode::Harness
+            } else {
+                SettingsMode::Ordinary
+            },
+        )
+        .await?;
+        let _ = settings_slot.set(handle.clone());
+        publisher.set_router(app);
+        Ok::<_, anyhow::Error>((handle, report))
+    }
+    .await;
+    let (settings, report) = match startup {
+        Ok(started) => started,
+        Err(e) => {
             let _ = manager.shutdown().await;
             let _ = rings.sweep();
             server_stop.notify_one();
             let _ = server.await;
-            return Err(e.into());
+            return Err(e);
         }
+    };
+    if !harness {
+        let public = report
+            .running
+            .listener
+            .as_ref()
+            .expect("ordinary settings listener");
+        lock.record(public.port)?;
+        // Report the discoverable public port, never the private renderer origin.
+        println!(
+            "noplayout-engine: listening on http://127.0.0.1:{}",
+            public.port
+        );
     }
+    tracing::info!(loaded_from = ?report.status.loaded_from,
+        rejected = report.status.rejected.len(), newer_version_held = report.status.newer_version_held,
+        "settings startup complete");
+    let mut settings_events = settings.subscribe();
 
     let term = terminate_signal();
     tokio::pin!(term);
     loop {
         tokio::select! {
+            event = settings_events.recv() => {
+                match event {
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) if !harness => {
+                        if let Err(e) = lock.record(settings.snapshot().document.server.port) {
+                            tracing::error!(error = %e, "cannot update the engine discovery port");
+                        }
+                    }
+                    _ => {}
+                }
+            },
             _ = stop.notified() => { tracing::info!("stopping: API request"); break; }
             signal = &mut term => { tracing::info!("stopping: {signal}"); break; }
             Some(f) = fault_rx.recv() => {
@@ -272,7 +345,8 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     }
     drop(bus);
 
-    manager.shutdown().await?;
+    settings.close().await;
+    let shutdown = manager.shutdown().await;
     let _ = rings.sweep();
     server_stop.notify_one();
     match server.await {
@@ -280,6 +354,7 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         Ok(Err(e)) => tracing::error!("HTTP server: {e}"),
         Err(e) => tracing::error!("HTTP server task: {e}"),
     }
+    shutdown?;
     tracing::info!("engine stopped");
     Ok(ExitCode::SUCCESS)
 }

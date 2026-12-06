@@ -58,6 +58,27 @@ impl ChannelOps for Channels {
         self.change(s, "restart")
     }
 }
+#[tokio::test]
+async fn unavailable_rosstalk_never_claims_an_enabled_listener() {
+    let mut ross = DisabledRossTalk::default();
+    assert_eq!(ross.snapshot(), None);
+    let off = Settings::default().rosstalk;
+    let first = ross.apply(off.clone()).await.unwrap();
+    ross.commit(first);
+    let mut on = off.clone();
+    on.enabled = true;
+    assert_eq!(
+        ross.apply(on).await.unwrap_err(),
+        "RossTalk is not available in this build"
+    );
+    assert_eq!(ross.snapshot(), Some(off.clone()));
+    let mut other = off.clone();
+    other.port += 1;
+    let undo = ross.apply(other).await.unwrap();
+    ross.undo(undo).await.unwrap();
+    assert_eq!(ross.snapshot(), Some(off));
+}
+
 #[derive(Default)]
 struct Ross(Option<RossTalk>);
 impl RossTalkOps for Ross {

@@ -56,6 +56,111 @@ pub(super) async fn get(h: &SettingsHandle) -> SettingsSnapshot {
     snapshot
 }
 #[tokio::test]
+async fn engine_health_exposes_recovery_status_not_settings_document() {
+    let fs = FaultFs::default();
+    let (h, _) = open(&fs).await;
+    h.close().await;
+    use super::fs::SettingsFs;
+    fs.write(std::path::Path::new("profile/settings.json"), b"truncated")
+        .unwrap();
+    let (h, _) = open(&fs).await;
+    assert_eq!(h.snapshot().status.loaded_from, LoadedFrom::LastGood);
+    let slot = std::sync::Arc::new(std::sync::OnceLock::new());
+    assert!(slot.set(h.clone()).is_ok());
+    let state = std::sync::Arc::new(crate::http::ApiState {
+        health: crate::health::HealthState::new(),
+        library: None,
+        ui_token: None,
+        shutdown: std::sync::Arc::new(tokio::sync::Notify::new()),
+        hostbus: None,
+        host_dir: None,
+        faults: None,
+        monitor: None,
+        outputs: None,
+    });
+    let app = crate::http::router_with_settings(state, slot);
+    let (status, _, body) = request(app, "GET", "/api/v1/health", "", "").await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["settings"],
+        serde_json::to_value(h.snapshot().status).unwrap()
+    );
+    assert_eq!(body["settings"]["rejected"].as_array().unwrap().len(), 1);
+    assert!(body["settings"].get("document").is_none());
+    h.close().await;
+}
+
+#[tokio::test]
+async fn pending_settings_routes_refuse_until_bootstrap_publishes_handle() {
+    let slot = std::sync::Arc::new(std::sync::OnceLock::new());
+    let app = pending_routes(slot.clone());
+    let (status, _, body) = request(app.clone(), "GET", "/api/v1/settings", "", "").await;
+    assert_eq!(status, 503);
+    assert_eq!(body["detail"], "Settings aren't available. Try again.");
+    let (h, _) = open(&FaultFs::default()).await;
+    assert!(slot.set(h.clone()).is_ok());
+    let (status, _, body) = request(app, "GET", "/api/v1/settings", "", "").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["rev"], h.snapshot().rev);
+    h.close().await;
+}
+
+#[tokio::test]
+async fn harness_refuses_channel_and_server_puts_before_disk_or_resources_change() {
+    let fs = FaultFs::default();
+    let fake = Fake::default();
+    let (h, _) = SettingsStore::open_in_mode(
+        "profile".into(),
+        std::sync::Arc::new(fs.clone()),
+        fake.clone(),
+        SettingsMode::Harness,
+    )
+    .await
+    .unwrap();
+    let old = h.snapshot();
+    let files = fs.files();
+    for (section, message) in [
+        (
+            "channels",
+            "Channels are set by the test harness for this run.",
+        ),
+        (
+            "server",
+            "Remote control is set by the test harness for this run.",
+        ),
+    ] {
+        let mut doc = old.document.clone();
+        if section == "channels" {
+            doc.channels[0].name = "Changed".into();
+        } else {
+            doc.server.port += 1;
+        }
+        let (status, _, body) = request(
+            routes(h.clone()),
+            "PUT",
+            "/api/v1/settings?confirmRestart=1",
+            &format!("If-Match: \"{}\"\r\n", old.rev),
+            &serde_json::to_string(&doc).unwrap(),
+        )
+        .await;
+        assert_eq!(status, 409, "{section}");
+        assert_eq!(body["detail"], message);
+        assert_eq!(h.snapshot().document, old.document);
+        assert_eq!(h.snapshot().rev, old.rev);
+        assert_eq!(fs.files(), files);
+    }
+    assert!(
+        fake.0
+            .lock()
+            .unwrap()
+            .applied
+            .iter()
+            .all(|s| matches!(s, Step::RossTalk(_)))
+    );
+    h.close().await;
+}
+
+#[tokio::test]
 async fn settings_routes_get_put_precondition_validation_and_problem_shapes() {
     let fs = FaultFs::default();
     let (h, _fake): (_, Fake) = open(&fs).await;

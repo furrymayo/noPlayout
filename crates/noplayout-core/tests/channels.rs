@@ -101,6 +101,22 @@ async fn real_two_channels_have_six_children_and_channel_two_monitor_frames() {
             [&c.renderer, &c.output, &c.standby].map(|v| v.as_ref().unwrap().pid.unwrap())).collect();
         assert_eq!(pids.len(), 6, "two outputs and four renderers must be distinct processes");
         assert!(health.channels.iter().all(|c| c.ndi.enabled));
+        let settings = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let body = tokio::task::spawn_blocking(move || client::get_text(port, "/api/v1/settings", Duration::from_secs(2))).await.unwrap();
+                if let Ok(body) = body { break serde_json::from_str::<serde_json::Value>(&body).unwrap(); }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.map_err(|_| "harness settings never became available")?;
+        assert_eq!(settings["status"]["harnessMode"], true);
+        assert_eq!(settings["document"]["channels"].as_array().unwrap().len(), 1, "saved defaults stay separate from the two environment channels");
+        tokio::task::spawn_blocking(move || client::post_json(port, token,
+            "/api/v1/settings/reapply", &serde_json::json!({}), Duration::from_secs(10)))
+            .await.unwrap().map_err(|e| e.to_string())?;
+        let after = tokio::task::spawn_blocking(move || client::get_health(port, Duration::from_secs(2))).await.unwrap().unwrap();
+        let after_pids: BTreeSet<_> = after.channels.iter().flat_map(|c|
+            [&c.renderer, &c.output, &c.standby].map(|v| v.as_ref().unwrap().pid.unwrap())).collect();
+        assert_eq!(pids, after_pids, "harness reapply must not change channels");
         tokio::task::spawn_blocking(move || client::post_json(port, token,
             "/api/v1/outputs/test-pattern", &serde_json::json!({"channel":"2","on":true}), Duration::from_secs(10)))
             .await.unwrap().map_err(|e| e.to_string())?;
