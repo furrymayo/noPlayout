@@ -442,6 +442,30 @@ fn bind_address_follows_the_access_scope() {
     );
 }
 
+/// PLAN §2.12 rail 4: a state change from a non-loopback address is logged at info with its
+/// source; loopback stays at debug (TCP and UDP share `handle_frame`, so one function decides).
+#[test]
+fn a_done_command_from_a_non_loopback_peer_is_logged_at_info() {
+    assert_eq!(
+        done_level("127.0.0.1".parse().unwrap()),
+        tracing::Level::DEBUG
+    );
+    assert_eq!(done_level("::1".parse().unwrap()), tracing::Level::DEBUG);
+    assert_eq!(
+        done_level("::ffff:127.0.0.1".parse().unwrap()),
+        tracing::Level::DEBUG
+    );
+    assert_eq!(
+        done_level("192.168.1.20".parse().unwrap()),
+        tracing::Level::INFO
+    );
+    assert_eq!(
+        done_level("::ffff:10.0.0.7".parse().unwrap()),
+        tracing::Level::INFO
+    );
+    assert_eq!(done_level("fe80::1".parse().unwrap()), tracing::Level::INFO);
+}
+
 #[test]
 fn unknown_command_log_shows_five_then_one_summary_per_minute() {
     let t0 = Instant::now();

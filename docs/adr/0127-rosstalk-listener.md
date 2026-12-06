@@ -69,7 +69,9 @@ and its channels by slot (ADR 0108), so the listener is a map from that grammar 
    Unknown verbs and malformed arguments (`TAKE 1.5:0:1`, a trailing space, too many fields)
    are logged, rate-limited per connection (the first 5, then one summary line per minute),
    never fatal; the connection stays open; **nothing is ever sent back** on TCP or UDP.
-   Refusals from D1 are logged at info with its UI.md words.
+   Refusals from D1 are logged at info with its UI.md words. A command that ran is logged at
+   info with peer, transport and verb when the peer is not loopback (PLAN §2.12 rail 4), at
+   debug otherwise; TCP and UDP share the one decision (`done_level`).
 6. **GPI rule** (gap G3, Caleb's answer pending; franky's pick built): `GPI n` with any state
    but `:0` = TAKE Take ID `n` (cue-and-take, as `TAKE n`); `GPI n:0` is ignored. It lives in
    `exec::gpi_take_id` alone, so a configurable GPI table can replace it.

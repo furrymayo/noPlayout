@@ -620,6 +620,23 @@ async fn udp_loop(
     }
 }
 
+/// PLAN §2.12 rail 4: a command that changed state from a non-loopback address is logged at
+/// `info` with its source (TCP and UDP alike); loopback traffic stays at `debug`. IPv4-mapped
+/// IPv6 addresses count as their IPv4 form.
+pub(super) fn done_level(peer: IpAddr) -> tracing::Level {
+    let loopback = match peer {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+    };
+    if loopback {
+        tracing::Level::DEBUG
+    } else {
+        tracing::Level::INFO
+    }
+}
+
 /// Per-connection log state (per socket for UDP).
 struct ConnLog {
     peer: SocketAddr,
@@ -693,7 +710,13 @@ async fn handle_frame(
     stats.command_ran();
     let verb = command.verb();
     match exec::execute(&command, handle).await {
-        Outcome::Done => tracing::debug!(peer = %log.peer, verb, "RossTalk command done"),
+        Outcome::Done => {
+            if done_level(log.peer.ip()) == tracing::Level::INFO {
+                tracing::info!(peer = %log.peer, transport = log.transport, verb, "RossTalk command done")
+            } else {
+                tracing::debug!(peer = %log.peer, transport = log.transport, verb, "RossTalk command done")
+            }
+        }
         Outcome::Note(note) => tracing::info!(peer = %log.peer, verb, "RossTalk {verb}: {note}"),
         Outcome::Ignored(why) => {
             tracing::debug!(peer = %log.peer, verb, "RossTalk {verb} ignored: {why}")
