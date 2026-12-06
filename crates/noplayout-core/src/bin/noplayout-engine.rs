@@ -265,6 +265,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         settings: settings_slot.clone(),
         listener: Some(listener_status.clone()),
         data: Some(data.clone()),
+        event_sockets: Arc::default(),
     });
     let app = http::router_with_settings(state.clone());
     let server_stop = Arc::new(Notify::new());

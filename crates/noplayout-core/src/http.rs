@@ -57,6 +57,8 @@ pub struct ApiState {
     pub listener: Option<tokio::sync::watch::Receiver<ListenerStatus>>,
     /// The engine's data directory (`logs/` for the diagnostics bundle).
     pub data: Option<std::path::PathBuf>,
+    /// Open `/ws/events` sockets, capped at `events::MAX_EVENT_SOCKETS` (ADR 0125 §4).
+    pub event_sockets: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Default for ApiState {
@@ -77,6 +79,7 @@ impl Default for ApiState {
             settings: Arc::new(std::sync::OnceLock::new()),
             listener: None,
             data: None,
+            event_sockets: Arc::default(),
         }
     }
 }

@@ -5,20 +5,74 @@
 //! then live events. A lagging subscriber gets a snapshot, never a gap. The same scope/token
 //! gate as HTTP applies (the launch token from loopback, ADR 0115).
 
+use super::problem::wording;
 use super::{ApiProblem, ApiState};
 use crate::playout::Delivery;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::ws::{
+    Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
+};
 use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 /// How often health is sampled for the `health` frame.
 pub const HEALTH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Concurrent event sockets per engine (each holds a broadcast receiver and a 1 Hz timer); the
+/// next one is refused with a 503 problem before the upgrade (R-E finding 8).
+pub const MAX_EVENT_SOCKETS: usize = 32;
+
+/// One of the [`MAX_EVENT_SOCKETS`] slots, released when the socket's task ends.
+struct SocketSlot(Arc<AtomicUsize>);
+impl SocketSlot {
+    fn take(count: &Arc<AtomicUsize>) -> Option<Self> {
+        count
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < MAX_EVENT_SOCKETS).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| Self(count.clone()))
+    }
+}
+impl Drop for SocketSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Tests only: a socket whose upgrade request carries this header waits between the server's
+/// subscribe and its snapshot until [`test_stall`] says go, so the lagged and `since` paths
+/// can be driven deterministically.
+#[cfg(test)]
+pub(crate) const TEST_STALL_HEADER: &str = "x-noplayout-test-stall";
+#[cfg(test)]
+pub(crate) fn test_stall() -> &'static tokio::sync::watch::Sender<bool> {
+    static STALL: std::sync::OnceLock<tokio::sync::watch::Sender<bool>> =
+        std::sync::OnceLock::new();
+    STALL.get_or_init(|| tokio::sync::watch::channel(true).0)
+}
+#[cfg(test)]
+async fn stall_if_asked(headers: &HeaderMap) {
+    if headers.get(TEST_STALL_HEADER).is_none() {
+        return;
+    }
+    let mut rx = test_stall().subscribe();
+    while !*rx.borrow_and_update() {
+        if rx.changed().await.is_err() {
+            return;
+        }
+    }
+}
+#[cfg(not(test))]
+async fn stall_if_asked(_: &HeaderMap) {}
 
 pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
     OpenApiRouter::new()
@@ -49,18 +103,30 @@ pub struct SinceQuery {
 /// WebSocket of engine events (see [`EventFrame`]).
 #[utoipa::path(get, path = "/ws/events", tag = "events", params(SinceQuery),
     responses((status = 101, description = "WebSocket upgrade; frames are `EventFrame`s", body = EventFrame),
-        (status = 503, body = ApiProblem)))]
+        (status = 400, description = "`since` is not a revision number", body = ApiProblem),
+        (status = 503, description = "engine starting, or too many event sockets", body = ApiProblem)))]
 pub async fn events_ws(
     State(state): State<Arc<ApiState>>,
-    Query(q): Query<SinceQuery>,
-    ws: WebSocketUpgrade,
-) -> Result<Response, ApiProblem> {
+    q: Result<Query<SinceQuery>, QueryRejection>,
+    headers: HeaderMap,
+    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<Response, Response> {
+    use axum::response::IntoResponse;
+    // The query is judged before the upgrade headers, so `?since=abc` is this problem even on
+    // a plain GET; the slot is taken before the upgrade so the refusal is an HTTP 503.
+    let Query(q) = q.map_err(|e| {
+        tracing::info!(reason = %e.body_text(), "event socket query refused");
+        ApiProblem::new(StatusCode::BAD_REQUEST, wording::SINCE_NOT_A_NUMBER).into_response()
+    })?;
+    let ws = ws.map_err(IntoResponse::into_response)?;
     let playout = state
         .playout
         .get()
         .cloned()
-        .ok_or_else(ApiProblem::starting)?;
-    Ok(ws.on_upgrade(move |socket| serve(socket, state, playout, q.since)))
+        .ok_or_else(|| ApiProblem::starting().into_response())?;
+    let slot = SocketSlot::take(&state.event_sockets)
+        .ok_or_else(|| ApiProblem::unavailable(wording::TOO_MANY_EVENT_SOCKETS).into_response())?;
+    Ok(ws.on_upgrade(move |socket| serve(socket, state, playout, q.since, headers, slot)))
 }
 
 fn frame(rev: u64, kind: &str, payload: Value) -> Message {
@@ -104,17 +170,20 @@ async fn serve(
     state: Arc<ApiState>,
     playout: crate::playout::PlayoutHandle,
     since: Option<u64>,
+    headers: HeaderMap,
+    _slot: SocketSlot,
 ) {
     // Subscribe before the snapshot so nothing between the two is missed; events at or below
-    // the snapshot's revision are dropped afterwards.
+    // the snapshot's revision are dropped afterwards, whether or not a snapshot frame is sent
+    // (a client that is current already has them; R-E finding 8).
     let mut stream = playout.subscribe();
+    stall_if_asked(&headers).await;
     let Ok(snapshot) = playout.snapshot().await else {
         return;
     };
     let mut rev = snapshot.rev;
-    let mut floor = 0;
+    let mut floor = rev;
     if since != Some(rev) {
-        floor = rev;
         let payload = serde_json::to_value(&snapshot).unwrap_or(Value::Null);
         if socket.send(frame(rev, "snapshot", payload)).await.is_err() {
             return;

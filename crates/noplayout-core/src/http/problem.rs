@@ -38,6 +38,8 @@ pub mod wording {
     pub const THUMBNAIL_NOT_FOUND: &str = "This graphic has no such thumbnail."; // WORDING: Usopp to confirm
     pub const NO_RESTORE_OFFER: &str = "There is nothing to restore."; // WORDING: Usopp to confirm
     pub const SETTINGS_UNAVAILABLE: &str = "Settings aren't available. Try again.";
+    pub const SINCE_NOT_A_NUMBER: &str = "The since parameter must be a revision number."; // WORDING: Usopp to confirm
+    pub const TOO_MANY_EVENT_SOCKETS: &str = "Too many event connections. Close one and try again."; // WORDING: Usopp to confirm
 }
 
 /// Boxed so a `Result<_, ApiProblem>` stays small on every handler path (clippy

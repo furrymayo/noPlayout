@@ -146,3 +146,165 @@ async fn events_socket_needs_the_playout_service() {
     assert!(err.to_string().contains("503"), "{err}");
     stop.notify_one();
 }
+
+/// Review R-E finding 8: a `since` that is no number is a 400 problem, not axum's text.
+#[tokio::test(flavor = "multi_thread")]
+async fn since_that_is_no_number_is_a_400_problem() {
+    let h = HttpRig::start().await;
+    let r = h.get("/ws/events?since=abc").await;
+    assert_eq!(r.status, 400, "{r:?}");
+    assert!(r.is_problem(), "{}", r.headers);
+    assert_eq!(r.title(), "The since parameter must be a revision number.");
+    let err =
+        tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws/events?since=abc", h.port))
+            .await
+            .err()
+            .expect("refused");
+    assert!(err.to_string().contains("400"), "{err}");
+}
+
+/// Review R-E finding 8: at most `MAX_EVENT_SOCKETS` event sockets; the next one is refused
+/// with a 503 problem before the upgrade, and a slot frees when a socket closes.
+#[tokio::test(flavor = "multi_thread")]
+async fn event_sockets_are_capped_and_a_slot_frees_on_close() {
+    use crate::http::events::MAX_EVENT_SOCKETS;
+    let h = HttpRig::start().await;
+    let mut open = vec![];
+    for _ in 0..MAX_EVENT_SOCKETS {
+        let mut ws = connect(&h, "").await;
+        assert_eq!(next_frame(&mut ws).await["kind"], "snapshot");
+        open.push(ws);
+    }
+    let url = format!("ws://127.0.0.1:{}/ws/events", h.port);
+    let err = tokio_tungstenite::connect_async(&url)
+        .await
+        .err()
+        .expect("the 33rd is refused");
+    let tokio_tungstenite::tungstenite::Error::Http(response) = err else {
+        panic!("{err}");
+    };
+    assert_eq!(response.status().as_u16(), 503);
+    let body: Value = serde_json::from_slice(response.body().as_deref().unwrap_or(&[])).unwrap();
+    assert_eq!(
+        body["title"],
+        "Too many event connections. Close one and try again."
+    );
+    assert!(
+        response
+            .headers()
+            .get("content-type")
+            .is_some_and(|c| c.as_bytes().starts_with(b"application/problem+json"))
+    );
+    // Closing one frees its slot (once the server has seen the close).
+    let mut ws = open.pop().unwrap();
+    ws.close(None).await.unwrap();
+    drop(ws);
+    let mut admitted = None;
+    for _ in 0..100 {
+        if let Ok((ws, _)) = tokio_tungstenite::connect_async(&url).await {
+            admitted = Some(ws);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let mut ws = admitted.expect("a slot freed");
+    assert_eq!(next_frame(&mut ws).await["kind"], "snapshot");
+}
+
+/// Connect with the test stall header: the server holds the socket between its subscribe and
+/// its snapshot until the test releases it.
+async fn connect_stalled(h: &HttpRig, query: &str) -> Socket {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = format!("ws://127.0.0.1:{}/ws/events{query}", h.port)
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert(crate::http::events::TEST_STALL_HEADER, "1".parse().unwrap());
+    let (socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+    assert_eq!(response.status().as_u16(), 101);
+    socket
+}
+
+/// Review R-E finding 8, at socket level: (a) a subscriber that fell behind by more than the
+/// event buffer gets a `snapshot` frame and then only events above its revision; (b) with
+/// `since` equal to the revision at snapshot time, an event that landed between the server's
+/// subscribe and its snapshot is not repeated (the floor is the snapshot's revision always).
+#[tokio::test(flavor = "multi_thread")]
+async fn lagged_socket_gets_a_snapshot_and_since_current_never_repeats_an_event() {
+    let h = HttpRig::start().await;
+    let stall = crate::http::events::test_stall();
+    // How many revisions one rename bumps (every emitted event is one revision).
+    let r0 = h.rig.handle.snapshot().await.unwrap().rev;
+    h.rig.handle.rename_show("Probe").await.unwrap();
+    let per_rename = h.rig.handle.snapshot().await.unwrap().rev - r0;
+    assert!(per_rename >= 1);
+
+    // (a) Lag: EVENT_BUFFER + 50 events while the socket is held before its snapshot.
+    stall.send_replace(false);
+    let mut ws = connect_stalled(&h, "").await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    for i in 0..(crate::playout::EVENT_BUFFER as u64 + 50) {
+        h.rig
+            .handle
+            .rename_show(&format!("Show {i}"))
+            .await
+            .unwrap();
+    }
+    // (A Change's `revision` is the show document's; frames carry the playout event rev.)
+    let last = h.rig.handle.snapshot().await.unwrap().rev;
+    stall.send_replace(true);
+    let first = next_frame(&mut ws).await;
+    assert_eq!(first["kind"], "snapshot");
+    let snap_rev = first["rev"].as_u64().unwrap();
+    assert!(snap_rev >= last, "{snap_rev} < {last}");
+    // health, settings, then the lagged receiver's own snapshot (the EventStream's), then
+    // nothing at or below the snapshot revision.
+    let mut kinds = vec![];
+    let mut lagged_snapshot = false;
+    for _ in 0..6 {
+        let f = next_frame(&mut ws).await;
+        kinds.push(f["kind"].as_str().unwrap().to_owned());
+        if f["kind"] == "snapshot" {
+            lagged_snapshot = true;
+            assert!(f["rev"].as_u64().unwrap() >= snap_rev);
+            break;
+        }
+        assert!(
+            f["kind"] == "health" || f["kind"] == "settings",
+            "an old event leaked: {f}"
+        );
+    }
+    assert!(lagged_snapshot, "no snapshot after the lag: {kinds:?}");
+    h.rig.handle.rename_show("After").await.unwrap();
+    let after = h.rig.handle.snapshot().await.unwrap().rev;
+    let f = frame_of(&mut ws, "show").await;
+    assert_eq!(f["rev"].as_u64(), Some(after));
+    ws.close(None).await.unwrap();
+
+    // (b) since == the revision the snapshot will have: the event that made it so is not sent.
+    let now = h.rig.handle.snapshot().await.unwrap().rev;
+    stall.send_replace(false);
+    let mut ws = connect_stalled(&h, &format!("?since={}", now + per_rename)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    h.rig.handle.rename_show("Landed").await.unwrap();
+    let landed = h.rig.handle.snapshot().await.unwrap().rev;
+    assert_eq!(landed, now + per_rename);
+    stall.send_replace(true);
+    let f = next_frame(&mut ws).await;
+    assert_eq!(
+        f["kind"], "health",
+        "no snapshot: the client is current ({f})"
+    );
+    let f = next_frame(&mut ws).await;
+    assert_eq!(f["kind"], "settings");
+    h.rig.handle.rename_show("Next").await.unwrap();
+    let next = h.rig.handle.snapshot().await.unwrap().rev;
+    let f = frame_of(&mut ws, "show").await;
+    assert_eq!(
+        f["rev"].as_u64(),
+        Some(next),
+        "the event at the client's own revision was repeated: {f}"
+    );
+    ws.close(None).await.unwrap();
+}
