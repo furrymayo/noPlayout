@@ -206,6 +206,7 @@ async fn host_ws(
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> Result<axum::response::Response, StatusCode> {
     let bus = state.hostbus.clone().ok_or(StatusCode::NOT_FOUND)?;
+    bus.channel(&channel).ok_or(StatusCode::NOT_FOUND)?;
     Ok(ws
         .max_message_size(noplayout_proto::MAX_FRAME)
         .on_upgrade(move |socket| bus.serve_socket(channel, peer, socket)))

@@ -46,6 +46,7 @@ type Cell = watch::Sender<Option<Arc<Latest>>>;
 struct Cells {
     program: Cell,
     preview: Cell,
+    listener: Option<tokio::task::AbortHandle>,
 }
 
 impl Cells {
@@ -53,6 +54,7 @@ impl Cells {
         Cells {
             program: watch::channel(None).0,
             preview: watch::channel(None).0,
+            listener: None,
         }
     }
 
@@ -60,6 +62,14 @@ impl Cells {
         match source {
             MonitorSource::Program => &self.program,
             MonitorSource::Preview => &self.preview,
+        }
+    }
+}
+
+impl Drop for Cells {
+    fn drop(&mut self) {
+        if let Some(task) = self.listener.take() {
+            task.abort();
         }
     }
 }
@@ -122,6 +132,15 @@ impl Hub {
         cells.entry(channel.to_owned()).or_insert_with(Cells::new);
     }
 
+    /// Drop the cells, listener, and connected child readers for this channel.
+    pub fn remove_channel(&self, channel: &str) {
+        self.inner
+            .cells
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(channel);
+    }
+
     /// Open the channel's monitor socket and start accepting its child. The returned [`Tap`]
     /// goes into the output process's `Launch`.
     pub fn listen(&self, channel: &str) -> std::io::Result<Tap> {
@@ -138,25 +157,35 @@ impl Hub {
             token: Arc::new(RwLock::new(None)),
         };
         let hub = self.clone();
-        let channel = channel.to_owned();
+        let accept_channel = channel.to_owned();
         let accept_tap = tap.clone();
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
+            let channel = accept_channel;
+            // Aborting the listener drops this set and closes its connected child sockets.
+            let mut children = tokio::task::JoinSet::new();
             loop {
-                match listener.accept().await {
-                    Ok(stream) => {
-                        tokio::spawn(hub.clone().serve_child(
-                            channel.clone(),
-                            stream,
-                            accept_tap.clone(),
-                        ));
-                    }
-                    Err(e) => {
-                        tracing::warn!(channel, "monitor socket accept failed: {e}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
+                tokio::select! {
+                    result = listener.accept() => match result {
+                        Ok(stream) => { children.spawn(hub.clone().serve_child(
+                            channel.clone(), stream, accept_tap.clone(),
+                        )); }
+                        Err(e) => {
+                            tracing::warn!(channel, "monitor socket accept failed: {e}");
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                    },
+                    _ = children.join_next(), if !children.is_empty() => {}
                 }
             }
         });
+        let mut cells = self.inner.cells.write().unwrap_or_else(|p| p.into_inner());
+        if let Some(c) = cells.get_mut(channel) {
+            if let Some(old) = c.listener.replace(task.abort_handle()) {
+                old.abort();
+            }
+        } else {
+            task.abort();
+        }
         Ok(tap)
     }
 
@@ -265,10 +294,16 @@ impl Hub {
                 no_signal_sent = false;
                 // One frame in flight: wait for the client's "next".
                 loop {
-                    match socket.recv().await {
-                        Some(Ok(Message::Text(t))) if t.trim() == NEXT => break,
-                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
-                        Some(Ok(_)) => {}
+                    tokio::select! {
+                        changed = rx.changed() => if changed.is_err() {
+                            let _ = socket.send(Message::Close(None)).await;
+                            return;
+                        },
+                        msg = socket.recv() => match msg {
+                            Some(Ok(Message::Text(t))) if t.trim() == NEXT => break,
+                            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                            Some(Ok(_)) => {}
+                        },
                     }
                 }
                 continue;
@@ -323,6 +358,21 @@ async fn write_monitor(stream: &Stream, msg: &MonitorDown) -> Result<(), proto::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn removed_monitor_closes_subscriptions_and_socket_without_affecting_other_channels() {
+        let hub = Hub::new();
+        let tap = hub.listen("1").unwrap();
+        hub.add_channel("2");
+        let mut rx = hub.subscribe("1", MonitorSource::Program).unwrap();
+        hub.remove_channel("1");
+        assert!(hub.subscribe("1", MonitorSource::Program).is_none());
+        assert!(rx.changed().await.is_err());
+        assert!(hub.subscribe("2", MonitorSource::Program).is_some());
+        tokio::task::yield_now().await;
+        let connect = Stream::connect(proto::socket_name(&tap.socket).unwrap()).await;
+        assert!(connect.is_err());
+    }
 
     #[tokio::test]
     async fn newest_frame_wins_and_sequence_counts() {

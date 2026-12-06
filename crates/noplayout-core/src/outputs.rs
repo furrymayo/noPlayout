@@ -268,6 +268,15 @@ pub struct ChannelHealth {
     pub frames: FramesHealth,
     pub ndi: ChannelNdiHealth,
     pub test_pattern: bool,
+    /// Exact process scope, populated by HealthState rather than copied from channel 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renderer: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby: Option<crate::health::ChildHealth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supervisor: Option<serde_json::Value>,
 }
 
 fn kind(k: SenderKind) -> SenderKindHealth {
@@ -314,6 +323,16 @@ impl ChannelOutputs {
             last_drop_utc_ms: None,
             test_pattern: false,
         }
+    }
+
+    pub fn set_name(&mut self, name: &str) {
+        self.name = name.to_owned();
+    }
+
+    pub fn set_config(&mut self, config: OutputConfig) {
+        self.config = config;
+        self.stats = None;
+        self.rate_fps = 0.0;
     }
 
     pub fn id(&self) -> &str {
@@ -453,6 +472,10 @@ impl ChannelOutputs {
                 senders: self.senders(),
             },
             test_pattern: self.test_pattern,
+            renderer: None,
+            output: None,
+            standby: None,
+            supervisor: None,
         }
     }
 }
@@ -468,6 +491,11 @@ impl OutputsHealth {
     pub fn add_channel(&mut self, c: ChannelOutputs) {
         self.channels.retain(|x| x.id != c.id);
         self.channels.push(c);
+        self.channels.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+
+    pub fn remove_channel(&mut self, id: &str) {
+        self.channels.retain(|c| c.id != id);
     }
 
     pub fn channel(&self, id: &str) -> Option<&ChannelOutputs> {

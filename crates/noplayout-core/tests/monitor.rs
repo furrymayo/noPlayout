@@ -158,6 +158,31 @@ async fn frames_reach_the_client_and_credits_come_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn removing_channel_closes_a_monitor_client_that_never_returns_its_credit() {
+    let hub = Hub::new();
+    let tap = hub.listen("2").unwrap();
+    tap.expect_token("launch-token".into());
+    let (port, stop) = server(hub.clone()).await;
+    let child = Child::connect(&tap, "launch-token", MonitorSource::Program).await;
+    let mut client = ws(port, "/ws/monitor/2/program", Some(TOKEN))
+        .await
+        .unwrap();
+    child.frame(1).await;
+    assert_eq!(child.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert!(matches!(
+        next(&mut client, Duration::from_secs(5)).await,
+        Some(Message::Binary(_))
+    ));
+    hub.remove_channel("2");
+    let closed = next(&mut client, Duration::from_secs(2)).await;
+    assert!(
+        matches!(closed, Some(Message::Close(_))),
+        "removed monitor client still owns its socket: {closed:?}"
+    );
+    stop.notify_one();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_slow_client_never_stalls_the_child_and_gets_the_newest_frame() {
     let hub = Hub::new();
     let tap = hub.listen("1").unwrap();

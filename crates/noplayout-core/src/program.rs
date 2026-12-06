@@ -22,8 +22,13 @@ pub fn drive_mode_from_env() -> DriveMode {
 pub const ENV_RATE: &str = "NOPLAYOUT_RATE";
 
 pub fn format_from_env() -> noplayout_proto::Format {
+    format_with_env(|k| std::env::var(k).ok())
+}
+
+/// The M2 rate parser, shared with channel-spec startup without mutating the environment.
+pub(crate) fn format_with_env(env: impl Fn(&str) -> Option<String>) -> noplayout_proto::Format {
     let mut f = noplayout_proto::Format::HD1080P5994;
-    if let Ok(v) = std::env::var(ENV_RATE) {
+    if let Some(v) = env(ENV_RATE) {
         let (n, d) = v.split_once('/').unwrap_or((&v, "1"));
         match (n.parse::<u32>(), d.parse::<u32>()) {
             (Ok(n), Ok(d)) if n > 0 && d > 0 => (f.rate_num, f.rate_den) = (n, d),
@@ -102,25 +107,70 @@ pub struct ProgramSpec<'a> {
     pub active: bool,
 }
 
+/// Program startup keeps its diagnostic error separate from settings-facing copy.
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    #[error("no channel {0}")]
+    MissingChannel(String),
+    #[error("{0}")]
+    Incarnation(#[source] crate::hostbus::BusError),
+    #[error("cannot record ring {ring}: {source}")]
+    Record {
+        ring: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    Configure(String),
+}
+
+impl OpenError {
+    pub(crate) fn plain_reason(&self) -> String {
+        match self {
+            Self::MissingChannel(_) => "the channel is no longer available".into(),
+            Self::Incarnation(_) => {
+                "the channel stopped before its picture could be prepared".into()
+            }
+            Self::Record { source, .. } => format!(
+                "could not save the picture buffer record: {}",
+                crate::children::plain_io_reason(source.kind())
+            ),
+            Self::Configure(_) => {
+                "the renderer disconnected before it could receive its settings".into()
+            }
+        }
+    }
+}
+
 /// Give `renderer` its program page. With `active`, the new incarnation becomes authoritative.
 pub async fn open(
     bus: &HostBus,
     registry: &Registry,
     renderer: &ChildHandle,
     spec: ProgramSpec<'_>,
-) -> Result<Opened, String> {
+) -> Result<Opened, OpenError> {
     let ch = bus
         .channel(spec.channel)
-        .ok_or_else(|| format!("no channel {}", spec.channel))?;
+        .ok_or_else(|| OpenError::MissingChannel(spec.channel.into()))?;
     let token = page_token();
     let inc = ch
         .new_incarnation(token.clone())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(OpenError::Incarnation)?;
     let ring = noplayout_frames::ring_name(spec.run, spec.channel, inc);
-    registry
-        .record(&ring)
-        .map_err(|e| format!("cannot record ring {ring}: {e}"))?;
+    registry.record(&ring).map_err(|source| {
+        tracing::error!(
+            channel = spec.channel,
+            registry = %registry.path().display(),
+            ring,
+            error = %source,
+            "cannot record program ring"
+        );
+        OpenError::Record {
+            ring: ring.clone(),
+            source,
+        }
+    })?;
     let period = noplayout_frames::clock::Rate {
         num: spec.format.rate_num,
         den: spec.format.rate_den,
@@ -146,7 +196,8 @@ pub async fn open(
             ring: ring.clone(),
             active: spec.active,
         }))
-        .await?;
+        .await
+        .map_err(OpenError::Configure)?;
     if spec.active {
         ch.promote(inc).await;
     }

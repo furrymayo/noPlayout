@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
 /// Control protocol version. Bump on any incompatible change to the types below.
-pub const PROTO_VERSION: u32 = 4;
+pub const PROTO_VERSION: u32 = 5;
 
 /// Largest accepted frame body (1 MiB, PLAN §4.1).
 pub const MAX_FRAME: usize = 1024 * 1024;
@@ -248,6 +248,13 @@ pub enum Event {
     /// Output: result of NDI runtime detection, at start, after `ConfigureOutput` and after
     /// `NdiCheckAgain` (PLAN §2.10.1).
     NdiRuntime(NdiRuntime),
+    /// Configure-path acknowledgement, after sender creation/drop. The echoed config binds
+    /// the result to the request, not a queued startup acknowledgement (ADR 0114).
+    OutputConfigured {
+        config: OutputConfig,
+        ok: bool,
+        why: Option<String>,
+    },
 }
 
 /// NDI runtime detection result.
@@ -554,6 +561,22 @@ mod tests {
         let len = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
         assert_eq!(len, buf.len() - 4, "length prefix covers exactly the body");
         read_frame(&mut Cursor::new(buf)).unwrap()
+    }
+
+    #[test]
+    fn output_configured_ack_round_trips_with_its_config() {
+        for why in [None, Some("the name is in use".to_owned())] {
+            let msg = Up::Event(Event::OutputConfigured {
+                config: OutputConfig {
+                    ndi: None,
+                    monitor: MonitorConfig::default(),
+                },
+                ok: why.is_none(),
+                why,
+            });
+            assert_eq!(round_trip(&msg), msg);
+        }
+        assert_eq!(PROTO_VERSION, 5);
     }
 
     #[test]
