@@ -63,8 +63,9 @@ pub struct PreviewShared {
     /// A monitor client is connected (its credits are in `credits`).
     connected: AtomicBool,
     credits: AtomicU32,
-    /// `on_before_close` ran for the current browser.
-    closed: AtomicBool,
+    /// `Preview::close` was called and CEF's `on_before_close` has not run yet (the browser
+    /// still paints): nothing is copied or encoded meanwhile. Cleared by `Preview::open`.
+    closing: AtomicBool,
     /// The monitor threads stop (renderer shutdown).
     stop: AtomicBool,
     wake: Sender<Wake>,
@@ -85,7 +86,7 @@ impl PreviewShared {
             cv: Condvar::new(),
             connected: AtomicBool::new(false),
             credits: AtomicU32::new(0),
-            closed: AtomicBool::new(false),
+            closing: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             wake,
         })
@@ -105,12 +106,14 @@ impl PreviewShared {
         (self.started.elapsed().as_nanos() as u64).max(1)
     }
 
-    /// Whether a paint at `now_ns` is worth copying: a monitor client with a credit, and at
-    /// least [`PREVIEW_MIN_INTERVAL`] since the last paint offered (the first always is).
-    /// Decided before the copy so an unwatched preview costs the UI thread nothing beyond the
-    /// callback.
+    /// Whether a paint at `now_ns` is worth copying: the browser is not closing, the relay
+    /// socket is connected with a credit, and at least [`PREVIEW_MIN_INTERVAL`] has passed since
+    /// the last paint offered (the first always is). Decided before the copy, so a closing
+    /// preview (the first tens of milliseconds after `Role{active}`, R-D2 #3) and an unwatched
+    /// one cost the UI thread nothing beyond the callback.
     fn wants(&self, now_ns: u64) -> bool {
-        self.connected.load(Ordering::Relaxed)
+        !self.closing.load(Ordering::Acquire)
+            && self.connected.load(Ordering::Relaxed)
             && self.credits.load(Ordering::Acquire) > 0
             && match self.last_offer_ns.load(Ordering::Relaxed) {
                 0 => true,
@@ -219,7 +222,9 @@ fn run_monitor(
     let mut mon = Monitor::new(cfg.width, cfg.height, cfg.quality);
     let mut tx = stream;
     while let Some(slot) = shared.take() {
-        if !shared.connected.load(Ordering::Relaxed) {
+        // A paint taken while the browser is closing is the promoted renderer's last picture:
+        // never encoded, never sent (the relay would drop it anyway, R-D2 #2/#3).
+        if shared.closing.load(Ordering::Acquire) || !shared.connected.load(Ordering::Relaxed) {
             shared.skipped.fetch_add(1, Ordering::Relaxed);
             continue;
         }
@@ -280,6 +285,9 @@ pub fn browser_settings() -> BrowserSettings {
 pub struct Preview {
     browser: Browser,
     shared: Arc<PreviewShared>,
+    /// This browser's own `on_before_close` flag (one per open: a late close of an earlier
+    /// browser can never mark this one closed, R-D2 #5).
+    closed: Arc<AtomicBool>,
 }
 
 impl Preview {
@@ -292,8 +300,9 @@ impl Preview {
     ) -> Result<Self, String> {
         shared.width.store(width, Ordering::Relaxed);
         shared.height.store(height, Ordering::Relaxed);
-        shared.closed.store(false, Ordering::Release);
-        let mut client = PreviewClientBuilder::build(shared.clone());
+        shared.closing.store(false, Ordering::Release);
+        let closed = Arc::new(AtomicBool::new(false));
+        let mut client = PreviewClientBuilder::build(shared.clone(), closed.clone());
         let browser = browser_host_create_browser_sync(
             Some(&window_info()),
             Some(&mut client),
@@ -306,18 +315,24 @@ impl Preview {
         if let Some(host) = browser.host() {
             host.set_audio_muted(1);
         }
-        Ok(Self { browser, shared })
+        Ok(Self {
+            browser,
+            shared,
+            closed,
+        })
     }
 
-    /// Ask CEF to close the browser; `on_before_close` follows inside a later pump.
+    /// Ask CEF to close the browser; `on_before_close` follows inside a later pump. From here
+    /// on its paints are not copied ([`PreviewShared::wants`]).
     pub fn close(&self) {
+        self.shared.closing.store(true, Ordering::Release);
         if let Some(host) = self.browser.host() {
             host.close_browser(1);
         }
     }
 
     pub fn is_closed(&self) -> bool {
-        self.shared.closed.load(Ordering::Acquire)
+        self.closed.load(Ordering::Acquire)
     }
 
     /// Close and pump CEF (through `pump`) until the browser is gone or [`CLOSE_WAIT`] passes:
@@ -382,12 +397,12 @@ wrap_render_handler! {
 
 wrap_life_span_handler! {
     struct PreviewLifespan {
-        shared: Arc<PreviewShared>,
+        closed: Arc<AtomicBool>,
     }
 
     impl LifeSpanHandler {
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            self.shared.closed.store(true, Ordering::Release);
+            self.closed.store(true, Ordering::Release);
         }
     }
 }
@@ -495,10 +510,10 @@ wrap_client! {
 }
 
 impl PreviewClientBuilder {
-    fn build(shared: Arc<PreviewShared>) -> Client {
+    fn build(shared: Arc<PreviewShared>, closed: Arc<AtomicBool>) -> Client {
         Self::new(
             PreviewOsr::new(shared.clone()),
-            PreviewLifespan::new(shared.clone()),
+            PreviewLifespan::new(closed),
             PreviewLoads::new(shared.clone()),
             PreviewConsole::new(shared.clone()),
             PreviewRequests::new(shared),
@@ -570,6 +585,11 @@ mod tests {
         assert!(!s.wants(ms(1)), "no credit");
         s.credits.store(2, Ordering::Release);
         assert!(s.wants(ms(1)), "the first paint is always offered");
+        // Closing (R-D2 #3): nothing is copied however fresh the credit; a slot already taken
+        // is dropped by the monitor thread (checked there by the same flag).
+        s.closing.store(true, Ordering::Release);
+        assert!(!s.wants(ms(1)), "a closing preview copies nothing");
+        s.closing.store(false, Ordering::Release);
         s.offer(&[1, 2, 3, 4], 1, 1, 1, ms(1));
         assert!(
             !s.wants(ms(40)),

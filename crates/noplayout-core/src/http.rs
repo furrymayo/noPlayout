@@ -98,6 +98,9 @@ struct TokenQuery {
 /// built `renderer.html` so its relative assets resolve under `/host/`; a page that lands here
 /// registers token-less as a mirror (§2.14), never with authority. The other `/out/` roles are
 /// M3's (D-031). An unknown channel is 404.
+// TODO(M4-E): this route sits on the base router with no scope check, which is right on the
+// private renderer origin; package E's public bind (ADR 0121) decides whether `/out/` is public
+// and under the §2.12 access scope (STATUS.md).
 async fn preview_page(
     State(state): State<Arc<ApiState>>,
     axum::extract::Path(channel): axum::extract::Path<String>,

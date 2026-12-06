@@ -124,11 +124,8 @@ impl Monitor {
         if small.width() != w || small.height() != h {
             *small = Image::new(w, h, PixelType::U8x4);
         }
-        let opts = ResizeOptions::new()
-            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-            .use_alpha(false);
         resizer
-            .resize(&src, small, &opts)
+            .resize(&src, small, &resize_options())
             .map_err(|e| MonitorError::Resize(e.to_string()))?;
         self.encode_small()
     }
@@ -138,13 +135,8 @@ impl Monitor {
         if self.small.width() != self.width || self.small.height() != self.height {
             self.small = Image::new(self.width, self.height, PixelType::U8x4);
         }
-        // The composite is opaque, so alpha needs no multiply/divide. Bilinear is plenty for
-        // a 4:1 monitor and about half the cost of Lanczos3.
-        let opts = ResizeOptions::new()
-            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-            .use_alpha(false);
         self.resizer
-            .resize(src, &mut self.small, &opts)
+            .resize(src, &mut self.small, &resize_options())
             .map_err(|e| MonitorError::Resize(e.to_string()))?;
         self.encode_small()
     }
@@ -164,6 +156,15 @@ impl Monitor {
             .map_err(|e| MonitorError::Jpeg(e.to_string()))?;
         Ok(&self.jpeg)
     }
+}
+
+/// The one downscale rule for both monitor paths (program composite and opaque preview): the
+/// source is opaque, so alpha needs no multiply/divide; bilinear is plenty for a 4:1 monitor and
+/// about half the cost of Lanczos3.
+fn resize_options() -> ResizeOptions {
+    ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .use_alpha(false)
 }
 
 /// A converted slot as the monitor sees it: `fill` is BGRA/BGRX (4 bpp, packed); the alpha is

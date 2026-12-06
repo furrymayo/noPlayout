@@ -154,6 +154,21 @@ impl UiProbe {
     }
 }
 
+/// Why an `OpenPreview` is refused (ADR 0124 §1/§3, R-D2 #3): the active renderer never hosts a
+/// preview, whatever its `Configure` carried; a renderer configured without a preview page, or
+/// not configured yet, has nothing to open. `None`: open it.
+fn open_preview_refusal(active: bool, configured: bool, has_url: bool) -> Option<&'static str> {
+    if active {
+        Some("active renderer")
+    } else if !configured {
+        Some("no Configure yet")
+    } else if !has_url {
+        Some("this renderer was configured without a preview page (active slot)")
+    } else {
+        None
+    }
+}
+
 /// Script for fault K3: block the page's main thread for `ms`.
 fn hang_script(ms: u32) -> String {
     format!("(()=>{{const e=performance.now()+{ms};while(performance.now()<e){{}}}})()")
@@ -684,23 +699,25 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             }
             Ok(Wake::Down(Down::OpenPreview)) => {
                 let url = config.as_ref().and_then(|c| c.preview_url.clone());
-                match (url, &preview_browser) {
-                    (_, Some(p)) if !p.is_closed() => {
-                        eprintln!("noplayout-renderer: preview browser already open");
+                if let Some(why) = open_preview_refusal(
+                    active.load(Ordering::Relaxed),
+                    config.is_some(),
+                    url.is_some(),
+                ) {
+                    eprintln!("noplayout-renderer: open preview refused: {why}");
+                    send(
+                        &mut tx,
+                        &Up::Event(Event::PreviewFailed { why: why.into() }),
+                    );
+                } else if let Some(url) = url {
+                    // The engine only re-asks when it believes the preview is not up (a lost
+                    // PreviewLoaded, a non-2xx page): an open browser is closed and reopened
+                    // rather than reported "already open" (R-D2 #6).
+                    if let Some(p) = preview_browser.take() {
+                        p.close();
+                        eprintln!("noplayout-renderer: preview browser reopened on request");
                     }
-                    (None, _) => {
-                        let why = if config.is_some() {
-                            "this renderer was configured without a preview page (active slot)"
-                        } else {
-                            "no Configure yet"
-                        };
-                        eprintln!("noplayout-renderer: open preview refused: {why}");
-                        send(
-                            &mut tx,
-                            &Up::Event(Event::PreviewFailed { why: why.into() }),
-                        );
-                    }
-                    (Some(url), _) => {
+                    {
                         let (w, h) = config
                             .as_ref()
                             .map_or((1920, 1080), |c| (c.format.width, c.format.height));
@@ -977,6 +994,22 @@ mod tests {
         // A new second: lines flow again.
         assert!(ll.admit(P, 1_000 + 1_000_000_000));
         assert_eq!(ll.take_suppressed(), 0);
+    }
+
+    /// R-D2 #3: the active renderer never opens a preview, even one configured as the standby
+    /// that was promoted (its `preview_url` is still `Some`).
+    #[test]
+    fn open_preview_is_refused_while_active_or_without_a_page() {
+        assert_eq!(
+            open_preview_refusal(true, true, true),
+            Some("active renderer")
+        );
+        assert_eq!(
+            open_preview_refusal(false, false, false),
+            Some("no Configure yet")
+        );
+        assert!(open_preview_refusal(false, true, false).is_some());
+        assert_eq!(open_preview_refusal(false, true, true), None);
     }
 
     #[test]
