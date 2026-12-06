@@ -305,6 +305,8 @@ pub(super) struct Actor {
     fail_dispatch: Option<String>,
     layers_rx: watch::Receiver<BTreeMap<String, LayersView>>,
     layers: BTreeMap<String, LayersView>,
+    /// The mirror moved since the last `sync_layers` (a dispatch refreshes it too).
+    layers_changed: bool,
     selected: Option<Uuid>,
     cued: BTreeMap<String, Cued>,
     origins: HashMap<(String, String), Origin>,
@@ -350,6 +352,7 @@ impl Actor {
             fail_dispatch: None,
             layers_rx,
             layers,
+            layers_changed: false,
             selected: None,
             cued: BTreeMap::new(),
             origins: HashMap::new(),
@@ -477,11 +480,16 @@ impl Actor {
     /// Pull the bus's latest view (it publishes before it answers a command). Always a clone:
     /// `changed()` in the loop marks the value seen, so `has_changed()` cannot be the gate.
     fn refresh(&mut self) {
-        self.layers = self.layers_rx.borrow_and_update().clone();
+        let latest = self.layers_rx.borrow_and_update().clone();
+        if latest != self.layers {
+            self.layers = latest;
+            self.layers_changed = true;
+        }
     }
 
     fn sync_layers(&mut self) {
         self.refresh();
+        let layers_changed = std::mem::take(&mut self.layers_changed);
         let present: std::collections::HashSet<(String, String)> = self
             .layers
             .iter()
@@ -523,6 +531,9 @@ impl Actor {
             let payload = serde_json::to_value(&tally).unwrap_or(Value::Null);
             self.last_tally = Some(tally);
             self.emit(EventKind::Tally, payload);
+            self.publish_health();
+        } else if layers_changed {
+            // Journal lengths and steps move without the tally (finding 3).
             self.publish_health();
         }
     }
