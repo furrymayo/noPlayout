@@ -132,6 +132,8 @@ pub mod wording {
     pub const ACTIONS_UNKNOWN: &str = "This graphic's actions aren't known to noPlayout."; // WORDING: Usopp to confirm
     /// Restore offer note for a channel that is not running, `{n}` channel id.
     pub const CHANNEL_SKIPPED: &str = "Channel {n} isn't running, so its graphics can't come back."; // WORDING: Usopp to confirm
+    /// An OGraf Server API call named an instance the layer no longer holds (decision 15).
+    pub const INSTANCE_GONE: &str = "That graphic instance is no longer on air."; // WORDING: Usopp to confirm
     /// Restore outcome note for a channel that could not be seeded, `{n}` channel id.
     pub const CHANNEL_NOT_RESTORED: &str =
         "Channel {n} couldn't bring its graphics back. They're offered again at the next start."; // WORDING: Usopp to confirm

@@ -1201,7 +1201,12 @@ impl Actor {
         expect: &Expect,
     ) -> Result<(), PlayoutError> {
         self.instance_checks(channel, layer)?;
-        let _ = expect;
+        if let Some((id, generation)) = expect {
+            let held = self.on_layer(channel, layer).expect("checked above");
+            if held.instance_id != *id || held.generation != *generation {
+                return Err(PlayoutError::not_found(wording::INSTANCE_GONE));
+            }
+        }
         Ok(())
     }
 
