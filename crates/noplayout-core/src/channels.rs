@@ -81,26 +81,71 @@ use tokio::sync::{mpsc, oneshot};
 type OpResult = Result<(), ChannelOpError>;
 type Reply<T> = oneshot::Sender<Result<T, ChannelOpError>>;
 
-/// A resource and operation named in plain words (UI.md §4.1).
+/// Why a channel operation did not happen; round 2's API maps it to a status (R3-7):
+/// `NotRunning` → 404, `Conflict`/`NeedsRestart` → 409, `Invalid` → 422, `Stopped` → 503.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelOpErrorKind {
+    /// No running channel has that id.
+    NotRunning,
+    /// The spec failed validation (slot, layers, format, names).
+    Invalid,
+    /// The running set refuses it: the channel exists, the bus slot is taken, or it is the
+    /// last channel.
+    Conflict,
+    /// The change is a restart, not an output reconfiguration.
+    NeedsRestart,
+    /// A process, bus or output step failed.
+    Failed,
+    /// The channel manager actor is gone.
+    Stopped,
+}
+
+/// A resource and operation named in plain words (UI.md §4.1), with a typed kind.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct ChannelOpError {
+    pub kind: ChannelOpErrorKind,
     pub message: String,
 }
 impl ChannelOpError {
-    fn new(resource: &str, operation: &str, reason: impl std::fmt::Display) -> Self {
-        tracing::error!(resource, operation, %reason, "channel operation failed");
+    fn new(
+        kind: ChannelOpErrorKind,
+        resource: &str,
+        operation: &str,
+        reason: impl std::fmt::Display,
+    ) -> Self {
+        // A refusal is not a failure: validation and state refusals log below error (R3-10).
+        match kind {
+            ChannelOpErrorKind::Invalid
+            | ChannelOpErrorKind::Conflict
+            | ChannelOpErrorKind::NeedsRestart => {
+                tracing::info!(resource, operation, %reason, "channel operation refused")
+            }
+            ChannelOpErrorKind::NotRunning => {
+                tracing::warn!(resource, operation, %reason, "channel operation refused")
+            }
+            ChannelOpErrorKind::Failed | ChannelOpErrorKind::Stopped => {
+                tracing::error!(resource, operation, %reason, "channel operation failed")
+            }
+        }
         Self {
+            kind,
             message: format!("{resource}, {operation}: {reason}"),
         }
     }
     fn stopped() -> Self {
         Self::new(
+            ChannelOpErrorKind::Stopped,
             "Channels",
             "applying settings",
             "the channel manager stopped",
         )
     }
+}
+
+/// How an error names a channel that has no running spec: its display name is unknown (R3-5).
+fn slot_name(id: &str) -> String {
+    format!("Channel {id}")
 }
 
 mod settings_ops;
@@ -293,7 +338,7 @@ impl Manager {
                     if !held && !self.running.contains_key(&id) && self.owned.remove(&id) {
                         // The held removal skipped its dispose so an undo could replay the
                         // graphics; this commit is where they leave the on-air journal (R3-2).
-                        if let Err(e) = self.dispose_all(&id, &format!("Channel {id}")).await {
+                        if let Err(e) = self.dispose_all(&id, &slot_name(&id)).await {
                             tracing::error!(channel = %id, error = %e, "graphics of a removed channel were not disposed");
                         }
                         self.context.bus.remove_channel(&id).await;
@@ -307,18 +352,25 @@ impl Manager {
                 }
                 Msg::Count(id, r) => {
                     let result = match self
-                        .context
-                        .bus
-                        .channel(&id)
-                        .filter(|_| self.running.contains_key(&id))
+                        .running
+                        .get(&id)
+                        .and_then(|run| self.context.bus.channel(&id).map(|ch| (ch, run)))
                     {
-                        Some(ch) => ch
+                        Some((ch, run)) => ch
                             .inspect()
                             .await
                             .map(|v| v.instances.iter().filter(|i| !i.cued).count())
-                            .map_err(|e| ChannelOpError::new(&id, "counting graphics", e)),
+                            .map_err(|e| {
+                                ChannelOpError::new(
+                                    ChannelOpErrorKind::Failed,
+                                    &run.spec.name,
+                                    "counting graphics",
+                                    e,
+                                )
+                            }),
                         None => Err(ChannelOpError::new(
-                            &id,
+                            ChannelOpErrorKind::NotRunning,
+                            &slot_name(&id),
                             "counting graphics",
                             "the channel is not running",
                         )),
@@ -339,7 +391,12 @@ impl Manager {
                         rx.await
                             .map_err(|_| ChannelOpError::stopped())?
                             .map_err(|e| {
-                                ChannelOpError::new(&ch.spec.name, "contacting the output", e)
+                                ChannelOpError::new(
+                                    ChannelOpErrorKind::Failed,
+                                    &ch.spec.name,
+                                    "contacting the output",
+                                    e,
+                                )
                             })
                     }
                     .await;
@@ -369,7 +426,12 @@ impl Manager {
     }
     fn get(&self, id: &str) -> Result<&Running, ChannelOpError> {
         self.running.get(id).ok_or_else(|| {
-            ChannelOpError::new(id, "applying settings", "the channel is not running")
+            ChannelOpError::new(
+                ChannelOpErrorKind::NotRunning,
+                &slot_name(id),
+                "applying settings",
+                "the channel is not running",
+            )
         })
     }
     async fn forward(&self, id: &str, cmd: RunCmd) -> OpResult {
@@ -410,7 +472,12 @@ impl Manager {
             None
         };
         reason.map_or(Ok(()), |why| {
-            Err(ChannelOpError::new(&s.name, "checking settings", why))
+            Err(ChannelOpError::new(
+                ChannelOpErrorKind::Invalid,
+                &s.name,
+                "checking settings",
+                why,
+            ))
         })
     }
     async fn launch(&self, spec: ChannelSpec) -> Result<Running, ChannelOpError> {
@@ -423,6 +490,7 @@ impl Manager {
         let tap = c.monitor.listen(&spec.id).map_err(|e| {
             tracing::error!(channel = %spec.id, error = %e, "cannot start the program monitor");
             ChannelOpError::new(
+                ChannelOpErrorKind::Failed,
                 &spec.name,
                 "starting the program monitor",
                 children::plain_io_reason(e.kind()),
@@ -448,11 +516,17 @@ impl Manager {
         let output = children::launch(output_spec.clone(), health.output())
             .await
             .map_err(|e| {
-                ChannelOpError::new(&spec.name, "starting the output process", e.plain_reason())
+                ChannelOpError::new(
+                    ChannelOpErrorKind::Failed,
+                    &spec.name,
+                    "starting the output process",
+                    e.plain_reason(),
+                )
             })?;
         let noplayout_proto::Hello::Output(h) = &output.hello else {
             let _ = output.shutdown().await;
             return Err(ChannelOpError::new(
+                ChannelOpErrorKind::Failed,
                 &spec.name,
                 "starting the output process",
                 "the wrong process connected",
@@ -491,6 +565,7 @@ impl Manager {
             tracing::error!(channel = %spec.id, error = %e, "cannot start the program renderer");
             sup.shutdown().await;
             return Err(ChannelOpError::new(
+                ChannelOpErrorKind::Failed,
                 &spec.name,
                 "starting the program renderer",
                 e.plain_reason(),
@@ -510,10 +585,10 @@ impl Manager {
         let Some(ch) = self.context.bus.channel(id) else {
             return Ok(());
         };
-        let view = ch
-            .inspect()
-            .await
-            .map_err(|e| ChannelOpError::new(name, "clearing graphics", e))?;
+        let failed = |e: crate::hostbus::BusError| {
+            ChannelOpError::new(ChannelOpErrorKind::Failed, name, "clearing graphics", e)
+        };
+        let view = ch.inspect().await.map_err(failed)?;
         for i in view.instances {
             ch.command(Command::Dispose {
                 target: if i.cued {
@@ -523,7 +598,7 @@ impl Manager {
                 },
             })
             .await
-            .map_err(|e| ChannelOpError::new(name, "clearing graphics", e))?;
+            .map_err(failed)?;
         }
         Ok(())
     }
@@ -536,6 +611,7 @@ impl Manager {
         self.validate(&s)?;
         if self.running.contains_key(&s.id) {
             return Err(ChannelOpError::new(
+                ChannelOpErrorKind::Conflict,
                 &s.name,
                 "adding the channel",
                 "the channel already exists",
@@ -546,6 +622,7 @@ impl Manager {
         if !retained {
             if !self.context.bus.add_channel(&id) {
                 return Err(ChannelOpError::new(
+                    ChannelOpErrorKind::Conflict,
                     &s.name,
                     "adding the channel",
                     "the channel bus is already in use",
@@ -575,14 +652,17 @@ impl Manager {
     }
     async fn remove(&mut self, id: &str) -> OpResult {
         let name = self.get(id)?.spec.name.clone();
-        if self.running.len() == 1 {
+        let held = self.held.lock().expect("channel holds").contains(id);
+        // The last channel stays, except for a settings transaction undoing its own first add
+        // (held; ADR 0119 §3): startup then falls back to last-good/defaults.
+        if self.running.len() == 1 && !held {
             return Err(ChannelOpError::new(
+                ChannelOpErrorKind::Conflict,
                 &name,
                 "removing the channel",
                 "the last channel cannot be removed",
             ));
         }
-        let held = self.held.lock().expect("channel holds").contains(id);
         if !held {
             self.dispose_all(id, &name).await?;
         }
@@ -606,6 +686,7 @@ impl Manager {
         let r = self.get(&s.id)?;
         if r.spec.change_to(&s) == crate::channelspec::ChannelChange::Restart {
             return Err(ChannelOpError::new(
+                ChannelOpErrorKind::NeedsRestart,
                 &s.name,
                 "changing the output",
                 "this change needs a channel restart",
@@ -621,7 +702,12 @@ impl Manager {
                     ch.set_slot_clock(None).await;
                 }
             }
-            return Err(ChannelOpError::new(&s.name, "starting the NDI sender", e));
+            return Err(ChannelOpError::new(
+                ChannelOpErrorKind::Failed,
+                &s.name,
+                "starting the NDI sender",
+                e,
+            ));
         }
         self.context
             .health
@@ -655,6 +741,7 @@ impl Manager {
                             ch.set_slot_clock(None).await;
                         }
                         Err(ChannelOpError::new(
+                            ChannelOpErrorKind::Failed,
                             &old.name,
                             "restarting the channel",
                             format!("{e}; the previous channel could not be restored: {undo}"),

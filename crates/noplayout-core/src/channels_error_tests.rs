@@ -79,6 +79,78 @@ fn launch_causes_are_selected_from_types_not_arbitrary_diagnostics() {
     }
 }
 
+/// R3-7: every construction site sets a kind round 2 can map to a status; R3-5: a channel
+/// with no running spec is named "Channel {id}", a running one by its display name.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_error_kind_is_set_at_its_construction_site_and_names_the_channel() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let e = r.manager.remove("3").await.unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::NotRunning);
+    assert!(e.message.starts_with("Channel 3, "), "{e}");
+    let e = r.manager.onair_count("2").await.unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::NotRunning);
+    assert!(e.message.starts_with("Channel 2, counting graphics"), "{e}");
+    let mut bad = r.spec("1");
+    bad.id = "9".into();
+    let e = r.manager.add(bad).await.unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::Invalid);
+    r.manager.add(r.spec("1")).await.unwrap();
+    let e = r.manager.add(r.spec("1")).await.unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::Conflict);
+    let mut restart = r.spec("1");
+    restart.layers = 12;
+    let e = r.manager.reconfigure_output(restart).await.unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::NeedsRestart);
+    fs::rename(r.root.join("output"), r.root.join("output.saved")).unwrap();
+    let e = r.manager.add(r.spec("2")).await.unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::Failed);
+    assert!(
+        e.message
+            .starts_with("Channel 2, starting the output process"),
+        "{e}"
+    );
+    r.manager.shutdown().await.unwrap();
+    let e = r.manager.specs().await.unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::Stopped);
+    fs::remove_dir_all(r.root).unwrap();
+}
+
+/// R3-10: a validation refusal is not an error-level event; a failure still is.
+#[test]
+fn validation_refusals_log_below_error_level() {
+    let log = ErrorLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::ERROR)
+        .with_writer(move || writer.clone())
+        .finish();
+    let dispatch = tracing::Dispatch::new(subscriber);
+    tracing::dispatcher::with_default(&dispatch, || {
+        ChannelOpError::new(
+            ChannelOpErrorKind::Invalid,
+            "Channel 1",
+            "checking settings",
+            "enter a channel name",
+        );
+    });
+    assert!(log.0.lock().unwrap().is_empty(), "refusal logged at error");
+    tracing::dispatcher::with_default(&dispatch, || {
+        ChannelOpError::new(
+            ChannelOpErrorKind::Failed,
+            "Channel 1",
+            "starting the output process",
+            "the output process was not found",
+        );
+    });
+    assert!(
+        !log.0.lock().unwrap().is_empty(),
+        "failure not logged at error"
+    );
+}
+
 #[derive(Clone, Default)]
 struct ErrorLog(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 impl std::io::Write for ErrorLog {
@@ -176,6 +248,7 @@ async fn renderer_disconnect_before_configure_has_a_plain_contextual_cause() {
     assert_plain(
         &r,
         &ChannelOpError::new(
+            ChannelOpErrorKind::Failed,
             "Channel 1",
             "starting the program renderer",
             error.plain_reason(),

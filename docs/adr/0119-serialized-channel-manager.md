@@ -28,7 +28,10 @@ The settings package is developed separately; its transaction seam must not acqu
    A failed initial add removes its registrations and shuts down every launched child. A failed
    retry on an owned retained actor keeps its state/journal and clears its now-unavailable clock.
    An existing external bus registration is refused before acquiring process resources.
-3. `remove` refuses the last running channel. Otherwise it disposes graphics with a cut, shuts
+3. `remove` refuses the last running channel, unless that channel is held by a settings
+   transaction: the settings actor is the only channel-set writer, and the hold marks its own
+   undo of a first add (a startup transaction whose later step failed), after which startup
+   falls back to last-good/defaults. Otherwise it disposes graphics with a cut, shuts
    down renderers and output, retires the bus actor and drops health/monitor registrations.
    Retained bus handles stop working and the removed WebSocket route returns 404. Slow monitor
    clients are closed even if they never return a credit. Other channels are untouched.
@@ -61,7 +64,12 @@ The settings package is developed separately; its transaction seam must not acqu
    the manager uses a checked startup completion instead of treating that retry as a successful
    settings step. Recovery detectors, K1–K6 rules, pump guard, lead and frame pacing are unchanged.
 10. `ChannelOpError` is settings-facing copy (UI.md §4.1): channel, operation and a plain cause,
-    never executable/data paths, exit codes or raw OS/protocol text. Child launch errors stay
+    never executable/data paths, exit codes or raw OS/protocol text. A channel with no running
+    spec is named `Channel {id}`; a running one by its display name. Every error also carries a
+    `kind` set where it is built (`NotRunning`, `Invalid`, `Conflict`, `NeedsRestart`, `Failed`,
+    `Stopped`) for round 2's status mapping; the settings adapter passes the message through
+    unchanged. Refusals (`Invalid`, `Conflict`, `NeedsRestart`) log at info and `NotRunning` at
+    warn; only `Failed` and `Stopped` are error-level events. Child launch errors stay
     typed through checked active/standby startup; program-open errors distinguish unavailable
     channel, picture-buffer record I/O and renderer disconnect before configuration. These
     boundaries select plain reasons (including typed I/O causes), not regex path removal.
