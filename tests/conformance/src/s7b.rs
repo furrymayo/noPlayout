@@ -1033,7 +1033,7 @@ fn rejudge_with(doc: &Value, want: &Probe) -> Result<(Value, bool), String> {
             runs_wanted,
             &records,
         );
-        if verdict == "FAIL" || missing > 0 {
+        if verdict == "FAIL" || missing > 0 || !k["setupError"].is_null() {
             ok = false;
         }
         kinds.push(json!({
@@ -1052,6 +1052,11 @@ fn rejudge_with(doc: &Value, want: &Probe) -> Result<(Value, bool), String> {
         .chain(std::iter::once(&s["k6"]))
         .filter(|c| c.is_object())
     {
+        // The re-judge only ever adds failures: a case's recorded failures (setup, path,
+        // gaps) stand whatever the restore re-judge finds.
+        if c["failures"].as_array().is_some_and(|f| !f.is_empty()) {
+            ok = false;
+        }
         let name = c["case"].as_str().unwrap_or("");
         if !(name.starts_with("K5 stuck") || name.starts_with("K6")) {
             continue;
@@ -2146,5 +2151,15 @@ mod tests {
         assert_eq!(r["s7bRejudge"]["kinds"][0]["runsWithoutExcerpt"], 1);
         doc["s7b"].as_object_mut().unwrap().remove("judge");
         assert!(rejudge_with(&doc, &WANT).is_err());
+        // The re-judge only adds failures: a recorded setup error or a recorded case failure
+        // stands even when every excerpt re-judges clean.
+        let mut doc = results_doc(&[scene()], None);
+        doc["s7b"]["kinds"][0]["setupError"] = json!("engine never answered");
+        let (r, ok) = rejudge_with(&doc, &WANT).unwrap();
+        assert!(!ok, "{r}");
+        let mut doc = results_doc(&[scene()], None);
+        doc["s7b"]["k6"] = json!({"case": "K6 (kill-output)", "failures": ["no fault-inject output process"], "info": {}});
+        let (r, ok) = rejudge_with(&doc, &WANT).unwrap();
+        assert!(!ok, "{r}");
     }
 }

@@ -497,6 +497,12 @@ if [ "${SKIP_S7B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     --fault-output "$BIN/fault-inject/noplayout-output" $kinds $ref --out "$OUT/s7b.json"
   S7B_RC=$?
   echo "s7b: exit $S7B_RC"
+  # Independent offline re-judge of the same receiver excerpts (ADR 0110 round-2 amendment):
+  # kept beside s7b.json so the verdict can be checked without trusting the run's summary.
+  if [ -s "$OUT/s7b.json" ]; then
+    "$BIN/noplayout-conformance" s7b-rejudge "$OUT/s7b.json" --out "$OUT/s7b-rejudge.json"
+    echo "s7b-rejudge: exit $? ($OUT/s7b-rejudge.json)"
+  fi
   unset NOPLAYOUT_SIZE NOPLAYOUT_S7B_KEEP
   n=0
   for f in "$TMPDIR"/s7b/*/engine.log; do
