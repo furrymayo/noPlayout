@@ -216,6 +216,9 @@ pub(super) enum Msg {
     /// Tests: make every dispatch on this channel fail (a bus that does not answer).
     #[cfg(test)]
     TestFailDispatch(Option<String>),
+    /// Tests: how often the timer branch of the loop ran (finding 5: no spin).
+    #[cfg(test)]
+    TestTicks(oneshot::Sender<u64>),
     // Internal.
     ResultArrived {
         channel: String,
@@ -230,10 +233,6 @@ pub(super) enum Msg {
         result: Result<(), String>,
     },
 }
-
-/// Tests count the actor's timer ticks (finding 5: no spin while a save is in flight).
-#[cfg(test)]
-pub(super) static TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// A channel's preload (the host-bus cue slot, ADR 0015) as the engine remembers it.
 #[derive(Debug, Clone)]
@@ -303,6 +302,8 @@ pub(super) struct Actor {
     log_thread: Option<std::thread::JoinHandle<()>>,
     #[cfg(test)]
     fail_dispatch: Option<String>,
+    #[cfg(test)]
+    ticks: u64,
     layers_rx: watch::Receiver<BTreeMap<String, LayersView>>,
     layers: BTreeMap<String, LayersView>,
     /// The mirror moved since the last `sync_layers` (a dispatch refreshes it too).
@@ -350,6 +351,8 @@ impl Actor {
             log_thread: None,
             #[cfg(test)]
             fail_dispatch: None,
+            #[cfg(test)]
+            ticks: 0,
             layers_rx,
             layers,
             layers_changed: false,
@@ -455,7 +458,9 @@ impl Actor {
 
     async fn tick(&mut self) {
         #[cfg(test)]
-        TICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        {
+            self.ticks += 1;
+        }
         let now = Instant::now();
         if self.autosave.due.is_some_and(|t| t <= now)
             || self.autosave.retry_at.is_some_and(|t| t <= now)
@@ -876,6 +881,10 @@ impl Actor {
             #[cfg(test)]
             Msg::TestFailDispatch(channel) => {
                 self.fail_dispatch = channel;
+            }
+            #[cfg(test)]
+            Msg::TestTicks(reply) => {
+                let _ = reply.send(self.ticks);
             }
             Msg::TakeIdCue(n, target, reply) => {
                 let r = match self.item_by_take_id(n) {
@@ -2396,6 +2405,11 @@ impl Actor {
     /// Serialize now, write on a blocking thread, learn the outcome by message.
     fn save_now(&mut self) {
         if self.autosave.in_flight.is_some() {
+            // The write in flight re-arms the debounce when it lands (`save_done` sees the
+            // moved revision); no deadline stays armed in the past (finding 5).
+            self.autosave.dirty = true;
+            self.autosave.due = None;
+            self.autosave.retry_at = None;
             return;
         }
         self.autosave.due = None;

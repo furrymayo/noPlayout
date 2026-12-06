@@ -446,4 +446,11 @@ impl PlayoutHandle {
     pub(crate) async fn test_fail_dispatch(&self, channel: Option<String>) {
         let _ = self.tx.send(Msg::TestFailDispatch(channel)).await;
     }
+    /// Tests: the actor's timer ticks so far.
+    #[cfg(test)]
+    pub(crate) async fn test_ticks(&self) -> u64 {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.tx.send(Msg::TestTicks(tx)).await;
+        rx.await.unwrap_or(u64::MAX)
+    }
 }

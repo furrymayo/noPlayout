@@ -264,9 +264,9 @@ async fn the_loop_does_not_spin_while_a_save_is_in_flight() {
     // The start show's own write is held; the first edit is due while it is in flight.
     rig.add("A", &hash('a'), "1", 1, json!({})).await;
     tokio::time::sleep(AUTOSAVE_DEBOUNCE + std::time::Duration::from_millis(100)).await;
-    let before = crate::playout::actor::TICKS.load(std::sync::atomic::Ordering::Relaxed);
+    let before = rig.handle.test_ticks().await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    let ticks = crate::playout::actor::TICKS.load(std::sync::atomic::Ordering::Relaxed) - before;
+    let ticks = rig.handle.test_ticks().await - before;
     key.release();
     assert!(
         ticks <= 3,
