@@ -1,0 +1,553 @@
+//! `/api/v1` route table: statuses, problem+json shape, the Take ID texts (UI.md §2.7, §2.10),
+//! rundown ops and edits, shows, restore, health and diagnostics, body refusals.
+
+use super::rig::*;
+use crate::http::ListenerStatus;
+use crate::playout::tests::rig::hash;
+use serde_json::json;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn takeid_routes_answer_the_ui_md_texts_and_statuses() {
+    let h = HttpRig::start().await;
+    let s = h
+        .rig
+        .add("Scorebug", &hash('a'), "1", 1, json!({"homeScore": 0}))
+        .await;
+    let n = h.rig.take_id(s).await;
+
+    // Unknown Take IDs (and numbers no show can have): 404, the UI.md text, nothing changes.
+    let seq = h.rig.last_seq("1").await;
+    let r = h.post("/api/v1/takeid/47/take", None).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (404, "No item 47 in this show"),
+        "{r:?}"
+    );
+    assert!(r.is_problem());
+    assert_eq!(r.body["type"], "about:blank");
+    assert_eq!(r.body["status"], 404);
+    for (path, text) in [
+        ("/api/v1/takeid/0/cue", "No item 0 in this show"),
+        ("/api/v1/takeid/10000/out", "No item 10000 in this show"),
+        ("/api/v1/takeid/abc/next-step", "No item abc in this show"),
+        (
+            "/api/v1/takeid/48/action/addPoints",
+            "No item 48 in this show",
+        ),
+    ] {
+        let r = h.post(path, None).await;
+        assert_eq!((r.status, r.title()), (404, text), "{path}");
+    }
+    assert_eq!(h.rig.last_seq("1").await, seq, "nothing sent");
+    let r = h.get("/api/v1/takeid/47").await;
+    assert_eq!(r.status, 404);
+    let r = h.get(&format!("/api/v1/takeid/{n}")).await;
+    assert_eq!((r.status, r.body["name"].as_str()), (200, Some("Scorebug")));
+
+    // Not on air: 409 "10 Scorebug isn't on air" (UI.md §2.10 b).
+    let not_on_air = format!("{n} Scorebug isn't on air");
+    for path in [
+        format!("/api/v1/takeid/{n}/next-step"),
+        format!("/api/v1/takeid/{n}/out"),
+        format!("/api/v1/takeid/{n}/action/addPoints"),
+    ] {
+        let r = h
+            .post(&path, Some(json!({"team": "home", "points": 2})))
+            .await;
+        assert_eq!((r.status, r.title()), (409, not_on_air.as_str()), "{path}");
+        assert_eq!(r.body["kind"], "notOnAir");
+    }
+
+    // TAKE by Take ID: cue + take, 200 with the dispatch and the renderer state.
+    let r = h.post(&format!("/api/v1/takeid/{n}/take"), None).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["takeId"], n);
+    assert_eq!(r.body["channel"], "1");
+    assert_eq!(r.body["play"]["renderer"], "active");
+    assert!(r.body["play"]["dispatched"]["seq"].is_u64());
+    h.rig.settle().await;
+
+    // D-032 (b): payload validated, 422 with the field errors, nothing sent.
+    let before = h.rig.on_layer("1", 1).await.unwrap().journal_len;
+    let r = h
+        .post(
+            &format!("/api/v1/takeid/{n}/action/addPoints"),
+            Some(json!({"team": "nobody", "points": 9})),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "Check the highlighted fields."),
+        "{r:?}"
+    );
+    let mut paths: Vec<&str> = r.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["path"].as_str().unwrap())
+        .collect();
+    paths.sort();
+    assert_eq!(paths, vec!["/points", "/team"]);
+    let r = h
+        .post(&format!("/api/v1/takeid/{n}/action/bogus"), None)
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "This graphic has no action called bogus.")
+    );
+    assert_eq!(h.rig.on_layer("1", 1).await.unwrap().journal_len, before);
+    let r = h
+        .post(
+            &format!("/api/v1/takeid/{n}/action/addPoints"),
+            Some(json!({"team": "home", "points": 2})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    h.rig.settle().await;
+    assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["homeScore"], 2);
+
+    // NEXT STEP at the last step: 409.
+    let r = h.post(&format!("/api/v1/takeid/{n}/next-step"), None).await;
+    assert_eq!((r.status, r.title()), (409, "This is the last step."));
+    // OUT, then a fresh cue.
+    let r = h.post(&format!("/api/v1/takeid/{n}/out"), None).await;
+    assert_eq!(r.status, 200);
+    h.rig.settle().await;
+    assert!(h.rig.wait_gone("1", 1).await);
+    let r = h.post(&format!("/api/v1/takeid/{n}/cue"), None).await;
+    assert_eq!((r.status, r.body["preloaded"].as_bool()), (200, Some(true)));
+    // A cue override (RossTalk's buffer:layer) is accepted; half a body is 422.
+    let r = h
+        .post(
+            &format!("/api/v1/takeid/{n}/cue"),
+            Some(json!({"channel": "2", "layer": 4})),
+        )
+        .await;
+    assert_eq!((r.status, r.body["channel"].as_str()), (200, Some("2")));
+    let r = h
+        .post(
+            &format!("/api/v1/takeid/{n}/cue"),
+            Some(json!({"layer": 4})),
+        )
+        .await;
+    assert_eq!(r.status, 422);
+
+    // Health lists every unknown Take ID the engine saw (UI.md §2.7).
+    let health = h.get("/api/v1/health").await;
+    let unknown: Vec<u64> = health.body["playout"]["unknownTakeIds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["takeId"].as_u64().unwrap())
+        .collect();
+    // (`GET /takeid/47` is a look-up the API answers from the document; it is not an attempt
+    // to fire, so the engine does not list it.)
+    assert_eq!(unknown, vec![47, 0, 10000, 48]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rundown_ops_edits_and_the_undo_guard() {
+    let h = HttpRig::start().await;
+    let a = h
+        .rig
+        .add("Scorebug", &hash('a'), "1", 1, json!({"homeScore": 0}))
+        .await;
+    let m = h.rig.add("Matchup", &hash('b'), "1", 2, json!({})).await;
+    let m_take = h.rig.take_id(m).await;
+
+    let r = h
+        .post(&format!("/api/v1/rundown/items/{a}/cue"), None)
+        .await;
+    assert_eq!(
+        (r.status, r.body["itemId"].as_str()),
+        (200, Some(a.to_string().as_str()))
+    );
+    let r = h.post("/api/v1/rundown/take", None).await;
+    assert_eq!(
+        (r.status, r.body["fromPreload"].as_bool()),
+        (200, Some(true)),
+        "{r:?}"
+    );
+    let r = h
+        .post(
+            "/api/v1/rundown/take",
+            Some(json!({"selector": {"by": "takeId", "takeId": m_take}})),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["layer"].as_u64()),
+        (200, Some(2)),
+        "{r:?}"
+    );
+    h.rig.settle().await;
+    // NEXT STEP without a selector acts on the selected item (the Scorebug, one step): 409.
+    let r = h.post("/api/v1/rundown/next-step", None).await;
+    assert_eq!((r.status, r.title()), (409, "This is the last step."));
+    let by_m = Some(json!({"selector": {"by": "takeId", "takeId": m_take}}));
+    let r = h.post("/api/v1/rundown/next-step", by_m.clone()).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    h.rig.settle().await;
+    assert_eq!(h.rig.on_layer("1", 2).await.unwrap().current_step, Some(1));
+    let r = h.post("/api/v1/rundown/next-step", by_m).await;
+    assert_eq!((r.status, r.title()), (409, "This is the last step."));
+
+    // Edits go through the one `Edit` route; undo/redo answer Changes.
+    let r = h
+        .post(
+            "/api/v1/rundown/edits",
+            Some(json!({"op": "renameItem", "itemId": a, "name": "Bug"})),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["kind"].as_str()),
+        (200, Some("edit")),
+        "{r:?}"
+    );
+    let r = h.get("/api/v1/rundown").await;
+    assert_eq!(r.status, 200);
+    assert!(
+        r.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["name"] == "Bug")
+    );
+    let r = h.post("/api/v1/rundown/undo", None).await;
+    assert_eq!((r.status, r.body["kind"].as_str()), (200, Some("undo")));
+    let r = h.post("/api/v1/rundown/redo", None).await;
+    assert_eq!((r.status, r.body["kind"].as_str()), (200, Some("redo")));
+    // An edit that fails validation is 422 with the model's field errors.
+    let r = h
+        .post(
+            "/api/v1/rundown/edits",
+            Some(json!({"op": "setTakeId", "itemId": a, "takeId": m_take})),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{r:?}");
+    assert!(r.title().ends_with("is already Matchup."), "{r:?}");
+    assert_eq!(r.body["kind"], "conflict");
+    // The model's "Use 16 (next free) / Swap with …" options do not cross `PlayoutError`
+    // (kind + message only, ADR 0123 §1); the UI round needs them (reported to franky).
+    let r = h
+        .post("/api/v1/rundown/edits", Some(json!({"op": "nonsense"})))
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "The request is missing required fields.")
+    );
+
+    // The undo guard: adding an item then taking it; undo would remove it from air.
+    let c = h.rig.add("Ticker", &hash('c'), "2", 1, json!({})).await;
+    let c_take = h.rig.take_id(c).await;
+    let r = h.post(&format!("/api/v1/takeid/{c_take}/take"), None).await;
+    assert_eq!(r.status, 200);
+    h.rig.settle().await;
+    let r = h.post("/api/v1/rundown/undo", None).await;
+    assert_eq!(r.status, 409, "{r:?}");
+    assert_eq!(
+        r.title(),
+        format!("Undo would remove {c_take} Ticker, which is on air.")
+    );
+
+    // PATCH data: a merge patch; null removes.
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/v1/rundown/items/{a}/data"),
+            Some(json!({"homeScore": 5, "awayScore": null})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/v1/rundown/items/{a}/data"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(r.status, 422);
+    let r = h
+        .req(
+            "PATCH",
+            &format!("/api/v1/rundown/items/{}/data", uuid::Uuid::now_v7()),
+            Some(json!({"x": 1})),
+        )
+        .await;
+    assert_eq!((r.status, r.title()), (404, "Item not found."));
+    let r = h.post("/api/v1/rundown/items/not-a-uuid/cue", None).await;
+    assert_eq!((r.status, r.title()), (404, "Item not found."));
+
+    // CLEAR LAYER needs both or neither field; CLEAR ALL leaves preloads.
+    let r = h
+        .post("/api/v1/rundown/clear-layer", Some(json!({"channel": "1"})))
+        .await;
+    assert_eq!(r.status, 422);
+    let r = h
+        .post(
+            "/api/v1/rundown/clear-layer",
+            Some(json!({"channel": "1", "layer": 2})),
+        )
+        .await;
+    // CLEAR LAYER is a cut: Stop{skipAnimation} + Dispose, two actions for the one layer.
+    assert_eq!(
+        (r.status, r.body["actions"].as_array().map(Vec::len)),
+        (200, Some(2)),
+        "{r:?}"
+    );
+    let r = h
+        .post(
+            "/api/v1/rundown/clear-layer",
+            Some(json!({"channel": "1", "layer": 999})),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "Layer 999 is reserved for the test pattern.")
+    );
+    let r = h.post("/api/v1/rundown/clear-all", None).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert!(!r.body["actions"].as_array().unwrap().is_empty());
+    h.rig.settle().await;
+    assert!(h.rig.wait_gone("1", 1).await && h.rig.wait_gone("2", 1).await);
+    let r = h.get("/api/v1/playout").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body["rev"].is_u64());
+    assert_eq!(
+        r.body["channels"]["1"]["onAir"].as_array().map(Vec::len),
+        Some(0)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn held_and_stopped_channels_and_restarting_renderers_map_to_statuses() {
+    let h = HttpRig::start().await;
+    let s = h.rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    let n = h.rig.take_id(s).await;
+    h.rig.gate.hold("1", true);
+    let r = h.post(&format!("/api/v1/takeid/{n}/take"), None).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (409, "Channel 1 is being changed. Try again in a moment.")
+    );
+    assert_eq!(r.header("retry-after").as_deref(), Some("1"));
+    assert_eq!(r.body["kind"], "held");
+    h.rig.gate.hold("1", false);
+    h.rig.gate.stop("1");
+    let r = h.post(&format!("/api/v1/takeid/{n}/take"), None).await;
+    assert_eq!((r.status, r.title()), (404, "Channel 1 isn't running."));
+    // A channel with a bus actor but no active renderer: the op is accepted, 202.
+    let h2 = HttpRig_no_renderer().await;
+    let t2 = h2.rig.add("Ticker", &hash('c'), "2", 3, json!({})).await;
+    let tn2 = h2.rig.take_id(t2).await;
+    let r = h2.post(&format!("/api/v1/takeid/{tn2}/take"), None).await;
+    assert_eq!(
+        (r.status, r.body["play"]["renderer"].as_str()),
+        (202, Some("restarting")),
+        "{r:?}"
+    );
+}
+
+/// A rig whose channel 2 has no program page registered (no active renderer).
+#[allow(non_snake_case)]
+async fn HttpRig_no_renderer() -> HttpRig {
+    use crate::playout::tests::rig::RigOptions;
+    let rig = crate::playout::tests::rig::Rig::start(RigOptions {
+        program_pages: vec!["1"],
+        ..RigOptions::default()
+    })
+    .await;
+    HttpRig::serve_rig(rig).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_and_restore_routes() {
+    let h = HttpRig::start().await;
+    let r = h.get("/api/v1/shows").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body["shows"].is_array());
+    let first = h.get("/api/v1/rundown").await.body["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = h
+        .post("/api/v1/shows", Some(json!({"name": "Second"})))
+        .await;
+    assert_eq!(
+        (r.status, r.body["name"].as_str()),
+        (200, Some("Second")),
+        "{r:?}"
+    );
+    let r = h.post("/api/v1/shows", Some(json!({"nope": 1}))).await;
+    assert_eq!(r.status, 422);
+    let s = h.rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    let n = h.rig.take_id(s).await;
+    assert_eq!(
+        h.post(&format!("/api/v1/takeid/{n}/take"), None)
+            .await
+            .status,
+        200
+    );
+    h.rig.settle().await;
+    let r = h.post(&format!("/api/v1/shows/{first}/open"), None).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (
+            409,
+            "Clear the graphics on air before opening another show."
+        )
+    );
+    assert_eq!(h.post("/api/v1/rundown/clear-all", None).await.status, 200);
+    h.rig.settle().await;
+    assert!(h.rig.wait_gone("1", 1).await);
+    let r = h.post(&format!("/api/v1/shows/{first}/open"), None).await;
+    assert_eq!(
+        (r.status, r.body["id"].as_str()),
+        (200, Some(first.as_str())),
+        "{r:?}"
+    );
+    let r = h
+        .post(
+            &format!("/api/v1/shows/{}/open", uuid::Uuid::now_v7()),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (404, "That show isn't in the shows folder.")
+    );
+    let r = h.post("/api/v1/shows/nope/open", None).await;
+    assert_eq!(r.status, 404);
+    let r = h
+        .post("/api/v1/shows/rename", Some(json!({"name": "Renamed"})))
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(h.get("/api/v1/rundown").await.body["name"], "Renamed");
+    let r = h.post("/api/v1/shows/save", None).await;
+    assert_eq!(r.status, 202, "{r:?}");
+    assert!(r.body["state"].is_string());
+    let r = h
+        .post("/api/v1/shows/save-as", Some(json!({"name": "Copy"})))
+        .await;
+    assert_eq!(
+        (r.status, r.body["name"].as_str()),
+        (200, Some("Copy")),
+        "{r:?}"
+    );
+    assert_eq!(
+        h.get("/api/v1/shows").await.body["shows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    // Restore: no offer after a clean start.
+    let r = h.get("/api/v1/restore").await;
+    assert_eq!((r.status, r.body["offer"].is_null()), (200, true));
+    let r = h
+        .post("/api/v1/restore", Some(json!({"accept": true})))
+        .await;
+    assert_eq!((r.status, r.title()), (404, "There is nothing to restore."));
+    let r = h.post("/api/v1/restore", Some(json!({}))).await;
+    assert_eq!(r.status, 422);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn health_and_diagnostics_carry_settings_status_and_the_listener() {
+    let h = HttpRig::start().await;
+    let r = h.get("/api/v1/health").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body["settings"]["loadedFrom"], "defaults");
+    assert_eq!(r.body["listener"]["state"], "listening");
+    assert_eq!(r.body["listener"]["port"], 8686);
+    assert!(r.body["engine"]["state"] == "running");
+    h.listener
+        .send(ListenerStatus::Failed {
+            port: 8686,
+            scope: crate::settings::Scope::Anyone,
+            reason: "Port 8686 is already used by another program.".into(),
+            suggested_port: Some(8687),
+        })
+        .unwrap();
+    let r = h.get("/api/v1/health").await;
+    assert_eq!(r.body["listener"]["state"], "failed");
+    assert_eq!(r.body["listener"]["suggestedPort"], 8687);
+    assert_eq!(
+        r.body["listener"]["reason"],
+        "Port 8686 is already used by another program."
+    );
+    let r = h.get("/api/v1/diagnostics").await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["versions"]["engine"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        r.body["settings"]["server"]["accessToken"],
+        json!({"set": false})
+    );
+    assert!(r.body["log"].is_array());
+    assert_eq!(r.body["health"]["listener"]["state"], "failed");
+    assert!(!r.raw.contains("launch_token_111"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bodies_are_validated_at_the_edge_and_a_starting_engine_answers_503() {
+    let h = HttpRig::start().await;
+    let r = request(h.addr(), "POST", "/api/v1/shows", &[], None).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "The request is missing required fields.")
+    );
+    let raw = request_raw(
+        h.addr(),
+        "POST",
+        "/api/v1/shows",
+        "application/json",
+        b"{not json",
+    )
+    .await;
+    assert_eq!(
+        (raw.status, raw.title()),
+        (422, "The request body isn't valid JSON.")
+    );
+    let big = vec![b' '; crate::http::api_v1::BODY_LIMIT + 1];
+    let raw = request_raw(
+        h.addr(),
+        "POST",
+        "/api/v1/rundown/take",
+        "application/json",
+        &big,
+    )
+    .await;
+    assert_eq!(
+        (raw.status, raw.title()),
+        (413, "The request is too large."),
+        "{}",
+        raw.headers
+    );
+    // Data-source routes are M4.5: absent, a plain 404 (not a stub).
+    let r = h.get("/api/v1/datasources").await;
+    assert_eq!(r.status, 404);
+    assert!(!r.is_problem());
+    // Before the playout service is up every playout route is 503 "still starting".
+    let state = std::sync::Arc::new(ApiState_starting());
+    let socket = crate::http::bind(0).await.unwrap();
+    let addr = socket.local_addr().unwrap();
+    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    tokio::spawn(crate::http::serve_router(
+        socket,
+        crate::http::router_with_settings(state),
+        stop.clone(),
+    ));
+    let r = request(addr, "POST", "/api/v1/takeid/1/take", &[], None).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (503, "noPlayout is still starting. Try again in a moment.")
+    );
+    let r = request(addr, "GET", "/api/v1/health", &[], None).await;
+    assert_eq!(r.status, 200);
+    assert!(r.body["settings"].is_null());
+    stop.notify_one();
+}
+
+#[allow(non_snake_case)]
+fn ApiState_starting() -> crate::http::ApiState {
+    crate::http::ApiState::default()
+}

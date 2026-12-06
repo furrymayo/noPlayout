@@ -29,6 +29,10 @@ pub mod wording {
     pub const ITEM_NOT_FOUND: &str = "Item not found.";
     pub const RENDERER_NOT_FOUND: &str = "No renderer with that id."; // WORDING: Usopp to confirm
     pub const RENDER_TARGET_INVALID: &str = "Choose a layer from 1 to 998."; // WORDING: Usopp to confirm
+    /// `{n}` channel id, `{layers}` its layer count.
+    pub const LAYER_OUT_OF_RANGE: &str = "Channel {n} has layers 1 to {layers}."; // WORDING: Usopp to confirm
+    pub const NO_SUCH_INSTANCE: &str = "No graphic with that id is on this layer."; // WORDING: Usopp to confirm
+    pub const NO_RENDERER_ACTION: &str = "This renderer has no action called {id}."; // WORDING: Usopp to confirm
     pub const THUMBNAIL_NOT_FOUND: &str = "This graphic has no such thumbnail."; // WORDING: Usopp to confirm
     pub const NO_RESTORE_OFFER: &str = "There is nothing to restore."; // WORDING: Usopp to confirm
     pub const SETTINGS_UNAVAILABLE: &str = "Settings aren't available. Try again.";

@@ -17,7 +17,7 @@ mod files;
 mod graphics;
 mod restore;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use actor::{
     AUTOSAVE_DEBOUNCE, AUTOSAVE_RETRY, ActionOutcome, AdvanceOutcome, CueOutcome,
@@ -179,6 +179,12 @@ impl PlayoutHandle {
     /// A copy of the open document (items shared by pointer, ADR 0118 §2).
     pub async fn document(&self) -> Result<Show, PlayoutError> {
         self.ask(Msg::Document).await
+    }
+    /// Write the open show now instead of after the autosave debounce (M4-E, `POST
+    /// /api/v1/shows/save`). The write finishes in the background; the returned status is
+    /// `saving` until `SaveDone`, then an `Autosave` event follows.
+    pub async fn save_now(&self) -> Result<AutosaveStatus, PlayoutError> {
+        self.ask(Msg::SaveNow).await
     }
 
     // ---- edits (decisions 9, 11) ----

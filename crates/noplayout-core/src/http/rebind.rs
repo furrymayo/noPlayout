@@ -424,7 +424,7 @@ async fn gate_request(
 /// the per-launch UI token (`x-noplayout-token` or `?token=`) satisfies that check too, so the
 /// app and the monitor WebSocket work without knowing the document's token (R1-3). A LAN
 /// peer presenting the launch token is refused; the user token never grants internal routes.
-fn refuse(
+pub(crate) fn refuse(
     config: &Server,
     ui_token: Option<&str>,
     peer: IpAddr,

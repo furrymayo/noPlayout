@@ -113,11 +113,16 @@ async fn a_failing_save_keeps_the_edit_reports_failing_and_retries_every_five_se
         AutosaveState::Failing
     );
     tokio::time::sleep(AUTOSAVE_RETRY).await;
-    rig.settle().await;
-    assert_eq!(
-        rig.handle.snapshot().await.unwrap().autosave.state,
-        AutosaveState::Saved
-    );
+    // The write's outcome lands as `SaveDone`; then the status is `saved` again.
+    let mut state = AutosaveState::Saving;
+    for _ in 0..200 {
+        state = rig.handle.snapshot().await.unwrap().autosave.state;
+        if state == AutosaveState::Saved {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(state, AutosaveState::Saved);
     let bytes = fs.files()[&rig.dir.join("shows").join(format!("{id}{SHOW_SUFFIX}"))].clone();
     assert!(
         std::str::from_utf8(&bytes)
@@ -372,4 +377,40 @@ async fn switching_shows_is_refused_on_air_and_moves_the_journal_to_the_new_show
         .await
         .unwrap();
     assert_eq!(e.kind, crate::show::ChangeKind::Edit);
+}
+
+/// M4-E: `save_now` writes the show at once (no 1 s debounce) and reports `saving` until the
+/// write lands, then `saved`.
+#[tokio::test(flavor = "multi_thread")]
+async fn save_now_writes_without_waiting_for_the_debounce() {
+    let rig = Rig::start(RigOptions::default()).await;
+    let info = rig.handle.new_show("Now").await.unwrap();
+    rig.handle.rename_show("Now renamed").await.unwrap();
+    let path = rig
+        .dir
+        .join("shows")
+        .join(format!("{}{SHOW_SUFFIX}", info.id));
+    let status = rig.handle.save_now().await.unwrap();
+    assert_eq!(status.state, AutosaveState::Saving);
+    for _ in 0..200 {
+        if std::fs::read_to_string(&path).is_ok_and(|s| s.contains("Now renamed")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("Now renamed")
+    );
+    // The write's outcome lands as `SaveDone`; then the status is `saved` again.
+    let mut state = AutosaveState::Saving;
+    for _ in 0..200 {
+        state = rig.handle.snapshot().await.unwrap().autosave.state;
+        if state == AutosaveState::Saved {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(state, AutosaveState::Saved);
 }

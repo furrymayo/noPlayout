@@ -69,17 +69,10 @@ async fn engine_health_exposes_recovery_status_not_settings_document() {
     assert!(slot.set(h.clone()).is_ok());
     let state = std::sync::Arc::new(crate::http::ApiState {
         health: crate::health::HealthState::new(),
-        library: None,
-        ui_token: None,
-        shutdown: std::sync::Arc::new(tokio::sync::Notify::new()),
-        hostbus: None,
-        host_dir: None,
-        faults: None,
-        monitor: None,
-        outputs: None,
+        settings: slot,
         ..crate::http::ApiState::default()
     });
-    let app = crate::http::router_with_settings(state, slot);
+    let app = crate::http::router_with_settings(state);
     let (status, _, body) = request(app, "GET", "/api/v1/health", "", "").await;
     assert_eq!(status, 200);
     assert_eq!(
@@ -246,5 +239,93 @@ async fn restart_confirmation_is_required_only_for_affected_onair_channels() {
     )
     .await;
     assert_eq!(status, 200);
+    h.close().await;
+}
+
+/// R1-8 (ADR 0115 amendment): a LAN peer reads `accessToken: {set}` and never the token; a PUT
+/// that sends that shape keeps the stored value, `{set: false}` clears it.
+#[test]
+fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
+    let mut doc = Settings::default();
+    doc.server.access_token = Some("user_token_000000".into());
+    let snapshot = SettingsSnapshot {
+        document: doc.clone(),
+        rev: 3,
+        status: SettingsStatus::default(),
+    };
+    let lan = snapshot_for_peer(&snapshot, false);
+    assert_eq!(
+        lan["document"]["server"]["accessToken"],
+        json!({"set": true})
+    );
+    assert_eq!(lan["rev"], 3);
+    assert!(!lan.to_string().contains("user_token_000000"));
+    let local = snapshot_for_peer(&snapshot, true);
+    assert_eq!(
+        local["document"]["server"]["accessToken"],
+        "user_token_000000"
+    );
+    let mut v = json!({"server": {"accessToken": {"set": true}}});
+    keep_stored_token(&mut v, Some("user_token_000000"));
+    assert_eq!(v["server"]["accessToken"], "user_token_000000");
+    let mut v = json!({"server": {"accessToken": {"set": true}}});
+    keep_stored_token(&mut v, None);
+    assert!(v["server"]["accessToken"].is_null());
+    let mut v = json!({"server": {"accessToken": {"set": false}}});
+    keep_stored_token(&mut v, Some("user_token_000000"));
+    assert!(v["server"]["accessToken"].is_null());
+    let mut v = json!({"server": {"accessToken": "other_token_00000"}});
+    keep_stored_token(&mut v, Some("user_token_000000"));
+    assert_eq!(v["server"]["accessToken"], "other_token_00000");
+    let mut v = json!({"ui": {}});
+    keep_stored_token(&mut v, Some("x"));
+    assert_eq!(v, json!({"ui": {}}));
+}
+#[tokio::test]
+async fn put_with_set_true_keeps_the_stored_access_token() {
+    let fs = FaultFs::default();
+    let (h, _) = open(&fs).await;
+    let snap = get(&h).await;
+    let mut doc = serde_json::to_value(&snap.document).unwrap();
+    doc["server"]["accessToken"] = json!("user_token_000000");
+    let (status, _, body) = request(
+        routes(h.clone()),
+        "PUT",
+        "/api/v1/settings",
+        &format!("If-Match: \"{}\"\r\n", snap.rev),
+        &doc.to_string(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let rev = body["rev"].as_u64().unwrap();
+    doc["server"]["accessToken"] = json!({"set": true});
+    doc["ui"]["clock24h"] = json!(false);
+    let (status, _, body) = request(
+        routes(h.clone()),
+        "PUT",
+        "/api/v1/settings",
+        &format!("If-Match: \"{rev}\"\r\n"),
+        &doc.to_string(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let now = h.snapshot().document;
+    assert_eq!(
+        now.server.access_token.as_deref(),
+        Some("user_token_000000")
+    );
+    assert!(!now.ui.clock24h);
+    let rev = body["rev"].as_u64().unwrap();
+    doc["server"]["accessToken"] = json!({"set": false});
+    let (status, _, body) = request(
+        routes(h.clone()),
+        "PUT",
+        "/api/v1/settings",
+        &format!("If-Match: \"{rev}\"\r\n"),
+        &doc.to_string(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(h.snapshot().document.server.access_token, None);
     h.close().await;
 }

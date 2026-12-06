@@ -12,7 +12,7 @@ use noplayout_core::http::{self, ApiState};
 use noplayout_core::instance::InstanceLock;
 use noplayout_core::playout::{self, LibraryGraphics, Playout, PlayoutOptions};
 use noplayout_core::settings::{
-    self, DisabledRossTalk, EngineResources, SettingsMode, SettingsStore,
+    self, DisabledRossTalk, EngineResources, Scope, Server, SettingsMode, SettingsStore,
 };
 use noplayout_core::{DEFAULT_PORT, ENV_UI_TOKEN, logging, paths, selftest};
 use std::process::ExitCode;
@@ -231,36 +231,10 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
     let monitor = noplayout_core::monitor::Hub::new();
     let ui_token = std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty());
-    let state = Arc::new(ApiState {
-        library: Some(library.clone()),
-        health: health.clone(),
-        ui_token: ui_token.clone(),
-        shutdown: stop.clone(),
-        hostbus: Some(bus.clone()),
-        host_dir: paths::host_dir(),
-        faults: Some(faults),
-        monitor: Some(monitor.clone()),
-        outputs: Some(outputs),
-        ..ApiState::default()
-    });
-    let settings_slot = Arc::new(std::sync::OnceLock::new());
-    let app = http::router_with_settings(state.clone(), settings_slot.clone());
-    let server_stop = Arc::new(Notify::new());
-    let internal_app = if harness {
-        app.clone()
-    } else {
-        http::router(state)
-    };
-    let server = tokio::spawn(http::serve_router(
-        listener,
-        internal_app,
-        server_stop.clone(),
-    ));
-
     let manager = ChannelManager::start(channels::Context {
         bus: bus.clone(),
         health: health.clone(),
-        monitor,
+        monitor: monitor.clone(),
         data: data.clone(),
         run: run_id,
         port: bound.port(),
@@ -269,6 +243,49 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         output_exe: children::default_exe(Kind::Output),
         renderer_exe: children::default_exe(Kind::Renderer),
     });
+    // The gate lets the app and monitor WebSocket present the launch token from loopback in
+    // place of the document's access token (ADR 0115). Health follows the listener's status
+    // (ADR 0125 §8).
+    let (http_server, publisher) = http::RebindableServer::with_ui_token(ui_token.clone());
+    let listener_status = http_server.status();
+    let settings_slot = Arc::new(std::sync::OnceLock::new());
+    let playout_slot = Arc::new(std::sync::OnceLock::new());
+    let state = Arc::new(ApiState {
+        library: Some(library.clone()),
+        health: health.clone(),
+        ui_token: ui_token.clone(),
+        shutdown: stop.clone(),
+        hostbus: Some(bus.clone()),
+        host_dir: paths::host_dir(),
+        faults: Some(faults),
+        monitor: Some(monitor),
+        outputs: Some(outputs),
+        playout: playout_slot.clone(),
+        channels: Some(manager.clone()),
+        settings: settings_slot.clone(),
+        listener: Some(listener_status.clone()),
+        data: Some(data.clone()),
+    });
+    let app = http::router_with_settings(state.clone());
+    let server_stop = Arc::new(Notify::new());
+    // The private loopback origin serves the user routes behind the document's access token
+    // (ADR 0125 §8); the policy follows the settings document once it is loaded.
+    let private_policy = Arc::new(std::sync::RwLock::new(Server {
+        port: 0,
+        scope: Scope::Localhost,
+        access_token: None,
+    }));
+    let internal_app = if harness {
+        app.clone()
+    } else {
+        http::private_router(state, private_policy.clone(), ui_token.clone())
+    };
+    let server = tokio::spawn(http::serve_router(
+        listener,
+        internal_app,
+        server_stop.clone(),
+    ));
+
     let startup = async {
         if harness {
             for spec in channels::specs_from_env() {
@@ -276,13 +293,10 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
             }
         }
         let adapter = ManagerChannelOps::new(manager.clone()).await?;
-        // The gate lets the app and monitor WebSocket present the launch token from loopback
-        // in place of the document's access token (ADR 0115).
-        let (http, publisher) = http::RebindableServer::with_ui_token(ui_token.clone());
         let (handle, report) = SettingsStore::open_in_mode(
             data.clone(),
             Arc::new(settings::fs::RealFs),
-            EngineResources::new(http, adapter, DisabledRossTalk::default()),
+            EngineResources::new(http_server, adapter, DisabledRossTalk::default()),
             if harness {
                 SettingsMode::Harness
             } else {
@@ -291,6 +305,9 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         )
         .await?;
         let _ = settings_slot.set(handle.clone());
+        if let Ok(mut p) = private_policy.write() {
+            *p = handle.snapshot().document.server.clone();
+        }
         publisher.set_router(app);
         Ok::<_, anyhow::Error>((handle, report))
     }
@@ -318,19 +335,37 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         options: PlayoutOptions::from(&settings.snapshot().document.ui),
     })
     .await;
-    // TODO(M4-E): hand `playout` to `ApiState` for `/api/v1`, `/ograf/v1` and `/ws/events`.
+    // `/api/v1`, `/ograf/v1` and `/ws/events` serve from here on (ADR 0125).
+    let _ = playout_slot.set(playout.clone());
     if !harness {
-        let public = report
-            .running
-            .listener
-            .as_ref()
-            .expect("ordinary settings listener");
-        lock.record(public.port)?;
-        // Report the discoverable public port, never the private renderer origin.
-        println!(
-            "noplayout-engine: listening on http://127.0.0.1:{}",
-            public.port
-        );
+        match report.running.listener.as_ref() {
+            Some(public) => {
+                lock.record(public.port)?;
+                // Report the discoverable public port, never the private renderer origin.
+                println!(
+                    "noplayout-engine: listening on http://127.0.0.1:{}",
+                    public.port
+                );
+            }
+            None => {
+                // ADR 0125 §8: the configured port is held by another program. The engine
+                // runs without a public listener; the app finds it through the private
+                // origin and the operator picks a free port in Settings → Remote control.
+                lock.record(bound.port())?;
+                let reason = match &*listener_status.borrow() {
+                    http::ListenerStatus::Failed { reason, .. } => reason.clone(),
+                    _ => "Couldn't start the remote control listener.".into(),
+                };
+                tracing::error!(%reason, "no public listener; the app reaches the engine on the private origin");
+                eprintln!(
+                    "noplayout-engine: {reason} Remote control is off until the port is changed in Settings."
+                );
+                println!(
+                    "noplayout-engine: listening on http://127.0.0.1:{} (private origin; no public listener)",
+                    bound.port()
+                );
+            }
+        }
     }
     tracing::info!(loaded_from = ?report.status.loaded_from,
         rejected = report.status.rejected.len(), newer_version_held = report.status.newer_version_held,
@@ -346,7 +381,14 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         let snapshot = settings.snapshot();
                         playout.set_options(PlayoutOptions::from(&snapshot.document.ui)).await;
-                        if !harness && let Err(e) = lock.record(snapshot.document.server.port) {
+                        if let Ok(mut p) = private_policy.write() {
+                            *p = snapshot.document.server.clone();
+                        }
+                        // The app discovers the public port once it is really bound.
+                        if !harness
+                            && let http::ListenerStatus::Listening { port, .. } = &*listener_status.borrow()
+                            && let Err(e) = lock.record(*port)
+                        {
                             tracing::error!(error = %e, "cannot update the engine discovery port");
                         }
                     }

@@ -5,7 +5,7 @@
 mod edits;
 mod ops;
 mod restore;
-mod rig;
+pub(crate) mod rig;
 mod shows;
 mod smoke;
 mod takeid;

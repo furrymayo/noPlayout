@@ -183,6 +183,9 @@ pub(super) enum Msg {
     RestoreOffer(Reply<Option<RestoreOffer>>),
     Restore(bool, Reply<RestoreOutcome>),
     Snapshot(Reply<PlayoutSnapshot>),
+    /// Write the show now (`POST /api/v1/shows/save`, M4-E); the write still completes by
+    /// `SaveDone`, so the reply is the autosave status at the moment the write started.
+    SaveNow(Reply<AutosaveStatus>),
     SetOptions(PlayoutOptions),
     Shutdown(oneshot::Sender<()>),
     // Internal.
@@ -941,6 +944,10 @@ impl Actor {
             }
             Msg::Snapshot(reply) => {
                 let _ = reply.send(Ok(self.snapshot()));
+            }
+            Msg::SaveNow(reply) => {
+                self.save_now();
+                let _ = reply.send(Ok(self.autosave_status()));
             }
             Msg::SetOptions(options) => {
                 self.options = options;

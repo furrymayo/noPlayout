@@ -167,11 +167,11 @@ impl SettingsHandle {
     pub fn snapshot(&self) -> SettingsSnapshot {
         self.snapshot.read().expect("settings snapshot").clone()
     }
-    /// TODO(M4-E): Health reads this rather than inferring success from the saved document (STATUS.md).
+    /// Health (`settings` block) and the diagnostics bundle read this (M4-E).
     pub fn degraded(&self) -> Vec<Degraded> {
         self.snapshot().status.degraded
     }
-    /// TODO(M4-D): forward committed events to /ws/events (STATUS.md).
+    /// Committed revisions; `/ws/events` forwards them as `settings` frames (M4-E).
     pub fn subscribe(&self) -> broadcast::Receiver<SettingsEvent> {
         self.events.subscribe()
     }

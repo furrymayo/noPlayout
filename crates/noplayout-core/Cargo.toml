@@ -29,7 +29,7 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
-utoipa.workspace = true
+utoipa = { workspace = true, features = ["uuid"] }
 utoipa-axum.workspace = true
 utoipa-scalar.workspace = true
 uuid.workspace = true
