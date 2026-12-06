@@ -4,7 +4,7 @@
 //! instance ops (ADR 0123 §10) and show on the strip as "API: <graphic name>". Errors are the
 //! same RFC 7807 problems as `/api/v1`; a graphic-method failure answers 550 as the spec says.
 
-use super::api_v1::{check_target, graphic_in_use};
+use super::api_v1::graphic_in_use;
 use super::problem::wording;
 use super::{ApiProblem, ApiState};
 use crate::channelspec::{DEFAULT_LAYERS, MAX_LAYERS};
@@ -165,7 +165,8 @@ fn layer_of(target: &Value) -> ApiResult<u32> {
 pub(crate) struct Channel {
     id: String,
     name: String,
-    layers: u32,
+    /// The layer count both surfaces bound targets by (`api_v1::check_target` reads it).
+    pub(crate) layers: u32,
     format: Option<noplayout_proto::Format>,
 }
 
@@ -690,7 +691,11 @@ async fn load(
     let body = body(b)?;
     let c = channel(&state, &id).await?;
     let layer = layer_of(required(&body, "renderTarget")?)?;
-    check_target(&state, &c.id, layer).await?;
+    // Above the channel's count is "No RenderTarget found" here (ADR 0126 §4), as for the
+    // instance ops; `/api/v1` answers the same bound as a 422.
+    if layer > c.layers {
+        return Err(ApiProblem::not_found(wording::RENDER_TARGET_INVALID));
+    }
     let graphic = required(&body, "graphicId")?
         .as_str()
         .ok_or_else(|| ApiProblem::invalid(wording::BODY_MISSING_FIELDS))?;

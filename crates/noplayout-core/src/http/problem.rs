@@ -27,6 +27,8 @@ pub mod wording {
     pub const IMPORT_FAILED: &str = "This package can't be imported."; // WORDING: Usopp to confirm
     pub const IMPORT_NOT_A_ZIP: &str = "Choose a zip file to import."; // WORDING: Usopp to confirm
     pub const ITEM_NOT_FOUND: &str = "Item not found.";
+    /// `{n}` in a Take ID route that is no number at all (UI.md §2.7's text is for a number).
+    pub const NO_ITEM_WITH_THAT_NUMBER: &str = "No item with that number in this show"; // WORDING: Usopp to confirm
     pub const RENDERER_NOT_FOUND: &str = "No renderer with that id."; // WORDING: Usopp to confirm
     pub const RENDER_TARGET_INVALID: &str = "Choose a layer from 1 to 998."; // WORDING: Usopp to confirm
     /// `{n}` channel id, `{layers}` its layer count.

@@ -236,8 +236,9 @@ async fn every_spec_path_is_served_and_happy_paths_match_the_schemas() {
         snap.channels["1"].on_air[0].label,
         "API: Basketball – Scorebug"
     );
-    // Reserved and out-of-range layers are "No RenderTarget found".
-    for layer in [0, 999, 1000] {
+    // Reserved and out-of-range layers, and a layer above the channel's count (ADR 0126 §4),
+    // are "No RenderTarget found".
+    for layer in [0, 11, 999, 1000] {
         let r = h
             .post(
                 &at("/renderers/1/target/graphicInstance/load"),

@@ -29,7 +29,11 @@ async fn takeid_routes_answer_the_ui_md_texts_and_statuses() {
     for (path, text) in [
         ("/api/v1/takeid/0/cue", "No item 0 in this show"),
         ("/api/v1/takeid/10000/out", "No item 10000 in this show"),
-        ("/api/v1/takeid/abc/next-step", "No item abc in this show"),
+        // R-E finding 13: text that is no number gets a fixed title, not the input reflected.
+        (
+            "/api/v1/takeid/abc/next-step",
+            "No item with that number in this show",
+        ),
         (
             "/api/v1/takeid/48/action/addPoints",
             "No item 48 in this show",
@@ -131,6 +135,18 @@ async fn takeid_routes_answer_the_ui_md_texts_and_statuses() {
         )
         .await;
     assert_eq!(r.status, 422);
+    // ADR 0125 §3: the channel's layer count bounds the override at the edge.
+    let r = h
+        .post(
+            &format!("/api/v1/takeid/{n}/cue"),
+            Some(json!({"channel": "2", "layer": 11})),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "Channel 2 has layers 1 to 10."),
+        "{r:?}"
+    );
 
     // Health lists every unknown Take ID the engine saw (UI.md §2.7).
     let health = h.get("/api/v1/health").await;
@@ -303,6 +319,19 @@ async fn rundown_ops_edits_and_the_undo_guard() {
     assert_eq!(
         (r.status, r.title()),
         (422, "Layer 999 is reserved for the test pattern.")
+    );
+    // R-E finding 9: an explicit pair is bounded by the channel's layer count at the edge
+    // (ADR 0125 §3), like every other target.
+    let r = h
+        .post(
+            "/api/v1/rundown/clear-layer",
+            Some(json!({"channel": "1", "layer": 11})),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "Channel 1 has layers 1 to 10."),
+        "{r:?}"
     );
     let r = h.post("/api/v1/rundown/clear-all", None).await;
     assert_eq!(r.status, 200, "{r:?}");

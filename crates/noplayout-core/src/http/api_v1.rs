@@ -115,14 +115,11 @@ fn body(b: Result<Bytes, BytesRejection>) -> ApiResult<Bytes> {
 }
 
 /// `{n}`: a Take ID. A number the show cannot have still goes to the engine so Health lists
-/// it (D1 logs unknown Take IDs); text that is no number answers the same 404.
+/// it (D1 logs unknown Take IDs); text that is no number answers a fixed 404 title (the input
+/// is never reflected; R-E finding 13).
 fn take_id(n: &str) -> ApiResult<u16> {
-    n.parse::<u16>().map_err(|_| {
-        ApiProblem::not_found(playout_wording::fill(
-            playout_wording::NO_ITEM_IN_SHOW,
-            &[("n", &n.chars().take(16).collect::<String>())],
-        ))
-    })
+    n.parse::<u16>()
+        .map_err(|_| ApiProblem::not_found(wording::NO_ITEM_WITH_THAT_NUMBER))
 }
 
 fn item_id(id: &str) -> ApiResult<Uuid> {
@@ -134,28 +131,29 @@ fn show_id(id: &str) -> ApiResult<Uuid> {
 }
 
 /// The channel's configured layer count bounds every target (ADR 0125 §3; D1 left this to E).
+/// The count is the one `/ograf/v1` reports for the renderer (`ograf::channel`: the manager's
+/// spec, or the default count for a bus channel without a manager), so both surfaces agree.
 pub async fn check_target(state: &ApiState, channel: &str, layer: u32) -> ApiResult<()> {
-    let Some(manager) = &state.channels else {
+    if layer == crate::testpattern::LAYER {
+        // The engine keeps the reserved-999 rule and its more specific words (ADR 0123 §2).
         return Ok(());
-    };
-    let specs = manager.specs().await.map_err(|e| {
-        tracing::warn!(error = %e, "channel specs unavailable for a target check");
-        ApiProblem::unavailable(playout_wording::ENGINE_NOT_ANSWERING)
-    })?;
-    let Some(spec) = specs.iter().find(|s| s.id == channel) else {
+    }
+    let layers = match super::ograf::channel(state, channel).await {
+        Ok(c) => c.layers,
         // The engine answers "Channel N isn't running." itself; nothing to bound here.
-        return Ok(());
+        Err(p) if p.status == StatusCode::NOT_FOUND.as_u16() => return Ok(()),
+        Err(p) => return Err(p),
     };
-    if layer == 0 || layer > spec.layers {
+    if layer == 0 || layer > layers {
         return Err(ApiProblem::invalid(playout_wording::fill(
             wording::LAYER_OUT_OF_RANGE,
-            &[("n", channel), ("layers", &spec.layers.to_string())],
+            &[("n", channel), ("layers", &layers.to_string())],
         ))
         .with_errors(vec![crate::show::ValidationError {
             path: "/target/layer".into(),
             message: playout_wording::fill(
                 wording::LAYER_OUT_OF_RANGE,
-                &[("n", channel), ("layers", &spec.layers.to_string())],
+                &[("n", channel), ("layers", &layers.to_string())],
             ),
         }]));
     }
@@ -528,7 +526,11 @@ pub async fn rundown_clear_layer(
         Some(LayerBody {
             channel: Some(c),
             layer: Some(l),
-        }) => Some((c, l)),
+        }) => {
+            // The edge bound applies to an explicit pair too (R-E finding 9).
+            check_target(&state, &c, l).await?;
+            Some((c, l))
+        }
         Some(LayerBody {
             channel: None,
             layer: None,
