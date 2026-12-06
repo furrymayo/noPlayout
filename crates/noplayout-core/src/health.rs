@@ -80,6 +80,28 @@ pub struct Health {
     /// The playout engine: open show, autosave, restore offer, journal lengths (M4-D1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playout: Option<PlayoutHealth>,
+    /// The RossTalk listener (M4-R, ADR 0127 §9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rosstalk: Option<RossTalkHealth>,
+}
+
+/// The `rosstalk` block (ADR 0127 §9). Unknown Take IDs asked for over RossTalk are in
+/// `playout.unknownTakeIds` (D1 logs them); `unknownCount` counts commands not understood.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RossTalkHealth {
+    pub enabled: bool,
+    pub port: u16,
+    /// `off`, `listening` or `failed`.
+    pub state: String,
+    /// Plain reason when `state` is `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub tcp_clients: usize,
+    /// UTC ms of the last command that reached the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_command_at: Option<u64>,
+    pub unknown_count: u64,
 }
 
 /// The `playout` block (ADR 0122 §2/§5, ADR 0123 §14). Recovery presentation (standby state,
@@ -165,6 +187,7 @@ pub struct HealthState {
     outputs: Arc<RwLock<crate::outputs::OutputsHealth>>,
     scopes: Arc<RwLock<std::collections::BTreeMap<String, ProcessScope>>>,
     playout: Arc<RwLock<Option<PlayoutHealth>>>,
+    rosstalk: Arc<RwLock<Option<RossTalkHealth>>>,
 }
 
 impl Default for HealthState {
@@ -184,6 +207,7 @@ impl HealthState {
             outputs: Arc::new(RwLock::new(Default::default())),
             scopes: Arc::new(RwLock::new(Default::default())),
             playout: Arc::new(RwLock::new(None)),
+            rosstalk: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -221,6 +245,7 @@ impl HealthState {
                 outputs: self.outputs.clone(),
                 scopes: self.scopes.clone(),
                 playout: self.playout.clone(),
+                rosstalk: self.rosstalk.clone(),
                 ..Self::new()
             }
         };
@@ -321,6 +346,14 @@ impl HealthState {
         }
     }
 
+    /// The RossTalk listener publishes its block here on every change (M4-R).
+    pub fn publish_rosstalk(&self, v: RossTalkHealth) {
+        match self.rosstalk.write() {
+            Ok(mut p) => *p = Some(v),
+            Err(p) => *p.into_inner() = Some(v),
+        }
+    }
+
     pub fn snapshot(&self) -> Health {
         let read = |slot: &Arc<RwLock<ChildHealth>>| match slot.read() {
             Ok(h) => h.clone(),
@@ -361,6 +394,11 @@ impl HealthState {
             channels,
             playout: self
                 .playout
+                .read()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
+            rosstalk: self
+                .rosstalk
                 .read()
                 .unwrap_or_else(|p| p.into_inner())
                 .clone(),

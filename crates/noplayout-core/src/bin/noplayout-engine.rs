@@ -11,9 +11,8 @@ use noplayout_core::health::HealthState;
 use noplayout_core::http::{self, ApiState};
 use noplayout_core::instance::InstanceLock;
 use noplayout_core::playout::{self, LibraryGraphics, Playout, PlayoutOptions};
-use noplayout_core::settings::{
-    self, DisabledRossTalk, EngineResources, SettingsMode, SettingsStore,
-};
+use noplayout_core::rosstalk::RossTalkListener;
+use noplayout_core::settings::{self, EngineResources, SettingsMode, SettingsStore};
 use noplayout_core::{DEFAULT_PORT, ENV_UI_TOKEN, logging, paths, selftest};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -243,6 +242,9 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         outputs: Some(outputs),
     });
     let settings_slot = Arc::new(std::sync::OnceLock::new());
+    // The RossTalk listener may bind during the settings startup apply, before the playout
+    // actor exists (ADR 0127 §8); commands until then are dropped with a log line.
+    let rosstalk_playout = Arc::new(std::sync::OnceLock::new());
     let app = http::router_with_settings(state.clone(), settings_slot.clone());
     let server_stop = Arc::new(Notify::new());
     let internal_app = if harness {
@@ -281,7 +283,11 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         let (handle, report) = SettingsStore::open_in_mode(
             data.clone(),
             Arc::new(settings::fs::RealFs),
-            EngineResources::new(http, adapter, DisabledRossTalk::default()),
+            EngineResources::new(
+                http,
+                adapter,
+                RossTalkListener::new(health.clone(), rosstalk_playout.clone()),
+            ),
             if harness {
                 SettingsMode::Harness
             } else {
@@ -318,6 +324,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     })
     .await;
     // TODO(M4-E): hand `playout` to `ApiState` for `/api/v1`, `/ograf/v1` and `/ws/events`.
+    let _ = rosstalk_playout.set(playout.clone());
     if !harness {
         let public = report
             .running

@@ -161,6 +161,31 @@ pub enum Command {
     },
 }
 
+impl Command {
+    /// The verb as it was on the wire (log lines name what the client sent).
+    pub fn verb(&self) -> &'static str {
+        match self {
+            Self::Cue { .. } => "CUE",
+            Self::Take { .. } => "TAKE",
+            Self::Seqi { .. } => "SEQI",
+            Self::Seqo { .. } => "SEQO",
+            Self::Read => "READ",
+            Self::Next => "NEXT",
+            Self::Up => "UP",
+            Self::Down => "DOWN",
+            Self::Focus { .. } => "FOCUS",
+            Self::UpNext { .. } => "UPNEXT",
+            Self::Clfb { .. } => "CLFB",
+            Self::LayerOff { .. } => "LAYEROFF",
+            Self::Clra { alias: false } => "CLRA",
+            Self::Clra { alias: true } => "CRLA",
+            Self::Uncue { .. } => "UNCUE",
+            Self::UncueAll => "UNCUEALL",
+            Self::Gpi { .. } => "GPI",
+        }
+    }
+}
+
 /// Parse one line (terminator already stripped).
 pub fn parse(line: &[u8]) -> Parsed {
     if line.is_empty() {
@@ -227,7 +252,7 @@ fn arguments(verb: &str, rest: Option<&str>) -> Option<Command> {
     let field = |i: usize| fields.as_ref().and_then(|f| f.get(i).copied());
     let uns = |i: usize| field(i).and_then(unsigned);
     let int = |i: usize| field(i).and_then(signed);
-    let cmd = match verb {
+    match verb {
         "CUE" => match count {
             0 => Some(Cue {
                 take_id: None,
@@ -290,8 +315,7 @@ fn arguments(verb: &str, rest: Option<&str>) -> Option<Command> {
             _ => None,
         },
         _ => None,
-    };
-    cmd
+    }
 }
 
 /// Exactly one argument.

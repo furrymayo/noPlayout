@@ -92,9 +92,37 @@ on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's con
 count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
 warning (`TODO(M6)`), and anything on the mini.
 
-Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
-`TODO(M4-E)`. APIs, UI, preview browser and the mini acceptance runs are later packages. I1
-does not complete M4.
+**R (RossTalk-compatible listener, `m4/r-rosstalk`; ADR 0127):** `noplayout_core::rosstalk`
+replaces the disabled-only placeholder of ADR 0121 §10. Framing per connection (CRLF/LF/CR, CRLF
+one terminator even split across segments, 4 KiB line cap reported once and resynced, nothing
+executed without a terminator, ASCII only); case-sensitive uppercase verbs, `NOOP`/`noop` silent,
+`CRLA` accepted as `CLRA` (Companion 3.0–3.3) and logged once per connection; base-10 numbers with
+padding and negative layers; framebuffer n → channel n+1 in one function (Carbonite's base still
+needs a capture). Command map onto D1's `PlayoutHandle`: `CUE`/`TAKE` with the channel:layer
+override (D1 gained `takeid_cue_at`/`takeid_take_at` with a partial override, `cue_selected`,
+`select_adjacent` for `UP`/`DOWN`, `out_layer`), `SEQI`, `SEQO`, `READ`, `NEXT`, `FOCUS`/`UPNEXT`,
+`CLFB`, `LAYEROFF` ranges, `CLRA`; `GPI n` = TAKE n (`:0` ignored; one function for a future table);
+`UNCUE*` logged as not supported; everything else unknown, logged rate-limited (first 5, then one
+summary a minute per connection), never fatal, nothing ever written back. TCP and UDP on one port,
+bound where the HTTP access scope binds (127.0.0.1 for "This computer only", all interfaces
+otherwise, LAN peers checked per connection/datagram), 16 TCP clients (the 17th accepted and closed),
+reconnect churn logged once a minute per peer IP. `RossTalkOps` with the settings transaction's
+acquire/hold/undo/commit shape: the new port is bound before the old one closes, a port in use fails
+the apply with "Port N is in use by another program." and the old listener keeps running;
+`Step::RossTalk` now carries the scope so a scope-only change re-applies an enabled listener.
+Health gains `rosstalk {enabled, port, state off|listening|failed, reason?, tcpClients,
+lastCommandAt?, unknownCount}`. Tests: the fixture table from Robin's file (A/B/D hard, C
+provisional, E behaviour), framing edge cases, the command map and a byte-exact Companion
+transcript over real sockets against D1's rig, UDP, the client cap, settings enable / port change /
+port in use / failed-commit undo / scope change over `FaultFs`. Smoke on the Studio shell: the real
+engine (this tree's output process and renderer bundle, no NDI runtime) enabled RossTalk on 7788 through
+`PUT /api/v1/settings`, `printf 'TAKE 12:0:2\r\n' | nc 127.0.0.1 7788` returned nothing and the log
+read "RossTalk TAKE refused: No item 12 in this show" with Health `rosstalk.lastCommandAt` set. **Not here:** Carbonite bytes
+(section C stays provisional), `UNCUE`, a configurable GPI table, the UI's Remote control switch
+and Health presentation (later packages), and anything on the mini.
+
+Remaining: settings events are `TODO(M4-D)`; Health presentation is `TODO(M4-E)`. APIs, UI,
+preview browser and the mini acceptance runs are later packages. I1 does not complete M4.
 
 ## M2
 

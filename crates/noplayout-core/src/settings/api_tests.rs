@@ -155,7 +155,7 @@ async fn harness_refuses_channel_and_server_puts_before_disk_or_resources_change
             .unwrap()
             .applied
             .iter()
-            .all(|s| matches!(s, Step::RossTalk(_)))
+            .all(|s| matches!(s, Step::RossTalk(..)))
     );
     h.close().await;
 }

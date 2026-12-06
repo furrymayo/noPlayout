@@ -401,7 +401,17 @@ fn every_fixture_line_parses_as_expected_and_every_expectation_is_a_fixture_line
             .iter()
             .find(|(wire, _)| wire.as_bytes() == bytes.as_slice())
             .unwrap_or_else(|| panic!("no expectation for fixture line [{section}] {key:?}"));
-        assert_eq!(&parse_wire(bytes), want, "[{section}] {key:?}");
+        let parsed = parse_wire(bytes);
+        assert_eq!(&parsed, want, "[{section}] {key:?}");
+        // A command's logged verb is the word the client sent.
+        for (p, line) in parsed
+            .iter()
+            .zip(key.split(['\r', '\n']).filter(|l| !l.is_empty()))
+        {
+            if let Parsed::Command(c) = p {
+                assert_eq!(Some(c.verb()), line.split(' ').next(), "{key:?}");
+            }
+        }
         seen.insert(key);
     }
     for (wire, _) in &table {

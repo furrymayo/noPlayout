@@ -58,25 +58,26 @@ impl ChannelOps for Channels {
         self.change(s, "restart")
     }
 }
+/// The real listener's disabled path through the adapter: a disabled apply is real (the
+/// snapshot follows it), undo restores the previous configuration; the enabled paths are
+/// tested in `rosstalk::tests` (M4-R replaced the disabled-only placeholder).
 #[tokio::test]
-async fn unavailable_rosstalk_never_claims_an_enabled_listener() {
-    let mut ross = DisabledRossTalk::default();
+async fn real_rosstalk_listener_applies_and_undoes_disabled_configuration() {
+    let mut ross = crate::rosstalk::RossTalkListener::new(
+        crate::health::HealthState::new(),
+        Arc::new(std::sync::OnceLock::new()),
+    );
     assert_eq!(ross.snapshot(), None);
     let off = Settings::default().rosstalk;
-    let first = ross.apply(off.clone()).await.unwrap();
+    let first = ross.apply(off.clone(), Scope::Localhost).await.unwrap();
     ross.commit(first);
-    let mut on = off.clone();
-    on.enabled = true;
-    assert_eq!(
-        ross.apply(on).await.unwrap_err(),
-        "RossTalk is not available in this build"
-    );
     assert_eq!(ross.snapshot(), Some(off.clone()));
     let mut other = off.clone();
     other.port += 1;
-    let undo = ross.apply(other).await.unwrap();
+    let undo = ross.apply(other, Scope::Localhost).await.unwrap();
     ross.undo(undo).await.unwrap();
     assert_eq!(ross.snapshot(), Some(off));
+    assert_eq!(ross.health().state, "off");
 }
 
 #[derive(Default)]
@@ -86,7 +87,7 @@ impl RossTalkOps for Ross {
     fn snapshot(&self) -> Option<RossTalk> {
         self.0.clone()
     }
-    async fn apply(&mut self, c: RossTalk) -> Result<Self::Lease, String> {
+    async fn apply(&mut self, c: RossTalk, _: Scope) -> Result<Self::Lease, String> {
         Ok(self.0.replace(c))
     }
     async fn undo(&mut self, c: Self::Lease) -> Result<(), String> {
