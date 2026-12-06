@@ -17,8 +17,12 @@ not require one Ctrl+Z per letter, and editor undo must never replay or roll bac
    snapshots plus the transaction's Take ID remap report. Undo restores before; redo restores
    after, including identities, order, groups, data, pins and keys. Snapshot pairs are explicit
    inverses that avoid partial reversal of a multi-item transaction. Undo/redo return `Change`
-   with their own increasing revision, changed/inserted ids and reversed/forward remap report;
-   they rebuild the lookup index. These reports are metadata, never actions to reapply.
+   with their own increasing revision, changed/inserted/removed ids, order flag and
+   reversed/forward remap report; they rebuild the lookup index. These reports are metadata,
+   never actions to reapply. `peek_undo` / `peek_redo` return the snapshot the next undo/redo
+   would restore and `preview_undo` / `preview_redo` return the exact `Change` it would
+   produce (same diff, next revision), all without mutating; the actor uses them to refuse a
+   step before applying it, e.g. when `removed_items` names an on-air item.
 2. **Depth 200 and a 64 MiB snapshot budget.** At most 200 transactions are retained across
    undo/redo, evicting the oldest when a new edit exceeds the limit. Snapshots are shared
    `Arc<Show>` values: entry N's `before` is entry N−1's `after`, so the undo stack holds
@@ -51,7 +55,8 @@ not require one Ctrl+Z per letter, and editor undo must never replay or roll bac
    may update that opaque saved-file field through `store_on_air` (a change record, not an edit
    transaction); undo/redo preserve its current value instead of restoring stale air metadata.
    No cue, renderer, host bus, data-source connection or runtime state is stored here, and no
-   undo/redo sends anything. The actor decides how a changed document affects live playout.
+   undo/redo sends anything. The actor decides how a changed document affects live playout,
+   using the previews in §1 before it applies a step; a peeked snapshot carries no `onAir`.
    ADR 0044's uncapped on-air action log is unrelated and unchanged.
 
 ## Consequences

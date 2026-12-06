@@ -106,6 +106,17 @@ impl Journal {
             self.undo.pop_front();
         }
     }
+    /// The snapshot and remap `undo` would apply, without applying them.
+    pub fn peek_undo(&self) -> Option<(&Show, Vec<(u16, u16)>)> {
+        let entry = self.undo.back()?;
+        let remap = entry.remap.iter().map(|(a, b)| (*b, *a)).collect();
+        Some((&entry.before.show, remap))
+    }
+    /// The snapshot and remap `redo` would apply, without applying them.
+    pub fn peek_redo(&self) -> Option<(&Show, Vec<(u16, u16)>)> {
+        let entry = self.redo.last()?;
+        Some((&entry.after.show, entry.remap.clone()))
+    }
     pub fn undo(&mut self) -> Option<Restore> {
         self.merge_open = false;
         let entry = self.undo.pop_back()?;

@@ -291,3 +291,61 @@ fn undo_never_restores_an_old_opaque_on_air_snapshot_or_emits_playout_actions() 
     assert_eq!(r.document().on_air, Some(air));
     assert_eq!(r.history_depths(), (1, 0));
 }
+
+#[test]
+fn peek_and_preview_show_what_undo_redo_would_do_without_mutating() {
+    let mut r = Rundown::new(Show::new("Demo")).unwrap();
+    assert!(r.peek_undo().is_none() && r.peek_redo().is_none());
+    assert!(r.preview_undo().is_none() && r.preview_redo().is_none());
+    let before_add = r.document().clone();
+    let added = r
+        .apply(Edit::Add {
+            items: vec![draft("Scorebug"), draft("Lower third")],
+            position: Position::end(None),
+            rule: AssignmentRule::HighestPlusOne,
+        })
+        .unwrap();
+    let scorebug = added.inserted_items[0];
+    r.store_on_air(Some(json!({"takeId": 1}).as_object().unwrap().clone()));
+    let revision = r.revision();
+    let depths = r.history_depths();
+    let current = r.document().clone();
+    // Peek shows the snapshot undo would restore (no onAir: the service owns it).
+    let peeked = r.peek_undo().unwrap().clone();
+    assert_eq!(peeked, before_add);
+    assert!(peeked.on_air.is_none());
+    // The predicted Change names the on-air item as removed, so the service can refuse.
+    let predicted = r.preview_undo().unwrap();
+    assert_eq!(predicted.kind, ChangeKind::Undo);
+    assert_eq!(predicted.removed_items, added.inserted_items);
+    assert!(predicted.removed_items.contains(&scorebug));
+    assert_eq!(r.revision(), revision);
+    assert_eq!(r.history_depths(), depths);
+    assert_eq!(r.document(), &current);
+    assert!(r.peek_redo().is_none() && r.preview_redo().is_none());
+    // The real undo returns exactly the predicted Change.
+    let undone = r.undo().unwrap();
+    assert_eq!(undone, predicted);
+    // Redo preview mirrors it: the items come back and the current onAir is preserved.
+    let redo_doc = r.peek_redo().unwrap().clone();
+    assert_eq!(redo_doc.items, current.items);
+    let predicted = r.preview_redo().unwrap();
+    assert_eq!(predicted.kind, ChangeKind::Redo);
+    assert_eq!(predicted.inserted_items, added.inserted_items);
+    assert_eq!(r.redo().unwrap(), predicted);
+    assert_eq!(r.document().on_air, current.on_air);
+    // Remaps are predicted too, in the direction the step would apply them.
+    r.apply(Edit::Renumber(Renumber {
+        scope: RenumberScope::Show,
+        start: 10,
+        step: 10,
+        grouping: GroupNumbering::Continuous,
+    }))
+    .unwrap();
+    let predicted = r.preview_undo().unwrap();
+    assert_eq!(predicted.take_id_remap, [(10, 1), (20, 2)]);
+    assert_eq!(r.undo().unwrap(), predicted);
+    let predicted = r.preview_redo().unwrap();
+    assert_eq!(predicted.take_id_remap, [(1, 10), (2, 20)]);
+    assert_eq!(r.redo().unwrap(), predicted);
+}

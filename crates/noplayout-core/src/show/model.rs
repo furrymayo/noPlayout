@@ -312,6 +312,26 @@ impl Rundown {
     pub fn history_bytes(&self) -> usize {
         self.journal.undo_bytes()
     }
+    /// The snapshot `undo` would restore, without restoring it. It carries no `onAir`;
+    /// the real undo keeps the current value (ADR 0118 §4).
+    pub fn peek_undo(&self) -> Option<&Show> {
+        self.journal.peek_undo().map(|(show, _)| show)
+    }
+    /// The snapshot `redo` would restore, without restoring it.
+    pub fn peek_redo(&self) -> Option<&Show> {
+        self.journal.peek_redo().map(|(show, _)| show)
+    }
+    /// The exact `Change` the next `undo` would return, so the actor can refuse it first
+    /// (e.g. when `removed_items` names an on-air item).
+    pub fn preview_undo(&self) -> Option<Change> {
+        let (snapshot, remap) = self.journal.peek_undo()?;
+        Some(self.restore_change(snapshot, remap, ChangeKind::Undo))
+    }
+    /// The exact `Change` the next `redo` would return.
+    pub fn preview_redo(&self) -> Option<Change> {
+        let (snapshot, remap) = self.journal.peek_redo()?;
+        Some(self.restore_change(snapshot, remap, ChangeKind::Redo))
+    }
     pub fn undo(&mut self) -> Option<Change> {
         let (snapshot, remap) = self.journal.undo()?;
         Some(self.restore_edit(snapshot, remap, ChangeKind::Undo))
@@ -320,20 +340,17 @@ impl Rundown {
         let (snapshot, remap) = self.journal.redo()?;
         Some(self.restore_edit(snapshot, remap, ChangeKind::Redo))
     }
-    fn restore_edit(
-        &mut self,
-        snapshot: std::sync::Arc<Show>,
+    /// Pure: the `Change` restoring `snapshot` would produce. `restore_edit` returns exactly
+    /// this, so previews never disagree with the real step.
+    fn restore_change(
+        &self,
+        snapshot: &Show,
         take_id_remap: Vec<(u16, u16)>,
         kind: ChangeKind,
     ) -> Change {
-        let mut snapshot = std::sync::Arc::unwrap_or_clone(snapshot);
-        snapshot.on_air = self.document.on_air.take();
-        let diff = diff_items(&self.document, &snapshot);
-        self.document = snapshot;
-        self.revision += 1;
-        self.reindex();
+        let diff = diff_items(&self.document, snapshot);
         Change {
-            revision: self.revision,
+            revision: self.revision + 1,
             kind,
             affected_items: diff.affected,
             inserted_items: diff.inserted,
@@ -341,6 +358,20 @@ impl Rundown {
             order_changed: diff.order_changed,
             take_id_remap,
         }
+    }
+    fn restore_edit(
+        &mut self,
+        snapshot: std::sync::Arc<Show>,
+        take_id_remap: Vec<(u16, u16)>,
+        kind: ChangeKind,
+    ) -> Change {
+        let change = self.restore_change(&snapshot, take_id_remap, kind);
+        let mut snapshot = std::sync::Arc::unwrap_or_clone(snapshot);
+        snapshot.on_air = self.document.on_air.take();
+        self.document = snapshot;
+        self.revision = change.revision;
+        self.reindex();
+        change
     }
     /// Store an opaque file field supplied by the playout service, without executing or
     /// journalling anything. Subsequent undo/redo must not resurrect stale on-air data.
