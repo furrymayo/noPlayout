@@ -11,7 +11,9 @@ mod tests;
 
 use crate::time::TimeSource;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use state::{ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, Out};
+use state::{
+    ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, LayersView, Out,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -64,6 +66,16 @@ enum Msg {
     SlotClock(Option<crate::time::SlotClock>),
     Inspect(oneshot::Sender<ChannelView>),
     TrackOnAir(oneshot::Sender<()>),
+    /// The journal file follows the open show (ADR 0122 §4).
+    SetOnAirLog(Option<onair::OnAirLog>, oneshot::Sender<()>),
+    /// Cold-start restore accepted (ADR 0122 §5): rebuild from the journal's live instances.
+    Seed(
+        Vec<(
+            onair::RestoredInstance,
+            crate::recovery::ResolvedDeclaration,
+        )>,
+        oneshot::Sender<usize>,
+    ),
     Stop(oneshot::Sender<()>),
 }
 
@@ -154,16 +166,40 @@ impl ChannelHandle {
     pub(crate) async fn track_onair(&self) -> Result<(), BusError> {
         self.ask(Msg::TrackOnAir).await
     }
+
+    /// Seed the channel from its journal's live instances (cold-start restore accepted, ADR
+    /// 0122 §5). Recovery metadata comes from the engine's Library, as for a `Load`. Returns how
+    /// many instances the channel now holds from the seed.
+    pub async fn seed(&self, instances: Vec<onair::RestoredInstance>) -> Result<usize, BusError> {
+        let mut seeded = Vec::with_capacity(instances.len());
+        for i in instances {
+            let declaration = if let Some(library) = &self.library {
+                let library = library.clone();
+                let url = i.graphic_url.clone();
+                tokio::task::spawn_blocking(move || library.resolve_recovery(&url))
+                    .await
+                    .map_err(|e| CmdError::Recovery(e.to_string()))?
+                    .map_err(|e| CmdError::Recovery(e.to_string()))?
+            } else {
+                Default::default()
+            };
+            seeded.push((i, declaration));
+        }
+        self.ask(|r| Msg::Seed(seeded, r)).await
+    }
 }
 
 /// All channels of the engine.
 #[derive(Clone, Debug)]
 pub struct HostBus {
     counts: watch::Sender<BTreeMap<String, usize>>,
+    /// Every channel's [`LayersView`], republished by its actor on each committed change.
+    layers: watch::Sender<BTreeMap<String, LayersView>>,
     channels: Arc<RwLock<HashMap<String, ChannelHandle>>>,
     next_conn: Arc<AtomicU64>,
     time: TimeSource,
-    onair: Option<onair::OnAirLog>,
+    /// The current journal; a channel added later starts with it (ADR 0122 §4).
+    onair: Arc<RwLock<Option<onair::OnAirLog>>>,
     events: Option<mpsc::UnboundedSender<BusEvent>>,
     library: Option<crate::library::Library>,
 }
@@ -188,10 +224,11 @@ impl HostBus {
     ) -> Self {
         let bus = Self {
             counts: watch::channel(BTreeMap::new()).0,
+            layers: watch::channel(BTreeMap::new()).0,
             channels: Arc::new(RwLock::new(HashMap::new())),
             next_conn: Arc::new(AtomicU64::new(1)),
             time,
-            onair,
+            onair: Arc::new(RwLock::new(onair)),
             events,
             library,
         };
@@ -209,13 +246,19 @@ impl HostBus {
         }
         let (tx, rx) = mpsc::channel(1024);
         self.track_onair(id, Some(0));
+        let onair = self.onair.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let state = ChannelState::new(id, self.time.clone());
+        self.layers.send_modify(|m| {
+            m.insert(id.to_owned(), state.layers_view());
+        });
         tokio::spawn(
             Actor {
                 counts: self.counts.clone(),
-                state: ChannelState::new(id, self.time.clone()),
+                layers: self.layers.clone(),
+                state,
                 pages: HashMap::new(),
                 waiters: HashMap::new(),
-                onair: self.onair.clone(),
+                onair,
                 events: self.events.clone(),
             }
             .run(rx),
@@ -247,6 +290,29 @@ impl HostBus {
 
     pub(crate) fn onair_watch(&self) -> watch::Receiver<BTreeMap<String, usize>> {
         self.counts.subscribe()
+    }
+
+    /// Every channel's [`LayersView`] (ADR 0123 §13): republished on each committed change,
+    /// per page message or command, never per frame. A removed channel leaves the map.
+    pub fn layers_watch(&self) -> watch::Receiver<BTreeMap<String, LayersView>> {
+        self.layers.subscribe()
+    }
+
+    /// Point every channel actor (and every channel added later) at `log`, the open show's
+    /// journal (ADR 0122 §4). Applied through each actor's mailbox, so records already queued
+    /// land in the file they belong to. The caller guarantees empty air across a swap.
+    pub async fn set_onair_log(&self, log: Option<onair::OnAirLog>) {
+        *self.onair.write().unwrap_or_else(|p| p.into_inner()) = log.clone();
+        let handles: Vec<ChannelHandle> = self
+            .channels
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        for h in handles {
+            let _ = h.ask(|r| Msg::SetOnAirLog(log.clone(), r)).await;
+        }
     }
 
     /// Removed-but-held actors keep their journal, not a running-channel count.
@@ -322,6 +388,68 @@ impl HostBus {
     }
 }
 
+#[cfg(test)]
+impl HostBus {
+    /// Register an in-process page on `channel`, as `serve_socket` would from a WebSocket:
+    /// tests drive a fake graphic page without a socket. `Err(code)` is the refusal's close code.
+    pub(crate) async fn attach_page(
+        &self,
+        channel: &str,
+        loopback: bool,
+        reg: Register,
+    ) -> Result<PageLink, u16> {
+        let handle = self.channel(channel).ok_or(close::NO_CHANNEL)?;
+        let conn = self.next_conn.fetch_add(1, Ordering::Relaxed);
+        let (tx, mut rx) = mpsc::channel(PAGE_QUEUE);
+        let (reply, accepted) = oneshot::channel();
+        let msg = Msg::Register {
+            conn,
+            loopback,
+            reg,
+            tx,
+            reply,
+        };
+        if handle.tx.send(msg).await.is_err() {
+            return Err(close::NO_CHANNEL);
+        }
+        if !accepted.await.unwrap_or(false) {
+            return Err(match rx.recv().await {
+                Some(Outbound::Close(code, _)) => code,
+                _ => close::NO_CHANNEL,
+            });
+        }
+        Ok(PageLink { conn, rx, handle })
+    }
+}
+
+/// A test page's end of the host protocol (see [`HostBus::attach_page`]).
+#[cfg(test)]
+pub(crate) struct PageLink {
+    conn: ConnId,
+    rx: mpsc::Receiver<Outbound>,
+    handle: ChannelHandle,
+}
+
+#[cfg(test)]
+impl PageLink {
+    /// The next engine → page message; `Err(code)` when the actor closed the page; `None`
+    /// when the actor is gone.
+    pub(crate) async fn recv(&mut self) -> Option<Result<HostDown, u16>> {
+        match self.rx.recv().await? {
+            Outbound::Down(text) => {
+                Some(serde_json::from_str::<HostDown>(&text).map_err(|_| close::BAD_REGISTER))
+            }
+            Outbound::Close(code, _) => Some(Err(code)),
+        }
+    }
+    pub(crate) async fn send(&self, msg: HostUp) {
+        let _ = self.handle.tx.send(Msg::Up(self.conn, msg)).await;
+    }
+    pub(crate) async fn gone(self) {
+        let _ = self.handle.tx.send(Msg::Gone(self.conn)).await;
+    }
+}
+
 async fn close_socket(mut socket: WebSocket, code: u16, reason: &str) {
     let _ = socket
         .send(Message::Close(Some(CloseFrame {
@@ -333,6 +461,7 @@ async fn close_socket(mut socket: WebSocket, code: u16, reason: &str) {
 
 struct Actor {
     counts: watch::Sender<BTreeMap<String, usize>>,
+    layers: watch::Sender<BTreeMap<String, LayersView>>,
     state: ChannelState,
     pages: HashMap<ConnId, mpsc::Sender<Outbound>>,
     waiters: HashMap<u64, oneshot::Sender<PageResult>>,
@@ -353,6 +482,10 @@ impl Actor {
                         for (_, page) in self.pages.drain() {
                             let _ = page.try_send(Outbound::Close(close::NO_CHANNEL, "unknown channel".into()));
                         }
+                        let channel = self.state.channel().to_owned();
+                        self.layers.send_modify(|m| {
+                            m.remove(&channel);
+                        });
                         let _ = reply.send(());
                         break;
                     }
@@ -446,9 +579,22 @@ impl Actor {
                 self.counts.send_modify(|counts| {
                     counts.insert(self.state.channel().into(), self.state.onair_count());
                 });
+                let view = self.state.layers_view();
+                self.layers.send_modify(|m| {
+                    m.insert(self.state.channel().into(), view);
+                });
                 let _ = reply.send(());
             }
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
+            Msg::SetOnAirLog(log, reply) => {
+                self.onair = log;
+                let _ = reply.send(());
+            }
+            Msg::Seed(instances, reply) => {
+                let out = self.state.seed(instances);
+                self.apply(out);
+                let _ = reply.send(self.state.instances().len());
+            }
             Msg::Inspect(reply) => {
                 let now = std::time::Instant::now();
                 let _ = reply.send(ChannelView {
@@ -498,6 +644,20 @@ impl Actor {
                 false
             }
         });
+        // The playout mirror (ADR 0123 §13): same point, same cadence, only when it changed.
+        let view = self.state.layers_view();
+        self.layers
+            .send_if_modified(|m| match m.get_mut(self.state.channel()) {
+                Some(old) if *old == view => false,
+                Some(old) => {
+                    *old = view;
+                    true
+                }
+                None => {
+                    m.insert(self.state.channel().to_owned(), view);
+                    true
+                }
+            });
         if let Some(log) = &self.onair {
             for r in out.log {
                 log.append(r);

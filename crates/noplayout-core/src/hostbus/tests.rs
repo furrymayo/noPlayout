@@ -962,3 +962,315 @@ fn an_inconsistent_beat_progress_pair_is_stored_as_neither() {
         assert_eq!(stored(applied, accepted, outstanding), None, "{why}");
     }
 }
+
+// ---- M4-D1: seeding a channel from its journal (cold-start restore, ADR 0122 §5) ----
+
+/// A journal as `onair::read` returns it: one on-air instance at step 1 whose data an
+/// `updateAction` and an `addPoints` custom action changed, plus a cued preload.
+fn restored(channel: &str) -> Vec<onair::RestoredInstance> {
+    let ts = TimeSource::with_run("old-run".into()).now();
+    let entry = |seq: u64, method: Method, params: serde_json::Value| JournalEntry {
+        seq,
+        ts: ts.clone(),
+        method,
+        params,
+        quarantined: false,
+        replay: None,
+    };
+    let result = |seq: u64, status_code: u16, step: Option<u64>| PageResult {
+        seq,
+        instance_id: "inst-a".into(),
+        generation: 3,
+        status_code,
+        status_message: None,
+        current_step: step,
+        payload: None,
+        replay: false,
+    };
+    vec![
+        onair::RestoredInstance {
+            channel: channel.into(),
+            instance_id: "inst-a".into(),
+            generation: 3,
+            layer: 10,
+            cued: false,
+            graphic_url: "/library/x/g.ograf.json".into(),
+            data_at_load: json!({"homeScore": 0, "name": "A"}),
+            render_characteristics: default_render_characteristics(),
+            load_seq: 4,
+            load_ts: ts.clone(),
+            journal: vec![
+                (
+                    entry(5, Method::PlayAction, json!({"delta": 1})),
+                    Some(result(5, 200, Some(0))),
+                ),
+                (
+                    entry(6, Method::UpdateAction, json!({"data": {"name": "B"}})),
+                    Some(result(6, 200, None)),
+                ),
+                (
+                    entry(
+                        7,
+                        Method::CustomAction,
+                        json!({"id": "addPoints", "payload": {"team": "home", "points": 2}}),
+                    ),
+                    Some(result(7, 200, None)),
+                ),
+                (
+                    entry(8, Method::PlayAction, json!({"delta": 1})),
+                    Some(result(8, 200, Some(1))),
+                ),
+                // R3-9: the last action before a clean engine stop resolved as a 504.
+                (
+                    entry(9, Method::UpdateAction, json!({"data": {"name": "C"}})),
+                    Some(PageResult {
+                        status_message: Some(LOST_MESSAGE.into()),
+                        ..result(9, LOST_STATUS, None)
+                    }),
+                ),
+            ],
+            checkpoint: None,
+        },
+        onair::RestoredInstance {
+            channel: channel.into(),
+            instance_id: "inst-cue".into(),
+            generation: 5,
+            layer: 11,
+            cued: true,
+            graphic_url: "/library/y/c.ograf.json".into(),
+            data_at_load: json!({}),
+            render_characteristics: default_render_characteristics(),
+            load_seq: 10,
+            load_ts: ts,
+            journal: vec![],
+            checkpoint: None,
+        },
+    ]
+}
+
+#[test]
+fn seeding_rebuilds_instances_steps_and_data_and_continues_the_seq_space() {
+    let mut s = ch();
+    let out = s.seed(
+        restored("1")
+            .into_iter()
+            .map(|i| (i, crate::recovery::ResolvedDeclaration::default()))
+            .collect(),
+    );
+    assert!(
+        out.sends.is_empty(),
+        "no page registered: nothing to resync"
+    );
+    assert!(out.log.is_empty(), "the records are already in the file");
+    let v = s.instances();
+    assert_eq!(v.len(), 2);
+    let a = v.iter().find(|i| i.layer == 10).unwrap();
+    assert_eq!(
+        (a.phase, a.current_step, a.at_end),
+        (Phase::Loaded, Some(1), false)
+    );
+    assert_eq!(
+        a.journal_len, 5,
+        "the 504-resolved action is kept for replay (R3-9)"
+    );
+    assert_eq!(a.pending, 0);
+    assert_eq!(a.data, json!({"homeScore": 0, "name": "C"}));
+    assert!(v.iter().any(|i| i.cued && i.layer == 11));
+    assert_eq!(s.last_seq(), 10);
+    assert_eq!(s.onair_count(), 1);
+    // New work continues after the journal's seqs, with a generation past the seeded ones.
+    let d = load(&mut s, 12);
+    assert_eq!(d.seq, 11);
+    assert!(d.generation > 5);
+    // The snapshot a late page gets carries the whole seeded journal, 504 entry included.
+    let snap = s.snapshot();
+    assert_eq!(snap.layers.len(), 2);
+    let layer10 = snap.layers.iter().find(|l| l.layer == 10).unwrap();
+    assert_eq!(
+        layer10.journal.iter().map(|e| e.seq).collect::<Vec<_>>(),
+        vec![5, 6, 7, 8, 9]
+    );
+    assert_eq!(snap.cued.as_ref().unwrap().layer, 11);
+}
+
+#[test]
+fn seeding_resyncs_every_registered_page_with_a_snapshot_and_treats_their_results_as_replay() {
+    let mut s = ch();
+    active(&mut s, 1);
+    s.register(7, false, &reg(Role::WebFill, None, None))
+        .unwrap();
+    // Something already on the layer the journal uses: it is retired like a load would.
+    let old = load(&mut s, 10);
+    let out = s.seed(
+        restored("1")
+            .into_iter()
+            .map(|i| (i, crate::recovery::ResolvedDeclaration::default()))
+            .collect(),
+    );
+    assert!(out.log.iter().any(
+        |r| matches!(r, OnAirRecord::Dispose { instance_id, .. } if *instance_id == old.instance_id)
+    ));
+    let snapshots: Vec<ConnId> = out
+        .sends
+        .iter()
+        .filter_map(|(c, m)| matches!(m, HostDown::Snapshot(_)).then_some(*c))
+        .collect();
+    assert_eq!(snapshots, vec![1, 7]);
+    let HostDown::Snapshot(snap) = &out.sends[0].1 else {
+        panic!()
+    };
+    assert_eq!(snap.last_seq, s.last_seq());
+    assert_eq!(snap.layers.len(), 1, "the retired instance is gone");
+    // The authoritative page's results for seeded seqs are replay: never committed again.
+    let d = Dispatched {
+        seq: 8,
+        instance_id: "inst-a".into(),
+        generation: 3,
+        slot: None,
+    };
+    let out = s.page(1, result(&d, 8, Some(1)));
+    assert!(out.results.is_empty() && out.log.is_empty());
+    assert_eq!(s.counters.replay_divergence, 0);
+    assert_eq!(s.counters.dropped_results, 0);
+    // A live action after the seed commits normally.
+    let p = play(&mut s, 10);
+    let out = s.page(1, result(&d, p, Some(0)));
+    assert_eq!(out.results.len(), 1);
+    assert_eq!(
+        s.instances()
+            .iter()
+            .find(|i| i.layer == 10)
+            .unwrap()
+            .current_step,
+        Some(0)
+    );
+}
+
+#[test]
+fn layers_view_names_every_occupancy_with_its_committed_step_and_phase() {
+    let mut s = ch();
+    assert_eq!(s.layers_view().active, false);
+    active(&mut s, 1);
+    let d = load(&mut s, 10);
+    s.dispatch(Command::Load {
+        layer: 20,
+        graphic_url: "/library/y/c.ograf.json".into(),
+        data: None,
+        cued: true,
+    })
+    .unwrap();
+    let v = s.layers_view();
+    assert!(v.active);
+    assert_eq!(v.last_seq, 2);
+    assert_eq!(v.instances.len(), 2);
+    let on10 = v.instances.iter().find(|i| i.layer == 10).unwrap();
+    assert_eq!(
+        (on10.cued, on10.phase, on10.current_step, on10.journal_len),
+        (false, Phase::Loading, None, 0)
+    );
+    assert!(v.instances.iter().any(|i| i.cued && i.layer == 20));
+    s.page(1, result(&d, d.seq, None));
+    let p = play(&mut s, 10);
+    s.page(1, result(&d, p, Some(0)));
+    let v = s.layers_view();
+    let on10 = v.instances.iter().find(|i| i.layer == 10).unwrap();
+    assert_eq!(
+        (
+            on10.phase,
+            on10.current_step,
+            on10.journal_len,
+            on10.generation
+        ),
+        (Phase::Loaded, Some(0), 1, d.generation)
+    );
+    assert_eq!(on10.instance_id, d.instance_id);
+    assert_eq!(on10.graphic_url, "/library/x/g.ograf.json");
+}
+
+/// Actor level: the journal follows `set_onair_log` (and reaches a channel added later), the
+/// playout mirror is a watch that moves on dispatch and commit, and an in-process page sees
+/// the same Snapshot/Action stream a socket page would.
+#[tokio::test(flavor = "multi_thread")]
+async fn bus_swaps_the_journal_publishes_layers_and_serves_in_process_pages() {
+    let dir = std::env::temp_dir().join(format!("np-bus-{}", crate::new_token()));
+    let bus = super::HostBus::start(&["1"], TimeSource::new(), None, None);
+    let mut layers = bus.layers_watch();
+    assert_eq!(layers.borrow().keys().collect::<Vec<_>>(), vec!["1"]);
+    // Journal A, then a command on channel 1 and a channel added afterwards.
+    let (log_a, thread_a) = onair::OnAirLog::open(dir.join("a.onair.jsonl")).unwrap();
+    bus.set_onair_log(Some(log_a)).await;
+    let ch1 = bus.channel("1").unwrap();
+    let inc = ch1.new_incarnation("tok".into()).await.unwrap();
+    ch1.promote(inc).await;
+    let mut page = bus
+        .attach_page("1", true, reg(Role::Program, Some(inc), Some("tok")))
+        .await
+        .unwrap();
+    assert!(matches!(page.recv().await, Some(Ok(HostDown::Snapshot(_)))));
+    let (d, rx) = ch1
+        .command(Command::Load {
+            layer: 10,
+            graphic_url: "/library/x/g.ograf.json".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    let Some(Ok(HostDown::Action(a))) = page.recv().await else {
+        panic!("the page gets the load")
+    };
+    assert_eq!((a.seq, a.method), (d.seq, Method::Load));
+    layers.changed().await.unwrap();
+    let v = layers.borrow()["1"].clone();
+    assert!(v.active);
+    assert_eq!(v.instances.len(), 1);
+    assert_eq!(v.instances[0].phase, Phase::Loading);
+    page.send(result(&d, d.seq, None)).await;
+    assert_eq!(rx.await.unwrap().status_code, 200);
+    layers.changed().await.unwrap();
+    assert_eq!(layers.borrow()["1"].instances[0].phase, Phase::Loaded);
+    bus.add_channel("2");
+    let (log_b, thread_b) = onair::OnAirLog::open(dir.join("b.onair.jsonl")).unwrap();
+    bus.set_onair_log(Some(log_b)).await;
+    bus.channel("2")
+        .unwrap()
+        .command(Command::Load {
+            layer: 1,
+            graphic_url: "u".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    bus.add_channel("3");
+    bus.channel("3")
+        .unwrap()
+        .command(Command::Load {
+            layer: 1,
+            graphic_url: "u".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    // Removing a channel takes it out of the layers map; the page is closed.
+    assert!(bus.remove_channel("3").await);
+    page.gone().await;
+    drop(bus);
+    drop(ch1);
+    thread_a.join().unwrap();
+    thread_b.join().unwrap();
+    let a = onair::read(&dir.join("a.onair.jsonl")).unwrap();
+    let b = onair::read(&dir.join("b.onair.jsonl")).unwrap();
+    assert_eq!(
+        a.iter().map(|i| i.channel.as_str()).collect::<Vec<_>>(),
+        vec!["1"]
+    );
+    assert_eq!(
+        b.iter().map(|i| i.channel.as_str()).collect::<Vec<_>>(),
+        vec!["2", "3"],
+        "a channel added after the swap journals to the new file"
+    );
+    assert!(!layers.borrow().contains_key("3"));
+    let _ = std::fs::remove_dir_all(dir);
+}
