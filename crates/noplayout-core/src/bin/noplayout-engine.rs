@@ -26,14 +26,17 @@ const USAGE: &str =
 
 #[derive(Debug)]
 enum Mode {
-    Run { port: u16 },
+    /// `port` is `Some` only when `--port` was given: that selects harness mode (ADR 0121 §8).
+    Run {
+        port: Option<u16>,
+    },
     SelfTest,
     Version,
     Ctl(Vec<String>),
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Mode, String> {
-    let mut port = DEFAULT_PORT;
+    let mut port = None;
     let mut self_test = false;
     let mut it = args.into_iter().peekable();
     if it.peek().is_some_and(|a| a == "ctl") {
@@ -45,7 +48,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Mode, String> {
             "--version" | "-V" => return Ok(Mode::Version),
             "--port" => {
                 let v = it.next().ok_or("--port needs a value")?;
-                port = v.parse().map_err(|_| format!("--port {v}: not a port"))?;
+                port = Some(v.parse().map_err(|_| format!("--port {v}: not a port"))?);
             }
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
@@ -160,7 +163,7 @@ async fn self_test() -> ExitCode {
     }
 }
 
-async fn run(port: u16) -> anyhow::Result<ExitCode> {
+async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let data = paths::data_dir()?;
     let mut lock = match InstanceLock::acquire(&data) {
         Ok(lock) => lock,
@@ -172,10 +175,17 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     };
     let _log_guard = logging::init(&paths::log_dir(&data), "engine")?;
 
-    let harness = channels::harness_mode();
+    // ADR 0121 §6/§8: any parser input in the environment, or an explicit `--port`, selects
+    // harness mode (the kit scripts pass only `--port`).
+    let harness = channels::harness_mode() || port.is_some();
     // ADR 0121: ordinary renderer origins never follow the rebindable public listener.
     // Harness mode retains M2's original single loopback origin and CLI port.
-    let listener = http::bind(if harness { port } else { 0 }).await?;
+    let listener = http::bind(if harness {
+        port.unwrap_or(DEFAULT_PORT)
+    } else {
+        0
+    })
+    .await?;
     let bound = listener.local_addr()?;
     if harness {
         lock.record(bound.port())?;
@@ -220,10 +230,11 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
     let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
     let monitor = noplayout_core::monitor::Hub::new();
+    let ui_token = std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty());
     let state = Arc::new(ApiState {
         library: Some(library),
         health: health.clone(),
-        ui_token: std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty()),
+        ui_token: ui_token.clone(),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: paths::host_dir(),
@@ -264,7 +275,9 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
             }
         }
         let adapter = ManagerChannelOps::new(manager.clone()).await?;
-        let (http, publisher) = http::RebindableServer::new();
+        // The gate lets the app and monitor WebSocket present the launch token from loopback
+        // in place of the document's access token (ADR 0115).
+        let (http, publisher) = http::RebindableServer::with_ui_token(ui_token.clone());
         let (handle, report) = SettingsStore::open_in_mode(
             data.clone(),
             Arc::new(settings::fs::RealFs),
@@ -397,15 +410,28 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
+    /// R1-2: an explicit `--port` is a harness override, so it must be told apart from the
+    /// default port (`scripts/dev-check-fixtures.sh`, `dev-oracle-run.sh` and
+    /// `m1-timing.command` set none of the harness variables and pass only `--port`).
     #[test]
     fn parses_modes() {
         assert!(matches!(
             parse_args(args(&[])),
-            Ok(Mode::Run { port: DEFAULT_PORT })
+            Ok(Mode::Run { port: None })
         ));
         assert!(matches!(
             parse_args(args(&["--port", "9001"])),
-            Ok(Mode::Run { port: 9001 })
+            Ok(Mode::Run { port: Some(9001) })
+        ));
+        assert!(matches!(
+            parse_args(args(&["--port", "0"])),
+            Ok(Mode::Run { port: Some(0) })
+        ));
+        assert!(matches!(
+            parse_args(args(&["--port", &DEFAULT_PORT.to_string()])),
+            Ok(Mode::Run {
+                port: Some(DEFAULT_PORT)
+            })
         ));
         assert!(matches!(
             parse_args(args(&["--self-test"])),

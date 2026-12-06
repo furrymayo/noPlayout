@@ -98,13 +98,21 @@ old port; rollback closes the candidate and retains the old listener. After comm
 stays available for two seconds. Existing requests are separate axum connection tasks.
 
 Anyone/LAN bind the IPv4 wildcard; localhost acquires both IPv4 and IPv6 loopback listeners as one
-set. LAN permits RFC1918, unique-local IPv6, link-local and loopback peers, including mapped IPv4,
-not public/unspecified/multicast addresses. Scope/token middleware wraps the whole merged router.
-User routes accept an optional Bearer token or `token` query parameter, otherwise 401. Internal
-control and host-protocol routes retain their independent loopback/launch-authority checks; a user
-token never grants shutdown authority. Every non-loopback state-changing request logs its source
-and method, never its body, query string, or token. The existing legacy output-control handlers
-retain their stricter launch-token checks until integration deliberately changes those callers.
+set. On a host without IPv6 (`AddrNotAvailable` or `Unsupported` on `::1`) the scope still binds
+on IPv4 loopback alone with a logged warning; any other `::1` failure, or an IPv4 failure, fails
+the set. LAN permits RFC1918, unique-local IPv6, link-local and loopback peers, including mapped
+IPv4, not public/unspecified/multicast addresses. Scope/token middleware wraps the whole merged
+router. User routes accept an optional Bearer token or `token` query parameter, otherwise 401.
+The gate also knows the per-launch UI token: from a loopback peer only, `x-noplayout-token` or
+`?token=` equal to that token satisfies the access-token check, so the app (which discovers the
+engine through the instance lock and cannot read the document's token) and the browser monitor
+WebSocket (one `token` query key, ADR 0093) work with a user token set. A LAN peer presenting the
+launch token is refused. Internal control and host-protocol routes retain their independent
+loopback/launch-authority checks; a user token never grants shutdown authority or any
+`/api/v1/internal/*` route, and the monitor route still applies its own launch-token check after
+the gate. Every non-loopback state-changing request logs its source and method, never its body,
+query string, or token. The existing legacy output-control handlers retain their stricter
+launch-token checks until integration deliberately changes those callers.
 
 On the same port, Anyone↔LAN/token changes reuse the accept sockets and reversibly update policy.
 A wildcard↔loopback scope change overlaps the same OS bind: acquiring both simultaneously is not

@@ -39,6 +39,21 @@ public rebind with old port closed, unchanged child PIDs, then successful patter
 two channel-2 monitor JPEGs. The inherited real harness smoke also passed, including Reapply
 preserving all six child PIDs. These are local functional checks, not timing/mini acceptance.
 
+**F1 fixes (round-1 review, settings/HTTP/channels):** a failed output restore no longer retires
+a live channel: a reconfigure during an output back-off is refused as "restarting" and a live
+output that nacks the restore (no NDI runtime) keeps the channel on its old spec; typed
+configure outcomes replace message matching (ADR 0120 §5–6). A committed held removal journals
+its disposes. Faults, superseded-incarnation kills and `NdiCheckAgain` go straight to the
+channel's supervisor instead of queuing behind lifecycle steps (ADR 0119 §1). `ChannelOpError`
+carries a `kind`; refusals log at info; not-running errors say `Channel {id}`; a rename-only
+reconfigure keeps NDI stats. Settings startup never moves or overwrites the operator's file for
+a resource failure and keeps going when `rejected/` cannot be written (ADR 0116); Reapply with
+nothing to do keeps the revision; a slot swap plans adds before removes; removing an on-air
+channel needs the 428 confirmation (wording pending Usopp); `--port` alone selects harness mode
+(ADR 0121 §6/§8); the public gate accepts the launch token from loopback so the app and monitor
+WebSocket work with an access token set (ADR 0115); "This computer only" survives a host without
+IPv6. Left for later: R3-3 (PR #13 reconciliation), R3-4 (mini S7a), R3-8/9, R1-8, R1-11.
+
 Remaining: real RossTalk and settings events are `TODO(M4-D)`; Health presentation is
 `TODO(M4-E)`; show persistence/service retains `TODO(M4-B)`. Playout, APIs, UI, preview browser
 and the mini acceptance runs are later packages. I1 does not complete M4.

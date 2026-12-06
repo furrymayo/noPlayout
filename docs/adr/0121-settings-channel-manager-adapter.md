@@ -47,8 +47,10 @@ the saved document then differs from the running process set.
 6. Harness detection uses one `channels::HARNESS_ENV_NAMES` list next to the unchanged M2 parser:
    `NOPLAYOUT_CHANNELS`, `NOPLAYOUT_RATE`, `NOPLAYOUT_NDI`, `NOPLAYOUT_NDI_NAME`,
    `NOPLAYOUT_NDI_LAYOUT`, `NOPLAYOUT_NDI_FILL`. Presence, including empty/non-Unicode values,
-   selects harness mode. A unit test records every actual delegated parser read and compares the
-   complete set with the list. The SIZE parser on PR #13 is deliberately not merged here; its
+   selects harness mode, and so does an explicit `--port` on the command line (the kit scripts
+   `dev-check-fixtures.sh`, `dev-oracle-run.sh` and `m1-timing.command` set none of the names
+   and pass only `--port`). A unit test records every actual delegated parser read and compares
+   the complete set with the list. The SIZE parser on PR #13 is deliberately not merged here; its
    reconciliation must extend the list when that parser lands.
 7. Ordinary launches open the settings store in the data directory and apply its recovered
    document to `EngineResources` with `ManagerChannelOps`. The public listener is the existing
@@ -65,8 +67,9 @@ the saved document then differs from the running process set.
    persistence or resource changes, even with restart confirmation. Unchanged sections can be
    saved normally. Messages: "Channels are set by the test harness for this run." and
    "Remote control is set by the test harness for this run." A startup record says
-   `channels from environment (harness mode)`. `--port` is a harness override only; ordinary
-   launches take the port from settings, including first-run defaults.
+   `channels from environment (harness mode)`. `--port` is a harness override only, and giving
+   it selects harness mode by itself (`harness_mode() || port.is_some()`); ordinary launches
+   take the port from settings, including first-run defaults.
 9. The merged settings routes are installed on the public listener, under its existing policy;
    harness routes use the original loopback test surface. A one-time settings-handle slot lets
    harness host routes serve before recovery: settings requests return 503 until published,
