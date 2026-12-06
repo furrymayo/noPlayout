@@ -26,8 +26,11 @@ use crate::show::{Change, ChangeKind, Edit, GraphicRef, Rundown, RundownItem, Sh
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// The actor's timers run on tokio's clock: identical to the system clock at runtime, and
+// controllable in paused-time tests (a std `Instant` would let real load fire a debounce early).
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 /// Autosave: this long after the last committed edit (ADR 0122 §2).
@@ -439,7 +442,7 @@ impl Actor {
                     if changed.is_err() { break; }
                     self.sync_layers();
                 }
-                _ = tokio::time::sleep_until(deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(3600)).into()), if deadline.is_some() => {
+                _ = tokio::time::sleep_until(deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(3600))), if deadline.is_some() => {
                     self.tick().await;
                     self.sync_layers();
                 }
