@@ -80,9 +80,11 @@ and its channels by slot (ADR 0108), so the listener is a map from that grammar 
    where the HTTP port's access scope binds (§2.12): "This computer only" → `127.0.0.1`;
    anyone or LAN → all interfaces (IPv4; IPv6 loopback is not bound), with LAN peers checked
    per connection and per datagram through `Scope::allows` and refused connections closed at
-   once. At most 16 concurrent TCP clients: the 17th is accepted and closed, logged. No idle
-   timeout. Reconnect churn is logged at most once per minute per peer IP, with the count of
-   connections not logged. Both sockets are
+   once. At most 16 concurrent TCP clients: the 17th is accepted and closed, logged like
+   reconnect churn. No idle timeout. Reconnect churn (admitted connections, scope refusals and
+   cap refusals) is logged at most once per minute per peer IP, with the count of connections
+   not logged; the churn table remembers at most 1024 peer IPs, the oldest evicted first, so a
+   spoofed-source UDP flood cannot grow it. Both sockets are
    acquired or neither: a UDP bind failure leaves no TCP listener behind. The acceptor owns its
    connections (a `JoinSet`): stopping a listener closes every client it accepted and releases
    their slots, so "RossTalk off", a port change, a scope tightening and shutdown leave no

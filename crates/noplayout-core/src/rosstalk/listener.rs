@@ -181,18 +181,37 @@ impl RateLimit {
     }
 }
 
-/// Reconnect churn: one line per peer IP per window (§7), the suppressed count attached.
+/// Peer IPs the churn log remembers at most; beyond it the oldest entry goes (a spoofed-source
+/// UDP flood under LAN scope adds one entry per address inside the window, §7).
+pub const CHURN_LOG_MAX: usize = 1024;
+
+/// Reconnect churn: one line per peer IP per window (§7), the suppressed count attached. Used
+/// for scope refusals, client-cap refusals and admitted connections alike.
 #[derive(Default)]
 pub(super) struct ChurnLog {
     by_ip: HashMap<IpAddr, (Instant, u32)>,
 }
 
 impl ChurnLog {
+    /// Peer IPs currently remembered (tests).
+    pub(super) fn len(&self) -> usize {
+        self.by_ip.len()
+    }
+
     /// `Some(n)`: log now, `n` connections from this IP were not logged since the last line.
     pub(super) fn connected(&mut self, ip: IpAddr, now: Instant) -> Option<u32> {
-        if self.by_ip.len() > 256 {
+        if self.by_ip.len() >= CHURN_LOG_MAX && !self.by_ip.contains_key(&ip) {
             self.by_ip
                 .retain(|_, (at, _)| now.saturating_duration_since(*at) < LOG_WINDOW);
+            if self.by_ip.len() >= CHURN_LOG_MAX
+                && let Some(oldest) = self
+                    .by_ip
+                    .iter()
+                    .min_by_key(|(_, (at, _))| *at)
+                    .map(|(ip, _)| *ip)
+            {
+                self.by_ip.remove(&oldest);
+            }
         }
         match self.by_ip.get_mut(&ip) {
             Some((at, suppressed)) if now.saturating_duration_since(*at) < LOG_WINDOW => {
@@ -570,7 +589,10 @@ async fn accept_loop(
             continue;
         }
         let Some(slot) = stats.admit() else {
-            tracing::warn!(%peer, max = MAX_TCP_CLIENTS, "RossTalk client limit reached; connection closed");
+            // Companion reconnects every 2 s: one line per minute per IP, like churn.
+            if let Some(n) = churn.connected(peer.ip(), Instant::now()) {
+                tracing::warn!(%peer, max = MAX_TCP_CLIENTS, suppressed = n, "RossTalk client limit reached; connection closed");
+            }
             drop(stream);
             continue;
         };

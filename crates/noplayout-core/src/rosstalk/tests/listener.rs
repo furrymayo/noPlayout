@@ -544,3 +544,30 @@ fn reconnect_churn_logs_once_per_peer_ip_per_minute_with_the_suppressed_count() 
     assert_eq!(churn.connected(a, t0 + LOG_WINDOW), Some(20));
     assert_eq!(churn.connected(b, t0 + LOG_WINDOW), Some(0));
 }
+
+/// Review R-R finding 7: a spoofed-source UDP flood adds one entry per address inside the
+/// window; the map is capped, the oldest entry evicted.
+#[test]
+fn reconnect_churn_log_is_capped_under_a_flood_of_distinct_addresses() {
+    let t0 = Instant::now();
+    let mut churn = ChurnLog::default();
+    for i in 0u32..5000 {
+        let ip = std::net::Ipv4Addr::from(0x0b00_0000 + i);
+        assert_eq!(
+            churn.connected(ip.into(), t0 + Duration::from_millis(u64::from(i))),
+            Some(0)
+        );
+    }
+    assert!(
+        churn.len() <= CHURN_LOG_MAX,
+        "{} entries, cap {CHURN_LOG_MAX}",
+        churn.len()
+    );
+    assert_eq!(CHURN_LOG_MAX, 1024);
+    // The newest entries survived: a repeat from the last address is still suppressed.
+    let last = std::net::Ipv4Addr::from(0x0b00_0000 + 4999);
+    assert_eq!(
+        churn.connected(last.into(), t0 + Duration::from_secs(6)),
+        None
+    );
+}
