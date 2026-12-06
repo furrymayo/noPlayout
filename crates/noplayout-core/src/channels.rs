@@ -174,35 +174,61 @@ enum Msg {
     Restart(ChannelSpec, Reply<()>),
     Count(String, Reply<usize>),
     Specs(Reply<Vec<ChannelSpec>>),
-    Output(String, noplayout_proto::Down, Reply<()>),
-    Fault(crate::ctl::Fault, Reply<()>),
-    KillIncarnation(String, u64, Reply<()>),
     Shutdown(Reply<()>),
 }
 
+/// Channel id → (display name, the running supervisor task's command sender). Written by the
+/// actor whenever a supervisor starts or stops; read by the direct paths (R3-6, ADR 0119 §1).
+type Senders = std::sync::Arc<std::sync::RwLock<BTreeMap<String, (String, mpsc::Sender<RunCmd>)>>>;
+
 /// One actor serializes settings steps across all channels. Supervisor tasks keep detecting
-/// and recovering failures while another channel is starting/stopping/configuring.
+/// and recovering failures while another channel is starting/stopping/configuring. Faults,
+/// superseded-incarnation kills and output messages go straight to the supervisor task.
 #[derive(Clone)]
 pub struct ChannelManager {
     tx: mpsc::Sender<Msg>,
     held: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
     counts: tokio::sync::watch::Receiver<BTreeMap<String, usize>>,
+    senders: Senders,
 }
 impl ChannelManager {
     pub fn start(context: Context) -> Self {
         let counts = context.bus.onair_watch();
         let held = std::sync::Arc::new(std::sync::Mutex::new(BTreeSet::new()));
+        let senders = Senders::default();
         let (tx, rx) = mpsc::channel(32);
         tokio::spawn(
             Manager {
                 held: held.clone(),
+                senders: senders.clone(),
                 context,
                 running: BTreeMap::new(),
                 owned: BTreeSet::new(),
             }
             .run(rx),
         );
-        Self { tx, counts, held }
+        Self {
+            tx,
+            counts,
+            held,
+            senders,
+        }
+    }
+    /// The running supervisor of `id`, if any; bypasses the lifecycle actor.
+    fn supervisor(&self, id: &str) -> Option<(String, mpsc::Sender<RunCmd>)> {
+        self.senders
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(id)
+            .cloned()
+    }
+    fn not_running(id: &str, operation: &str) -> ChannelOpError {
+        ChannelOpError::new(
+            ChannelOpErrorKind::NotRunning,
+            &slot_name(id),
+            operation,
+            "the channel is not running",
+        )
     }
     async fn ask<T>(&self, f: impl FnOnce(Reply<T>) -> Msg) -> Result<T, ChannelOpError> {
         let (tx, rx) = oneshot::channel();
@@ -253,14 +279,47 @@ impl ChannelManager {
     pub async fn specs(&self) -> Result<Vec<ChannelSpec>, ChannelOpError> {
         self.ask(Msg::Specs).await
     }
+    /// Forward one control message to the channel's output (M2: `NdiCheckAgain`), straight to
+    /// its supervisor; the reply is the supervisor's, not a lifecycle step's.
     pub async fn send_output(&self, id: &str, msg: noplayout_proto::Down) -> OpResult {
-        self.ask(|r| Msg::Output(id.into(), msg, r)).await
+        const OPERATION: &str = "contacting the output";
+        let Some((name, tx)) = self.supervisor(id) else {
+            return Err(Self::not_running(id, OPERATION));
+        };
+        let (reply, rx) = oneshot::channel();
+        tx.send(RunCmd::Output(msg, reply))
+            .await
+            .map_err(|_| Self::not_running(id, OPERATION))?;
+        rx.await
+            .map_err(|_| Self::not_running(id, OPERATION))?
+            .map_err(|e| ChannelOpError::new(ChannelOpErrorKind::Failed, &name, OPERATION, e))
     }
+    /// Hand a dev-control fault to its channel's supervisor and return at once.
     pub async fn fault(&self, f: crate::ctl::Fault) -> OpResult {
-        self.ask(|r| Msg::Fault(f, r)).await
+        use crate::ctl::Fault;
+        let id = match &f {
+            Fault::KillRenderer { channel }
+            | Fault::KillOutput { channel }
+            | Fault::Hang { channel, .. }
+            | Fault::HangUi { channel, .. } => channel.clone(),
+        };
+        let Some((_, tx)) = self.supervisor(&id) else {
+            return Err(Self::not_running(&id, "injecting a fault"));
+        };
+        tx.send(RunCmd::Fault(f))
+            .await
+            .map_err(|_| Self::not_running(&id, "injecting a fault"))
     }
+    /// A superseded incarnation tried to register (§2.14): have its supervisor kill it. A
+    /// channel that is not running has no renderer to kill.
     pub async fn kill_incarnation(&self, id: &str, inc: u64) -> OpResult {
-        self.ask(|r| Msg::KillIncarnation(id.into(), inc, r)).await
+        let Some((_, tx)) = self.supervisor(id) else {
+            tracing::debug!(channel = %id, inc, "superseded incarnation of a channel that is not running");
+            return Ok(());
+        };
+        tx.send(RunCmd::Kill(inc))
+            .await
+            .map_err(|_| Self::not_running(id, "killing a superseded renderer"))
     }
     pub async fn shutdown(&self) -> OpResult {
         self.ask(Msg::Shutdown).await
@@ -319,11 +378,21 @@ async fn run_supervisor(mut sup: Supervisor, mut rx: mpsc::Receiver<RunCmd>) {
 struct Manager {
     context: Context,
     held: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
+    senders: Senders,
     running: BTreeMap<String, Running>,
     // Includes bus actors retained after failed settings undo, even with no running process.
     owned: BTreeSet<String>,
 }
 impl Manager {
+    /// Publish the running supervisors for the direct paths; call after every change to
+    /// `running` (at most four entries).
+    fn track(&self) {
+        *self.senders.write().unwrap_or_else(|p| p.into_inner()) = self
+            .running
+            .iter()
+            .map(|(id, r)| (id.clone(), (r.spec.name.clone(), r.tx.clone())))
+            .collect();
+    }
     async fn run(mut self, mut rx: mpsc::Receiver<Msg>) {
         while let Some(msg) = rx.recv().await {
             match msg {
@@ -380,41 +449,6 @@ impl Manager {
                 Msg::Specs(r) => {
                     let _ = r.send(Ok(self.running.values().map(|r| r.spec.clone()).collect()));
                 }
-                Msg::Output(id, m, r) => {
-                    let result = async {
-                        let ch = self.get(&id)?;
-                        let (tx, rx) = oneshot::channel();
-                        ch.tx
-                            .send(RunCmd::Output(m, tx))
-                            .await
-                            .map_err(|_| ChannelOpError::stopped())?;
-                        rx.await
-                            .map_err(|_| ChannelOpError::stopped())?
-                            .map_err(|e| {
-                                ChannelOpError::new(
-                                    ChannelOpErrorKind::Failed,
-                                    &ch.spec.name,
-                                    "contacting the output",
-                                    e,
-                                )
-                            })
-                    }
-                    .await;
-                    let _ = r.send(result);
-                }
-                Msg::Fault(f, r) => {
-                    let id = match &f {
-                        crate::ctl::Fault::KillRenderer { channel }
-                        | crate::ctl::Fault::KillOutput { channel }
-                        | crate::ctl::Fault::Hang { channel, .. }
-                        | crate::ctl::Fault::HangUi { channel, .. } => channel.clone(),
-                    };
-                    let result = self.forward(&id, RunCmd::Fault(f)).await;
-                    let _ = r.send(result);
-                }
-                Msg::KillIncarnation(id, inc, r) => {
-                    let _ = r.send(self.forward(&id, RunCmd::Kill(inc)).await);
-                }
                 Msg::Shutdown(r) => {
                     self.stop_all().await;
                     let _ = r.send(Ok(()));
@@ -433,13 +467,6 @@ impl Manager {
                 "the channel is not running",
             )
         })
-    }
-    async fn forward(&self, id: &str, cmd: RunCmd) -> OpResult {
-        self.get(id)?
-            .tx
-            .send(cmd)
-            .await
-            .map_err(|_| ChannelOpError::stopped())
     }
     fn validate(&self, s: &ChannelSpec) -> OpResult {
         let reason = if !crate::channelspec::CHANNEL_IDS.contains(&s.id.as_str()) {
@@ -633,6 +660,7 @@ impl Manager {
         match self.launch(s).await {
             Ok(r) => {
                 self.running.insert(id, r);
+                self.track();
                 Ok(())
             }
             Err(e) => {
@@ -667,6 +695,7 @@ impl Manager {
             self.dispose_all(id, &name).await?;
         }
         if let Some(r) = self.running.remove(id) {
+            self.track();
             r.stop().await;
         }
         self.context.bus.track_onair(id, None);
@@ -695,6 +724,7 @@ impl Manager {
         if let Err(e) = r.configure(s.output.clone()).await {
             if !e.restored {
                 if let Some(r) = self.running.remove(&s.id) {
+                    self.track();
                     r.stop().await;
                 }
                 self.clean_outputs(&s.id);
@@ -714,18 +744,21 @@ impl Manager {
             .configure_channel(&s.id, &s.name, s.output.clone());
         let running = self.running.get_mut(&s.id).expect("serialized channel");
         running.spec = s;
+        self.track();
         Ok(())
     }
     async fn restart(&mut self, s: ChannelSpec) -> OpResult {
         self.validate(&s)?;
         let old = self.get(&s.id)?.spec.clone();
         if let Some(r) = self.running.remove(&s.id) {
+            self.track();
             r.stop().await;
         }
         self.clean_outputs(&s.id);
         match self.launch(s).await {
             Ok(r) => {
                 self.running.insert(r.spec.id.clone(), r);
+                self.track();
                 Ok(())
             }
             Err(e) => {
@@ -733,6 +766,7 @@ impl Manager {
                 match self.launch(old.clone()).await {
                     Ok(r) => {
                         self.running.insert(old.id, r);
+                        self.track();
                         Err(e)
                     }
                     Err(undo) => {
@@ -752,7 +786,9 @@ impl Manager {
         }
     }
     async fn stop_all(&mut self) {
-        for (_, r) in std::mem::take(&mut self.running) {
+        let running = std::mem::take(&mut self.running);
+        self.track();
+        for (_, r) in running {
             r.stop().await;
         }
         for id in std::mem::take(&mut self.owned) {

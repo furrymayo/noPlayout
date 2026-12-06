@@ -20,7 +20,13 @@ The settings package is developed separately; its transaction seam must not acqu
    enqueue does not cancel the operation. Dropping the last manager handle drains queued work and
    shuts down all owned bus actors, including journals retained after failed undo. Ownership is
    tracked separately from the running set; unrelated externally registered actors are untouched.
-   There is no per-frame work in the manager.
+   There is no per-frame work in the manager. Only lifecycle operations (add, remove, release,
+   reconfigure, restart, count, specs, shutdown) queue on the actor. Dev-control faults,
+   superseded-incarnation kills and output control messages (`NdiCheckAgain`) go straight to the
+   channel's supervisor task through a shared id → sender map the actor updates whenever a
+   supervisor starts or stops, so a restart of one channel waiting on a child's Hello never
+   delays a fault or kill for another. An absent channel (or a gone task) answers the plain
+   "not running" error; a superseded kill for an absent channel is a no-op with a debug log.
 2. `add` validates resources, registers a new bus actor (or reuses an owned retained one), starts
    the monitor/output, waits for output Hello, sets the slot clock,
    configures output and starts the active then standby renderer through `children::launch`.

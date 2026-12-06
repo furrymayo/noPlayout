@@ -329,10 +329,14 @@ impl ChannelOutputs {
         self.name = name.to_owned();
     }
 
+    /// A changed output config starts the sender set over, so its stats start over too; a
+    /// rename-only reconfigure re-applies the same config and keeps them (R3-11).
     pub fn set_config(&mut self, config: OutputConfig) {
+        if self.config != config {
+            self.stats = None;
+            self.rate_fps = 0.0;
+        }
         self.config = config;
-        self.stats = None;
-        self.rate_fps = 0.0;
     }
 
     pub fn id(&self) -> &str {
@@ -717,6 +721,30 @@ mod tests {
         let t4 = t3 + Duration::from_secs(1);
         c.apply_stats(stats(30, 0, 0, vec![]), t4, 5_000);
         assert_eq!(c.health(t4).frames.rate_fps, 0.0);
+    }
+
+    /// R3-11: a rename-only reconfigure re-applies the same output config; the NDI stats and
+    /// rate survive it. A real config change still resets them.
+    #[test]
+    fn same_config_keeps_stats_but_a_changed_config_resets_them() {
+        let config = output_config("1", env(&[]));
+        let mut c = ChannelOutputs::new("1", Format::HD1080P5994, config.clone());
+        let t0 = Instant::now();
+        c.apply_stats(stats(1000, 0, 0, vec![]), t0, 1_000);
+        let t1 = t0 + Duration::from_secs(1);
+        c.apply_stats(stats(1060, 0, 0, vec![]), t1, 2_000);
+        assert_eq!(c.health(t1).frames.rate_fps, 60.0);
+        c.set_name("Video Board");
+        c.set_config(config.clone());
+        assert_eq!(
+            c.health(t1).frames.rate_fps,
+            60.0,
+            "same config: stats kept"
+        );
+        let mut changed = config;
+        changed.ndi.as_mut().unwrap().name = "Other".into();
+        c.set_config(changed);
+        assert_eq!(c.health(t1).frames.rate_fps, 0.0, "new config: stats reset");
     }
 
     #[test]

@@ -19,6 +19,55 @@ async fn startup_waits_for_standby_and_failed_standby_cleans_every_registration(
     r.stop().await;
 }
 
+/// R3-6: faults, superseded-incarnation kills and output messages reach the channel's
+/// supervisor directly; a lifecycle step blocking the manager actor (a restart waiting on a
+/// child's Hello) must not delay them.
+#[tokio::test(flavor = "multi_thread")]
+async fn faults_and_superseded_kills_bypass_a_blocking_lifecycle_step() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    r.manager.add(r.spec("1")).await.unwrap();
+    r.manager.add(r.spec("2")).await.unwrap();
+    // Every child launched from now on delays its Hello 3 s: the restart below holds the actor.
+    fs::write(r.root.join("hold-hello"), "").unwrap();
+    let mut changed = r.spec("2");
+    changed.layers = 12;
+    let manager = r.manager.clone();
+    let restart = tokio::spawn(async move { manager.restart(changed).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let at = std::time::Instant::now();
+    r.manager.kill_incarnation("1", u64::MAX).await.unwrap();
+    r.manager
+        .fault(crate::ctl::Fault::Hang {
+            channel: "1".into(),
+            ms: 1,
+        })
+        .await
+        .unwrap();
+    r.manager
+        .send_output("1", Down::NdiCheckAgain)
+        .await
+        .unwrap();
+    assert!(
+        at.elapsed() < Duration::from_millis(100),
+        "faults waited for the lifecycle actor: {:?}",
+        at.elapsed()
+    );
+    fs::remove_file(r.root.join("hold-hello")).unwrap();
+    restart.await.unwrap().unwrap();
+    // An absent channel: a fault is "not running"; a superseded kill is a no-op.
+    let e = r
+        .manager
+        .fault(crate::ctl::Fault::KillOutput {
+            channel: "3".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(e.kind, ChannelOpErrorKind::NotRunning);
+    r.manager.kill_incarnation("3", 1).await.unwrap();
+    r.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn timeout_with_failed_recycle_never_reports_the_old_spec_as_running() {
     let _fork = crate::FORK_GUARD.read().await;
