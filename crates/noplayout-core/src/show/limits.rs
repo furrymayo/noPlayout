@@ -3,7 +3,7 @@
 //! serde text. The caps are generous for a real show (a 300-item show is ≈ 600 KB) and stop
 //! a hand-edited or hostile file from eating the 8 GB reference mini's memory.
 
-use super::Show;
+use super::{Edit, Show};
 
 /// Largest `.show.json` the engine opens.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
@@ -37,6 +37,90 @@ pub enum LimitError {
 pub fn check_bytes(len: usize) -> Result<(), LimitError> {
     if len > MAX_FILE_BYTES {
         return Err(LimitError::FileTooLarge);
+    }
+    Ok(())
+}
+
+fn data_len(data: &serde_json::Map<String, serde_json::Value>) -> usize {
+    serde_json::to_vec(data).map_or(usize::MAX, |v| v.len())
+}
+
+fn item_data(item: &super::RundownItem) -> Result<(), LimitError> {
+    if data_len(&item.data) > MAX_ITEM_DATA_BYTES {
+        return Err(LimitError::ItemDataTooLarge {
+            item: format!("{} {}", item.take_id, item.name),
+        });
+    }
+    Ok(())
+}
+
+/// The caps an edit must respect before it is committed (the edit boundary is a trust
+/// boundary once HTTP drives it): the engine never writes a show it would refuse to load.
+pub fn check_edit(show: &Show, edit: &Edit) -> Result<(), LimitError> {
+    let items_after = |added: usize| {
+        if show.items.len() + added > MAX_ITEMS {
+            Err(LimitError::TooManyItems)
+        } else {
+            Ok(())
+        }
+    };
+    match edit {
+        Edit::Add { items, .. } => {
+            items_after(items.len())?;
+            for draft in items {
+                if data_len(&draft.data) > MAX_ITEM_DATA_BYTES {
+                    return Err(LimitError::ItemDataTooLarge {
+                        item: draft.name.clone(),
+                    });
+                }
+            }
+        }
+        Edit::Insert { items, .. } | Edit::Paste { items, .. } | Edit::Import { items, .. } => {
+            items_after(items.len())?;
+            for item in items {
+                item_data(item)?;
+            }
+        }
+        Edit::Duplicate { .. } => items_after(1)?,
+        Edit::AddGroup { .. } => {
+            if show.groups.len() + 1 > MAX_GROUPS {
+                return Err(LimitError::TooManyGroups);
+            }
+        }
+        Edit::SetData { item_id, data } => {
+            if data_len(data) > MAX_ITEM_DATA_BYTES {
+                let item = show.items.iter().find(|i| i.id == *item_id);
+                return Err(LimitError::ItemDataTooLarge {
+                    item: item.map_or_else(
+                        || "This item".into(),
+                        |i| format!("{} {}", i.take_id, i.name),
+                    ),
+                });
+            }
+        }
+        Edit::PatchData {
+            item_id,
+            field,
+            value,
+        } => {
+            if let Some(item) = show.items.iter().find(|i| i.id == *item_id) {
+                let mut data = item.data.clone();
+                match value {
+                    Some(v) => {
+                        data.insert(field.clone(), v.clone());
+                    }
+                    None => {
+                        data.remove(field);
+                    }
+                }
+                if data_len(&data) > MAX_ITEM_DATA_BYTES {
+                    return Err(LimitError::ItemDataTooLarge {
+                        item: format!("{} {}", item.take_id, item.name),
+                    });
+                }
+            }
+        }
+        _ => {}
     }
     Ok(())
 }

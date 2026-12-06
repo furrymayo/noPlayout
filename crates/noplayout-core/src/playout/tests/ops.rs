@@ -373,7 +373,8 @@ async fn clear_layer_and_clear_all_cut_at_once_and_leave_the_test_pattern() {
     assert_eq!(e.message, "Nothing is on air on Channel 2 · Layer 7.");
     // CLEAR ALL: every channel, layer 999 untouched, preloads untouched.
     let out = rig.handle.clear_all().await.unwrap();
-    assert_eq!(out.len(), 4, "two instances × (stop + dispose)");
+    assert_eq!(out.actions.len(), 4, "two instances × (stop + dispose)");
+    assert!(out.failed.is_empty());
     rig.settle().await;
     let on1 = rig.layers("1").await;
     assert_eq!(
@@ -393,7 +394,7 @@ async fn clear_layer_and_clear_all_cut_at_once_and_leave_the_test_pattern() {
         snap.channels["1"].on_air.is_empty(),
         "999 is not an on-air entry"
     );
-    assert!(rig.handle.clear_all().await.unwrap().is_empty());
+    assert!(rig.handle.clear_all().await.unwrap().actions.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -440,7 +441,11 @@ async fn the_reserved_layer_is_refused_for_items_overrides_and_instances() {
         .unwrap_err();
     assert_eq!(e.kind, ErrorKind::Invalid);
     rig.test_pattern_on("1").await;
-    let e = rig.handle.instance_clear("1", Some(999)).await.unwrap_err();
+    let e = rig
+        .handle
+        .instance_clear("1", Some(999), None)
+        .await
+        .unwrap_err();
     assert_eq!(e.kind, ErrorKind::Invalid);
     assert_eq!(
         rig.last_seq("1").await,

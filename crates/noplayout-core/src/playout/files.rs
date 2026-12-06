@@ -101,7 +101,7 @@ impl ShowFiles {
     /// structural caps. The file's `id` must match its name.
     pub fn load(&self, id: Uuid) -> Result<Show, Refused> {
         let path = self.show_path(id);
-        let bytes = self.fs.read(&path).map_err(|e| {
+        let io_refused = |e: std::io::Error, what: &str| {
             let reason = if e.kind() == std::io::ErrorKind::NotFound {
                 wording::SHOW_NOT_FOUND
             } else {
@@ -109,9 +109,16 @@ impl ShowFiles {
             };
             Refused {
                 reason: reason.into(),
-                detail: format!("read: {e}"),
+                detail: format!("{what}: {e}"),
             }
+        };
+        // The cap is checked on the file's size, before its bytes are in memory.
+        let len = self.fs.len(&path).map_err(|e| io_refused(e, "len"))?;
+        limits::check_bytes(usize::try_from(len).unwrap_or(usize::MAX)).map_err(|e| Refused {
+            reason: e.to_string(),
+            detail: format!("{len} bytes"),
         })?;
+        let bytes = self.fs.read(&path).map_err(|e| io_refused(e, "read"))?;
         limits::check_bytes(bytes.len()).map_err(|e| Refused {
             reason: e.to_string(),
             detail: format!("{} bytes", bytes.len()),
@@ -272,6 +279,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(files.load(id).unwrap_err().reason, limits::FILE_TOO_LARGE);
+        assert!(
+            !fs.trace()
+                .iter()
+                .any(|(op, p)| *op == Op::Read && *p == files.show_path(id)),
+            "refused before the bytes were read (finding 10)"
+        );
         let mut show = Show::new("Big");
         show.groups = (0..=limits::MAX_GROUPS)
             .map(|i| crate::show::Group {

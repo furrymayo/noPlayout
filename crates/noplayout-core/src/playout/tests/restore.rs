@@ -60,7 +60,7 @@ async fn run_and_kill(dir: &std::path::Path) -> (uuid::Uuid, uuid::Uuid) {
         .await
         .unwrap();
     rig.handle
-        .instance_play("2", 5, None, None, false)
+        .instance_play("2", 5, None, None, false, None)
         .await
         .unwrap();
     rig.handle.cue(s).await.unwrap(); // a preload: not offered
