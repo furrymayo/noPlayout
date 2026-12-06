@@ -19,11 +19,24 @@ not require one Ctrl+Z per letter, and editor undo must never replay or roll bac
    inverses that avoid partial reversal of a multi-item transaction. Undo/redo return `Change`
    with their own increasing revision, changed/inserted ids and reversed/forward remap report;
    they rebuild the lookup index. These reports are metadata, never actions to reapply.
-2. **Depth 200.** At most 200 transactions are retained across undo/redo, evicting the oldest
-   when a new edit exceeds the limit. This is enough for a sizeable operator editing session
-   while bounding retained history count. Snapshot size still scales with show/data size; this
-   is not a byte-memory cap. Failed edits and noops do not record history, increment revision,
-   or erase redo. A successful new mutation after undo clears redo.
+2. **Depth 200 and a 64 MiB snapshot budget.** At most 200 transactions are retained across
+   undo/redo, evicting the oldest when a new edit exceeds the limit. Snapshots are shared
+   `Arc<Show>` values: entry N's `before` is entry N−1's `after`, so the undo stack holds
+   depth + 1 snapshots, not 2 × depth. Beside `UNDO_DEPTH`, `UNDO_BYTES = 64 × 1024 × 1024`
+   bounds the serialized size of the snapshots the undo stack retains: each snapshot is
+   measured once when it is created (`serde_json::to_vec(&snapshot).len()`, a shared snapshot
+   counted once, and a coalesced typing entry re-measured when its `after` is replaced), and
+   after each commit the oldest entries are evicted while the running total exceeds the budget.
+   The newest entry is always kept even if it alone is over budget; redo entries come from the
+   undo stack and are cleared by the next edit, so they never exceed what undo held.
+   `Rundown::history_bytes` reports the running total. Measured on a 300-item show with
+   realistic data (20 fields × ~45 characters and 5 opaque mapping objects per item, ≈ 595 KB
+   serialized): before this rule, 200 edits cost ≈ 6.5 MB of resident memory per entry
+   (≈ 1.3 GB at depth 200); with sharing and the budget, the stack settles at 109 entries and
+   ≈ 360 MB resident. The in-memory `Show` is about 5.5× its JSON size, so the budget bounds
+   resident history to roughly 350–400 MB for such a show, not 64 MiB; item-level deltas are
+   the next step if that proves too much in practice. Failed edits and noops do not record
+   history, increment revision, or erase redo. A successful new mutation after undo clears redo.
 3. **Typing coalesces only through `edit_data_field`.** The actor supplies a monotonic elapsed
    `Duration` for each data-panel field edit. Consecutive committed typing edits on the same
    item and top-level field merge when the gap since the preceding edit is ≤ 500 ms. Keep the
@@ -45,9 +58,11 @@ not require one Ctrl+Z per letter, and editor undo must never replay or roll bac
 
 - Every edit variant, including renumber/swap/paste/key edits, is one atomic undo step;
   there is no separate hand-maintained inverse implementation for each variant to drift.
-- Snapshot cloning is O(show size) per committed edit and history memory is proportional to
-  retained show sizes. This deliberate tradeoff keeps M4's 300-item model simple and testable.
-  If measured editing payloads justify compact inverses later, preserve this API and semantics.
+- Each committed edit clones the show once (the candidate becomes the shared `after`
+  snapshot) and serializes it once to measure it; history memory is bounded by the byte budget
+  rather than proportional to depth alone. This deliberate tradeoff keeps M4's 300-item model
+  simple and testable. If measured editing payloads justify compact inverses later, preserve
+  this API and semantics.
 - Typing timestamps are deterministic in tests; there is no tokio runtime, background timer,
   wall clock, file persistence or new dependency in the journal. History is in-memory only and
   begins empty when a saved show is loaded.

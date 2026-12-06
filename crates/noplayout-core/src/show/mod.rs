@@ -21,6 +21,6 @@ mod journal;
 mod model;
 mod numbering;
 pub use document::*;
-pub use journal::{DATA_COALESCE_WINDOW, UNDO_DEPTH};
+pub use journal::{DATA_COALESCE_WINDOW, UNDO_BYTES, UNDO_DEPTH};
 pub use model::*;
 pub use numbering::*;

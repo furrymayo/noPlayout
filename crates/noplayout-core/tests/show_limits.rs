@@ -306,3 +306,58 @@ fn validation_reports_invalid_id_versions_pin_sets_and_key_ranges_together() {
             .any(|e| e.path == "groups[0].extra")
     );
 }
+
+/// A realistic item: 20 data fields of ~45 characters and 5 opaque mapping objects.
+fn realistic(n: u16) -> RundownItem {
+    let mut i = item(n);
+    i.data = (0..20)
+        .map(|f| {
+            (
+                format!("field{f:02}"),
+                json!(format!(
+                    "Lorem ipsum dolor sit amet, consectetur {n:04}-{f:02}"
+                )),
+            )
+        })
+        .collect();
+    i.mappings = (0..5)
+        .map(|m| {
+            json!({
+                "field": format!("field{m:02}"),
+                "source": format!("source-{n}"),
+                "path": format!("$.rows[{m}].value"),
+                "transform": {"kind": "text", "format": "{value}"},
+            })
+        })
+        .collect();
+    i
+}
+
+#[test]
+fn undo_journal_stays_inside_the_byte_budget_on_a_realistic_show() {
+    let mut show = Show::new("Realistic");
+    show.items = (1..=300).map(realistic).collect();
+    let mut r = Rundown::new(show).unwrap();
+    let snapshot_bytes = serde_json::to_vec(r.document()).unwrap().len();
+    assert!(snapshot_bytes > 400 * 1024, "{snapshot_bytes}");
+    for n in 0..250 {
+        r.apply(Edit::RenameShow(format!("{n}"))).unwrap();
+    }
+    let (depth, _) = r.history_depths();
+    assert!(depth <= UNDO_DEPTH);
+    // Every retained entry holds one snapshot of this size (adjacent entries share), plus
+    // the oldest entry's before snapshot.
+    assert!(
+        depth * snapshot_bytes <= UNDO_BYTES,
+        "depth {depth} × {snapshot_bytes} B exceeds the budget"
+    );
+    assert!(r.history_bytes() <= UNDO_BYTES, "{}", r.history_bytes());
+    assert!(r.history_bytes() > UNDO_BYTES - 2 * snapshot_bytes);
+    assert!(depth >= 32, "budget evicts too aggressively: depth {depth}");
+    // Undo still reaches the oldest retained entry, and no further.
+    for _ in 0..depth {
+        assert!(r.undo().is_some());
+    }
+    assert!(r.undo().is_none());
+    assert_eq!(r.document().name, format!("{}", 249 - depth));
+}

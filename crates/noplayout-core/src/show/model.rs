@@ -307,6 +307,11 @@ impl Rundown {
     pub fn history_depths(&self) -> (usize, usize) {
         self.journal.depths()
     }
+    /// Serialized size of the snapshots the undo stack retains (≤ `UNDO_BYTES`, except that
+    /// the newest entry is always kept).
+    pub fn history_bytes(&self) -> usize {
+        self.journal.undo_bytes()
+    }
     pub fn undo(&mut self) -> Option<Change> {
         let (snapshot, remap) = self.journal.undo()?;
         Some(self.restore_edit(snapshot, remap, ChangeKind::Undo))
@@ -317,10 +322,11 @@ impl Rundown {
     }
     fn restore_edit(
         &mut self,
-        mut snapshot: Show,
+        snapshot: std::sync::Arc<Show>,
         take_id_remap: Vec<(u16, u16)>,
         kind: ChangeKind,
     ) -> Change {
+        let mut snapshot = std::sync::Arc::unwrap_or_clone(snapshot);
         snapshot.on_air = self.document.on_air.take();
         let diff = diff_items(&self.document, &snapshot);
         self.document = snapshot;
@@ -579,7 +585,7 @@ impl Rundown {
         let diff = diff_items(&self.document, &candidate);
         if kind != ChangeKind::Noop {
             self.journal.record(
-                self.document.clone(),
+                &self.document,
                 candidate.clone(),
                 take_id_remap.clone(),
                 typing,
