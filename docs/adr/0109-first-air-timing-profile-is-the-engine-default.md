@@ -143,8 +143,8 @@ graphics play 200 under it, and conformance runs them pinned in CI.
   x86_64 / Windows / Linux inject nothing) and the integration test `crates/noplayout-core/tests/launch_env.rs`, which
   launches a real child (the test executable itself) through `children::launch` twice — once as the
   initial launch, once as a respawn-shaped relaunch of a clone of the same `Launch` with extra
-  arguments — and reads the environment the child saw: on macOS arm64 `tc-pacer` / pin `0`,
-  elsewhere nothing injected, explicit values (including pin `1`) preserved everywhere. On the baseline (829162c) that test fails
+  arguments — and reads the environment the child saw: on macOS arm64 `tc-pacer` / pin `1`
+  (D-049), elsewhere nothing injected, explicit values (including pin `0`) preserved everywhere. On the baseline (829162c) that test fails
   with the child seeing both knobs absent (the review's finding reproduced), the xtask test fails on
   the missing CI lines.
 - Documentation that still says "default pacing variant `qos`" in the kit scripts
@@ -153,3 +153,29 @@ graphics play 200 under it, and conformance runs them pinned in CI.
   listed for it in the card report.
 - Not decided here: the Windows and Linux defaults (D-019), the S7b verdict and oracle row identity
   (ADR 0110), and anything about ADR 0106 / 0107.
+
+## Evidence for amendment D-049 §3 (2026-12-06, kit m1-212 = 5a39b17, M2 mini, Aqua)
+
+The proof §3 asks for came back on this head with the engine default profile, read from the kept
+engine logs (`timing profile: rt=tc-pacer (default) pin=1 (default)`, both ADR 0113 switches on every
+renderer launch). Evidence in `docs/spikes/results/m2-fixup-20261205/` (README rows for 2026-12-06).
+
+- **S7a** (`20261206T125153Z`): exit 0. All eight kinds ×20 (K1, K3a, K4, kill-mid-intro pass their
+  lines; K2, K2g, K2g-static, cold recorded), all 21 recovery cases with no failures, 600 s static
+  control with no window lacking a dumped slot and no recovery.
+- **S7b** (`20261206T134731Z`): exit 0. K1, K2, K2g, K3a, K4 and cold each restored 20/20 on the
+  expected path, no FILL or KEY arrival gap over 100 ms in any run (max FILL 53 ms, KEY 49 ms), outage
+  max K1 42 / K2 65 / K2g 397 / K3a 591 / K4 818 / cold 364 ms; K2g-static none; K5 slow, K5 stuck
+  and K6 no failures.
+- **Two-mini D-043 row** (receiver `20261206T144517Z`, sender `20261206T144549Z`): **pass** under the
+  D-038 first-air bar, which makes it a §6.1 *partial* (`partial: true`): 35,964 frames, one matched
+  event (a 2-slot hold at frame 1614 with its catch-up, so 2 repeats against the cap of 3), 0
+  unpaired skips, 0 timecode / step errors judged, 0 tears, key or alpha errors, between-events
+  band 1.72 ms (limit 4.17), 0 arrival gaps (max 23.9 ms), 0 disconnects. The offline re-judge
+  (`scripts/rejudge-d039.py` on `frames.csv`) agrees. Attribution
+  (`d043-attribution-20261206T144517Z.txt`): the hold is one late paint (renderer on time, paint
+  reached the ring after the cut-off), no late pacer wake, no selector cause. The sender's
+  real-graphic check passed (scorebug `play` 200 in 1 s, no recovery). The row exported the profile
+  explicitly (`tc-pacer+pin`), the same values as the default.
+- D-043 run 3 (PR #7, 0 repeats, band 2.32 ms) remains the zero-repeat reference; this row is the
+  proof for the shipped default with ADR 0113.

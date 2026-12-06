@@ -66,8 +66,10 @@ rests on the measurements above.
 
 - With the pin on, animated frames need a main-thread animation tick. Under the pin every draw already
   waits for the main frame, so the added cost is the animation update itself; whether it shows in the
-  D-043 band is what the pin-1 re-proof measures (two-mini row with the real-graphic check). Until that
-  row and the S7a/S7b recovery suites pass on this head, the pin-1 default is unproven (STATUS.md).
+  D-043 band is what the pin-1 re-proof measures (two-mini row with the real-graphic check). That
+  proof came back on this head (kit m1-212 = 5a39b17, 2026-12-06; ADR 0109 "Evidence"): S7a and S7b
+  exit 0 with no failures, and the two-mini D-043 row passed under the D-038 bar with a 1.72 ms
+  between-events band (one late-paint hold, 2 repeats, cap 3) and a passing real-graphic check.
 - Compositor-thread animations are gone while pinned: an animation can no longer keep moving through a
   main-thread stall. For a pinned renderer that was already true of everything else on screen, and the
   stall detectors (K2g, ADR 0062/0079) treat a stalled main thread the same either way.
