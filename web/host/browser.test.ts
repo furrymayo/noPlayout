@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GraphicLoader } from './loader';
-import { HostConnection } from './connection';
+import { HostConnection, pageIdentity } from './connection';
 import type { HostUp } from './protocol';
 
 class Element {
@@ -45,6 +45,25 @@ describe('browser loader adapters (no simulated rendering claims)', () => {
     expect(slot.parent).toBe(parent); expect(slot.style.visibility).toBe('visible'); expect(slot.style.zIndex).toBe('4');
     created.surface.remove(); expect(d.stage.children).toHaveLength(0);
   });
+  it('preview presentation shows the cue slot alone and hides on-air layers (D-007, ADR 0124)', async () => {
+    const d = dom(); const loader = new GraphicLoader({ ...d, baseUrl: 'https://engine.invalid/', presentation: 'preview',
+      fetchManifest: async () => ({ main: 'graphic.mjs', supportsRealTime: true }), importModule: async () => ({ default: FakeGraphic }) } as never);
+    // An on-air instance is loaded (so seq bookkeeping and results match the program page) but never drawn.
+    const onAir = await loader.create({ ...params, layer: 4 });
+    const layer = d.stage.children[0]; const onAirSlot = layer.children[0];
+    expect(onAirSlot.style.display).toBe('none');
+    // The cued instance is the one thing visible, full size, above every layer.
+    const cued = await loader.create({ ...params, layer: 7, cued: true });
+    const cuedSlot = d.stage.children[1];
+    expect(cuedSlot.style.visibility).toBe('visible'); expect(cuedSlot.style.display).not.toBe('none');
+    expect(cuedSlot.style.width).toBe('1920px'); expect(cuedSlot.style.height).toBe('1080px');
+    expect(Number(cuedSlot.style.zIndex)).toBeGreaterThan(999);
+    // A take promotes the cued instance onto its layer: in the preview it leaves the picture.
+    cued.surface.show(7);
+    expect(cuedSlot.style.display).toBe('none'); expect(cuedSlot.parent).toBe(d.stage);
+    onAir.surface.remove(); cued.surface.remove();
+    expect(layer.children).toHaveLength(0); expect(d.stage.children).toHaveLength(1);
+  });
   it('rejects a non-realtime or malformed manifest before importing', async () => {
     const d = dom(); const importModule = vi.fn();
     const loader = new GraphicLoader({ ...d, baseUrl: 'https://engine.invalid/',
@@ -59,6 +78,18 @@ class Socket {
   send(value: string) { this.sent.push(value); } close() { this.readyState = 3; this.onclose?.(); }
   open() { this.readyState = 1; this.onopen?.(); }
 }
+describe('page identity', () => {
+  it('reads the program page from its query and a role page from /out/<channel>/<role>', () => {
+    expect(pageIdentity('?channel=1&role=program', '/host/renderer.html')).toEqual({ channel: '1', role: 'program' });
+    expect(pageIdentity('', '/out/2/preview')).toEqual({ channel: '2', role: 'preview' });
+    expect(pageIdentity('', '/out/2/preview/')).toEqual({ channel: '2', role: 'preview' });
+    // The query wins when present; an unknown role or a missing channel is refused, never guessed.
+    expect(pageIdentity('?channel=3&role=editor', '/out/2/preview')).toEqual({ channel: '3', role: 'editor' });
+    expect(() => pageIdentity('', '/out/2/program-ish')).toThrow();
+    expect(() => pageIdentity('', '/host/renderer.html')).toThrow();
+    expect(() => pageIdentity('?role=preview', '/out/2/preview')).toThrow();
+  });
+});
 describe('host socket registration', () => {
   it('uses /ws/host/channel and consumes program identity once from the hook, never from a URL', () => {
     const socket = new Socket(); const connect = vi.fn(() => socket);

@@ -2,6 +2,22 @@ import type { HostDown, HostUp, Role } from './protocol';
 import { parseHostMessage } from './validation';
 
 export interface LaunchIdentity { inc: number; token: string }
+const roles: Role[] = ['program', 'preview', 'web-program', 'web-fill', 'web-key', 'editor'];
+/**
+ * Channel and role from `?channel=…&role=…` (the program page), else from a role-page path
+ * `/out/<channel>/<role>` (PLAN §2.10.2; the preview is served there from M4, ADR 0124).
+ * Neither form carries authority: the engine checks `Register` (§2.14).
+ */
+export function pageIdentity(search: string, pathname: string): { channel: string; role: Role } {
+  const q = new URLSearchParams(search);
+  let role = q.get('role'); let channel = q.get('channel');
+  if (!role && !channel) {
+    const m = /^\/out\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
+    if (m) { channel = decodeURIComponent(m[1]); role = m[2]; }
+  }
+  if (!role || !roles.includes(role as Role) || !channel) throw new Error('Renderer requires channel and role');
+  return { channel, role: role as Role };
+}
 interface Socket {
   readonly readyState: number;
   onopen: (() => void) | null;
