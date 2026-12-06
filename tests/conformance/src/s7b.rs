@@ -28,7 +28,7 @@
 //! reference M2 mini in an Aqua session, D-020). Windows/Linux: pending (D-019).
 
 use crate::engine::{Engine, Opts};
-use crate::s7a::dump::{self, Frame, Outage};
+use crate::s7a::dump::Outage;
 use crate::s7a::{self, BUMPS, Kind, PROBE_DATA, PROBE_LAYER, Paths, Scene, expected, now_ns, pct};
 use noplayout_oracle::decode::Probe;
 use serde_json::{Value, json};
@@ -190,21 +190,6 @@ impl Rx {
     pub fn stop(mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-    }
-
-    /// FILL frames as [`dump::Frame`]s (`k` = index, `t_ns` = arrival) for [`dump::outage_timed`].
-    pub fn fill_frames(&self) -> Vec<Frame> {
-        self.fill
-            .iter()
-            .enumerate()
-            .map(|(i, f)| Frame {
-                k: i as u64,
-                b: f.b,
-                probe: f.probe,
-                paint_seq: 0,
-                t_ns: f.arrival_ns,
-            })
-            .collect()
     }
 
     /// The last `n` FILL frames are fresh (patch B changing) and show `want`.
@@ -388,6 +373,11 @@ pub struct RunResult {
     pub key_max_gap_ms: f64,
     /// KEY gaps over 100 ms in the same window (judged like the FILL plane's).
     pub key_gaps_over_100ms: u32,
+    /// The restoring pair's FILL and KEY arrivals, ms after t0 (`outage_ms` is the later).
+    pub t1_fill_ms: Option<f64>,
+    pub t1_key_ms: Option<f64>,
+    /// The receiver frames around the injection ([`rx_excerpt`]), for the offline re-judge.
+    pub rx: Value,
 }
 
 impl RunResult {
@@ -397,6 +387,8 @@ impl RunResult {
             "detectedMs": self.detected_ms,
             "path": self.path,
             "outageMs": self.outage_ms,
+            "t1FillMs": self.t1_fill_ms,
+            "t1KeyMs": self.t1_key_ms,
             "heldFrames": self.outage.held,
             "wrongFrames": self.outage.wrong,
             "maxGapMs": self.outage.max_gap_ms,
@@ -407,6 +399,7 @@ impl RunResult {
             "standbyIndicator": self.indicator,
             "standbyEligibility": self.eligibility,
             "error": self.error,
+            "rx": self.rx,
         })
     }
 }
@@ -427,16 +420,23 @@ fn max_gap(frames: &[RxFrame], from: u64, to: u64) -> f64 {
     max
 }
 
-/// One run's judgement at the receiver (ADR 0110 §2): the outage judged on the **matched pair**
-/// (a FILL frame showing the expected state *and* its KEY of the same timecode with the same
-/// paint's alpha patch, both staying so for `stay`), the FILL plane's gaps from
-/// [`dump::outage_timed`], and the KEY plane's gaps over the same window `[t0, t1 + stay]`,
-/// including the open interval from KEY's last arrival to the window end.
+/// One run's judgement at the receiver (ADR 0110 §2 and its round-2 amendment): the outage judged
+/// on the **matched pair** (a FILL frame showing the expected state *and* its KEY of the same
+/// timecode with the same paint's alpha patch), dated at the pair's **availability** (the later of
+/// the two arrivals), staying matched for `stay` from then on; and each plane's arrival gaps over
+/// the same window `[t0, t1 + stay]`, including the open interval from the plane's last arrival to
+/// the window end.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunJudgement {
+    /// `t1_ns` is the restored pair's availability: `max(FILL arrival, matching KEY arrival)`.
+    /// `max_gap_ms`/`gaps_over_100ms` are the FILL plane's over `[t0, t1 + stay]`.
     pub outage: Outage,
     pub key_max_gap_ms: f64,
     pub key_gaps_over_100ms: u32,
+    /// The restoring FILL frame's own arrival (≤ `outage.t1_ns`).
+    pub t1_fill_ns: Option<u64>,
+    /// Its matching KEY frame's arrival (may lead the FILL; never later than `outage.t1_ns`).
+    pub t1_key_ns: Option<u64>,
 }
 
 /// Arrival gaps of one plane over `[from, to]`: consecutive arrivals (starting from the last
@@ -467,16 +467,38 @@ pub fn plane_gaps(arrivals: &[u64], from: u64, to: u64) -> (f64, u32) {
     (max, over)
 }
 
+/// The pair state of one FILL frame (see [`judge_run`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Pair {
+    /// FILL shows `want` and its KEY (same timecode, same paint) has arrived; the keyed picture
+    /// exists at the receiver from `ready_ns` = the later of the two arrivals, `key_ns` the KEY's.
+    Good { ready_ns: u64, key_ns: u64 },
+    /// Wrong state, wrong or stale KEY content, or the KEY is known to be missing (a KEY of a
+    /// later timecode has already arrived).
+    Bad,
+    /// The KEY of this timecode has not arrived yet and no later one has either: not decidable
+    /// from the data so far (never a pass).
+    Pending,
+}
+
 /// Judge one injection from the receiver's FILL and KEY streams: `t0` the injection, `period_ns`
 /// the channel period, `stay_ns` how long the restored picture must stay, `want` the probe state.
 ///
-/// **t1** is the arrival of the first FILL frame after which the picture is a restored *keyed*
-/// picture: the FILL shows `want`, a KEY frame with the **same timecode** has arrived and its
-/// alpha patch is the **same paint** as the FILL's (`alphaN == b`: the oracle's patch B, because
-/// the probe covers patch A in this scene), and the pair stays matched
-/// and correct for `stay_ns` (the existing FILL stability interval, [`STAY`]). A stale KEY (the
-/// previous paint's content under this timecode), a wrong KEY or a missing KEY does not
-/// establish t1; the FILL frame counts as `wrong` in the outage, as a wrong FILL does.
+/// A FILL frame's **pair** is good when the FILL shows `want`, a KEY frame with the **same
+/// timecode** has arrived and its alpha patch is the **same paint** as the FILL's (`alphaN == b`:
+/// the oracle's patch B, because the probe covers patch A in this scene). A stale KEY (the
+/// previous paint's content under this timecode), a wrong KEY or a missing KEY is a bad pair; the
+/// FILL frame counts as `wrong` in the outage, as a wrong FILL does.
+///
+/// **t1** is the **availability** of the first fresh good pair after the picture broke: the
+/// later of its FILL's and its KEY's arrival. A KEY that arrives after its FILL delays t1 to the
+/// KEY's arrival — a future KEY never backdates restoration to the FILL's arrival (re-review
+/// round 2, R3). The candidate counts only if **every** FILL frame that arrives from it until
+/// `t1 + stay_ns` has a good pair (the stay window is measured from the pair's availability, so
+/// a late KEY lengthens, never shortens, what must stay good) and **both** planes have data
+/// through the window end; a pair whose KEY has not been seen yet is undecided, not good.
+/// Each plane's gaps (> 100 ms rule, unchanged) are measured over `[t0, t1 + stay_ns]`, with the
+/// open interval to the window end; not restored: over `[t0, last arrival on either plane]`.
 pub fn judge_run(
     fill: &[RxFrame],
     key: &[RxFrame],
@@ -490,42 +512,97 @@ pub fn judge_run(
     for k in key {
         key_by_tc.entry(k.tc).or_insert(k);
     }
+    let max_key_tc = key.iter().map(|k| k.tc).max();
+    let last_fill = fill.last().map(|f| f.arrival_ns);
+    let last_key = key.last().map(|k| k.arrival_ns);
     // The FILL's paint counter is the frame oracle's patch **B** (bottom-right) here: in the
     // S7b scene the probe (layer 50) draws its patch P over the oracle's A at the top-left, so
     // `f.a` decodes the probe's `counter | hash << 16`, never a paint. Pairing on `f.a` made t1
     // unreachable on the wire (kit m1-206 S7b, every restore-judged run "not restored").
-    let key_matches = |f: &RxFrame| {
-        key_by_tc
-            .get(&f.tc)
-            .is_some_and(|k| k.alpha_n.is_some() && k.alpha_n == f.b)
-    };
-    // `probe` carries the pair judgement into `outage_timed`: `None` when the KEY is missing,
-    // stale or wrong, so the frame is "wrong" there exactly as a FILL with the wrong state.
-    let frames: Vec<Frame> = fill
-        .iter()
-        .enumerate()
-        .map(|(i, f)| Frame {
-            k: i as u64,
-            b: f.b,
-            probe: f.probe.filter(|_| key_matches(f)),
-            paint_seq: 0,
-            t_ns: f.arrival_ns,
-        })
-        .collect();
-    let good = |f: &Frame| f.probe.as_ref() == Some(want);
-    let outage = dump::outage_timed(&frames, |f| f.t_ns, period_ns, t0, good, stay_ns);
-    let (key_max_gap_ms, key_gaps_over_100ms) = match outage.t1_ns {
-        Some(t1) => {
-            let arrivals: Vec<u64> = key.iter().map(|k| k.arrival_ns).collect();
-            plane_gaps(&arrivals, t0, t1 + stay_ns)
+    let pair = |f: &RxFrame| -> Pair {
+        match key_by_tc.get(&f.tc) {
+            Some(k)
+                if f.probe.as_ref() == Some(want) && k.alpha_n.is_some() && k.alpha_n == f.b =>
+            {
+                Pair::Good {
+                    ready_ns: f.arrival_ns.max(k.arrival_ns),
+                    key_ns: k.arrival_ns,
+                }
+            }
+            Some(_) => Pair::Bad,
+            None if max_key_tc.is_some_and(|m| m > f.tc) => Pair::Bad,
+            None => Pair::Pending,
         }
-        None => (0.0, 0),
     };
-    RunJudgement {
-        outage,
-        key_max_gap_ms,
-        key_gaps_over_100ms,
+    let fill_arrivals: Vec<u64> = fill.iter().map(|f| f.arrival_ns).collect();
+    let key_arrivals: Vec<u64> = key.iter().map(|k| k.arrival_ns).collect();
+    let gaps_to = |end: u64| {
+        let (fmax, fover) = plane_gaps(&fill_arrivals, t0, end);
+        let (kmax, kover) = plane_gaps(&key_arrivals, t0, end);
+        (fmax, fover, kmax, kover)
+    };
+    let mut j = RunJudgement::default();
+    let Some(i0) = fill.iter().position(|f| f.arrival_ns >= t0) else {
+        return j;
+    };
+    // The candidate at `i` (available at `t1`) stays: both planes have data through the window
+    // end, and every FILL frame arriving from `i` until the window end has a good pair.
+    let stays = |i: usize, t1: u64| -> bool {
+        let until = t1 + stay_ns;
+        let enough = |last: Option<u64>| last.is_some_and(|l| l as f64 >= until as f64 - period_ns);
+        if !enough(last_fill) || !enough(last_key) {
+            return false; // not enough data (yet) on one of the planes
+        }
+        fill[i..]
+            .iter()
+            .take_while(|f| f.arrival_ns <= until)
+            .all(|f| matches!(pair(f), Pair::Good { .. }))
+    };
+    let mut prev = fill[..i0].iter().rev().find_map(|f| f.b);
+    let mut broken = false;
+    let o = &mut j.outage;
+    let mut restored = None;
+    for (i, f) in fill.iter().enumerate().skip(i0) {
+        let fresh = f.b.is_some() && f.b != prev;
+        let cont = matches!((prev, f.b), (Some(p), Some(n)) if n > p && n <= p + 4);
+        let p = pair(f);
+        let ok = matches!(p, Pair::Good { .. });
+        if !broken && !(fresh && cont && ok) {
+            broken = true;
+        }
+        if let Pair::Good { ready_ns, key_ns } = p
+            && broken
+            && fresh
+            && stays(i, ready_ns)
+        {
+            restored = Some((ready_ns, f.arrival_ns, key_ns));
+            break;
+        }
+        if !fresh {
+            o.held += 1;
+        } else if !ok {
+            o.wrong += 1;
+        }
+        if f.b.is_some() {
+            prev = f.b;
+        }
     }
+    j.outage.seamless = !broken;
+    let end = match restored {
+        Some((t1, fill_ns, key_ns)) => {
+            j.outage.t1_ns = Some(t1);
+            j.t1_fill_ns = Some(fill_ns);
+            j.t1_key_ns = Some(key_ns);
+            t1 + stay_ns
+        }
+        None => last_fill.max(last_key).unwrap_or(t0).max(t0),
+    };
+    let (fmax, fover, kmax, kover) = gaps_to(end);
+    j.outage.max_gap_ms = fmax;
+    j.outage.gaps_over_100ms = fover;
+    j.key_max_gap_ms = kmax;
+    j.key_gaps_over_100ms = kover;
+    j
 }
 
 /// What the series verdict reads per run.
@@ -632,12 +709,42 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
     if kind.scene() == Scene::Static {
         return r;
     }
+    let j = restore_at_receiver(ch, t0, Duration::from_secs(15));
+    r.rx = rx_excerpt(
+        &ch.rx.fill,
+        &ch.rx.key,
+        t0,
+        j.outage.t1_ns,
+        STAY.as_nanos() as u64,
+    );
+    r.key_max_gap_ms = j.key_max_gap_ms;
+    r.key_gaps_over_100ms = j.key_gaps_over_100ms;
+    let ms = |t: u64| (t as f64 - t0 as f64) / 1e6;
+    r.t1_fill_ms = j.t1_fill_ns.map(ms);
+    r.t1_key_ms = j.t1_key_ns.map(ms);
+    r.outage = j.outage;
+    match r.outage.t1_ns {
+        Some(t1) => r.outage_ms = Some((t1 as f64 - t0 as f64) / 1e6),
+        None => {
+            r.error.get_or_insert(NOT_RESTORED.into());
+        }
+    }
+    r
+}
+
+/// The run error when [`judge_run`] found no restored pair (the offline re-judge reads it).
+const NOT_RESTORED: &str = "the picture was not restored at the receiver within 15 s";
+
+/// Pump the receiver and judge the injection at `t0` with [`judge_run`] until the pair is
+/// restored (both planes, the 2 s stay included) or `limit` passes; the last judgement.
+fn restore_at_receiver(ch: &mut Channel, t0: u64, limit: Duration) -> RunJudgement {
     let want = expected();
-    let t_end = Instant::now() + Duration::from_secs(15);
     let period = period_ns();
+    let t_end = Instant::now() + limit;
+    let mut j = RunJudgement::default();
     while Instant::now() < t_end {
         ch.until_arrival(now_ns(), Duration::from_millis(500));
-        let j = judge_run(
+        j = judge_run(
             &ch.rx.fill,
             &ch.rx.key,
             t0,
@@ -645,19 +752,112 @@ pub fn run_once(ch: &mut Channel, kind: Kind) -> RunResult {
             STAY.as_nanos() as u64,
             &want,
         );
-        if let Some(t1) = j.outage.t1_ns {
-            r.outage_ms = Some((t1 as f64 - t0 as f64) / 1e6);
-            r.key_max_gap_ms = j.key_max_gap_ms;
-            r.key_gaps_over_100ms = j.key_gaps_over_100ms;
-            r.outage = j.outage;
-            return r;
+        if j.outage.t1_ns.is_some() {
+            break;
         }
-        r.outage = j.outage;
         std::thread::sleep(Duration::from_millis(200));
     }
-    r.error
-        .get_or_insert("the picture was not restored at the receiver within 15 s".into());
-    r
+    j
+}
+
+/// Seconds of receiver data kept before `t0` (FILL) in a run's excerpt; KEY keeps one more on
+/// each side so a leading or late KEY of a kept FILL is in it too.
+const EXCERPT_BEFORE_NS: u64 = 500_000_000;
+const EXCERPT_AFTER_NS: u64 = 1_000_000_000;
+
+/// The receiver's frames around one judged injection, enough to re-run [`judge_run`] offline
+/// (`noplayout-conformance s7b-rejudge`): FILL from `t0 − 0.5 s` (or the last arrival at or before
+/// `t0`, if earlier) to `end`, KEY from one more second before that to `end + 1 s`; `end` is
+/// `t1 + stay + 1 s`, or the last arrival when not restored. Compact rows: FILL
+/// `[arrivalNs, tc, a, b, [counter, hash, step] | null]`, KEY `[arrivalNs, tc, alphaN]`. The
+/// stream carries no names or addresses (decoded patches, timecodes and monotonic times only).
+pub fn rx_excerpt(
+    fill: &[RxFrame],
+    key: &[RxFrame],
+    t0: u64,
+    t1: Option<u64>,
+    stay_ns: u64,
+) -> Value {
+    let last_before = |v: &[RxFrame]| {
+        v.iter()
+            .rev()
+            .find(|f| f.arrival_ns <= t0)
+            .map_or(t0, |f| f.arrival_ns)
+    };
+    let from_f = last_before(fill).min(t0.saturating_sub(EXCERPT_BEFORE_NS));
+    let from_k = last_before(key)
+        .min(from_f)
+        .saturating_sub(EXCERPT_AFTER_NS);
+    let last = fill
+        .last()
+        .map(|f| f.arrival_ns)
+        .max(key.last().map(|k| k.arrival_ns))
+        .unwrap_or(t0);
+    let end = t1.map_or(last, |t| t + stay_ns + EXCERPT_AFTER_NS);
+    let fill_rows: Vec<Value> = fill
+        .iter()
+        .filter(|f| f.arrival_ns >= from_f && f.arrival_ns <= end)
+        .map(|f| {
+            json!([
+                f.arrival_ns,
+                f.tc,
+                f.a,
+                f.b,
+                f.probe.map(|p| json!([p.counter, p.hash, p.step]))
+            ])
+        })
+        .collect();
+    let key_rows: Vec<Value> = key
+        .iter()
+        .filter(|k| k.arrival_ns >= from_k && k.arrival_ns <= end + EXCERPT_AFTER_NS)
+        .map(|k| json!([k.arrival_ns, k.tc, k.alpha_n]))
+        .collect();
+    json!({"t0Ns": t0, "fill": fill_rows, "key": key_rows})
+}
+
+/// The FILL and KEY frames and `t0` of a run's [`rx_excerpt`]; `None` when absent or malformed.
+pub fn rx_from_excerpt(v: &Value) -> Option<(Vec<RxFrame>, Vec<RxFrame>, u64)> {
+    let t0 = v["t0Ns"].as_u64()?;
+    let u32_at = |r: &Value, i: usize| r[i].as_u64().map(|n| n as u32);
+    let fill = v["fill"]
+        .as_array()?
+        .iter()
+        .map(|r| {
+            let probe = match &r[4] {
+                Value::Array(p) => Some(Probe {
+                    counter: p.first()?.as_u64()? as u16,
+                    hash: p.get(1)?.as_u64()? as u32,
+                    step: p.get(2).and_then(Value::as_u64).map(|s| s as u8),
+                }),
+                _ => None,
+            };
+            Some(RxFrame {
+                plane: "fill".into(),
+                arrival_ns: r[0].as_u64()?,
+                tc: r[1].as_i64()?,
+                a: u32_at(r, 2),
+                b: u32_at(r, 3),
+                probe,
+                alpha_n: None,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let key = v["key"]
+        .as_array()?
+        .iter()
+        .map(|r| {
+            Some(RxFrame {
+                plane: "key".into(),
+                arrival_ns: r[0].as_u64()?,
+                tc: r[1].as_i64()?,
+                a: None,
+                b: None,
+                probe: None,
+                alpha_n: u32_at(r, 2),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((fill, key, t0))
 }
 
 /// `runs` injections of one kind on a fresh engine, judged at the receiver.
@@ -710,7 +910,7 @@ pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) ->
     let line = kind.fail_line_ms();
     let within = line.map(|l| outages.iter().filter(|o| **o <= l).count());
     // The done-when: no source gap > 100 ms at the receiver for K1–K4.
-    let gap_rule = matches!(kind, Kind::K1 | Kind::K2 | Kind::K2g | Kind::K3a | Kind::K4);
+    let gap_rule = gap_rule(kind);
     let records: Vec<RunRecord> = results.iter().map(RunRecord::of).collect();
     let (verdict, gaps) = series_verdict(line, gap_rule, reference, runs, &records);
     json!({
@@ -736,6 +936,144 @@ pub fn series(p: &Paths, kind: Kind, runs: usize, port: u16, reference: bool) ->
             "verdict": verdict,
         }
     })
+}
+
+/// The kinds with the done-when's source-gap rule (no gap > 100 ms at the receiver, K1–K4).
+fn gap_rule(kind: Kind) -> bool {
+    matches!(kind, Kind::K1 | Kind::K2 | Kind::K2g | Kind::K3a | Kind::K4)
+}
+
+/// `noplayout-conformance s7b-rejudge FILE`: re-run [`judge_run`] and [`series_verdict`] on every
+/// run's receiver excerpt ([`rx_excerpt`]) in an S7b results JSON (`s7b.json`, or any document
+/// with an `s7b` object), independently of the recorded summary. Results written before the
+/// excerpt existed cannot be re-judged and are refused (never passed). Returns the report and
+/// whether every re-judged series is not `FAIL`, every K5 stuck/K6 picture restores on the pair,
+/// and every run had its excerpt.
+pub fn rejudge(doc: &Value) -> Result<(Value, bool), String> {
+    rejudge_with(doc, &expected())
+}
+
+/// [`rejudge`] against the probe state `want` (the tests' synthetic state).
+fn rejudge_with(doc: &Value, want: &Probe) -> Result<(Value, bool), String> {
+    let s = if doc["s7b"].is_object() {
+        &doc["s7b"]
+    } else {
+        doc
+    };
+    let (Some(period), Some(stay)) = (
+        s["judge"]["periodNs"].as_f64(),
+        s["judge"]["stayNs"].as_u64(),
+    ) else {
+        return Err("no judge.periodNs/stayNs: these results predate the receiver excerpt (ADR 0110 round-2 amendment) and cannot be re-judged".into());
+    };
+    let reference = s["reference"].as_bool().unwrap_or(false);
+    let ms = |t: u64, t0: u64| (t as f64 - t0 as f64) / 1e6;
+    let mut ok = true;
+    let mut kinds = Vec::new();
+    for k in s["kinds"].as_array().into_iter().flatten() {
+        let label = k["kind"].as_str().unwrap_or("");
+        let kind = Kind::parse(label).ok_or(format!("unknown kind {label:?}"))?;
+        let runs_wanted = k["runsWanted"].as_u64().unwrap_or(0) as usize;
+        let mut records = Vec::new();
+        let mut rows = Vec::new();
+        let mut missing = 0usize;
+        for run in k["runs"].as_array().into_iter().flatten() {
+            let harness_error = run["error"].as_str().filter(|e| *e != NOT_RESTORED);
+            if kind.scene() == Scene::Static {
+                // No restore is judged on the static scene; the record is the run's own.
+                records.push(RunRecord {
+                    error: harness_error.is_some(),
+                    ..RunRecord::default()
+                });
+                continue;
+            }
+            let Some((fill, key, t0)) = rx_from_excerpt(&run["rx"]) else {
+                missing += 1;
+                records.push(RunRecord {
+                    error: true,
+                    ..RunRecord::default()
+                });
+                rows.push(
+                    json!({"run": run["run"], "error": "no receiver excerpt: cannot re-judge"}),
+                );
+                continue;
+            };
+            let j = judge_run(&fill, &key, t0, period, stay, want);
+            let outage_ms = j.outage.t1_ns.map(|t| ms(t, t0));
+            let recorded = run["outageMs"].as_f64();
+            let agrees = match (outage_ms, recorded) {
+                (Some(a), Some(b)) => (a - b).abs() < 1e-6,
+                (None, None) => true,
+                _ => false,
+            } && run["gapsOver100ms"].as_u64()
+                == Some(u64::from(j.outage.gaps_over_100ms))
+                && run["keyGapsOver100ms"].as_u64() == Some(u64::from(j.key_gaps_over_100ms));
+            records.push(RunRecord {
+                error: harness_error.is_some() || outage_ms.is_none(),
+                outage_ms,
+                fill_gaps_over_100ms: j.outage.gaps_over_100ms,
+                key_gaps_over_100ms: j.key_gaps_over_100ms,
+            });
+            rows.push(json!({
+                "run": run["run"],
+                "outageMs": outage_ms,
+                "recordedOutageMs": recorded,
+                "t1FillMs": j.t1_fill_ns.map(|t| ms(t, t0)),
+                "t1KeyMs": j.t1_key_ns.map(|t| ms(t, t0)),
+                "gapsOver100ms": j.outage.gaps_over_100ms,
+                "keyGapsOver100ms": j.key_gaps_over_100ms,
+                "harnessError": harness_error,
+                "agreesWithRecord": agrees,
+            }));
+        }
+        let (verdict, gaps) = series_verdict(
+            kind.fail_line_ms(),
+            gap_rule(kind),
+            reference,
+            runs_wanted,
+            &records,
+        );
+        if verdict == "FAIL" || missing > 0 {
+            ok = false;
+        }
+        kinds.push(json!({
+            "kind": label,
+            "recordedVerdict": k["summary"]["verdict"],
+            "verdict": verdict,
+            "runsWithGapsOver100ms": gaps,
+            "runsWithoutExcerpt": missing,
+            "runs": rows,
+        }));
+    }
+    // K5 stuck and K6: the picture must restore on the pair (their only restore judgement).
+    let mut cases = Vec::new();
+    let k5 = s["k5"].as_array().into_iter().flatten();
+    for c in k5
+        .chain(std::iter::once(&s["k6"]))
+        .filter(|c| c.is_object())
+    {
+        let name = c["case"].as_str().unwrap_or("");
+        if !(name.starts_with("K5 stuck") || name.starts_with("K6")) {
+            continue;
+        }
+        let restored = match rx_from_excerpt(&c["info"]["rx"]) {
+            Some((fill, key, t0)) => {
+                let j = judge_run(&fill, &key, t0, period, stay, want);
+                json!({"case": name, "outageMs": j.outage.t1_ns.map(|t| ms(t, t0)), "recordedOutageMs": c["info"]["outageMs"], "restored": j.outage.t1_ns.is_some()})
+            }
+            None => {
+                json!({"case": name, "error": "no receiver excerpt: cannot re-judge", "restored": false})
+            }
+        };
+        if restored["restored"] != true {
+            ok = false;
+        }
+        cases.push(restored);
+    }
+    Ok((
+        json!({"s7bRejudge": {"reference": reference, "periodNs": period, "stayNs": stay, "kinds": kinds, "cases": cases, "pass": ok}}),
+        ok,
+    ))
 }
 
 /// Frames of `plane` after `from` with the first arrival after a gap longer than `gap_ns`:
@@ -995,27 +1333,10 @@ pub fn k5_stuck(p: &Paths, fault_exe: &Path, port: u16, try_second_sender: bool)
         let detected_ms = rec["detectedNs"]
             .as_u64()
             .map(|d| (d as f64 - t0 as f64) / 1e6);
-        let want = expected();
-        let good = |f: &Frame| f.probe == Some(want);
-        let period = period_ns();
-        let t_end = Instant::now() + Duration::from_secs(25);
-        let mut outage = Outage::default();
-        while Instant::now() < t_end {
-            ch.until_arrival(now_ns(), Duration::from_millis(500));
-            let frames = ch.rx.fill_frames();
-            outage = dump::outage_timed(
-                &frames,
-                |f| f.t_ns,
-                period,
-                t0,
-                good,
-                STAY.as_nanos() as u64,
-            );
-            if outage.t1_ns.is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
+        // The restored *keyed* picture, judged on the matched pair like the kinds (ADR 0110
+        // round-2 amendment: the shared `judge_run`, not a FILL-only t1).
+        let j = restore_at_receiver(&mut ch, t0, Duration::from_secs(25));
+        let outage = j.outage.clone();
         let fill_gap = gap_after(&ch.rx.fill, t0.saturating_sub(1_000_000_000), 500_000_000);
         let key_gap = gap_after(&ch.rx.key, t0.saturating_sub(1_000_000_000), 500_000_000);
         let after = ch.sup();
@@ -1045,6 +1366,12 @@ pub fn k5_stuck(p: &Paths, fault_exe: &Path, port: u16, try_second_sender: bool)
             "heldFrames": outage.held,
             "wrongFrames": outage.wrong,
             "maxGapMs": outage.max_gap_ms,
+            "gapsOver100ms": outage.gaps_over_100ms,
+            "keyMaxGapMs": j.key_max_gap_ms,
+            "keyGapsOver100ms": j.key_gaps_over_100ms,
+            "t1FillMs": j.t1_fill_ns.map(ms),
+            "t1KeyMs": j.t1_key_ns.map(ms),
+            "rx": rx_excerpt(&ch.rx.fill, &ch.rx.key, t0, outage.t1_ns, STAY.as_nanos() as u64),
             "fillGap": fill_gap.map(|(b, a)| json!({"lastBeforeMs": ms(b), "firstAfterMs": ms(a), "gapMs": (a - b) as f64 / 1e6})),
             "keyGap": key_gap.map(|(b, a)| json!({"lastBeforeMs": ms(b), "firstAfterMs": ms(a), "gapMs": (a - b) as f64 / 1e6})),
             "receiverEvents": events,
@@ -1092,27 +1419,8 @@ pub fn k6(p: &Paths, port: u16) -> Value {
         let detected_ms = rec["detectedNs"]
             .as_u64()
             .map(|d| (d as f64 - t0 as f64) / 1e6);
-        let want = expected();
-        let good = |f: &Frame| f.probe == Some(want);
-        let period = period_ns();
-        let t_end = Instant::now() + Duration::from_secs(25);
-        let mut outage = Outage::default();
-        while Instant::now() < t_end {
-            ch.until_arrival(now_ns(), Duration::from_millis(500));
-            let frames = ch.rx.fill_frames();
-            outage = dump::outage_timed(
-                &frames,
-                |f| f.t_ns,
-                period,
-                t0,
-                good,
-                STAY.as_nanos() as u64,
-            );
-            if outage.t1_ns.is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
+        let j = restore_at_receiver(&mut ch, t0, Duration::from_secs(25));
+        let outage = j.outage.clone();
         let fill_gap = gap_after(&ch.rx.fill, t0.saturating_sub(1_000_000_000), 200_000_000);
         let key_gap = gap_after(&ch.rx.key, t0.saturating_sub(1_000_000_000), 200_000_000);
         let after = ch.sup();
@@ -1144,6 +1452,12 @@ pub fn k6(p: &Paths, port: u16) -> Value {
             "heldFrames": outage.held,
             "wrongFrames": outage.wrong,
             "maxGapMs": outage.max_gap_ms,
+            "gapsOver100ms": outage.gaps_over_100ms,
+            "keyMaxGapMs": j.key_max_gap_ms,
+            "keyGapsOver100ms": j.key_gaps_over_100ms,
+            "t1FillMs": j.t1_fill_ns.map(ms),
+            "t1KeyMs": j.t1_key_ns.map(ms),
+            "rx": rx_excerpt(&ch.rx.fill, &ch.rx.key, t0, outage.t1_ns, STAY.as_nanos() as u64),
             "fillGap": fill_gap.map(|(b, a)| json!({"lastBeforeMs": ms(b), "firstAfterMs": ms(a), "gapMs": (a - b) as f64 / 1e6})),
             "keyGap": key_gap.map(|(b, a)| json!({"lastBeforeMs": ms(b), "firstAfterMs": ms(a), "gapMs": (a - b) as f64 / 1e6})),
             "receiverEvents": events,
@@ -1265,9 +1579,10 @@ pub fn main(p: &Paths, args: &[String]) -> Result<bool, String> {
         "s7b": {
             "reference": a.reference,
             "label": if a.reference { "reference run" } else { "provisional: not reference hardware, not a pass" },
-            "receiver": "noplayout-oracle receive --stream: a separate NDI receiver process on the same machine; t1 is the arrival (shared monotonic clock) of the first FILL frame whose pixels decode to the expected state with its KEY (same timecode, same paint) present, both staying so for 2 s (ADR 0110)",
+            "receiver": "noplayout-oracle receive --stream: a separate NDI receiver process on the same machine; t1 is the availability (shared monotonic clock) of the first restored keyed pair: a FILL frame whose pixels decode to the expected state with its KEY (same timecode, same paint), dated at the later of the two arrivals, the pair staying matched for 2 s (ADR 0110 and its round-2 amendment)",
             "t0": "harness monotonic reading immediately before the injection (K5: the last KEY/FILL arrival before the block)",
             "ndiRuntime": runtime,
+            "judge": {"periodNs": period_ns(), "stayNs": STAY.as_nanos() as u64, "t1": "availability of the first restored pair: max(FILL arrival, matching KEY arrival); every FILL arriving until t1 + 2 s pairs correctly and both planes have data through then (ADR 0110 round-2 amendment); per-run receiver excerpts in runs[].rx / info.rx for `noplayout-conformance s7b-rejudge`"},
             "layout": "fill-key (NOPLAYOUT s7b … FILL / KEY)",
             "elapsedS": (now_ns() - started) as f64 / 1e9,
             "kinds": kinds,
@@ -1578,5 +1893,258 @@ mod tests {
             series_verdict(None, false, true, 1, &[]).0,
             "recorded (no fail line)"
         );
+    }
+
+    // ---- Pair-arrival timing (re-review round 2, R3): t1 is the restored pair's availability,
+    // max(FILL arrival, matching KEY arrival); the 2 s stay runs from there on both planes. ----
+
+    /// [`scene`] with every KEY `delay_ns` after its FILL (negative: the KEY leads).
+    fn scene_key_delay(delay_ns: i64) -> (Vec<RxFrame>, Vec<RxFrame>) {
+        let (fill, mut key) = scene();
+        for (k, f) in key.iter_mut().zip(&fill) {
+            k.arrival_ns = f.arrival_ns.saturating_add_signed(delay_ns);
+        }
+        (fill, key)
+    }
+
+    /// The first FILL frame showing the restored state, and its matching KEY.
+    fn first_restored(fill: &[RxFrame], key: &[RxFrame]) -> (u64, u64) {
+        let f = fill.iter().find(|f| f.arrival_ns >= RESTORED).unwrap();
+        let k = key.iter().find(|k| k.tc == f.tc).unwrap();
+        (f.arrival_ns, k.arrival_ns)
+    }
+
+    fn verdict_line(j: &RunJudgement, line: f64) -> String {
+        let rec = RunRecord {
+            error: j.outage.t1_ns.is_none(),
+            outage_ms: j.outage.t1_ns.map(|t1| (t1 as f64 - T0 as f64) / 1e6),
+            fill_gaps_over_100ms: j.outage.gaps_over_100ms,
+            key_gaps_over_100ms: j.key_gaps_over_100ms,
+        };
+        series_verdict(Some(line), true, true, 1, &[rec]).0
+    }
+
+    /// The reviewer's control: both planes flow continuously, the matching KEY 700 ms behind its
+    /// FILL. The keyed picture exists only when the KEY arrives, ~901 ms after t0: K1 FAIL. The
+    /// old rule dated t1 at the FILL (201 ms) and passed.
+    #[test]
+    fn a_delayed_matching_key_dates_t1_at_its_own_arrival() {
+        let (fill, key) = scene_key_delay(700_000_000);
+        let j = judged(&fill, &key);
+        let (f_ns, k_ns) = first_restored(&fill, &key);
+        assert_eq!(j.outage.t1_ns, Some(k_ns), "{j:?}");
+        assert_eq!((j.t1_fill_ns, j.t1_key_ns), (Some(f_ns), Some(k_ns)));
+        let outage_ms = (k_ns - T0) as f64 / 1e6;
+        assert!(outage_ms > 900.0, "{outage_ms}");
+        assert_eq!(j.outage.gaps_over_100ms, 0, "continuous FILL: {j:?}");
+        assert_eq!(j.key_gaps_over_100ms, 0, "continuous KEY: {j:?}");
+        assert_eq!(verdict_line(&j, Kind::K1.fail_line_ms().unwrap()), "FAIL");
+        // The same run against the K3a/K4 line (1000 ms) passes: the fail lines are unchanged.
+        assert_eq!(Kind::K4.fail_line_ms(), Some(1000.0));
+        assert_eq!(verdict_line(&j, 1000.0), "pass");
+        // …and a KEY 900 ms behind crosses that line too.
+        let (fill, key) = scene_key_delay(900_000_000);
+        assert_eq!(verdict_line(&judged(&fill, &key), 1000.0), "FAIL");
+    }
+
+    /// A small KEY lag within the line still passes, dated at the KEY (no false FAIL).
+    #[test]
+    fn a_small_key_lag_passes_dated_at_the_key() {
+        let (fill, key) = scene_key_delay(150_000_000);
+        let j = judged(&fill, &key);
+        let (_, k_ns) = first_restored(&fill, &key);
+        assert_eq!(j.outage.t1_ns, Some(k_ns));
+        assert_eq!(verdict_of(&j), "pass");
+    }
+
+    /// A KEY leading its FILL never dates t1 before the FILL arrives.
+    #[test]
+    fn a_key_leading_its_fill_dates_t1_at_the_fill() {
+        let (fill, key) = scene_key_delay(-50_000_000);
+        let j = judged(&fill, &key);
+        let (f_ns, k_ns) = first_restored(&fill, &key);
+        assert!(k_ns < f_ns);
+        assert_eq!(j.outage.t1_ns, Some(f_ns), "{j:?}");
+        assert_eq!(j.t1_key_ns, Some(k_ns));
+        assert_eq!(verdict_of(&j), "pass");
+    }
+
+    /// The 2 s stay runs from the pair's availability: a FILL regression inside
+    /// `[t1_pair, t1_pair + 2 s]` but after `t1_fill + 2 s` still breaks the candidate.
+    #[test]
+    fn the_stay_window_is_not_shortened_by_a_late_key() {
+        let (mut fill, key) = scene_key_delay(700_000_000);
+        for f in &mut fill {
+            if (RESTORED + 2_300_000_000..RESTORED + 2_400_000_000).contains(&f.arrival_ns) {
+                f.probe = Some(OLD);
+            }
+        }
+        let j = judged(&fill, &key);
+        let t1 = j.outage.t1_ns.expect("restores after the regression");
+        assert!(
+            t1 > RESTORED + 2_400_000_000 + 600_000_000,
+            "t1 {} ms",
+            (t1 - T0) as f64 / 1e6
+        );
+        assert_eq!(verdict_of(&j), "FAIL");
+        assert!(j.outage.wrong > 0);
+    }
+
+    /// One KEY frame missing inside the stay (KEY flowing on either side) is a broken pair.
+    #[test]
+    fn one_missing_key_frame_inside_the_stay_breaks_the_pair() {
+        let (fill, mut key) = scene_key_delay(100_000_000);
+        let hole = fill
+            .iter()
+            .find(|f| f.arrival_ns >= RESTORED + 1_000_000_000)
+            .unwrap()
+            .tc;
+        key.retain(|k| k.tc != hole);
+        let j = judged(&fill, &key);
+        let t1 = j.outage.t1_ns.expect("restores after the hole");
+        assert!(t1 > RESTORED + 1_000_000_000, "{j:?}");
+        assert_eq!(verdict_of(&j), "FAIL");
+    }
+
+    /// Delayed and stale / wrong KEY: never a restore.
+    #[test]
+    fn a_delayed_stale_or_wrong_key_never_restores() {
+        let (fill, key) = scene_key_delay(100_000_000);
+        let stale: Vec<RxFrame> = key
+            .iter()
+            .map(|k| {
+                let mut k = k.clone();
+                if k.arrival_ns > T0 {
+                    k.tc -= 1;
+                }
+                k
+            })
+            .collect();
+        assert_eq!(judged(&fill, &stale).outage.t1_ns, None);
+        let wrong: Vec<RxFrame> = key
+            .iter()
+            .map(|k| {
+                let mut k = k.clone();
+                if k.arrival_ns > T0 {
+                    k.alpha_n = k.alpha_n.map(|n| n + 1);
+                }
+                k
+            })
+            .collect();
+        assert_eq!(judged(&fill, &wrong).outage.t1_ns, None);
+    }
+
+    /// Short tails: either plane ending before `t1_pair + 2 s` restores nothing, whichever plane.
+    #[test]
+    fn a_short_tail_on_either_plane_restores_nothing() {
+        // KEY stops 1 s after the restore, FILL carries on.
+        let (fill, mut key) = scene();
+        key.retain(|k| k.arrival_ns < RESTORED + 1_000_000_000);
+        let j = judged(&fill, &key);
+        assert_eq!(j.outage.t1_ns, None, "{j:?}");
+        assert!(
+            j.key_gaps_over_100ms >= 1,
+            "the open KEY interval is reported: {j:?}"
+        );
+        assert_eq!(verdict_of(&j), "FAIL");
+        // FILL stops 1 s after the restore, KEY carries on.
+        let (mut fill, key) = scene();
+        fill.retain(|f| f.arrival_ns < RESTORED + 1_000_000_000);
+        assert_eq!(judged(&fill, &key).outage.t1_ns, None);
+        // Both planes end after `t1_fill + 2 s` but before `t1_pair + 2 s` (KEY 700 ms late).
+        let (mut fill, mut key) = scene_key_delay(700_000_000);
+        let end = RESTORED + 2_300_000_000;
+        fill.retain(|f| f.arrival_ns <= end);
+        key.retain(|k| k.arrival_ns <= end);
+        assert_eq!(judged(&fill, &key).outage.t1_ns, None);
+    }
+
+    /// The excerpt kept per run re-judges to the same result as the full streams.
+    #[test]
+    fn the_receiver_excerpt_rejudges_identically() {
+        for delay in [300_000i64, 150_000_000, 700_000_000, -50_000_000] {
+            let (fill, key) = scene_key_delay(delay);
+            let full = judged(&fill, &key);
+            let x = rx_excerpt(&fill, &key, T0, full.outage.t1_ns, STAY_NS);
+            let x: Value = serde_json::from_str(&x.to_string()).unwrap();
+            let (f2, k2, t0) = rx_from_excerpt(&x).unwrap();
+            assert_eq!(t0, T0);
+            assert!(f2.len() < fill.len() && k2.len() < key.len());
+            assert_eq!(
+                judge_run(&f2, &k2, t0, P_NS as f64, STAY_NS, &WANT),
+                full,
+                "delay {delay}"
+            );
+        }
+        // Not restored (KEY never returns): the excerpt still re-judges to "not restored".
+        let (fill, mut key) = scene();
+        key.retain(|k| k.arrival_ns < T0 + 300_000_000);
+        let full = judged(&fill, &key);
+        let x = rx_excerpt(&fill, &key, T0, None, STAY_NS);
+        let (f2, k2, t0) = rx_from_excerpt(&x).unwrap();
+        assert_eq!(judge_run(&f2, &k2, t0, P_NS as f64, STAY_NS, &WANT), full);
+    }
+
+    /// A results document as `series` writes it, one K1 run per `(fill, key)` with its excerpt
+    /// and the run fields as the live judgement recorded them.
+    fn results_doc(runs: &[(Vec<RxFrame>, Vec<RxFrame>)], recorded_t1_ns: Option<u64>) -> Value {
+        let rows: Vec<Value> = runs
+            .iter()
+            .enumerate()
+            .map(|(i, (fill, key))| {
+                let j = judged(fill, key);
+                let t1 = recorded_t1_ns.or(j.outage.t1_ns);
+                json!({
+                    "run": i + 1,
+                    "outageMs": t1.map(|t| (t as f64 - T0 as f64) / 1e6),
+                    "gapsOver100ms": j.outage.gaps_over_100ms,
+                    "keyGapsOver100ms": j.key_gaps_over_100ms,
+                    "error": if t1.is_none() { json!(NOT_RESTORED) } else { Value::Null },
+                    "rx": rx_excerpt(fill, key, T0, j.outage.t1_ns, STAY_NS),
+                })
+            })
+            .collect();
+        json!({"s7b": {
+            "reference": true,
+            "judge": {"periodNs": P_NS as f64, "stayNs": STAY_NS},
+            "kinds": [{"kind": "K1", "runsWanted": runs.len(), "runs": rows, "summary": {"verdict": "pass"}}],
+        }})
+    }
+
+    #[test]
+    fn the_offline_rejudge_reads_the_excerpts_not_the_summary() {
+        // Healthy pair: re-judged pass, agrees with the record.
+        let doc = results_doc(&[scene()], None);
+        let (r, ok) = rejudge_with(&doc, &WANT).unwrap();
+        assert!(ok, "{r}");
+        assert_eq!(r["s7bRejudge"]["kinds"][0]["verdict"], "pass");
+        assert_eq!(
+            r["s7bRejudge"]["kinds"][0]["runs"][0]["agreesWithRecord"],
+            true
+        );
+        // A 700 ms KEY lag recorded with the old FILL-dated t1 (201 ms, "pass" summary): the
+        // re-judge reads the excerpt, dates t1 at the KEY and FAILs, and flags the disagreement.
+        let (fill, key) = scene_key_delay(700_000_000);
+        let (f_ns, _) = first_restored(&fill, &key);
+        let doc = results_doc(&[(fill, key)], Some(f_ns));
+        let (r, ok) = rejudge_with(&doc, &WANT).unwrap();
+        assert!(!ok, "{r}");
+        assert_eq!(r["s7bRejudge"]["kinds"][0]["recordedVerdict"], "pass");
+        assert_eq!(r["s7bRejudge"]["kinds"][0]["verdict"], "FAIL");
+        assert_eq!(
+            r["s7bRejudge"]["kinds"][0]["runs"][0]["agreesWithRecord"],
+            false
+        );
+        // A run without its excerpt is never passed; results without the judge block are refused.
+        let mut doc = results_doc(&[scene()], None);
+        doc["s7b"]["kinds"][0]["runs"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("rx");
+        let (r, ok) = rejudge_with(&doc, &WANT).unwrap();
+        assert!(!ok);
+        assert_eq!(r["s7bRejudge"]["kinds"][0]["runsWithoutExcerpt"], 1);
+        doc["s7b"].as_object_mut().unwrap().remove("judge");
+        assert!(rejudge_with(&doc, &WANT).is_err());
     }
 }
