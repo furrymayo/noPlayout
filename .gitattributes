@@ -7,3 +7,5 @@ fixtures/** -text
 
 # Pinned upstream schemas/examples must retain their exact source bytes.
 third_party/ograf/** -text
+# Bundled font licences are byte-identical copies (OFL 1.1); whitespace checks do not apply.
+web/ui/fonts/*.txt -whitespace

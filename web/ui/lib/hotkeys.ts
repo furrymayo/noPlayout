@@ -1,0 +1,200 @@
+// The keyboard layer (ADR 0130 / ADR-D): one capturing `keydown` listener resolves a chord
+// (`KeyboardEvent.code` + modifiers in ADR 0115's canonical order Ctrl+Shift+Alt+Meta) against
+// the settings bindings, the fixed Take ID entry rows, the typing-safe alternates and, when
+// `layout === 'numpad'`, the G1 number-pad table. `KeyContext` gates everything: transport
+// keys fire only in Playout with no dialog and no focused field. Take ID entry itself is a
+// state machine in `playout/transport/takeid-entry.ts` (U1); this module only names the keys.
+
+import type { HotkeyAction, KeyLayout, TakeIdKey } from './types.ts';
+
+export type { HotkeyAction } from './types.ts';
+
+export type Screen = 'playout' | 'setup' | 'settings' | 'health' | 'edit';
+
+export interface KeyContext {
+  screen: Screen;
+  dialogOpen: boolean;
+  fieldFocused: boolean;
+}
+
+/** What `chordOf` reads from a `KeyboardEvent`. */
+export interface KeyLike {
+  code: string;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  repeat?: boolean;
+}
+
+/** ADR 0115: canonical modifier order. */
+export const MODIFIER_ORDER = ['Ctrl', 'Shift', 'Alt', 'Meta'] as const;
+
+const MODIFIER_CODES = new Set([
+  'ControlLeft',
+  'ControlRight',
+  'ShiftLeft',
+  'ShiftRight',
+  'AltLeft',
+  'AltRight',
+  'MetaLeft',
+  'MetaRight',
+  'OSLeft',
+  'OSRight',
+]);
+
+/** `Ctrl+Shift+Space`; `null` for a bare modifier press. */
+export function chordOf(e: KeyLike): string | null {
+  if (!e.code || MODIFIER_CODES.has(e.code)) return null;
+  const parts: string[] = [];
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.shiftKey) parts.push('Shift');
+  if (e.altKey) parts.push('Alt');
+  if (e.metaKey) parts.push('Meta');
+  parts.push(e.code);
+  return parts.join('+');
+}
+
+/** The defaults of `settings/document.rs` `ACTIONS` (UI.md §0.6). */
+export const DEFAULT_BINDINGS: Readonly<Record<HotkeyAction, readonly string[]>> = {
+  take: ['Space'],
+  takeAndAdvance: ['Shift+Space'],
+  nextStep: ['ArrowRight'],
+  out: ['Escape'],
+  clearAll: ['Shift+Escape'],
+  selectPrevious: ['ArrowUp'],
+  selectNext: ['ArrowDown'],
+  sendPending: ['Ctrl+Enter'],
+};
+
+/** D-007: live even inside a text field. Fixed, not editable (ADR 0115). */
+export const ALTERNATES: Readonly<Record<string, HotkeyAction>> = {
+  'Ctrl+Space': 'take',
+  'Ctrl+Shift+Space': 'nextStep',
+};
+
+/**
+ * G1 (a): the XPression-style number pad, built as drawn (UI.md §0.6), off by default
+ * (`hotkeys.layout === 'standard'`). One constant; swap here if Caleb picks otherwise.
+ */
+export const NUMPAD_LAYOUT: Readonly<Record<string, HotkeyAction>> = {
+  NumpadAdd: 'take',
+  NumpadMultiply: 'takeAndAdvance',
+  NumpadDecimal: 'nextStep',
+  NumpadSubtract: 'out',
+};
+
+/** The fixed Take ID entry rows (0–9 and numpad digits, Enter, Backspace), never remappable. */
+export const TAKE_ID_ENTRY_CODES: ReadonlySet<string> = new Set([
+  ...Array.from({ length: 10 }, (_, d) => `Digit${d}`),
+  ...Array.from({ length: 10 }, (_, d) => `Numpad${d}`),
+  'Enter',
+  'NumpadEnter',
+  'Backspace',
+]);
+
+export type Resolved =
+  | { kind: 'action'; action: HotkeyAction; source: 'binding' | 'alternate' | 'numpad' }
+  | { kind: 'digit'; digit: number }
+  | { kind: 'enter' }
+  | { kind: 'backspace' }
+  | { kind: 'takeIdKey'; binding: TakeIdKey }
+  | { kind: 'fieldCommit' }
+  | { kind: 'fieldBlur' }
+  | { kind: 'dialogClose' };
+
+export interface ResolveOptions {
+  bindings: Readonly<Record<string, readonly string[]>>;
+  layout: KeyLayout;
+  /** The show's Take ID keys (document `takeIdKeys[]`). */
+  takeIdKeys?: readonly TakeIdKey[];
+  /** Settings → Hotkeys → Advanced "Enable hotkeys in Edit mode" (M5). */
+  inEditMode?: boolean;
+}
+
+function digitOf(code: string): number | null {
+  const m = code.match(/^(?:Digit|Numpad)(\d)$/);
+  return m ? Number(m[1]) : null;
+}
+
+/** One chord in one context → what happens, or `null` (the key types or does nothing). */
+export function resolve(chord: string | null, ctx: KeyContext, opts: ResolveOptions): Resolved | null {
+  if (!chord) return null;
+  if (ctx.dialogOpen) {
+    return chord === 'Escape' ? { kind: 'dialogClose' } : null;
+  }
+  const transportScreen = ctx.screen === 'playout' || (ctx.screen === 'edit' && opts.inEditMode === true);
+  if (ctx.fieldFocused) {
+    // Enter commits, Esc leaves the field (never OUT); only the alternates fire (UI.md §0.6).
+    if (chord === 'Enter' || chord === 'NumpadEnter') return { kind: 'fieldCommit' };
+    if (chord === 'Escape') return { kind: 'fieldBlur' };
+    const alt = ALTERNATES[chord];
+    if (alt && transportScreen) return { kind: 'action', action: alt, source: 'alternate' };
+    return null;
+  }
+  if (!transportScreen) return null;
+  const digit = digitOf(chord);
+  if (digit !== null) return { kind: 'digit', digit };
+  if (chord === 'Enter' || chord === 'NumpadEnter') return { kind: 'enter' };
+  if (chord === 'Backspace') return { kind: 'backspace' };
+  for (const [action, chords] of Object.entries(opts.bindings)) {
+    if (chords.includes(chord)) return { kind: 'action', action: action as HotkeyAction, source: 'binding' };
+  }
+  const alt = ALTERNATES[chord];
+  if (alt) return { kind: 'action', action: alt, source: 'alternate' };
+  if (opts.layout === 'numpad') {
+    const pad = NUMPAD_LAYOUT[chord];
+    if (pad) return { kind: 'action', action: pad, source: 'numpad' };
+  }
+  const key = opts.takeIdKeys?.find((k) => k.key === chord);
+  if (key) return { kind: 'takeIdKey', binding: key };
+  return null;
+}
+
+/** A chord's conflict with the fixed rows (Settings → Hotkeys refuses these). */
+export function isReserved(chord: string): boolean {
+  return TAKE_ID_ENTRY_CODES.has(chord) || chord in ALTERNATES;
+}
+
+export interface InstallOptions extends ResolveOptions {
+  context: () => KeyContext;
+  onKey: (resolved: Resolved, event: KeyboardEvent) => void;
+}
+
+/** A keyboard focus is in a field: inputs, textareas, selects, contenteditable. */
+export function isFieldElement(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return (el as HTMLElement).isContentEditable === true;
+}
+
+/**
+ * Install the one capturing `keydown` listener on `target`. Resolved keys are
+ * `preventDefault`ed; auto-repeat never fires a transport action. Returns the uninstaller.
+ */
+export function install(target: Window | Document, opts: InstallOptions): () => void {
+  const listener = (ev: Event) => {
+    const e = ev as KeyboardEvent;
+    if (e.repeat) return;
+    const resolved = resolve(chordOf(e), opts.context(), opts);
+    if (!resolved) return;
+    e.preventDefault();
+    opts.onKey(resolved, e);
+  };
+  target.addEventListener('keydown', listener, { capture: true });
+  return () => target.removeEventListener('keydown', listener, { capture: true });
+}
+
+/** "Ctrl+Shift+Space" → "Ctrl+Shift+Space"; arrows and a few codes as Settings shows them. */
+export function displayChord(chord: string): string {
+  return chord
+    .replace(/ArrowRight$/, '→')
+    .replace(/ArrowLeft$/, '←')
+    .replace(/ArrowUp$/, '↑')
+    .replace(/ArrowDown$/, '↓')
+    .replace(/Escape$/, 'Esc')
+    .replace(/Backspace$/, '⌫')
+    .replace(/^(.*)Digit(\d)$/, '$1$2')
+    .replace(/^(.*)Key([A-Z])$/, '$1$2');
+}
