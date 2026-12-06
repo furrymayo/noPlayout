@@ -15,7 +15,9 @@ const deferred = <T = unknown>() => {
   return { promise, resolve };
 };
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
-function setup(overrides: Record<string, unknown> = {}, manifest = { stepCount: -1, v_noplayout: { recovery: 'checkpoint' } }) {
+function setup(overrides: Record<string, unknown> = {},
+  manifest: { stepCount: number; v_noplayout?: { recovery: string } } = { stepCount: -1, v_noplayout: { recovery: 'checkpoint' } },
+  presentation?: 'program' | 'preview') {
   const graphic = {
     load: vi.fn(async () => ({ statusCode: 200 })),
     playAction: vi.fn(async (_params: Parameters<Graphic['playAction']>[0]) => ({ statusCode: 200, currentStep: 0 })),
@@ -27,11 +29,48 @@ function setup(overrides: Record<string, unknown> = {}, manifest = { stepCount: 
   const sent: HostUp[] = [];
   const surface = { show: vi.fn(), remove: vi.fn() };
   const create = vi.fn<RuntimeAdapters['create']>(async () => ({ graphic, surface, manifest }));
-  const host = new HostRuntime({ send: (m: HostUp) => sent.push(m), create, now: () => performance.now() });
+  const host = new HostRuntime({ send: (m: HostUp) => sent.push(m), create, now: () => performance.now(), presentation });
   return { host, graphic, sent, create, surface };
 }
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
+
+describe('preview presentation (ADR 0124 §2: the cued item as it will look on air)', () => {
+  const cuedLoad = (seq = 1) => action(seq, 'load', { graphicUrl: '/graphics/test/manifest.ograf.json', data: { a: 1 },
+    renderCharacteristics: format, layer: 2, cued: true });
+  it('plays a cued load locally with skipAnimation, reports nothing for it, applies later updates and disposes with the slot', async () => {
+    const { host, graphic, sent, surface } = setup({}, { stepCount: 2 }, 'preview');
+    host.receive(cuedLoad()); await flush();
+    expect(graphic.playAction).toHaveBeenCalledTimes(1);
+    expect(graphic.playAction).toHaveBeenCalledWith(expect.objectContaining({ skipAnimation: true }));
+    expect(sent.filter((m) => m.type === 'Result')).toEqual([]);
+    expect(host.lastAppliedSeq).toBe(1);
+    host.receive(action(2, 'updateAction', { data: { a: 7 } })); await flush();
+    expect(graphic.updateAction).toHaveBeenCalledWith(expect.objectContaining({ data: { a: 7 } }));
+    expect(host.inspect('i', 1)?.data).toEqual({ a: 7 });
+    // The real take: the engine's play promotes it; the preview still reports nothing and hides it.
+    host.receive(action(3, 'playAction', { delta: 1, layer: 2 })); await flush();
+    expect(surface.show).toHaveBeenCalledWith(2);
+    host.receive(action(4, 'dispose')); await flush();
+    expect(graphic.dispose).toHaveBeenCalledTimes(1); expect(surface.remove).toHaveBeenCalled();
+    expect(sent.filter((m) => m.type === 'Result')).toEqual([]);
+    expect(host.lastAppliedSeq).toBe(4);
+  });
+  it('replacing the cue slot retires the local instance; a non-cued load and the program presentation never play locally', async () => {
+    const preview = setup({}, { stepCount: 1 }, 'preview');
+    preview.host.receive(cuedLoad(1)); await flush();
+    preview.host.receive({ ...cuedLoad(2), instanceId: 'j', generation: 2 }); await flush();
+    expect(preview.surface.remove).toHaveBeenCalledTimes(1); // the first cue left with the slot
+    expect(preview.graphic.playAction).toHaveBeenCalledTimes(2); // each cue played once, locally
+    preview.host.receive(action(3, 'load', { ...load().params, layer: 5 }, 1)); await flush();
+    expect(preview.graphic.playAction).toHaveBeenCalledTimes(2); // an on-air load is not played
+    expect(preview.sent.filter((m) => m.type === 'Result').map((m) => m.seq)).toEqual([3]);
+    const program = setup({}, { stepCount: 1 });
+    program.host.receive(cuedLoad()); await flush();
+    expect(program.graphic.playAction).not.toHaveBeenCalled();
+    expect(program.sent.filter((m) => m.type === 'Result').map((m) => m.seq)).toEqual([1]);
+  });
+});
 
 describe('OGraf dispatch', () => {
   it('gates all actions on load, then starts overlapping methods in seq order', async () => {

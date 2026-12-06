@@ -91,6 +91,13 @@ pub fn program_url(port: u16, channel: &str) -> String {
     format!("http://127.0.0.1:{port}/host/renderer.html?channel={channel}&role=program")
 }
 
+/// The preview page URL on this engine's private renderer origin (PLAN §2.10.2 role page,
+/// ADR 0124 §2): `/out/<ch>/preview`, which the engine serves as the host runtime in role
+/// `preview`. Only a standby's `Configure` carries it.
+pub fn preview_url(port: u16, channel: &str) -> String {
+    format!("http://127.0.0.1:{port}/out/{channel}/preview")
+}
+
 #[derive(Debug, Clone)]
 pub struct Opened {
     pub inc: u64,
@@ -195,6 +202,9 @@ pub async fn open(
             page_token: token,
             ring: ring.clone(),
             active: spec.active,
+            // ADR 0124 §1–2: the preview browser lives in the standby slot only. An active
+            // renderer never hosts one, so an active `Configure` carries no URL to open.
+            preview_url: (!spec.active).then(|| preview_url(spec.port, spec.channel)),
         }))
         .await
         .map_err(OpenError::Configure)?;
@@ -233,6 +243,10 @@ mod tests {
         assert_eq!(
             super::program_url(8686, "1"),
             "http://127.0.0.1:8686/host/renderer.html?channel=1&role=program"
+        );
+        assert_eq!(
+            super::preview_url(8686, "2"),
+            "http://127.0.0.1:8686/out/2/preview"
         );
     }
 }

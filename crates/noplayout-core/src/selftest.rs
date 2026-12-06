@@ -195,6 +195,7 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
                 page_token: "selftest".into(),
                 ring: ring.clone(),
                 active: true,
+                preview_url: None,
             },
         ))
         .await;

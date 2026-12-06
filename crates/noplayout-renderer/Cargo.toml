@@ -15,6 +15,9 @@ helper_name = "noplayout-renderer"
 [dependencies]
 noplayout-proto.workspace = true
 noplayout-frames.workspace = true
+# Preview monitor JPEGs (ADR 0124): the same pure-Rust resize + JPEG helper as the output's
+# program tap (ADR 0080). Permissive licences only (E-032, `cargo xtask licences`).
+noplayout-pixels.workspace = true
 interprocess.workspace = true
 cef.workspace = true
 
