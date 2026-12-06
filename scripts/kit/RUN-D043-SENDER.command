@@ -5,7 +5,7 @@
 # from the receiver on the other machine, where a gap is the sender's or the network's and counts.
 #
 # Three phases; 1 and 2 in the order the receiver expects (start the RECEIVER first, then this):
-#   0. real graphic (D-048), about 20 s, before anything is sent: a short-lived engine with the
+#   0. real graphic (D-048/D-049), about 20 s, before anything is sent: a short-lived engine with the
 #      row's exact profile plays the Basketball scorebug (its intro awaits Web Animations
 #      `finished`, which the canvas oracle page never uses) alone; `play` must answer 200 with no
 #      recovery, or the row is NOT first-air evidence whatever the receiver says
@@ -15,8 +15,8 @@
 #      judges the alpha round trip differentially (D-036, ADR 0103) against the real network path;
 #   2. row: the engine with the kit's renderer and output process plays fixtures/frame-oracle in
 #      mode A at 1080p59.94 as NDI source "<NAME>" (one BGRA source, Fill + Alpha, Unshaped, the
-#      S1b row's layout) under the kit's default variant `tc-pacer` (pin 0: the first-air profile,
-#      D-048) with the renderer's defaults (CEF pump guard on, ADR 0106), for SEND_SECONDS (default
+#      S1b row's layout) under the kit's default variant `tc-pacer+pin` (the first-air profile,
+#      D-049, ADR 0113) with the renderer's defaults (CEF pump guard on, ADR 0106), for SEND_SECONDS (default
 #      780 s = 13 min: the receiver's 120-frame warm-up + 35,964 judged frames is 602 s, the rest is
 #      its find and lead-in). Return in this window stops the row early;
 # No local receiver, no `ndi-check`. The base name is "NOPLAYOUT D043" (not "NOPLAYOUT Main"), so
@@ -25,7 +25,7 @@
 # its only receiver. Logs (engine.log carries the output's 1 Hz counters, the blocked-send and
 # late-lane-wake lines, the renderer's stats) and sender.json go to
 # results/<host>-<UTC>-d043-sender/. Double-click in Finder, Aqua session; the window prints DONE.
-# Knobs: NAME, REF_SECONDS, SEND_SECONDS, PORT (default 18693), S1B_VARIANT (default tc-pacer;
+# Knobs: NAME, REF_SECONDS, SEND_SECONDS, PORT (default 18693), S1B_VARIANT (default tc-pacer+pin;
 # the same tokens as S1B_VARIANTS in m2-timing.command), REAL_GRAPHIC=0 skips phase 0 (not
 # first-air evidence then).
 set -u
@@ -61,7 +61,7 @@ case "$NDI" in
 esac
 
 # --- The row's profile (phase 0 and phase 2 run exactly this) -------------------------------
-variant=${S1B_VARIANT:-tc-pacer}
+variant=${S1B_VARIANT:-tc-pacer+pin}
 rt=${variant%%+*}
 pin=0 guard=10500 lead=1.25
 case "$variant" in *+pin*) pin=1 ;; esac
@@ -76,7 +76,7 @@ export NOPLAYOUT_NDI_LAYOUT=fill-alpha
 export RUST_LOG="${RUST_LOG:-info,noplayout_core::supervisor=debug}" NOPLAYOUT_RENDERER_STATS=1
 E="$BIN/noplayout-engine"
 
-# --- Phase 0: a real graphic plays under this profile (D-048) ----------------------------------
+# --- Phase 0: a real graphic plays under this profile (D-048/D-049) ----------------------------
 # The canvas oracle page the row plays cannot show a graphic whose `play` never returns (the
 # compositor pin's failure of 2026-12-05: the Basketball fixtures await Web Animations `finished`).
 # So before anything is on the network under the row's name, a short-lived engine with EXACTLY the
@@ -208,6 +208,6 @@ printf '{"kit":"noplayout-d043-sender","stamp":"%s","kitVersion":%s,"host":%s,"s
   "$SEND_SECONDS" "$ROW_START" "$ROW_END" "$(json_str "$LOAD")" "$(json_str "$PLAY")" "$ROW_RC" "$(json_str "$STATS")" "$RG_J" >"$OUT/sender.json"
 rm -rf "$OUT/data"
 echo "results: $OUT/sender.json (engine.log beside it)"
-echo "real graphic (D-048): $([ "$RG_PASS" = true ] && echo PASS || echo "FAIL: not first-air evidence")"
+echo "real graphic (D-048/D-049): $([ "$RG_PASS" = true ] && echo PASS || echo "FAIL: not first-air evidence")"
 echo DONE
 [ "$RG_PASS" = true ] || exit 5

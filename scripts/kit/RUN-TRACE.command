@@ -1,5 +1,5 @@
 #!/bin/bash
-# noPlayout M2 pacing diagnosis: one 1080p59.94 mode-A row (tc-pacer, the S1b variant, D-048) with
+# noPlayout M2 pacing diagnosis: one 1080p59.94 mode-A row (tc-pacer+pin, the S1b variant, D-049) with
 # Chromium's own startup trace of the renderer's browser process, so the Chromium tasks that run
 # at the renderer's late begin-frames can be named (S1a doc: the ~29 s start-up stall, the 15 s
 # cadence phase-locked to launch, t+179.6 s). Diagnostics only: the trace switches go through
@@ -9,7 +9,7 @@
 # Results land in results/<host>-<UTC>-trace/row-N/ (chrome-trace.json, engine.log, report.json;
 # the dump is deleted). Read on the dev box with the repo's scripts/trace-tasks.py <row-N/chrome-trace.json> <row-N/engine.log>
 # Knobs: TRACE_ROWS (default 2), TRACE_SECONDS (default 230: covers t+179.6 s with a lead-in),
-# TRACE_VARIANT (default tc-pacer), TRACE_RATE (default 60000/1001), TRACE_MODE (default A).
+# TRACE_VARIANT (default tc-pacer+pin), TRACE_RATE (default 60000/1001), TRACE_MODE (default A).
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"
 cd "$KIT" || exit 1
@@ -29,7 +29,7 @@ case "$(launchctl managername 2>/dev/null)" in Aqua) ;; *) echo "WARNING: not an
 
 ROWS=${TRACE_ROWS:-2}
 SECS=${TRACE_SECONDS:-230}
-VARIANT=${TRACE_VARIANT:-tc-pacer}
+VARIANT=${TRACE_VARIANT:-tc-pacer+pin}
 RATE=${TRACE_RATE:-60000/1001}
 MODE=${TRACE_MODE:-A}
 rt=${VARIANT%%+*}

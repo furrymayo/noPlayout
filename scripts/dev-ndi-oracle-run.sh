@@ -17,7 +17,7 @@
 # NOPLAYOUT_RT_POLICY=qos|tc-pacer|tc-both and NOPLAYOUT_CEF_PIN_FRAMES=1 reach the engine's
 # children; engine.log shows what each process got ("thread policy variant", "compositor pin")
 # and the engine's own `timing profile:` line says whether each value was the engine's default
-# (ADR 0109 / D-048: on macOS arm64 unset means tc-pacer, pin off) or explicit.
+# (ADR 0109 / D-049: on macOS arm64 unset means tc-pacer, pin on) or explicit.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 MODE=${1:-A}

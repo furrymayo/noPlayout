@@ -105,10 +105,10 @@ own programs run there.
    the same row: the begin-frame lead is 1.25 periods by default since ADR 0107 / D-047, and D-043
    run 3 passed at that lead on 2026-12-05). It sends the alpha reference for a
    minute, then starts the engine and plays the test page for 13 minutes under the first-air
-   profile (`tc-pacer`, compositor pin off: D-048). At the end, after the receiver is done, it
+   profile (`tc-pacer`, compositor pin on: D-049, ADR 0113). At the end, after the receiver is done, it
    plays the Basketball scorebug on the same engine and prints `real graphic: PASS` or `FAIL`; a
    FAIL means the row is not first-air evidence whatever the receiver says (the pin-1 runs of
-   2026-12-05 could not play real graphics, and the test page cannot show that). Nothing to do on either
+   2026-12-05, before ADR 0113, could not play real graphics, and the test page cannot show that). Nothing to do on either
    machine until both windows print `DONE`. Don't open the `NOPLAYOUT D043` source in OBS or Studio
    Monitor while it runs (the oracle should be its only receiver; OBS receiving other sources is
    fine). The receiver picks its source by exact name, so OBS's own output and a bench engine's

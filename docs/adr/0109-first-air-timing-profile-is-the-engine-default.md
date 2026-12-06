@@ -1,9 +1,10 @@
-# 0109. The first-air timing profile (`tc-pacer`, compositor pin off) is the engine's default for its children on macOS arm64
+# 0109. The first-air timing profile (`tc-pacer`, compositor pin on) is the engine's default for its children on macOS arm64
 
 - **Status:** proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b and
-  the two-mini D-043 row at pin 0 on this head pass). Supersedes **only the default clauses** of ADR
-  0087 decisions 1 and 4 ("default `qos`"); every other clause of ADR 0087 stands. ADR 0085's "default
-  off" for the compositor pin **stands** (D-048; this ADR first proposed moving it, see "Amendment").
+  the two-mini D-043 row at pin 1, with the real-graphic check, on this head pass). Supersedes **only
+  the default clauses** of ADR 0087 decisions 1 and 4 ("default `qos`") and, on macOS arm64 first-air
+  hosts only, ADR 0085's "default off" for the compositor pin; every other clause of both stands
+  (D-048 turned the pin default off, D-049 turns it back on with ADR 0113, see the two amendments).
   ADR 0106 (pump guard on) and ADR 0107 (lead 1.25) are unchanged.
 - **Date:** 2026-12-05
 - **Deciders:** fix-up worker (Claude Fable 5.1) on Franky's direction (card t_03812d23), from the
@@ -106,16 +107,39 @@ under the pin is inferred from the code path, not instrumented. Caleb chose opti
    sender.json, exit 5). The canvas oracle can no longer hide this class of failure.
 4. Making the pin work with Web Animations (option B) is a later item if pin-0 timing falls short.
 
+## Amendment (D-049, Caleb, 2026-12-05): the pin comes back on, with ADR 0113
+
+Pin-0 timing fell short. The two-mini D-043 row at pin 0 (kit m1-206, 2026-12-06 01:31) failed
+`lagBand` at 17.37 ms (limit 4.17): one late paint moved the lag up a slot for good (the D-039 b
+risk). S7a at pin 0 passed. Caleb chose option B (D-049): fix the Web Animations hang under the pin
+and restore the pin as the first-air default; pin 0 stays the default until the fix is proven.
+
+The hang is now instrumented (ADR 0113): under `run-all-compositor-stages-before-draw` alone, Blink got
+no main frame once a compositor-thread animation was running, so `document.timeline` froze and
+`finished` never resolved. The pin now also appends `disable-threaded-animation`; all six Basketball
+graphics play 200 under it, and conformance runs them pinned in CI.
+
+1. **First-air pin default: on.** `FIRST_AIR_PIN_FRAMES = "1"` (set explicitly on the child as
+   before); `tc-pacer` stays the policy default; ADR 0106 and ADR 0107 unchanged. An explicit
+   `NOPLAYOUT_CEF_PIN_FRAMES=0` is honoured (the D-048 profile, for diagnostics).
+2. **The kit's timing rows default to `tc-pacer+pin`** (S1a, S1b, the D-038 row, the D-043 sender
+   and its real-graphic check, the trace row); S7a/S7b run the engine default and record it
+   (`rt=tc-pacer (default) pin=1 (default)`).
+3. **Effective only after proof on this head:** S7a, S7b and the two-mini D-043 row at pin 1 with the
+   real-graphic check, in an Aqua session. D-043 run 3's pass (pin 1 without ADR 0113) is not that
+   proof: with ADR 0113 animations tick on the main thread, so the band must be measured again.
+
 ## Consequences
 
 - An ordinary `cargo xtask run`, the Tauri app and the headless engine on a macOS arm64 host now run
-  `tc-pacer` with the pin off; a kit row that exports the knobs runs exactly what it exports, as
+  `tc-pacer` with the pin on (D-049; it was off under D-048); a kit row that exports the knobs runs exactly what it exports, as
   before. Rollback is `NOPLAYOUT_RT_POLICY=qos` in the engine's environment, or reverting
   `timing_profile::child_env`'s first-air arm.
 - Without the pin a late paint ratchets latency instead of hold-plus-catch-up (the D-039 trade-off),
-  so the D-038 row may come back worse at pin 0; that is what the fresh two-mini row measures.
+  so the D-038 row came back worse at pin 0 (17.37 ms band, 2026-12-06), which is why D-049 returns
+  the pin.
 - Tests: `timing_profile` unit tests (absent → defaults; empty → defaults; explicit `qos` / `0`
-  kept; explicit `tc-both` and junk kept verbatim; explicit pin `1` honoured; per-knob mix; macOS
+  kept; explicit `tc-both` and junk kept verbatim; explicit pin `0` and `1` honoured; per-knob mix; macOS
   x86_64 / Windows / Linux inject nothing) and the integration test `crates/noplayout-core/tests/launch_env.rs`, which
   launches a real child (the test executable itself) through `children::launch` twice — once as the
   initial launch, once as a respawn-shaped relaunch of a clone of the same `Launch` with extra

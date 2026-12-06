@@ -16,9 +16,9 @@
 # thread-policy name `qos` | `tc-pacer` | `tc-both` with optional `+pin` for the compositor pin
 # and `+noguard` to turn the renderer's CEF pump guard off (ADR 0106: on by default, NOPLAYOUT_CEF_PUMP_GUARD_US=10500;
 # `+guard` is the explicit on), or `default` = the engine's own profile with both variables unset
-# (ADR 0109 / D-048: tc-pacer, pin off on macOS arm64). An explicit token exports BOTH NOPLAYOUT_RT_POLICY
+# (ADR 0109 / D-049: tc-pacer, pin on on macOS arm64). An explicit token exports BOTH NOPLAYOUT_RT_POLICY
 # and NOPLAYOUT_CEF_PIN_FRAMES (`qos` = rt qos AND pin 0; unset is no longer qos/pin-off).
-# Default `tc-pacer` (pin 0), the first-air profile (D-048); e.g. `S1A_VARIANTS="qos tc-pacer tc-pacer+pin"`
+# Default `tc-pacer+pin`, the first-air profile (D-049, ADR 0113); e.g. `S1A_VARIANTS="qos tc-pacer tc-pacer+pin"`
 # triples the S1a time and records `variant`, `rtPolicy`, `cefPin`, `cefPumpGuard` and the
 # engine's `timingProfile` per row), MEM_SECONDS
 # (memory sample window per channel count, default 30), SKIP_MEMORY=1, SKIP_S1A=1, SKIP_S7A=1,
@@ -77,7 +77,7 @@ KITV=$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)
 # `timing profile: rt=<v> (<default|explicit>) pin=<v> (<default|explicit>)` line, one per child
 # launch; distinct values joined with `;`, `unknown` when no log carries it. Read, never assumed.
 # (Twin of the helpers in m2-timing.command, kept in step by hand.)
-EXPECTED_PROFILE="rt=tc-pacer (default) pin=0 (default)"
+EXPECTED_PROFILE="rt=tc-pacer (default) pin=1 (default)"
 profile_from_logs() { # <engine.log…>
   local p
   p=$(cat "$@" 2>/dev/null | grep -ao 'timing profile: rt=[^ ]* ([a-z]*) pin=[^ ]* ([a-z]*)' | sed 's/^timing profile: //' | sort -u | paste -sd';' -)
@@ -85,7 +85,7 @@ profile_from_logs() { # <engine.log…>
 }
 profile_line() { # <profile string>
   if [ "$1" = "$EXPECTED_PROFILE" ]; then
-    printf 'first-air profile (engine default, ADR 0109 / D-048): rt=tc-pacer pin=0'
+    printf 'first-air profile (engine default, ADR 0109 / D-049): rt=tc-pacer pin=1'
   else
     printf 'timing profile from the engine logs: %s (NOT the first-air default %s)' "$1" "$EXPECTED_PROFILE"
   fi
@@ -107,7 +107,7 @@ if [ "${SKIP_S1A:-0}" != 1 ]; then
   # NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US and log what they got in engine.log;
   # the engine's `timing profile:` line says whether each value was its default or explicit.
   # An explicit token exports both variables (unset = the engine's default, not qos/pin-off).
-  for variant in ${S1A_VARIANTS:-tc-pacer}; do
+  for variant in ${S1A_VARIANTS:-tc-pacer+pin}; do
     if [ "$variant" = default ]; then
       rt="" pin=""
     else
@@ -239,7 +239,7 @@ if [ "${SKIP_S7A:-0}" != 1 ]; then
   cases="--cases"
   if [ "${S7A_CASES:-1}" = 0 ]; then cases=""; fi
   # S7a runs the ENGINE's default timing profile (ADR 0109: both diagnostic variables unset, so
-  # the engine sets tc-pacer, pin 0 on macOS arm64 itself); what ran is read back from the engine
+  # the engine sets tc-pacer, pin 1 on macOS arm64 itself); what ran is read back from the engine
   # logs below, never assumed. 1080p59.94 (ADR 0111: the size is explicit too).
   unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
   export NOPLAYOUT_SIZE=1920x1080

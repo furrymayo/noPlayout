@@ -14,7 +14,7 @@
 //!
 //! Expectations are literal per platform (no call into the profile module), so the test says
 //! on its own what a child must see: on macOS arm64 an absent knob is the first-air value
-//! (`tc-pacer`, pin `0` set explicitly: D-048); explicit values are never overridden; every other
+//! (`tc-pacer`, pin `1` set explicitly: D-049); explicit values are never overridden; every other
 //! platform keeps today's bare defaults (nothing injected).
 
 use noplayout_core::children::{self, Kind, Launch, LaunchError};
@@ -100,7 +100,7 @@ async fn the_timing_profile_reaches_the_child_on_initial_launch_and_respawn() {
     let absent = spec(vec![RT, PIN]);
     let (rt, pin) = child_sees(absent.clone(), &out).await;
     let want = if first_air_host {
-        ("tc-pacer".to_owned(), "0".to_owned())
+        ("tc-pacer".to_owned(), "1".to_owned())
     } else {
         (ABSENT.to_owned(), ABSENT.to_owned())
     };
@@ -134,24 +134,24 @@ async fn the_timing_profile_reaches_the_child_on_initial_launch_and_respawn() {
         std::env::set_var(RT, "tc-both");
     }
     let (rt, pin) = child_sees(spec(vec![PIN]), &out).await;
-    let want_pin = if first_air_host { "0" } else { ABSENT };
+    let want_pin = if first_air_host { "1" } else { ABSENT };
     assert_eq!(
         (rt, pin),
         ("tc-both".to_owned(), want_pin.to_owned()),
         "explicit rt, absent pin"
     );
 
-    // 5. D-048: the pin is off by default, but an explicit `1` (diagnostics) reaches the child
-    //    unchanged, with the absent policy defaulted on the first-air host.
+    // 5. D-049: the pin is on by default, but an explicit `0` (the D-048 profile, diagnostics)
+    //    reaches the child unchanged, with the absent policy defaulted on the first-air host.
     unsafe {
-        std::env::set_var(PIN, "1");
+        std::env::set_var(PIN, "0");
     }
     let (rt, pin) = child_sees(spec(vec![RT]), &out).await;
     let want_rt = if first_air_host { "tc-pacer" } else { ABSENT };
     assert_eq!(
         (rt, pin),
-        (want_rt.to_owned(), "1".to_owned()),
-        "absent rt, explicit pin 1"
+        (want_rt.to_owned(), "0".to_owned()),
+        "absent rt, explicit pin 0"
     );
 
     unsafe {
