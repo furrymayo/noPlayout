@@ -28,9 +28,13 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
    external_begin_frame_enabled: 0 }`, `BrowserSettings { windowless_frame_rate: 30, background_color: 0
    }`: the preview free-runs on CEF's own 30 fps compositor timer whatever the program browser's drive
    mode, CPU `on_paint`, audio muted. Its paint handler (`noplayout-renderer/src/preview.rs`,
-   `PreviewOsr`) copies CEF's BGRA buffer into a **one-deep slot** (newest wins) only when a monitor
-   client is connected with a credit and at least 66 ms have passed since the last paint offered (≈ 15
-   monitor frames/s, PLAN §4.1); otherwise the paint is counted and not copied. A time gate, not "every
+   `PreviewOsr`) copies CEF's BGRA buffer into a **one-deep slot** (newest wins) only while the browser
+   is not closing, the renderer's relay socket is connected with a credit (the relay's credits, not a
+   viewer's: like the output's program tap, the standby encodes and sends ≈ 15 JPEG/s whenever a cued
+   graphic animates, viewer or not; the §7 budget is that no-viewer cost) and at least 66 ms have passed
+   since the last paint offered (≈ 15 monitor frames/s, PLAN §4.1); otherwise the paint is counted and
+   not copied. A closing preview (`ClosePreview`, `Role{active}`) copies and encodes nothing from the
+   call until CEF's `on_before_close`, so a promotion's first milliseconds carry no preview copies. A time gate, not "every
    n-th paint": a static preview (nothing cued, a graphic at rest) paints once and that paint reaches the
    monitor. The **preview-monitor thread** (`preview-monitor`, not real-time) takes the slot, downscales
    to the configured monitor size and JPEGs it at quality 80 (`noplayout_pixels::monitor::Monitor::
@@ -78,11 +82,17 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
    and whenever the standby that hosted the preview is promoted, rebuilt or retired; `{"state":"ok"}` set
    by the relay itself when the first preview frame arrives ("frames flow again"; the supervisor never
    claims it); `{"state":"unavailable"}` when the standby is off (`NOPLAYOUT_STANDBY=0`, tests and S7a
-   only; D-033 has no product switch). The current state is sent on connect and every change; while the
-   state is not `ok` no `no_signal` is sent (the state says why there is no picture). The app shows UI.md
-   §2.9 "⟳ Preview restarting… Usually a few seconds. Air is not affected; TAKE still works." The program
-   source's contract is unchanged. The relay's `Tap` now accepts every live child's launch token (the
-   output and both renderers share the socket; at most 8 remembered, oldest forgotten).
+   only; D-033 has no product switch). The current state is sent on connect and every change. **The
+   preview route never sends `no_signal`**: the state frames are the preview's only "no picture" reason
+   (a cued item at rest paints once, by design; a hung standby ends in `restarting` through the
+   supervisor's rebuild). The app shows UI.md §2.9 "⟳ Preview restarting… Usually a few seconds. Air is
+   not affected; TAKE still works." The program source's `no_signal` contract is unchanged. **Preview
+   source ownership** (relay side, one home): the supervisor names the preview's source
+   (`Hub::set_preview_source(channel, Some(standby launch token))` when it sends `OpenPreview`, `None` at
+   promotion, rebuild and retirement); `publish` drops a preview frame from any other child (credit still
+   returned), so a promoted renderer's last paint can never flip `restarting` back to `ok`. The relay's
+   `Tap` accepts every live child's launch token at `Hello` (the output and both renderers share the
+   socket; at most 8 remembered, oldest forgotten).
 4. **Protocol 6.** `RendererConfig.preview_url: Option<String>` (appended), `Down::OpenPreview`,
    `Down::ClosePreview` and `Event::PreviewLoaded/PreviewTerminated/PreviewFailed/PreviewClosed` (appended
    variants) are additions and no existing message changes meaning, but postcard is positional, so the
@@ -97,8 +107,12 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
    `pages[]: {page: program-active | program-standby | preview, inc?, sinceLastMs, lagMs?, behindSeq}`,
    `sinceLastMs` = time since the page's last `Beat` (or registration), `lagMs` = the page's own receipt
    lag from its beat, `behindSeq` = bus `lastSeq − lastAppliedSeq`. Web mirrors and the editor join in
-   M3/M5. `ready` is `eligibility.promotable()`; `failed` is a standby whose last launch failed with none
-   starting; `off` is `NOPLAYOUT_STANDBY=0`. Published by the supervisor once per tick with its view.
+   M3/M5. `ready` is `eligibility.promotable()`; `failed` means a standby launch failed and none has
+   succeeded since: it is **sticky** across the heartbeat retries, with `launchFailures` (the attempt
+   count since the last success, 0 after one), so the Recovery block can show it; `off` is
+   `NOPLAYOUT_STANDBY=0`. A non-2xx `PreviewLoaded` counts as a failed preview (asked again after 5 s;
+   the renderer closes and reopens on a re-ask). Published by the supervisor once per tick with its
+   view.
 6. **§2.14 tests against CEF pages** (`crates/noplayout-core/tests/cef_authority.rs`, `#[ignore]`, one
    real 1-channel engine in harness mode each, one summary line each): (a) only the active commits, the
    standby applies the same seqs and its identical results leave no trace (one result per seq in the
@@ -152,8 +166,15 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
   `off`) is testable without touching the process environment; `crates/noplayout-core/src/outputs.rs`
   gained the `recovery` field of `ChannelHealth` and `recovery.rs` a `Deserialize` derive on
   `StandbyEligibility` (both for §5).
-- Observation from test (c): `mirrorDivergence` 1–2 after a kill mid-sequence, attributed to the killed
-  active's last answers (no live page carried `diverged`); the preview page never diverged.
+- Review R-D2 #4 traced test (c)'s `mirrorDivergence` to the host bus, not the kill: with two `--goto`
+  steps in flight the fixture reports whichever step was set last before its animation finished, so the
+  active (60 fps) and the standby (10 fps) answered the earlier seq with different steps, the standby was
+  flagged diverged and rebuilt, and the promotion then 504'd a step the graphic had run. `compare_mirror`
+  now skips engine-synthesised commits (as `compare_replay`) and compares only the status class for a
+  step result that a later step action on the same instance overlaps (read at compare time: a later step
+  entry in the journal); a step disagreement with nothing overlapping it is still a divergence. Test (c)
+  asserts no divergence, the original standby and at least one step pending at the kill, and no synthetic
+  504.
 - Rejected: forcing preview repaints at the monitor cadence (`invalidate`) to guarantee frames: measured
   unnecessary (CEF's OSR timer painted an animating cued graphic 85 times in 6 s on its own) and it would
   repaint a static page 15 times a second. Rejected: an opaque black `background_color` for the preview
