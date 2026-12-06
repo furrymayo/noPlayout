@@ -432,9 +432,14 @@ async fn restore_continues_past_a_channel_that_fails_to_seed() {
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     rig.handle.shutdown().await;
     let live = onair::read(&journal).unwrap();
-    assert_eq!(
-        live.iter().map(|i| i.channel.as_str()).collect::<Vec<_>>(),
-        vec!["2"]
+    assert!(
+        live.iter()
+            .any(|i| i.channel == "2" && i.instance_id == "stale"),
+        "the failed channel's record is offered again next time"
+    );
+    assert!(
+        live.iter().any(|i| i.channel == "1"),
+        "the restored instance is live"
     );
     std::mem::forget(rig);
 }

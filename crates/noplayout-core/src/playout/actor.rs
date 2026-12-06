@@ -1876,13 +1876,38 @@ impl Actor {
             actions: vec![],
             failed: vec![],
         };
+        // The panic button attempts every channel; failures are reported, not stopped at
+        // (finding 8). Channels with nothing to clear are not attempts.
+        let mut attempted = 0;
         for ch in channels {
             if self.channel_checks(&ch).is_err() {
                 continue;
             }
-            out.actions.extend(self.clear_channel(&ch).await?);
+            let has_layers = self.view(&ch).is_some_and(|v| {
+                v.instances
+                    .iter()
+                    .any(|i| !i.cued && i.layer != RESERVED_LAYER)
+            });
+            if !has_layers {
+                continue;
+            }
+            attempted += 1;
+            match self.clear_channel(&ch).await {
+                Ok(actions) => out.actions.extend(actions),
+                Err(e) => {
+                    tracing::error!(channel = %ch, "clear all: {}", e.message);
+                    out.failed.push((ch, e.message));
+                }
+            }
         }
-        self.emit(EventKind::Playout, json!({"op": "clearAll"}));
+        self.emit(
+            EventKind::Playout,
+            json!({"op": "clearAll", "failed": out.failed.iter().map(|(ch, _)| ch).collect::<Vec<_>>()}),
+        );
+        if attempted > 0 && out.failed.len() == attempted {
+            let (_, note) = &out.failed[0];
+            return Err(PlayoutError::failed(note.clone()));
+        }
         Ok(out)
     }
 
@@ -2629,22 +2654,45 @@ impl Actor {
                 outcome.skipped.push(channel);
                 continue;
             };
+            // A channel that cannot be seeded is reported and its records stay live in the
+            // journal for the next start; the others are still restored (finding 6).
             match tokio::time::timeout(SEED_TIMEOUT, handle.seed(instances.clone())).await {
                 Ok(Ok(n)) => outcome.restored.push((channel, n)),
                 Ok(Err(e)) => {
                     tracing::error!(channel, error = %e, "restore: the channel could not be seeded");
-                    return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));
+                    self.forget_origins(&channel, &instances);
+                    outcome.failed.push((
+                        channel.clone(),
+                        wording::fill(wording::CHANNEL_NOT_RESTORED, &[("n", &channel)]),
+                    ));
                 }
                 Err(_) => {
                     tracing::error!(channel, "restore: seeding did not finish in time");
-                    return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));
+                    self.forget_origins(&channel, &instances);
+                    outcome.failed.push((
+                        channel.clone(),
+                        wording::fill(wording::CHANNEL_NOT_RESTORED, &[("n", &channel)]),
+                    ));
                 }
             }
         }
         let payload = serde_json::to_value(&outcome).unwrap_or(Value::Null);
         self.emit(EventKind::Restore, json!({"answered": payload}));
         self.publish_health();
+        if accept && outcome.restored.is_empty() && !outcome.failed.is_empty() {
+            return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));
+        }
         Ok(outcome)
+    }
+
+    /// Undo the bookkeeping of a seed that did not happen.
+    fn forget_origins(&mut self, channel: &str, instances: &[RestoredInstance]) {
+        for i in instances {
+            self.origins
+                .remove(&(channel.to_owned(), i.instance_id.clone()));
+        }
+        self.taken
+            .retain(|(ch, id)| ch != channel || !instances.iter().any(|i| i.instance_id == *id));
     }
 }
 
