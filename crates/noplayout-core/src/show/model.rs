@@ -2,6 +2,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,7 +336,7 @@ impl Rundown {
         self.revision
     }
     pub fn item_by_take_id(&self, n: u16) -> Option<&RundownItem> {
-        self.by_take_id.get(&n).map(|i| &self.document.items[*i])
+        self.by_take_id.get(&n).map(|i| &*self.document.items[*i])
     }
     pub fn describe_take_id(&self, n: u16) -> Option<String> {
         self.item_by_take_id(n)
@@ -491,13 +492,13 @@ impl Rundown {
             }
             Edit::Duplicate { item_id } => {
                 let i = item_index(&candidate, item_id)?;
-                let mut item = candidate.items[i].clone();
+                let mut item = (*candidate.items[i]).clone();
                 item.id = Uuid::now_v7();
                 item.take_id = Allocator::new(&candidate.items)
                     .next_free()
                     .ok_or(ShowError::TakeIdsExhausted)?;
                 inserted_items.push(item.id);
-                candidate.items.insert(i + 1, item);
+                candidate.items.insert(i + 1, Arc::new(item));
             }
             Edit::Paste { items, position } | Edit::Import { items, position } => {
                 let index = insertion_index(&candidate, position)?;
@@ -527,7 +528,7 @@ impl Rundown {
                     item.id = Uuid::now_v7();
                     item.group_id = position.group_id;
                     inserted_items.push(item.id);
-                    pasted.push(item);
+                    pasted.push(Arc::new(item));
                 }
                 candidate.items.splice(index..index, pasted);
             }
@@ -558,14 +559,11 @@ impl Rundown {
                     let item = draft.into_item(number, position.group_id);
                     above = Some(number);
                     inserted_items.push(item.id);
-                    added.push(item);
+                    added.push(Arc::new(item));
                 }
                 candidate.items.splice(index..index, added);
             }
-            Edit::Insert {
-                mut items,
-                position,
-            } => {
+            Edit::Insert { items, position } => {
                 let index = insertion_index(&candidate, position)?;
                 // Batch-internal duplicates first: a TakeIdTaken must name a holder that is
                 // in the show, and the other new item is not.
@@ -579,7 +577,7 @@ impl Rundown {
                     }
                 }
                 let holders: HashMap<u16, &RundownItem> =
-                    candidate.items.iter().map(|i| (i.take_id, i)).collect();
+                    candidate.items.iter().map(|i| (i.take_id, &**i)).collect();
                 let allocator = Allocator::new(&candidate.items);
                 for item in &items {
                     if let Some(holder) = holders.get(&item.take_id) {
@@ -587,10 +585,11 @@ impl Rundown {
                     }
                 }
                 batch = Some((index, items.len()));
-                for item in &mut items {
+                let items = items.into_iter().map(|mut item| {
                     item.group_id = position.group_id;
                     inserted_items.push(item.id);
-                }
+                    Arc::new(item)
+                });
                 candidate.items.splice(index..index, items);
             }
             Edit::RenameShow { name } => candidate.name = name,
@@ -600,7 +599,7 @@ impl Rundown {
             }
             Edit::RenameItem { item_id, name } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].name = name;
+                edit_item(&mut candidate, i).name = name;
             }
             Edit::Move { item_ids, position } => {
                 let ids = selected_ids(&candidate, &item_ids)?;
@@ -614,17 +613,19 @@ impl Rundown {
                 candidate.items = rest;
                 let index = insertion_index(&candidate, position)?;
                 for item in &mut moved {
-                    item.group_id = position.group_id;
+                    if item.group_id != position.group_id {
+                        Arc::make_mut(item).group_id = position.group_id;
+                    }
                 }
                 candidate.items.splice(index..index, moved);
             }
             Edit::SetTarget { item_id, target } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].target = target;
+                edit_item(&mut candidate, i).target = target;
             }
             Edit::SetData { item_id, data } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].data = data;
+                edit_item(&mut candidate, i).data = data;
             }
             Edit::PatchData {
                 item_id,
@@ -632,12 +633,13 @@ impl Rundown {
                 value,
             } => {
                 let i = item_index(&candidate, item_id)?;
+                let item = edit_item(&mut candidate, i);
                 match value {
                     Some(value) => {
-                        candidate.items[i].data.insert(field, value);
+                        item.data.insert(field, value);
                     }
                     None => {
-                        candidate.items[i].data.remove(&field);
+                        item.data.remove(&field);
                     }
                 }
             }
@@ -646,11 +648,11 @@ impl Rundown {
                 live_update,
             } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].live_update = live_update;
+                edit_item(&mut candidate, i).live_update = live_update;
             }
             Edit::SetPinnedActions { item_id, actions } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].pinned_actions = actions;
+                edit_item(&mut candidate, i).pinned_actions = actions;
             }
             Edit::AddGroup { group } => candidate.groups.push(group),
             Edit::RenameGroup { group_id, name } => {
@@ -672,7 +674,7 @@ impl Rundown {
                     .into_iter()
                     .partition(|item| item.group_id == Some(group_id));
                 for item in &mut ungrouped {
-                    item.group_id = None;
+                    Arc::make_mut(item).group_id = None;
                 }
                 candidate.items = rest;
                 candidate.items.extend(ungrouped);
@@ -691,11 +693,11 @@ impl Rundown {
                 if let Some(holder) = self.item_by_take_id(take_id).filter(|i| i.id != item_id) {
                     return Err(taken(holder, Allocator::new(&candidate.items).next_free()));
                 }
-                candidate.items[index].take_id = take_id;
+                edit_item(&mut candidate, index).take_id = take_id;
             }
         }
         validate(&candidate).map_err(|e| rebase_batch_paths(e, batch))?;
-        let kind = if candidate == self.document {
+        let kind = if same_document(&candidate, &self.document) {
             ChangeKind::Noop
         } else {
             ChangeKind::Edit
@@ -764,6 +766,25 @@ fn validate(show: &Show) -> Result<(), ShowError> {
         Err(ShowError::Invalid(errors))
     }
 }
+/// Copy-on-write access to one item: only the touched item leaves the shared snapshot.
+fn edit_item(show: &mut Show, i: usize) -> &mut RundownItem {
+    Arc::make_mut(&mut show.items[i])
+}
+/// Document equality with a pointer fast path for untouched items.
+fn same_document(a: &Show, b: &Show) -> bool {
+    a.schema_version == b.schema_version
+        && a.id == b.id
+        && a.name == b.name
+        && a.groups == b.groups
+        && a.data_sources == b.data_sources
+        && a.take_id_keys == b.take_id_keys
+        && a.on_air == b.on_air
+        && a.items.len() == b.items.len()
+        && a.items.iter().zip(&b.items).all(|(x, y)| same_item(x, y))
+}
+fn same_item(a: &Arc<RundownItem>, b: &Arc<RundownItem>) -> bool {
+    Arc::ptr_eq(a, b) || a == b
+}
 fn item_index(show: &Show, id: Uuid) -> Result<usize, ShowError> {
     show.items
         .iter()
@@ -801,7 +822,7 @@ fn regroup(show: &mut Show) {
         .enumerate()
         .map(|(i, g)| (g.id, i))
         .collect();
-    let mut buckets: Vec<Vec<RundownItem>> = (0..=show.groups.len()).map(|_| vec![]).collect();
+    let mut buckets: Vec<Vec<Arc<RundownItem>>> = (0..=show.groups.len()).map(|_| vec![]).collect();
     for item in show.items.drain(..) {
         buckets[item.group_id.map_or(show.groups.len(), |g| ranks[&g])].push(item);
     }
@@ -844,12 +865,12 @@ struct ItemDiff {
     order_changed: bool,
 }
 fn diff_items(before: &Show, after: &Show) -> ItemDiff {
-    let old: HashMap<Uuid, &RundownItem> = before.items.iter().map(|i| (i.id, i)).collect();
+    let old: HashMap<Uuid, &Arc<RundownItem>> = before.items.iter().map(|i| (i.id, i)).collect();
     let present: HashSet<Uuid> = after.items.iter().map(|i| i.id).collect();
     let affected = after
         .items
         .iter()
-        .filter(|i| old.get(&i.id) != Some(i))
+        .filter(|i| !old.get(&i.id).is_some_and(|o| same_item(o, i)))
         .map(|i| i.id)
         .collect();
     let inserted = after
@@ -895,7 +916,7 @@ pub(super) struct Allocator {
     highest: u16,
 }
 impl Allocator {
-    pub(super) fn new(items: &[RundownItem]) -> Self {
+    pub(super) fn new(items: &[Arc<RundownItem>]) -> Self {
         Self {
             used: items.iter().map(|i| i.take_id).collect(),
             highest: items.iter().map(|i| i.take_id).max().unwrap_or(0),

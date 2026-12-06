@@ -1,5 +1,6 @@
 use noplayout_core::show::*;
 use serde_json::{Map, json};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -25,7 +26,7 @@ fn item(n: u16) -> RundownItem {
 }
 fn model(numbers: impl IntoIterator<Item = u16>) -> Rundown {
     let mut show = Show::new("Demo");
-    show.items = numbers.into_iter().map(item).collect();
+    show.items = numbers.into_iter().map(item).map(Arc::new).collect();
     Rundown::new(show).unwrap()
 }
 fn draft() -> ItemDraft {
@@ -122,11 +123,11 @@ fn free_number_rules_at_the_ceiling_and_total_exhaustion_are_atomic() {
     for edit in [
         Edit::Duplicate { item_id: id },
         Edit::Paste {
-            items: vec![before.items[0].clone()],
+            items: vec![(*before.items[0]).clone()],
             position: Position::end(None),
         },
         Edit::Import {
-            items: vec![before.items[0].clone()],
+            items: vec![(*before.items[0]).clone()],
             position: Position::end(None),
         },
     ] {
@@ -209,7 +210,7 @@ fn direct_batch_duplicates_and_invalid_content_leave_document_index_and_journal_
     ] {
         assert!(r.apply(edit).is_err());
         assert_eq!(r.document(), &before);
-        assert_eq!(r.item_by_take_id(1), Some(&before.items[0]));
+        assert_eq!(r.item_by_take_id(1), Some(&*before.items[0]));
         assert_eq!(r.history_depths(), (0, 0));
         assert_eq!(r.revision(), 0);
     }
@@ -229,7 +230,7 @@ fn grouped_numbering_reserves_empty_blocks_and_spills_large_groups_without_colli
         .map(|n| {
             let mut i = item(n);
             i.group_id = Some(if n <= 12 { groups[0].id } else { groups[2].id });
-            i
+            Arc::new(i)
         })
         .collect();
     show.groups = groups;
@@ -267,9 +268,10 @@ fn validation_reports_invalid_id_versions_pin_sets_and_key_ranges_together() {
         collapsed: false,
     };
     show.groups.push(g);
-    show.items[0].id = Uuid::nil();
-    show.items[0].take_id = 0;
-    show.items[0].pinned_actions = vec!["".into(), "x".into(), "x".into()];
+    let first = Arc::make_mut(&mut show.items[0]);
+    first.id = Uuid::nil();
+    first.take_id = 0;
+    first.pinned_actions = vec!["".into(), "x".into(), "x".into()];
     show.take_id_keys = vec![TakeIdKey {
         key: " ".into(),
         take_id: 10000,
@@ -338,20 +340,22 @@ fn realistic(n: u16) -> RundownItem {
 #[test]
 fn undo_journal_stays_inside_the_byte_budget_on_a_realistic_show() {
     let mut show = Show::new("Realistic");
-    show.items = (1..=300).map(realistic).collect();
+    show.items = (1..=300).map(realistic).map(Arc::new).collect();
     let mut r = Rundown::new(show).unwrap();
     let snapshot_bytes = serde_json::to_vec(r.document()).unwrap().len();
     assert!(snapshot_bytes > 400 * 1024, "{snapshot_bytes}");
-    for n in 0..250 {
-        r.apply(Edit::RenameShow {
-            name: format!("{n}"),
-        })
+    // Whole-show edits replace every item, so each entry newly owns a full snapshot.
+    for n in 0..250u16 {
+        r.apply(Edit::Renumber(Renumber {
+            scope: RenumberScope::Show,
+            start: 10 + n,
+            step: 1,
+            grouping: GroupNumbering::Continuous,
+        }))
         .unwrap();
     }
     let (depth, _) = r.history_depths();
     assert!(depth <= UNDO_DEPTH);
-    // Every retained entry holds one snapshot of this size (adjacent entries share), plus
-    // the oldest entry's before snapshot.
     assert!(
         depth * snapshot_bytes <= UNDO_BYTES,
         "depth {depth} × {snapshot_bytes} B exceeds the budget"
@@ -364,7 +368,11 @@ fn undo_journal_stays_inside_the_byte_budget_on_a_realistic_show() {
         assert!(r.undo().is_some());
     }
     assert!(r.undo().is_none());
-    assert_eq!(r.document().name, format!("{}", 249 - depth));
+    assert_eq!(
+        r.document().items[0].take_id,
+        10 + (249 - depth) as u16,
+        "oldest retained entry"
+    );
 }
 
 fn invalid_paths(err: ShowError) -> Vec<String> {
@@ -429,4 +437,38 @@ fn batch_errors_use_the_callers_item_index_and_never_name_a_holder_outside_the_s
     assert_eq!(invalid_paths(err), ["items[1].target.layer"]);
     assert_eq!(r.document(), &before);
     assert_eq!(r.history_depths(), (0, 0));
+}
+
+#[test]
+fn a_single_field_edit_costs_the_journal_only_the_item_it_changed() {
+    let mut show = Show::new("Realistic");
+    show.items = (1..=300).map(realistic).map(Arc::new).collect();
+    let mut r = Rundown::new(show).unwrap();
+    let item = r.document().items[150].id;
+    // The first edit also pays for the shared before snapshot; measure a steady-state edit.
+    r.apply(Edit::RenameShow {
+        name: "Warm".into(),
+    })
+    .unwrap();
+    let before = r.history_bytes();
+    r.apply(Edit::PatchData {
+        item_id: item,
+        field: "field07".into(),
+        value: Some(json!("Edited once")),
+    })
+    .unwrap();
+    let per_entry = r.history_bytes() - before;
+    assert!(per_entry < 10 * 1024, "{per_entry} B for one field edit");
+    // 200 single-field edits stay far below the budget; whole-show edits are bounded by it.
+    for n in 0..200u16 {
+        let id = r.document().items[(n % 300) as usize].id;
+        r.apply(Edit::PatchData {
+            item_id: id,
+            field: "field00".into(),
+            value: Some(json!(format!("edit {n}"))),
+        })
+        .unwrap();
+    }
+    assert!(r.history_bytes() < 4 * 1024 * 1024, "{}", r.history_bytes());
+    assert_eq!(r.history_depths().0, UNDO_DEPTH);
 }

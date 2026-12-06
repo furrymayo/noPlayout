@@ -29,13 +29,13 @@ fn checked(r: &mut Rundown, edit: Edit) -> Change {
     assert_eq!(undo.kind, ChangeKind::Undo);
     assert_eq!(r.document(), &before);
     for item in &before.items {
-        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), item);
+        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), &**item);
     }
     let redo = r.redo().unwrap();
     assert_eq!(redo.kind, ChangeKind::Redo);
     assert_eq!(r.document(), &after);
     for item in &after.items {
-        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), item);
+        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), &**item);
     }
     assert!(redo.revision > undo.revision && undo.revision > change.revision);
     change
@@ -184,7 +184,7 @@ fn every_edit_variant_undoes_and_redoes_exactly_including_keys_and_remaps() {
     ] {
         checked(&mut r, edit);
     }
-    let source = r.document().items.clone();
+    let source: Vec<RundownItem> = r.document().items.iter().map(|i| (**i).clone()).collect();
     checked(
         &mut r,
         Edit::Paste {
@@ -199,7 +199,7 @@ fn every_edit_variant_undoes_and_redoes_exactly_including_keys_and_remaps() {
             position: Position::end(None),
         },
     );
-    let mut exact = r.document().items[0].clone();
+    let mut exact = (*r.document().items[0]).clone();
     exact.id = Uuid::now_v7();
     exact.take_id = 9999;
     checked(

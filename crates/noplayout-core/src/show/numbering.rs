@@ -124,8 +124,10 @@ pub(super) fn apply_plan(show: &mut Show, assignments: &[(Uuid, u16, u16)]) -> V
         .map(|(_, old, new)| (*old, *new))
         .collect();
     for item in &mut show.items {
-        if let Some(n) = by_id.get(&item.id) {
-            item.take_id = *n;
+        if let Some(n) = by_id.get(&item.id)
+            && item.take_id != *n
+        {
+            std::sync::Arc::make_mut(item).take_id = *n;
         }
     }
     for key in &mut show.take_id_keys {

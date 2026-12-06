@@ -91,7 +91,7 @@ fn direct_set_and_exact_insert_refuse_duplicates_with_ui_options_atomically() {
         matches!(err, ShowError::TakeIdTaken { number: 10, holder_item_id, ref holder_name, next_free: Some(16) } if holder_item_id == a && holder_name == "Scorebug")
     );
     assert_eq!(r.document(), &before);
-    let mut copied = before.items[0].clone();
+    let mut copied = (*before.items[0]).clone();
     copied.id = Uuid::now_v7();
     assert!(matches!(
         r.apply(Edit::Insert {
@@ -328,7 +328,10 @@ fn duplicate_paste_and_import_never_copy_taken_numbers_and_report_remaps() {
         take_id: 15,
     })
     .unwrap();
-    let source = r.document().items[..3].to_vec();
+    let source: Vec<RundownItem> = r.document().items[..3]
+        .iter()
+        .map(|i| (**i).clone())
+        .collect();
     let change = r
         .apply(Edit::Paste {
             items: source.clone(),
@@ -359,9 +362,9 @@ fn duplicate_paste_and_import_never_copy_taken_numbers_and_report_remaps() {
 fn paste_reserves_free_incoming_numbers_before_remapping_conflicts() {
     let mut r = Rundown::new(Show::new("Demo")).unwrap();
     add(&mut r, "A", None, AssignmentRule::HighestPlusOne);
-    let mut incoming = r.document().items[0].clone();
+    let mut incoming = (*r.document().items[0]).clone();
     incoming.take_id = 2;
-    let collision = r.document().items[0].clone();
+    let collision = (*r.document().items[0]).clone();
     let c = r
         .apply(Edit::Paste {
             items: vec![collision, incoming],
