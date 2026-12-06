@@ -525,6 +525,24 @@ impl Library {
         resolve_declaration(&self.root.join(hash), &path, &manifest)
     }
 
+    /// A place for an upload that `import_zip` will read, beside the import staging
+    /// directories under the library root (same filesystem, engine-owned, never served). The
+    /// guard removes the file when dropped, on every exit path (R-E finding 3).
+    pub fn stage_upload(&self) -> Result<StagedUpload> {
+        let path = self
+            .root
+            .join(format!(".upload-{}.zip", crate::new_token()));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&path).context("creating the upload file")?;
+        Ok(StagedUpload(path))
+    }
+
     fn stage(&self) -> Result<Stage> {
         // A random sibling keeps the final rename on the same filesystem; no shared staging root.
         let path = self.root.join(format!(".staging-{}", crate::new_token()));
@@ -683,6 +701,21 @@ struct Stage(PathBuf);
 impl Drop for Stage {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An uploaded package file under the library root, removed when dropped
+/// ([`Library::stage_upload`]).
+#[derive(Debug)]
+pub struct StagedUpload(PathBuf);
+impl StagedUpload {
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+impl Drop for StagedUpload {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
     }
 }
 

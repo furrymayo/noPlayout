@@ -808,3 +808,67 @@ async fn patch_data_is_atomic_across_fields() {
         "one undo reverts both fields"
     );
 }
+
+/// Review R-E finding 3: an upload is staged under the library's own root and removed on every
+/// exit path. An aborted upload leaves nothing there and nothing in the system temp dir.
+#[tokio::test(flavor = "multi_thread")]
+async fn aborted_import_upload_leaves_no_file_behind() {
+    use tokio::io::AsyncWriteExt;
+    let started = std::time::SystemTime::now();
+    let h = HttpRig::with_library().await;
+    let library_root = h.rig.dir.join("library");
+    let (content_type, body) = multipart("big.zip", &vec![b'z'; 64 * 1024]);
+    for _ in 0..3 {
+        let mut stream = tokio::net::TcpStream::connect(h.addr()).await.unwrap();
+        // Declare more than is sent, write the first part, then drop the connection.
+        let head = format!(
+            "POST /api/v1/library/import HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
+            body.len() + 1_000_000
+        );
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream.write_all(&body[..32 * 1024]).await.unwrap();
+        stream.flush().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        drop(stream);
+    }
+    // The handler notices the abort and the guard removes the staged file.
+    let leftovers = || -> Vec<String> {
+        std::fs::read_dir(&library_root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with('.') && n != crate::library::INDEX_FILE)
+            .collect()
+    };
+    let gone = h
+        .rig
+        .wait_until(|| std::future::ready(leftovers().is_empty()))
+        .await;
+    assert!(
+        gone,
+        "staged uploads left in the library: {:?}",
+        leftovers()
+    );
+    let temp_leftovers: Vec<String> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("noplayout-import-")
+                && e.metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|t| t >= started)
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        temp_leftovers.is_empty(),
+        "upload files in the system temp dir: {temp_leftovers:?}"
+    );
+    // A complete upload of a non-zip is refused and leaves nothing either.
+    let (ct, bytes) = multipart("x.zip", b"not a zip");
+    let r = request_raw(h.addr(), "POST", "/api/v1/library/import", &ct, &bytes).await;
+    assert_eq!(r.status, 422, "{r:?}");
+    assert!(leftovers().is_empty(), "{:?}", leftovers());
+}

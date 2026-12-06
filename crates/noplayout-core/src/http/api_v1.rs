@@ -912,8 +912,9 @@ pub async fn library_delete(
     Ok(Json(json!({"deleted": id})))
 }
 
-/// Import an OGraf package zip (multipart field `file`, up to 512 MiB, streamed to a temp
-/// file, validated by the library before it is published).
+/// Import an OGraf package zip (multipart field `file`, up to 512 MiB, streamed to a file
+/// staged under the library root and removed on every exit path, validated by the library
+/// before it is published).
 #[utoipa::path(post, path = "/api/v1/library/import", tag = "library",
     request_body(content = Vec<u8>, content_type = "multipart/form-data", description = "field `file`: the zip"),
     responses((status = 200, description = "The imported graphic", body = Object), (status = 413, body = ApiProblem), (status = 422, body = ApiProblem)))]
@@ -922,29 +923,52 @@ pub async fn library_import(
     mut multipart: Multipart,
 ) -> ApiResult<Json<Value>> {
     let lib = library(&state)?;
-    let tmp = std::env::temp_dir().join(format!("noplayout-import-{}.zip", crate::new_token()));
-    let mut found = false;
-    while let Some(mut field) = multipart.next_field().await.map_err(|e| {
-        tracing::info!(reason = %e.body_text(), "import body refused");
+    let multipart_error = |e: axum::extract::multipart::MultipartError, what: &str| {
+        tracing::info!(reason = %e.body_text(), "import upload refused: {what}");
         ApiProblem::new(
             StatusCode::from_u16(e.status().as_u16()).unwrap_or(StatusCode::BAD_REQUEST),
-            wording::IMPORT_FAILED,
+            if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                wording::BODY_TOO_LARGE
+            } else {
+                wording::IMPORT_FAILED
+            },
         )
-    })? {
-        if field.name() != Some("file") {
+    };
+    // The guard lives in this handler: an abort, a refused field, a write error or a failed
+    // import all drop it, and with it the file (R-E finding 3).
+    let mut staged: Option<crate::library::StagedUpload> = None;
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| multipart_error(e, "body"))?
+    {
+        // Only the first `file` field is the package; the rest of the body is read and
+        // dropped so the reply never races unread bytes (finding 7).
+        if field.name() != Some("file") || staged.is_some() {
+            while field
+                .chunk()
+                .await
+                .map_err(|e| multipart_error(e, "field"))?
+                .is_some()
+            {}
             continue;
         }
-        found = true;
-        let mut file = tokio::fs::File::create(&tmp)
+        let upload = {
+            let lib = lib.clone();
+            tokio::task::spawn_blocking(move || lib.stage_upload())
+                .await
+                .map_err(|e| library_error(e.into()))?
+                .map_err(library_error)?
+        };
+        let mut file = tokio::fs::File::create(upload.path())
             .await
             .map_err(|e| library_error(e.into()))?;
-        while let Some(chunk) = field.chunk().await.map_err(|e| {
-            tracing::info!(reason = %e.body_text(), "import upload stopped");
-            ApiProblem::new(
-                StatusCode::from_u16(e.status().as_u16()).unwrap_or(StatusCode::BAD_REQUEST),
-                wording::BODY_TOO_LARGE,
-            )
-        })? {
+        staged = Some(upload);
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|e| multipart_error(e, "upload stopped"))?
+        {
             tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
                 .await
                 .map_err(|e| library_error(e.into()))?;
@@ -952,23 +976,20 @@ pub async fn library_import(
         tokio::io::AsyncWriteExt::flush(&mut file)
             .await
             .map_err(|e| library_error(e.into()))?;
-        break;
     }
-    if !found {
+    let Some(staged) = staged else {
         return Err(ApiProblem::invalid(wording::IMPORT_NOT_A_ZIP));
-    }
-    let path = tmp.clone();
+    };
+    let path = staged.path().to_path_buf();
     let result = tokio::task::spawn_blocking(move || {
-        let r = lib.import_zip(&path).and_then(|v| {
+        lib.import_zip(&path).and_then(|v| {
             let id = lib.graphic_id_of(&v.content_hash)?;
             Ok((v, id))
-        });
-        let _ = std::fs::remove_file(&path);
-        r
+        })
     })
     .await
     .map_err(|e| library_error(e.into()))?;
-    let _ = tokio::fs::remove_file(&tmp).await;
+    drop(staged);
     match result {
         Ok((version, id)) => Ok(Json(json!({
             "id": id,
