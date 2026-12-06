@@ -11,6 +11,14 @@ import type { CreatedGraphic, Graphic } from './runtime';
 export type Presentation = 'program' | 'preview';
 /** The cue slot's z-index in preview presentation: above every layer (1–999). */
 const PREVIEW_CUE_Z = 1000;
+/**
+ * Preview only: an on-air instance is loaded and run but never drawn (ADR 0124 §2, amended).
+ * `visibility: hidden` keeps the slot's layout box; `display: none` removes it, and a graphic
+ * that measures its text in the DOM then gets NaN geometry (lottie's SVG text in the weather
+ * example: `transform="matrix(1,0,0,1,NaN,0)"`, a console error and a misrender the program
+ * page never produces). `opacity: 0` keeps a graphic's own `visibility: visible` from showing.
+ */
+const offPreview = (slot: HTMLElement) => Object.assign(slot.style, { visibility: 'hidden', opacity: '0' });
 interface LoaderAdapters {
   document: Pick<Document, 'createElement'>;
   registry: Pick<CustomElementRegistry, 'define' | 'get'>;
@@ -68,8 +76,8 @@ export class GraphicLoader {
         layer.style.zIndex = String(params.layer); layer.dataset.layer = String(params.layer);
         a.stage.appendChild(layer); this.layers.set(params.layer, layer);
       }
-      // On air is not the preview's to draw: loaded and running, never painted.
-      if (preview) slot.style.display = 'none';
+      // On air is not the preview's to draw: loaded and running (with its layout), never painted.
+      if (preview) offPreview(slot);
       layer.appendChild(slot);
     }
     return {
@@ -79,7 +87,7 @@ export class GraphicLoader {
         show(layer) {
           slot.style.zIndex = String(layer); slot.dataset.layer = String(layer);
           // Taken: the instance is on air now, so it leaves the preview picture.
-          if (preview) slot.style.display = 'none'; else slot.style.visibility = 'visible';
+          if (preview) offPreview(slot); else slot.style.visibility = 'visible';
         },
         remove() { slot.remove(); },
       },
