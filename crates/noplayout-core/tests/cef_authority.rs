@@ -202,10 +202,26 @@ impl Engine {
         );
     }
 
-    /// Committed `Result` records per seq in the on-air journal (`dev.onair.jsonl`).
+    /// Committed `Result` records per seq in the open show's on-air journal
+    /// (`shows/<show-uuid>.onair.jsonl`, ADR 0122; the engine opens exactly one show here).
     fn journal_results(&self) -> BTreeMap<u64, Vec<Value>> {
-        let text =
-            std::fs::read_to_string(self.root.join("shows/dev.onair.jsonl")).unwrap_or_default();
+        let shows = self.root.join("shows");
+        let mut journals: Vec<PathBuf> = std::fs::read_dir(&shows)
+            .map(|d| {
+                d.filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.to_string_lossy().ends_with(".onair.jsonl"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        journals.sort();
+        assert!(
+            journals.len() <= 1,
+            "one open show, one journal: {journals:?}"
+        );
+        let text = journals
+            .first()
+            .map(|p| std::fs::read_to_string(p).unwrap_or_default())
+            .unwrap_or_default();
         let mut per_seq: BTreeMap<u64, Vec<Value>> = BTreeMap::new();
         for line in text.lines() {
             let Ok(v) = serde_json::from_str::<Value>(line) else {
