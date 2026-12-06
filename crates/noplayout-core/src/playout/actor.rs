@@ -1686,8 +1686,21 @@ impl Actor {
         }
         self.taken
             .push((channel.clone(), play.dispatched.instance_id.clone()));
-        self.pending.remove(&item.id);
-        self.live.remove(&item.id);
+        // The taken instance holds the current data; pending keys are cleared only when no
+        // other on-air instance of the item is still behind (finding 16).
+        let others_on_air = self
+            .on_air_of(item.id)
+            .iter()
+            .any(|(ch, v)| !(*ch == channel && v.instance_id == play.dispatched.instance_id));
+        if !others_on_air {
+            if self.pending.remove(&item.id).is_some() {
+                self.emit(
+                    EventKind::Playout,
+                    json!({"op": "pending", "itemId": item.id, "keys": []}),
+                );
+            }
+            self.live.remove(&item.id);
+        }
         self.emit(
             EventKind::Playout,
             json!({"op": "take", "itemId": item.id, "takeId": item.take_id, "channel": channel,
