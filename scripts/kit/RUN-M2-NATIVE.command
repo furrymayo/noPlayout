@@ -134,7 +134,11 @@ finish() {
   [ -n "$APP_PID" ] && quit_app
   rm -rf "$OUT/data"
   local ndi_json
-  ndi_json=$(json_str "${NDI_VERSION:-not found}")
+  if [ "${NDI_OK:-false}" = true ]; then
+    ndi_json=$(json_str "${NDI_VERSION:-present (version not reported)}")
+  else
+    ndi_json=$(json_str "not found")
+  fi
   printf '{"kit":"noplayout-m2-native","stamp":"%s","kitVersion":%s,"host":"host","session":%s,"macos":%s,"model":%s,"ndiRuntime":%s,"ndiRuntimePresent":%s,"port":%s,"source":%s,"steps":[%s]}\n' \
     "$STAMP" "$(json_str "$KITV")" "$(json_str "$SESSION")" "$(json_str "$OSV")" "$(json_str "$(sysctl -n hw.model 2>/dev/null)")" \
     "$ndi_json" "${NDI_OK:-false}" "$PORT" "$(json_str "$NAME")" "$(IFS=,; echo "${steps[*]}")" >"$OUT/native.json"
@@ -164,15 +168,25 @@ if curl -s --max-time 1 "http://127.0.0.1:$PORT/api/v1/health" >/dev/null 2>&1; 
   exit 3
 fi
 step "port free" pass "nothing answers on port $PORT"
-NDI=$("$BIN/noplayout-oracle" receive --name "NOPLAYOUT probe $$" --find-timeout 1 --frames 1 2>&1 | head -5)
-case "$NDI" in
-  *"skipped: NDI runtime not found"*) NDI_OK=false; NDI_VERSION=""; step "ndi runtime present" skipped "no NDI runtime on this Mac: the receiver-count steps are skipped, never a pass" ;;
-  *) NDI_OK=true; NDI_VERSION=$(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1 | sed 's/NDI runtime //'); step "ndi runtime present" pass "${NDI_VERSION:-found (version not reported)}" ;;
+"$BIN/noplayout-oracle" receive --name "NOPLAYOUT probe $$" --find-timeout 1 --frames 1 >"$OUT/data/ndi-probe.txt" 2>&1
+NDI_RC=$?
+NDI=$(head -5 "$OUT/data/ndi-probe.txt")
+# Present only on positive evidence (R7 re-review round 2): the oracle exits 3 after
+# "skipped: NDI runtime not found"; a runtime that would not start is not present either.
+case "$NDI_RC:$NDI" in
+  3:* | *"skipped: NDI runtime not found"*) NDI_OK=false; NDI_VERSION=""; step "ndi runtime present" skipped "no NDI runtime on this Mac: the receiver-count steps are skipped, never a pass" ;;
+  *"NDI runtime did not start"*) NDI_OK=false; NDI_VERSION=""; step "ndi runtime present" fail "the NDI runtime did not start: $(printf '%s' "$NDI" | tr '\n' ' ' | cut -c1-160)" ;;
+  *) NDI_OK=true; NDI_VERSION=$(printf '%s' "$NDI" | grep -o 'NDI runtime [^)]*' | head -1 | sed 's/NDI runtime //'); step "ndi runtime present" pass "${NDI_VERSION:-found (version from the engine health below)}" ;;
 esac
 
 # --- 1. normal launch, test pattern, receiver count 0 --------------------------------------------
 if launch_app app-1.log; then
   H=$(health)
+  # The runtime version as the engine reports it (the probe above prints one only when it
+  # finds a source); the top-level `ndiRuntime` must agree with `ndiRuntimePresent`.
+  if [ "$NDI_OK" = true ] && [ -z "$NDI_VERSION" ]; then
+    NDI_VERSION=$(runtime_block "$H" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+  fi
   step "app launched normally" pass "engine answered with a renderer; runtime state $(runtime_state "$H")" "$H"
 else
   H=$(health)
