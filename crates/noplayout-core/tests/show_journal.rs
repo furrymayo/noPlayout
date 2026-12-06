@@ -29,13 +29,13 @@ fn checked(r: &mut Rundown, edit: Edit) -> Change {
     assert_eq!(undo.kind, ChangeKind::Undo);
     assert_eq!(r.document(), &before);
     for item in &before.items {
-        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), item);
+        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), &**item);
     }
     let redo = r.redo().unwrap();
     assert_eq!(redo.kind, ChangeKind::Redo);
     assert_eq!(r.document(), &after);
     for item in &after.items {
-        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), item);
+        assert_eq!(r.item_by_take_id(item.take_id).unwrap(), &**item);
     }
     assert!(redo.revision > undo.revision && undo.revision > change.revision);
     change
@@ -58,22 +58,28 @@ fn every_edit_variant_undoes_and_redoes_exactly_including_keys_and_remaps() {
     let g2 = Uuid::now_v7();
     checked(
         &mut r,
-        Edit::AddGroup(Group {
-            id: g,
-            name: "G".into(),
-            collapsed: false,
-        }),
+        Edit::AddGroup {
+            group: Group {
+                id: g,
+                name: "G".into(),
+                collapsed: false,
+            },
+        },
     );
     checked(
         &mut r,
-        Edit::AddGroup(Group {
-            id: g2,
-            name: "G2".into(),
-            collapsed: false,
-        }),
+        Edit::AddGroup {
+            group: Group {
+                id: g2,
+                name: "G2".into(),
+                collapsed: false,
+            },
+        },
     );
     for edit in [
-        Edit::RenameShow("New show".into()),
+        Edit::RenameShow {
+            name: "New show".into(),
+        },
         Edit::RenameItem {
             item_id: a,
             name: "Renamed".into(),
@@ -173,12 +179,12 @@ fn every_edit_variant_undoes_and_redoes_exactly_including_keys_and_remaps() {
             step: 1,
             grouping: GroupNumbering::Continuous,
         }),
-        Edit::RemoveTakeIdKey("F2".into()),
+        Edit::RemoveTakeIdKey { key: "F2".into() },
         Edit::Duplicate { item_id: a },
     ] {
         checked(&mut r, edit);
     }
-    let source = r.document().items.clone();
+    let source: Vec<RundownItem> = r.document().items.iter().map(|i| (**i).clone()).collect();
     checked(
         &mut r,
         Edit::Paste {
@@ -193,7 +199,7 @@ fn every_edit_variant_undoes_and_redoes_exactly_including_keys_and_remaps() {
             position: Position::end(None),
         },
     );
-    let mut exact = r.document().items[0].clone();
+    let mut exact = (*r.document().items[0]).clone();
     exact.id = Uuid::now_v7();
     exact.take_id = 9999;
     checked(
@@ -203,7 +209,7 @@ fn every_edit_variant_undoes_and_redoes_exactly_including_keys_and_remaps() {
             position: Position::end(None),
         },
     );
-    checked(&mut r, Edit::DeleteGroup(g));
+    checked(&mut r, Edit::DeleteGroup { group_id: g });
     checked(
         &mut r,
         Edit::Delete {
@@ -218,7 +224,10 @@ fn redo_clears_only_after_successful_non_noop_edit_and_depth_is_bounded() {
     assert!(r.undo().is_none());
     assert!(r.redo().is_none());
     for n in 0..(UNDO_DEPTH + 3) {
-        r.apply(Edit::RenameShow(format!("{n}"))).unwrap();
+        r.apply(Edit::RenameShow {
+            name: format!("{n}"),
+        })
+        .unwrap();
     }
     assert_eq!(r.history_depths(), (UNDO_DEPTH, 0));
     for _ in 0..UNDO_DEPTH {
@@ -227,11 +236,19 @@ fn redo_clears_only_after_successful_non_noop_edit_and_depth_is_bounded() {
     assert!(r.undo().is_none());
     assert_eq!(r.document().name, "2");
     let original = r.document().name.clone();
-    r.apply(Edit::RenameShow(original)).unwrap();
+    r.apply(Edit::RenameShow { name: original }).unwrap();
     assert_eq!(r.history_depths(), (0, UNDO_DEPTH));
-    assert!(r.apply(Edit::DeleteGroup(Uuid::now_v7())).is_err());
+    assert!(
+        r.apply(Edit::DeleteGroup {
+            group_id: Uuid::now_v7()
+        })
+        .is_err()
+    );
     assert_eq!(r.history_depths(), (0, UNDO_DEPTH));
-    r.apply(Edit::RenameShow("Branch".into())).unwrap();
+    r.apply(Edit::RenameShow {
+        name: "Branch".into(),
+    })
+    .unwrap();
     assert_eq!(r.history_depths(), (1, 0));
     assert!(r.redo().is_none());
 }
@@ -267,7 +284,10 @@ fn typed_fields_coalesce_only_for_adjacent_same_item_field_inside_500ms() {
     field(&mut r, a, "other", "x", 1502);
     field(&mut r, b, "other", "y", 1503);
     assert_eq!(r.history_depths(), (6, 0));
-    r.apply(Edit::RenameShow("Other op".into())).unwrap();
+    r.apply(Edit::RenameShow {
+        name: "Other op".into(),
+    })
+    .unwrap();
     field(&mut r, b, "other", "z", 1504);
     assert_eq!(r.history_depths(), (8, 0));
     // A clock regression must not accidentally coalesce.
@@ -279,7 +299,10 @@ fn typed_fields_coalesce_only_for_adjacent_same_item_field_inside_500ms() {
 fn undo_never_restores_an_old_opaque_on_air_snapshot_or_emits_playout_actions() {
     let mut r = Rundown::new(Show::new("Demo")).unwrap();
     r.store_on_air(Some(json!({"saved": 1}).as_object().unwrap().clone()));
-    r.apply(Edit::RenameShow("Renamed".into())).unwrap();
+    r.apply(Edit::RenameShow {
+        name: "Renamed".into(),
+    })
+    .unwrap();
     let air = json!({"saved": 2, "opaque": [1,null]})
         .as_object()
         .unwrap()
@@ -290,4 +313,62 @@ fn undo_never_restores_an_old_opaque_on_air_snapshot_or_emits_playout_actions() 
     r.redo().unwrap();
     assert_eq!(r.document().on_air, Some(air));
     assert_eq!(r.history_depths(), (1, 0));
+}
+
+#[test]
+fn peek_and_preview_show_what_undo_redo_would_do_without_mutating() {
+    let mut r = Rundown::new(Show::new("Demo")).unwrap();
+    assert!(r.peek_undo().is_none() && r.peek_redo().is_none());
+    assert!(r.preview_undo().is_none() && r.preview_redo().is_none());
+    let before_add = r.document().clone();
+    let added = r
+        .apply(Edit::Add {
+            items: vec![draft("Scorebug"), draft("Lower third")],
+            position: Position::end(None),
+            rule: AssignmentRule::HighestPlusOne,
+        })
+        .unwrap();
+    let scorebug = added.inserted_items[0];
+    r.store_on_air(Some(json!({"takeId": 1}).as_object().unwrap().clone()));
+    let revision = r.revision();
+    let depths = r.history_depths();
+    let current = r.document().clone();
+    // Peek shows the snapshot undo would restore (no onAir: the service owns it).
+    let peeked = r.peek_undo().unwrap().clone();
+    assert_eq!(peeked, before_add);
+    assert!(peeked.on_air.is_none());
+    // The predicted Change names the on-air item as removed, so the service can refuse.
+    let predicted = r.preview_undo().unwrap();
+    assert_eq!(predicted.kind, ChangeKind::Undo);
+    assert_eq!(predicted.removed_items, added.inserted_items);
+    assert!(predicted.removed_items.contains(&scorebug));
+    assert_eq!(r.revision(), revision);
+    assert_eq!(r.history_depths(), depths);
+    assert_eq!(r.document(), &current);
+    assert!(r.peek_redo().is_none() && r.preview_redo().is_none());
+    // The real undo returns exactly the predicted Change.
+    let undone = r.undo().unwrap();
+    assert_eq!(undone, predicted);
+    // Redo preview mirrors it: the items come back and the current onAir is preserved.
+    let redo_doc = r.peek_redo().unwrap().clone();
+    assert_eq!(redo_doc.items, current.items);
+    let predicted = r.preview_redo().unwrap();
+    assert_eq!(predicted.kind, ChangeKind::Redo);
+    assert_eq!(predicted.inserted_items, added.inserted_items);
+    assert_eq!(r.redo().unwrap(), predicted);
+    assert_eq!(r.document().on_air, current.on_air);
+    // Remaps are predicted too, in the direction the step would apply them.
+    r.apply(Edit::Renumber(Renumber {
+        scope: RenumberScope::Show,
+        start: 10,
+        step: 10,
+        grouping: GroupNumbering::Continuous,
+    }))
+    .unwrap();
+    let predicted = r.preview_undo().unwrap();
+    assert_eq!(predicted.take_id_remap, [(10, 1), (20, 2)]);
+    assert_eq!(r.undo().unwrap(), predicted);
+    let predicted = r.preview_redo().unwrap();
+    assert_eq!(predicted.take_id_remap, [(1, 10), (2, 20)]);
+    assert_eq!(r.redo().unwrap(), predicted);
 }

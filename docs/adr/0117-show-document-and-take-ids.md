@@ -33,8 +33,9 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    `Show::validate` collects all semantic errors: schema/id versions, duplicate owned ids and
    Take IDs, item/key numbers outside 1–9999, unknown groups, invalid group ordering, channel ids,
    layers outside 1–998 (999 is reserved), empty graphic versions, duplicate/empty pins and keys.
-   Missing Take ID key targets are valid. `Rundown::new` validates; the model exposes its document
-   immutably. Every edit stages a private candidate, validates and commits once, or changes
+   Missing Take ID key targets are valid. A duplicate JSON key in a hand-edited file resolves
+   last-wins (serde_json) before the unknown-field check; this is accepted and not reported.
+   `Rundown::new` validates; the model exposes its document immutably. Every edit stages a private candidate, validates and commits once, or changes
    nothing (document, revision, index, history). There is no unvalidated mutable document escape.
 4. **Rundown order.** `items` is rundown order. Items form contiguous blocks in `groups` order,
    followed by one ungrouped tail; empty groups are valid. `Position {group_id, after}` inserts
@@ -52,7 +53,9 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    With no above, use highest + 1 (empty show gives 1). `HighestPlusOne` always uses highest + 1.
    Batch adds assign in order, each newly added item becoming the above item. These two rules
    refuse overflow even if gaps remain; the actor supplies the settings value rather than this
-   module owning settings. Exact insert/direct set never remaps or permits a duplicate.
+   module owning settings, and the settings document stores this same `show::AssignmentRule`
+   (one enum, one home; wire names `nextFreeAfterAbove` / `highestPlusOne` unchanged).
+   Exact insert/direct set never remaps or permits a duplicate.
 6. **Conflicts and copying.** `TakeIdTaken {number, holder_item_id, holder_name, next_free}`
    produces exactly `10 is already Scorebug.` with `Use 16 (next free)` and
    `Swap with Scorebug` for that example. A next-free suggestion starts at the destination's
@@ -64,7 +67,11 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    new ids and the destination group replace source identities/membership. All other item
    content is preserved. Existing destination keys never follow a copied item's remap.
    The change returns remapped pairs in input order and the exact UI toast, e.g.
-   `3 pasted items got new Take IDs: 2 → 16, 3 → 17, 10 → 18`.
+   `3 pasted items got new Take IDs: 2 → 16, 3 → 17, 10 → 18`. `TakeIdTaken` always names an
+   item that is in the show: an exact insert whose batch repeats a number is refused first as
+   `Invalid` at `items[i].takeId` (`Duplicate Take ID.`), and content or range errors on added,
+   inserted or pasted items use the caller's batch index `items[i]…`, not the position the
+   item would have had in the document.
 7. **Renumber and swap.** A preview computes all assignments and `New Take IDs: 10–15` without
    mutation. Start/step are 1–9999. Group-only renumber is continuous and must not collide with
    untouched items. Whole-show renumber is continuous or groups spaced by tens/hundreds:
@@ -82,6 +89,22 @@ with each saved item; M4.5's data sources and mappings must survive a first-air 
    per-item scans. The actor wraps `&mut Rundown` and owns persistence, live sends, event mapping,
    error logging, manifest checks and channel-existence checks. `Change.take_id_remap` is a report,
    not an instruction to replay edits or mutate keys again; the document already contains them.
+   `Change` item sets compare by item id, never by position: `affected_items` are the items
+   present afterwards whose content (any field, including `takeId` and `groupId`) differs from
+   before or that were added (`inserted_items` is that added subset in input order),
+   `removed_items` are the items present before and absent afterwards, and `order_changed` is
+   true when the rundown order of the items present both before and after differs; a top insert
+   therefore affects one item, and a move within a group affects none.
+9. **Wire shapes.** The model's input and output types are the wire types for `/api/v1`,
+   `/ws/events` and Tauri IPC; no DTO layer re-describes them. `Position`, `ItemDraft`,
+   `ChangeKind`, `Change`, `RenumberScope` (`"show"` or `{"group": id}`), `GroupNumbering`,
+   `Renumber`, `RenumberPreview` and `ValidationError` derive serde in camelCase. `Edit` is one
+   object per edit, internally tagged by `op` (camelCase variant name) with camelCase fields,
+   e.g. `{"op":"renameItem","itemId":…,"name":"Scorebug"}`; every variant is a struct variant
+   except `renumber`, whose `Renumber` fields sit beside the tag. `patchData` omits `value` to
+   remove a field and stores a present `value`, even `null` (0118 §3). `ShowError` serializes
+   (never deserializes) as `kind` (camelCase variant), the variant's fields, then `message` and
+   `options` in the exact UI.md words, so clients never compose error text.
 
 ## Consequences
 

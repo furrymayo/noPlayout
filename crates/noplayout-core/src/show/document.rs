@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -12,12 +13,28 @@ pub struct Show {
     pub id: Uuid,
     pub name: String,
     pub groups: Vec<Group>,
-    pub items: Vec<RundownItem>,
+    /// Items are shared by pointer between the document and undo snapshots (ADR 0118 §2):
+    /// an edit replaces only the `Arc`s it touched. The JSON shape is a plain array.
+    #[serde(with = "arc_items")]
+    pub items: Vec<Arc<RundownItem>>,
     /// Opaque until M4.5 (STATUS.md); preserve without interpretation.
     pub data_sources: Vec<Value>,
     pub take_id_keys: Vec<TakeIdKey>,
     /// Opaque restore data owned by the playout service, not the edit journal.
     pub on_air: Option<Map<String, Value>>,
+}
+
+/// `Vec<Arc<RundownItem>>` on the wire is the same array of items as before.
+mod arc_items {
+    use super::RundownItem;
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::sync::Arc;
+    pub fn serialize<S: Serializer>(items: &[Arc<RundownItem>], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(items.iter().map(|i| &**i))
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Arc<RundownItem>>, D::Error> {
+        Vec::<RundownItem>::deserialize(d).map(|v| v.into_iter().map(Arc::new).collect())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +90,8 @@ pub enum KeyAction {
     CueAndTake,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ValidationError {
     pub path: String,
     pub message: String,

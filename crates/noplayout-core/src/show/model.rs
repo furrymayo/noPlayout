@@ -2,6 +2,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,7 +15,8 @@ pub enum AssignmentRule {
 
 /// Insert below `after` within the named group. `None` means end of that block,
 /// not end of the entire show. Ungrouped items form the final block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Position {
     pub group_id: Option<Uuid>,
     pub after: Option<Uuid>,
@@ -29,7 +31,8 @@ impl Position {
 }
 
 /// Content for a new item. Identity, group and Take ID are assigned by the model.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ItemDraft {
     pub name: String,
     pub graphic: GraphicRef,
@@ -56,7 +59,10 @@ impl ItemDraft {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Wire shape: one object per edit, tagged by `op` (camelCase variant name) with camelCase
+/// fields, e.g. `{"op":"renameItem","itemId":"…","name":"Scorebug"}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Edit {
     Add {
         items: Vec<ItemDraft>,
@@ -92,8 +98,12 @@ pub enum Edit {
         replace: Option<String>,
         binding: TakeIdKey,
     },
-    RemoveTakeIdKey(String),
-    RenameShow(String),
+    RemoveTakeIdKey {
+        key: String,
+    },
+    RenameShow {
+        name: String,
+    },
     Delete {
         item_ids: Vec<Uuid>,
     },
@@ -113,10 +123,17 @@ pub enum Edit {
         item_id: Uuid,
         data: Map<String, Value>,
     },
-    /// Top-level field patch; `None` removes, `Some(Null)` stores JSON null.
+    /// Top-level field patch; `None` removes, `Some(Null)` stores JSON null. On the wire an
+    /// absent `value` removes and a present `value` (even `null`) is stored, so the two
+    /// stay distinct.
     PatchData {
         item_id: Uuid,
         field: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_value"
+        )]
         value: Option<Value>,
     },
     SetLiveUpdate {
@@ -127,12 +144,16 @@ pub enum Edit {
         item_id: Uuid,
         actions: Vec<String>,
     },
-    AddGroup(Group),
+    AddGroup {
+        group: Group,
+    },
     RenameGroup {
         group_id: Uuid,
         name: String,
     },
-    DeleteGroup(Uuid),
+    DeleteGroup {
+        group_id: Uuid,
+    },
     CollapseGroup {
         group_id: Uuid,
         collapsed: bool,
@@ -168,6 +189,19 @@ pub enum ShowError {
     KeyNotFound(String),
 }
 impl ShowError {
+    /// The camelCase variant name, the `kind` tag on the wire.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::TakeIdTaken { .. } => "takeIdTaken",
+            Self::TakeIdsExhausted => "takeIdsExhausted",
+            Self::ItemNotFound(_) => "itemNotFound",
+            Self::GroupNotFound(_) => "groupNotFound",
+            Self::InvalidPosition => "invalidPosition",
+            Self::Invalid(_) => "invalid",
+            Self::InvalidRenumber => "invalidRenumber",
+            Self::KeyNotFound(_) => "keyNotFound",
+        }
+    }
     pub fn message(&self) -> String {
         self.to_string()
     }
@@ -190,7 +224,44 @@ impl ShowError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A present `value` field, including JSON `null`, is a value to store (never a removal).
+fn present_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
+/// Serialize only: `kind` tag, the variant's camelCase fields, then the UI.md `message`
+/// and `options` so a client never formats an error itself.
+impl Serialize for ShowError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("kind", self.kind())?;
+        match self {
+            Self::TakeIdTaken {
+                number,
+                holder_item_id,
+                holder_name,
+                next_free,
+            } => {
+                map.serialize_entry("number", number)?;
+                map.serialize_entry("holderItemId", holder_item_id)?;
+                map.serialize_entry("holderName", holder_name)?;
+                map.serialize_entry("nextFree", next_free)?;
+            }
+            Self::ItemNotFound(id) => map.serialize_entry("itemId", id)?,
+            Self::GroupNotFound(id) => map.serialize_entry("groupId", id)?,
+            Self::Invalid(errors) => map.serialize_entry("errors", errors)?,
+            Self::KeyNotFound(key) => map.serialize_entry("key", key)?,
+            Self::TakeIdsExhausted | Self::InvalidPosition | Self::InvalidRenumber => {}
+        }
+        map.serialize_entry("message", &self.message())?;
+        map.serialize_entry("options", &self.options())?;
+        map.end()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ChangeKind {
     Edit,
     Undo,
@@ -200,12 +271,21 @@ pub enum ChangeKind {
 }
 
 /// One committed transaction. Remaps are simultaneous old→new mappings, not sequential edits.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Item sets compare by item id, never by rundown position: an insert near the top shifts
+/// every later item without affecting it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Change {
     pub revision: u64,
     pub kind: ChangeKind,
+    /// Items present afterwards whose content differs from before, or that were added.
     pub affected_items: Vec<Uuid>,
+    /// Items added by this transaction, in input order (a subset of `affected_items`).
     pub inserted_items: Vec<Uuid>,
+    /// Items present before and absent afterwards.
+    pub removed_items: Vec<Uuid>,
+    /// The rundown order of the items present both before and after changed.
+    pub order_changed: bool,
     pub take_id_remap: Vec<(u16, u16)>,
 }
 impl Change {
@@ -256,7 +336,7 @@ impl Rundown {
         self.revision
     }
     pub fn item_by_take_id(&self, n: u16) -> Option<&RundownItem> {
-        self.by_take_id.get(&n).map(|i| &self.document.items[*i])
+        self.by_take_id.get(&n).map(|i| &*self.document.items[*i])
     }
     pub fn describe_take_id(&self, n: u16) -> Option<String> {
         self.item_by_take_id(n)
@@ -299,6 +379,31 @@ impl Rundown {
     pub fn history_depths(&self) -> (usize, usize) {
         self.journal.depths()
     }
+    /// Serialized size of the snapshots the undo stack retains (≤ `UNDO_BYTES`, except that
+    /// the newest entry is always kept).
+    pub fn history_bytes(&self) -> usize {
+        self.journal.undo_bytes()
+    }
+    /// The snapshot `undo` would restore, without restoring it. It carries no `onAir`;
+    /// the real undo keeps the current value (ADR 0118 §4).
+    pub fn peek_undo(&self) -> Option<&Show> {
+        self.journal.peek_undo().map(|(show, _)| show)
+    }
+    /// The snapshot `redo` would restore, without restoring it.
+    pub fn peek_redo(&self) -> Option<&Show> {
+        self.journal.peek_redo().map(|(show, _)| show)
+    }
+    /// The exact `Change` the next `undo` would return, so the actor can refuse it first
+    /// (e.g. when `removed_items` names an on-air item).
+    pub fn preview_undo(&self) -> Option<Change> {
+        let (snapshot, remap) = self.journal.peek_undo()?;
+        Some(self.restore_change(snapshot, remap, ChangeKind::Undo))
+    }
+    /// The exact `Change` the next `redo` would return.
+    pub fn preview_redo(&self) -> Option<Change> {
+        let (snapshot, remap) = self.journal.peek_redo()?;
+        Some(self.restore_change(snapshot, remap, ChangeKind::Redo))
+    }
     pub fn undo(&mut self) -> Option<Change> {
         let (snapshot, remap) = self.journal.undo()?;
         Some(self.restore_edit(snapshot, remap, ChangeKind::Undo))
@@ -307,31 +412,38 @@ impl Rundown {
         let (snapshot, remap) = self.journal.redo()?;
         Some(self.restore_edit(snapshot, remap, ChangeKind::Redo))
     }
-    fn restore_edit(
-        &mut self,
-        mut snapshot: Show,
+    /// Pure: the `Change` restoring `snapshot` would produce. `restore_edit` returns exactly
+    /// this, so previews never disagree with the real step.
+    fn restore_change(
+        &self,
+        snapshot: &Show,
         take_id_remap: Vec<(u16, u16)>,
         kind: ChangeKind,
     ) -> Change {
-        snapshot.on_air = self.document.on_air.take();
-        let present: HashSet<_> = self.document.items.iter().map(|i| i.id).collect();
-        let inserted_items = snapshot
-            .items
-            .iter()
-            .filter(|i| !present.contains(&i.id))
-            .map(|i| i.id)
-            .collect();
-        let affected_items = changed_items(&self.document, &snapshot);
-        self.document = snapshot;
-        self.revision += 1;
-        self.reindex();
+        let diff = diff_items(&self.document, snapshot);
         Change {
-            revision: self.revision,
+            revision: self.revision + 1,
             kind,
-            affected_items,
-            inserted_items,
+            affected_items: diff.affected,
+            inserted_items: diff.inserted,
+            removed_items: diff.removed,
+            order_changed: diff.order_changed,
             take_id_remap,
         }
+    }
+    fn restore_edit(
+        &mut self,
+        snapshot: std::sync::Arc<Show>,
+        take_id_remap: Vec<(u16, u16)>,
+        kind: ChangeKind,
+    ) -> Change {
+        let change = self.restore_change(&snapshot, take_id_remap, kind);
+        let mut snapshot = std::sync::Arc::unwrap_or_clone(snapshot);
+        snapshot.on_air = self.document.on_air.take();
+        self.document = snapshot;
+        self.revision = change.revision;
+        self.reindex();
+        change
     }
     /// Store an opaque file field supplied by the playout service, without executing or
     /// journalling anything. Subsequent undo/redo must not resurrect stale on-air data.
@@ -348,6 +460,8 @@ impl Rundown {
             kind,
             affected_items: vec![],
             inserted_items: vec![],
+            removed_items: vec![],
+            order_changed: false,
             take_id_remap: vec![],
         }
     }
@@ -360,6 +474,9 @@ impl Rundown {
         let mut candidate = self.document.clone();
         let mut inserted_items = vec![];
         let mut take_id_remap = vec![];
+        // Where a batch landed in the candidate, so validation paths can name the caller's
+        // `items[i]` rather than the candidate's index.
+        let mut batch: Option<(usize, usize)> = None;
         match edit {
             Edit::Renumber(spec) => {
                 let preview = super::numbering::plan(&candidate, spec)?;
@@ -375,13 +492,13 @@ impl Rundown {
             }
             Edit::Duplicate { item_id } => {
                 let i = item_index(&candidate, item_id)?;
-                let mut item = candidate.items[i].clone();
+                let mut item = (*candidate.items[i]).clone();
                 item.id = Uuid::now_v7();
                 item.take_id = Allocator::new(&candidate.items)
                     .next_free()
                     .ok_or(ShowError::TakeIdsExhausted)?;
                 inserted_items.push(item.id);
-                candidate.items.insert(i + 1, item);
+                candidate.items.insert(i + 1, Arc::new(item));
             }
             Edit::Paste { items, position } | Edit::Import { items, position } => {
                 let index = insertion_index(&candidate, position)?;
@@ -389,15 +506,16 @@ impl Rundown {
                 let mut keep = Vec::with_capacity(items.len());
                 // Reserve every free original before assigning a remap, otherwise a
                 // conflict early in the batch steals a later item's free number.
-                for item in &items {
+                for (i, item) in items.iter().enumerate() {
                     if !(1..=MAX_TAKE_ID).contains(&item.take_id) {
                         return Err(ShowError::Invalid(vec![ValidationError {
-                            path: "items.takeId".into(),
+                            path: format!("items[{i}].takeId"),
                             message: "Use a whole number from 1 to 9999.".into(),
                         }]));
                     }
                     keep.push(allocator.used.insert(item.take_id));
                 }
+                batch = Some((index, items.len()));
                 let mut pasted = Vec::with_capacity(items.len());
                 for (mut item, keep) in items.into_iter().zip(keep) {
                     if !keep {
@@ -410,7 +528,7 @@ impl Rundown {
                     item.id = Uuid::now_v7();
                     item.group_id = position.group_id;
                     inserted_items.push(item.id);
-                    pasted.push(item);
+                    pasted.push(Arc::new(item));
                 }
                 candidate.items.splice(index..index, pasted);
             }
@@ -422,7 +540,7 @@ impl Rundown {
                     candidate.take_id_keys.push(binding);
                 }
             }
-            Edit::RemoveTakeIdKey(key) => {
+            Edit::RemoveTakeIdKey { key } => {
                 let i = key_index(&candidate, &key)?;
                 candidate.take_id_keys.remove(i);
             }
@@ -435,42 +553,53 @@ impl Rundown {
                 let mut allocator = Allocator::new(&candidate.items);
                 let mut above = index.checked_sub(1).map(|i| candidate.items[i].take_id);
                 let mut added = Vec::with_capacity(items.len());
+                batch = Some((index, items.len()));
                 for draft in items {
                     let number = allocator.assign(above, rule)?;
                     let item = draft.into_item(number, position.group_id);
                     above = Some(number);
                     inserted_items.push(item.id);
-                    added.push(item);
+                    added.push(Arc::new(item));
                 }
                 candidate.items.splice(index..index, added);
             }
-            Edit::Insert {
-                mut items,
-                position,
-            } => {
+            Edit::Insert { items, position } => {
                 let index = insertion_index(&candidate, position)?;
-                let mut holders: HashMap<u16, &RundownItem> =
-                    candidate.items.iter().map(|i| (i.take_id, i)).collect();
+                // Batch-internal duplicates first: a TakeIdTaken must name a holder that is
+                // in the show, and the other new item is not.
+                let mut seen = HashSet::new();
+                for (i, item) in items.iter().enumerate() {
+                    if !seen.insert(item.take_id) {
+                        return Err(ShowError::Invalid(vec![ValidationError {
+                            path: format!("items[{i}].takeId"),
+                            message: "Duplicate Take ID.".into(),
+                        }]));
+                    }
+                }
+                let holders: HashMap<u16, &RundownItem> =
+                    candidate.items.iter().map(|i| (i.take_id, &**i)).collect();
                 let allocator = Allocator::new(&candidate.items);
                 for item in &items {
-                    if let Some(holder) = holders.insert(item.take_id, item) {
+                    if let Some(holder) = holders.get(&item.take_id) {
                         return Err(taken(holder, allocator.next_free()));
                     }
                 }
-                for item in &mut items {
+                batch = Some((index, items.len()));
+                let items = items.into_iter().map(|mut item| {
                     item.group_id = position.group_id;
                     inserted_items.push(item.id);
-                }
+                    Arc::new(item)
+                });
                 candidate.items.splice(index..index, items);
             }
-            Edit::RenameShow(name) => candidate.name = name,
+            Edit::RenameShow { name } => candidate.name = name,
             Edit::Delete { item_ids } => {
                 let ids = selected_ids(&candidate, &item_ids)?;
                 candidate.items.retain(|i| !ids.contains(&i.id));
             }
             Edit::RenameItem { item_id, name } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].name = name;
+                edit_item(&mut candidate, i).name = name;
             }
             Edit::Move { item_ids, position } => {
                 let ids = selected_ids(&candidate, &item_ids)?;
@@ -484,17 +613,19 @@ impl Rundown {
                 candidate.items = rest;
                 let index = insertion_index(&candidate, position)?;
                 for item in &mut moved {
-                    item.group_id = position.group_id;
+                    if item.group_id != position.group_id {
+                        Arc::make_mut(item).group_id = position.group_id;
+                    }
                 }
                 candidate.items.splice(index..index, moved);
             }
             Edit::SetTarget { item_id, target } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].target = target;
+                edit_item(&mut candidate, i).target = target;
             }
             Edit::SetData { item_id, data } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].data = data;
+                edit_item(&mut candidate, i).data = data;
             }
             Edit::PatchData {
                 item_id,
@@ -502,12 +633,13 @@ impl Rundown {
                 value,
             } => {
                 let i = item_index(&candidate, item_id)?;
+                let item = edit_item(&mut candidate, i);
                 match value {
                     Some(value) => {
-                        candidate.items[i].data.insert(field, value);
+                        item.data.insert(field, value);
                     }
                     None => {
-                        candidate.items[i].data.remove(&field);
+                        item.data.remove(&field);
                     }
                 }
             }
@@ -516,13 +648,13 @@ impl Rundown {
                 live_update,
             } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].live_update = live_update;
+                edit_item(&mut candidate, i).live_update = live_update;
             }
             Edit::SetPinnedActions { item_id, actions } => {
                 let i = item_index(&candidate, item_id)?;
-                candidate.items[i].pinned_actions = actions;
+                edit_item(&mut candidate, i).pinned_actions = actions;
             }
-            Edit::AddGroup(group) => candidate.groups.push(group),
+            Edit::AddGroup { group } => candidate.groups.push(group),
             Edit::RenameGroup { group_id, name } => {
                 let i = group_index(&candidate, group_id)?;
                 candidate.groups[i].name = name;
@@ -534,7 +666,7 @@ impl Rundown {
                 let i = group_index(&candidate, group_id)?;
                 candidate.groups[i].collapsed = collapsed;
             }
-            Edit::DeleteGroup(group_id) => {
+            Edit::DeleteGroup { group_id } => {
                 let i = group_index(&candidate, group_id)?;
                 candidate.groups.remove(i);
                 let (mut ungrouped, rest): (Vec<_>, Vec<_>) = candidate
@@ -542,7 +674,7 @@ impl Rundown {
                     .into_iter()
                     .partition(|item| item.group_id == Some(group_id));
                 for item in &mut ungrouped {
-                    item.group_id = None;
+                    Arc::make_mut(item).group_id = None;
                 }
                 candidate.items = rest;
                 candidate.items.extend(ungrouped);
@@ -561,19 +693,20 @@ impl Rundown {
                 if let Some(holder) = self.item_by_take_id(take_id).filter(|i| i.id != item_id) {
                     return Err(taken(holder, Allocator::new(&candidate.items).next_free()));
                 }
-                candidate.items[index].take_id = take_id;
+                edit_item(&mut candidate, index).take_id = take_id;
             }
         }
-        validate(&candidate)?;
-        let kind = if candidate == self.document {
+        validate(&candidate).map_err(|e| rebase_batch_paths(e, batch))?;
+        let kind = if same_document(&candidate, &self.document) {
             ChangeKind::Noop
         } else {
             ChangeKind::Edit
         };
-        let affected_items = changed_items(&self.document, &candidate);
+        // The operation's own `inserted_items` keeps input order; the diff supplies the rest.
+        let diff = diff_items(&self.document, &candidate);
         if kind != ChangeKind::Noop {
             self.journal.record(
-                self.document.clone(),
+                &self.document,
                 candidate.clone(),
                 take_id_remap.clone(),
                 typing,
@@ -585,8 +718,10 @@ impl Rundown {
         Ok(Change {
             revision: self.revision,
             kind,
-            affected_items,
+            affected_items: diff.affected,
             inserted_items,
+            removed_items: diff.removed,
+            order_changed: diff.order_changed,
             take_id_remap,
         })
     }
@@ -601,6 +736,28 @@ impl Rundown {
     }
 }
 
+/// Content errors on a freshly inserted batch report the caller's `items[i]` index.
+fn rebase_batch_paths(error: ShowError, batch: Option<(usize, usize)>) -> ShowError {
+    let (errors, start, count) = match (error, batch) {
+        (ShowError::Invalid(errors), Some((start, count))) => (errors, start, count),
+        (error, _) => return error,
+    };
+    ShowError::Invalid(
+        errors
+            .into_iter()
+            .map(|mut e| {
+                if let Some(rest) = e.path.strip_prefix("items[")
+                    && let Some((index, tail)) = rest.split_once(']')
+                    && let Ok(index) = index.parse::<usize>()
+                    && (start..start + count).contains(&index)
+                {
+                    e.path = format!("items[{}]{tail}", index - start);
+                }
+                e
+            })
+            .collect(),
+    )
+}
 fn validate(show: &Show) -> Result<(), ShowError> {
     let errors = show.validate();
     if errors.is_empty() {
@@ -608,6 +765,25 @@ fn validate(show: &Show) -> Result<(), ShowError> {
     } else {
         Err(ShowError::Invalid(errors))
     }
+}
+/// Copy-on-write access to one item: only the touched item leaves the shared snapshot.
+fn edit_item(show: &mut Show, i: usize) -> &mut RundownItem {
+    Arc::make_mut(&mut show.items[i])
+}
+/// Document equality with a pointer fast path for untouched items.
+fn same_document(a: &Show, b: &Show) -> bool {
+    a.schema_version == b.schema_version
+        && a.id == b.id
+        && a.name == b.name
+        && a.groups == b.groups
+        && a.data_sources == b.data_sources
+        && a.take_id_keys == b.take_id_keys
+        && a.on_air == b.on_air
+        && a.items.len() == b.items.len()
+        && a.items.iter().zip(&b.items).all(|(x, y)| same_item(x, y))
+}
+fn same_item(a: &Arc<RundownItem>, b: &Arc<RundownItem>) -> bool {
+    Arc::ptr_eq(a, b) || a == b
 }
 fn item_index(show: &Show, id: Uuid) -> Result<usize, ShowError> {
     show.items
@@ -646,7 +822,7 @@ fn regroup(show: &mut Show) {
         .enumerate()
         .map(|(i, g)| (g.id, i))
         .collect();
-    let mut buckets: Vec<Vec<RundownItem>> = (0..=show.groups.len()).map(|_| vec![]).collect();
+    let mut buckets: Vec<Vec<Arc<RundownItem>>> = (0..=show.groups.len()).map(|_| vec![]).collect();
     for item in show.items.drain(..) {
         buckets[item.group_id.map_or(show.groups.len(), |g| ranks[&g])].push(item);
     }
@@ -681,29 +857,50 @@ fn insertion_index(show: &Show, position: Position) -> Result<usize, ShowError> 
         .position(|i| i.group_id.map_or(show.groups.len(), |g| ranks[&g]) > rank)
         .unwrap_or(show.items.len()))
 }
-fn changed_items(before: &Show, after: &Show) -> Vec<Uuid> {
-    let old: HashMap<Uuid, (usize, &RundownItem)> = before
+/// Item-level difference between two snapshots; the one home for the `Change` item sets.
+struct ItemDiff {
+    affected: Vec<Uuid>,
+    inserted: Vec<Uuid>,
+    removed: Vec<Uuid>,
+    order_changed: bool,
+}
+fn diff_items(before: &Show, after: &Show) -> ItemDiff {
+    let old: HashMap<Uuid, &Arc<RundownItem>> = before.items.iter().map(|i| (i.id, i)).collect();
+    let present: HashSet<Uuid> = after.items.iter().map(|i| i.id).collect();
+    let affected = after
         .items
         .iter()
-        .enumerate()
-        .map(|(n, i)| (i.id, (n, i)))
+        .filter(|i| !old.get(&i.id).is_some_and(|o| same_item(o, i)))
+        .map(|i| i.id)
         .collect();
-    let mut changed: Vec<_> = after
+    let inserted = after
         .items
         .iter()
-        .enumerate()
-        .filter(|(n, i)| old.get(&i.id) != Some(&(*n, *i)))
-        .map(|(_, i)| i.id)
+        .filter(|i| !old.contains_key(&i.id))
+        .map(|i| i.id)
         .collect();
-    let present: HashSet<_> = after.items.iter().map(|i| i.id).collect();
-    changed.extend(
-        before
+    let removed = before
+        .items
+        .iter()
+        .filter(|i| !present.contains(&i.id))
+        .map(|i| i.id)
+        .collect();
+    let order_changed = !before
+        .items
+        .iter()
+        .filter(|i| present.contains(&i.id))
+        .map(|i| i.id)
+        .eq(after
             .items
             .iter()
-            .filter(|i| !present.contains(&i.id))
-            .map(|i| i.id),
-    );
-    changed
+            .filter(|i| old.contains_key(&i.id))
+            .map(|i| i.id));
+    ItemDiff {
+        affected,
+        inserted,
+        removed,
+        order_changed,
+    }
 }
 fn taken(holder: &RundownItem, next_free: Option<u16>) -> ShowError {
     ShowError::TakeIdTaken {
@@ -719,7 +916,7 @@ pub(super) struct Allocator {
     highest: u16,
 }
 impl Allocator {
-    pub(super) fn new(items: &[RundownItem]) -> Self {
+    pub(super) fn new(items: &[Arc<RundownItem>]) -> Self {
         Self {
             used: items.iter().map(|i| i.take_id).collect(),
             highest: items.iter().map(|i| i.take_id).max().unwrap_or(0),

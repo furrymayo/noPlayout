@@ -91,7 +91,7 @@ fn direct_set_and_exact_insert_refuse_duplicates_with_ui_options_atomically() {
         matches!(err, ShowError::TakeIdTaken { number: 10, holder_item_id, ref holder_name, next_free: Some(16) } if holder_item_id == a && holder_name == "Scorebug")
     );
     assert_eq!(r.document(), &before);
-    let mut copied = before.items[0].clone();
+    let mut copied = (*before.items[0]).clone();
     copied.id = Uuid::now_v7();
     assert!(matches!(
         r.apply(Edit::Insert {
@@ -139,8 +139,8 @@ fn item_content_delete_and_group_operations_return_changes_and_preserve_invarian
         collapsed: false,
     };
     let g2 = group2.id;
-    r.apply(Edit::AddGroup(group)).unwrap();
-    r.apply(Edit::AddGroup(group2)).unwrap();
+    r.apply(Edit::AddGroup { group }).unwrap();
+    r.apply(Edit::AddGroup { group: group2 }).unwrap();
     r.apply(Edit::Move {
         item_ids: vec![a],
         position: Position::end(Some(g)),
@@ -157,7 +157,10 @@ fn item_content_delete_and_group_operations_return_changes_and_preserve_invarian
     })
     .unwrap();
     assert_eq!(r.document().items[0].id, b);
-    r.apply(Edit::RenameShow("Renamed".into())).unwrap();
+    r.apply(Edit::RenameShow {
+        name: "Renamed".into(),
+    })
+    .unwrap();
     r.apply(Edit::RenameItem {
         item_id: a,
         name: "New A".into(),
@@ -220,7 +223,7 @@ fn item_content_delete_and_group_operations_return_changes_and_preserve_invarian
         actions: vec![],
     })
     .unwrap();
-    let deleted = r.apply(Edit::DeleteGroup(g2)).unwrap();
+    let deleted = r.apply(Edit::DeleteGroup { group_id: g2 }).unwrap();
     assert!(deleted.affected_items.contains(&b));
     assert_eq!(r.document().items[0].id, a);
     assert_eq!(r.document().items[1].group_id, None);
@@ -229,7 +232,8 @@ fn item_content_delete_and_group_operations_return_changes_and_preserve_invarian
             item_ids: vec![a, b],
         })
         .unwrap();
-    assert_eq!(change.affected_items.len(), 2);
+    assert_eq!(change.removed_items, [a, b]);
+    assert!(change.affected_items.is_empty());
     assert!(r.document().items.is_empty());
     assert!(r.item_by_take_id(1).is_none());
     assert!(r.document().validate().is_empty());
@@ -284,7 +288,9 @@ fn multi_move_preserves_rundown_selection_order_and_bad_edits_are_atomic() {
             item_id: a,
             actions: vec!["x".into(), "x".into()],
         },
-        Edit::DeleteGroup(Uuid::now_v7()),
+        Edit::DeleteGroup {
+            group_id: Uuid::now_v7(),
+        },
         Edit::MoveGroup {
             group_id: Uuid::now_v7(),
             index: 0,
@@ -322,7 +328,10 @@ fn duplicate_paste_and_import_never_copy_taken_numbers_and_report_remaps() {
         take_id: 15,
     })
     .unwrap();
-    let source = r.document().items[..3].to_vec();
+    let source: Vec<RundownItem> = r.document().items[..3]
+        .iter()
+        .map(|i| (**i).clone())
+        .collect();
     let change = r
         .apply(Edit::Paste {
             items: source.clone(),
@@ -353,9 +362,9 @@ fn duplicate_paste_and_import_never_copy_taken_numbers_and_report_remaps() {
 fn paste_reserves_free_incoming_numbers_before_remapping_conflicts() {
     let mut r = Rundown::new(Show::new("Demo")).unwrap();
     add(&mut r, "A", None, AssignmentRule::HighestPlusOne);
-    let mut incoming = r.document().items[0].clone();
+    let mut incoming = (*r.document().items[0]).clone();
     incoming.take_id = 2;
-    let collision = r.document().items[0].clone();
+    let collision = (*r.document().items[0]).clone();
     let c = r
         .apply(Edit::Paste {
             items: vec![collision, incoming],
@@ -441,7 +450,7 @@ fn key_edits_swap_and_renumber_follow_numbers_with_a_nonmutating_preview() {
         },
     })
     .unwrap();
-    r.apply(Edit::RemoveTakeIdKey("F2".into())).unwrap();
+    r.apply(Edit::RemoveTakeIdKey { key: "F2".into() }).unwrap();
     assert_eq!(
         r.document()
             .take_id_keys
@@ -467,17 +476,21 @@ fn renumber_group_tens_hundreds_and_limits_are_atomic() {
     }
     let g = Uuid::now_v7();
     let g2 = Uuid::now_v7();
-    r.apply(Edit::AddGroup(Group {
-        id: g,
-        name: "G".into(),
-        collapsed: false,
-    }))
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g,
+            name: "G".into(),
+            collapsed: false,
+        },
+    })
     .unwrap();
-    r.apply(Edit::AddGroup(Group {
-        id: g2,
-        name: "G2".into(),
-        collapsed: false,
-    }))
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g2,
+            name: "G2".into(),
+            collapsed: false,
+        },
+    })
     .unwrap();
     let ids: Vec<_> = r.document().items.iter().map(|i| i.id).collect();
     r.apply(Edit::Move {
@@ -544,11 +557,13 @@ fn deleting_a_group_appends_its_items_after_existing_ungrouped_items() {
     let a = add(&mut r, "Grouped", None, AssignmentRule::HighestPlusOne);
     let b = add(&mut r, "Ungrouped", None, AssignmentRule::HighestPlusOne);
     let g = Uuid::now_v7();
-    r.apply(Edit::AddGroup(Group {
-        id: g,
-        name: "G".into(),
-        collapsed: false,
-    }))
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g,
+            name: "G".into(),
+            collapsed: false,
+        },
+    })
     .unwrap();
     r.apply(Edit::Move {
         item_ids: vec![a],
@@ -556,7 +571,7 @@ fn deleting_a_group_appends_its_items_after_existing_ungrouped_items() {
     })
     .unwrap();
     let before = r.document().clone();
-    r.apply(Edit::DeleteGroup(g)).unwrap();
+    r.apply(Edit::DeleteGroup { group_id: g }).unwrap();
     assert_eq!(
         r.document().items.iter().map(|i| i.id).collect::<Vec<_>>(),
         [b, a]
@@ -589,4 +604,90 @@ fn add_batch_rolls_back_when_id_space_is_exhausted() {
     );
     assert_eq!(r.document(), &before);
     assert_eq!(r.item_by_take_id(9998).unwrap().id, a);
+}
+
+#[test]
+fn change_reports_content_changes_not_positional_shifts() {
+    let mut r = Rundown::new(Show::new("Demo")).unwrap();
+    let c = r
+        .apply(Edit::Add {
+            items: (0..300).map(|n| draft(&format!("Item {n}"))).collect(),
+            position: Position::end(None),
+            rule: AssignmentRule::HighestPlusOne,
+        })
+        .unwrap();
+    assert_eq!(c.affected_items.len(), 300);
+    assert_eq!(c.affected_items, c.inserted_items);
+    assert!(c.removed_items.is_empty() && !c.order_changed);
+    // Append: only the new item.
+    let appended = add(&mut r, "Appended", None, AssignmentRule::HighestPlusOne);
+    let g = Uuid::now_v7();
+    r.apply(Edit::AddGroup {
+        group: Group {
+            id: g,
+            name: "Top".into(),
+            collapsed: false,
+        },
+    })
+    .unwrap();
+    // Add into a new first group shifts every other item's position, not its content.
+    let top = r
+        .apply(Edit::Add {
+            items: vec![draft("Top item")],
+            position: Position::end(Some(g)),
+            rule: AssignmentRule::HighestPlusOne,
+        })
+        .unwrap();
+    assert_eq!(top.affected_items, top.inserted_items);
+    assert!(top.removed_items.is_empty() && !top.order_changed);
+    // Delete the first item: nothing is affected, one is removed.
+    let first = r.document().items[0].id;
+    let deleted = r
+        .apply(Edit::Delete {
+            item_ids: vec![first],
+        })
+        .unwrap();
+    assert_eq!(deleted.affected_items, Vec::<Uuid>::new());
+    assert_eq!(deleted.removed_items, [first]);
+    assert!(deleted.inserted_items.is_empty() && !deleted.order_changed);
+    // Rename one: that one.
+    let renamed = r
+        .apply(Edit::RenameItem {
+            item_id: appended,
+            name: "Renamed".into(),
+        })
+        .unwrap();
+    assert_eq!(renamed.affected_items, [appended]);
+    assert!(renamed.removed_items.is_empty() && !renamed.order_changed);
+    // Move within the same group: order only. Move into another group: content (groupId).
+    let second = r.document().items[1].id;
+    let moved = r
+        .apply(Edit::Move {
+            item_ids: vec![appended],
+            position: Position {
+                group_id: None,
+                after: Some(second),
+            },
+        })
+        .unwrap();
+    assert!(moved.order_changed);
+    assert!(moved.affected_items.is_empty() && moved.removed_items.is_empty());
+    let regrouped = r
+        .apply(Edit::Move {
+            item_ids: vec![appended],
+            position: Position::end(Some(g)),
+        })
+        .unwrap();
+    assert_eq!(regrouped.affected_items, [appended]);
+    assert!(regrouped.order_changed);
+    // Undo reports the inverse sets.
+    let undone = r.undo().unwrap();
+    assert_eq!(undone.affected_items, [appended]);
+    assert!(undone.order_changed && undone.removed_items.is_empty());
+    r.undo().unwrap();
+    r.undo().unwrap();
+    let restored = r.undo().unwrap();
+    assert_eq!(restored.inserted_items, [first]);
+    assert_eq!(restored.affected_items, [first]);
+    assert!(!restored.order_changed);
 }

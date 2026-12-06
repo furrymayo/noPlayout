@@ -1,26 +1,32 @@
 use super::*;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Wire: `"show"` or `{"group":"<uuid>"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum RenumberScope {
     Show,
     Group(Uuid),
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum GroupNumbering {
     Continuous,
     Tens,
     Hundreds,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Renumber {
     pub scope: RenumberScope,
     pub start: u16,
     pub step: u16,
     pub grouping: GroupNumbering,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RenumberPreview {
     /// Every selected item, in rundown order, including unchanged numbers.
     pub assignments: Vec<(Uuid, u16, u16)>,
@@ -118,8 +124,10 @@ pub(super) fn apply_plan(show: &mut Show, assignments: &[(Uuid, u16, u16)]) -> V
         .map(|(_, old, new)| (*old, *new))
         .collect();
     for item in &mut show.items {
-        if let Some(n) = by_id.get(&item.id) {
-            item.take_id = *n;
+        if let Some(n) = by_id.get(&item.id)
+            && item.take_id != *n
+        {
+            std::sync::Arc::make_mut(item).take_id = *n;
         }
     }
     for key in &mut show.take_id_keys {

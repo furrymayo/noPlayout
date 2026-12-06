@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "id": "01900000-0000-7000-8000-000000000001",
+  "name": "Golden",
+  "groups": [
+    {
+      "id": "01900000-0000-7000-8000-000000000064",
+      "name": "Group 0",
+      "collapsed": false
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000065",
+      "name": "Group 1",
+      "collapsed": true
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000066",
+      "name": "Group 2",
+      "collapsed": false
+    }
+  ],
+  "items": [
+    {
+      "id": "01900000-0000-7000-8000-0000000000c8",
+      "takeId": 10,
+      "name": "Item 0",
+      "groupId": "01900000-0000-7000-8000-000000000064",
+      "graphic": {
+        "id": "01900000-0000-7000-8000-00000000012c",
+        "versionHash": "sha-0"
+      },
+      "data": {
+        "field0": "Lorem ipsum dolor sit amet 0-0",
+        "field1": "Lorem ipsum dolor sit amet 0-1",
+        "field2": "Lorem ipsum dolor sit amet 0-2"
+      },
+      "target": {
+        "channelId": "1",
+        "layer": 1
+      },
+      "liveUpdate": true,
+      "mappings": [
+        {
+          "field": "field0",
+          "path": "$.home.score",
+          "source": "scoreboard",
+          "transform": {
+            "kind": "text"
+          }
+        }
+      ],
+      "pinnedActions": [
+        "startClock",
+        "stopClock"
+      ]
+    },
+    {
+      "id": "01900000-0000-7000-8000-0000000000c9",
+      "takeId": 15,
+      "name": "Item 1",
+      "groupId": "01900000-0000-7000-8000-000000000064",
+      "graphic": {
+        "id": "01900000-0000-7000-8000-00000000012d",
+        "versionHash": "sha-1"
+      },
+      "data": {
+        "field0": "Lorem ipsum dolor sit amet 1-0",
+        "field1": "Lorem ipsum dolor sit amet 1-1",
+        "field2": "Lorem ipsum dolor sit amet 1-2"
+      },
+      "target": {
+        "channelId": "1",
+        "layer": 2
+      },
+      "liveUpdate": false,
+      "mappings": [
+        {
+          "field": "field0",
+          "path": "$.home.score",
+          "source": "scoreboard",
+          "transform": {
+            "kind": "text"
+          }
+        }
+      ],
+      "pinnedActions": []
+    },
+    {
+      "id": "01900000-0000-7000-8000-0000000000ca",
+      "takeId": 20,
+      "name": "Item 2",
+      "groupId": "01900000-0000-7000-8000-000000000065",
+      "graphic": {
+        "id": "01900000-0000-7000-8000-00000000012c",
+        "versionHash": "sha-2"
+      },
+      "data": {
+        "field0": "Lorem ipsum dolor sit amet 2-0",
+        "field1": "Lorem ipsum dolor sit amet 2-1",
+        "field2": "Lorem ipsum dolor sit amet 2-2"
+      },
+      "target": {
+        "channelId": "1",
+        "layer": 3
+      },
+      "liveUpdate": true,
+      "mappings": [
+        {
+          "field": "field0",
+          "path": "$.home.score",
+          "source": "scoreboard",
+          "transform": {
+            "kind": "text"
+          }
+        }
+      ],
+      "pinnedActions": []
+    },
+    {
+      "id": "01900000-0000-7000-8000-0000000000cb",
+      "takeId": 25,
+      "name": "Item 3",
+      "groupId": "01900000-0000-7000-8000-000000000065",
+      "graphic": {
+        "id": "01900000-0000-7000-8000-00000000012d",
+        "versionHash": "sha-3"
+      },
+      "data": {
+        "field0": "Lorem ipsum dolor sit amet 3-0",
+        "field1": "Lorem ipsum dolor sit amet 3-1",
+        "field2": "Lorem ipsum dolor sit amet 3-2"
+      },
+      "target": {
+        "channelId": "1",
+        "layer": 4
+      },
+      "liveUpdate": false,
+      "mappings": [
+        {
+          "field": "field0",
+          "path": "$.home.score",
+          "source": "scoreboard",
+          "transform": {
+            "kind": "text"
+          }
+        }
+      ],
+      "pinnedActions": []
+    },
+    {
+      "id": "01900000-0000-7000-8000-0000000000cc",
+      "takeId": 30,
+      "name": "Item 4",
+      "groupId": null,
+      "graphic": {
+        "id": "01900000-0000-7000-8000-00000000012c",
+        "versionHash": "sha-4"
+      },
+      "data": {
+        "field0": "Lorem ipsum dolor sit amet 4-0",
+        "field1": "Lorem ipsum dolor sit amet 4-1",
+        "field2": "Lorem ipsum dolor sit amet 4-2"
+      },
+      "target": {
+        "channelId": "1",
+        "layer": 5
+      },
+      "liveUpdate": true,
+      "mappings": [
+        {
+          "field": "field0",
+          "path": "$.home.score",
+          "source": "scoreboard",
+          "transform": {
+            "kind": "text"
+          }
+        }
+      ],
+      "pinnedActions": []
+    },
+    {
+      "id": "01900000-0000-7000-8000-0000000000cd",
+      "takeId": 35,
+      "name": "Item 5",
+      "groupId": null,
+      "graphic": {
+        "id": "01900000-0000-7000-8000-00000000012d",
+        "versionHash": "sha-5"
+      },
+      "data": {
+        "field0": "Lorem ipsum dolor sit amet 5-0",
+        "field1": "Lorem ipsum dolor sit amet 5-1",
+        "field2": "Lorem ipsum dolor sit amet 5-2"
+      },
+      "target": {
+        "channelId": "1",
+        "layer": 6
+      },
+      "liveUpdate": false,
+      "mappings": [
+        {
+          "field": "field0",
+          "path": "$.home.score",
+          "source": "scoreboard",
+          "transform": {
+            "kind": "text"
+          }
+        }
+      ],
+      "pinnedActions": []
+    }
+  ],
+  "dataSources": [
+    {
+      "id": "scoreboard",
+      "kind": "oes",
+      "opaque": [
+        1,
+        null,
+        {
+          "x": true
+        }
+      ]
+    }
+  ],
+  "takeIdKeys": [
+    {
+      "key": "F1",
+      "takeId": 10,
+      "action": "cue"
+    },
+    {
+      "key": "F2",
+      "takeId": 999,
+      "action": "cueAndTake"
+    }
+  ],
+  "onAir": {
+    "future": [
+      false
+    ],
+    "takeId": 15
+  }
+}

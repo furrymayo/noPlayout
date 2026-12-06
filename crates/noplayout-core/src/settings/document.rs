@@ -137,13 +137,8 @@ pub struct Ui {
     pub open_last_show: bool,
     pub after_take_select_next: bool,
     pub new_items_live_updates: bool,
-    pub new_item_take_id: NewItemTakeId,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum NewItemTakeId {
-    NextFreeAfterAbove,
-    HighestPlusOne,
+    /// The show model's rule (one home, ADR 0117 §5); same camelCase wire names as before.
+    pub new_item_take_id: crate::show::AssignmentRule,
 }
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -192,7 +187,7 @@ impl Default for Settings {
                 open_last_show: true,
                 after_take_select_next: false,
                 new_items_live_updates: true,
-                new_item_take_id: NewItemTakeId::NextFreeAfterAbove,
+                new_item_take_id: crate::show::AssignmentRule::NextFreeAfterAbove,
             },
             diagnostics: Diagnostics {
                 log_level: "info".into(),
