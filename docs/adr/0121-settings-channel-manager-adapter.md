@@ -30,7 +30,9 @@ the saved document then differs from the running process set.
    visible through `ChannelManager::is_held()`. While held, removal stops its children and removes
    output/monitor resources, but does not dispose the graphics or retire the host-bus actor.
    Re-adding the channel reuses the actor, and a cold program page gets its load plus ordered
-   action journal in the existing host-protocol Snapshot. The later playout package must refuse
+   action journal in the existing host-protocol Snapshot. A held removal may take the last
+   running channel (ADR 0119 §3): that is a transaction undoing its own first add, after which
+   startup falls back to last-good/defaults. The later playout package must refuse
    takes while `is_held()` is true; this adapter does not implement playout commands.
 4. Release clears the flag synchronously and queues retirement on the manager's bounded actor
    mailbox. A channel still running keeps its journal. A removed channel loses its retained actor:

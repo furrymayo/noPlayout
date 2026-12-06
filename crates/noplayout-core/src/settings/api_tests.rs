@@ -207,7 +207,8 @@ async fn settings_routes_get_put_precondition_validation_and_problem_shapes() {
     )
     .await;
     assert_eq!(status, 200);
-    assert_eq!(body["rev"], old.rev + 2);
+    // Nothing to apply: the revision stays (R1-6).
+    assert_eq!(body["rev"], old.rev + 1);
     assert_eq!(get(&h).await.document, doc);
     h.close().await;
 }

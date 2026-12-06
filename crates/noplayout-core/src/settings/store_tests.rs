@@ -5,7 +5,10 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 pub(super) struct FakeState {
     pub running: RunningResources,
+    /// Fail the next step with this label once.
     pub fail: Option<String>,
+    /// Fail every step with this label (a port another program keeps).
+    pub fail_every: Option<String>,
     pub failed_internal_restore: bool,
     pub undo_fail: Option<String>,
     pub applied: Vec<Step>,
@@ -23,6 +26,9 @@ impl SettingsResources for Fake {
     }
     async fn apply(&mut self, step: Step) -> Result<Self::Applied, StepError> {
         let mut s = self.0.lock().unwrap();
+        if s.fail_every.as_ref() == Some(&step.label()) {
+            return Err("Port 8686 is already used by another program.".into());
+        }
         if s.fail.as_ref() == Some(&step.label()) {
             s.fail = None;
             if s.failed_internal_restore {
@@ -197,6 +203,69 @@ async fn invalid_value_loads_last_good_and_archives_original_bytes() {
     bad.channels[0].layers = 0;
     rejected_startup(&serde_json::to_vec(&bad).unwrap()).await;
 }
+/// R1-6: Reapply with nothing to do (empty plan, no degraded entries, no warnings) returns the
+/// current revision and writes nothing, so an autosave in flight keeps its ETag.
+#[tokio::test]
+async fn reapply_with_nothing_to_do_keeps_the_revision_and_writes_nothing() {
+    let fs = FaultFs::default();
+    let (h, fake) = open(&fs).await;
+    let before = h.snapshot();
+    let files = fs.files();
+    let writes = |fs: &FaultFs| {
+        fs.trace()
+            .iter()
+            .filter(|(op, _)| matches!(op, Op::Create | Op::Write | Op::Rename | Op::Remove))
+            .count()
+    };
+    let n = writes(&fs);
+    let result = h.reapply().await.unwrap();
+    assert_eq!(result.rev, before.rev);
+    assert!(result.warnings.is_empty());
+    assert_eq!(h.snapshot().rev, before.rev);
+    assert_eq!(fs.files(), files, "a no-op reapply wrote a file");
+    assert_eq!(writes(&fs), n, "a no-op reapply touched the filesystem");
+    check(&h, &fake, &before.document, before.rev).await;
+    h.close().await;
+}
+
+/// R1-9: removing a channel with graphics on air needs the same 428 confirmation a restart
+/// does, with the same confirm flag and `restartNeeded` field.
+#[tokio::test]
+async fn removing_an_onair_channel_needs_the_restart_confirmation() {
+    let fs = FaultFs::default();
+    let (h, fake) = open(&fs).await;
+    let mut two = h.snapshot().document.clone();
+    let mut second = two.channels[0].clone();
+    second.id = "2".into();
+    second.name = "Video Board".into();
+    two.channels.push(second);
+    let rev = h.snapshot().rev;
+    let rev = h.put(rev, value(&two), false).await.unwrap().rev;
+    fake.0.lock().unwrap().onair = 3;
+    let mut one = two.clone();
+    one.channels.pop();
+    let problem = h.put(rev, value(&one), false).await.unwrap_err();
+    assert_eq!(problem.status, 428);
+    assert_eq!(
+        problem.detail,
+        REMOVE_ONAIR_CONFIRMATION.replace("{n}", "2")
+    );
+    assert_eq!(
+        problem.extra["restartNeeded"],
+        serde_json::json!([{"channel":"2","name":"Video Board","onAir":3}])
+    );
+    assert_eq!(
+        h.snapshot().rev,
+        rev,
+        "a refused confirmation changes nothing"
+    );
+    assert_eq!(fake.running().channels.len(), 2);
+    let applied = h.put(rev, value(&one), true).await.unwrap();
+    assert_eq!(applied.rev, rev + 1);
+    assert_eq!(fake.running().channels.len(), 1);
+    h.close().await;
+}
+
 fn migrate_v0(mut v: serde_json::Value) -> Result<serde_json::Value, String> {
     v["schemaVersion"] = serde_json::json!(1);
     Ok(v)

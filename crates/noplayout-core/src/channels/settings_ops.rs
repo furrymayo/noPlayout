@@ -39,14 +39,16 @@ impl ManagerChannelOps {
                 Ok(())
             }
             Err(error) => {
-                self.specs = self
-                    .manager
-                    .specs()
-                    .await
-                    .map_err(|e| e.message)?
-                    .into_iter()
-                    .map(|s| (s.id.clone(), s))
-                    .collect();
+                // Re-read the actual running set; if even that fails, the operation's own
+                // error is still the one the operator needs (R1-12).
+                match self.manager.specs().await {
+                    Ok(specs) => {
+                        self.specs = specs.into_iter().map(|s| (s.id.clone(), s)).collect();
+                    }
+                    Err(e) => {
+                        tracing::error!(channel = %id, error = %e, "running channel set could not be re-read after a failed operation");
+                    }
+                }
                 Err(error.message)
             }
         }

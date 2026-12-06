@@ -118,6 +118,8 @@ impl Problem {
         Self {
             kind: "about:blank".into(),
             title: match status {
+                401 => "Access token needed",
+                403 => "Not allowed",
                 409 => "Settings changed",
                 422 => "Check your settings",
                 428 => "Restart confirmation needed",
@@ -137,6 +139,10 @@ const PENDING_FAILED: &str = "Settings couldn't be saved, so nothing changed. Ch
 const SAVE_FAILED: &str = "The new settings worked but couldn't be saved, so noPlayout undid them. Your previous settings are running.";
 const DIR_WARNING: &str = "Settings applied. The disk didn't confirm the save: after a power cut the previous settings may come back. noPlayout keeps retrying.";
 const LAST_GOOD_WARNING: &str = "Settings applied. The backup copy (last good settings) couldn't be updated; noPlayout tries again next time.";
+const RESTART_CONFIRMATION: &str = "Applying restarts the renderer: its outputs go blank briefly, then the graphics come back on their current step.";
+/// `{n}` is the channel slot. TODO(M4-F1): wording goes to Usopp (franky); keep it in this one place.
+pub(crate) const REMOVE_ONAIR_CONFIRMATION: &str =
+    "Channel {n} has graphics on air. Removing it takes them off air.";
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Pending {
@@ -342,8 +348,14 @@ impl<R: SettingsResources> Actor<R> {
     }
     async fn run(mut self, mut rx: mpsc::Receiver<Command>, mut retry: tokio::time::Interval) {
         loop {
+            // Commands first; a closed handle returns before the interval can tick on a
+            // runtime that is shutting down (R1-13).
             let command = tokio::select! {
-                command = rx.recv() => command,
+                biased;
+                command = rx.recv() => match command {
+                    Some(command) => command,
+                    None => return,
+                },
                 _ = retry.tick() => {
                     self.retry_durability();
                     self.publish();
@@ -351,30 +363,41 @@ impl<R: SettingsResources> Actor<R> {
                 }
             };
             let (result, reply) = match command {
-                Some(Command::Put {
+                Command::Put {
                     rev,
                     value,
                     confirm,
                     reply,
-                }) => (self.put(rev, value, confirm).await, reply),
-                Some(Command::Reapply { reply }) => {
-                    let value =
-                        serde_json::to_value(&self.view.document).expect("settings serialize");
-                    (self.put(self.view.rev, value, true).await, reply)
-                }
-                Some(Command::ReplaceNewer { rev, reply }) => {
-                    (self.replace_newer(rev).await, reply)
-                }
-                Some(Command::Close(done)) => {
+                } => (self.put(rev, value, confirm).await, reply),
+                Command::Reapply { reply } => (self.reapply().await, reply),
+                Command::ReplaceNewer { rev, reply } => (self.replace_newer(rev).await, reply),
+                Command::Close(done) => {
                     drop(self);
                     let _ = done.send(());
                     return;
                 }
-                None => return,
             };
             self.publish();
             let _ = reply.send(result);
         }
+    }
+    /// Retry the saved document from the running set. With nothing to do (empty plan, no
+    /// degraded step, no warning) it returns the current revision and writes nothing, so a
+    /// UI autosave in flight keeps its ETag (R1-6, ADR 0115).
+    async fn reapply(&mut self) -> Result<ApplyResult, Problem> {
+        let status = &self.view.status;
+        if !status.newer_version_held
+            && status.degraded.is_empty()
+            && status.warnings.is_empty()
+            && self.plan(&self.view.document).is_empty()
+        {
+            return Ok(ApplyResult {
+                rev: self.view.rev,
+                warnings: vec![],
+            });
+        }
+        let value = serde_json::to_value(&self.view.document).expect("settings serialize");
+        self.put(self.view.rev, value, true).await
     }
     fn publish(&self) {
         *self.snapshot.write().expect("settings snapshot") = self.view.clone();
@@ -426,17 +449,8 @@ impl<R: SettingsResources> Actor<R> {
             ));
         }
         let steps = self.plan(&doc);
-        if !confirm {
-            let restart: Vec<_> = steps.iter().filter_map(|step| match step {
-                Step::ChannelRestart(c) if self.resources.onair_count(&c.id) > 0 => Some(json!({"channel": c.id, "name": c.name, "onAir": self.resources.onair_count(&c.id)})), _ => None,
-            }).collect();
-            if !restart.is_empty() {
-                return Err(Problem::new(
-                    428,
-                    "Applying restarts the renderer: its outputs go blank briefly, then the graphics come back on their current step.",
-                    json!({"restartNeeded": restart}),
-                ));
-            }
+        if !confirm && let Some(problem) = self.confirmation_needed(&steps) {
+            return Err(problem);
         }
         let candidate_rev = self.view.rev.checked_add(1).ok_or_else(Problem::stopped)?;
         let bytes = serde_json::to_vec_pretty(&doc).expect("settings serialize");
@@ -518,6 +532,40 @@ impl<R: SettingsResources> Actor<R> {
             }
         }
     }
+    /// Steps that take graphics off air need the operator's confirmation (428 with
+    /// `restartNeeded`; UI.md §4): a restart of an on-air channel, and the removal of one
+    /// (R1-9). `confirmRestart=1` covers both.
+    fn confirmation_needed(&self, steps: &[Step]) -> Option<Problem> {
+        let running = self.resources.running();
+        let mut affected = Vec::new();
+        let mut detail: Option<String> = None;
+        for step in steps {
+            let (id, name, action) = match step {
+                Step::ChannelRestart(c) => (&c.id, c.name.as_str(), "restart"),
+                Step::ChannelRemove(id) => (
+                    id,
+                    running.channels.get(id).map_or("", |c| c.name.as_str()),
+                    "remove",
+                ),
+                _ => continue,
+            };
+            let onair = self.resources.onair_count(id);
+            if onair == 0 {
+                continue;
+            }
+            if action == "remove" && detail.is_none() {
+                detail = Some(REMOVE_ONAIR_CONFIRMATION.replace("{n}", id));
+            }
+            affected.push(json!({"channel": id, "name": name, "onAir": onair}));
+        }
+        (!affected.is_empty()).then(|| {
+            Problem::new(
+                428,
+                detail.unwrap_or_else(|| RESTART_CONFIRMATION.into()),
+                json!({"restartNeeded": affected}),
+            )
+        })
+    }
     async fn rollback(
         &mut self,
         applied: Vec<(String, R::Applied)>,
@@ -536,24 +584,24 @@ impl<R: SettingsResources> Actor<R> {
                 });
             }
         }
-        for entry in degraded {
-            self.view.status.degraded.retain(|d| d.step != entry.step);
-            self.view.status.degraded.push(entry);
-        }
-        let reason = if self.view.status.degraded.is_empty() {
+        // The archived reason names this transaction's failed undos only (R1-14); the status
+        // keeps accumulating across transactions until a commit clears it.
+        let reason = if degraded.is_empty() {
             format!("{step}: {message}")
         } else {
             format!(
                 "{step}: {cause}; rollback: {}",
-                self.view
-                    .status
-                    .degraded
+                degraded
                     .iter()
                     .map(|d| format!("{}: {}", d.step, d.undo_error))
                     .collect::<Vec<_>>()
                     .join("; ")
             )
         };
+        for entry in degraded {
+            self.view.status.degraded.retain(|d| d.step != entry.step);
+            self.view.status.degraded.push(entry);
+        }
         match optional_read(self.fs.as_ref(), &self.dir.join("settings.pending.json")) {
             Ok(Some(_)) => {
                 if let Err(e) = self.reject("settings.pending.json", &reason) {
@@ -754,19 +802,21 @@ impl<R: SettingsResources> Actor<R> {
         })?;
         Ok((doc, migrated))
     }
-    fn reconcile_pending(&mut self, settings: Option<&[u8]>) -> anyhow::Result<()> {
+    /// Returns `true` when the profile could not be written (the leftover stays), so the
+    /// caller runs its fallbacks in memory.
+    fn reconcile_pending(&mut self, settings: Option<&[u8]>) -> anyhow::Result<bool> {
         let Some(bytes) = optional_read(self.fs.as_ref(), &self.dir.join("settings.pending.json"))?
         else {
-            return Ok(());
+            return Ok(false);
         };
         let recorded = serde_json::from_slice::<Pending>(&bytes).ok();
         if recorded.is_some_and(|p| settings.is_some_and(|b| hash(b) == p.sha256)) {
             tracing::info!("removed settings pending leftover from a committed apply");
             self.remove_pending();
+            Ok(false)
         } else {
-            self.reject("settings.pending.json", "interrupted apply")?;
+            Ok(self.reject_or_keep("settings.pending.json", "interrupted apply"))
         }
-        Ok(())
     }
     async fn startup_apply(&mut self, doc: &Settings, save: bool) -> anyhow::Result<()> {
         let bytes = serde_json::to_vec_pretty(doc)?;
@@ -791,7 +841,8 @@ impl<R: SettingsResources> Actor<R> {
                 Err(e) => {
                     self.note_failed_restore(&before, &label, &e.message);
                     let problem = self.rollback(applied, &label, &e.message, &e.message).await;
-                    return Err(anyhow::anyhow!(problem.detail));
+                    // The recorded reason names the failed action (ADR 0116).
+                    return Err(anyhow::anyhow!("{label}: {}", problem.detail));
                 }
             }
         }
@@ -828,20 +879,41 @@ impl<R: SettingsResources> Actor<R> {
         }
         Ok(())
     }
+    /// Remove temp files an interrupted `atomic_write` left behind: the three settings
+    /// basenames in the profile root, and any `*.tmp-<uuid>` under `rejected/` and
+    /// `backups/`, whose files are all ours (R1-15). Unrelated files stay.
     fn cleanup_temps(&self) -> std::io::Result<()> {
-        for path in self.fs.list(&self.dir)? {
+        let ours = |base: &str| {
+            [
+                "settings.json",
+                "settings.pending.json",
+                "settings.last-good.json",
+            ]
+            .contains(&base)
+        };
+        self.sweep_temps(&self.dir, ours)?;
+        for sub in ["rejected", "backups"] {
+            match self.sweep_temps(&self.dir.join(sub), |_| true) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => tracing::warn!(dir = sub, error = %e, "settings temp sweep failed"),
+            }
+        }
+        Ok(())
+    }
+    fn sweep_temps(
+        &self,
+        dir: &std::path::Path,
+        ours: impl Fn(&str) -> bool,
+    ) -> std::io::Result<()> {
+        for path in self.fs.list(dir)? {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
             let Some((base, id)) = name.split_once(".tmp-") else {
                 continue;
             };
-            if [
-                "settings.json",
-                "settings.pending.json",
-                "settings.last-good.json",
-            ]
-            .contains(&base)
+            if ours(base)
                 && uuid::Uuid::parse_str(id).is_ok()
                 && let Err(e) = self.fs.remove(&path)
             {
@@ -850,12 +922,39 @@ impl<R: SettingsResources> Actor<R> {
         }
         Ok(())
     }
+    /// Record a startup refusal of `settings.json` without moving the file: the fallbacks
+    /// then run in memory (`save = false`) so the operator's file is neither moved nor
+    /// overwritten. Used for resource failures (R1-1), failed migrations, and when the
+    /// archive itself cannot be written (R1-5).
+    fn keep_original(&mut self, reason: String) {
+        self.view.status.rejected.push(Rejected {
+            file: "settings.json".into(),
+            reason,
+            at: stamp(),
+        });
+    }
+    /// Move a corrupt or invalid file aside. If `rejected/` cannot be written, startup still
+    /// continues: the failure is logged and recorded, the file stays where it is (R1-5).
+    /// Returns whether the original must be preserved (it was not moved).
+    fn reject_or_keep(&mut self, file: &str, reason: &str) -> bool {
+        match self.reject(file, reason) {
+            Ok(()) => false,
+            Err(e) => {
+                tracing::error!(file, error = %e, "settings file could not be moved to rejected/");
+                self.view.status.rejected.push(Rejected {
+                    file: file.into(),
+                    reason: format!("{reason} (the file could not be moved aside)"),
+                    at: stamp(),
+                });
+                true
+            }
+        }
+    }
     async fn startup(&mut self) -> anyhow::Result<()> {
         self.fs.mkdir(&self.dir)?;
         self.cleanup_temps()?;
         let bytes = optional_read(self.fs.as_ref(), &self.dir.join("settings.json"))?;
-        self.reconcile_pending(bytes.as_deref())?;
-        let mut preserve_original = false;
+        let mut preserve_original = self.reconcile_pending(bytes.as_deref())?;
         if let Some(bytes) = bytes.as_ref() {
             let version = serde_json::from_slice::<Value>(bytes)
                 .ok()
@@ -874,12 +973,13 @@ impl<R: SettingsResources> Actor<R> {
                                 return Ok(());
                             }
                             Err(e) => {
+                                // A resource that failed to start is not a corrupt file
+                                // (PLAN §2.11 reserves rejected/ for parse/validation
+                                // failures): keep the operator's file, run the fallbacks in
+                                // memory, and try it again next start (R1-1).
                                 tracing::error!(error = %e, "saved settings startup apply failed");
-                                if migrated.is_some() {
-                                    preserve_original = true;
-                                } else {
-                                    self.reject("settings.json", &e.to_string())?;
-                                }
+                                preserve_original = true;
+                                self.keep_original(e.to_string());
                             }
                         }
                     }
@@ -887,13 +987,9 @@ impl<R: SettingsResources> Actor<R> {
                         if version.is_some_and(|v| v < super::SCHEMA_VERSION) {
                             // A failed migration must leave BOTH original and backup untouched.
                             preserve_original = true;
-                            self.view.status.rejected.push(Rejected {
-                                file: "settings.json".into(),
-                                reason,
-                                at: stamp(),
-                            });
+                            self.keep_original(reason);
                         } else {
-                            self.reject("settings.json", &reason)?;
+                            preserve_original |= self.reject_or_keep("settings.json", &reason);
                         }
                     }
                 }

@@ -19,7 +19,8 @@ the power-loss distinction. Last-good must mean successfully applied, not just s
 remove, list and mkdir. `RealFs` uses same-directory UUIDv7-named temp files, Unix mode 0600,
 write-all and file `sync_all`, replacement rename, then directory `sync_all` on Unix. The store
 runs synchronous file operations on its blocking actor worker. Abandoned files matching only the
-known settings temp basenames plus a valid UUID are cleaned on startup; unrelated files stay.
+known settings temp basenames plus a valid UUID are cleaned on startup; under `rejected/` and
+`backups/`, where every file is the store's, any `*.tmp-<uuid>` is swept. Unrelated files stay.
 
 **Windows source check:** Rust 1.100.0's `library/std/src/sys/fs/windows.rs::rename` initially calls
 `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`, not `MOVEFILE_WRITE_THROUGH` (and has a separate
@@ -64,9 +65,17 @@ a power cut that discards an unconfirmed rename starts the old settings and reje
 
 Current-version files are parsed, validated and applied before last-good is updated. A corrupt or
 invalid settings file is kept byte-for-byte in rejected storage, and the supported last-good path
-is tried, then defaults. A resource failure also rolls back and tries the last-good path. A clean
-profile creates settings and last-good only after its resources work. Startup returns an error
-when it cannot obtain a usable configuration, rather than claiming a successful parse is success.
+is tried, then defaults. A resource failure (a renderer that did not start, a taken NDI name or
+port) is not a corrupt file: `rejected/` is for parse/validation failures only. The operator's
+`settings.json` stays in place, neither moved nor overwritten; status records `Rejected { file:
+"settings.json", reason }` with the failed action named; the last-good and default fallbacks run
+in memory (no pending or settings write) and last-good still records what actually ran; the next
+start tries the operator's file again. When `rejected/` (or `backups/`) itself cannot be written,
+startup continues the same way: the archive failure is logged, the status entry says the file
+could not be moved aside, and the fallbacks run in memory. A clean profile creates settings and
+last-good only after its resources work. Startup returns an error only when no candidate yields a
+usable configuration (today: a port every candidate shares is held by another program), rather
+than claiming a successful parse is success.
 
 Migrations are a table of `(from_version, fn(Value) -> Result<Value,String>)`. The **production
 migration table is empty** because v1 is the first format. The old-version fault rows use a

@@ -50,3 +50,51 @@ fn plan_uses_running_not_saved_and_classifies_channel_changes() {
         matches!(plan(&running, &candidate).as_slice(), [Step::ChannelRemove(id)] if id == "2")
     );
 }
+
+/// R1-7: removes come first, unless they would leave no channel running before the adds; then
+/// the adds go first (slot ids are "1"–"4", so the union never exceeds four).
+#[test]
+fn plan_orders_adds_before_removes_when_removes_alone_would_empty_the_running_set() {
+    let doc = Settings::default();
+    let running = RunningResources::from_settings(&doc);
+    // Swap the only channel 1 → 2.
+    let mut swapped = doc.clone();
+    swapped.channels[0].id = "2".into();
+    assert!(matches!(
+        plan(&running, &swapped).as_slice(),
+        [Step::ChannelAdd(c), Step::ChannelRemove(id)] if c.id == "2" && id == "1"
+    ));
+    // Two running, one removed: the usual removes-first order.
+    let mut two = running.clone();
+    two.channels
+        .insert("2".into(), running.channels["1"].clone());
+    let mut keep_one = doc.clone();
+    keep_one.channels[0].id = "3".into();
+    let steps = plan(&two, &keep_one);
+    assert!(
+        matches!(
+            steps.as_slice(),
+            [Step::ChannelRemove(a), Step::ChannelRemove(b), Step::ChannelAdd(c)]
+                if a == "1" && b == "2" && c.id == "3"
+        ) || matches!(
+            steps.as_slice(),
+            [Step::ChannelAdd(c), Step::ChannelRemove(a), Step::ChannelRemove(b)]
+                if a == "1" && b == "2" && c.id == "3"
+        ),
+        "every running channel removed: adds first"
+    );
+    let mut keep_two = doc.clone();
+    keep_two.channels[0].id = "2".into();
+    assert!(matches!(
+        plan(&two, &keep_two).as_slice(),
+        [Step::ChannelRemove(id)] if id == "1"
+    ));
+    let mut partial = two.clone();
+    partial
+        .channels
+        .insert("3".into(), running.channels["1"].clone());
+    assert!(matches!(
+        plan(&partial, &keep_one).as_slice(),
+        [Step::ChannelRemove(a), Step::ChannelRemove(b)] if a == "1" && b == "2"
+    ));
+}

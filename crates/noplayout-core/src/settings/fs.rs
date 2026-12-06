@@ -175,6 +175,8 @@ mod fault {
         fail: Option<(Op, String)>,
         crash: Option<(Op, String)>,
         skip: usize,
+        /// Every mutating operation fails (a read-only profile folder).
+        read_only: bool,
         trace: Vec<(Op, PathBuf)>,
     }
     #[derive(Clone, Default)]
@@ -182,6 +184,9 @@ mod fault {
     impl FaultFs {
         pub fn fail(&self, op: Op, path: &str) {
             self.fail_after(op, path, 0);
+        }
+        pub fn read_only(&self, on: bool) {
+            self.0.lock().unwrap().read_only = on;
         }
         pub fn fail_after(&self, op: Op, path: &str, skip: usize) {
             let mut s = self.0.lock().unwrap();
@@ -217,6 +222,18 @@ mod fault {
         ) -> io::Result<T> {
             let mut s = self.0.lock().unwrap();
             s.trace.push((op, path.into()));
+            // `mkdir` of a directory that already holds files succeeds on a read-only
+            // profile, as `create_dir_all` does; creating a new one does not.
+            let exists = |s: &State| s.files.keys().any(|p| p.parent() == Some(path));
+            if s.read_only
+                && (matches!(op, Op::Create | Op::Write | Op::Rename | Op::Remove)
+                    || (op == Op::Mkdir && !exists(&s)))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::ReadOnlyFilesystem,
+                    "injected read-only filesystem",
+                ));
+            }
             if Self::matches(&s.fail, op, path) {
                 if s.skip > 0 {
                     s.skip -= 1;

@@ -43,27 +43,41 @@ impl Step {
         }
     }
 }
-/// Pure, ordered diff of what is actually running (not the last saved document).
+/// Pure, ordered diff of what is actually running (not the last saved document): listener,
+/// channel removals, then channel add/reconfigure/restart in slot order, then RossTalk.
+/// When the removals alone would leave no channel running, the channel steps go first and
+/// the removals after them, so the manager's last-channel guard is never hit; slot ids are
+/// "1"–"4", so the running set never exceeds four meanwhile (R1-7).
 pub fn plan(running: &RunningResources, candidate: &Settings) -> Vec<Step> {
     let mut steps = Vec::new();
     if running.listener.as_ref() != Some(&candidate.server) {
         steps.push(Step::Listener(candidate.server.clone()));
     }
-    let wanted = to_channel_specs(candidate);
-    for id in running.channels.keys() {
-        if !wanted.iter().any(|c| &c.id == id) {
-            steps.push(Step::ChannelRemove(id.clone()));
-        }
-    }
-    let mut wanted = wanted;
+    let mut wanted = to_channel_specs(candidate);
     wanted.sort_by(|a, b| a.id.cmp(&b.id));
+    let removes: Vec<Step> = running
+        .channels
+        .keys()
+        .filter(|id| !wanted.iter().any(|c| &&c.id == id))
+        .map(|id| Step::ChannelRemove(id.clone()))
+        .collect();
+    let mut changes = Vec::new();
     for c in wanted {
         match running.channels.get(&c.id).map(|old| old.change_to(&c)) {
-            None => steps.push(Step::ChannelAdd(c)),
-            Some(ChannelChange::ReconfigureOutput) => steps.push(Step::ChannelReconfigure(c)),
-            Some(ChannelChange::Restart) => steps.push(Step::ChannelRestart(c)),
+            None => changes.push(Step::ChannelAdd(c)),
+            Some(ChannelChange::ReconfigureOutput) => changes.push(Step::ChannelReconfigure(c)),
+            Some(ChannelChange::Restart) => changes.push(Step::ChannelRestart(c)),
             Some(ChannelChange::None) => (),
         }
+    }
+    let empties_running_set =
+        !running.channels.is_empty() && removes.len() == running.channels.len();
+    if empties_running_set {
+        steps.extend(changes);
+        steps.extend(removes);
+    } else {
+        steps.extend(removes);
+        steps.extend(changes);
     }
     if running.rosstalk.as_ref() != Some(&candidate.rosstalk) {
         steps.push(Step::RossTalk(candidate.rosstalk.clone()));

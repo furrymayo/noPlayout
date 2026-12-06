@@ -50,14 +50,20 @@ prevents a surviving client's previous-run ETag matching accidentally and stays 
 - GET `/api/v1/settings`: `{document, rev, status}` and a quoted ETag.
 - PUT with a quoted `If-Match`: 200 `{rev,warnings}`; 409 stale revision or held newer document;
   422 `{errors}` for invalid input; 428 `{restartNeeded}` for affected on-air channels unless
-  `confirmRestart=1`; 503 `{step,message}` after a pre-commit failure, or `{degraded}` after failed
+  `confirmRestart=1`: a restart of a channel with graphics on air, and the removal of one (same
+  flag, same field; the removal's message names the channel and says its graphics go off air);
+  503 `{step,message}` after a pre-commit failure, or `{degraded}` after failed
   restoration. Missing/malformed `If-Match` is 428 without pretending it was a restart refusal.
 - POST `/api/v1/settings/reapply`: retry the saved document from the actual running resource set,
-  with restart confirmation implicit in that explicit recovery action.
+  with restart confirmation implicit in that explicit recovery action. With nothing to do (empty
+  plan, no degraded step, no warning) it returns the current revision and writes nothing, so a
+  UI autosave in flight keeps its ETag.
 - POST `/api/v1/settings/replace-newer` with `If-Match`: durably back up the held original first,
   then transactionally write the effective supported document. A failed replacement keeps the hold.
 
-Errors are RFC 7807 (`application/problem+json`), not raw filesystem/parser errors. Status exposes
+Errors are RFC 7807 (`application/problem+json`), not raw filesystem/parser errors; titles are
+plain ("Access token needed" 401, "Not allowed" 403, "Settings changed" 409, "Check your
+settings" 422, "Restart confirmation needed" 428, else "Couldn't apply settings"). Status exposes
 load source, rejected files/reasons/time, migration provenance, the newer-version hold, degraded
 steps with both errors, and directory-sync/last-good warnings. UI outcome text follows UI.md §4.1.
 A broadcast `SettingsEvent {rev}` is emitted at each commit; package D forwards it to the events
@@ -67,7 +73,11 @@ socket. `degraded()` is the Health seam for package E.
 
 `SettingsResources` exposes the actual running set separately from the saved document. Its pure
 plan orders listener changes, channel removals, channel add/reconfigure/restart steps in slot order,
-then RossTalk. Preferences have no runtime resource. `ChannelSpec::change_to` is the one classifier;
+then RossTalk. When the removals alone would leave no channel running (a document that swaps the
+only channel's slot), the channel add/reconfigure/restart steps go first and the removals after
+them; slot ids are "1"–"4", so the running set never exceeds four meanwhile. The new channel runs
+next to the old one for that moment, so it needs its own names. Preferences have no runtime
+resource. `ChannelSpec::change_to` is the one classifier;
 metadata-only display renames with an explicit unchanged source name require no resource step.
 
 `EngineResources` supplies the real HTTP adapter and delegates channels/RossTalk through

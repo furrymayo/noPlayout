@@ -83,6 +83,110 @@ async fn settings_actor_adds_channel_and_requires_real_onair_restart_confirmatio
     r.stop().await;
 }
 
+/// Open the real settings store over the rig's manager with `doc` saved as settings.json.
+async fn open_settings(
+    r: &Rig,
+    doc: &crate::settings::Settings,
+) -> anyhow::Result<(
+    crate::settings::SettingsHandle,
+    crate::settings::StartupReport,
+)> {
+    use crate::settings::{self, EngineResources, SettingsStore};
+    fs::write(
+        r.root.join("settings.json"),
+        serde_json::to_vec_pretty(doc).unwrap(),
+    )
+    .unwrap();
+    let (http, router) = crate::http::RebindableServer::new();
+    let ops = ManagerChannelOps::new(r.manager.clone()).await?;
+    let opened = SettingsStore::open(
+        r.root.clone(),
+        std::sync::Arc::new(settings::fs::RealFs),
+        EngineResources::new(http, ops, Ross::default()),
+    )
+    .await?;
+    router.set_router(settings::routes(opened.0.clone()));
+    Ok(opened)
+}
+
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// R1-7: a document that swaps the only channel's slot (1 → 2) applies: the add runs before
+/// the remove, so the manager's last-channel guard is never hit. (The new channel runs next
+/// to the old one for a moment, so it needs its own display/NDI name: a same-name swap is
+/// refused by the running-set name check, not by the guard.)
+#[tokio::test(flavor = "multi_thread")]
+async fn swapping_the_only_channel_slot_applies() {
+    use crate::settings;
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let mut doc = settings::Settings::default();
+    doc.server.port = free_port();
+    doc.server.scope = settings::Scope::Localhost;
+    let (handle, report) = open_settings(&r, &doc).await.unwrap();
+    assert_eq!(report.running.channels.len(), 1);
+    doc.channels[0].id = "2".into();
+    doc.channels[0].name = "Video Board".into();
+    handle
+        .put(
+            handle.snapshot().rev,
+            serde_json::to_value(&doc).unwrap(),
+            false,
+        )
+        .await
+        .unwrap();
+    let specs = r.manager.specs().await.unwrap();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0].id, "2");
+    assert!(r.bus.channel("1").is_none());
+    assert!(handle.snapshot().status.degraded.is_empty());
+    handle.close().await;
+    r.stop().await;
+}
+
+/// R1-7: a startup transaction whose channel-2 step fails rolls channel 1 back (the undo of a
+/// first add removes the last channel while held) without a degraded entry, then runs the
+/// defaults; the operator's file stays (R1-1).
+#[tokio::test(flavor = "multi_thread")]
+async fn startup_rollback_of_the_first_channel_is_not_degraded() {
+    use crate::settings;
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let mut doc = settings::Settings::default();
+    doc.server.port = free_port();
+    doc.server.scope = settings::Scope::Localhost;
+    let mut second = doc.channels[0].clone();
+    second.id = "2".into();
+    second.name = "Video Board".into();
+    doc.channels.push(second);
+    fs::write(r.root.join("fail-channel-2"), "").unwrap();
+    let (handle, report) = open_settings(&r, &doc).await.unwrap();
+    assert_eq!(report.status.loaded_from, settings::LoadedFrom::Defaults);
+    assert!(
+        report.status.degraded.is_empty(),
+        "rollback of channel 1 reported as degraded: {:?}",
+        report.status.degraded
+    );
+    assert_eq!(report.status.rejected.len(), 1);
+    assert!(report.status.rejected[0].reason.contains("Video Board"));
+    let specs = r.manager.specs().await.unwrap();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0].name, "Main");
+    assert_eq!(
+        serde_json::from_slice::<settings::Settings>(
+            &fs::read(r.root.join("settings.json")).unwrap()
+        )
+        .unwrap(),
+        doc,
+        "the operator's file was replaced"
+    );
+    handle.close().await;
+    r.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn adapter_hold_remove_undo_replays_and_release_drops_committed_journal() {
     let _fork = crate::FORK_GUARD.read().await;
