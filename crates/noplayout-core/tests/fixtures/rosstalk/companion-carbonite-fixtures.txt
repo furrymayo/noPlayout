@@ -1,0 +1,142 @@
+# RossTalk listener fixtures: the exact bytes Companion's XPression module and a Carbonite XPression device send.
+# Source: Robin's research report "noPlayout RossTalk listener: exact bytes from Companion's XPression module and a
+# Carbonite XPression device" (2026-12-06, card t_30e82ef5). Companion module rossvideo-xpression v2.1.0 =
+# commit ad4dd3e09d0e36a4662a5f8199ebf4a2baee5378 (src unchanged at HEAD d5e74e5e4ae4ba3c71a6a52f6a1e9d16e12dd8d0);
+# v2.0.0 (Companion 3.0-3.3 bundle) for section [B]. Copied byte-for-byte below the header; do not reformat (fixtures/README.md).
+#
+#
+# ---------------------------------------------------------------------------
+# [A] Companion module rossvideo-xpression v2.1.0 (current; src unchanged at HEAD d5e74e5)
+#     Source: src/actions.js + src/index.js sendCommand() appends "\r\n". Confidence: HIGH (read from source).
+#     UI framebuffer N (1..100) is sent as N-1. Take ID 0..999999999, layer -999..999, GPI 0..9999.
+#     Values below use takeID=12, UI framebuffer=1 (wire 0), layer=1 unless noted.
+# ---------------------------------------------------------------------------
+"CLRA\r\n"
+"CLFB 0\r\n"
+"CLFB 0:1\r\n"
+"SWAP\r\n"
+"SWAP 0\r\n"
+"SEQI 12:1\r\n"
+"TAKE 12:0:1\r\n"
+"DOWN\r\n"
+"UP\r\n"
+"CUE 12:0:1\r\n"
+"UNCUEALL\r\n"
+"UNCUE 12\r\n"
+"RESUME 0\r\n"
+"RESUME 0:1\r\n"
+"UPNEXT 12\r\n"
+"FOCUS 12\r\n"
+"LAYEROFF 0:1\r\n"
+"READ\r\n"
+"NEXT\r\n"
+"SEQO 12\r\n"
+# GPI: values 0..9 are zero-padded to two digits, >9 are not.
+"GPI 00\r\n"
+"GPI 05\r\n"
+"GPI 09\r\n"
+"GPI 10\r\n"
+"GPI 64\r\n"
+"GPI 9999\r\n"
+# Defaults as dropped on a new button (takeID 0, framebuffer 1 -> 0, layer 0)
+"CUE 0:0:0\r\n"
+"TAKE 0:0:0\r\n"
+"SEQI 0:0\r\n"
+# Field extremes
+"TAKE 999999999:99:999\r\n"
+"CUE 12:99:-999\r\n"
+"LAYEROFF 0:-1\r\n"
+# "Send a custom command" (CUSTOM): raw text + "\r\n", no validation, no variable parsing.
+"DATALINQKEY 0002:Names:John\r\n"
+"TEMPLATEDATA 0002:Text1:Visibility:0\r\n"
+# CUSTOM with an empty string (inference: sendCommand only skips undefined, so "" goes out as a bare CRLF)
+"\r\n"
+#
+# ---------------------------------------------------------------------------
+# [B] Companion module v2.0.0 (bundled in Companion 3.0-3.3): identical to [A] EXCEPT clear-all.
+#     Source: v2.0.0 src/actions.js:70 and bundled main.js (companion-bundled-modules, GIT_REF=v2.0.0). Confidence: HIGH.
+#     Fixed in v2.0.1 (commit 02ca68a). Real XPression is case/spelling exact, so these buttons never worked there.
+# ---------------------------------------------------------------------------
+"CRLA\r\n"
+# v2.0.0 layer range was -10..10 (v2.0.1+ is -999..999); takeID max 9999 in v2.0.x.
+#
+# ---------------------------------------------------------------------------
+# [C] Ross Carbonite (Black/Ultra/Ultrix Carbonite) XPression_1.0 RossTalk device.
+#     Ross documents the controls and their parameters but NOT the bytes. Command words below are
+#     the XPression command each control maps to per Ross docs/staff; the exact formatting (zero padding,
+#     whether the Channel field is sent as-is or minus 1, terminator) is UNVERIFIED until a capture.
+#     Confidence: MEDIUM for command word + arg count, LOW for exact formatting.
+# ---------------------------------------------------------------------------
+"NOOP\r\n"
+"NEXT\r\n"
+"READ\r\n"
+"UP\r\n"
+"DOWN\r\n"
+"CLRA\r\n"
+"SWAP\r\n"
+"CUE\r\n"
+"TAKE 5\r\n"
+"TAKE 5:0\r\n"
+"TAKE 5:0:7\r\n"
+"CUE 5\r\n"
+"CUE 5:0\r\n"
+"CUE 5:0:7\r\n"
+"SEQO 5\r\n"
+"FOCUS 5\r\n"
+"UPNEXT 5\r\n"
+"GPI 5\r\n"
+"CLFB 0\r\n"
+"CLFB 0:2\r\n"
+"LAYEROFF 0:2\r\n"
+"RESUME 0\r\n"
+"RESUME 0:2\r\n"
+"SWAP 0\r\n"
+"SWAP 0:2\r\n"
+"SEQI 5:7\r\n"
+# "RossTalk CC" event on an XPression device: RossTalk CC syntax is "CC b:cc", Ross example "CC 1:05".
+# XPression's command list has no CC (what a real XPression does with it is undocumented). noPlayout: ignore.
+"CC 1:05\r\n"
+# Carbonite "RossTalk Custom Cmd" event: user text + CRLF (XPression device type); the Generic device
+# type also offers CR-only, LF-only and no terminator. Same text in each framing:
+"NEXT\r\n"
+"NEXT\r"
+"NEXT\n"
+"NEXT"
+#
+# ---------------------------------------------------------------------------
+# [D] Ross XPression RossTalk reference examples (verbatim from Ross docs). Confidence: HIGH that XPression accepts them.
+#     Note zero-padded IDs and framebuffers: parse as base-10 integers, never octal.
+# ---------------------------------------------------------------------------
+"CLFB 0000\r\n"
+"CLFB 0000:2\r\n"
+"CUE 3:2:-5\r\n"
+"FOCUS 0005\r\n"
+"GPI 5\r\n"
+"GPI 5:1\r\n"
+"GPI 5:0\r\n"
+"LAYEROFF 0000:2\r\n"
+"LAYEROFF 0000:2:6\r\n"
+"RESUME 0000\r\n"
+"RESUME 0002\r\n"
+"RESUME 0000:2\r\n"
+"SEQI 0005:7\r\n"
+"SEQO 0005\r\n"
+"SWAP 0\r\n"
+"TAKE 5:0:7\r\n"
+"DATALINQKEY 0002:Names:John\r\n"
+"TEMPLATEDATA 0002:Text1:Visibility:0\r\n"
+"TEMPLATEDATA 0002:Text1:John\r\n"
+#
+# ---------------------------------------------------------------------------
+# [E] Negative / framing cases (expected behaviour is a noPlayout decision; see report "edge cases").
+# ---------------------------------------------------------------------------
+# lowercase: XPression documents all commands as case sensitive -> unknown command
+"cue 12:0:1\r\n"
+# lowercase keepalive XPression itself emits on its outgoing RossTalk link (Companion issue #4463) -> ignore silently
+"noop\r\n"
+# two commands coalesced in one TCP segment -> two commands, in order
+"CUE 12:0:1\r\nTAKE 13:0:1\r\n"
+# trailing whitespace / non-integer / unknown verb
+"TAKE 12:0:1 \r\n"
+"TAKE 1.5:0:1\r\n"
+"FOO 1\r\n"

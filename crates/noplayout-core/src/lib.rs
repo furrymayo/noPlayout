@@ -22,6 +22,7 @@ pub mod paths;
 pub mod playout;
 pub mod program;
 pub mod recovery;
+pub mod rosstalk;
 pub mod selftest;
 pub mod settings;
 pub mod show;
