@@ -214,7 +214,7 @@ describe('session event ring', () => {
     const next: HealthView = {
       ...base,
       playout: { ...base.playout!, unknownTakeIds: [{ takeId: 47, atUtcMs: 50 }] },
-      listener: { failed: { port: 8686, scope: 'anyone', reason: 'Port 8686 is already used by another program.' } },
+      listener: { state: 'failed', port: 8686, scope: 'anyone', reason: 'Port 8686 is already used by another program.' },
       ndi: { runtime: { state: 'ok', version: '6', searched: [], detail: null, install_url: null } },
       rosstalk: { enabled: true, port: 7788, state: 'listening', tcpClients: 0, unknownCount: 0 },
     };
@@ -242,7 +242,7 @@ describe('session event ring', () => {
             cantDraw: true,
             tries: 3,
           }),
-          output: { lastRestart: { atUtcMs: 58, reason: 'a sender stopped responding' } },
+          output: { ...base.output, lastRestart: { atUtcMs: 58, reason: 'a sender stopped responding' } },
         }),
       ],
     };

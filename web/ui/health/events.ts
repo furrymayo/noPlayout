@@ -17,7 +17,7 @@ export interface Observed {
 }
 
 const failedReason = (l: ListenerStatus | null | undefined): string | null =>
-  l && typeof l === 'object' && 'failed' in l ? l.failed.reason : null;
+  l?.state === 'failed' ? l.reason : null;
 
 /** The events that `next` shows over `prev` (one frame's worth), oldest first. */
 export function observe(prev: Observed, next: Observed, now: number, channelName: (id: string) => string): HealthEvent[] {

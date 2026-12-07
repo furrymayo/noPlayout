@@ -95,7 +95,7 @@ it('captures a hotkey conflict inline, then a free chord as a draft; Esc remains
   expect(document.body.textContent).not.toContain('Press the new key'); expect(ui.dialogs).toHaveLength(0);
 });
 it('port-in-use expands Advanced and Use stages the suggested port, not a live write', async () => {
-  store.health = { listener: { failed: { port: 8686, scope: 'anyone', reason: 'Port 8686 is already used by another program.', suggestedPort: 8690 } } } as typeof store.health;
+  store.health = { engine: { state: 'running', version: 'test', pid: 1, uptime_ms: 0 }, renderer: { state: 'ok', pid: null, version: null, cef_version: null, chromium_version: null, paints: null, detail: null }, output: { state: 'ok', pid: null, version: null, cef_version: null, chromium_version: null, paints: null, detail: null }, listener: { state: 'failed', port: 8686, scope: 'anyone', reason: 'Port 8686 is already used by another program.', suggestedPort: 8690 } };
   start('remote'); expect(document.querySelector<HTMLInputElement>('[data-testid=api-port]')?.value).toBe('8686');
   await click('Use 8690'); expect(requests).toHaveLength(0); await click('Apply'); expect(saved.server.port).toBe(8690);
 });

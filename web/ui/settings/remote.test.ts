@@ -53,14 +53,14 @@ describe('remote control', () => {
   });
   it('port in use reads the listener’s failed block and offers the suggested port', () => {
     expect(portInUse(null)).toBeNull();
-    expect(portInUse('starting')).toBeNull();
-    expect(portInUse({ listening: { port: 8686, scope: 'anyone' } })).toBeNull();
-    expect(portInUse({ failed: { port: 8686, scope: 'anyone', reason: 'Port 8686 is already used by another program.', suggestedPort: 8687 } })).toEqual({
+    expect(portInUse({ state: 'starting' })).toBeNull();
+    expect(portInUse({ state: 'listening', port: 8686, scope: 'anyone' })).toBeNull();
+    expect(portInUse({ state: 'failed', port: 8686, scope: 'anyone', reason: 'Port 8686 is already used by another program.', suggestedPort: 8687 })).toEqual({
       port: 8686,
       reason: 'Port 8686 is already used by another program.',
       suggested: 8687,
     });
-    expect(portInUse({ failed: { port: 8686, scope: 'lan', reason: 'r' } })!.suggested).toBe(8687);
+    expect(portInUse({ state: 'failed', port: 8686, scope: 'lan', reason: 'r' })!.suggested).toBe(8687);
   });
   it('RossTalk status line', () => {
     expect(rossTalkLine(undefined)).toBeNull();

@@ -56,8 +56,8 @@ export interface PortInUse {
 
 /** The listener failed to bind (UI.md §4 "Port in use"): the reason and the port to offer. */
 export function portInUse(listener: ListenerStatus | null | undefined): PortInUse | null {
-  if (!listener || typeof listener === 'string' || !('failed' in listener)) return null;
-  const f = listener.failed;
+  if (!listener || listener.state !== 'failed') return null;
+  const f = listener;
   return { port: f.port, reason: f.reason, suggested: f.suggestedPort ?? Math.min(f.port + 1, 65535) };
 }
 
