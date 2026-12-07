@@ -41,8 +41,9 @@ was filled and where the shape differs from the plan.
    to a paste, import or duplicate that remapped; other edits carry none.
 7. **Storage facts (GAP-E7).** `GET /api/v1/settings` `status.paths {data, shows, library,
    logs, backups}` from `paths::storage_paths`; as they are for a loopback peer (Settings →
-   Storage shows the folder by design), the home directory reduced to `~` for a LAN peer, the
-   same way the rest of the status is redacted. `ShowSummary` gains `modifiedUtcMs` (the show
+   Storage shows the folder by design), and `paths: null` for every non-loopback peer,
+   including data directories outside home. The rest of the status keeps its existing text
+   redaction. The OpenAPI response makes paths nullable. `ShowSummary` gains `modifiedUtcMs` (the show
    file's write time through a new `SettingsFs::modified`; `null` when the file system does not
    say). No separate `/api/v1/storage` route.
 8. **Settings outcomes (GAP-E9).** Every settings 503 carries `outcome`: `stepFailed` (UI.md

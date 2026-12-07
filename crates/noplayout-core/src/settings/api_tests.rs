@@ -277,12 +277,8 @@ fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
         "{lan}"
     );
     assert!(!lan.to_string().contains(&home), "{lan}");
-    // GAP-E7: the storage paths, `~` for a LAN peer, as they are for a loopback peer.
-    assert_eq!(
-        lan["status"]["paths"]["shows"], "~/noPlayout/shows",
-        "{lan}"
-    );
-    assert_eq!(lan["status"]["paths"]["backups"], "~/noPlayout/backups");
+    // GAP-E7: only loopback peers see storage paths, including paths outside home.
+    assert!(lan["status"]["paths"].is_null());
     let local = snapshot_for_peer(&snapshot, true, Some(&data));
     assert_eq!(
         local["status"]["paths"],
@@ -295,11 +291,7 @@ fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
         }),
         "{local}"
     );
-    assert!(
-        snapshot_for_peer(&snapshot, true, None)["status"]
-            .get("paths")
-            .is_none()
-    );
+    assert!(snapshot_for_peer(&snapshot, true, None)["status"]["paths"].is_null());
     assert_eq!(
         local["document"]["server"]["accessToken"],
         "user_token_000000"
@@ -324,6 +316,24 @@ fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
     keep_stored_token(&mut v, Some("x"));
     assert_eq!(v, json!({"ui": {}}));
 }
+#[test]
+fn lan_storage_paths_are_null_even_outside_home() {
+    let snapshot = SettingsSnapshot {
+        document: Settings::default(),
+        rev: 1,
+        status: SettingsStatus::default(),
+    };
+    let data = std::path::Path::new("/Volumes/ShowDisk/noPlayout-data");
+    let lan = snapshot_for_peer(&snapshot, false, Some(data));
+    assert_eq!(lan["status"].get("paths"), Some(&Value::Null));
+    assert!(!lan.to_string().contains("ShowDisk"));
+    let local = snapshot_for_peer(&snapshot, true, Some(data));
+    assert_eq!(
+        local["status"]["paths"],
+        serde_json::to_value(crate::paths::storage_paths(data)).unwrap()
+    );
+}
+
 #[tokio::test]
 async fn put_with_set_true_keeps_the_stored_access_token() {
     let fs = FaultFs::default();

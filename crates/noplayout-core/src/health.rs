@@ -686,7 +686,10 @@ impl HealthState {
     /// Record an engine event for Health's Events block (GAP-H7); the ring keeps the last
     /// [`HEALTH_EVENTS_KEPT`].
     pub fn event(&self, tone: EventTone, text: impl Into<String>) {
-        let text = text.into();
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from);
+        let text = crate::diagnostics::redact_text(&text.into(), &[], home.as_deref());
         match tone {
             EventTone::Ok => tracing::info!(event = %text, "health event"),
             EventTone::Warn => tracing::warn!(event = %text, "health event"),
@@ -958,6 +961,28 @@ mod tests {
         h.remove_channel("2");
         assert_eq!(h.snapshot().channels.len(), 1);
         assert_eq!(h.channel_name("2"), None);
+    }
+
+    #[test]
+    fn health_events_redact_home_paths_in_rejected_reasons() {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .unwrap();
+        let home = std::path::PathBuf::from(home);
+        let rejected = crate::settings::Rejected {
+            file: "settings.json".into(),
+            reason: format!("Cannot apply {}/noPlayout/settings.json", home.display()),
+            at: "2026-12-07T00:00:00Z".into(),
+        };
+        let h = HealthState::new();
+        h.event(EventTone::Warn, rejected.reason);
+        let snap = h.snapshot();
+        assert!(snap.events[0].text == "Cannot apply ~/noPlayout/settings.json");
+        assert!(
+            !serde_json::to_string(&snap)
+                .unwrap()
+                .contains(home.to_str().unwrap())
+        );
     }
 
     #[test]
