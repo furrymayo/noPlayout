@@ -219,7 +219,7 @@ class IdentityAssertionsAreComplete(unittest.TestCase):
     """Round-4 amendment (R4), re-review t_f2eb1a1e `identity_round3.py`: every identity assertion
     the kit writes is reconciled before the exception is selected — the row's `requestedSize` /
     `receivedSize` (ADR 0111), the receiver's alpha reference size/rate, an unsupported raster
-    token (explicit unknown geometry, not \"unlabelled\") and an explicit mode token in a label
+    token (explicit unknown geometry, not "unlabelled") and an explicit mode token in a label
     (`<lines>p<rate> <mode>` / `s1b-<lines>p<rate>-<mode>-<variant>`). Synthetic metadata mutations
     of the retained Dec 6 report and its real frames.csv; not hardware evidence. On cf4064d the
     first four returned D-038 / cap 3 / no failures / PASS (partial)."""

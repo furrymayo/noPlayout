@@ -154,7 +154,7 @@ def identity_evidence(row, rep, label, rate):
     amendments, R4). Returns dict(geometry, conflicts, unknown, size_mismatch).
 
     Read, when present (an absent field is never invented; `receivedSize: null` is the kit's
-    \"nothing received\" and is absent):
+    "nothing received" and is absent):
       - the receiver's geometry (`receiver.width/height`), its `resolutionOk` / `frameRateOk`
         flags and its observed rate (`rateNum/rateDen`) against the judged rate;
       - the receiver's alpha reference (`receiver.alphaRoundTripReference.size` / `.rate`);
