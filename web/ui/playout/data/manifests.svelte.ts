@@ -1,4 +1,4 @@
-// Shared manifest cache (ADR 0132): reads are pure, network work starts in effects.
+// Shared manifest cache (ADR 0140): reads are pure, network work starts in effects.
 import { ApiError, call } from '../../lib/api.ts';
 import { store } from '../../lib/store.svelte.ts';
 import type { LibraryGraphic, OgrafManifest } from '../../lib/types.ts';

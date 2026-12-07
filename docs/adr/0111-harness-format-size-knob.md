@@ -84,3 +84,41 @@ work.
   JSON already had `format.width/height`; nothing in the UI layout changes).
 - ADR 0097 §3/§5: "formats are rates until M4" and `geometryNote` are superseded by this ADR; the rest
   of 0097 stands.
+
+## Amendment 2026-12-07: graphics are told the channel's format (D-050, card t_10d659cd)
+
+**Finding.** The m1-200 2160p rows received 0×0, and STATUS read that as "the frame-oracle pattern
+does not decode at 3840×2160". The pattern and the decoder were fine. The engine never told the page
+its format. `ChannelState` sent every `load` a hard-coded `renderCharacteristics` of 1920×1080 at
+59.94, and the OGraf host (`web/host/loader.ts`) sizes each graphic's slot from it. In a 3840×2160 view
+the frame-oracle canvas, sized from that slot, was drawn into the top-left quarter: patch B was absent,
+and patch A and the alpha ramp were read at half scale. A local paint-dump run at `NOPLAYOUT_SIZE=3840x2160`
+reproduced it (780 of 780 frames unreadable, 11 700 ramp errors). A console probe in the page showed the
+window at 3840×2160 and the slot at 1920×1080. On the mini, no frame could be identified, so the
+receiver never locked a geometry. The same defect gave every 1080p50/29.97/25 graphic a `frameRate` of
+59.94 (the frame oracle doesn't read it, so no timing row was affected).
+
+**Decision.** `noplayout-engine` passes the format it resolved (`format_from_env`, §2) to
+`HostBus::start_with_format`. Each channel is built with `ChannelState::with_format`, and every `load`
+carries `renderCharacteristics = {resolution: {width, height}, frameRate: rate_num / rate_den}` of that
+format (`hostbus::state::render_characteristics`). `ChannelState::new` / `default_render_characteristics()`
+keep 1080p59.94, byte-identical to before, for callers that have no format (tests, self-test). M4's
+per-channel settings replace the single engine format there.
+
+**Tests.** `load_render_characteristics_follow_the_channel_format` (hostbus): the `load` action's
+`renderCharacteristics` for 1920×1080 and 3840×2160 at 59.94, 50, 29.97 and 25, and the 59.94 default
+unchanged. RED on the hard-coded value, GREEN on this. `pattern_decodes_at_both_sizes_and_a_half_scale_page_never_reads`
+(oracle): the unchanged pattern decodes whole and through the dump crops at 1920×1080 and 3840×2160. The
+12-05 page (a 3840×2160 canvas squeezed into a 1920×1080 slot) is unreadable, never a wrong value.
+Local paint-dump re-run at 3840×2160 (59.94 and 50): 0 unreadable, 0 ramp errors. The four UHD rows still
+need the mini run (`RUN-FORMATS.command`). Until then no 2160p row has passed.
+
+**Result on the M2 mini (2026-12-07, `RUN-FORMATS.command`, kit m1-241, pin 1, noComms running).** The
+oracle decoded every UHD frame at all four rates (0 unreadable), so the four rows are real UHD
+measurements. 2160p25 A passes (0 events, band 1.60 ms). 2160p29.97 A fails on two host-stall windows
+(time-constraint pacer woke 28–51 ms late, 42 unpaired skips, 18 arrival gaps up to 108.9 ms).
+2160p50 A and 2160p59.94 A fail on renderer throughput (44–52 and 39–45 paints per second).
+**Disposition D-055 (Caleb, 2026-12-07):** 2160p25 A is supported on M2-class (8 GB) hardware;
+2160p29.97/50/59.94 A need bigger hardware (PLAN §6.1 R3). Nothing in this ADR changes: the thresholds
+are the same for every geometry, and no HD row stands in for a UHD one. Evidence:
+`docs/spikes/results/m2-formats-20261207/evidence.md`.

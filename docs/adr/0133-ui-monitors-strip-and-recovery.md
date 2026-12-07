@@ -3,7 +3,7 @@
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-07
 - **Deciders:** franky (card t_d0d66944, M4 UI package U2; UI plan §2 ADR-G and §3 U2)
-- **Related:** ADRs 0091, 0123, 0124, 0125, 0128–0132; UI.md rev 4/4.1 §0.7, §2.1–§2.3, §2.5, §2.9, §2.10; D-007, D-015, D-023, D-032, D-033, D-035, D-054; PLAN §2.13.3a, §2.14
+- **Related:** ADRs 0091, 0123, 0124, 0125, 0128–0131, 0140; UI.md rev 4/4.1 §0.7, §2.1–§2.3, §2.5, §2.9, §2.10; D-007, D-015, D-023, D-032, D-033, D-035, D-054; PLAN §2.13.3a, §2.14
 
 ## Context
 
@@ -45,7 +45,7 @@ the current channel tab. These views must not add work to the engine's timing pa
    transport never opens confirmation (D-054). Step and phase readouts are engine state.
    Pinned actions are the item's saved pins intersected with the manifest's actions. They
    call the item-action route without changing selection, cue or Preview. Payload forms
-   open above the chip and use ADR 0132. No-payload refusals are reported, not left as
+   open above the chip and use ADR 0140. No-payload refusals are reported, not left as
    unhandled rejected promises. Quarantined actions use that graphic's manifest label.
 7. New warm-failover timestamps produce one 8 s amber toast; cold recovery produces the
    approved 5 s recovered toast with per-timer lines. Initial observation is not a failover.

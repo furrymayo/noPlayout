@@ -66,6 +66,7 @@ enum Msg {
     Checkpoint(String),
     Quarantine(u64, oneshot::Sender<Option<state::Quarantined>>),
     SlotClock(Option<crate::time::SlotClock>),
+    Format(noplayout_proto::Format, oneshot::Sender<()>),
     Inspect(oneshot::Sender<ChannelView>),
     TrackOnAir(oneshot::Sender<()>),
     /// The journal file follows the open show (ADR 0122 §4).
@@ -173,6 +174,10 @@ impl ChannelHandle {
     pub async fn set_slot_clock(&self, clock: Option<crate::time::SlotClock>) {
         let _ = self.tx.send(Msg::SlotClock(clock)).await;
     }
+    /// Update future loads before channel children start (ADR 0111 / 0138).
+    pub(crate) async fn set_format(&self, format: noplayout_proto::Format) -> Result<(), BusError> {
+        self.ask(|r| Msg::Format(format, r)).await
+    }
     pub async fn inspect(&self) -> Result<ChannelView, BusError> {
         self.ask(Msg::Inspect).await
     }
@@ -235,6 +240,26 @@ impl HostBus {
         events: Option<mpsc::UnboundedSender<BusEvent>>,
         library: Option<crate::library::Library>,
     ) -> Self {
+        Self::start_with_format(
+            channels,
+            time,
+            onair,
+            events,
+            library,
+            noplayout_proto::Format::HD1080P5994,
+        )
+    }
+
+    /// [`Self::start_with_library`] for channels rendering `format` (the engine's channel
+    /// format, ADR 0111): each page's `load` carries it as `renderCharacteristics` (D-050).
+    pub fn start_with_format(
+        channels: &[&str],
+        time: TimeSource,
+        onair: Option<onair::OnAirLog>,
+        events: Option<mpsc::UnboundedSender<BusEvent>>,
+        library: Option<crate::library::Library>,
+        format: noplayout_proto::Format,
+    ) -> Self {
         let bus = Self {
             counts: watch::channel(BTreeMap::new()).0,
             layers: watch::channel(BTreeMap::new()).0,
@@ -246,13 +271,18 @@ impl HostBus {
             library,
         };
         for ch in channels {
-            bus.add_channel(ch);
+            bus.add_channel_with_format(ch, format);
         }
         bus
     }
 
     /// Add one channel actor. Existing state is never replaced.
     pub fn add_channel(&self, id: &str) -> bool {
+        self.add_channel_with_format(id, noplayout_proto::Format::HD1080P5994)
+    }
+
+    /// Add an actor with the channel's resolved format (ADR 0111 / 0138).
+    pub fn add_channel_with_format(&self, id: &str, format: noplayout_proto::Format) -> bool {
         let mut map = self.channels.write().unwrap_or_else(|p| p.into_inner());
         if map.contains_key(id) {
             return false;
@@ -260,7 +290,7 @@ impl HostBus {
         let (tx, rx) = mpsc::channel(1024);
         self.track_onair(id, Some(0));
         let onair = self.onair.read().unwrap_or_else(|p| p.into_inner()).clone();
-        let state = ChannelState::new(id, self.time.clone());
+        let state = ChannelState::with_format(id, self.time.clone(), &format);
         self.layers.send_modify(|m| {
             m.insert(id.to_owned(), state.layers_view());
         });
@@ -599,6 +629,10 @@ impl Actor {
                 let _ = reply.send(());
             }
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
+            Msg::Format(format, reply) => {
+                self.state.set_format(&format);
+                let _ = reply.send(());
+            }
             Msg::SetOnAirLog(log, reply) => {
                 self.onair = log;
                 let _ = reply.send(());

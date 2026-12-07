@@ -1,6 +1,6 @@
 <script lang="ts">
   // The data panel (UI.md §2.2 "Data panel", §2.3, §2.5; rev 3 p.8/p.11, rev 4 p.6; m4-wording
-  // Q1/Q2; ADR 0132, ADR-B): the selected item's data as a schema form. Title "12 L3 · #11
+  // Q1/Q2; ADR 0140, ADR-B): the selected item's data as a schema form. Title "12 L3 · #11
   // Carter [CUED] Not on air yet" / "[ON AIR] changes go live" / "[❄ Updates frozen]"; the
   // Live updates switch; the pending footer "2 changes not sent · [Update] [Discard]" (also
   // Ctrl+Enter); custom actions as buttons (disabled with one hint line until the item is on

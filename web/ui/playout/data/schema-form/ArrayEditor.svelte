@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The array editor (ADR 0132): rows of strings or of one-level objects, with add, remove and
+  // The array editor (ADR 0140): rows of strings or of one-level objects, with add, remove and
   // reorder. Every change hands the whole array back (the engine takes the field as a unit).
   import { data as W } from '../../../wording/data.ts';
   import Field from './Field.svelte';

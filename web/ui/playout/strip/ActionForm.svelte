@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A custom action's payload form (UI.md §2.10 (a) / D-032; rev 4 p.4; ADR 0132): the
+  // A custom action's payload form (UI.md §2.10 (a) / D-032; rev 4 p.4; ADR 0140): the
   // schema's fields, "Empty fields are left unchanged. Goes to air at once. Hotkeys paused
   // while typing.", [Cancel Esc] [Set Enter]. Used as the popover above a strip chip and as
   // the inline form under a data-panel action button. Enter sends and closes (the shell's key

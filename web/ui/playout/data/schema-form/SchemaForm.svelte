@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The schema-generated form (ADR 0132): a grid of fields from `fieldsOf(schema)`, objects
+  // The schema-generated form (ADR 0140): a grid of fields from `fieldsOf(schema)`, objects
   // grouped one level deep, arrays through the editor. `values` is bound; `onChange(key,
   // value)` fires per field for the panel's debounced PATCH. Serves the data panel and the
   // custom-action payload forms (strip and panel).

@@ -1,4 +1,4 @@
-// ADR 0132: each GDD type, the array editor, validation and the filled-keys-only payload.
+// ADR 0140: each GDD type, the array editor, validation and the filled-keys-only payload.
 import { describe, expect, it } from 'vitest';
 import {
   type GddProperty,
@@ -71,7 +71,7 @@ describe('labels', () => {
   });
 });
 
-describe('kinds (ADR 0132 subset)', () => {
+describe('kinds (ADR 0140 subset)', () => {
   const fields = fieldsOf(scorebug);
   const kind = (key: string) => fields.find((f) => f.key === key)?.kind;
   it.each([

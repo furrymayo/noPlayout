@@ -46,7 +46,7 @@ export const data = {
   MISSING_FIND: 'Find in library',
   MISSING_IMPORT: 'Import…',
 
-  // ---- Schema form (ADR 0132; m4-wording §2 "Data panel") -----------------------------------
+  // ---- Schema form (ADR 0140; m4-wording §2 "Data panel") -----------------------------------
   WHOLE_NUMBER: 'Use a whole number',
   NUMBER: 'Use a number', // WORDING: Usopp to confirm (not a number at all)
   RANGE: (min: number, max: number) => `Use a number from ${min} to ${max}`,

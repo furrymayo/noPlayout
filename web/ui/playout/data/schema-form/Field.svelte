@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One schema field (ADR 0132): text / multi-line / colour swatch + hex / path with the
+  // One schema field (ADR 0140): text / multi-line / colour swatch + hex / path with the
   // assets hint / select / integer / number (raw text kept until it parses) / boolean switch.
   // Arrays and objects are `ArrayEditor` / a grouped `SchemaForm`. Unsupported kinds show the
   // read-only note, never JSON (UI.md §0.4). `onInput` fires on every change with the parsed
@@ -27,7 +27,7 @@
     onBlur?: () => void;
   } = $props();
 
-  // Numbers: the raw text stays as typed until it parses (ADR 0132).
+  // Numbers: the raw text stays as typed until it parses (ADR 0140).
   let raw = $state('');
   let rawFor = $state<unknown>(undefined);
   let localError = $state<string | null>(null);

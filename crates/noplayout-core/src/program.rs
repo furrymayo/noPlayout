@@ -56,17 +56,22 @@ pub fn format_from_vars(
     Ok(f)
 }
 
-/// Mode-A begin-frame lead as a multiple of the frame period (PLAN §5.2 "one frame to start;
-/// S1 tunes it"): the renderer issues slot k's begin-frame at `T_k − lead`. **Default 1.25**
-/// (ADR 0107, D-047, 2026-12-05; 1.0 before). Why: the CEF pump guard (ADR 0106) defers a pump
-/// requested within 10.5 ms of the next begin-frame to that begin-frame + 0.5 ms; at lead 1.0
-/// the next begin-frame is `T_k` itself, so a paint whose pump request lands at the guard's edge
-/// is delivered ~2.7 ms after the output's cut-off (`T_k − 1 ms`) and the slot is held — a cliff
-/// read directly in S1b run 7 (both default-lead repeats) and D-043 run 2. At 1.25 the next
-/// begin-frame is `T_k − 4.17 ms` and the deferred paint publishes ~1.6 ms before the cut-off;
-/// D-043 run 3 (two minis) passed with 0 repeats at 1.25. Accepted range 0.5–1.4 (above ~1.4 a
-/// paint lands before the previous slot's cut-off and airs a slot early); outside it, or junk,
-/// → 1.25 with a warning. The kit's `+lead100` token runs the old value for an A/B.
+/// Mode-A begin-frame lead (PLAN §5.2 "one frame to start; S1 tunes it"): the renderer issues
+/// slot k's begin-frame at `T_k − lead`. **Default: one period plus 4.17 ms** (ADR 0114, D-050;
+/// ADR 0107 / D-047's 1.25 periods before, which it equals at 59.94 to the nanosecond). Why the
+/// overhang: the CEF pump guard (ADR 0106) defers a pump requested within 10.5 ms of the next
+/// begin-frame to that begin-frame + 0.5 ms; at lead 1.0 the next begin-frame is `T_k` itself,
+/// so a paint whose pump request lands at the guard's edge is delivered ~2.7 ms after the
+/// output's cut-off (`T_k − 1 ms`) and the slot is held — a cliff read directly in S1b run 7
+/// and D-043 run 2. With the overhang the next begin-frame is `T_k − 4.17 ms` and the deferred
+/// paint publishes ~1.6 ms before the cut-off (D-043 run 3, two minis, 0 repeats). Why not 1.25
+/// periods at every rate (ADR 0114): the overhang is also how far slot k's begin-frame sits
+/// before slot k−1's `T`; a paint lands ~3–7 ms after its begin-frame, so an overhang much past
+/// ~4 ms puts paints across slot k−1's cut-off (1.25 periods at 50 Hz is 5 ms: the 12-05 1080p50
+/// row's 3986 repeat/skip events), and at 29.97 and 25 (8.3 and 10 ms) every paint aired a slot
+/// early. The 59.94 overhang keeps the geometry around both cut-offs the same at every rate.
+/// The variable is a ratio in periods, accepted range 0.5–1.4 (an A/B knob: the kit's
+/// `+lead100` / `+lead125`); outside it, or junk, → the default with a warning.
 pub const ENV_BEGIN_FRAME_LEAD_PERIODS: &str = "NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS";
 
 /// The begin-frame lead in nanoseconds for `period_ns`, from [`ENV_BEGIN_FRAME_LEAD_PERIODS`].
@@ -77,11 +82,18 @@ pub fn begin_frame_lead_ns(period_ns: u64) -> u64 {
     )
 }
 
-/// ADR 0107 / D-047: the lead when `NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS` is unset or junk.
+/// ADR 0107 / D-047: the lead ratio proven at 59.94 (D-043 run 3, the D-038 row). Since ADR
+/// 0114 the default is [`BEGIN_FRAME_LEAD_OVERHANG_NS`] past one period, which is this ratio at
+/// 59.94 exactly and less than it at the slower rates.
 pub const DEFAULT_BEGIN_FRAME_LEAD_PERIODS: f64 = 1.25;
 
+/// ADR 0114 (D-050): the default lead's overhang past one period, `round(1.25 × P₅₉.₉₄) − P₅₉.₉₄`
+/// = 20 854 166 − 16 683 333 ns. Rate-independent: the pump guard and the paint latency it
+/// protects against are absolute times, not fractions of a frame.
+pub const BEGIN_FRAME_LEAD_OVERHANG_NS: u64 = 4_170_833;
+
 fn default_lead_ns(period_ns: u64) -> u64 {
-    (period_ns as f64 * DEFAULT_BEGIN_FRAME_LEAD_PERIODS).round() as u64
+    period_ns + BEGIN_FRAME_LEAD_OVERHANG_NS
 }
 
 fn lead_ns_from(value: Option<&str>, period_ns: u64) -> u64 {
@@ -91,7 +103,7 @@ fn lead_ns_from(value: Option<&str>, period_ns: u64) -> u64 {
             Ok(x) if (0.5..=1.4).contains(&x) => (period_ns as f64 * x).round() as u64,
             _ => {
                 tracing::warn!(
-                    "ignoring a bad {ENV_BEGIN_FRAME_LEAD_PERIODS}={v} (0.5–1.4); lead {DEFAULT_BEGIN_FRAME_LEAD_PERIODS}"
+                    "ignoring a bad {ENV_BEGIN_FRAME_LEAD_PERIODS}={v} (0.5–1.4); default lead (one period + 4.17 ms)"
                 );
                 default_lead_ns(period_ns)
             }
@@ -202,18 +214,22 @@ pub async fn open(
     }
     .period_ns();
     let lead_ns = begin_frame_lead_ns(period);
-    if lead_ns != period {
-        tracing::info!(
-            "begin-frame lead {} periods ({lead_ns} ns) from {ENV_BEGIN_FRAME_LEAD_PERIODS}",
-            lead_ns as f64 / period as f64
-        );
-    }
+    // Always logged: the kit reads what ran from here (ADR 0114: the default is per rate).
+    tracing::info!(
+        "begin-frame lead {:.4} periods ({lead_ns} ns, {})",
+        lead_ns as f64 / period as f64,
+        match std::env::var(ENV_BEGIN_FRAME_LEAD_PERIODS) {
+            Ok(v) if !v.trim().is_empty() => format!("{ENV_BEGIN_FRAME_LEAD_PERIODS}={}", v.trim()),
+            _ => "default: one period + 4.17 ms".into(),
+        }
+    );
     renderer
         .send(Down::Configure(RendererConfig {
             format: spec.format,
             mode: spec.mode,
             epoch_mono_ns: spec.epoch_mono_ns,
-            // PLAN §5.2 "one frame to start; S1 tunes it": 1.25 periods since ADR 0107 (D-047).
+            // PLAN §5.2 "one frame to start; S1 tunes it": one period + 4.17 ms since ADR 0114
+            // (D-050; = ADR 0107's 1.25 periods at 59.94).
             lead_ns,
             url: program_url(spec.port, spec.channel),
             page_inc: inc,
@@ -234,8 +250,9 @@ pub async fn open(
 
 #[cfg(test)]
 mod tests {
-    /// The begin-frame lead knob: unset/empty → one period; a ratio in 0.5–1.4 scales it; out
-    /// of range or junk → one period (the default is never widened by a typo).
+    /// The begin-frame lead knob: unset/empty → the default (1.25 periods at 59.94, ADR 0107 /
+    /// ADR 0114); a ratio in 0.5–1.4 scales it; out of range or junk → the default (never
+    /// widened by a typo).
     #[test]
     fn begin_frame_lead_knob_defaults_scales_and_rejects_junk() {
         let p = 16_683_333;
@@ -251,6 +268,50 @@ mod tests {
         assert_eq!(super::lead_ns_from(Some("0"), p), d);
         assert_eq!(super::lead_ns_from(Some("-1"), p), d);
         assert_eq!(super::lead_ns_from(Some("two"), p), d);
+    }
+
+    /// ADR 0114 (D-050): the default lead is one period plus the 59.94 overhang, so slot k's
+    /// begin-frame sits the same 4.17 ms before slot k−1's `T` at every rate. At 59.94 it is
+    /// byte-identical to 1.25 periods (the D-038 row); at 50 it is 1.2085 periods (1.25 put the
+    /// begin-frame 5 ms before `T_k−1`, so its paint, ~3–7 ms later, straddled slot k−1's
+    /// cut-off: the 12-05 row's 3986 repeat/skip events, band one period).
+    #[test]
+    fn default_lead_keeps_the_5994_geometry_at_every_rate() {
+        use noplayout_frames::clock::Rate;
+        let p5994 = Rate {
+            num: 60000,
+            den: 1001,
+        }
+        .period_ns();
+        assert_eq!(p5994, 16_683_333);
+        // 59.94: unchanged, byte for byte (ADR 0107's value).
+        assert_eq!(super::default_lead_ns(p5994), 20_854_166);
+        assert_eq!(
+            super::default_lead_ns(p5994),
+            (p5994 as f64 * 1.25).round() as u64
+        );
+        for (num, den, lead) in [
+            (60000, 1001, 20_854_166),
+            (50, 1, 24_170_833),
+            (30000, 1001, 37_537_499),
+            (25, 1, 44_170_833),
+        ] {
+            let p = Rate { num, den }.period_ns();
+            let l = super::default_lead_ns(p);
+            assert_eq!(l, lead, "{num}/{den}");
+            // The overhang past one period is the 59.94 value at every rate.
+            assert_eq!(l - p, super::BEGIN_FRAME_LEAD_OVERHANG_NS, "{num}/{den}");
+            // Inside the knob's accepted range in periods.
+            let ratio = l as f64 / p as f64;
+            assert!((1.0..=1.4).contains(&ratio), "{num}/{den}: {ratio}");
+        }
+        // Unset, empty or junk → the per-rate default; an explicit ratio is still periods.
+        let p50 = Rate { num: 50, den: 1 }.period_ns();
+        assert_eq!(super::lead_ns_from(None, p50), 24_170_833);
+        assert_eq!(super::lead_ns_from(Some(""), p50), 24_170_833);
+        assert_eq!(super::lead_ns_from(Some("two"), p50), 24_170_833);
+        assert_eq!(super::lead_ns_from(Some("1.25"), p50), 25_000_000);
+        assert_eq!(super::lead_ns_from(Some("1"), p50), p50);
     }
 
     /// ADR 0111: the engine's format comes from the one proto parser; an unsupported

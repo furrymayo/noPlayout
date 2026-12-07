@@ -1,4 +1,4 @@
-// The schema-generated data form's model (ADR 0132 / ADR-F): the OGraf GDD subset the
+// The schema-generated data form's model (ADR 0140 / ADR-F): the OGraf GDD subset the
 // Basketball package and the EBU examples use, turned into field models the form renders;
 // validation of type, required, min/max, length, pattern and enum on every change (the UI is
 // the only guard for item data: the engine writes what it gets); the manifest defaults for
@@ -85,7 +85,7 @@ export function humanize(key: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase().replace(/\b(\d+)\b/g, '$1');
 }
 
-/** GDD `label`, then JSON-schema `title`, then the key split on camelCase (ADR 0132). */
+/** GDD `label`, then JSON-schema `title`, then the key split on camelCase (ADR 0140). */
 export function labelOf(key: string, p: GddProperty): string {
   if (typeof p.label === 'string' && p.label.trim()) return p.label.trim();
   if (typeof p.title === 'string' && p.title.trim()) return p.title.trim();
@@ -106,7 +106,7 @@ function gddHead(p: GddProperty): string {
 
 /**
  * The kind the form renders for a property; `depth` = nesting level (0 = top). An object is
- * rendered at the top level and as an array's row (`row`), never deeper (ADR 0132: one level).
+ * rendered at the top level and as an array's row (`row`), never deeper (ADR 0140: one level).
  */
 export function kindOf(p: GddProperty, depth = 0, row = false): FieldKind {
   const t = baseType(p);
@@ -211,7 +211,7 @@ export function textOf(value: unknown): string {
 
 /**
  * Parse a number field's raw text: `{ value }` when it parses, `{ empty: true }` for blank,
- * `{ error }` otherwise. The raw string is kept by the field until it parses (ADR 0132).
+ * `{ error }` otherwise. The raw string is kept by the field until it parses (ADR 0140).
  */
 export function parseNumber(raw: string, kind: 'integer' | 'number'): { value?: number; empty?: boolean; error?: string } {
   const s = raw.trim();

@@ -1,5 +1,5 @@
 // The data panel's derivations (UI.md §2.2 "Data panel", §2.5 states, rev 4 p.6; m4-wording
-// Q1/Q2; ADR 0132): the title states (cued / on air / updates frozen), the pending footer,
+// Q1/Q2; ADR 0140): the title states (cued / on air / updates frozen), the pending footer,
 // whether custom actions work, and what "Reset to the graphic's defaults" does. Pure.
 
 import type { PlayoutSnapshot, RundownItem, Show, TallyItem } from '../../lib/types.ts';

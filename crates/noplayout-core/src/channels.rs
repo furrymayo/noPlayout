@@ -523,6 +523,18 @@ impl Manager {
     async fn launch(&self, spec: ChannelSpec) -> Result<Running, ChannelOpError> {
         let c = &self.context;
         // Registration belongs to add; restarts reuse the owned actor and its journal.
+        // ADR 0111 / 0138: future loads use this spec's format, including after a restart
+        // or rollback. Existing instances keep their journalled render characteristics.
+        if let Some(ch) = c.bus.channel(&spec.id) {
+            ch.set_format(spec.format).await.map_err(|e| {
+                ChannelOpError::new(
+                    ChannelOpErrorKind::Failed,
+                    &spec.name,
+                    "setting the channel format",
+                    e,
+                )
+            })?;
+        }
         let mut outputs =
             crate::outputs::ChannelOutputs::new(&spec.id, spec.format, spec.output.clone());
         outputs.set_name(&spec.name);
