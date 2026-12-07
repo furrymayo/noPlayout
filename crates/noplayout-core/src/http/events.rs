@@ -113,10 +113,11 @@ pub struct SinceQuery {
     responses((status = 101, description = "WebSocket upgrade; frames are `EventFrame`s", body = EventFrame),
         (status = 400, description = "`since` is not a revision number", body = ApiProblem),
         (status = 503, description = "engine starting, or too many event sockets", body = ApiProblem)))]
-pub async fn events_ws(
+pub(crate) async fn events_ws(
     State(state): State<Arc<ApiState>>,
     q: Result<Query<SinceQuery>, QueryRejection>,
     headers: HeaderMap,
+    credential: Option<axum::Extension<super::SocketCredential>>,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiProblem> {
     use axum::response::IntoResponse;
@@ -138,7 +139,12 @@ pub async fn events_ws(
         .ok_or_else(ApiProblem::starting)?;
     let slot = SocketSlot::take(&state.event_sockets, state.health.remote())
         .ok_or_else(|| ApiProblem::unavailable(wording::TOO_MANY_EVENT_SOCKETS))?;
-    Ok(ws.on_upgrade(move |socket| serve(socket, state, playout, q.since, headers, slot)))
+    let revocation = credential.and_then(|c| c.0.revocation());
+    Ok(ws.on_upgrade(move |socket| {
+        super::revocable_socket(socket, revocation, move |socket| {
+            Box::pin(serve(socket, state, playout, q.since, headers, slot))
+        })
+    }))
 }
 
 fn frame(rev: u64, kind: &str, payload: Value) -> Message {
@@ -179,7 +185,7 @@ fn settings_frame(state: &ApiState, rev: u64) -> Message {
 }
 
 async fn serve(
-    mut socket: WebSocket,
+    socket: &mut WebSocket,
     state: Arc<ApiState>,
     playout: crate::playout::PlayoutHandle,
     since: Option<u64>,

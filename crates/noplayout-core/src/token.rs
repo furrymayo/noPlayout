@@ -31,6 +31,7 @@ pub struct LaunchToken {
     file: Option<PathBuf>,
     /// Rotations run one at a time (D-054 (a): concurrent rotate calls serialize).
     rotation: tokio::sync::Mutex<()>,
+    generation: tokio::sync::watch::Sender<()>,
 }
 
 impl std::fmt::Debug for LaunchToken {
@@ -50,6 +51,7 @@ impl LaunchToken {
             current: RwLock::new(token.filter(|t| !t.is_empty())),
             file: None,
             rotation: tokio::sync::Mutex::new(()),
+            generation: tokio::sync::watch::channel(()).0,
         })
     }
 
@@ -77,6 +79,7 @@ impl LaunchToken {
             current: RwLock::new(Some(token)),
             file: Some(path),
             rotation: tokio::sync::Mutex::new(()),
+            generation: tokio::sync::watch::channel(()).0,
         }))
     }
 
@@ -89,6 +92,12 @@ impl LaunchToken {
             .read()
             .unwrap_or_else(|p| p.into_inner())
             .clone()
+    }
+
+    /// Capture the credential and its revocation watch under the same lock as publication.
+    pub(crate) fn admission(&self) -> (Option<String>, tokio::sync::watch::Receiver<()>) {
+        let current = self.current.read().unwrap_or_else(|p| p.into_inner());
+        (current.clone(), self.generation.subscribe())
     }
 
     /// Constant-time comparison with the current token; `false` when none is set.
@@ -130,7 +139,11 @@ impl LaunchToken {
         tokio::task::spawn_blocking(move || write_atomic(&path, &written))
             .await
             .map_err(|e| std::io::Error::other(e.to_string()))??;
-        *self.current.write().unwrap_or_else(|p| p.into_inner()) = Some(next.clone());
+        {
+            let mut current = self.current.write().unwrap_or_else(|p| p.into_inner());
+            *current = Some(next.clone());
+            self.generation.send_replace(());
+        }
         tracing::warn!("the launch token was rotated; every controller needs the new one");
         Ok(next)
     }

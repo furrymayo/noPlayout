@@ -42,7 +42,12 @@ keep working, and that rotation is an explicit user action.
    mutex, comparing the presented credential again under that lock; a concurrent caller with
    the now-obsolete credential gets 401 `TOKEN_REQUIRED`, never a second rotation. The Settings
    button that calls it is U3's, after a confirm (rotation breaks every
-   controller). The engine logs the fact of a rotation, never a value.
+   controller). Rotation publishes a generation watch: every `/ws/events` and `/ws/monitor`
+   connection admitted with the launch token closes with policy code 1008 within one second,
+   including an upgrade already in flight. Connections admitted with the user access token
+   stay open; the monitor also accepts that gate-validated user credential. Clients reconnect
+   with the new token (the app re-reads it through `engine_status`), never retry the old one.
+   The engine logs the fact of a rotation, never a value.
 4. **The app reads the token** from `engine.token` after the engine answers (spawned or attached),
    and `engine_status` re-reads it on every call so a rotation is picked up without a restart.
    The token stays in the app's own webview IPC; never in logs, HTTP Health or diagnostics.

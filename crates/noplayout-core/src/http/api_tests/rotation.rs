@@ -65,3 +65,113 @@ async fn concurrent_rotations_accept_one_current_token_and_return_a_live_key() {
     }
     stop.notify_one();
 }
+
+/// Both socket surfaces revoke launch credentials, not independently configured user keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn rotation_closes_launch_sockets_with_policy_but_keeps_user_sockets_open() {
+    use futures_util::{SinkExt, StreamExt};
+    use std::time::Duration;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let h = HttpRig::start().await;
+    let (mut state, token) = persistent_state(&h).await;
+    let hub = crate::monitor::Hub::new();
+    hub.add_channel("1");
+    Arc::get_mut(&mut state).unwrap().monitor = Some(hub);
+    let old = token.current().unwrap();
+    let (mut gated, publisher) = crate::http::RebindableServer::with_token(token.clone());
+    publisher.set_router(crate::http::router_with_settings(state));
+    let port = crate::http::bind(0)
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let lease = gated
+        .apply(server(
+            port,
+            crate::settings::Scope::Localhost,
+            Some("user_token_000000"),
+        ))
+        .await
+        .unwrap();
+    gated.commit(lease);
+    let mut launch_sockets = Vec::new();
+    let mut user_sockets = Vec::new();
+    for path in [
+        "/ws/events",
+        "/ws/monitor/1/program",
+        "/ws/monitor/1/preview",
+    ] {
+        let (socket, _) =
+            tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}{path}?token={old}"))
+                .await
+                .unwrap();
+        launch_sockets.push(socket);
+        // Connect users after rotation too, so the RED phase proves revocation first even
+        // on the old monitor implementation that only admitted the launch credential.
+    }
+    let new = token.rotate_from(&old).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    for socket in &mut launch_sockets {
+        tokio::time::timeout_at(deadline, async {
+            loop {
+                match socket.next().await {
+                    Some(Ok(Message::Close(Some(close)))) => {
+                        assert_eq!(u16::from(close.code), 1008);
+                        break;
+                    }
+                    Some(Ok(_)) => {}
+                    _ => panic!("expected a policy close"),
+                }
+            }
+        })
+        .await
+        .expect("old launch socket closes within one second of rotation");
+    }
+    for path in [
+        "/ws/events",
+        "/ws/monitor/1/program",
+        "/ws/monitor/1/preview",
+    ] {
+        assert!(
+            tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}{path}?token={old}"))
+                .await
+                .is_err()
+        );
+        let (socket, _) = tokio_tungstenite::connect_async(format!(
+            "ws://127.0.0.1:{port}{path}?token=user_token_000000"
+        ))
+        .await
+        .unwrap();
+        user_sockets.push(socket);
+        assert!(
+            tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}{path}?token={new}"))
+                .await
+                .is_ok()
+        );
+    }
+    token.rotate_from(&new).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    for socket in &mut user_sockets {
+        socket
+            .send(Message::Ping(vec![1, 2, 3].into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                match socket.next().await {
+                    Some(Ok(Message::Pong(bytes))) => {
+                        assert_eq!(bytes.as_ref(), &[1, 2, 3]);
+                        break;
+                    }
+                    Some(Ok(Message::Text(_))) | Some(Ok(Message::Binary(_))) => {}
+                    _ => panic!("user access credential must remain connected"),
+                }
+            }
+        })
+        .await
+        .expect("user socket is still live after rotation");
+    }
+    gated.shutdown().await;
+}

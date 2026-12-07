@@ -579,12 +579,12 @@ pub fn gated(
 async fn gate_request(
     State(gate): State<Gate>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let config = gate.policy.read().expect("listener policy").clone();
-    // The token as of this request (ADR 0136 §2: a rotation applies to the next request).
-    let launch = gate.token.current();
+    // Pair the admitted credential with its generation before any await, including upgrade.
+    let (launch, generation) = gate.token.admission();
     // GAP-H5: every gated request counts; a state-changing one from another computer is the
     // "last command" (method and path only: never the query string, which may carry a token).
     if let Some(remote) = &gate.remote {
@@ -628,7 +628,18 @@ async fn gate_request(
     }
     let response = match refuse(&config, launch.as_deref(), peer.ip(), &request) {
         Some(problem) => problem.into_response(),
-        None => next.run(request).await,
+        None => {
+            let credential =
+                if peer.ip().is_loopback() && presents_launch_token(&request, launch.as_deref()) {
+                    super::SocketCredential::Launch(generation)
+                } else if config.access_token.is_some() {
+                    super::SocketCredential::User
+                } else {
+                    super::SocketCredential::Scope
+                };
+            request.extensions_mut().insert(credential);
+            next.run(request).await
+        }
     };
     with_cors(response, cors.as_deref())
 }
