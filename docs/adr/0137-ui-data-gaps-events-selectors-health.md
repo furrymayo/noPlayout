@@ -69,8 +69,9 @@ was filled and where the shape differs from the plan.
      another computer as "METHOD /path" (never a query string); the events handler counts its
      sockets.
    - `channels[].renderer.memoryMb` (and standby, output): resident memory through the pinned
-     `sysinfo` (`system` feature only), sampled at most once a second by the channel's
-     supervisor.
+     `sysinfo` (`system` feature only), sampled at most once a second on the blocking pool.
+     The supervisor only queues work and polls a ready result; OS enumeration/initialization
+     never runs on or delays its failure-detection loop. At most one sample is in flight.
    - `health.events[]`: the last 50 `{atUtcMs, tone: ok|warn|error, text}`, oldest first:
      renderer restarts and recoveries, output recycles, settings applied / rejected / not fully
      applied, a public port held by another program, unknown Take IDs.

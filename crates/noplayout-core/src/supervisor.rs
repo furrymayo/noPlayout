@@ -472,7 +472,7 @@ pub struct Supervisor {
     /// the close won the race and K2 was recorded as K3a (S7a, conformance on the Mac Studio).
     page_seen: Option<(u64, Instant)>,
     /// Per-child resident memory for Health (GAP-H6), sampled about once a second.
-    memory: crate::health::MemorySampler,
+    memory: crate::health::MemoryPoller,
     /// When each K3b quarantine happened (journal seq → UTC ms), for Health (GAP-H3).
     quarantined_at: std::collections::HashMap<u64, u64>,
     /// The output's last K5/K6 recycle (GAP-H4): a respawn resets the output's health slot, so
@@ -525,7 +525,7 @@ impl Supervisor {
             diverged_rebuilds: 0,
             k3b_watch: None,
             page_seen: None,
-            memory: crate::health::MemorySampler::new(),
+            memory: crate::health::MemoryPoller::default(),
             quarantined_at: std::collections::HashMap::new(),
             output_last_restart: None,
         }
@@ -1694,7 +1694,7 @@ impl Supervisor {
         .into_iter()
         .flatten()
         .collect();
-        if let Some(memory) = self.memory.sample(&pids, Instant::now()) {
+        if let Some(memory) = self.memory.poll(&pids, Instant::now()) {
             let slots = [
                 self.active.as_ref().map(|r| (r.handle.pid, &r.health)),
                 self.standby.as_ref().map(|r| (r.handle.pid, &r.health)),
