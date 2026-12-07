@@ -169,24 +169,29 @@ class WebSocket:
         self.sock.close()
 
 
-def capture(port, token, channel, path):
+def program_frames(port, token, channel, deadline):
+    """Distinct relay frames under credits; the first may predate the HTTP state."""
     ws = WebSocket(port, f"/ws/monitor/{channel}/program", token)
     try:
-        deadline = time.monotonic() + 5
-        count = 0
-        data = b""
-        while count < 2:
+        while time.monotonic() < deadline:
             kind, data = ws.receive(deadline)
             if kind != 2:
                 continue
             if not data.startswith(b"\xff\xd8"):
                 raise RuntimeError("monitor did not send JPEG")
-            count += 1
-            if count == 1:
-                ws.send("next")
-        Path(path).write_bytes(data)
+            yield data
+            ws.send("next")
     finally:
         ws.close()
+
+
+def capture(port, token, channel, path):
+    frames = program_frames(port, token, channel, time.monotonic() + 5)
+    try:
+        next(frames)  # The initial relay cache is not a fresh observation.
+        Path(path).write_bytes(next(frames))
+    finally:
+        frames.close()
 
 
 def bmp(path):

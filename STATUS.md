@@ -309,6 +309,22 @@ shows journal counts, not an invented measured time. Backups/Restore remains def
 
 Remaining: the UI integration and the mini acceptance runs. I1 does not complete M4.
 
+**M4-I3 (`m4/integrate-2`; ADR 0139):** merged U0-engine, U0-web, U1, U2, U3 and F
+in that order, retaining every package's work. The app composes the real panels;
+tabs/grid share channel state and Ctrl+Enter uses the data panel's shell hook.
+Cold manifest reads are pure and loads reject obsolete engine/request identities.
+Renumber preview and token rotation are served routes, not pending; real-handler
+wire literals include a non-empty channels frame and populated renumber preview.
+Wire freshness waits for real save completion instead of racing startup/rename,
+without normalizing away revisions or autosave. The show probe waits for successive
+fresh frames matching the expected state and keeps frame traces, not an added sleep
+or relaxed threshold. Forty C1 repetitions did not reproduce the historical api-5
+persistent mismatch; short state-before-picture races were observed and converged.
+The historical failure remains unattributed, not a demonstrated product fix. Final
+integrated-head gate results accompany the handoff; native UI/keyboard, mini NDI,
+reference timing and Usopp visual acceptance are still owed. No timing-path,
+harness parser/environment-list, launch-profile or dependency changes.
+
 **F (Basketball acceptance kit, `m4/f-acceptance-kit`; ADR 0135):** strict-v1 API-exported
 30-step show with fixed Take IDs, six unchanged Basketball fixture packages, diagnostic measured
 calibration and hash refusal, baseline-relative program-pixel oracle with checkpoint-specific

@@ -276,17 +276,47 @@ def channel_pixels(state, ch, image, baseline, previous=None, asserted=None):
 
 
 def sample_pixels(api, state, ch, out, label, baseline, previous=None, asserted=None):
-    deadline = time.monotonic() + 3
-    while True:
-        try:
+    # HTTP state can lead the monitor encode/relay. Keep one credited stream and require
+    # two successive fresh frames to satisfy the unchanged state-derived pixel rules.
+    # A stable but wrong picture never passes; neither does a single transient match.
+    started = time.monotonic()
+    deadline = started + 3
+    frames = probe.program_frames(api.port, api.token, ch, deadline)
+    trace, consecutive = [], 0
+    measured = {}
+    last_error = RuntimeError("no fresh matching program frames")
+    try:
+        for index, data in enumerate(frames):
+            if index == 0:
+                continue  # The relay's cached frame may predate this checkpoint.
             path = out / f"{label}-ch{ch}.jpg"
-            probe.capture(api.port, api.token, ch, path)
+            path.write_bytes(data)
             image = probe.decode(path)
-            return image, channel_pixels(state, ch, image, baseline, previous, asserted)
-        except RuntimeError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(.1)
+            current = api.call("GET", "/api/v1/playout")
+            def picture_state(channel):
+                # A live-data Result can grow the journal while occupancy/step stay fixed.
+                return {**channel, "onAir": [{k: v for k, v in entry.items() if k != "journalLen"}
+                                             for entry in channel["onAir"]]}
+            if picture_state(current["channels"][ch]) != picture_state(state["channels"][ch]):
+                raise Failure("engine channel state changed during pixel observation")
+            try:
+                measured = channel_pixels(state, ch, image, baseline, previous, asserted)
+            except RuntimeError as error:
+                last_error = error
+                consecutive = 0
+            else:
+                consecutive += 1
+            trace.append({"frame": index, "matched": consecutive > 0,
+                          "consecutive": consecutive, "elapsedMs": round((time.monotonic() - started) * 1000)})
+            if consecutive >= 2 and time.monotonic() <= deadline:
+                measured["freshMatchingFrames"] = consecutive
+                return image, measured
+    except (TimeoutError, StopIteration):
+        pass
+    finally:
+        frames.close()
+        (out / f"{label}-ch{ch}-frame-sync.json").write_text(json.dumps(trace, indent=2) + "\n")
+    raise last_error
 
 
 def home_color_control(api, expected, out, baseline, keyboard=None):

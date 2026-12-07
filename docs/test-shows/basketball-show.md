@@ -104,9 +104,15 @@ falsely asserted as a change to the rundown's saved data.
 API state is asserted first, polling up to three seconds after the final input.
 State snapshots include selected, tally, exact layer/Take ID/step sets, cues and
 pending. At kit start the API must confirm all air empty and patterns off.
-Each monitor capture consumes two consecutive real JPEG frames and keeps the
-second. Two empty captures per channel must compare transparent; the measured
-full-frame match fractions are kept in `baseline-test.json`.
+Baseline capture consumes two consecutive real JPEG frames and keeps the second.
+Two empty captures per channel must compare transparent; their full-frame match
+fractions are kept in `baseline-test.json`. At checkpoints, one credited stream
+discards its initial cached frame and waits for two successive fresh frames that
+both satisfy the unchanged pixel rules for the asserted channel state. The
+three-second pixel deadline is unchanged; a stable wrong picture never passes.
+Channel occupancy/step/identity are rechecked during sampling; only journal-length
+changes are irrelevant to this picture-state check. Each `*-frame-sync.json`
+records the observations and their match streak (ADR 0139).
 
 `fixtures/test-shows/basketball-regions.json` records measured changed-pixel boxes
 in 480×270 coordinates, both matchup steps, both lower thirds, the unchanged

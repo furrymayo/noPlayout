@@ -67,7 +67,7 @@ export const starting = {
     "uptime_ms": 0,
     "version": "0.0.1"
   },
-  "epoch": "fixture-engine-epoch",
+  "epoch": "00000000000000000000000000000000",
   "events": [],
   "listener": {
     "state": "starting"
@@ -208,7 +208,7 @@ export const listening = {
     "uptime_ms": 0,
     "version": "0.0.1"
   },
-  "epoch": "fixture-engine-epoch",
+  "epoch": "00000000000000000000000000000000",
   "events": [],
   "listener": {
     "port": 8686,
@@ -351,7 +351,7 @@ export const failed = {
     "uptime_ms": 0,
     "version": "0.0.1"
   },
-  "epoch": "fixture-engine-epoch",
+  "epoch": "00000000000000000000000000000000",
   "events": [],
   "listener": {
     "port": 8686,
@@ -1277,9 +1277,18 @@ export const channels = {
 } satisfies Wire.PlayoutSnapshot['channels'];
 
 export const renumberPreview = {
-  "assignments": [],
-  "message": null,
-  "range": null
+  "assignments": [
+    {
+      "from": 1,
+      "itemId": "00000000-0000-7000-8000-000000000007",
+      "to": 10
+    }
+  ],
+  "message": "New Take IDs: 10–10",
+  "range": {
+    "from": 10,
+    "to": 10
+  }
 } satisfies Wire.RenumberPreview;
 
 export const clockedDispatch = {
@@ -1287,7 +1296,7 @@ export const clockedDispatch = {
   "instanceId": "fixture",
   "seq": 1,
   "slot": {
-    "epoch": "fixture-engine-epoch",
+    "epoch": "fixture-output-clock",
     "k": 5
   }
 } satisfies Wire.ActionResponse['dispatched'];

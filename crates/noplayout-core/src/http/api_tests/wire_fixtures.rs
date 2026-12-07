@@ -16,8 +16,8 @@ fn normalize(value: &mut Value, ids: &mut BTreeMap<String, String>) {
         Value::Array(a) => a.iter_mut().for_each(|v| normalize(v, ids)),
         Value::Object(o) => {
             for (key, v) in o {
-                if key == "epoch" {
-                    *v = json!("fixture-engine-epoch");
+                if key == "epoch" && v.as_str() == Some(crate::health::process_epoch()) {
+                    *v = json!("00000000000000000000000000000000");
                 } else if matches!(
                     key.as_str(),
                     "pid" | "uptime_ms" | "importedAtUtcMs" | "modifiedUtcMs"
@@ -31,6 +31,19 @@ fn normalize(value: &mut Value, ids: &mut BTreeMap<String, String>) {
         }
         _ => {}
     }
+}
+
+#[test]
+fn wire_normalization_preserves_state_revisions_and_output_clock_identity() {
+    let mut body = json!({"rev": 23, "revision": 4, "autosave": {"state": "saving"},
+        "engine": {"epoch": crate::health::process_epoch()},
+        "slot": {"epoch": "fixture-output-clock", "k": 5}});
+    normalize(&mut body, &mut BTreeMap::new());
+    assert_eq!(body["rev"], 23);
+    assert_eq!(body["revision"], 4);
+    assert_eq!(body["autosave"]["state"], "saving");
+    assert_eq!(body["slot"]["epoch"], "fixture-output-clock");
+    assert_eq!(body["engine"]["epoch"], "00000000000000000000000000000000");
 }
 
 /// A wire fixture samples quiescent state, never a race against the initial write or a
@@ -129,6 +142,7 @@ async fn openapi_wire_fixtures_match_real_handlers() {
         .await;
     assert_eq!(detail.status, 200);
     let graphic_id = graphic["id"].clone();
+    let version_hash = graphic["current"].clone();
     add("graphic", "LibraryGraphic", detail.body);
     add("library", "LibraryList", library);
     // Capture the stable clean state before rename starts the real autosave timer.
@@ -184,6 +198,12 @@ async fn openapi_wire_fixtures_match_real_handlers() {
     .expect("real channels frame after the load");
     assert!(channels.is_object());
     add("channels", "PlayoutSnapshot['channels']", channels);
+    let inserted = h.post("/api/v1/rundown/edits", Some(json!({
+        "op": "add", "items": [{"name": "Fixture item", "graphic": {"id": graphic_id, "versionHash": version_hash},
+        "data": {}, "target": {"channelId": "1", "layer": 2}, "liveUpdate": true, "mappings": [], "pinnedActions": []}],
+        "position": {"groupId": null, "after": null}, "rule": "highestPlusOne"
+    }))).await;
+    assert_eq!(inserted.status, 200);
     let preview = h
         .post(
             "/api/v1/rundown/renumber/preview",
