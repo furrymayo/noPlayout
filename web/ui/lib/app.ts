@@ -9,21 +9,28 @@ export function inTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-/** `VITE_NOPLAYOUT_ORIGIN` (default `http://127.0.0.1:8686`) and a pasted token (`?token=` once,
- * then `localStorage`), for vite dev against a harness engine with `NOPLAYOUT_DEV_ORIGIN` set. */
+// The persistent engine credential never goes to browser storage. A transitional query
+// token is consumed once and scrubbed before any asynchronous session work starts.
+let devToken: string | null = null;
+
 export function devEngine(): { origin: string; token: string | null } {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
   const origin = env.VITE_NOPLAYOUT_ORIGIN ?? 'http://127.0.0.1:8686';
-  let token: string | null = null;
-  try {
-    const q = new URLSearchParams(location.search).get('token');
-    if (q) localStorage.setItem('noplayout.devToken', q);
-    token = localStorage.getItem('noplayout.devToken');
-  } catch {
-    token = null;
+  if (typeof window !== 'undefined') {
+    const url = new URL(location.href);
+    if (url.searchParams.has('token')) {
+      devToken = url.searchParams.get('token') || null;
+      url.searchParams.delete('token');
+      history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    // Delete transitional entries even when one storage API is unavailable.
+    try { localStorage.removeItem('noplayout.devToken'); } catch { /* storage denied */ }
+    try { sessionStorage.removeItem('noplayout.devToken'); } catch { /* storage denied */ }
   }
-  return { origin, token };
+  return { origin, token: devToken };
 }
+
+if (typeof window !== 'undefined' && !inTauri()) devEngine();
 
 /** `engine_status`: the engine's mode, port, launch token and last health. */
 export async function engineStatus(): Promise<EngineStatus> {
