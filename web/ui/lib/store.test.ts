@@ -58,7 +58,7 @@ function hooks() {
   return { h, calls };
 }
 
-const frame = (rev: number, kind: EventFrame['kind'], payload: unknown): EventFrame => ({ rev, kind, payload });
+const frame = (rev: number, kind: EventFrame['kind'], payload: unknown): EventFrame => ({ epoch: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rev, kind, payload });
 
 describe('applyFrame', () => {
   it('a snapshot replaces the playout slice and sets lastRev', () => {
@@ -143,7 +143,7 @@ describe('applyFrame', () => {
     expect(s.playout?.show.revision).toBe(4);
     applyFrame(frame(3, 'show', { opened: { id: 'show-2', name: 'Other', revision: 1 } }), h, s);
     expect(s.playout?.show.name).toBe('Other');
-    expect(calls).toEqual(['rundown', 'rundown']);
+    expect(calls).toEqual(['rundown', 'rundown', 'playout']);
   });
 
   it('a show frame with GAP-E3 content is applied in place', () => {
@@ -194,7 +194,7 @@ describe('applyShowDelta', () => {
     expect(applyShowDelta(base, { ...change, affectedItems: ['b'] })).toBeNull();
     expect(applyShowDelta(base, { ...change, affectedItems: ['d'], insertedItems: ['d'], items: [item('d', 13)] })).toBeNull();
     expect(applyShowDelta(base, { ...change, orderChanged: true })).toBeNull();
-    const removedOnly = applyShowDelta(base, { ...change, removedItems: ['b'] });
+    const removedOnly = applyShowDelta(base, { ...change, removedItems: ['b'], items: [] });
     expect(removedOnly?.items.map((i) => i.id)).toEqual(['a', 'c']);
   });
 
@@ -223,7 +223,7 @@ describe('applyChange and replacePlayout', () => {
     applyFrame(frame(10, 'snapshot', snapshot(10)), undefined, s);
     expect(replacePlayout(snapshot(9), s)).toBe(false);
     expect(replacePlayout(snapshot(11), s)).toBe(true);
-    expect(s.lastRev).toBe(11);
+    expect(s.lastRev).toBe(10); // HTTP does not consume event 11.
   });
 });
 

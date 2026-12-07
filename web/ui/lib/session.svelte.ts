@@ -5,7 +5,7 @@
 
 import { ApiError, call, configureApi, revFromEtag } from './api.ts';
 import { engineStatus } from './app.ts';
-import { EventsClient, type LinkReason, type ProbeResult } from './events.ts';
+import { EventsClient, type LinkReason } from './events.ts';
 import { eventsUrl } from './routes.ts';
 import {
   type EngineState,
@@ -14,6 +14,8 @@ import {
   replaceDocument,
   replacePlayout,
   replaceSettings,
+  resetEpoch,
+  noHooks,
   store,
 } from './store.svelte.ts';
 import type { EngineStatus, PlayoutSnapshot, SettingsSnapshot, Show } from './types.ts';
@@ -41,8 +43,9 @@ export const linkInfo: { reason: LinkReason } = $state({ reason: 'ok' });
 export function engineStateOf(s: EngineStatus): EngineState {
   if (s.mode === 'none') return 'stopped';
   if (s.mode === 'attached' && !s.token) return 'attachedNoToken';
-  if (!s.health) return 'starting';
-  return 'running';
+  // GET health can return 200 before the event upgrade is ready. A live socket and
+  // delivered state are the browser/app readiness evidence, not a nullable IPC sample.
+  return store.link === 'live' && (store.health || store.playout) ? 'running' : 'starting';
 }
 
 function applyStatus(s: EngineStatus): boolean {
@@ -59,67 +62,86 @@ function applyStatus(s: EngineStatus): boolean {
   return changed;
 }
 
-/** One in-flight request per kind; a second ask while one runs re-runs it once after. */
-function coalesced(run: () => Promise<void>): () => void {
+export const REFETCH_RETRY_MS = 250;
+
+/** Coalesces bursts, but an invalidation survives failures and too-old responses. */
+function coalesced(run: (signal: AbortSignal) => Promise<boolean>) {
   let running = false;
   let again = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let controller: AbortController | undefined;
   const go = async () => {
+    if (stopped) return;
     running = true;
-    try {
-      await run();
-    } catch {
-      // The link state carries engine trouble; a failed refetch is retried by the next frame.
-    } finally {
+    controller = new AbortController();
+    const timeout = setTimeout(() => controller?.abort(), 5000);
+    let caughtUp = false;
+    try { caughtUp = await run(controller.signal); }
+    catch { /* Keep the invalidation pending until the engine answers. */ }
+    finally {
+      clearTimeout(timeout);
       running = false;
-      if (again) {
-        again = false;
-        void go();
-      }
+      if (stopped) return;
+      if (again) { again = false; void go(); }
+      else if (!caughtUp) timer = setTimeout(() => { timer = undefined; void go(); }, REFETCH_RETRY_MS);
     }
   };
-  return () => {
-    if (running) {
-      again = true;
-      return;
-    }
-    void go();
+  return {
+    ask() {
+      if (stopped) return;
+      if (running) { again = true; return; }
+      if (timer) { clearTimeout(timer); timer = undefined; }
+      void go();
+    },
+    stop() { stopped = true; clearTimeout(timer); controller?.abort(); },
   };
 }
 
-export async function fetchRundown(): Promise<void> {
-  const r = await call<Show>('rundown');
-  replaceDocument(r.body);
+export async function fetchRundown(signal?: AbortSignal): Promise<boolean> {
+  if (!store.playout) return false;
+  const generation = store.generation;
+  const show = { ...store.playout.show };
+  const r = await call<Show>('rundown', { signal });
+  if (generation !== store.generation || show.id !== store.playout?.show.id) return false;
+  return replaceDocument(r.body, store, show.revision);
 }
 
-export async function fetchPlayout(): Promise<void> {
-  const r = await call<PlayoutSnapshot>('playout');
-  replacePlayout(r.body);
+export async function fetchPlayout(signal?: AbortSignal): Promise<boolean> {
+  const generation = store.generation;
+  const r = await call<PlayoutSnapshot>('playout', { signal });
+  if (generation !== store.generation) return false;
+  const applied = replacePlayout(r.body);
+  if (applied && (!store.document || store.documentRevision !== store.playout?.show.revision)) hooks.rundownStale();
+  return applied;
 }
 
-export async function fetchSettings(): Promise<void> {
-  const r = await call<SettingsSnapshot>('settingsGet');
-  replaceSettings(r.body.document, revFromEtag(r.etag) ?? r.body.rev, r.body.status);
+export async function fetchSettings(signal?: AbortSignal): Promise<boolean> {
+  const generation = store.generation;
+  const r = await call<SettingsSnapshot>('settingsGet', { signal });
+  if (generation !== store.generation) return false;
+  return replaceSettings(r.body.document, revFromEtag(r.etag) ?? r.body.rev, r.body.status);
 }
 
+let activeHooks: FrameHooks = noHooks;
 export const hooks: FrameHooks = {
-  rundownStale: coalesced(fetchRundown),
-  playoutStale: coalesced(fetchPlayout),
-  settingsChanged: coalesced(fetchSettings),
+  rundownStale: () => activeHooks.rundownStale(),
+  playoutStale: () => activeHooks.playoutStale(),
+  settingsChanged: (rev) => activeHooks.settingsChanged(rev),
 };
-
-async function probe(): Promise<ProbeResult> {
-  try {
-    await call('health');
-    return 'ok';
-  } catch (e) {
-    if (e instanceof ApiError && e.kind === 'starting') return 'starting';
-    return 'down';
-  }
-}
 
 /** Start the session; returns the stopper. */
 export function startSession(): () => void {
+  let refreshers: ReturnType<typeof coalesced>[] = [];
+  const resetRefreshers = () => {
+    refreshers.forEach((r) => r.stop());
+    const rundown = coalesced(fetchRundown), playout = coalesced(fetchPlayout), settings = coalesced(fetchSettings);
+    refreshers = [rundown, playout, settings];
+    activeHooks = { rundownStale: rundown.ask, playoutStale: playout.ask, settingsChanged: settings.ask };
+  };
+  resetRefreshers();
   configureApi({
+    generation: () => store.generation,
     origin: () => store.engine.origin,
     token: () => store.engine.token,
     accessToken: () => store.engine.accessToken,
@@ -132,24 +154,31 @@ export function startSession(): () => void {
       return eventsUrl(origin, since, token);
     },
     onFrame: (frame) => {
+      const newEpoch = frame.epoch !== store.epoch;
+      if (newEpoch) resetRefreshers();
       applyFrame(frame, hooks);
+      store.link = 'live';
+      store.engine.state = 'running';
+      if (newEpoch && frame.kind !== 'snapshot') hooks.playoutStale();
+      if (!store.settings.document) hooks.settingsChanged(0);
     },
     onLink: (state, reason) => {
       store.link = state;
       linkInfo.reason = reason;
-      if (state === 'live') {
-        if (!store.document) hooks.rundownStale();
-        if (!store.settings.document) hooks.settingsChanged(0);
-      }
+      if (state !== 'live' && store.engine.state === 'running') store.engine.state = 'starting';
     },
-    probe,
   });
   let stopped = false;
   const poll = async () => {
     if (stopped) return;
     try {
       const s = await engineStatus();
-      if (applyStatus(s)) events.reconnect();
+      if (stopped) return;
+      if (applyStatus(s)) {
+        resetEpoch(null);
+        resetRefreshers();
+        events.reconnect();
+      }
     } catch (e) {
       store.engine.state = 'unreachable';
       store.engine.error = String(e);
@@ -161,6 +190,9 @@ export function startSession(): () => void {
   return () => {
     stopped = true;
     clearInterval(timer);
+    refreshers.forEach((r) => r.stop());
+    activeHooks = noHooks;
+    store.generation += 1;
     events.stop();
   };
 }
