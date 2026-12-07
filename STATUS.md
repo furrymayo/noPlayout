@@ -309,6 +309,38 @@ shows journal counts, not an invented measured time. Backups/Restore remains def
 
 Remaining: the UI integration and the mini acceptance runs. I1 does not complete M4.
 
+**F (Basketball acceptance kit, `m4/f-acceptance-kit`; ADR 0135):** strict-v1 API-exported
+30-step show with fixed Take IDs, six unchanged Basketball fixture packages, diagnostic measured
+calibration and hash refusal, baseline-relative program-pixel oracle with checkpoint-specific
+occlusion exclusion, C3 homeColor negative control/restore and C4 lower-third change. Both Finder
+launchers carry kept/redacted logs, use an isolated settings-driven app/profile and discover the
+persistent engine key and holder port (parallel ADR 0136, not merged here). Keyboard operations
+are one System Events key per call, read-only focus traversal, no API transport fallback; they
+add cropped checkpoint PNGs and app/engine process-tree RSS/CPU. `xtask kit` packages the
+scripts/fixtures/operator sheet and refuses missing/escaping static dependency paths. Standard
+numpad mode stays off; no confirmation is introduced for TAKE or clears. Keep noComms running.
+
+Local real-engine program-monitor runs passed C1–C8 twice consecutively with pixels enabled:
+both repeat-empty baselines 1.0, C3 original/negative/restored 1.0/0.0/1.0; no covered-region
+exceptions at the scheduled checkpoints (absent matchup is deliberately API-only). These are
+development functional checks without NDI, not the M4 acceptance gate. One earlier unchanged-code
+attempt had C1 API state remove the matchup while the monitor stayed full-frame; that FAIL and
+redacted engine log are retained for integration review (root cause unestablished), followed by
+two green real runs without threshold or engine changes. Native button traversal
+(Option+Tab/Shift+Enter), screenshots and both mini NDI runs are unverified; integrate the sibling
+UI and ADR 0136 first. C3's temporary color PATCH/restore is oracle instrumentation in both modes,
+not one of the keyboard operator's 30 steps (the unchanged schema hides homeColor).
+
+| M4 reference-mini evidence | Status | Required record |
+|---|---|---|
+| 30-step keyboard show, 2 × 1080p59.94, NDI, noComms running | TODO(M4): not run | `RUN-SHOW-KEYS.command`: eight checkpoint states/pixels, window PNGs, RSS/CPU, kept redacted logs; native control flow and Studio Monitor observations |
+| Same 30-step API show, 2 × 1080p59.94, NDI, noComms running | TODO(M4): not run | `RUN-SHOW-API.command`: eight checkpoint states/pixels, sender `sending`, kept redacted logs; Studio Monitor observations |
+| Human UI and picture/privacy review | TODO(M4): not reviewed | Caleb/Usopp review the keyboard checkpoint PNGs and both NDI channels; engine tally does not certify DOM rendering |
+
+Operator sheet: `docs/test-shows/basketball-show.md`; short Finder instructions: kit `SHOW.md`.
+The keyboard wrapper was syntax-checked and its non-keystroke dry-run exercised only; no real
+keyboard automation was run on the development Mac. No engine product/timing code was changed.
+
 ## M2 (merged 2026-12-05 as 829162c; post-merge fix-up in progress)
 
 **Post-merge fix-up acceptance matrix** (cold review t_dea3084b; branch `fix/m2-cold-review`, card
