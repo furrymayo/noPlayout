@@ -358,7 +358,7 @@ export interface ActionResponse {
   channel: ChannelId;
   renderer: RendererState;
   /** `{seq, instanceId, generation, slot?}` of the action on the channel's bus. */
-  dispatched: { seq: number; instanceId: string; generation: number; slot?: string };
+  dispatched: { seq: number; instanceId: string; generation: number; slot?: { k: number; epoch: string } };
 }
 
 export interface CueResponse {
@@ -762,6 +762,7 @@ export interface RecoveryHealth {
 export interface ChannelHealthView extends ChannelHealth {
   renderer?: ChildHealth & { paintMs?: { avg: number; budget: number } }; // GAP-H6
   standby?: ChildHealth;
+  supervisor?: unknown;
   recovery?: RecoveryHealth;
   output?: ChildHealth & { lastRestart?: { atUtcMs: UtcMs; reason: string } }; // GAP-H4
   memoryMb?: number; // GAP-H6

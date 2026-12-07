@@ -94,6 +94,7 @@ describe('TopBar', () => {
     ['starting', 'ok', 'noPlayout is starting…'],
     ['stopped', 'ok', 'noPlayout has stopped. Restart it to continue.'],
     ['attachedNoToken', 'ok', "noPlayout is already open in another window. Use that window: this one can't control playout."],
+    ['unreachable', 'ok', '● ! Playout engine not answering · retrying'],
     ['running', 'stale', '● ! Playout engine not answering · retrying'],
   ] as const)('engine state %s / link %s', (engine, link, text) => {
     settings(true);
