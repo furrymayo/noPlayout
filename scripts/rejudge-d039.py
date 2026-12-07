@@ -21,7 +21,11 @@ known to be exactly 1920 x 1080. The geometry is read from the report's `receive
 (S1b rows) and checked against the row label's `<height>p` when there is one (a row labelled 2160p
 that received 1080 frames is NOT the row: the two disagree, so the identity is unknown); a dump-path
 row (S1a) has no geometry in its report and takes the label's. Unknown geometry refuses the
-exception and the row is judged as written. `first_air` is the report's `repeatBar` when present
+exception and the row is judged as written. Round-3 amendment: every identity observation must
+agree — the receiver's `resolutionOk`/`frameRateOk`, its observed `rateNum/rateDen` against the
+judged rate, and the geometry and rate named by every label (the row's and the file's); any
+conflict withholds the exception and fails `resolution`/`frameRate`/`rowIdentity` from the
+observations, whatever the report's own failure list says (`row_identity`). `first_air` is the report's `repeatBar` when present
 (`d038FirstAir`; a `zero` bar was not a first-air judgment); reports older than ADR 0104 have no
 bar and are taken as the first-air kit rows they were. The judge host is the kit's reference
 mini (macOS arm64) for every row this script is used on; it is not re-derived here.
@@ -75,14 +79,52 @@ def label_geometry(label):
     return SIZE_OF_LINES.get(int(m.group(1))) if m else None
 
 
-def row_geometry(row, rep, label):
-    """The row's judged geometry, or None when unknown or contradictory (ADR 0110)."""
-    rx = rep.get("receiver") or {}
-    received = (rx["width"], rx["height"]) if "width" in rx and "height" in rx else None
-    labelled = label_geometry(row.get("label") or "") or label_geometry(label)
-    if received and labelled and received != labelled:
+def label_rate(label):
+    """The rate a label names (`1080p59.94` → 60000/1001), None when it names none, and
+    `"?<token>"` for a rate token this tool does not know (never equal to a real rate, so an
+    unknown rate label contradicts rather than confirms)."""
+    import re
+
+    m = re.search(r"(?<!\d)\d{3,4}p(\d+(?:\.\d+)?)", label or "")
+    if not m:
         return None
-    return received or labelled
+    return RATE_OF.get(m.group(1), "?" + m.group(1))
+
+
+def row_identity(row, rep, label, rate):
+    """The row's judged geometry and its identity conflicts (ADR 0110; round-3 amendment, R4).
+
+    Every piece of identity evidence that is present must agree: the receiver's observed
+    geometry and its `resolutionOk` flag, its observed rate (`rateNum/rateDen`) and
+    `frameRateOk` flag against the rate being judged, and the geometry and rate named by every
+    label (the row's own and the file's). The geometry is returned only when nothing conflicts
+    and exactly one geometry is evidenced; otherwise None (unknown or contradictory: strict)."""
+    rx = rep.get("receiver") or {}
+    conflicts = []
+    if rx.get("resolutionOk") is False:
+        conflicts.append("receiver resolutionOk false")
+    if rx.get("frameRateOk") is False:
+        conflicts.append("receiver frameRateOk false")
+    if "rateNum" in rx and "rateDen" in rx and f"{rx['rateNum']}/{rx['rateDen']}" != rate:
+        conflicts.append(f"received rate {rx['rateNum']}/{rx['rateDen']} is not {rate}")
+    geometries = []
+    if "width" in rx and "height" in rx:
+        geometries.append(("received", (rx["width"], rx["height"])))
+    for name in (row.get("label"), label):
+        g, r = label_geometry(name), label_rate(name)
+        if g:
+            geometries.append((f"label {name!r}", g))
+        if r and r != rate:
+            conflicts.append(f"label {name!r} names rate {r.lstrip('?')}, not {rate}")
+    if len({g for _, g in geometries}) > 1:
+        conflicts.append("geometry evidence disagrees: " + ", ".join(f"{w} {g[0]}x{g[1]}" for w, g in geometries))
+    geometry = geometries[0][1] if geometries and not conflicts else None
+    return geometry, conflicts
+
+
+def row_geometry(row, rep, label, rate="60000/1001"):
+    """The row's judged geometry, or None when unknown or contradictory (ADR 0110)."""
+    return row_identity(row, rep, label, rate)[0]
 
 
 def first_air_row(mode, rate, geometry, first_air=True, judge_host=REFERENCE_JUDGE_HOST):
@@ -113,6 +155,20 @@ def self_test():
     assert row_geometry({}, rx, "report.json") == hd, "received geometry alone is enough"
     assert row_geometry({"label": "2160p59.94"}, {}, "") == uhd, "a dump row takes the label's"
     assert row_geometry({}, {}, "report.json") is None
+    # Round-3 amendment (R4): every identity flag, observed rate and label must agree.
+    rx_ok = {"receiver": {"width": 1920, "height": 1080, "rateNum": 60000, "rateDen": 1001,
+                          "resolutionOk": True, "frameRateOk": True}}
+    assert row_identity({}, rx_ok, "d043-report.json", "60000/1001") == (hd, [])
+    for mutate in ({"resolutionOk": False}, {"frameRateOk": False}, {"rateNum": 50, "rateDen": 1}):
+        v = {"receiver": dict(rx_ok["receiver"], **mutate)}
+        g, c = row_identity({}, v, "", "60000/1001")
+        assert g is None and c, mutate
+    g, c = row_identity({"label": "1080p59.94"}, rx_ok, "x-2160p59.94", "60000/1001")
+    assert g is None and c, "two labels that disagree are contradictory even with a resolved row label"
+    for lbl in ("1080p50", "1080p60", "1080p29.97"):
+        g, c = row_identity({"label": lbl}, rx_ok, "", "60000/1001")
+        assert g is None and c, f"label {lbl} names another rate"
+    assert label_rate("S1b 1080p60000 A tc-pacer+pin") == "60000/1001" and label_rate("trace-row-2") is None
     print("rejudge-d039.py: self-test ok (first-air row predicate, ADR 0110)")
 
 
@@ -312,7 +368,7 @@ def rejudge(row, rep, label, frames_csv=None, judge_host=None):
     num, den = (int(x) for x in rate.split("/")) if "/" in rate else (int(rate), 1)
     period_ms = den / num * 1000.0
     frames = rep.get("frames", 0)
-    geometry = row_geometry(row, rep, label)
+    geometry, conflicts = row_identity(row, rep, label, rate)
     first_air = rep.get("repeatBar", "d038FirstAir") == "d038FirstAir"
     is_d038 = first_air_row(mode, rate, geometry, first_air, judge_host or REFERENCE_JUDGE_HOST)
     steps = rep.get("lagSteps", [])
@@ -380,6 +436,18 @@ def rejudge(row, rep, label, frames_csv=None, judge_host=None):
         # (re-review round 2, R4). The other checks do not depend on the bar and are kept.
         fails = [f for f in fails_before if f not in PACING_CHECKS]
         fails += strict_pacing_fails(mode, rate, rep, ex, frames)
+        # The identity checks too are recomputed from the observations, never taken from the
+        # report's own failure list (round-3 amendment, R4): a contradicting receiver flag or
+        # observed rate fails the row even if an inconsistent list omits it, and a row whose
+        # identity evidence contradicts itself cannot be credited as any row.
+        rx = rep.get("receiver") or {}
+        observed_rate = f"{rx['rateNum']}/{rx['rateDen']}" if "rateNum" in rx and "rateDen" in rx else None
+        identity_fails = [
+            ("resolution", rx.get("resolutionOk") is False),
+            ("frameRate", rx.get("frameRateOk") is False or (observed_rate is not None and observed_rate != rate)),
+            ("rowIdentity", bool(conflicts)),
+        ]
+        fails += [f for f, bad in identity_fails if bad and f not in fails]
         lo, exact_band = (ex["band"] if ex else rep["lagBandMs"]), True
     if fails:
         verdict = "FAIL" if "lagBand?" not in fails or len(fails) > 1 else "undecided (needs frames.csv)"
@@ -390,7 +458,8 @@ def rejudge(row, rep, label, frames_csv=None, judge_host=None):
         why = "not a first-air judgment (repeatBar zero)" if not first_air else (
             f"judge host {judge_host} is not {REFERENCE_JUDGE_HOST}"
             if (judge_host or REFERENCE_JUDGE_HOST) != REFERENCE_JUDGE_HOST
-            else "geometry unknown or contradicting the label" if geometry is None else f"geometry {geometry[0]}x{geometry[1]}"
+            else "identity contradicts itself: " + "; ".join(conflicts) if conflicts
+            else "geometry unknown" if geometry is None else f"geometry {geometry[0]}x{geometry[1]}"
         )
         notes.append(f"D-038 exception withheld (ADR 0110): {why}; judged as written (pacing recomputed)")
     for e in events:

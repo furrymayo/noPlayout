@@ -136,6 +136,81 @@ class WithheldExceptionRecomputesStrict(unittest.TestCase):
         self.assertEqual(j["verdict"], "FAIL")
 
 
+class ContradictoryIdentityIsStrict(unittest.TestCase):
+    """Round-3 amendment (R4), the reviewer's synthetic mutations of the retained Dec 6 report and
+    its real frames.csv (t_6d1aa9d9 `identity_controls.py`): every piece of identity evidence must
+    agree with the row judged, or the exception is withheld and the row fails. Not hardware
+    evidence. On 76eae28 the first three returned D-038 / cap 3 / no failures / PASS (partial)."""
+
+    def judged(self, rep, row=A5994, label="synthetic"):
+        with tempfile.TemporaryDirectory() as d:
+            csv = pathlib.Path(d) / "frames.csv"
+            csv.write_bytes(gzip.decompress(pathlib.Path(f"{DEC6}-frames.csv.gz").read_bytes()))
+            return m.rejudge(row, rep, label, str(csv), "macos-arm64")
+
+    def assert_identity_fail(self, j, flag, why):
+        self.assertFalse(j["d038"], why)
+        self.assertEqual(j["cap"], 0, why)
+        self.assertIn("repeats", j["fails"], why)
+        self.assertIn(flag, j["fails"], why)
+        self.assertEqual(j["verdict"], "FAIL", why)
+        self.assertTrue(any("identity contradicts itself" in n for n in j["notes"]), why)
+
+    def test_resolution_flag_false(self):
+        rep = copy.deepcopy(report(DEC6))
+        rep["receiver"]["resolutionOk"] = False
+        j = self.judged(rep)
+        self.assert_identity_fail(j, "resolution", "resolutionOk false")
+
+    def test_observed_rate_contradicts_the_judged_rate(self):
+        for mutate in ({"rateNum": 50, "rateDen": 1, "frameRateOk": False}, {"rateNum": 50, "rateDen": 1},
+                       {"frameRateOk": False}, {"rateNum": 60, "rateDen": 1}):
+            rep = copy.deepcopy(report(DEC6))
+            rep["receiver"].update(mutate)
+            self.assert_identity_fail(self.judged(rep), "frameRate", mutate)
+
+    def test_two_labels_contradict_even_when_the_row_label_resolves(self):
+        j = self.judged(report(DEC6), {**A5994, "label": "1080p59.94"}, "synthetic-2160p59.94")
+        self.assert_identity_fail(j, "rowIdentity", "row label 1080p vs file label 2160p")
+
+    def test_a_label_naming_another_rate(self):
+        for lbl in ("1080p50", "1080p60", "1080p29.97", "1080p25"):
+            j = self.judged(report(DEC6), {**A5994, "label": lbl}, "synthetic")
+            self.assert_identity_fail(j, "rowIdentity", lbl)
+
+    def test_an_inconsistent_failure_list_cannot_hide_the_flags(self):
+        # The report's own failure list says nothing about the contradicting flags.
+        rep = copy.deepcopy(report(DEC6))
+        rep["receiver"].update(resolutionOk=False, frameRateOk=False)
+        rep["failures"], rep["pass"] = [], True
+        j = self.judged(rep)
+        self.assertIn("resolution", j["fails"])
+        self.assertIn("frameRate", j["fails"])
+        self.assertEqual(j["verdict"], "FAIL")
+
+    def test_consistent_identity_keeps_the_genuine_rows(self):
+        # Controls: consistent flags, rate and labels keep the Dec 6 partial and the Dec 5 pass.
+        j = self.judged(report(DEC6), {**A5994, "label": "1080p59.94"}, "S1b 1080p60000 A tc-pacer+pin")
+        self.assertTrue(j["d038"])
+        self.assertEqual(j["verdict"], "PASS (partial, D-038)")
+
+    def test_cli_contradicting_label_and_rate(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "rate.json"
+            rep = copy.deepcopy(report(DEC6))
+            rep["receiver"].update(rateNum=50, rateDen=1, frameRateOk=False)
+            p.write_text(json.dumps(rep))
+            out = cli("--report", str(p), "--label", "synthetic")
+            self.assertRegex(out, r"PASS → FAIL \|")
+            self.assertIn("frameRate", out)
+            self.assertIn("identity contradicts itself", out)
+            p = pathlib.Path(d) / "hd.json"
+            p.write_text(json.dumps(report(DEC6)))
+            out = cli("--report", str(p), "--label", "synthetic-1080p50")
+            self.assertRegex(out, r"PASS → FAIL \|")
+            self.assertIn("rowIdentity", out)
+
+
 class Cli(unittest.TestCase):
     def test_cli_report_identity(self):
         with tempfile.TemporaryDirectory() as d:

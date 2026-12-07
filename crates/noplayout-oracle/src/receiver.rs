@@ -577,16 +577,23 @@ pub fn judge(
     keys: &[KeyFrame],
     mut fields: ReceiverFields,
 ) -> ReceiverReport {
-    // Row identity (ADR 0110): the geometry actually received, and only when every frame of
-    // every plane is the size this run was told to measure (`--size`); otherwise the row's
-    // geometry is unknown and the judge stays strict (no D-038 exception). Never assumed.
+    // Row identity (ADR 0110; round-3 amendment, R4): the geometry actually received, and only
+    // when every frame of every plane is the size this run was told to measure (`--size`) **and**
+    // carries the rate it was told to judge (`--rate`); otherwise the row's identity is unknown or
+    // contradictory and the judge stays strict (no D-038 exception). Never assumed: an observed
+    // rate that contradicts the requested one cannot select the first-air bar for it.
     let want_size = (opts.width, opts.height);
     let resolution_ok = !fills.is_empty()
         && fills.iter().all(|f| (f.width, f.height) == want_size)
         && keys.iter().all(|k| (k.width, k.height) == want_size);
+    let want_rate = (opts.spec.num, opts.spec.den);
+    let frame_rate_ok = !fills.is_empty()
+        && fills.iter().all(|f| (f.rate_num, f.rate_den) == want_rate)
+        && keys.iter().all(|k| (k.rate_num, k.rate_den) == want_rate);
+    let identity_known = resolution_ok && frame_rate_ok;
     let spec = &Spec {
-        width: resolution_ok.then_some(opts.width),
-        height: resolution_ok.then_some(opts.height),
+        width: identity_known.then_some(opts.width),
+        height: identity_known.then_some(opts.height),
         ..opts.spec
     };
     let period_ns = f64::from(spec.den) * 1e9 / f64::from(spec.num);
@@ -638,13 +645,7 @@ pub fn judge(
         Layout::FillKey => PixelFormat::Bgrx.fourcc(),
     };
     fields.resolution_ok = resolution_ok;
-    fields.frame_rate_ok = !fills.is_empty()
-        && fills
-            .iter()
-            .all(|f| (f.rate_num, f.rate_den) == (spec.num, spec.den))
-        && keys
-            .iter()
-            .all(|k| (k.rate_num, k.rate_den) == (spec.num, spec.den));
+    fields.frame_rate_ok = frame_rate_ok;
     fields.fourcc_ok = !fills.is_empty()
         && fills.iter().all(|f| f.fourcc == want_fourcc)
         && keys.iter().all(|k| k.fourcc == PixelFormat::Bgrx.fourcc());
