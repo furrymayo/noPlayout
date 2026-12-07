@@ -161,7 +161,9 @@ measured.
    mini (screen, mouse, keyboard) until the window prints `DONE`. About 1 h 40 min: the D-036 alpha
    references at both geometries first (a few minutes), then the eight 10-minute rows in mode A
    under the engine's own first-air timing profile (ADR 0109; the row records the engine log's
-   `timing profile:` line rather than assuming it).
+   `timing profile:` line rather than assuming it). Leave noComms running (D-053: production runs
+   both on one M2); each row records it as `coLoad` (nocommsd up or not, its CPU time and the
+   load average at the row's start and end).
 2. Read `results/<host>-<UTC>/results.json`: `s1b[]` has one row per format with `label`,
    `requestedSize`, `receivedSize`, `pass`, `invalid`, `timingProfile`, `ndiRuntime`, `kit`,
    `session` and the receiver's `report`. `pass:true` with `receivedSize` equal to `requestedSize`

@@ -68,6 +68,19 @@ json_str() { printf '"%s"' "$(printf '%s' "$1" | tr -d '"\\' | tr '\n' ' ')"; }
 # 3.2 ends the substitution at the first `1)` and writes the rest literally (kit run 20261205T210428Z
 # produced an invalid results.json that way).
 json_pin() { if [ "$1" = 1 ]; then echo true; elif [ "$1" = 0 ]; then echo false; else echo null; fi; }
+# D-053: reference runs take place with noComms running beside noPlayout (production is one M2
+# running both), so a row records that co-load as a named factor: whether nocommsd was up, its
+# accumulated CPU time (ps `time`, min:sec; the row's share is end minus start) and the load
+# average, sampled when the row starts and when it ends. Recorded only; it judges nothing.
+co_load() {
+  local p cpu
+  p=$(pgrep -x nocommsd 2>/dev/null | head -1)
+  if [ -n "$p" ]; then cpu=$(ps -o time= -p "$p" 2>/dev/null | tr -d ' '); fi
+  printf '{"nocommsd":%s,"nocommsdCpuTime":%s,"loadavg":%s}' \
+    "$(if [ -n "$p" ]; then echo true; else echo false; fi)" \
+    "$(if [ -n "${cpu:-}" ]; then json_str "$cpu"; else echo null; fi)" \
+    "$(json_str "$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | sed 's/^ *//; s/ *$//')")"
+}
 
 # --- Machine, session, evidence label --------------------------------------------------------
 SESSION=$(launchctl managername 2>/dev/null || echo unknown)
@@ -262,10 +275,14 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     # may show up to 3 attributed repeats per 10 min; D-038's exception is that row's alone, ADR
     # 0104 / R4: the judge carries the row identity); the fault check below keeps zero.
     export NOPLAYOUT_ORACLE_FIRST_AIR=1
-    local R
+    local R co0 co1
+    co0=$(co_load)
+    echo "s1b: $label: co-load at start $co0 (D-053)"
     R=$(PORT=18690 NDI_LAYOUT=fill-alpha ALPHA_REF="$ref" bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
     unset NOPLAYOUT_RATE NOPLAYOUT_SIZE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS NOPLAYOUT_ORACLE_FIRST_AIR
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
+    co1=$(co_load)
+    echo "s1b: $label: co-load at end $co1 (D-053)"
     # A row dir per judged row. The A/B block and the formats block both judge 1080p50 A: with
     # the same name `mv` nests the second run inside the first (kit run 20261203T023049Z:
     # s1b-1080p50-A-…/np-ndi-oracle-A), so a repeated name gets a `-2`, `-3`… suffix.
@@ -292,7 +309,7 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     leadjson=$lead; [ "$lead" != default ] || leadjson=null
     ndi=$(jv runtimeVersion "$R"); [ -n "$ndi" ] || ndi=null
     echo "s1b: $label: pass $pass, requested $size, received ${received:-none}, timing profile $profile, begin-frame lead $leadran"
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$leadjson,\"beginFrameLead\":$(json_str "$leadran"),\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$leadjson,\"beginFrameLead\":$(json_str "$leadran"),\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"coLoad\":{\"start\":$co0,\"end\":$co1},\"report\":$R}")
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     if [ "$variant" = default ]; then
