@@ -73,7 +73,7 @@
 </script>
 
 <header class="topbar" data-testid="topbar">
-  <div class="modes" role="group" aria-label="Mode">
+  <div class="modes" role="group" aria-label={W.MODE_LABEL}>
     {#each MODES as mode (mode)}
       <span class="mode on">{mode === 'playout' ? W.MODE_PLAYOUT : W.MODE_EDIT}</span>
     {/each}
@@ -83,10 +83,12 @@
 
   <div class="lights" data-testid="lights">
     {#each lights as light (light.id)}
+      <div class="output-light">
       <button
         type="button"
         class="light-button"
         title={light.hover}
+        aria-describedby="output-hover-{light.id}"
         data-testid="light-{light.id}"
         data-tone={light.tone}
         onclick={() => navigate({ screen: 'health', window: false })}
@@ -97,6 +99,17 @@
           <span class="reason">· {light.reason}</span>
         {/if}
       </button>
+      <div class="output-hover" role="tooltip" id="output-hover-{light.id}" data-testid="output-hover-{light.id}">
+        {#each light.outputs as output, i (i)}
+          <div class="output-row" data-output>
+            <span class="light {output.tone}" data-tone={output.tone} aria-hidden="true">{output.tone === 'error' || output.tone === 'warn' ? output.glyph : ''}</span>
+            <span>{output.label}</span>
+            <span>{output.status}</span>
+          </div>
+        {/each}
+        {#if light.outputs.length === 0}<span>{light.hover}</span>{/if}
+      </div>
+      </div>
     {/each}
     {#if runtimeGone && lights.length === 0}
       <span class="reason">{W.LIGHT_RUNTIME_MISSING}</span>
@@ -168,6 +181,24 @@
     align-items: center;
     gap: var(--space-3);
   }
+  .output-light { position: relative; }
+  .output-hover {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 11;
+    min-width: max-content;
+    padding: var(--space-3);
+    gap: var(--space-2);
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-panel);
+    font-size: var(--size-small);
+  }
+  .output-light:hover .output-hover,
+  .output-light:focus-within .output-hover { display: grid; }
+  .output-row { display: flex; align-items: center; gap: var(--space-2); }
   .light-button {
     display: inline-flex;
     align-items: center;

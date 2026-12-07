@@ -51,7 +51,8 @@ export function bannersFor(status: SettingsStatus | null, opts: BannerOptions): 
     out.push({
       kind: 'rejected',
       tone: 'warn',
-      text: lastGood ? W.BANNER_REJECTED(lastGood, reasons) : W.BANNER_REJECTED_NO_TIME(reasons),
+      text: status.loadedFrom === 'defaults' ? W.BANNER_REJECTED_DEFAULTS(reasons)
+        : lastGood ? W.BANNER_REJECTED(lastGood, reasons) : W.BANNER_REJECTED_NO_TIME(reasons),
       details: status.rejected.map((r) => `${r.file}: ${r.reason}`),
     });
   }

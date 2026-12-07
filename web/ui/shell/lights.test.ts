@@ -39,6 +39,10 @@ describe('channelLights', () => {
       ['Video Board', 'warn', null],
     ]);
     expect(lights[1]?.hover).toBe('1 output waiting for a receiver\nNDI  NOPLAYOUT Video Board · Waiting for a receiver\nNDI  NOPLAYOUT Video Board (key) · Sending');
+    expect(lights[1]).toHaveProperty('outputs', [
+      { label: 'NDI  NOPLAYOUT Video Board', status: 'Waiting for a receiver', tone: 'warn', glyph: '▲' },
+      { label: 'NDI  NOPLAYOUT Video Board (key)', status: 'Sending', tone: 'ok', glyph: '●' },
+    ]);
   });
 
   it('a sender error is red with the summary as its reason', () => {
@@ -69,6 +73,6 @@ describe('channelLights', () => {
 
   it('a channel without health yet is off, named from settings', () => {
     const lights = channelLights({ ids: ['1'], name: names, health: null, degraded: [] });
-    expect(lights).toEqual([{ id: '1', name: 'Main', tone: 'off', reason: null, hover: '' }]);
+    expect(lights).toEqual([{ id: '1', name: 'Main', tone: 'off', reason: null, outputs: [], hover: '' }]);
   });
 });

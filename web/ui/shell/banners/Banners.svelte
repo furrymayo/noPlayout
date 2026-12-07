@@ -51,6 +51,13 @@
     }
   }
 
+  function applied(result: ApplyResult) {
+    if (result.warnings.length) {
+      // The engine supplies UI.md §4.1 rows 4/5 verbatim; a committed save is not undone.
+      for (const warning of result.warnings) toast(warning.message, { tone: 'warn' });
+    } else toast(W.TOAST_REAPPLIED);
+  }
+
   async function replaceNewer() {
     const r = await openDialog({
       title: W.NEWER_CONFIRM_TITLE,
@@ -63,8 +70,8 @@
     });
     if (r.button !== 'replace') return;
     try {
-      await call<ApplyResult>('settingsReplaceNewer', { ifMatch: store.settings.rev ?? 0 });
-      toast(W.TOAST_REAPPLIED);
+      const result = await call<ApplyResult>('settingsReplaceNewer', { ifMatch: store.settings.rev ?? 0 });
+      applied(result.body);
     } catch (e) {
       toast(e instanceof ApiError ? (e.detail ?? e.title) : String(e), { tone: 'error' });
     }
@@ -72,8 +79,8 @@
 
   async function reapply() {
     try {
-      await call<ApplyResult>('settingsReapply');
-      toast(W.TOAST_REAPPLIED);
+      const result = await call<ApplyResult>('settingsReapply');
+      applied(result.body);
     } catch (e) {
       toast(e instanceof ApiError ? (e.detail ?? e.title) : String(e), { tone: 'error' });
     }
