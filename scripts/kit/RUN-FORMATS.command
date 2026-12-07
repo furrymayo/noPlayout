@@ -12,5 +12,6 @@
 # pass, invalid, timingProfile, ndiRuntime, kit, session per row); the window prints DONE.
 # Run the repo's scripts/evidence-scan.py over the folder before committing any of it (ADR 0112).
 # Double-click in Finder on the reference Mac, Aqua session, between shows, screen left alone.
+# Leave noComms running (D-053); each row records that co-load as `coLoad`.
 cd "$(dirname "$0")" || exit 1
 S1B_ROWS=formats S1B_VARIANTS=${S1B_VARIANTS:-default} REFERENCE=${REFERENCE:-1} SKIP_S7B=1 SKIP_S3=1 SKIP_FAULTS=1 exec bash ./m2-timing.command

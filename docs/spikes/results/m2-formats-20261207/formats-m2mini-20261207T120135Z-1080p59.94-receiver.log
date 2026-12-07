@@ -1,0 +1,24 @@
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 58751)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 249866119297000 ns, wall 1796645006.062 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.2 s
+noplayout-oracle: 1792 FILL / 0 KEY frames received
+noplayout-oracle: 3591 FILL / 0 KEY frames received
+noplayout-oracle: 5390 FILL / 0 KEY frames received
+noplayout-oracle: 7189 FILL / 0 KEY frames received
+noplayout-oracle: 8988 FILL / 0 KEY frames received
+noplayout-oracle: 10787 FILL / 0 KEY frames received
+noplayout-oracle: 12586 FILL / 0 KEY frames received
+noplayout-oracle: 14385 FILL / 0 KEY frames received
+noplayout-oracle: 16184 FILL / 0 KEY frames received
+noplayout-oracle: 17983 FILL / 0 KEY frames received
+noplayout-oracle: 19782 FILL / 0 KEY frames received
+noplayout-oracle: 21581 FILL / 0 KEY frames received
+noplayout-oracle: 23380 FILL / 0 KEY frames received
+noplayout-oracle: 25179 FILL / 0 KEY frames received
+noplayout-oracle: 26978 FILL / 0 KEY frames received
+noplayout-oracle: 28777 FILL / 0 KEY frames received
+noplayout-oracle: 30576 FILL / 0 KEY frames received
+noplayout-oracle: 32375 FILL / 0 KEY frames received
+noplayout-oracle: 34174 FILL / 0 KEY frames received
+noplayout-oracle: 35973 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv

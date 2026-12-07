@@ -1,0 +1,280 @@
+noPlayout M2 timing kit: <kit>/results/<host>-20261207T120135Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-241-gacd1681 aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.002,"maxMs":0.028},"sleep1ms":{"p50Ms":1.270,"p95Ms":1.291,"maxMs":1.356}}
+ndi: runtime found ()
+reference: fill-alpha unshaped 60000/1001 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 60000/1001 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 50 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 50 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 30000/1001 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 30000/1001 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 25 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 25 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 60000/1001 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 60000/1001 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 50 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 50 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 30000/1001 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 30000/1001 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+reference: fill-alpha unshaped 25 3840x2160, 300 judged frames
+reference: fill-alpha unshaped 25 3840x2160: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+s1b: 1080p59.94 mode A rate 60000/1001 size 1920x1080, 35964 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+s1b: 1080p59.94: co-load at start {"nocommsd":true,"nocommsdCpuTime":"73:36.41","loadavg":"1.77 1.43 1.32"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 58751)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 249866119297000 ns, wall 1796645006.062 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.2 s
+noplayout-oracle: 1792 FILL / 0 KEY frames received
+noplayout-oracle: 3591 FILL / 0 KEY frames received
+noplayout-oracle: 5390 FILL / 0 KEY frames received
+noplayout-oracle: 7189 FILL / 0 KEY frames received
+noplayout-oracle: 8988 FILL / 0 KEY frames received
+noplayout-oracle: 10787 FILL / 0 KEY frames received
+noplayout-oracle: 12586 FILL / 0 KEY frames received
+noplayout-oracle: 14385 FILL / 0 KEY frames received
+noplayout-oracle: 16184 FILL / 0 KEY frames received
+noplayout-oracle: 17983 FILL / 0 KEY frames received
+noplayout-oracle: 19782 FILL / 0 KEY frames received
+noplayout-oracle: 21581 FILL / 0 KEY frames received
+noplayout-oracle: 23380 FILL / 0 KEY frames received
+noplayout-oracle: 25179 FILL / 0 KEY frames received
+noplayout-oracle: 26978 FILL / 0 KEY frames received
+noplayout-oracle: 28777 FILL / 0 KEY frames received
+noplayout-oracle: 30576 FILL / 0 KEY frames received
+noplayout-oracle: 32375 FILL / 0 KEY frames received
+noplayout-oracle: 34174 FILL / 0 KEY frames received
+noplayout-oracle: 35973 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p59.94: co-load at end {"nocommsd":true,"nocommsdCpuTime":"74:03.87","loadavg":"2.31 2.33 1.93"} (D-053)
+s1b: 1080p59.94: pass false, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+s1b: 1080p50 mode A rate 50 size 1920x1080, 30000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-50.json
+s1b: 1080p50: co-load at start {"nocommsd":true,"nocommsdCpuTime":"74:03.87","loadavg":"2.31 2.33 1.93"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 60922)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 250470320804208 ns, wall 1796645610.264 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 1501 FILL / 0 KEY frames received
+noplayout-oracle: 3001 FILL / 0 KEY frames received
+noplayout-oracle: 4502 FILL / 0 KEY frames received
+noplayout-oracle: 6003 FILL / 0 KEY frames received
+noplayout-oracle: 7503 FILL / 0 KEY frames received
+noplayout-oracle: 9003 FILL / 0 KEY frames received
+noplayout-oracle: 10504 FILL / 0 KEY frames received
+noplayout-oracle: 12005 FILL / 0 KEY frames received
+noplayout-oracle: 13506 FILL / 0 KEY frames received
+noplayout-oracle: 15007 FILL / 0 KEY frames received
+noplayout-oracle: 16508 FILL / 0 KEY frames received
+noplayout-oracle: 18009 FILL / 0 KEY frames received
+noplayout-oracle: 19509 FILL / 0 KEY frames received
+noplayout-oracle: 21010 FILL / 0 KEY frames received
+noplayout-oracle: 22510 FILL / 0 KEY frames received
+noplayout-oracle: 24011 FILL / 0 KEY frames received
+noplayout-oracle: 25511 FILL / 0 KEY frames received
+noplayout-oracle: 27012 FILL / 0 KEY frames received
+noplayout-oracle: 28513 FILL / 0 KEY frames received
+noplayout-oracle: 30013 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p50: co-load at end {"nocommsd":true,"nocommsdCpuTime":"74:30.98","loadavg":"2.57 2.44 2.20"} (D-053)
+s1b: 1080p50: pass true, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.2085 periods (24170833 ns, default: one period + 4.17 ms)
+s1b: 1080p29.97 mode A rate 30000/1001 size 1920x1080, 17982 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-30000_1001.json
+s1b: 1080p29.97: co-load at start {"nocommsd":true,"nocommsdCpuTime":"74:30.99","loadavg":"2.57 2.44 2.20"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 63108)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 251074696444958 ns, wall 1796646214.640 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 901 FILL / 0 KEY frames received
+noplayout-oracle: 1801 FILL / 0 KEY frames received
+noplayout-oracle: 2701 FILL / 0 KEY frames received
+noplayout-oracle: 3601 FILL / 0 KEY frames received
+noplayout-oracle: 4501 FILL / 0 KEY frames received
+noplayout-oracle: 5401 FILL / 0 KEY frames received
+noplayout-oracle: 6301 FILL / 0 KEY frames received
+noplayout-oracle: 7201 FILL / 0 KEY frames received
+noplayout-oracle: 8101 FILL / 0 KEY frames received
+noplayout-oracle: 9001 FILL / 0 KEY frames received
+noplayout-oracle: 9901 FILL / 0 KEY frames received
+noplayout-oracle: 10801 FILL / 0 KEY frames received
+noplayout-oracle: 11701 FILL / 0 KEY frames received
+noplayout-oracle: 12601 FILL / 0 KEY frames received
+noplayout-oracle: 13501 FILL / 0 KEY frames received
+noplayout-oracle: 14401 FILL / 0 KEY frames received
+noplayout-oracle: 15301 FILL / 0 KEY frames received
+noplayout-oracle: 16201 FILL / 0 KEY frames received
+noplayout-oracle: 17101 FILL / 0 KEY frames received
+noplayout-oracle: 18001 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p29.97: co-load at end {"nocommsd":true,"nocommsdCpuTime":"74:57.25","loadavg":"2.19 2.10 2.11"} (D-053)
+s1b: 1080p29.97: pass true, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.1250 periods (37537499 ns, default: one period + 4.17 ms)
+s1b: 1080p25 mode A rate 25 size 1920x1080, 15000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-25.json
+s1b: 1080p25: co-load at start {"nocommsd":true,"nocommsdCpuTime":"74:57.25","loadavg":"2.19 2.10 2.11"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 65263)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 251680718268583 ns, wall 1796646820.665 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: 752 FILL / 0 KEY frames received
+noplayout-oracle: 1502 FILL / 0 KEY frames received
+noplayout-oracle: 2253 FILL / 0 KEY frames received
+noplayout-oracle: 3003 FILL / 0 KEY frames received
+noplayout-oracle: 3754 FILL / 0 KEY frames received
+noplayout-oracle: 4504 FILL / 0 KEY frames received
+noplayout-oracle: 5255 FILL / 0 KEY frames received
+noplayout-oracle: 6005 FILL / 0 KEY frames received
+noplayout-oracle: 6755 FILL / 0 KEY frames received
+noplayout-oracle: 7506 FILL / 0 KEY frames received
+noplayout-oracle: 8257 FILL / 0 KEY frames received
+noplayout-oracle: 9007 FILL / 0 KEY frames received
+noplayout-oracle: 9758 FILL / 0 KEY frames received
+noplayout-oracle: 10509 FILL / 0 KEY frames received
+noplayout-oracle: 11259 FILL / 0 KEY frames received
+noplayout-oracle: 12010 FILL / 0 KEY frames received
+noplayout-oracle: 12761 FILL / 0 KEY frames received
+noplayout-oracle: 13512 FILL / 0 KEY frames received
+noplayout-oracle: 14262 FILL / 0 KEY frames received
+noplayout-oracle: 15013 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p25: co-load at end {"nocommsd":true,"nocommsdCpuTime":"75:23.47","loadavg":"1.33 1.71 1.93"} (D-053)
+s1b: 1080p25: pass true, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.1043 periods (44170833 ns, default: one period + 4.17 ms)
+s1b: 2160p59.94 mode A rate 60000/1001 size 3840x2160, 35964 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001-3840x2160.json
+s1b: 2160p59.94: co-load at start {"nocommsd":true,"nocommsdCpuTime":"75:23.47","loadavg":"1.33 1.71 1.93"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 67416)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 252287676133375 ns, wall 1796647427.626 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.1 s
+noplayout-oracle: 1780 FILL / 0 KEY frames received
+noplayout-oracle: 3573 FILL / 0 KEY frames received
+noplayout-oracle: 5368 FILL / 0 KEY frames received
+noplayout-oracle: 7164 FILL / 0 KEY frames received
+noplayout-oracle: 8960 FILL / 0 KEY frames received
+noplayout-oracle: 10724 FILL / 0 KEY frames received
+noplayout-oracle: 12501 FILL / 0 KEY frames received
+noplayout-oracle: 14275 FILL / 0 KEY frames received
+noplayout-oracle: 16059 FILL / 0 KEY frames received
+noplayout-oracle: 17842 FILL / 0 KEY frames received
+noplayout-oracle: 19621 FILL / 0 KEY frames received
+noplayout-oracle: 21407 FILL / 0 KEY frames received
+noplayout-oracle: 23199 FILL / 0 KEY frames received
+noplayout-oracle: 24980 FILL / 0 KEY frames received
+noplayout-oracle: 26762 FILL / 0 KEY frames received
+noplayout-oracle: 28542 FILL / 0 KEY frames received
+noplayout-oracle: 30328 FILL / 0 KEY frames received
+noplayout-oracle: 32106 FILL / 0 KEY frames received
+noplayout-oracle: 33888 FILL / 0 KEY frames received
+noplayout-oracle: 35675 FILL / 0 KEY frames received
+noplayout-oracle: arrival gap: fill judged frame 1588 tc 1796647456373048 us, 34.3 ms, t+26.7 s
+noplayout-oracle: arrival gap: fill judged frame 3352 tc 1796647485852498 us, 34.7 ms, t+56.2 s
+noplayout-oracle: arrival gap: fill judged frame 6760 tc 1796647542859448 us, 33.6 ms, t+113.2 s
+noplayout-oracle: arrival gap: fill judged frame 10449 tc 1796647604521048 us, 33.9 ms, t+174.8 s
+noplayout-oracle: arrival gap: fill judged frame 10488 tc 1796647605255115 us, 39.7 ms, t+175.6 s
+noplayout-oracle: arrival gap: fill judged frame 10491 tc 1796647605305165 us, 52.9 ms, t+175.7 s
+noplayout-oracle: arrival gap: fill judged frame 10492 tc 1796647605338531 us, 39.9 ms, t+175.7 s
+noplayout-oracle: arrival gap: fill judged frame 10503 tc 1796647605655515 us, 47.3 ms, t+176.0 s
+noplayout-oracle: arrival gap: fill judged frame 10517 tc 1796647605955815 us, 50.3 ms, t+176.3 s
+noplayout-oracle: arrival gap: fill judged frame 10520 tc 1796647606055915 us, 45.1 ms, t+176.4 s
+noplayout-oracle: arrival gap: fill judged frame 10526 tc 1796647606222748 us, 44.2 ms, t+176.6 s
+noplayout-oracle: arrival gap: fill judged frame 10600 tc 1796647607557415 us, 35.1 ms, t+177.9 s
+noplayout-oracle: arrival gap: fill judged frame 10661 tc 1796647608658515 us, 38.7 ms, t+179.0 s
+noplayout-oracle: arrival gap: fill judged frame 10665 tc 1796647608758615 us, 37.6 ms, t+179.1 s
+noplayout-oracle: arrival gap: fill judged frame 10906 tc 1796647612879398 us, 33.8 ms, t+183.2 s
+noplayout-oracle: arrival gap: fill judged frame 11069 tc 1796647615632148 us, 37.5 ms, t+185.9 s
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p59.94: co-load at end {"nocommsd":true,"nocommsdCpuTime":"75:56.58","loadavg":"5.66 5.47 4.08"} (D-053)
+s1b: 2160p59.94: pass false, requested 3840x2160, received 3840x2160, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+s1b: 2160p50 mode A rate 50 size 3840x2160, 30000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-50-3840x2160.json
+s1b: 2160p50: co-load at start {"nocommsd":true,"nocommsdCpuTime":"75:56.59","loadavg":"5.66 5.47 4.08"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 69630)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 252896951783583 ns, wall 1796648036.901 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.1 s
+noplayout-oracle: 1492 FILL / 0 KEY frames received
+noplayout-oracle: 2992 FILL / 0 KEY frames received
+noplayout-oracle: 4493 FILL / 0 KEY frames received
+noplayout-oracle: 5993 FILL / 0 KEY frames received
+noplayout-oracle: 7494 FILL / 0 KEY frames received
+noplayout-oracle: 8995 FILL / 0 KEY frames received
+noplayout-oracle: 10496 FILL / 0 KEY frames received
+noplayout-oracle: 11997 FILL / 0 KEY frames received
+noplayout-oracle: 13498 FILL / 0 KEY frames received
+noplayout-oracle: 14998 FILL / 0 KEY frames received
+noplayout-oracle: 16499 FILL / 0 KEY frames received
+noplayout-oracle: 17999 FILL / 0 KEY frames received
+noplayout-oracle: 19500 FILL / 0 KEY frames received
+noplayout-oracle: 21000 FILL / 0 KEY frames received
+noplayout-oracle: 22501 FILL / 0 KEY frames received
+noplayout-oracle: 24001 FILL / 0 KEY frames received
+noplayout-oracle: 25501 FILL / 0 KEY frames received
+noplayout-oracle: 27001 FILL / 0 KEY frames received
+noplayout-oracle: 28502 FILL / 0 KEY frames received
+noplayout-oracle: 30002 FILL / 0 KEY frames received
+noplayout-oracle: arrival gap: fill judged frame 2848 tc 1796648096371269 us, 41.5 ms, t+57.0 s
+noplayout-oracle: arrival gap: fill judged frame 3760 tc 1796648114611269 us, 41.9 ms, t+75.2 s
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p50: co-load at end {"nocommsd":true,"nocommsdCpuTime":"76:29.57","loadavg":"6.58 5.76 4.97"} (D-053)
+s1b: 2160p50: pass false, requested 3840x2160, received 3840x2160, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.2085 periods (24170833 ns, default: one period + 4.17 ms)
+s1b: 2160p29.97 mode A rate 30000/1001 size 3840x2160, 17982 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-30000_1001-3840x2160.json
+s1b: 2160p29.97: co-load at start {"nocommsd":true,"nocommsdCpuTime":"76:29.57","loadavg":"6.58 5.76 4.97"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 71774)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 253501433943458 ns, wall 1796648641.384 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.1 s
+noplayout-oracle: 902 FILL / 0 KEY frames received
+noplayout-oracle: 1802 FILL / 0 KEY frames received
+noplayout-oracle: 2702 FILL / 0 KEY frames received
+noplayout-oracle: 3602 FILL / 0 KEY frames received
+noplayout-oracle: 4502 FILL / 0 KEY frames received
+noplayout-oracle: 5402 FILL / 0 KEY frames received
+noplayout-oracle: 6302 FILL / 0 KEY frames received
+noplayout-oracle: 7202 FILL / 0 KEY frames received
+noplayout-oracle: 8102 FILL / 0 KEY frames received
+noplayout-oracle: 9002 FILL / 0 KEY frames received
+noplayout-oracle: 9902 FILL / 0 KEY frames received
+noplayout-oracle: 10802 FILL / 0 KEY frames received
+noplayout-oracle: 11702 FILL / 0 KEY frames received
+noplayout-oracle: 12602 FILL / 0 KEY frames received
+noplayout-oracle: 13502 FILL / 0 KEY frames received
+noplayout-oracle: 14402 FILL / 0 KEY frames received
+noplayout-oracle: 15302 FILL / 0 KEY frames received
+noplayout-oracle: 16172 FILL / 0 KEY frames received
+noplayout-oracle: 17067 FILL / 0 KEY frames received
+noplayout-oracle: 17946 FILL / 0 KEY frames received
+noplayout-oracle: arrival gap: fill judged frame 16008 tc 1796649179587066 us, 79.2 ms, t+534.3 s
+noplayout-oracle: arrival gap: fill judged frame 16016 tc 1796649179987466 us, 71.4 ms, t+534.8 s
+noplayout-oracle: arrival gap: fill judged frame 16018 tc 1796649180120933 us, 86.8 ms, t+534.9 s
+noplayout-oracle: arrival gap: fill judged frame 16022 tc 1796649180354500 us, 75.2 ms, t+535.2 s
+noplayout-oracle: arrival gap: fill judged frame 16025 tc 1796649180588066 us, 108.9 ms, t+535.4 s
+noplayout-oracle: arrival gap: fill judged frame 16027 tc 1796649180721533 us, 81.2 ms, t+535.5 s
+noplayout-oracle: arrival gap: fill judged frame 16028 tc 1796649180821633 us, 107.7 ms, t+535.6 s
+noplayout-oracle: arrival gap: fill judged frame 16030 tc 1796649180955100 us, 80.6 ms, t+535.7 s
+noplayout-oracle: arrival gap: fill judged frame 16926 tc 1796649211051833 us, 66.8 ms, t+565.8 s
+noplayout-oracle: arrival gap: fill judged frame 16952 tc 1796649212152933 us, 67.1 ms, t+566.9 s
+noplayout-oracle: arrival gap: fill judged frame 16953 tc 1796649212219666 us, 72.2 ms, t+567.0 s
+noplayout-oracle: arrival gap: fill judged frame 16955 tc 1796649212353133 us, 73.7 ms, t+567.1 s
+noplayout-oracle: arrival gap: fill judged frame 16960 tc 1796649212620066 us, 83.7 ms, t+567.4 s
+noplayout-oracle: arrival gap: fill judged frame 16961 tc 1796649212720166 us, 73.4 ms, t+567.5 s
+noplayout-oracle: arrival gap: fill judged frame 16963 tc 1796649212853633 us, 77.2 ms, t+567.6 s
+noplayout-oracle: arrival gap: fill judged frame 16983 tc 1796649213587700 us, 73.8 ms, t+568.3 s
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p29.97: co-load at end {"nocommsd":true,"nocommsdCpuTime":"77:00.52","loadavg":"4.24 4.14 4.39"} (D-053)
+s1b: 2160p29.97: pass false, requested 3840x2160, received 3840x2160, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.1250 periods (37537499 ns, default: one period + 4.17 ms)
+s1b: 2160p25 mode A rate 25 size 3840x2160, 15000 frames, variant default (rt engine default, pin engine default, pump guard 10500 us, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-25-3840x2160.json
+s1b: 2160p25: co-load at start {"nocommsd":true,"nocommsdCpuTime":"77:00.53","loadavg":"4.24 4.14 4.39"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 73962)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 254109302420166 ns, wall 1796649249.251 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.2 s
+noplayout-oracle: 747 FILL / 0 KEY frames received
+noplayout-oracle: 1497 FILL / 0 KEY frames received
+noplayout-oracle: 2248 FILL / 0 KEY frames received
+noplayout-oracle: 2999 FILL / 0 KEY frames received
+noplayout-oracle: 3749 FILL / 0 KEY frames received
+noplayout-oracle: 4500 FILL / 0 KEY frames received
+noplayout-oracle: 5250 FILL / 0 KEY frames received
+noplayout-oracle: 6001 FILL / 0 KEY frames received
+noplayout-oracle: 6751 FILL / 0 KEY frames received
+noplayout-oracle: 7502 FILL / 0 KEY frames received
+noplayout-oracle: 8252 FILL / 0 KEY frames received
+noplayout-oracle: 9003 FILL / 0 KEY frames received
+noplayout-oracle: 9753 FILL / 0 KEY frames received
+noplayout-oracle: 10504 FILL / 0 KEY frames received
+noplayout-oracle: 11254 FILL / 0 KEY frames received
+noplayout-oracle: 12005 FILL / 0 KEY frames received
+noplayout-oracle: 12756 FILL / 0 KEY frames received
+noplayout-oracle: 13506 FILL / 0 KEY frames received
+noplayout-oracle: 14257 FILL / 0 KEY frames received
+noplayout-oracle: 15008 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
+s1b: 2160p25: co-load at end {"nocommsd":true,"nocommsdCpuTime":"77:30.55","loadavg":"3.08 3.01 3.61"} (D-053)
+s1b: 2160p25: pass true, requested 3840x2160, received 3840x2160, timing profile rt=tc-pacer (default) pin=1 (default), begin-frame lead 1.1043 periods (44170833 ns, default: one period + 4.17 ms)
+results: <kit>/results/<host>-20261207T120135Z/results.json
+DONE

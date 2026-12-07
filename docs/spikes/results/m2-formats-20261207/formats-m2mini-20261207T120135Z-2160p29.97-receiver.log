@@ -1,0 +1,40 @@
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 71774)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 253501433943458 ns, wall 1796648641.384 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.1 s
+noplayout-oracle: 902 FILL / 0 KEY frames received
+noplayout-oracle: 1802 FILL / 0 KEY frames received
+noplayout-oracle: 2702 FILL / 0 KEY frames received
+noplayout-oracle: 3602 FILL / 0 KEY frames received
+noplayout-oracle: 4502 FILL / 0 KEY frames received
+noplayout-oracle: 5402 FILL / 0 KEY frames received
+noplayout-oracle: 6302 FILL / 0 KEY frames received
+noplayout-oracle: 7202 FILL / 0 KEY frames received
+noplayout-oracle: 8102 FILL / 0 KEY frames received
+noplayout-oracle: 9002 FILL / 0 KEY frames received
+noplayout-oracle: 9902 FILL / 0 KEY frames received
+noplayout-oracle: 10802 FILL / 0 KEY frames received
+noplayout-oracle: 11702 FILL / 0 KEY frames received
+noplayout-oracle: 12602 FILL / 0 KEY frames received
+noplayout-oracle: 13502 FILL / 0 KEY frames received
+noplayout-oracle: 14402 FILL / 0 KEY frames received
+noplayout-oracle: 15302 FILL / 0 KEY frames received
+noplayout-oracle: 16172 FILL / 0 KEY frames received
+noplayout-oracle: 17067 FILL / 0 KEY frames received
+noplayout-oracle: 17946 FILL / 0 KEY frames received
+noplayout-oracle: arrival gap: fill judged frame 16008 tc 1796649179587066 us, 79.2 ms, t+534.3 s
+noplayout-oracle: arrival gap: fill judged frame 16016 tc 1796649179987466 us, 71.4 ms, t+534.8 s
+noplayout-oracle: arrival gap: fill judged frame 16018 tc 1796649180120933 us, 86.8 ms, t+534.9 s
+noplayout-oracle: arrival gap: fill judged frame 16022 tc 1796649180354500 us, 75.2 ms, t+535.2 s
+noplayout-oracle: arrival gap: fill judged frame 16025 tc 1796649180588066 us, 108.9 ms, t+535.4 s
+noplayout-oracle: arrival gap: fill judged frame 16027 tc 1796649180721533 us, 81.2 ms, t+535.5 s
+noplayout-oracle: arrival gap: fill judged frame 16028 tc 1796649180821633 us, 107.7 ms, t+535.6 s
+noplayout-oracle: arrival gap: fill judged frame 16030 tc 1796649180955100 us, 80.6 ms, t+535.7 s
+noplayout-oracle: arrival gap: fill judged frame 16926 tc 1796649211051833 us, 66.8 ms, t+565.8 s
+noplayout-oracle: arrival gap: fill judged frame 16952 tc 1796649212152933 us, 67.1 ms, t+566.9 s
+noplayout-oracle: arrival gap: fill judged frame 16953 tc 1796649212219666 us, 72.2 ms, t+567.0 s
+noplayout-oracle: arrival gap: fill judged frame 16955 tc 1796649212353133 us, 73.7 ms, t+567.1 s
+noplayout-oracle: arrival gap: fill judged frame 16960 tc 1796649212620066 us, 83.7 ms, t+567.4 s
+noplayout-oracle: arrival gap: fill judged frame 16961 tc 1796649212720166 us, 73.4 ms, t+567.5 s
+noplayout-oracle: arrival gap: fill judged frame 16963 tc 1796649212853633 us, 77.2 ms, t+567.6 s
+noplayout-oracle: arrival gap: fill judged frame 16983 tc 1796649213587700 us, 73.8 ms, t+568.3 s
+noplayout-oracle: judged frames written to <kit>/results/<host>-20261207T120135Z/tmp/np-ndi-oracle-A/frames.csv
