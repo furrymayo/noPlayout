@@ -165,7 +165,7 @@ class Tests(unittest.TestCase):
 
     def test_refused_accessibility_is_plain_and_no_stderr_leak(self):
         import show_keys
-        result = type("Result", (), {"returncode": 1, "stderr": "private detail (-1002)", "stdout": ""})()
+        result = type("Result", (), {"returncode": 1, "stderr": "private detail (1002)", "stdout": ""})()
         with patch.object(show_keys.subprocess, "run", return_value=result):
             with self.assertRaisesRegex(RuntimeError, "Allow Terminal once") as failure:
                 show_keys.apple("ignored")

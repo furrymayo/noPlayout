@@ -8,6 +8,10 @@ for `NOPLAYOUT Show Main` and `NOPLAYOUT Show Video Board`.
    three one-time permissions: Automation → Terminal → System Events,
    Accessibility → Terminal, and Screen Recording → Terminal. Answer the macOS
    permission prompt on the first call; the kit waits up to 30 seconds for it.
+   All three grants are checked before the app/show launches; missing grants each
+   get their own instruction. Screen Recording may need Terminal to request access
+   once before it appears in Settings; the preflight calls
+   `CGRequestScreenCaptureAccess` when that grant is missing.
 2. After it finishes with PASS followed by DONE, double-click
    `RUN-SHOW-API.command`. It runs the same show without sending keys.
 3. Keep both new `results/host-<UTC>-show-*` folders and tell Franky what you saw
@@ -25,8 +29,9 @@ sharing; the text evidence scanner cannot judge a picture's private content.
 No credentials or temporary engine profile are copied to results.
 
 Progress prints each of the 30 steps and each checkpoint as it happens. The run
-budget is 1200 seconds; timeout and Ctrl-C keep the log and clean up only the
-owned app/engine. `S7A_KEEP_LOGS=0` disables kept app/engine logs (default 1).
+budget is 1200 seconds; timeout, Ctrl-C, closing Terminal (SIGHUP) and SIGTERM keep
+available logs and clean up only the owned app/engine. `S7A_KEEP_LOGS=0` disables
+kept app/engine logs (default 1).
 A pixel FAIL remains FAIL even if the +5-second diagnostic capture recovers;
 `recoveredAfter5s` records that observation. C1 may fail intermittently on the
 mini while the matchup's OUT picture is stuck; do not ignore it or relax checks.
@@ -37,6 +42,27 @@ Screen Recording permission preflight, an owned app window ID with matching
 bounds, and a window-only PNG of the expected size (1× or 2×). Its window JSON
 records those checks. This is not a substitute for reviewing the actual UI,
 selected/tally wording or private picture content on the mini.
+
+Fixed drawn content also has committed PNG reference crops beside
+`fixtures/test-shows/basketball-regions.json`. Every crop must match at least
+95% of its pixels within 20 per RGB component. The scorebug includes separate
+home-score and clock crops at C3; the ticker also checks its item-text region.
+The existing presence, transparency, action-change and color checks remain.
+All asserted/reference regions must first settle to at least 99% agreement
+between captures at least half a second apart. A stable animation freeze still
+fails the reference check.
+
+If the first mini run fails only on `reference mismatch`, run this once from
+Terminal in the kit folder (not the keys launcher), then send Franky the new
+results folder including `reference-candidates`:
+
+    /bin/bash RUN-SHOW-API.command --recalibrate-references
+
+This API-only diagnostic runs the same show once and captures crops at the same
+samples. It does not overwrite committed references, relax other checks, or
+count as acceptance. Keep the original failed folder as well. Franky reviews
+cross-host differences before any reference change; do not copy candidates over
+the committed PNGs yourself.
 
 Full 30-step operator/API sheet, checkpoint rules and known unverified items:
 `docs/test-shows/basketball-show.md`. These two runs are still pending on the mini.

@@ -9,6 +9,10 @@ import struct
 import zipfile
 
 
+class FixtureFailure(RuntimeError):
+    """Curated fixture inventory failure, safe for the kit's entrypoints."""
+
+
 def package_files(directory):
     directory = Path(directory)
     files = []
@@ -19,11 +23,11 @@ def package_files(directory):
             if name.startswith(".") or name == "__MACOSX":
                 continue
             if path.is_symlink():
-                raise RuntimeError("fixture package contains a link")
+                raise FixtureFailure("fixture package contains a link")
             if path.is_file():
                 files.append(path.relative_to(directory).as_posix())
             elif not path.is_dir():
-                raise RuntimeError("fixture package contains a non-regular file")
+                raise FixtureFailure("fixture package contains a non-regular file")
     return sorted(files)
 
 

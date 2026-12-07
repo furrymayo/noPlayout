@@ -82,7 +82,7 @@ def calibrate(driver, api, document, baseline, out):
         time.sleep(.5)
         probe.capture(api.port, api.token, ch, path)
         image = probe.decode(path)
-        if probe.baseline_fraction(image, first, (0, 0, 480, 270)) < .95:
+        if probe.baseline_fraction(image, first, (0, 0, 480, 270)) < .99:
             raise driver.Failure("diagnostic calibration picture did not settle")
         return image
 

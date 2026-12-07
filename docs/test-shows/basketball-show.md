@@ -21,7 +21,10 @@ Automation → Terminal → System Events; Accessibility → Terminal; and Scree
 Recording → Terminal. Answer the macOS permission prompt on the first System
 Events call (30-second allowance; later calls allow 5 seconds). The kit names
 Automation refusal, Accessibility refusal and lost focus separately; it never
-substitutes an API take. Leave the keyboard and mouse alone while it runs.
+substitutes an API take. All three permissions are preflighted before launching
+the app/show, with one instruction per missing grant. Screen Recording may need
+Terminal to request access once before it is listed; the preflight requests it
+via `CGRequestScreenCaptureAccess`. Leave the keyboard and mouse alone while it runs.
 No TAKE, CLEAR LAYER or CLEAR ALL confirmation is expected.
 
 Standard layout, numpad mode OFF, `afterTakeSelectNext=false`. Digits are sent
@@ -139,8 +142,9 @@ transparent, and Main checks timeout transparent wherever not occluded. Extra
 presence samples at steps 10, 18, 19, 22, 23 and 26 prove pictures before removal;
 step 26 checks Main as well as Video Board for cross-channel timeout leakage.
 
-Before judging, two captures at least 0.5 seconds apart must agree ≥95% in every
-asserted region. A failed pixel deadline triggers a +5-second diagnostic settled
+Before judging, two captures at least 0.5 seconds apart must agree ≥99% in every
+asserted region, including the fixed-reference and action sub-regions. A failed
+pixel deadline triggers a +5-second diagnostic settled
 recapture and writes `recoveredAfter5s: true|false` in the failed pixel result.
 Recovery never converts that FAIL to PASS. The failing and diagnostic JPEGs stay.
 C1 can fail intermittently if matchup OUT leaves a stale picture; its cause is
@@ -162,6 +166,23 @@ and cannot adapt the thresholds during acceptance. Measured scorebug change is
 scorebug-excluded presence rectangle contains only its static label, so its
 additional action comparison uses the calibrated eroded interior of the topmost
 layer-5 ticker. Presence/transparency and cross-channel regions are not relaxed.
+
+All fixed drawn assertions also require ≥95% of their pixels within ±20 per RGB
+component of committed calibration reference crops in `fixtures/test-shows/`.
+This includes C3 scorebug, C4 lower third, matchup steps 18/19, ticker steps 22/23,
+sponsor and timeout, plus the other fixed drawn samples. C2's running clock is
+not fixed, so it retains presence and change checks rather than a static reference.
+The scorebug's C3 digit and clock clusters have additional reference crops: a
+clock-only change with addPoints dropped must fail. The ticker's item-text region
+also has a reference beyond the exclusive label region. A mismatch prints
+`reference mismatch <graphic> at <checkpoint>: <pct>` and remains a FAIL.
+
+For the first mini run, if the only failures are `reference mismatch`, follow
+`SHOW.md`: run `/bin/bash RUN-SHOW-API.command --recalibrate-references` once in
+the kit folder and send Franky that results folder plus the original failure.
+This API-only diagnostic runs the same 30 steps and samples but writes only
+`reference-candidates` in results. Committed references are never overwritten;
+all non-reference checks remain required. It is not acceptance evidence.
 
 Every checkpoint requires both channels' NDI senders to be `sending` when a
 runtime is found. Finder runs also require the runtime to be found; no silent

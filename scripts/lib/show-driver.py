@@ -12,7 +12,7 @@ import tempfile
 import time
 import uuid
 
-from show_fixtures import package_zip
+from show_fixtures import FixtureFailure, package_zip
 
 _spec = importlib.util.spec_from_file_location("monitor_probe", Path(__file__).with_name("monitor-probe.py"))
 assert _spec is not None and _spec.loader is not None
@@ -264,7 +264,7 @@ def pixel_plan(state, ch, asserted=None):
         if region is None:
             covered.append(f"{name} covered by {', '.join(others)}")
             continue
-        if probe.area(region) < 200:
+        if probe.area(region) < json.loads(probe.REGION_FILE.read_text())["exclusiveMinimumArea"]:
             covered.append(f"{name}: too small")
             continue
         regions[name] = region
@@ -278,6 +278,53 @@ def change_region(name, regions):
         if name in actions:
             return tuple(actions[name]["region"])
     return regions[name]
+
+
+def reference_specs(label, ch):
+    settings = json.loads(probe.REGION_FILE.read_text())["references"]
+    prefix = f"{label}-ch{ch}-"
+    return [(key, key[len(prefix):].split("-", 1)[0], tuple(rect))
+            for key, rect in settings["crops"].items() if key.startswith(prefix)]
+
+
+def check_references(image, label, ch, regions, rules):
+    settings = json.loads(probe.REGION_FILE.read_text())["references"]
+    measured = {}
+    for key, name, rect in reference_specs(label, ch):
+        # Presence samples assert a subset, but references also bind the other fixed
+        # drawn content in that same picture. Never infer a pass from missing geometry.
+        if name not in regions or rules.get(name) != "drawn":
+            raise Failure(f"reference region unavailable for {name} at {label}")
+        if key.endswith("-exclusive") and rect != tuple(regions[name]):
+            raise Failure(f"reference exclusive region differs for {name} at {label}")
+        path = probe.REGION_FILE.parent / ("basketball-reference-" + key + ".png")
+        crop = probe.decode(path, (rect[2] - rect[0], rect[3] - rect[1]))
+        actual = probe.pixels(image, rect)
+        expected = [p for row in crop for p in row]
+        fraction = sum(probe.close(a, b, settings["tolerance"]) for a, b in zip(actual, expected)) / len(actual)
+        measured[key] = round(fraction, 6)
+        if fraction < settings["minimumMatch"]:
+            raise Failure(f"reference mismatch {name} at {label}: {fraction:.2%}")
+    return measured
+
+
+def save_reference_candidates(image, label, ch, out):
+    # Only diagnostic crops enter results. Committed files are always read-only.
+    import struct
+    import zlib
+    folder = out / "reference-candidates"
+    folder.mkdir(exist_ok=True)
+    for key, _, rect in reference_specs(label, ch):
+        rows = [row[rect[0]:rect[2]] for row in image[rect[1]:rect[3]]]
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        payload = b"".join(b"\x00" + bytes(c for pixel in row for c in pixel) for row in rows)
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0))
+        png += chunk(b"IDAT", zlib.compress(payload)) + chunk(b"IEND", b"")
+        (folder / ("basketball-reference-" + key + ".png")).write_bytes(png)
+
+
+RECALIBRATE_REFERENCES = False
 
 
 def channel_pixels(state, ch, image, baseline, previous=None, asserted=None, changes=None):
@@ -299,6 +346,8 @@ def channel_pixels(state, ch, image, baseline, previous=None, asserted=None, cha
 
 def settled_capture(api, state, ch, out, label, baseline, previous=None, asserted=None, changes=None, color=None):
     regions, _, _ = pixel_plan(state, ch, asserted)
+    for key, _, rect in reference_specs(label.removesuffix("-after5s"), ch):
+        regions["reference-" + key] = rect
     for name in changes or {}:
         regions[name + "Change"] = change_region(name, regions)
     if color:
@@ -316,8 +365,16 @@ def settled_capture(api, state, ch, out, label, baseline, previous=None, asserte
         probe.capture(api.port, api.token, ch, path)
         image = probe.decode(path)
         matches = {name: probe.baseline_fraction(image, before, box) for name, box in regions.items()}
-        if all(f >= .95 for f in matches.values()):
+        if all(f >= .99 for f in matches.values()):
+            reference_label = label.removesuffix("-after5s")
+            # Use the full state-derived region set to bind every fixed drawn graphic,
+            # even when this presence sample additionally singles out one graphic.
+            reference_regions, reference_rules, _ = pixel_plan(state, ch)
             result = channel_pixels(state, ch, image, baseline, previous, asserted, changes)
+            if not RECALIBRATE_REFERENCES:
+                result["referenceMatch"] = check_references(image, reference_label, ch, reference_regions, reference_rules)
+            elif not label.endswith("-after5s"):
+                save_reference_candidates(image, reference_label, ch, out)
             result["settleMatch"] = {k: round(v, 6) for k, v in matches.items()}
             result["settleIntervalMinimumSeconds"] = .5
             if color:
@@ -328,7 +385,7 @@ def settled_capture(api, state, ch, out, label, baseline, previous=None, asserte
                     raise Failure("homeColor positive/negative pixel control failed")
             return image, result
         if time.monotonic() >= deadline:
-            raise Failure("program pixels did not settle to 95% agreement in asserted regions")
+            raise Failure("program pixels did not settle to 99% agreement in asserted regions")
         before = image
 
 
@@ -391,8 +448,9 @@ def presence_samples(api, state, n, out, baseline):
 def home_color_control(api, expected, out, baseline, keyboard=None):
     settings = json.loads(probe.REGION_FILE.read_text())["homeColor"]
     rect, color = settings["region"], settings["value"]
-    if probe.area(rect) < 150:
-        raise Failure("homeColor calibration requires at least 150 pixels; recalibrate")
+    minimum_area = json.loads(probe.REGION_FILE.read_text())["homeColorMinimumArea"]
+    if probe.area(rect) < minimum_area:
+        raise Failure(f"homeColor calibration requires at least {minimum_area} pixels; recalibrate")
     item_path = f"/api/v1/rundown/items/{stable_id(10)}/data"
 
     def set_color(value):
@@ -454,7 +512,7 @@ def final_line(no_pixels):
 
 
 def main():
-    global STAGE
+    global STAGE, RECALIBRATE_REFERENCES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, help="otherwise discover engine.holder in --data-dir")
     parser.add_argument("--token")
@@ -467,7 +525,12 @@ def main():
     parser.add_argument("--keys", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--calibrate", action="store_true", help="diagnostic only; writes proposed regions in results")
+    parser.add_argument("--recalibrate-references", action="store_true",
+                        help="API diagnostic only; run show once and write reference candidates in results")
     a = parser.parse_args()
+    if a.recalibrate_references and (a.keys or a.no_pixels or a.calibrate or a.setup_only):
+        raise Failure("reference recalibration requires the API show with program pixels, not keys/setup/calibrate")
+    RECALIBRATE_REFERENCES = a.recalibrate_references
     if a.dry_run:
         expected = Expected()
         for n, (_, ops) in enumerate(STEPS, 1):
@@ -546,7 +609,8 @@ def main():
                 keys.evidence(out, CHECKPOINTS[n], a.data_dir)
             print(line, flush=True)
             lines.append(line)
-    result = final_line(a.no_pixels)
+    result = ("PASS diagnostic reference recalibration (not acceptance); review reference-candidates"
+              if a.recalibrate_references else final_line(a.no_pixels))
     print(result, flush=True)
     (out / "result.txt").write_text("\n".join(lines + [result]) + "\n")
 
@@ -559,7 +623,7 @@ def entrypoint():
         print(f"FAIL {STAGE}: interrupted; owned processes will be cleaned up", flush=True)
     except Exception as error:
         import show_keys
-        safe = isinstance(error, (Failure, probe.Failure, show_keys.OperatorFailure))
+        safe = isinstance(error, (Failure, probe.Failure, FixtureFailure, show_keys.OperatorFailure))
         detail = str(error) if safe else "acceptance could not complete (" + type(error).__name__ + ")"
         print(f"FAIL {STAGE}: {detail}", flush=True)
     return 1

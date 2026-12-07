@@ -8,6 +8,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from show_fixtures import FixtureFailure
+from show_keys import OperatorFailure
 import re
 import selectors
 import signal
@@ -30,6 +32,8 @@ PATHS = [
     "fixtures/test-shows/basketball-regions.json", "docs/test-shows/basketball-show.md",
 ] + ["fixtures/basketball-ograf-package/bball-" + name for name in
      ("sponsor-bug", "matchup", "scorebug", "lower-third", "ticker", "stat-card")]
+PATHS += ["fixtures/test-shows/basketball-reference-" + key + ".png" for key in
+          json.loads((ROOT / "fixtures/test-shows/basketball-regions.json").read_text())["references"]["crops"]]
 
 
 def load(name, path):
@@ -254,10 +258,14 @@ def main():
     global STAGE
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--keys", action="store_true")
+    p.add_argument("--recalibrate-references", action="store_true",
+                   help="API diagnostic only; write proposed reference crops to results")
     p.add_argument("--keep-logs", action="store_true", default=keep_logs_default())
     p.add_argument("--dry-run", action="store_true", help="exercise non-keystroke functions only")
     p.add_argument("--check-paths", type=Path, metavar="KIT")
     a = p.parse_args()
+    if a.keys and a.recalibrate_references:
+        raise KitFailure("reference recalibration is API-only; do not use the keys launcher")
     if a.check_paths:
         check_paths(a.check_paths)
         return
@@ -280,6 +288,10 @@ def main():
     session = subprocess.run(["launchctl", "managername"], capture_output=True, text=True, timeout=3).stdout.strip()
     if session != "Aqua":
         raise KitFailure("Double-click this file in Finder in the logged-in desktop (Aqua), not SSH")
+    if a.keys:
+        import show_keys
+        STAGE = "permission preflight"
+        show_keys.preflight_permissions()
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     mode = "keys" if a.keys else "api"
     # Literal host label: no real machine name in filenames or metadata.
@@ -318,6 +330,8 @@ def main():
                         "--data-dir", str(data), "--results", str(out), "--require-ndi"]
                 if a.keys:
                     args.append("--keys")
+                if a.recalibrate_references:
+                    args.append("--recalibrate-references")
                 STAGE = "show driver"
                 code = stream_driver(args, env, out, raw)
         finally:
@@ -350,16 +364,23 @@ def main():
             raise KitFailure("show acceptance did not pass; see the checkpoint log in results")
 
 
+def interrupt_signal(signum, frame):
+    raise KeyboardInterrupt
+
+
 def entrypoint():
+    handlers = {sig: signal.signal(sig, interrupt_signal) for sig in (signal.SIGHUP, signal.SIGTERM)}
     try:
         main()
         return 0
     except KeyboardInterrupt:
         print(f"FAIL {STAGE}: interrupted; owned app and engine cleanup requested", flush=True)
     except Exception as error:
-        detail = str(error) if isinstance(error, KitFailure) else "kit could not complete (" + type(error).__name__ + ")"
+        detail = str(error) if isinstance(error, (KitFailure, FixtureFailure, OperatorFailure)) else "kit could not complete (" + type(error).__name__ + ")"
         print(f"FAIL {STAGE}: {detail}", flush=True)
     finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
         if "--check-paths" not in sys.argv:
             print("DONE", flush=True)
     return 1

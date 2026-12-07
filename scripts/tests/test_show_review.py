@@ -88,7 +88,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_01_bare_hex_in_denylist_is_a_token_not_a_harmless_hash(self):
         secret = os.urandom(16).hex().encode()
-        self.assertIn((1, "token"), scanner.findings(secret, [secret]))
+        self.assertIn((1, "denylist"), scanner.findings(secret, [secret]))
         self.assertEqual(scanner.findings(secret, []), [])
         cleaned, _ = scanner.redact(secret, [secret])
         self.assertEqual(scanner.findings(cleaned, [secret]), [])
@@ -200,9 +200,9 @@ class ReviewTests(unittest.TestCase):
             self.assertIn("FAIL timed out after step 8", text)
 
     def test_05_permission_codes_focus_and_first_call_timeout(self):
-        for code, wanted in (("-1743", "Automation > Terminal > System Events"),
-                             ("1002", "Accessibility"), ("-25211", "Accessibility"),
-                             ("-1719", "Accessibility"), ("focus lost (-2700)", "window lost focus")):
+        for code, wanted in (("(-1743)", "Automation > Terminal > System Events"),
+                             ("(1002)", "Accessibility"), ("(-25211)", "Accessibility"),
+                             ("(-1719)", "Accessibility"), ("focus lost (-2700)", "window lost focus")):
             result = subprocess.CompletedProcess([], 1, "", "private " + code)
             with self.subTest(code=code), patch.object(keys.subprocess, "run", return_value=result):
                 with self.assertRaisesRegex(RuntimeError, wanted) as failure:
@@ -352,9 +352,9 @@ class ReviewTests(unittest.TestCase):
             png = Path(temp) / "window.png"
             # A non-empty PNG is not sufficient, nor is one of the wrong dimensions.
             png.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 480, 270))
-            with self.assertRaisesRegex(RuntimeError, "Screen Recording"):
+            with self.assertRaisesRegex(RuntimeError, "screenshot check failed"):
                 keys.verify_window_capture(png, {"id": 0, "width": 480, "height": 270})
-            with self.assertRaisesRegex(RuntimeError, "Screen Recording"):
+            with self.assertRaisesRegex(RuntimeError, "screenshot check failed"):
                 keys.verify_window_capture(png, {"id": 7, "width": 800, "height": 600})
             self.assertEqual(keys.verify_window_capture(png, {"id": 7, "width": 480, "height": 270}), (480, 270))
         for file in ("scripts/kit/SHOW.md", "docs/test-shows/basketball-show.md"):

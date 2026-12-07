@@ -153,6 +153,40 @@ stream timeout, settle/recovery, exception/interrupt cleanup and screenshot
 identity checks. The full native keyboard/NDI gate is still owed; the kit does
 not mask the intermittent C1 OUT-picture freeze or change product code.
 
+## F-2 re-review tightening (proposed amendment, 2026-12-07)
+
+Caleb via Rayleigh/franky required M1–M4, F1–F3 and N-a–N-d addressed without
+product renderer/engine edits. This supersedes the weaker settle/content checks
+in the proposed sections above.
+
+- Require ≥99% agreement per asserted, action and reference region before
+  judging. Retain presence/transparency rules and action deltas unchanged.
+- Commit lossless PNG crops of the calibration's real decoded JPEG samples for
+  every fixed drawn assertion. Require ≥95% pixels within ±20 RGB. C2's running
+  clock is excluded from static references. C3 additionally binds separate
+  home-score and clock clusters; ticker binds its item-text region as well as
+  the exclusive label. A frozen fade/blend or dropped score action must fail.
+- Add API-only `--recalibrate-references`: run the same show/samples once and
+  write crops only to results/reference-candidates. Never rewrite committed
+  references or call this acceptance. If the first mini run fails only on
+  reference mismatches, request one diagnostic run and send its folder to Franky
+  for the cross-host decision. No automatic threshold/reference adjustment.
+- Bind CoreGraphics preflight explicitly in JXA and cast its CF window list to
+  an object before unwrapping. Return distinct permission/window/error outcomes;
+  only a missing permission gets Screen Recording instructions. A missing owned
+  window stays a window failure, regardless of permission; success requires both.
+  Test the real JXA with PID 1 on macOS and require a window outcome.
+- Preflight Automation, Accessibility and Screen Recording before the keys app
+  launches. Check all grants and report one instruction per missing grant.
+  Request Screen Recording access once when absent so Terminal can be listed.
+  Do not send keys during preflight. Match AppleScript error codes with delimiters.
+- Route SIGHUP/SIGTERM through the existing KeyboardInterrupt cleanup and restore
+  prior handlers on exit. Test both signals against a real kit/driver subprocess.
+- Guard checkpoint/presence wiring with mocked-capture negative controls; mutate
+  each of the five reviewed hunks independently and require its regression red.
+  Area minima come from calibration; fixture inventory errors are curated; the
+  redundant bare-hex scan is removed without weakening literal denial.
+
 ## Alternatives rejected
 
 - Fixed greys / the plan's guessed boxes: fail on a real empty monitor or overlap.

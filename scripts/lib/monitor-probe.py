@@ -193,15 +193,15 @@ def capture(port, token, channel, path):
         ws.close()
 
 
-def bmp(path):
+def bmp(path, size=(480, 270)):
     data = Path(path).read_bytes()
     if data[:2] != b"BM":
         raise Failure("sips did not produce BMP")
     offset = struct.unpack_from("<I", data, 10)[0]
     width, height = struct.unpack_from("<ii", data, 18)
     bits, compression = struct.unpack_from("<HI", data, 28)
-    if width != 480 or abs(height) != 270 or bits not in (24, 32) or compression != 0:
-        raise Failure("unsupported monitor BMP (need 480x270 RGB)")
+    if (width, abs(height)) != tuple(size) or bits not in (24, 32) or compression != 0:
+        raise Failure("unsupported monitor/reference BMP dimensions or format")
     stride = ((width * bits + 31) // 32) * 4
     rows = []
     for y in range(abs(height)):
@@ -213,14 +213,14 @@ def bmp(path):
     return rows
 
 
-def decode(path):
+def decode(path, size=(480, 270)):
     with tempfile.TemporaryDirectory(prefix="monitor-probe-") as tmp:
         out = Path(tmp) / "frame.bmp"
         result = subprocess.run(["sips", "-s", "format", "bmp", str(path), "--out", str(out)],
                                 capture_output=True, timeout=10)
         if result.returncode:
             raise Failure("sips JPEG conversion failed")
-        return bmp(out)
+        return bmp(out, size)
 
 
 def area(rect):

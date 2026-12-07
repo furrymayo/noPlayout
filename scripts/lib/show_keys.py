@@ -39,9 +39,9 @@ def apple(source):
             raise OperatorFailure("Keyboard control timed out; answer the macOS permission prompt, then run again.") from None
         raise OperatorFailure("System Events timed out; keep the noPlayout window in front and run again.") from None
     if p.returncode:
-        if "-1743" in p.stderr:
+        if "(-1743)" in p.stderr:
             raise OperatorFailure("Keyboard control was refused. " + AUTOMATION)
-        if any(code in p.stderr for code in ("1002", "-1719", "-25211")):
+        if any(code in p.stderr for code in ("(1002)", "(-1719)", "(-25211)")):
             raise OperatorFailure("Keyboard control was refused. " + ACCESSIBILITY)
         if "focus lost" in p.stderr:
             raise OperatorFailure(LOST_FOCUS)
@@ -170,31 +170,85 @@ def process_tree(roots):
     return [r for r in rows if r["pid"] in owned]
 
 
+def screenshot_result(source, timeout=5):
+    try:
+        result = subprocess.run(["osascript", "-l", "JavaScript", "-e", source],
+                                capture_output=True, text=True, timeout=timeout)
+        if result.returncode:
+            raise ValueError("JXA error")
+        info = json.loads(result.stdout)
+        if info["outcome"] == "permission":
+            raise OperatorFailure("Screenshot permission was refused. " + SCREEN_RECORDING)
+        if info["outcome"] != "ok":
+            raise ValueError("window or bridge error")
+        return info
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        raise OperatorFailure("The screenshot check failed; keep the noPlayout window visible and run again.") from None
+
+
 def window_capture_info(bounds):
-    # CG's permission check and window list catch a desktop-only image even if
-    # screencapture exits zero. No titles or other applications enter evidence.
+    # Explicit binding and CF bridging: neither is automatic in JXA on current macOS.
+    # No window (including PID 1) is a window failure even without permission;
+    # a real matching window still requires permission before returning success.
     x, y, width, height = (int(v) for v in bounds.split(","))
     source = ('ObjC.import("CoreGraphics");\n'
-              'if (!$.CGPreflightScreenCaptureAccess()) throw new Error("permission");\n'
-              'const windows = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo(17, 0));\n'
+              'function check() { try {\n'
+              'ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);\n'
+              'const permitted = $.CGPreflightScreenCaptureAccess();\n'
+              'const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0)));\n'
               f'const w = windows.find(w => w.kCGWindowOwnerPID === {APP_PID} && '
               f'w.kCGWindowLayer === 0 && Math.abs(w.kCGWindowBounds.X - {x}) <= 2 && '
               f'Math.abs(w.kCGWindowBounds.Y - {y}) <= 2 && '
               f'Math.abs(w.kCGWindowBounds.Width - {width}) <= 2 && '
               f'Math.abs(w.kCGWindowBounds.Height - {height}) <= 2);\n'
-              'if (!w) throw new Error("window");\n'
-              'JSON.stringify({id:w.kCGWindowNumber,width:w.kCGWindowBounds.Width,height:w.kCGWindowBounds.Height});')
+              'if (!w) return {outcome:"window"};\n'
+              'if (!permitted) return {outcome:"permission"};\n'
+              'return {outcome:"ok",id:w.kCGWindowNumber,width:w.kCGWindowBounds.Width,height:w.kCGWindowBounds.Height};\n'
+              '} catch (_) { return {outcome:"error"}; } }\nJSON.stringify(check());')
+    info = screenshot_result(source)
     try:
-        result = subprocess.run(["osascript", "-l", "JavaScript", "-e", source],
-                                capture_output=True, text=True, timeout=5)
-        if result.returncode:
-            raise ValueError("not permitted or not visible")
-        info = json.loads(result.stdout)
         if info["id"] <= 0 or info["width"] <= 0 or info["height"] <= 0:
             raise ValueError("no window")
-        return info
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        raise OperatorFailure("Screenshot could not verify the noPlayout window. " + SCREEN_RECORDING) from None
+    except (ValueError, KeyError, TypeError):
+        raise OperatorFailure("The screenshot check failed; no valid noPlayout window was found.") from None
+    return info
+
+
+def preflight_permissions():
+    # Do not send keys or launch the show. Check each grant even if an earlier one failed.
+    failures = []
+    try:
+        apple('tell application "System Events" to get name')
+    except OperatorFailure as error:
+        failures.append(str(error))
+    # Query this client's Accessibility trust independently of System Events;
+    # an Automation refusal must not hide a second missing grant.
+    accessibility_source = ('ObjC.import("ApplicationServices");\n'
+                            'ObjC.bindFunction("AXIsProcessTrusted", ["bool", []]);\n'
+                            'JSON.stringify($.AXIsProcessTrusted());')
+    try:
+        result = subprocess.run(["osascript", "-l", "JavaScript", "-e", accessibility_source],
+                                capture_output=True, text=True, timeout=5)
+        if result.returncode or result.stdout.strip() not in ("true", "false"):
+            failures.append("Accessibility preflight failed; run the kit again from Terminal.")
+        elif result.stdout.strip() == "false":
+            failures.append("Keyboard control was refused. " + ACCESSIBILITY)
+    except (OSError, subprocess.SubprocessError):
+        failures.append("Accessibility preflight failed; run the kit again from Terminal.")
+    source = ('ObjC.import("CoreGraphics");\n'
+              'function check() { try {\n'
+              'ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);\n'
+              'ObjC.bindFunction("CGRequestScreenCaptureAccess", ["bool", []]);\n'
+              'if ($.CGPreflightScreenCaptureAccess()) return {outcome:"ok"};\n'
+              '$.CGRequestScreenCaptureAccess();\n'
+              'return {outcome:$.CGPreflightScreenCaptureAccess() ? "ok" : "permission"};\n'
+              '} catch (_) { return {outcome:"error"}; } }\nJSON.stringify(check());')
+    try:
+        screenshot_result(source, timeout=30)
+    except OperatorFailure as error:
+        failures.append(str(error))
+    if failures:
+        raise OperatorFailure("\n".join(dict.fromkeys(failures)))
 
 
 def verify_window_capture(png, info):
@@ -208,7 +262,7 @@ def verify_window_capture(png, info):
             raise ValueError("wrong window size")
         return size
     except (OSError, ValueError, KeyError, TypeError, struct.error):
-        raise OperatorFailure("Screenshot failed window identity/size verification. " + SCREEN_RECORDING) from None
+        raise OperatorFailure("The screenshot check failed window identity/size verification.") from None
 
 
 def evidence(out, label, data_dir):
@@ -227,7 +281,7 @@ def evidence(out, label, data_dir):
     result = subprocess.run(["screencapture", "-x", "-o", "-l" + str(info["id"]), str(png)],
                             capture_output=True, timeout=5)
     if result.returncode:
-        raise OperatorFailure("Screenshot failed. " + SCREEN_RECORDING)
+        raise OperatorFailure("The screenshot check failed during window capture; keep the app visible and run again.")
     size = verify_window_capture(png, info)
     (out / f"{label}-window.json").write_text(json.dumps({"verifiedWindowId": info["id"],
         "windowSize": [info["width"], info["height"]], "captureSize": size,
