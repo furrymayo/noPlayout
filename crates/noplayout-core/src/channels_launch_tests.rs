@@ -146,7 +146,7 @@ async fn isolated_launch_scenario() {
     let expected_format = r.manager.specs().await.unwrap()[0].format;
     assert_load_format(&r, 10, expected_format).await;
     if scenario == "format" {
-        // A restart retains the actor/journal, but new loads must use the new spec.
+        // ADR 0141: retained instances replay their load using the new page's format.
         let mut changed = r.manager.specs().await.unwrap().remove(0);
         changed.format = proto::Format {
             rate_num: 50,
@@ -159,13 +159,98 @@ async fn isolated_launch_scenario() {
         let old = live.iter().find(|i| i.layer == 10).unwrap();
         assert_eq!(
             old.render_characteristics,
-            crate::hostbus::state::render_characteristics(&expected_format),
-            "restart must not rewrite an existing instance's load identity"
+            crate::hostbus::state::render_characteristics(&changed.format),
+            "restart must replay an existing instance with the new page's format"
         );
     }
     if let Some(store) = store {
         store.close().await;
     }
+    r.stop().await;
+}
+
+/// A launch held after set_format lets an already-dispatched bus load land on the failed
+/// attempt. Rollback must rebuild that instance too, and persist the corrected format.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_format_restart_restores_old_characteristics_for_inflight_loads() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let mut original = r.spec("1");
+    original.format = proto::Format {
+        rate_num: 25,
+        rate_den: 1,
+        ..proto::Format::UHD2160P5994
+    };
+    r.manager.add(original.clone()).await.unwrap();
+    assert_load_format(&r, 10, original.format).await;
+    fs::rename(r.root.join("output"), r.root.join("output-real")).unwrap();
+    let wrapper = format!(
+        "#!/bin/sh\nif test \"$NOPLAYOUT_RATE\" = '50/1'; then\n touch '{root}/attempt-started'\n while test -f '{root}/hold-attempt'; do sleep 0.01; done\n exit 7\nfi\nexec '{root}/output-real' \"$@\"\n",
+        root = r.root.display(),
+    );
+    fs::write(r.root.join("hold-attempt"), "").unwrap();
+    fs::write(r.root.join("output"), wrapper).unwrap();
+    fs::set_permissions(r.root.join("output"), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut changed = original.clone();
+    changed.format = proto::Format {
+        rate_num: 50,
+        rate_den: 1,
+        ..proto::Format::HD1080P5994
+    };
+    let manager = r.manager.clone();
+    let attempted_format = changed.format;
+    let restart = tokio::spawn(async move { manager.restart(changed).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !r.root.join("attempt-started").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("failed launch reached the new format");
+    assert!(!r.manager.is_running("1"));
+    assert_load_format(&r, 12, attempted_format).await;
+    fs::remove_file(r.root.join("hold-attempt")).unwrap();
+    assert!(restart.await.unwrap().is_err());
+    assert_eq!(r.manager.specs().await.unwrap(), vec![original.clone()]);
+    assert!(r.manager.is_running("1"));
+    let mut page = r
+        .bus
+        .attach_page(
+            "1",
+            false,
+            crate::hostbus::wire::Register {
+                channel: "1".into(),
+                role: crate::hostbus::wire::Role::WebFill,
+                host_version: "0.0.1".into(),
+                last_seq: None,
+                inc: None,
+                token: None,
+            },
+        )
+        .await
+        .unwrap();
+    let crate::hostbus::wire::HostDown::Snapshot(snapshot) = page.recv().await.unwrap().unwrap()
+    else {
+        panic!("expected restored page snapshot");
+    };
+    assert_eq!(snapshot.layers.len(), 2);
+    for layer in &snapshot.layers {
+        assert_eq!(
+            layer.render_characteristics,
+            crate::hostbus::state::render_characteristics(&original.format)
+        );
+    }
+    let live = r
+        .wait_onair(|live| {
+            live.len() == 2
+                && live.iter().all(|i| {
+                    i.render_characteristics
+                        == crate::hostbus::state::render_characteristics(&original.format)
+                })
+        })
+        .await;
+    assert_eq!(live.len(), 2);
+    page.gone().await;
     r.stop().await;
 }
 

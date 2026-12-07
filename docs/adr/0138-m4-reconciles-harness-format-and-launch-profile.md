@@ -99,6 +99,14 @@ Main through `5f4c14d` (PRs #14, #16 and #15) is merged without rebasing.
   0133–0137 have no files on this integration branch and remain reserved for the UI branches.
   No dependency changes are introduced by this resolution.
 
+## M4-I4b correction — 2026-12-07
+
+[ADR 0141](0141-format-change-replays-with-current-characteristics.md) supersedes the
+M4-I4 retain-characteristics rule above: restart replay uses the current page's format,
+rollback rebinds every retained load to the old format, and playout dispatch checks the
+running gate. Program stats remain byte-identical to main; preview counters move to their
+own line in the same write. The other merge decisions and all timing policy remain unchanged.
+
 ## Rollback
 
 Revert the integration on the feature branch with a normal follow-up revert, never rewrite

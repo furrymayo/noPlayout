@@ -193,6 +193,56 @@ async fn bus_constructors_and_dynamic_channels_keep_distinct_formats() {
     }
 }
 
+/// ADR 0141: both program and cue loads are rebuilt for the page's current format;
+/// action history, origin, identity and load timestamps survive a restart and rollback.
+#[test]
+fn format_change_and_rollback_replay_current_characteristics_without_losing_history() {
+    use noplayout_proto::Format;
+    let old = Format {
+        rate_num: 25,
+        rate_den: 1,
+        ..Format::UHD2160P5994
+    };
+    let new = Format {
+        rate_num: 50,
+        rate_den: 1,
+        ..Format::HD1080P5994
+    };
+    let mut s = ChannelState::with_format("1", TimeSource::new(), &old);
+    load(&mut s, 10);
+    play(&mut s, 10);
+    s.dispatch(Command::Load {
+        layer: 11,
+        graphic_url: "/library/x/g.ograf.json".into(),
+        data: Some(json!({"cue": true})),
+        cued: true,
+    })
+    .unwrap();
+    let before = s.snapshot();
+    s.set_format(&new);
+    let changed = s.snapshot();
+    assert_eq!(
+        changed.layers[0].render_characteristics,
+        render_characteristics(&new)
+    );
+    assert_eq!(
+        changed.cued.as_ref().unwrap().render_characteristics,
+        render_characteristics(&new)
+    );
+    let mut retained = changed.layers[0].clone();
+    retained.render_characteristics = before.layers[0].render_characteristics.clone();
+    assert_eq!(retained, before.layers[0], "only characteristics change");
+    // A command already in flight can reach the bus while the launch is failing.
+    load(&mut s, 12);
+    s.set_format(&old);
+    let restored = s.snapshot();
+    assert_eq!(restored.layers.len(), 2);
+    for layer in restored.layers.iter().chain(restored.cued.iter()) {
+        assert_eq!(layer.render_characteristics, render_characteristics(&old));
+    }
+    assert_eq!(restored.layers[0].journal, before.layers[0].journal);
+}
+
 #[test]
 fn reversed_result_completion_commits_state_in_seq_order() {
     let mut s = ch();
@@ -630,12 +680,22 @@ fn onair_file_round_trips_and_drops_disposed_instances() {
         .1
         .log,
     );
+    let changed_format = noplayout_proto::Format::UHD2160P5994;
+    all.extend(t.set_format(&changed_format).log);
+    assert!(
+        t.set_format(&changed_format).log.is_empty(),
+        "same format is a no-op"
+    );
     for r in all {
         log.append(r);
     }
     drop(log);
     thread.join().unwrap();
     let back = onair::read(&path).unwrap();
+    assert_eq!(
+        back[0].render_characteristics,
+        render_characteristics(&changed_format)
+    );
     assert_eq!(back.len(), 1);
     assert_eq!(back[0].instance_id, d2.instance_id);
     assert_eq!(back[0].journal.len(), 2);

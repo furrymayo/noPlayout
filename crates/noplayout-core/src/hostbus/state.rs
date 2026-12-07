@@ -234,6 +234,12 @@ pub enum OnAirRecord {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<LoadOrigin>,
     },
+    /// A channel restart rebinds every retained load to the page's new format (ADR 0141).
+    /// Separate from Load so action history, checkpoints and identity are not reset on disk.
+    Format {
+        channel: String,
+        render_characteristics: Value,
+    },
     Action {
         channel: String,
         instance_id: String,
@@ -387,8 +393,8 @@ pub fn render_characteristics(format: &noplayout_proto::Format) -> Value {
     })
 }
 
-/// 1080p59.94: the characteristics of a channel built without a format ([`ChannelState::new`];
-/// per-channel formats arrive with Output Setup in M4).
+/// 1080p59.94: the characteristics of a channel built without a format ([`ChannelState::new`]).
+/// Dynamic channels start with their spec format; `set_format` covers restart/rollback (ADR 0138/0141).
 pub fn default_render_characteristics() -> Value {
     render_characteristics(&noplayout_proto::Format::HD1080P5994)
 }
@@ -441,10 +447,34 @@ impl ChannelState {
         }
     }
 
-    /// A restarted channel's format for future loads. Existing instances retain their
-    /// journalled characteristics, so their restore/snapshot identity is unchanged.
-    pub(crate) fn set_format(&mut self, format: &noplayout_proto::Format) {
-        self.render_characteristics = render_characteristics(format);
+    /// Before children start, rebind every retained load to the page's current format.
+    /// Replay still issues Load with the same identity/history; rollback rebinds again (ADR 0141).
+    pub(crate) fn set_format(&mut self, format: &noplayout_proto::Format) -> Out {
+        let characteristics = render_characteristics(format);
+        let mut out = Out::default();
+        if self.render_characteristics == characteristics
+            && self
+                .instances
+                .values()
+                .all(|i| i.render_characteristics == characteristics)
+        {
+            return out;
+        }
+        self.render_characteristics = characteristics.clone();
+        for inst in self.instances.values_mut() {
+            inst.render_characteristics = characteristics.clone();
+        }
+        // A load queued behind the promotion barrier must not restore the failed format.
+        for action in &mut self.backlog {
+            if action.method == Method::Load {
+                action.params["renderCharacteristics"] = characteristics.clone();
+            }
+        }
+        out.log.push(OnAirRecord::Format {
+            channel: self.channel.clone(),
+            render_characteristics: characteristics,
+        });
+        out
     }
 
     pub fn channel(&self) -> &str {

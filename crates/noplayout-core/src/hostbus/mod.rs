@@ -174,7 +174,7 @@ impl ChannelHandle {
     pub async fn set_slot_clock(&self, clock: Option<crate::time::SlotClock>) {
         let _ = self.tx.send(Msg::SlotClock(clock)).await;
     }
-    /// Update future loads before channel children start (ADR 0111 / 0138).
+    /// Rebind future and retained loads before channel children start (ADR 0141).
     pub(crate) async fn set_format(&self, format: noplayout_proto::Format) -> Result<(), BusError> {
         self.ask(|r| Msg::Format(format, r)).await
     }
@@ -630,7 +630,8 @@ impl Actor {
             }
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
             Msg::Format(format, reply) => {
-                self.state.set_format(&format);
+                let out = self.state.set_format(&format);
+                self.apply(out);
                 let _ = reply.send(());
             }
             Msg::SetOnAirLog(log, reply) => {

@@ -7,6 +7,60 @@ use crate::playout::*;
 use crate::show::{Edit, Target};
 use serde_json::json;
 
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_cued_item_does_not_dispatch_to_a_restarting_retained_channel() {
+    let rig = Rig::start(RigOptions::default()).await;
+    let item = rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    rig.handle.cue(item).await.unwrap();
+    rig.settle().await;
+    let seq = rig.last_seq("1").await;
+    rig.gate.stop("1");
+    rig.handle
+        .edit(Edit::Delete {
+            item_ids: vec![item],
+        })
+        .await
+        .unwrap();
+    rig.settle().await;
+    assert_eq!(
+        rig.last_seq("1").await,
+        seq,
+        "no edit side-effect dispatch during restart"
+    );
+    assert!(
+        rig.cued("1").await.is_some(),
+        "the retained bus was not mutated"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn deferred_live_update_does_not_dispatch_to_a_restarting_retained_channel() {
+    let rig = Rig::start(RigOptions::default()).await;
+    let item = rig
+        .add("Scorebug", &hash('a'), "1", 1, json!({"homeScore": 0}))
+        .await;
+    rig.handle
+        .take(Selector::Item { item_id: item })
+        .await
+        .unwrap();
+    rig.settle().await;
+    let seq = rig.last_seq("1").await;
+    rig.handle
+        .edit_data(item, "homeScore", Some(json!(1)))
+        .await
+        .unwrap();
+    // The lifecycle removes its running sender after the edit, before the timer dispatch.
+    rig.gate.stop("1");
+    tokio::time::sleep(LIVE_UPDATE_DEBOUNCE * 2).await;
+    rig.settle().await;
+    assert_eq!(
+        rig.last_seq("1").await,
+        seq,
+        "no timer dispatch during restart"
+    );
+    assert_eq!(rig.page("1").instance_on(1).unwrap().data["homeScore"], 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn live_update_debounces_and_merges_changed_keys_per_item() {
     let rig = Rig::start(RigOptions::default()).await;
