@@ -50,7 +50,7 @@ export function countersSince(now: number = Date.now()): number | null {
 export function resetCounters(now: number = Date.now()): void {
   const baselines: Record<string, CounterBaseline> = {};
   for (const ch of store.health?.channels ?? []) {
-    baselines[ch.id] = { dropped: ch.frames.dropped, duplicated: ch.frames.duplicated };
+    baselines[ch.id] = { dropped: ch.frames.dropped, duplicated: ch.frames.duplicated, restarts: ch.recovery?.restarts, failovers: ch.recovery?.failovers };
   }
   ring.baselines = baselines;
   ring.since = now;

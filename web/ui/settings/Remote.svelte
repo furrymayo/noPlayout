@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, call } from '../lib/api.ts';
-  import { copyText, lanAddresses } from '../lib/app.ts';
+  import { adoptRotatedToken, copyText, lanAddresses } from '../lib/app.ts';
   import { OTHER_PATHS } from '../lib/routes.ts';
   import { channelName, store } from '../lib/store.svelte.ts';
   import type { FieldError, RundownItem, Settings, TokenRotateResponse } from '../lib/types.ts';
@@ -38,6 +38,7 @@
       const response = await call<TokenRotateResponse>('tokenRotate');
       // Only this component owns the one-time result. Never toast/log it or put it in settings.
       store.engine.token = response.body.token;
+      adoptRotatedToken(response.body.token);
       key = response.body.token;
     } catch (e) { rotateError = e instanceof ApiError ? e.title : WE.ENGINE_NOT_ANSWERING; }
     finally { rotating = false; }

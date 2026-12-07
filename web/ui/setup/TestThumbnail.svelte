@@ -7,7 +7,7 @@
   import { wsOrigin } from '../lib/routes.ts';
   import { store } from '../lib/store.svelte.ts';
   import { MonitorClient, type Picture, PictureState } from '../monitor.ts';
-  import { setup as W } from '../wording/setup.ts';
+  import { monitorConnecting, monitorNoPicture, monitorNoPictureNote } from '../health.ts';
 
   interface Props {
     channelId: string;
@@ -18,16 +18,23 @@
   let canvas = $state<HTMLCanvasElement | null>(null);
   let picture = $state<Picture>('connecting');
 
+  let visible = $state(!document.hidden);
   onMount(() => {
+    const changed = () => { visible = !document.hidden; };
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  });
+  $effect(() => {
     const origin = store.engine.origin;
-    if (!origin || !canvas) return;
+    const token = store.engine.token;
+    if (!origin || !canvas || !visible) return;
     const ctx = canvas.getContext('2d');
     const state = new PictureState({ onChange: (s) => (picture = s), connectingMs: MONITOR_CONNECTING_MS });
     const client = new MonitorClient({
       origin: wsOrigin(origin),
       channel: channelId,
       source: 'program',
-      token: store.engine.token,
+      token,
       onFrame: async (jpeg) => {
         if (!ctx || !canvas) return;
         const bitmap = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }));
@@ -49,7 +56,7 @@
 <div class="thumb checkerboard" data-testid="thumbnail-{channelId}">
   <canvas bind:this={canvas} width="480" height="270"></canvas>
   {#if picture !== 'picture'}
-    <div class="overlay">{W.THUMBNAIL_CONNECTING(channelName)}</div>
+    <div class="overlay">{picture === 'no-picture' ? monitorNoPicture(channelName) : monitorConnecting(channelName)}{#if picture === 'no-picture'}<small>{monitorNoPictureNote(channelName)}</small>{/if}</div>
   {/if}
 </div>
 

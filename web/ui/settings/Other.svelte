@@ -6,6 +6,7 @@
   import { toast } from '../lib/ui.svelte.ts';
   import { NDI_SITE } from '../health.ts';
   import { openExternal } from '../links.ts';
+  import { setup as WSetup } from '../wording/setup.ts';
   import { settings as W } from '../wording/settings.ts';
   import NOTICE from '../../../NOTICE?raw';
   import Disclosure from './Disclosure.svelte';
@@ -37,7 +38,7 @@
     {#if store.health}<h3>{W.ABOUT_VERSION(store.health.engine.version)}</h3>{/if}
     <p>{W.ABOUT_OGRAF}</p><p>{W.ABOUT_CEF}</p>
     {#if store.health?.renderer.cef_version && store.health.renderer.chromium_version}<p>{W.ABOUT_CEF_VERSION(store.health.renderer.chromium_version, store.health.renderer.cef_version)}</p>{/if}
-    <p>{W.ABOUT_NDI} <button type="button" class="link ndi-link" onclick={() => openExternal(NDI_SITE)}>{'ndi.video ↗'}</button></p>
+    <p>{W.ABOUT_NDI} <button type="button" class="link ndi-link" onclick={() => openExternal(NDI_SITE)}>{WSetup.NDI_LINK}</button></p>
     <button type="button" onclick={() => licences = !licences}>{licences ? W.ABOUT_LICENCES_HIDE : W.ABOUT_LICENCES}</button>
     {#if licences}<pre>{NOTICE}</pre>{/if}
   {/if}

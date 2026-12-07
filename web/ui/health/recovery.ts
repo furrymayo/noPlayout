@@ -191,13 +191,13 @@ export function pageLagLine(pages: readonly PageLag[] | undefined): string | nul
 }
 
 /** The amber notes under the table (UI.md §6): long journals, checkpoints, quarantined actions. */
-export function recoveryNotes(rec: RecoveryHealth | undefined, rows: readonly RecoveryRow[], warnings: ReadonlyMap<string, string> = new Map(), formatTime: (utcMs: number) => string = clockTime): string[] {
+export function recoveryNotes(rec: RecoveryHealth | undefined, rows: readonly RecoveryRow[], warnings: ReadonlyMap<string, string> = new Map(), formatTime: (utcMs: number) => string = clockTime, useUncalibratedEstimate = true): string[] {
   if (!rec) return [];
   const notes: string[] = [];
   for (const row of rows) {
     const engineText = warnings.get(row.instanceId);
     if (engineText) notes.push(engineText.startsWith('▲') ? engineText : `▲ ${engineText}`);
-    else if (row.journalLen > JOURNAL_WARN) notes.push(W.JOURNAL_NOTE(row.graphicName, seconds(row.journalLen * MS_PER_ACTION), count(row.journalLen)));
+    else if (row.journalLen > JOURNAL_WARN) notes.push(useUncalibratedEstimate ? W.JOURNAL_NOTE(row.graphicName, seconds(row.journalLen * MS_PER_ACTION), count(row.journalLen)) : W.JOURNAL_COUNT_NOTE(row.graphicName, count(row.journalLen)));
     const i = rec.instances.find((x) => x.instanceId === row.instanceId);
     if (i?.checkpoint?.discardedAtUtcMs !== undefined) notes.push(W.CHECKPOINT_DISCARDED(row.graphicName, formatTime(i.checkpoint.discardedAtUtcMs)));
     if (i?.checkpoint?.overdueMs !== undefined) notes.push(W.CHECKPOINT_OVERDUE(row.graphicName, Math.round(i.checkpoint.overdueMs / 1000)));
@@ -217,6 +217,8 @@ export interface Tile {
 export interface CounterBaseline {
   dropped: number;
   duplicated: number;
+  restarts?: number;
+  failovers?: number;
 }
 
 const fpsText = (v: number): string => (Number.isFinite(v) ? (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/\.?0+$/, '')) : '0');
@@ -238,7 +240,9 @@ export function metricTiles(ch: ChannelHealthView, baseline: CounterBaseline = {
   if (paint) tiles.push({ key: 'renderTime', label: W.METRIC_RENDER_TIME, value: W.METRIC_MS(paint.avg.toFixed(1)), sub: W.METRIC_AVG_OF(paint.budget.toFixed(1)), amber: paint.avg > paint.budget });
   if (ch.memoryMb !== undefined) tiles.push({ key: 'memory', label: W.METRIC_MEMORY, value: W.METRIC_MB(Math.round(ch.memoryMb)), sub: W.METRIC_RENDERER, amber: false });
   const rec = ch.recovery;
-  if (rec?.restarts !== undefined) tiles.push({ key: 'restarts', label: W.METRIC_RESTARTS, value: String(rec.restarts), sub: rec.lastRecovered ? W.METRIC_LAST(formatTime(rec.lastRecovered.atUtcMs)) : W.METRIC_SINCE_RESET, amber: false });
-  if (rec?.failovers !== undefined) tiles.push({ key: 'failovers', label: W.METRIC_FAILOVERS, value: String(rec.failovers), sub: rec.lastFailover ? W.METRIC_LAST(formatTime(rec.lastFailover.atUtcMs)) : W.METRIC_SINCE_RESET, amber: rec.failovers > 0 });
+  const restarts = Math.max(0, (rec?.restarts ?? 0) - (baseline.restarts ?? 0));
+  const failovers = Math.max(0, (rec?.failovers ?? 0) - (baseline.failovers ?? 0));
+  if (rec?.restarts !== undefined) tiles.push({ key: 'restarts', label: W.METRIC_RESTARTS, value: String(restarts), sub: restarts && rec.lastRecovered ? W.METRIC_LAST(formatTime(rec.lastRecovered.atUtcMs)) : W.METRIC_SINCE_RESET, amber: false });
+  if (rec?.failovers !== undefined) tiles.push({ key: 'failovers', label: W.METRIC_FAILOVERS, value: String(failovers), sub: failovers && rec.lastFailover ? W.METRIC_LAST(formatTime(rec.lastFailover.atUtcMs)) : W.METRIC_SINCE_RESET, amber: failovers > 0 });
   return tiles;
 }

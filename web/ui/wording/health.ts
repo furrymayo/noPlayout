@@ -70,6 +70,8 @@ export const health = {
     `▲ "${action}" froze this graphic and was skipped. Both copies froze while running ${action}, so noPlayout brought ${graphic} back without it. Check the graphic before using that action again.`,
   CANT_DRAW: (channel: string, tries: number) =>
     `● ! ${channel}'s renderer can't draw (${tries} ${tries === 1 ? 'try' : 'tries'}). The output is holding its last frame; noPlayout keeps trying.`,
+  JOURNAL_COUNT_NOTE: (graphic: string, actions: string) => `▲ ${graphic} has ${actions} actions kept. Nothing is dropped; re-taking ${graphic} in a break resets this.`, // WORDING: Usopp to confirm (measured restore time unavailable)
+  RESTORE_ACTIONS: (actions: string) => `${actions} actions`, // WORDING: Usopp to confirm (no calibrated replay-time estimate on the wire)
   RESTORING: (channel: string) => `Renderer restarted, restoring ${channel}'s graphics…`, // WORDING: Usopp to confirm (UI.md §2.2 gives the monitor overlay "Renderer restarted, restoring graphics…")
 
   // Standby light texts (UI.md §2.9 table, strip column; the Recovery header reuses them).

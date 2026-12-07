@@ -88,6 +88,6 @@ export function pushEvents(ring: readonly HealthEvent[], events: readonly Health
 /** What the list shows: the engine's ring when present (newest first), else the session ring. */
 export function eventsToShow(health: HealthView | null, session: readonly HealthEvent[]): HealthEvent[] {
   const engine = health?.events;
-  if (engine && engine.length > 0) return [...engine].sort((a, b) => b.atUtcMs - a.atUtcMs).slice(0, RING_SIZE);
+  if (engine) return [...engine].sort((a, b) => b.atUtcMs - a.atUtcMs).slice(0, RING_SIZE);
   return [...session];
 }

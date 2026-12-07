@@ -13,6 +13,12 @@ export function inTauri(): boolean {
 // token is consumed once and scrubbed before any asynchronous session work starts.
 let devToken: string | null = null;
 
+/** D-054 rotation: keep the new browser-dev credential in memory across status polls. The
+ * desktop shell reads engine.token on its next poll (ADR 0136); never persist it here. */
+export function adoptRotatedToken(token: string): void {
+  if (!inTauri()) devToken = token;
+}
+
 export function devEngine(): { origin: string; token: string | null } {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
   const origin = env.VITE_NOPLAYOUT_ORIGIN ?? 'http://127.0.0.1:8686';
