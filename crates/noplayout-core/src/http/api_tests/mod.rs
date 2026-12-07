@@ -8,3 +8,4 @@ mod ograf;
 mod openapi;
 mod rig;
 mod routes;
+mod wire_fixtures;

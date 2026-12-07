@@ -1,0 +1,323 @@
+/* noPlayout design tokens: Direction A "Console", rev 2 (visual/design-tokens.md, locked,
+   Caleb 2026-11-27). Every value here is that file's; changes go through Usopp and Caleb. */
+
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./fonts/JetBrainsMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  /* Surfaces and text */
+  --bg: #0b0d10;
+  --surface-1: #12151a;
+  --surface-2: #181c22;
+  --surface-3: #20252c;
+  --border: #262b33;
+  --border-strong: #343a44;
+  --text: #e6e9ed;
+  --text-2: #a3acb7;
+  --text-3: #8e97a3;
+
+  /* Tally (broadcast convention) */
+  --tally-program: #e5332a;
+  --tally-program-ink: #ffffff;
+  --tally-program-tint: #2a1414;
+  --tally-preview: #22b35e;
+  --tally-preview-ink: #04140a;
+  --tally-preview-tint: #0f2418;
+
+  /* State: each colour means one thing; every state also has a glyph or a word */
+  --ok: #b8c2cc;
+  --warn: #f0a33a;
+  --warn-tint: #2a1f0e;
+  --error: #f0443a;
+  --error-tint: #2a1312;
+  --off: #7a838f;
+  --focus: #4c9aff;
+  --focus-ink: #06121f;
+
+  /* Buttons */
+  --take: #e9ecef;
+  --take-ink: #0b0d10;
+  --take-sub: rgba(0, 0, 0, 0.6);
+
+  /* Monitors */
+  --checker-a: #1a1d22;
+  --checker-b: #23272d;
+  --checker-size: 24px;
+  --key-black: #000000;
+
+  /* Type */
+  --font: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --size-take: 28px;
+  --size-transport-key: 20px;
+  --size-screen-title: 24px;
+  --size-wizard-question: 26px;
+  --size-panel-title: 20px;
+  --size-clock: 20px;
+  --size-take-id: 17px;
+  --size-target: 16px;
+  --size-row-name: 16px;
+  --size-body: 15px;
+  --size-input: 16px;
+  --size-small: 13px;
+  --size-transport-sub: 12.5px;
+  --size-label: 12px;
+  --size-label-small: 11px;
+  --size-chip: 12px;
+  --size-zone-box: 30px;
+  --size-zone-status: 14px;
+  --size-zone-name: 13.5px;
+  --size-zone-hint: 12.5px;
+  --tracking-label: 0.07em;
+  --tracking-chip: 0.06em;
+  --tracking-take: 0.04em;
+
+  /* Spacing, radii, sizes */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-dialog: 12px;
+  --topbar-height: 52px;
+  --transport-height: 112px;
+  --transport-key-height: 72px;
+  --take-min-width: 200px;
+  --takeid-zone-width: 280px;
+  --takeid-box-width: 84px;
+  --takeid-box-height: 64px;
+  --rundown-width: 400px;
+  --rundown-row-height: 38px;
+  --control-height: 32px;
+  --control-height-dialog: 44px;
+  --input-height: 38px;
+  --chip-height: 22px;
+  --glyph-size: 11px;
+  --glyph-size-error: 15px;
+  --monitor-header: 38px;
+  --monitor-footer: 30px;
+
+  /* Elevation: one shadow, for modal dialogs only */
+  --dialog-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --scrim: rgba(3, 4, 6, 0.72);
+  --transition: 120ms ease-out;
+
+  /* UI scale (Settings → General → Advanced) multiplies the type sizes through `zoom`. */
+  --ui-scale: 1;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--size-body);
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  zoom: var(--ui-scale);
+}
+
+/* Numbers that change or line up: tabular figures everywhere they appear (tokens "Type"). */
+.num,
+.tabular,
+time,
+input[type='number'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Caps label: RUNDOWN, ON AIR, CUE BY TAKE ID, table headers. */
+.label {
+  font-size: var(--size-label);
+  font-weight: 600;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Chip: ON AIR, PVW, CUED, MANUAL, VB. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: var(--chip-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  font-size: var(--size-chip);
+  font-weight: 700;
+  letter-spacing: var(--tracking-chip);
+  text-transform: uppercase;
+}
+
+/* Default button. */
+button,
+.button {
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-small);
+  cursor: pointer;
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
+}
+button:hover,
+.button:hover {
+  background: var(--surface-3);
+}
+button:focus-visible,
+.button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* Disabled: no opacity; dashed border, text-3 ink (6.2:1). */
+button:disabled,
+.button[aria-disabled='true'] {
+  background: var(--surface-1);
+  border-style: dashed;
+  color: var(--text-3);
+  cursor: default;
+}
+button.primary,
+.button.primary {
+  background: var(--focus);
+  border-color: var(--focus);
+  color: var(--focus-ink);
+}
+button.take,
+.button.take {
+  background: var(--take);
+  border-color: var(--take);
+  color: var(--take-ink);
+}
+button.link,
+.button.link {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+}
+button.quiet,
+.button.quiet {
+  border-color: transparent;
+  background: transparent;
+}
+
+input,
+select,
+textarea {
+  height: var(--input-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-input);
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+}
+
+/* Status lights: ● neutral, ▲ amber, ● red with "!", ○ off (tokens "State"). */
+.light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--glyph-size);
+  height: var(--glyph-size);
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+.light.ok {
+  background: var(--ok);
+}
+.light.warn {
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 10px solid var(--warn);
+  border-radius: 0;
+}
+.light.error {
+  width: var(--glyph-size-error);
+  height: var(--glyph-size-error);
+  background: var(--error);
+  color: #fff;
+}
+.light.off {
+  background: transparent;
+  border: 1.5px solid var(--off);
+}
+
+/* The `ndi.video ↗` link: text-3, 13 px, dotted underline. */
+.ndi-link {
+  color: var(--text-3);
+  font-size: var(--size-small);
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+}
+
+.checkerboard {
+  background-color: var(--checker-a);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: var(--checker-size) var(--checker-size);
+  background-position:
+    0 0,
+    calc(var(--checker-size) / 2) calc(var(--checker-size) / 2);
+}

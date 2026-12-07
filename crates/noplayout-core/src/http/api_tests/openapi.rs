@@ -126,11 +126,15 @@ async fn openapi_documents_every_route_and_the_router_serves_each_documented_one
 }
 
 /// Route/freshness guard only; field compatibility needs live response/schema tests too.
+/// The UI's route guard (`web/ui/lib/routes.test.ts`, ADR 0129) reads a committed copy of
+/// the document at `web/ui/lib/__fixtures__/openapi.json`, so a route the client spells
+/// that the engine no longer serves fails `npm test`. This test fails when that copy is
+/// stale; `NOPLAYOUT_WRITE_OPENAPI=1 cargo test -p noplayout-core openapi_snapshot` rewrites it.
 #[tokio::test(flavor = "multi_thread")]
 async fn openapi_snapshot_matches_the_committed_fixture() {
     let h = HttpRig::start().await;
     let doc = h.get("/api/openapi.json").await;
-    assert_eq!(doc.status, 200);
+    assert_eq!(doc.status, 200, "{doc:?}");
     let current = format!("{}\n", serde_json::to_string_pretty(&doc.body).unwrap());
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../web/ui/lib/__fixtures__/openapi.json");
