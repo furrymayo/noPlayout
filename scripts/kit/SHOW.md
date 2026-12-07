@@ -9,9 +9,10 @@ for `NOPLAYOUT Show Main` and `NOPLAYOUT Show Video Board`.
    Accessibility → Terminal, and Screen Recording → Terminal. Answer the macOS
    permission prompt on the first call; the kit waits up to 30 seconds for it.
    All three grants are checked before the app/show launches; missing grants each
-   get their own instruction. Screen Recording may need Terminal to request access
-   once before it appears in Settings; the preflight calls
-   `CGRequestScreenCaptureAccess` when that grant is missing.
+   get their own instruction. Accessibility requests the macOS prompt; use + to
+   add Terminal if it is not listed. Screen Recording may need Terminal to request
+   access once before it appears in Settings; choose Quit & Reopen if offered,
+   then double-click again. A newly shown prompt means not yet allowed, not refused.
 2. After it finishes with PASS followed by DONE, double-click
    `RUN-SHOW-API.command`. It runs the same show without sending keys.
 3. Keep both new `results/host-<UTC>-show-*` folders and tell Franky what you saw
@@ -49,18 +50,24 @@ Fixed drawn content also has committed PNG reference crops beside
 home-score and clock crops at C3; the ticker also checks its item-text region.
 The existing presence, transparency, action-change and color checks remain.
 All asserted/reference regions must first settle to at least 99% agreement
-between captures at least half a second apart. A stable animation freeze still
-fails the reference check.
+between captures at least half a second apart. Stable incomplete graphics that
+fall outside the reference tolerance fail; the current tolerance can accept a
+fade at about 86% drawn. The mini's first run will inform any later tightening.
 
-If the first mini run fails only on `reference mismatch`, run this once from
-Terminal in the kit folder (not the keys launcher), then send Franky the new
-results folder including `reference-candidates`:
+If the first mini run fails with `reference mismatch`, run this once from
+Terminal (not the keys launcher). First cd into the kit folder (drag it onto
+Terminal after typing `cd `, then press Return). Send Franky the new
+results folder including `reference-candidates` and its `match.json`:
 
     /bin/bash RUN-SHOW-API.command --recalibrate-references
 
 This API-only diagnostic runs the same show once and captures crops at the same
-samples. It does not overwrite committed references, relax other checks, or
-count as acceptance. Keep the original failed folder as well. Franky reviews
+samples. Its folder ends in `-show-api-recalibration` and session.json marks it
+as recalibration. The candidate folder's match.json records every crop's match
+percent and worst pixel delta against the committed reference. Content mismatches
+are recorded without stopping; an unusable empty-channel reference still fails.
+It does not overwrite committed references, relax other checks, or count as
+acceptance. Keep the original failed folder as well. Franky reviews
 cross-host differences before any reference change; do not copy candidates over
 the committed PNGs yourself.
 

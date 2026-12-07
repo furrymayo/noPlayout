@@ -167,7 +167,7 @@ class Tests(unittest.TestCase):
         import show_keys
         result = type("Result", (), {"returncode": 1, "stderr": "private detail (1002)", "stdout": ""})()
         with patch.object(show_keys.subprocess, "run", return_value=result):
-            with self.assertRaisesRegex(RuntimeError, "Allow Terminal once") as failure:
+            with self.assertRaisesRegex(RuntimeError, "not yet allowed") as failure:
                 show_keys.apple("ignored")
             self.assertNotIn("private detail", str(failure.exception))
 

@@ -22,9 +22,12 @@ Recording → Terminal. Answer the macOS permission prompt on the first System
 Events call (30-second allowance; later calls allow 5 seconds). The kit names
 Automation refusal, Accessibility refusal and lost focus separately; it never
 substitutes an API take. All three permissions are preflighted before launching
-the app/show, with one instruction per missing grant. Screen Recording may need
-Terminal to request access once before it is listed; the preflight requests it
-via `CGRequestScreenCaptureAccess`. Leave the keyboard and mouse alone while it runs.
+the app/show, with one instruction per missing grant. Accessibility requests
+its prompt with `AXIsProcessTrustedWithOptions`; use + to add Terminal if absent.
+Screen Recording requests access once via `CGRequestScreenCaptureAccess`;
+choose Quit & Reopen if macOS offers it, then double-click again. Missing grants
+are "not yet allowed", not a refusal while a new prompt is still open.
+Leave the keyboard and mouse alone while it runs.
 No TAKE, CLEAR LAYER or CLEAR ALL confirmation is expected.
 
 Standard layout, numpad mode OFF, `afterTakeSelectNext=false`. Digits are sent
@@ -167,22 +170,36 @@ scorebug-excluded presence rectangle contains only its static label, so its
 additional action comparison uses the calibrated eroded interior of the topmost
 layer-5 ticker. Presence/transparency and cross-channel regions are not relaxed.
 
-All fixed drawn assertions also require ≥95% of their pixels within ±20 per RGB
-component of committed calibration reference crops in `fixtures/test-shows/`.
+The exclusive label region is fixed, but the item text is composited over the
+scorebug: both ticker-item references were re-cut from deterministic show samples.
+At steps 22/23 the almost empty scorebug strip is not reference coverage.
+Each reference is compared with this run's own empty-channel baseline; ≥50%
+matching pixels fails with `reference cannot distinguish an empty channel`.
+
+All fixed drawn assertions with usable content also require ≥95% of their pixels
+within ±20 per RGB component of committed reference crops in `fixtures/test-shows/`.
 This includes C3 scorebug, C4 lower third, matchup steps 18/19, ticker steps 22/23,
 sponsor and timeout, plus the other fixed drawn samples. C2's running clock is
 not fixed, so it retains presence and change checks rather than a static reference.
 The scorebug's C3 digit and clock clusters have additional reference crops: a
 clock-only change with addPoints dropped must fail. The ticker's item-text region
 also has a reference beyond the exclusive label region. A mismatch prints
-`reference mismatch <graphic> at <checkpoint>: <pct>` and remains a FAIL.
+`reference mismatch <graphic> at <checkpoint> (<crop key>): <pct>` and remains a FAIL.
+At tolerance 20, the reference proves at least about 86 % drawn, not exact opacity.
+After the mini's first run or recalibration, measure mini-versus-committed agreement
+at tolerance 8. If every crop is ≥99.5%, decide whether to tighten to 8 with an ADR
+note. For now, minimum match stays 95% and tolerance stays 20.
 
-For the first mini run, if the only failures are `reference mismatch`, follow
+For the first mini run, if it fails with `reference mismatch`, follow
 `SHOW.md`: run `/bin/bash RUN-SHOW-API.command --recalibrate-references` once in
 the kit folder and send Franky that results folder plus the original failure.
 This API-only diagnostic runs the same 30 steps and samples but writes only
-`reference-candidates` in results. Committed references are never overwritten;
-all non-reference checks remain required. It is not acceptance evidence.
+`reference-candidates` in results, including `match.json` with each crop's match
+percent and worst pixel delta (the largest absolute RGB-component difference).
+Reference mismatches are recorded, not fatal, in this diagnostic; the empty-channel
+reference guard and all other checks still apply. The folder ends in
+`-show-api-recalibration` and `session.json` marks `recalibration: true`.
+Committed references are never overwritten. It is not acceptance evidence.
 
 Every checkpoint requires both channels' NDI senders to be `sending` when a
 runtime is found. Finder runs also require the runtime to be found; no silent

@@ -14,17 +14,22 @@ APP_PID = None
 DRY = False
 SENT = []
 FIRST_CALL = True
-AUTOMATION = ("Allow Terminal once in System Settings > Privacy & Security > Automation > Terminal > System Events, "
-              "then double-click RUN-SHOW-KEYS.command again.")
-ACCESSIBILITY = ("Allow Terminal once in System Settings > Privacy & Security > Accessibility, "
+# Kit wording spot: keep permission instructions together and plain.
+AUTOMATION = ("Keyboard control is not yet allowed. Allow Terminal in System Settings > Privacy & Security > "
+              "Automation > Terminal > System Events, then double-click RUN-SHOW-KEYS.command again.")
+ACCESSIBILITY = ("Keyboard control is not yet allowed. Allow Terminal in System Settings > Privacy & Security > "
+                 "Accessibility; use + to add Terminal if it is not listed, "
                  "then double-click RUN-SHOW-KEYS.command again.")
-SCREEN_RECORDING = ("Allow Terminal once in System Settings > Privacy & Security > Screen Recording, "
-                    "then double-click RUN-SHOW-KEYS.command again.")
+SCREEN_RECORDING = ("Screenshots are not yet allowed. Allow Terminal in System Settings > Privacy & Security > "
+                    "Screen Recording; choose Quit & Reopen if macOS offers it, then double-click again.")
 LOST_FOCUS = "The noPlayout window lost focus; keep hands off and run again."
 
 
 class OperatorFailure(RuntimeError):
     """Curated keyboard/screenshot failures; never AppleScript stderr."""
+    def __init__(self, message, *, outcome=None):
+        super().__init__(message)
+        self.outcome = outcome
 
 
 def apple(source):
@@ -40,9 +45,9 @@ def apple(source):
         raise OperatorFailure("System Events timed out; keep the noPlayout window in front and run again.") from None
     if p.returncode:
         if "(-1743)" in p.stderr:
-            raise OperatorFailure("Keyboard control was refused. " + AUTOMATION)
+            raise OperatorFailure(AUTOMATION)
         if any(code in p.stderr for code in ("(1002)", "(-1719)", "(-25211)")):
-            raise OperatorFailure("Keyboard control was refused. " + ACCESSIBILITY)
+            raise OperatorFailure(ACCESSIBILITY)
         if "focus lost" in p.stderr:
             raise OperatorFailure(LOST_FOCUS)
         raise OperatorFailure("System Events could not reach the noPlayout window; keep it in front and run again.")
@@ -171,19 +176,23 @@ def process_tree(roots):
 
 
 def screenshot_result(source, timeout=5):
+    outcome = "error"
     try:
         result = subprocess.run(["osascript", "-l", "JavaScript", "-e", source],
                                 capture_output=True, text=True, timeout=timeout)
         if result.returncode:
             raise ValueError("JXA error")
         info = json.loads(result.stdout)
-        if info["outcome"] == "permission":
-            raise OperatorFailure("Screenshot permission was refused. " + SCREEN_RECORDING)
-        if info["outcome"] != "ok":
+        if info["outcome"] in ("ok", "permission", "window", "error"):
+            outcome = info["outcome"]
+        if outcome == "permission":
+            raise OperatorFailure(SCREEN_RECORDING, outcome=outcome)
+        if outcome != "ok":
             raise ValueError("window or bridge error")
         return info
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        raise OperatorFailure("The screenshot check failed; keep the noPlayout window visible and run again.") from None
+        raise OperatorFailure("The screenshot check failed; keep the noPlayout window visible and run again.",
+                              outcome=outcome) from None
 
 
 def window_capture_info(bounds):
@@ -224,15 +233,14 @@ def preflight_permissions():
     # Query this client's Accessibility trust independently of System Events;
     # an Automation refusal must not hide a second missing grant.
     accessibility_source = ('ObjC.import("ApplicationServices");\n'
-                            'ObjC.bindFunction("AXIsProcessTrusted", ["bool", []]);\n'
-                            'JSON.stringify($.AXIsProcessTrusted());')
+                            'JSON.stringify($.AXIsProcessTrustedWithOptions($({AXTrustedCheckOptionPrompt:true})));')
     try:
         result = subprocess.run(["osascript", "-l", "JavaScript", "-e", accessibility_source],
                                 capture_output=True, text=True, timeout=5)
         if result.returncode or result.stdout.strip() not in ("true", "false"):
             failures.append("Accessibility preflight failed; run the kit again from Terminal.")
         elif result.stdout.strip() == "false":
-            failures.append("Keyboard control was refused. " + ACCESSIBILITY)
+            failures.append(ACCESSIBILITY)
     except (OSError, subprocess.SubprocessError):
         failures.append("Accessibility preflight failed; run the kit again from Terminal.")
     source = ('ObjC.import("CoreGraphics");\n'
@@ -276,14 +284,18 @@ def evidence(out, label, data_dir):
     import re
     if not re.fullmatch(r"-?\d+,-?\d+,\d+,\d+", bounds):
         raise OperatorFailure("could not determine noPlayout window bounds")
-    info = window_capture_info(bounds)
+    try:
+        info = window_capture_info(bounds)
+    except OperatorFailure as error:
+        (out / f"{label}-window.json").write_text(json.dumps({"outcome": error.outcome or "error"}) + "\n")
+        raise
     png = out / f"{label}-window.png"
     result = subprocess.run(["screencapture", "-x", "-o", "-l" + str(info["id"]), str(png)],
                             capture_output=True, timeout=5)
     if result.returncode:
         raise OperatorFailure("The screenshot check failed during window capture; keep the app visible and run again.")
     size = verify_window_capture(png, info)
-    (out / f"{label}-window.json").write_text(json.dumps({"verifiedWindowId": info["id"],
+    (out / f"{label}-window.json").write_text(json.dumps({"outcome": "ok", "verifiedWindowId": info["id"],
         "windowSize": [info["width"], info["height"]], "captureSize": size,
         "screenRecordingPreflight": True, "humanReview": "pending Usopp and privacy review"}, indent=2) + "\n")
     holder = (Path(data_dir) / "engine.holder").read_text().split()

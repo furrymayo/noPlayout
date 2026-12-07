@@ -287,7 +287,7 @@ def reference_specs(label, ch):
             for key, rect in settings["crops"].items() if key.startswith(prefix)]
 
 
-def check_references(image, label, ch, regions, rules):
+def check_references(image, label, ch, regions, rules, baseline, *, fail_on_mismatch=True, diagnostics=None):
     settings = json.loads(probe.REGION_FILE.read_text())["references"]
     measured = {}
     for key, name, rect in reference_specs(label, ch):
@@ -302,9 +302,18 @@ def check_references(image, label, ch, regions, rules):
         actual = probe.pixels(image, rect)
         expected = [p for row in crop for p in row]
         fraction = sum(probe.close(a, b, settings["tolerance"]) for a, b in zip(actual, expected)) / len(actual)
+        baseline_fraction = sum(probe.close(a, b, settings["tolerance"]) for a, b in
+                                zip(probe.pixels(baseline, rect), expected)) / len(expected)
+        if baseline_fraction >= .50:
+            raise Failure(f"reference cannot distinguish an empty channel: {key}")
         measured[key] = round(fraction, 6)
-        if fraction < settings["minimumMatch"]:
-            raise Failure(f"reference mismatch {name} at {label}: {fraction:.2%}")
+        if diagnostics is not None:
+            diagnostics[key] = {"matchPercent": round(fraction * 100, 6),
+                                "worstPixelDelta": max(abs(a - b) for p, q in zip(actual, expected) for a, b in zip(p, q)),
+                                "baselineMatchPercent": round(baseline_fraction * 100, 6),
+                                "meetsMinimum": fraction >= settings["minimumMatch"]}
+        if fail_on_mismatch and fraction < settings["minimumMatch"]:
+            raise Failure(f"reference mismatch {name} at {label} ({key}): {fraction:.2%}")
     return measured
 
 
@@ -371,10 +380,16 @@ def settled_capture(api, state, ch, out, label, baseline, previous=None, asserte
             # even when this presence sample additionally singles out one graphic.
             reference_regions, reference_rules, _ = pixel_plan(state, ch)
             result = channel_pixels(state, ch, image, baseline, previous, asserted, changes)
-            if not RECALIBRATE_REFERENCES:
-                result["referenceMatch"] = check_references(image, reference_label, ch, reference_regions, reference_rules)
-            elif not label.endswith("-after5s"):
+            diagnostics = {}
+            result["referenceMatch"] = check_references(image, reference_label, ch, reference_regions, reference_rules,
+                                                        baseline, fail_on_mismatch=not RECALIBRATE_REFERENCES,
+                                                        diagnostics=diagnostics)
+            if RECALIBRATE_REFERENCES and not label.endswith("-after5s"):
                 save_reference_candidates(image, reference_label, ch, out)
+                path = out / "reference-candidates/match.json"
+                combined = json.loads(path.read_text()) if path.exists() else {}
+                combined.update(diagnostics)
+                path.write_text(json.dumps(combined, indent=2) + "\n")
             result["settleMatch"] = {k: round(v, 6) for k, v in matches.items()}
             result["settleIntervalMinimumSeconds"] = .5
             if color:

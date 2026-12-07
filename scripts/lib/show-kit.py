@@ -293,11 +293,12 @@ def main():
         STAGE = "permission preflight"
         show_keys.preflight_permissions()
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    mode = "keys" if a.keys else "api"
+    mode = "keys" if a.keys else "api-recalibration" if a.recalibrate_references else "api"
     # Literal host label: no real machine name in filenames or metadata.
     out = ROOT / "results" / f"host-{stamp}-show-{mode}"
     out.mkdir(parents=True, exist_ok=False)
     metadata = {"kit": (ROOT / "VERSION").read_text().strip(), "session": session, "mode": mode,
+                "recalibration": a.recalibrate_references,
                 "keepLogs": a.keep_logs, "ndiHumanReview": "pending; record Studio Monitor observations separately"}
     (out / "session.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print("Show results: " + str(out), flush=True)
@@ -365,6 +366,15 @@ def main():
 
 
 def interrupt_signal(signum, frame):
+    # Cleanup is not re-entrant: another HUP/TERM must not interrupt stop()/killpg.
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_IGN)
+    if signum == signal.SIGHUP:
+        # A closed Terminal makes stdout/stderr raise EIO, including at Python exit.
+        # Progress/interruption is already written separately to log.txt by emit().
+        with open(os.devnull, "w") as sink:
+            os.dup2(sink.fileno(), 1)
+            os.dup2(sink.fileno(), 2)
     raise KeyboardInterrupt
 
 

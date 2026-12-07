@@ -194,7 +194,7 @@ class RereviewTests(unittest.TestCase):
                     with self.assertRaises(ProcessLookupError):
                         os.kill(child_pid, 0)
                     self.assertEqual(p.returncode, 1)
-                    self.assertIn("interrupted", output)
+                    self.assertIn("interrupted", Path(temp, "log.txt").read_text())
                     self.assertNotIn("Traceback", errors)
                 finally:
                     if p.poll() is None:
@@ -257,6 +257,10 @@ class RereviewTests(unittest.TestCase):
                 fixed = {name for name, rule in rules.items() if rule == "drawn"}
                 if n == 5:
                     fixed.discard("scorebug")  # Running clock is deliberately not a fixed picture.
+                if n in (22, 23):
+                    # Ticker occludes all but a nearly empty scorebug strip. Its
+                    # presence remains checked; that strip is not reference coverage.
+                    fixed.discard("scorebug")
                 self.assertEqual({name for _,name,_ in specs}, fixed, (label,ch))
                 for key, name, rect in specs:
                     if key.endswith("-exclusive"):

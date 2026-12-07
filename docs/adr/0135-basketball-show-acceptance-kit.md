@@ -187,6 +187,38 @@ in the proposed sections above.
   Area minima come from calibration; fixture inventory errors are curated; the
   redundant bare-hex scan is removed without weakening literal denial.
 
+## F-3 follow-ups before the mini (proposed amendment, 2026-12-07)
+
+Caleb via Rayleigh/franky required the review's F-1/F-3/F-4/F-5 and N-1–N-4;
+F-2 is documentation only pending the first mini measurement.
+
+- Re-cut both ticker-item PNGs from the deterministic show's decoded samples
+  (ticker over scorebug), rather than ticker-only calibration. Assert 100% locally.
+  Drop the two almost empty step-22/23 scorebug reference strips. Keep their
+  existing presence check; do not count those strips as reference coverage.
+- Compare every remaining reference with this run's own empty-channel baseline
+  at reference tolerance 20; a match ≥50% fails as unable to distinguish empty
+  air, including in recalibration. Keep minimum match 95% and tolerance 20.
+  These references prove at least about 86% drawn, not exact opacity. Measure
+  mini-versus-committed agreement at tolerance 8 after the first run; a change
+  requires ≥99.5% per crop and a later ADR note, not an automatic adjustment.
+- Diagnostic recalibration computes every reference comparison without failing
+  on content mismatch, keeping all other checks. Write per-crop match percent,
+  worst pixel delta (maximum absolute RGB-component difference), baseline match
+  percent and threshold verdict in `reference-candidates/match.json` beside the
+  crops. Mark session `recalibration: true`, mode `api-recalibration`, folder
+  suffix `-show-api-recalibration`. Tell the operator to cd into the kit first
+  and recalibrate when the first run fails with `reference mismatch`.
+- Prompt for Accessibility using `AXIsProcessTrustedWithOptions` with
+  `AXTrustedCheckOptionPrompt: true`. Missing permission messages say not yet
+  allowed; Accessibility explains adding Terminal with +, Screen Recording
+  explains Quit & Reopen. Keep these strings together in the kit wording spot.
+- On SIGHUP redirect stdout/stderr to `/dev/null` before raising the interrupt.
+  Ignore further HUP/TERM during cleanup, so neither a dead tty nor a second
+  signal can bypass child shutdown. Preserve interrupted progress in `log.txt`.
+- Reference mismatch text includes the exact crop key. Save JXA window/error
+  outcomes in checkpoint window JSON even on failure; never copy raw stderr.
+
 ## Alternatives rejected
 
 - Fixed greys / the plan's guessed boxes: fail on a real empty monitor or overlap.
