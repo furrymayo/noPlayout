@@ -836,7 +836,18 @@ export interface EngineStatus {
   port: number;
   health: Health | null;
   error: string | null;
-  /** The launch token; absent when attached to an engine the app did not start (GAP-E11/A1). */
+  /**
+   * The launch token for the engine's routes and sockets. D-054 (a): `<data>/engine.token` is
+   * persistent, so an app that attaches reads it too (GAP-E11/A1); absent only when the file
+   * could not be read.
+   */
   token?: string | null;
   dataDir?: string; // GAP-A1
+  /** The token file's path (never its value in Health, logs or diagnostics). */
+  tokenPath?: string; // GAP-E11
+}
+
+/** `POST /api/v1/token/rotate` (D-054 a, ADR 0136): the new token, returned once. */
+export interface TokenRotateResponse {
+  token: string;
 }

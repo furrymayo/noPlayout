@@ -172,6 +172,28 @@ anything on the mini or with real CEF pages; the Tauri webview's exact `Origin` 
 confirmed by package F before the UI round. Merged with R on `m4/integrate-1`: the RossTalk
 listener shares the API's playout slot (one `OnceLock<PlayoutHandle>` in the engine binary).
 
+**U0-web (UI foundation, `m4/u0-web`; ADRs 0128–0131):** the front-end contracts the three screen
+packages build on: `web/ui/lib/types.ts` (every wire shape from E's code, the §1.9 gap fields as
+optionals the UI shows nothing for until U0-engine ships them), `routes.ts` (the only place paths
+are spelled, guarded by a committed copy of `/api/openapi.json` that a Rust test keeps fresh and a
+vitest test checks; GAP-E4's route waits in `PENDING_ROUTES`), `api.ts` (one `call()`: launch /
+access token, `If-Match`, 202 as `accepted`, problems → `ApiError` by `kind`: held retried once,
+busy → the restore-prompt hook, Take ID 404, field paths), `store.svelte.ts` (Svelte 5 slices,
+frames applied in revision order, older revs dropped, coalesced refetches until GAP-E3),
+`events.ts` (reconnecting `/ws/events` client: ping 5 s, stale 10 s, `?since`, 503 probe),
+`hotkeys.ts` (chords in ADR 0115 order, the `KeyContext` gate, fixed Take ID rows, G1 (a) numpad
+table off by default), `tokens.css` from the locked tokens with bundled Inter and JetBrains Mono
+(OFL, NOTICE), the shell (hash routes, top bar with show menu / lights / engine states / ⚙ /
+clock, banners for degraded / newer / rejected, migrated toast, dialog and toast queues) and
+wording files with a snapshot for Usopp's card. Tests: 239 vitest cases incl. happy-dom mounts of
+the top bar and the banners (happy-dom 21.0.4 is the round's one new devDependency). **Not here:**
+the screens (U1–U3 replace the route stubs; today's Health panel stays reachable), the engine
+and app gaps (U0-engine: ADRs 0136, 0137; the persistent `engine.token` and `POST
+/api/v1/token/rotate` of D-054 are typed and pending here), the dev-origin browser loop until
+GAP-E10 merges. D-054 also reversed G9: no confirm on removing an on-air channel, and no key
+path (TAKE / OUT / CLEAR) opens a dialog (`web/ui/shell/keys.test.ts`).
+`TODO(M5)`: the ⋯ menu on the program monitor (background views, PNG still; GAP-M1/M2).
+
 Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
 acceptance runs are later packages. I1 does not complete M4.
 

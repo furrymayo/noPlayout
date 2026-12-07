@@ -62,12 +62,15 @@ export const ROUTES = {
 export type RouteKey = keyof typeof ROUTES;
 
 /**
- * Routes U0-engine adds (plan §1.9). The guard test asserts they are NOT yet in the snapshot:
- * when one appears there, move it into `ROUTES` and drop the `TODO`.
- * TODO(M4-U0-engine): GAP-E4.
+ * Routes U0-engine adds (plan §1.9; D-054 token rotation, common-ui item 4). The guard test
+ * asserts they are NOT yet in the snapshot: when one appears there, move it into `ROUTES` and
+ * drop the `TODO`.
+ * TODO(M4-U0-engine): GAP-E4, token rotation (ADR 0136).
  */
 export const PENDING_ROUTES = {
   rundownRenumberPreview: r('POST', '/api/v1/rundown/renumber/preview'),
+  /** Needs the current token; answers the new one once (U3's "Change access key…"). */
+  tokenRotate: r('POST', '/api/v1/token/rotate'),
 } as const satisfies Record<string, RouteTemplate>;
 
 /** Paths outside the OpenAPI document (OGraf Server API, monitor sockets, the docs page). */

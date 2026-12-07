@@ -122,3 +122,30 @@ async fn openapi_documents_every_route_and_the_router_serves_each_documented_one
     );
     assert!(docs.raw.contains("noPlayout API"));
 }
+
+/// The UI's route guard (`web/ui/lib/routes.test.ts`, ADR 0129) reads a committed copy of
+/// the document at `web/ui/lib/__fixtures__/openapi.json`, so a route the client spells
+/// that the engine no longer serves fails `npm test`. This test fails when that copy is
+/// stale; `NOPLAYOUT_WRITE_OPENAPI=1 cargo test -p noplayout-core openapi_snapshot` rewrites it.
+#[tokio::test(flavor = "multi_thread")]
+async fn openapi_snapshot_matches_the_committed_fixture() {
+    let h = HttpRig::start().await;
+    let doc = h.get("/api/openapi.json").await;
+    assert_eq!(doc.status, 200, "{doc:?}");
+    // Keys sort on the way through `Value`, so the file is byte-stable across runs.
+    let mut current = serde_json::to_string_pretty(&doc.body).unwrap();
+    current.push('\n');
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../web/ui/lib/__fixtures__/openapi.json");
+    if std::env::var_os("NOPLAYOUT_WRITE_OPENAPI").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &current).unwrap();
+        return;
+    }
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == current,
+        "web/ui/lib/__fixtures__/openapi.json is stale: run \
+         NOPLAYOUT_WRITE_OPENAPI=1 cargo test -p noplayout-core openapi_snapshot and commit it"
+    );
+}
