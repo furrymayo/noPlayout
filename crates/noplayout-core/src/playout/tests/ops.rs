@@ -336,6 +336,28 @@ async fn out_disposes_after_five_seconds_when_the_stop_never_resolves() {
     assert_eq!(rig.page("1").methods().last(), Some(&Method::Dispose));
 }
 
+#[tokio::test(start_paused = true)]
+async fn out_fallback_disposes_from_retained_bus_during_restart() {
+    let rig = Rig::start(RigOptions::default()).await;
+    let m = rig.add("Matchup", &hash('b'), "1", 2, json!({})).await;
+    rig.handle.cue(m).await.unwrap();
+    rig.handle.take(Selector::Selected).await.unwrap();
+    rig.settle().await;
+    rig.page("1").state().hold_stops = true;
+    rig.handle.out(None).await.unwrap();
+    rig.settle().await;
+    // Lifecycle has removed the running sender, but retains the bus for replay.
+    rig.gate.stop("1");
+    tokio::time::sleep(OUT_DISPOSE_FALLBACK * 2).await;
+    rig.settle().await;
+    assert!(
+        rig.on_layer("1", 2).await.is_none(),
+        "OUT'd instance must not survive on the retained bus and replay after restart"
+    );
+    rig.gate.stopped.lock().unwrap().remove("1");
+    assert!(rig.on_layer("1", 2).await.is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn clear_layer_and_clear_all_cut_at_once_and_leave_the_test_pattern() {
     let rig = Rig::start(RigOptions::default()).await;

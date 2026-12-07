@@ -8,7 +8,7 @@ use crate::show::{Edit, Target};
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn deleting_a_cued_item_does_not_dispatch_to_a_restarting_retained_channel() {
+async fn deleting_a_cued_item_disposes_from_a_restarting_retained_channel() {
     let rig = Rig::start(RigOptions::default()).await;
     let item = rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
     rig.handle.cue(item).await.unwrap();
@@ -24,12 +24,19 @@ async fn deleting_a_cued_item_does_not_dispatch_to_a_restarting_retained_channel
     rig.settle().await;
     assert_eq!(
         rig.last_seq("1").await,
-        seq,
-        "no edit side-effect dispatch during restart"
+        seq + 1,
+        "removal-only Dispose must reach the retained bus during restart"
+    );
+    assert!(rig.cued("1").await.is_none(), "deleted cue is gone");
+    rig.gate.stopped.lock().unwrap().remove("1");
+    assert!(
+        rig.cued("1").await.is_none(),
+        "the deleted item's cue must not return after restart"
     );
     assert!(
-        rig.cued("1").await.is_some(),
-        "the retained bus was not mutated"
+        rig.handle.snapshot().await.unwrap().channels["1"]
+            .cued
+            .is_none()
     );
 }
 

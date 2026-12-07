@@ -34,10 +34,12 @@ highest occupied number was 0140. No reserved number was reused.
    engine shutdown/cold recovery, not just the next renderer registration. Existing records
    remain readable; older binaries cannot read the new record kind. Do not downgrade an
    on-air journal containing these records without a separate migration/backup procedure.
-4. **Recheck the running gate at playout dispatch**, including edit side effects and delayed
-   completions that bypass the public operation checks. A retained bus is not proof of a
-   running channel. Commands already crossing the dispatch boundary remain journalled, and
-   decisions 1–3 correct their loads if they land during a restart or rollback.
+4. **Recheck the running gate for creation/advancement at playout dispatch**, including
+   edit side effects and delayed completions that bypass public operation checks. A retained
+   bus is not proof of a running channel: Load/Play/Next/Update remain gated. Removal-only
+   `Dispose` must still reach a retained bus while stopped, so OUT fallback and cue deletion
+   remove instances before restart can replay them. Commands already crossing the dispatch
+   boundary remain journalled, and decisions 1–3 correct their loads during restart/rollback.
 5. **Construct adds with the spec format.** `Manager::add` uses `add_channel_with_format`;
    launch's acknowledged setter still covers retained actors, restart and rollback.
 6. **Keep timing logs compatible.** The program's stats literal and arguments return exactly
@@ -52,9 +54,10 @@ highest occupied number was 0140. No reserved number was reused.
 - A held/failing HD50 output launch accepts an in-flight raw bus load; after rollback the
   restored page snapshot and disk journal both contain UHD25 characteristics for all instances.
   This was RED on the merge. Pure-state coverage includes the cue slot and unchanged history.
-- Deleting a cued item while its bus is retained but its channel is not running was RED
-  (a Dispose was dispatched), then GREEN (sequence unchanged). Deferred live-update coverage
-  is a pre-existing-behaviour control, GREEN before and after.
+- I6 review correction: the retained-bus OUT fallback probe and cue-deletion regression were
+  RED with the unconditional running gate, then GREEN with removal-only Dispose allowed.
+  Both assert the removed instance/cue stays absent after the running gate reopens. Deferred
+  live-update remains a control: advancement is still gated while restarting.
 - The scripts test formats the production Rust log literals against a synthetic fixture and
   applies the real s1a, d043 and pump-triggers regex definitions. It was RED on the merged
   stats suffix and prints MATCH for both main and M4 shapes after the fix. No regex is relaxed.

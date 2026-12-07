@@ -1480,12 +1480,13 @@ impl Actor {
         origin: Option<LoadOrigin>,
         purpose: Purpose,
     ) -> Result<ActionOutcome, PlayoutError> {
-        // A retained bus can outlive its processes. Recheck here too: edit side effects and
-        // delayed OUT completions do not all pass through the public operation checks.
+        // A retained bus can outlive its processes. Creation/advancement still needs a
+        // running channel, but removals must reach retained state so restart cannot replay
+        // an OUT'd graphic or a deleted cue. Internal completions bypass public checks.
         let handle = self
             .bus
             .channel(channel)
-            .filter(|_| self.gate.is_running(channel))
+            .filter(|_| matches!(cmd, Command::Dispose { .. }) || self.gate.is_running(channel))
             .ok_or_else(|| {
                 PlayoutError::not_found(wording::fill(
                     wording::CHANNEL_NOT_RUNNING,
