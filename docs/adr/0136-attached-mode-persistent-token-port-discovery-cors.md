@@ -26,6 +26,11 @@ keep working, and that rotation is an explicit user action.
    means an engine is already running: the app attaches to the holder's port instead and never
    stops that engine. `engine_status` carries `mode`, `port`, `dataDir`, `tokenPath`, `token`
    and the health document. This is in-process IPC to the app's own webview, never HTTP.
+   The main window is built before start/attach runs on a background thread; IPC status stays
+   responsive while startup waits. Exit cancels and joins startup before stopping any owned
+   child. In `mode: none`, every status / Check again re-reads the holder so an engine started
+   later is discovered; only matching Health PID establishes an attachment and clears the
+   previous startup error. A late-discovered engine is never stopped by the shell.
 2. **Persistent launch token (GAP-E11, D-054 (a)).** `noplayout_core::token::LaunchToken` owns
    the engine's launch token in `<data>/engine.token`: created once (temp file + fsync + rename,
    mode 0600 on unix, the per-user data directory's default ACL on Windows), read and reused on

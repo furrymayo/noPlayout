@@ -1,11 +1,10 @@
 //! Small, restricted OS bridges; all decisions are tested without opening OS applications.
-use crate::{engine::Engine, wording};
+use crate::{engine::EngineState, wording};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
 use tauri::Manager;
 
 const EXTERNAL_HOSTS: &[&str] = &["ndi.link", "ndi.video", "www.ndi.video", "ograf.ebu.io"];
@@ -47,7 +46,7 @@ fn run(mut command: Command, failure: &'static str) -> Result<(), String> {
 #[tauri::command]
 pub(super) async fn open_external(
     url: String,
-    state: tauri::State<'_, Mutex<Engine>>,
+    state: tauri::State<'_, EngineState>,
 ) -> Result<(), String> {
     let port = state
         .lock()
@@ -76,7 +75,7 @@ pub(super) async fn open_external(
 #[tauri::command]
 pub(super) async fn open_ndi_link(
     url: String,
-    state: tauri::State<'_, Mutex<Engine>>,
+    state: tauri::State<'_, EngineState>,
 ) -> Result<(), String> {
     open_external(url, state).await
 }
@@ -89,7 +88,7 @@ pub(super) fn reveal_target(data: &Path, path: &Path) -> Option<PathBuf> {
 #[tauri::command]
 pub(super) async fn reveal_path(
     path: String,
-    state: tauri::State<'_, Mutex<Engine>>,
+    state: tauri::State<'_, EngineState>,
 ) -> Result<(), String> {
     let data = state
         .lock()

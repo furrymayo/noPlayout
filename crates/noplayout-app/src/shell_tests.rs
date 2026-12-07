@@ -96,6 +96,78 @@ fn lan_addresses_filter_non_lan_and_duplicate_entries() {
 }
 
 #[test]
+fn none_mode_rereads_holder_and_attaches_only_to_matching_health() {
+    let data = std::env::temp_dir().join(format!("np-late-engine-{}", noplayout_core::new_token()));
+    std::fs::create_dir_all(&data).unwrap();
+    noplayout_core::token::LaunchToken::persistent(&data).unwrap();
+    let engine = Engine {
+        mode: Mode::None,
+        port: 0,
+        child: None,
+        data: data.clone(),
+        error: Some(wording::ENGINE_START_FAILED.into()),
+    };
+    assert_eq!(engine.status(None).port, 0);
+    let health = noplayout_core::health::HealthState::new().snapshot();
+    std::fs::write(
+        data.join("engine.holder"),
+        format!("pid {} port 8888\n", health.engine.pid),
+    )
+    .unwrap();
+    assert_eq!(
+        engine.status(None).port,
+        8888,
+        "Check again discovers an engine started later"
+    );
+    assert!(
+        engine.status(None).mode == Mode::None,
+        "the holder is only a hint"
+    );
+    let mut wrong = health.clone();
+    wrong.engine.pid += 1;
+    assert!(engine.status(Some(wrong)).mode == Mode::None);
+    let status = engine.status(Some(health));
+    assert!(status.mode == Mode::Attached);
+    assert!(
+        status.error.is_none(),
+        "a recovered engine clears the old startup failure"
+    );
+    std::fs::write(
+        data.join("engine.holder"),
+        format!("pid {} port 8889\n", std::process::id()),
+    )
+    .unwrap();
+    assert_eq!(
+        engine.status(None).port,
+        8889,
+        "every check re-reads discovery"
+    );
+    assert!(
+        engine.child.is_none(),
+        "never own an engine discovered later"
+    );
+    std::fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
+fn window_is_built_before_background_engine_start() {
+    let main = include_str!("main.rs");
+    let main = main.split("fn main() {").nth(1).unwrap();
+    let before_build = main
+        .split(".build(tauri::generate_context!())")
+        .next()
+        .unwrap();
+    assert!(
+        !before_build.contains("start_or_attach()"),
+        "startup cannot delay window creation"
+    );
+    assert!(
+        main.contains("RunEvent::Ready"),
+        "start/attach runs after the window exists"
+    );
+}
+
+#[test]
 fn engine_status_keeps_token_in_ipc_and_refreshes_after_rotation() {
     let data = std::env::temp_dir().join(format!("np-status-{}", noplayout_core::new_token()));
     std::fs::create_dir_all(&data).unwrap();

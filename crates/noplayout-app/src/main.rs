@@ -6,19 +6,19 @@ mod shell;
 mod shell_tests;
 mod wording;
 
-use engine::{Engine, EngineStatus, start_or_attach, stop};
+use engine::{BackgroundStartup, EngineState, EngineStatus, pending, stop};
 #[cfg(test)]
-use engine::{Mode, parse_holder};
+use engine::{Engine, Mode, parse_holder};
 use noplayout_core::client;
 #[cfg(test)]
 use shell::{external_url_allowed_at, reveal_target, usable_addresses, window_route};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{Manager, RunEvent};
+use tauri::RunEvent;
 
 /// Check again works for both spawned and attached shells; reread after a key rotation.
 #[tauri::command]
-async fn ndi_check_again(state: tauri::State<'_, Mutex<Engine>>) -> Result<(), String> {
+async fn ndi_check_again(state: tauri::State<'_, EngineState>) -> Result<(), String> {
     let (port, data) = {
         let e = state.lock().map_err(|_| wording::SHELL_UNAVAILABLE)?;
         (e.status(None).port, e.data.clone())
@@ -40,7 +40,7 @@ async fn ndi_check_again(state: tauri::State<'_, Mutex<Engine>>) -> Result<(), S
 }
 
 #[tauri::command]
-async fn engine_status(state: tauri::State<'_, Mutex<Engine>>) -> Result<EngineStatus, String> {
+async fn engine_status(state: tauri::State<'_, EngineState>) -> Result<EngineStatus, String> {
     let mut status = state
         .lock()
         .map_err(|_| wording::SHELL_UNAVAILABLE)?
@@ -53,7 +53,15 @@ async fn engine_status(state: tauri::State<'_, Mutex<Engine>>) -> Result<EngineS
     .map_err(|_| wording::ENGINE_NOT_READY.to_owned())?;
     match health {
         Ok(health) => {
-            status.health = Some(health);
+            let engine = state.lock().map_err(|_| wording::SHELL_UNAVAILABLE)?;
+            if engine.status(None).port == port {
+                status = engine.status(Some(health));
+            }
+            if status.health.is_none() {
+                status
+                    .error
+                    .get_or_insert_with(|| wording::ENGINE_NOT_READY.into());
+            }
         }
         Err(_) => {
             status
@@ -65,12 +73,10 @@ async fn engine_status(state: tauri::State<'_, Mutex<Engine>>) -> Result<EngineS
 }
 
 fn main() {
-    let engine = start_or_attach();
-    if let Some(e) = &engine.error {
-        eprintln!("noplayout-app: {e}");
-    }
+    // Resolve discovery paths only; never wait for the engine before building a window.
+    let engine = Arc::new(Mutex::new(pending()));
     let app = tauri::Builder::default()
-        .manage(Mutex::new(engine))
+        .manage(engine.clone())
         .invoke_handler(tauri::generate_handler![
             engine_status,
             ndi_check_again,
@@ -83,13 +89,17 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("the noPlayout window could not be created");
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event
-            && let Some(state) = handle.try_state::<Mutex<Engine>>()
-            && let Ok(mut engine) = state.lock()
-        {
-            stop(&mut engine);
+    let mut startup = None;
+    app.run(move |_handle, event| match event {
+        RunEvent::Ready => startup = BackgroundStartup::start(engine.clone()),
+        RunEvent::Exit => {
+            // Cancel/join first, so a startup racing Exit cannot publish an orphan child.
+            drop(startup.take());
+            if let Ok(mut engine) = engine.lock() {
+                stop(&mut engine);
+            }
         }
+        _ => {}
     });
 }
 
