@@ -313,6 +313,9 @@ pub struct RossTalkListener {
     /// Test seam: this many upcoming binds fail as if the port were in use.
     #[cfg(test)]
     bind_faults: std::sync::atomic::AtomicU32,
+    /// Test rig sockets acquired with port 0 and never released before startup.
+    #[cfg(test)]
+    prebound: Mutex<Option<Vec<(TcpListener, UdpSocket)>>>,
 }
 
 impl RossTalkListener {
@@ -329,7 +332,21 @@ impl RossTalkListener {
             failure: None,
             #[cfg(test)]
             bind_faults: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(test)]
+            prebound: Mutex::new(None),
         }
+    }
+
+    /// Install the rig's already-owned socket set without a free-port/rebind gap.
+    #[cfg(test)]
+    pub(super) fn use_prebound(&self, pairs: Vec<(TcpListener, UdpSocket)>) -> u16 {
+        let port = pairs[0].0.local_addr().unwrap().port();
+        for (tcp, udp) in &pairs {
+            assert_eq!(tcp.local_addr().unwrap().port(), port);
+            assert_eq!(udp.local_addr().unwrap().port(), port);
+        }
+        assert!(self.prebound.lock().unwrap().replace(pairs).is_none());
+        port
     }
 
     /// Make the next `n` binds fail with "port in use" (tests of the failure paths).
@@ -393,14 +410,21 @@ impl RossTalkListener {
         // Every socket or none: acquire the whole set before spawning anything, so a UDP or
         // `::1` failure never leaves a TCP or IPv4 listener behind.
         let mut pairs = Vec::new();
-        for addr in bind_addrs(scope, config.port) {
-            match bind_pair(addr).await {
-                Ok(pair) => pairs.push(pair),
-                Err((_, e)) if addr.is_ipv6() && ipv6_loopback_unavailable(&e) => {
-                    tracing::warn!(port = config.port, error = %e,
-                        "IPv6 loopback is not available; RossTalk this computer only binds IPv4 loopback");
+        #[cfg(test)]
+        if let Some(reserved) = self.prebound.lock().unwrap().take() {
+            assert_eq!(reserved[0].0.local_addr().unwrap().port(), config.port);
+            pairs = reserved;
+        }
+        if pairs.is_empty() {
+            for addr in bind_addrs(scope, config.port) {
+                match bind_pair(addr).await {
+                    Ok(pair) => pairs.push(pair),
+                    Err((_, e)) if addr.is_ipv6() && ipv6_loopback_unavailable(&e) => {
+                        tracing::warn!(port = config.port, error = %e,
+                            "IPv6 loopback is not available; RossTalk this computer only binds IPv4 loopback");
+                    }
+                    Err((what, e)) => return Err(plain(what, &e)),
                 }
-                Err((what, e)) => return Err(plain(what, &e)),
             }
         }
         let local = pairs

@@ -228,3 +228,12 @@ F-2 is documentation only pending the first mini measurement.
   would mask a bad oracle or stop checking the real rendering path.
 - API transport fallback when a key fails: would not prove keyboard operation.
 - New image/WebSocket libraries: unnecessary; standard library and macOS sips suffice.
+
+## M4-I5 combined observation contract — 2026-12-07
+
+ADR 0139's I5 amendment composes these kit fixes with the integration's fresh-frame
+and state-identity guard. Every capture discards the relay cache. Both images in
+the half-second/99% settled pair pass the same presence/change rules, followed by
+fixed-reference/color checks and a fresh playout-state comparison (journal length
+alone may advance). Failure diagnostics never turn a late recovery into a pass.
+All synthetic negative controls remain unit evidence, not mini acceptance.

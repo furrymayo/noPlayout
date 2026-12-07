@@ -22,6 +22,38 @@ async fn free_port() -> u16 {
         .port()
 }
 
+/// Reserve every socket before passing the actual listeners into the resource.
+/// Port 0 chooses TCP atomically; UDP/IPv6 collisions retry acquisition, never a test.
+async fn reserve_port(listener: &RossTalkListener, scope: Scope) -> u16 {
+    for _ in 0..100 {
+        let ip = if scope == Scope::Localhost {
+            Ipv4Addr::LOCALHOST
+        } else {
+            Ipv4Addr::UNSPECIFIED
+        };
+        let tcp = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        let udp = match UdpSocket::bind((ip, port)).await {
+            Ok(udp) => udp,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(e) => panic!("UDP reservation failed: {e}"),
+        };
+        let mut pairs = vec![(tcp, udp)];
+        if scope == Scope::Localhost {
+            let tcp = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await;
+            let udp = UdpSocket::bind((Ipv6Addr::LOCALHOST, port)).await;
+            match (tcp, udp) {
+                (Ok(tcp), Ok(udp)) => pairs.push((tcp, udp)),
+                (Err(e), _) | (_, Err(e)) if ipv6_loopback_unavailable(&e) => {}
+                (Err(e), _) | (_, Err(e)) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+                (Err(e), _) | (_, Err(e)) => panic!("IPv6 reservation failed: {e}"),
+            }
+        }
+        return listener.use_prebound(pairs);
+    }
+    panic!("could not reserve a complete RossTalk socket set");
+}
+
 /// A rig with items 12 (channel 1, layer 1), 13 (channel 1, layer 2) and 5 (channel 2,
 /// layer 1), plus a listening RossTalk listener on a free port.
 async fn listening_rig(scope: Scope) -> (Rig, RossTalkListener, SocketAddr) {
@@ -43,7 +75,7 @@ async fn listening_rig(scope: Scope) -> (Rig, RossTalkListener, SocketAddr) {
     let slot = Arc::new(OnceLock::new());
     slot.set(rig.handle.clone()).ok().unwrap();
     let mut listener = RossTalkListener::new(rig.health.clone(), slot);
-    let port = free_port().await;
+    let port = reserve_port(&listener, scope).await;
     let lease = listener
         .apply(
             RossTalk {
@@ -252,7 +284,7 @@ async fn commands_before_the_playout_actor_exists_are_dropped_not_crashed() {
     let health = HealthState::new();
     let slot: Arc<OnceLock<crate::playout::PlayoutHandle>> = Arc::new(OnceLock::new());
     let mut listener = RossTalkListener::new(health.clone(), slot.clone());
-    let port = free_port().await;
+    let port = reserve_port(&listener, Scope::Anyone).await;
     let lease = listener
         .apply(
             RossTalk {

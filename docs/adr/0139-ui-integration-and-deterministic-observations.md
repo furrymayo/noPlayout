@@ -3,7 +3,7 @@
 - Status: proposed (accepted when Caleb approves the PR)
 - Date: 2026-12-07
 - Deciders: franky, card t_d0d66944, M4-I3
-- Related: ADRs 0128–0138; common-ui items 9, 10 and 14; D-054
+- Related: ADRs 0128–0138, 0140; common-ui items 9, 10 and 14; D-054
 
 ## Context
 
@@ -69,3 +69,30 @@ name list, launch profile, immutable graphic bytes or dependency is changed.
 Real-process functional gates do not replace the reference mini's NDI/keyboard
 runs, timing acceptance, or Usopp's native visual review. Rollback is first-parent
 reverts of the integration merges and the following integration-fix commit.
+
+## M4-I5 integration amendment — 2026-12-07
+
+- Main's pump ADR retains 0132; the UI schema-form ADR is 0140. I4's dated
+  ADR 0138 reconciliation remains authoritative for timing/harness code.
+- Compose A's engine-owned `takeSeq` and held status with B's selected-id/channel
+  pair pin comparison, ordered transport chain, data flush and centralized glyph.
+  The late-response regression uses genuinely concurrent callers; a separate
+  mounted key test proves keyboard OUT cannot overtake a pending TAKE.
+- F's fixed-content references and half-second, 99% settle refine decision 6:
+  every capture discards its initial relay cache, BOTH fresh settled images must
+  meet the same state-derived pixel rules, and the final channel occupancy/step/
+  identity must still match (journal growth alone is allowed). Attempt summaries
+  remain in frame-sync JSON. Diagnostic five-second recovery never changes FAIL
+  to PASS. Keep the three-second sample budget, reference thresholds and all five
+  stale/wrong/transient/state negative controls. No engine/frame-path change.
+- Three I3 intermittent failures are rig races, not established product defects:
+  RossTalk released a free-port probe before acquiring its socket set; the HTTP
+  suggestion test re-bound an advisory port after its successful probe had been
+  released; the events test sampled rev before asynchronous SaveDone. The rigs
+  now pass owned sockets through cfg(test) acquisition seams, observe and retain
+  actual suggestion sockets until repair, and wait on Saved before the upgrade.
+  The public suggestion still releases its sockets immediately. Apply/startup/
+  repair status checks, TCP cap/closure assertions and exact events revisions
+  stay intact; the sibling IPv6 suggestion test uses the same ownership rule.
+  No sleep, retry of a failed assertion, serialized suite or weaker predicate is
+  substituted for the requested 30 full-suite repetitions.

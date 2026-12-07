@@ -180,7 +180,20 @@ async fn connect_gets_snapshot_health_and_settings_then_live_tally_with_take_ids
 async fn since_current_skips_the_snapshot_and_a_stale_since_gets_one() {
     let h = HttpRig::start().await;
     h.rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
-    let rev = h.rig.handle.snapshot().await.unwrap().rev;
+    // SaveNow starts a write; only Saved is the actor's SaveDone barrier.
+    // Otherwise autosave can advance rev after sampling it but before upgrade.
+    h.rig.handle.save_now().await.unwrap();
+    let rev = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let snapshot = h.rig.handle.snapshot().await.unwrap();
+            if snapshot.autosave.state == crate::playout::AutosaveState::Saved {
+                break snapshot.rev;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the real show save completed before the current-since upgrade");
     let mut ws = connect(&h, &format!("?since={rev}")).await;
     let first = next_frame(&mut ws).await;
     assert_eq!(

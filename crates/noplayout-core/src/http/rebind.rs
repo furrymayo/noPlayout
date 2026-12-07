@@ -34,6 +34,9 @@ pub struct RebindableServer {
     status: watch::Sender<ListenerStatus>,
     /// Health's remote-control counters (GAP-H5), fed by every gate this server binds.
     remote: Option<Arc<crate::health::RemoteStats>>,
+    /// Opt-in rig ownership of a successful suggestion until the repaired apply.
+    #[cfg(test)]
+    reserved_suggestion: Option<std::sync::Mutex<Vec<tokio::net::TcpListener>>>,
 }
 
 /// The public listener as Health reports it (`listener`, ADR 0125 §8). `Failed` is the
@@ -74,20 +77,26 @@ const SUGGEST_PROBE_SPAN: u16 = 200;
 /// at once, never kept. `None` when nothing within the span binds. "This computer only" probes
 /// both loopback sides, as the real bind does (`localhost_set`; R-E finding 11).
 pub async fn suggest_port(config: &Server) -> Option<u16> {
+    suggested_listeners(config).await.map(|(port, _)| port)
+}
+
+/// Keep ownership until the caller has observed the successful probe. Production
+/// drops it immediately; the test rig can transfer it without an unreserved gap.
+async fn suggested_listeners(config: &Server) -> Option<(u16, Vec<tokio::net::TcpListener>)> {
     let mut port = config.port;
     for _ in 0..SUGGEST_PROBE_SPAN {
         port = port.checked_add(1)?;
-        let ok = if local(config.scope) {
+        let listeners = if local(config.scope) {
             let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await;
             let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await;
-            localhost_set(v4, v6).is_ok()
+            localhost_set(v4, v6)
         } else {
             tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
                 .await
-                .is_ok()
+                .map(|listener| vec![listener])
         };
-        if ok {
-            return Some(port);
+        if let Ok(listeners) = listeners {
+            return Some((port, listeners));
         }
     }
     None
@@ -143,6 +152,8 @@ impl RebindableServer {
                 token,
                 status: watch::channel(ListenerStatus::Starting).0,
                 remote: None,
+                #[cfg(test)]
+                reserved_suggestion: None,
             },
             RouterPublisher(tx),
         )
@@ -195,7 +206,17 @@ impl RebindableServer {
                 // Startup: keep running without a public listener; the operator fixes the port
                 // through the private origin. Health names the reason and a free port.
                 tracing::error!(port = config.port, reason = %e.message, "public listener not started; the engine runs without it");
+                #[cfg(not(test))]
                 let suggested = suggest_port(&config).await;
+                #[cfg(test)]
+                let suggested = if let Some(held) = &self.reserved_suggestion {
+                    suggested_listeners(&config).await.map(|(port, listeners)| {
+                        *held.lock().unwrap() = listeners;
+                        port
+                    })
+                } else {
+                    suggest_port(&config).await
+                };
                 self.publish_status(Some((config, e.message.clone(), suggested)));
                 return Ok(ListenerApplied {
                     previous: Previous::Unbound,
@@ -290,6 +311,31 @@ impl RebindableServer {
         }
         self.publish_status(None);
     }
+    // Acquire the whole set before spawning anything: an IPv6 failure never leaks IPv4.
+    async fn acquire_listeners(
+        &self,
+        config: &Server,
+    ) -> std::io::Result<Vec<tokio::net::TcpListener>> {
+        #[cfg(test)]
+        if let Some(held) = &self.reserved_suggestion {
+            let mut held = held.lock().unwrap();
+            if held
+                .first()
+                .is_some_and(|l| l.local_addr().unwrap().port() == config.port)
+            {
+                return Ok(std::mem::take(&mut *held));
+            }
+        }
+        if local(config.scope) {
+            let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port)).await;
+            let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, config.port)).await;
+            localhost_set(v4, v6)
+        } else {
+            tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, config.port))
+                .await
+                .map(|listener| vec![listener])
+        }
+    }
     async fn bind(&self, config: Server) -> Result<Bound, StepError> {
         let plain = |e: &std::io::Error| {
             tracing::error!(port = config.port, error = %e, "HTTP listener bind failed");
@@ -299,18 +345,10 @@ impl RebindableServer {
                 "Couldn't start the remote control listener.".into()
             })
         };
-        // Acquire the whole set before spawning anything: an IPv6 failure never leaks IPv4.
-        let listeners = if local(config.scope) {
-            let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port)).await;
-            let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, config.port)).await;
-            localhost_set(v4, v6).map_err(|e| plain(&e))?
-        } else {
-            vec![
-                tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, config.port))
-                    .await
-                    .map_err(|e| plain(&e))?,
-            ]
-        };
+        let listeners = self
+            .acquire_listeners(&config)
+            .await
+            .map_err(|e| plain(&e))?;
         let policy = Arc::new(RwLock::new(config.clone()));
         let mut tasks = Vec::new();
         for listener in listeners {
@@ -1018,6 +1056,7 @@ mod tests {
             .unwrap();
         let port = holder.local_addr().unwrap().port();
         let (mut server, publisher) = RebindableServer::new();
+        server.reserved_suggestion = Some(std::sync::Mutex::new(Vec::new()));
         let status = server.status();
         assert_eq!(*status.borrow(), ListenerStatus::Starting);
         let config = Server {
@@ -1047,10 +1086,16 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert!(suggested > port);
-        // Probed, not bound: the suggestion is still free.
-        let probe = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, suggested)).await;
-        assert!(probe.is_ok());
-        drop(probe);
+        // Observe the real successful probe while its sockets are still owned.
+        // Production releases an advisory suggestion immediately; a later rebind
+        // cannot assert past availability under parallel port-0 test load.
+        {
+            let probe = server.reserved_suggestion.as_ref().unwrap().lock().unwrap();
+            assert!(!probe.is_empty());
+            for listener in probe.iter() {
+                assert_eq!(listener.local_addr().unwrap().port(), suggested);
+            }
+        }
         server.commit(lease);
         // After startup the router is published: the same failure is refused as a step and the
         // status keeps naming the failure (nothing else is bound).
@@ -1457,16 +1502,13 @@ mod tests {
             scope: Scope::Localhost,
             access_token: None,
         };
-        let suggested = suggest_port(&config).await.expect("a free port");
+        let (suggested, listeners) = suggested_listeners(&config).await.expect("a free port");
         assert_ne!(suggested, taken, "suggested a port whose ::1 side is held");
         assert!(suggested > taken - 1);
-        let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, suggested)).await;
-        let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, suggested)).await;
-        assert!(
-            v4.is_ok() && v6.is_ok(),
-            "the suggestion binds on both sides"
-        );
-        drop((v4, v6, holder));
+        let addresses: Vec<_> = listeners.iter().map(|l| l.local_addr().unwrap()).collect();
+        assert!(addresses.contains(&SocketAddr::from((Ipv4Addr::LOCALHOST, suggested))));
+        assert!(addresses.contains(&SocketAddr::from((Ipv6Addr::LOCALHOST, suggested))));
+        drop((listeners, holder));
     }
 
     /// R1-4: "This computer only" survives a host without IPv6.

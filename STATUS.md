@@ -4,6 +4,20 @@
 
 ## M4 (in progress)
 
+**M4-I5 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
+are integrated with main's timing/harness resolutions retained. Settings-driven
+multi-channel playout, RossTalk/control APIs, the composed operator UI and both
+30-step kit launchers are built; engine `takeSeq` targeting, pinned tabs,
+held-status feedback and data-before-TAKE coexist. The UI schema ADR is **0140**;
+**0132** remains main's pump ADR. Test rigs now own port-0 sockets through handoff,
+retain actual successful suggestion probes, and await SaveDone before sampling a
+current event revision. Final-head gates and 30 loaded core repetitions are
+reported separately, not assumed here. Mini acceptance still needs the two-channel
+NDI API and keyboard shows with noComms running, native focus/screenshots and
+Caleb/Usopp picture/privacy review, plus applicable reference timing/recovery
+checks. The historical persistent api-5 C1 mismatch remains unattributed; local
+monitor-only runs do not close it or M4. Independent Claude review is still owed.
+
 Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
 controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:
 settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`), multi-channel engine
