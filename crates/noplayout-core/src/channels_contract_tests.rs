@@ -81,11 +81,19 @@ async fn restart_keeps_persisted_onair_entries_and_passes_new_rate_to_output() {
     .unwrap();
     s.format = crate::channelspec::FORMATS[1].1;
     r.manager.restart(s.clone()).await.unwrap();
-    let after = crate::hostbus::onair::read(&file).unwrap();
+    let after = r
+        .wait_onair(|live| {
+            live.len() == before.len()
+                && live[0].render_characteristics
+                    == crate::hostbus::state::render_characteristics(&s.format)
+                && live[0].journal[0].1.is_some()
+        })
+        .await;
     assert_eq!(after.len(), before.len());
     // Retiring the old authority resolves unanswered actions as 504 (ADR 0062).
-    // That appends a result; it must never replace the original action or occupancy.
+    // ADR 0141 changes only characteristics; the original action and occupancy survive.
     let mut expected = before.clone();
+    expected[0].render_characteristics = crate::hostbus::state::render_characteristics(&s.format);
     assert_eq!(after[0].journal[0].1.as_ref().unwrap().status_code, 504);
     expected[0].journal[0].1 = after[0].journal[0].1.clone();
     assert_eq!(after, expected);
