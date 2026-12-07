@@ -150,6 +150,18 @@ describe('MonitorClient', () => {
     expect(sockets).toHaveLength(2);
   });
 
+  it('ignores late state, close and binary messages from a retired socket', async () => {
+    const seen: number[] = [];
+    const { client, sockets, timers, noSignal } = start(() => { seen.push(1); });
+    const retired = sockets[0]!;
+    retired.onclose?.(); timers[0]!();
+    retired.onmessage?.({ data: NO_SIGNAL });
+    retired.onmessage?.({ data: new ArrayBuffer(1) });
+    retired.onclose?.();
+    await tick(); expect(seen).toEqual([]); expect(noSignal).toEqual([]); expect(timers).toHaveLength(1);
+    client.close(); sockets[1]!.onmessage?.({ data: new ArrayBuffer(1) }); await tick(); expect(seen).toEqual([]);
+  });
+
   it('still answers "next" when drawing fails, so the stream never stalls', async () => {
     const { client, sockets } = start(() => {
       throw new Error('decode failed');

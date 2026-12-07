@@ -94,13 +94,15 @@ export class MonitorClient {
     socket.onmessage = ({ data }) => void this.receive(socket, data);
     socket.onerror = () => {};
     socket.onclose = () => {
-      if (this.socket === socket) this.socket = undefined;
+      if (this.closed || this.socket !== socket) return;
+      this.socket = undefined;
       this.o.onDisconnected?.();
       this.scheduleRetry();
     };
   }
 
   private async receive(socket: MonitorSocket, data: unknown): Promise<void> {
+    if (this.closed || this.socket !== socket) return;
     if (typeof data === 'string') {
       if (data.trim() === NO_SIGNAL) {
         this.o.onNoSignal();
@@ -114,6 +116,7 @@ export class MonitorClient {
     if (data instanceof ArrayBuffer) bytes = data;
     else if (typeof Blob !== 'undefined' && data instanceof Blob) bytes = await data.arrayBuffer();
     else return;
+    if (this.closed || this.socket !== socket) return;
     this.frames++;
     try {
       await this.o.onFrame(bytes);

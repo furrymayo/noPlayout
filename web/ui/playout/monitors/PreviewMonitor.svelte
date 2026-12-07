@@ -40,10 +40,11 @@
     return null;
   });
 
-  async function draw(jpeg: ArrayBuffer): Promise<void> {
+  async function draw(jpeg: ArrayBuffer, active: () => boolean): Promise<void> {
     if (!canvas) return;
     const bitmap = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }));
     try {
+      if (!active() || !canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
@@ -59,12 +60,15 @@
 
   onMount(() =>
     whileVisible(() => {
+      let active = true;
+      previewState = null;
+      hasFrame = false;
       const client = new MonitorClient({
         origin,
         channel: channelId,
         source: 'preview',
         token,
-        onFrame: draw,
+        onFrame: (jpeg) => draw(jpeg, () => active),
         onNoSignal: () => {},
         onState: (s) => {
           previewState = s;
@@ -74,7 +78,7 @@
           hasFrame = false;
         },
       });
-      return () => client.close();
+      return () => { active = false; client.close(); };
     }),
   );
 </script>

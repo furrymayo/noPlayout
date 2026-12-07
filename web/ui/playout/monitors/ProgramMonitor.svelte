@@ -44,10 +44,11 @@
   let canvas = $state<HTMLCanvasElement | null>(null);
   let picture = $state<Picture>('connecting');
 
-  async function draw(jpeg: ArrayBuffer): Promise<void> {
+  async function draw(jpeg: ArrayBuffer, active: () => boolean): Promise<void> {
     if (!canvas) return;
     const bitmap = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }));
     try {
+      if (!active() || !canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
@@ -62,6 +63,8 @@
 
   onMount(() =>
     whileVisible(() => {
+      let active = true;
+      picture = 'connecting';
       const state = new PictureState({
         onChange: (s) => {
           picture = s;
@@ -73,13 +76,14 @@
         channel: channelId,
         token,
         onFrame: async (jpeg) => {
-          await draw(jpeg);
-          state.frame();
+          await draw(jpeg, () => active);
+          if (active) state.frame();
         },
         onNoSignal: () => state.noSignal(),
         onDisconnected: () => state.disconnected(),
       });
       return () => {
+        active = false;
         client.close();
         state.close();
       };
@@ -95,9 +99,9 @@
   </header>
   <div class="frame checkerboard" class:empty={picture !== 'picture'}>
     <canvas bind:this={canvas} width="480" height="270" class:hidden={picture !== 'picture'}></canvas>
-    {#if picture === 'connecting'}
+    {#if !overlay && picture === 'connecting'}
       <div class="overlay">{monitorConnecting(channelName)}</div>
-    {:else if picture === 'no-picture'}
+    {:else if !overlay && picture === 'no-picture'}
       <div class="overlay">
         <div>{monitorNoPicture(channelName)}</div>
         <div class="note">{monitorNoPictureNote(channelName)}</div>
