@@ -523,8 +523,8 @@ impl Manager {
     async fn launch(&self, spec: ChannelSpec) -> Result<Running, ChannelOpError> {
         let c = &self.context;
         // Registration belongs to add; restarts reuse the owned actor and its journal.
-        // ADR 0111 / 0138: future loads use this spec's format, including after a restart
-        // or rollback. Existing instances keep their journalled render characteristics.
+        // ADR 0141: future and retained loads use this page's format, including rollback.
+        // The bus acknowledges the change and journals it before any child can register.
         if let Some(ch) = c.bus.channel(&spec.id) {
             ch.set_format(spec.format).await.map_err(|e| {
                 ChannelOpError::new(
@@ -683,7 +683,7 @@ impl Manager {
         let id = s.id.clone();
         let retained = self.owned.contains(&id);
         if !retained {
-            if !self.context.bus.add_channel(&id) {
+            if !self.context.bus.add_channel_with_format(&id, s.format) {
                 return Err(ChannelOpError::new(
                     ChannelOpErrorKind::Conflict,
                     &s.name,

@@ -157,6 +157,14 @@ pub fn read(path: &Path) -> std::io::Result<Vec<RestoredInstance>> {
                     },
                 );
             }
+            OnAirRecord::Format {
+                channel,
+                render_characteristics,
+            } => {
+                for i in live.values_mut().filter(|i| i.channel == channel) {
+                    i.render_characteristics = render_characteristics.clone();
+                }
+            }
             OnAirRecord::Action {
                 instance_id,
                 generation,

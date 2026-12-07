@@ -1429,12 +1429,18 @@ impl Actor {
         origin: Option<LoadOrigin>,
         purpose: Purpose,
     ) -> Result<ActionOutcome, PlayoutError> {
-        let handle = self.bus.channel(channel).ok_or_else(|| {
-            PlayoutError::not_found(wording::fill(
-                wording::CHANNEL_NOT_RUNNING,
-                &[("n", channel)],
-            ))
-        })?;
+        // A retained bus can outlive its processes. Recheck here too: edit side effects and
+        // delayed OUT completions do not all pass through the public operation checks.
+        let handle = self
+            .bus
+            .channel(channel)
+            .filter(|_| self.gate.is_running(channel))
+            .ok_or_else(|| {
+                PlayoutError::not_found(wording::fill(
+                    wording::CHANNEL_NOT_RUNNING,
+                    &[("n", channel)],
+                ))
+            })?;
         #[cfg(test)]
         if self.fail_dispatch.as_deref() == Some(channel) {
             return Err(PlayoutError::failed(wording::CHANNEL_NOT_ANSWERING));

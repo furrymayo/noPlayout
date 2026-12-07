@@ -1038,11 +1038,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             last_stats = Instant::now();
             // One write(2): the engine's tracing lines share this stderr (see
             // noplayout-output's `late::whole_line`); `eprintln!` would let one land mid-line.
-            let line = format!(
+            let mut line = format!(
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
                  (late max {} us this second, collapsed {}), pump max {} us, pumps deferred {} forced {}, \
-                 late lines suppressed {}, preview paints {} skipped {} sent {} last {} ms ago @{}\n\
+                 late lines suppressed {} @{}\n\
                  noplayout-renderer: pump triggers ({} {}): {} (pumps/spins of {} us or more since start), \
                  hint round-up {}, spin lines suppressed {} @{}\n",
                 cef.shared.paints.load(Ordering::Relaxed),
@@ -1057,10 +1057,6 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 due.pumps_deferred.load(Ordering::Relaxed),
                 due.pumps_forced.load(Ordering::Relaxed),
                 late_lines.as_mut().map_or(0, LateLines::take_suppressed),
-                preview_shared.paints.load(Ordering::Relaxed),
-                preview_shared.skipped.load(Ordering::Relaxed),
-                preview_shared.sent.load(Ordering::Relaxed),
-                preview_shared.ms_since_paint(),
                 utc_ms(),
                 opts.slot,
                 if active.load(Ordering::Relaxed) {
@@ -1074,6 +1070,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 spin_lines.take_suppressed(),
                 utc_ms(),
             );
+            if preview_browser.is_some() {
+                line.push_str(&format!(
+                    "noplayout-renderer: preview stats: paints {} skipped {} sent {} last {} ms ago @{}\n",
+                    preview_shared.paints.load(Ordering::Relaxed),
+                    preview_shared.skipped.load(Ordering::Relaxed),
+                    preview_shared.sent.load(Ordering::Relaxed),
+                    preview_shared.ms_since_paint(),
+                    utc_ms(),
+                ));
+            }
             let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
         }
         if cef.has_program() {
