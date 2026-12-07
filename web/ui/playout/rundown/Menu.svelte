@@ -1,6 +1,12 @@
 <script lang="ts">
   // A row's ⋯ / right-click menu (UI.md §2.2): a popup at a point, closed by a click outside
   // or Esc. Items are `{id, label, hint?}`; `separator: true` draws a rule.
+  import { onMount } from 'svelte';
+  import { holdModal } from '../../lib/ui.svelte.ts';
+
+  // A popup owns Escape, digits and transport keys until dismissed.
+  onMount(holdModal);
+
   export interface MenuItem {
     id: string;
     label?: string;

@@ -10,16 +10,20 @@
   interface Props {
     offer: RestoreOffer;
     channelName: (id: string) => string;
-    onanswer: (accept: boolean) => void;
+    onanswer: (accept: boolean) => void | Promise<void>;
   }
   let { offer, channelName, onanswer }: Props = $props();
 
   let answered = $state(false);
 
-  function answer(accept: boolean) {
+  async function answer(accept: boolean) {
     if (answered) return;
     answered = true;
-    onanswer(accept);
+    try {
+      await onanswer(accept);
+    } finally {
+      answered = false;
+    }
   }
 </script>
 

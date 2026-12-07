@@ -6,7 +6,7 @@
   // `shellActions.key` (ADR-D); the Take ID entry machine, the transport derivations and the
   // rundown rows are pure modules fed from the store. The restore prompt sits over all of it.
   import type { Snippet } from 'svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { registerShellAction } from '../lib/actions.svelte.ts';
   import { call } from '../lib/api.ts';
   import { DEFAULT_BINDINGS, type Resolved, isFieldElement } from '../lib/hotkeys.ts';
@@ -87,6 +87,9 @@
   const slot = $derived<PlayoutSlot>({ channel: view.channel, selectedId });
 
   let zone = $state<entry.EntryState>(entry.initial());
+  // A request acknowledgement is not tally: show “cued” only once both have arrived.
+  let pendingCue = $state<{ number: number; itemId: ItemId; accepted: boolean } | null>(null);
+  let cueSerial = 0;
   const zoneView = $derived(entry.view(zone, lookup));
   let typing = $state(false);
   let picker = $state(false);
@@ -103,11 +106,17 @@
     followSelection(item?.target.channelId ?? null);
   });
   $effect(() => {
-    if (!view.channel && ids.length) view.channel = ids[0] ?? null;
+    if (!view.channel || !ids.includes(view.channel)) view.channel = ids[0] ?? null;
+  });
+  $effect(() => {
+    if (pendingCue?.accepted && selectedId === pendingCue.itemId) {
+      zone = { status: 'cued', digits: '', cued: pendingCue.number };
+      pendingCue = null;
+    }
   });
   $effect(() => {
     const item = selectedId && doc ? doc.items.find((i) => i.id === selectedId) : null;
-    if (zone.status === 'cued' && item && item.takeId !== zone.cued) zone = entry.initial();
+    if (zone.status === 'cued' && item?.takeId !== zone.cued) zone = entry.initial();
   });
 
   // ---- restore prompt (UI.md §2.6): from the snapshot, or the `busy` hook refetches the offer ----
@@ -133,7 +142,7 @@
       if (notes.length) toast(W.RESTORE_PARTIAL, { tone: 'error', lines: notes, ms: 0 });
     } catch (e) {
       act.report(e);
-      if (store.playout) delete store.playout.restoreOffer;
+      // Keep the offer on a refused/failed request so the operator can retry.
     } finally {
       answering = false;
     }
@@ -147,10 +156,27 @@
     return { by: 'layer', channel: t.channel, layer: t.layer };
   }
 
+  function cancelPendingCue() {
+    cueSerial += 1;
+    pendingCue = null;
+  }
+
   async function cueByNumber(n: number, take: boolean) {
+    const match = lookup(n);
+    cancelPendingCue();
+    if (!match) {
+      zone = entry.unknownNumber(n);
+      return;
+    }
+    const serial = cueSerial;
+    const showId = doc?.id;
+    pendingCue = { number: n, itemId: match.itemId, accepted: false };
     const outcome = take ? await act.takeIdTake(n) : await act.takeIdCue(n);
+    if (serial !== cueSerial || store.document?.id !== showId) return;
     if (outcome === 'unknown') zone = entry.unknownNumber(n);
     else if (outcome === 'failed') zone = entry.initial();
+    if (outcome === 'ok' && !take) pendingCue = { number: n, itemId: match.itemId, accepted: true };
+    else pendingCue = null;
   }
 
   function selectNeighbour(direction: 'up' | 'down') {
@@ -161,15 +187,18 @@
   function onKey(resolved: Resolved) {
     switch (resolved.kind) {
       case 'digit':
+        cancelPendingCue();
         zone = entry.digit(zone, resolved.digit, lookup).state;
         return;
       case 'backspace':
+        cancelPendingCue();
         zone = entry.backspace(zone, lookup).state;
         return;
       case 'enter': {
+        if (pendingCue) return;
         const r = entry.enter(zone, lookup);
-        zone = r.state;
         if (r.effect.kind === 'cue') void cueByNumber(r.effect.takeId, false);
+        else zone = r.state;
         return;
       }
       case 'takeIdKey':
@@ -195,6 +224,7 @@
         return;
       }
       case 'out': {
+        cancelPendingCue();
         const r = entry.escape(zone);
         zone = r.state;
         if (r.effect.kind !== 'out') return;
@@ -214,6 +244,7 @@
         return;
       case 'selectPrevious':
       case 'selectNext': {
+        cancelPendingCue();
         const r = entry.arrow(zone, resolved.action === 'selectPrevious' ? 'up' : 'down');
         zone = r.state;
         selectNeighbour(resolved.action === 'selectPrevious' ? 'up' : 'down');
@@ -292,7 +323,8 @@
     const offRestore = registerRestoreHook(() => void fetchOffer());
     const onFocus = () => (typing = isFieldElement(document.activeElement));
     document.addEventListener('focusin', onFocus);
-    document.addEventListener('focusout', () => queueMicrotask(onFocus));
+    const onBlur = () => queueMicrotask(onFocus);
+    document.addEventListener('focusout', onBlur);
     void loadLibrary().catch(() => {});
     if (store.engine.origin && !store.playout?.restoreOffer) void fetchOffer();
     return () => {
@@ -301,6 +333,8 @@
       offRenumber();
       offRestore();
       document.removeEventListener('focusin', onFocus);
+      document.removeEventListener('focusout', onBlur);
+      cancelPendingCue();
     };
   });
 </script>

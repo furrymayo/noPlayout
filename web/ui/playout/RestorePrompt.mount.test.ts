@@ -31,7 +31,7 @@ function show() {
   answers = [];
   instance = mount(RestorePrompt, {
     target: document.body,
-    props: { offer, channelName: (id) => (id === '1' ? 'Main' : 'Video Board'), onanswer: (a) => answers.push(a) },
+    props: { offer, channelName: (id) => (id === '1' ? 'Main' : 'Video Board'), onanswer: (a) => { answers.push(a); } },
   });
   flushSync();
 }
