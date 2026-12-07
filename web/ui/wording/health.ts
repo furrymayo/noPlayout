@@ -122,3 +122,8 @@ export const health = {
   EVENT_SETTINGS_REJECTED: (reason: string) => `Settings rejected: ${reason}`, // WORDING: Usopp to confirm
   EVENT_DEGRADED: 'Settings not fully applied',
 } as const;
+
+// Health/status wording inventory for Usopp; snapshot alongside the shell's wording tables.
+export const healthWording = {
+  ENGINE_STARTING: 'Engine: starting…', // WORDING: Usopp to confirm
+} as const;

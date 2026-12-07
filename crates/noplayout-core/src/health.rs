@@ -131,6 +131,53 @@ impl MemorySampler {
     }
 }
 
+type MemorySample = std::collections::HashMap<u32, u64>;
+type MemoryResult = (MemorySampler, Option<MemorySample>);
+
+/// Nonblocking handoff for the supervisor: at most one blocking OS refresh in flight.
+/// The sampler is created and reused on the blocking pool, never on the failure detector.
+#[derive(Default)]
+pub(crate) struct MemoryPoller {
+    sampler: Option<MemorySampler>,
+    pending: Option<tokio::sync::oneshot::Receiver<MemoryResult>>,
+    last: Option<Instant>,
+}
+
+impl MemoryPoller {
+    pub fn poll(&mut self, pids: &[u32], now: Instant) -> Option<MemorySample> {
+        if let Some(rx) = &mut self.pending {
+            match rx.try_recv() {
+                Ok((sampler, sample)) => {
+                    self.sampler = Some(sampler);
+                    self.pending = None;
+                    return sample;
+                }
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => return None,
+                Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                    self.pending = None;
+                }
+            }
+        }
+        if self
+            .last
+            .is_some_and(|last| now.duration_since(last) < MemorySampler::INTERVAL)
+        {
+            return None;
+        }
+        self.last = Some(now);
+        let sampler = self.sampler.take();
+        let pids = pids.to_vec();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.pending = Some(rx);
+        tokio::task::spawn_blocking(move || {
+            let mut sampler = sampler.unwrap_or_default();
+            let sample = sampler.sample(&pids, now);
+            let _ = tx.send((sampler, sample));
+        });
+        None
+    }
+}
+
 /// The Health "Recovery" block's data for one channel (UI.md §6, PLAN §7 M4 task 6, ADR 0124
 /// §5): the standby's state, each live instance's journal length (the cold-restore cost) and
 /// the lag of each CEF page. Built by the channel supervisor from the host-bus `inspect` view
@@ -686,7 +733,10 @@ impl HealthState {
     /// Record an engine event for Health's Events block (GAP-H7); the ring keeps the last
     /// [`HEALTH_EVENTS_KEPT`].
     pub fn event(&self, tone: EventTone, text: impl Into<String>) {
-        let text = text.into();
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from);
+        let text = crate::diagnostics::redact_text(&text.into(), &[], home.as_deref());
         match tone {
             EventTone::Ok => tracing::info!(event = %text, "health event"),
             EventTone::Warn => tracing::warn!(event = %text, "health event"),
@@ -958,6 +1008,69 @@ mod tests {
         h.remove_channel("2");
         assert_eq!(h.snapshot().channels.len(), 1);
         assert_eq!(h.channel_name("2"), None);
+    }
+
+    #[tokio::test]
+    async fn memory_poller_never_waits_for_an_inflight_sample_and_returns_real_memory() {
+        // An intentionally incomplete worker result must never delay a supervisor poll.
+        let (held, rx) = tokio::sync::oneshot::channel();
+        let mut poller = MemoryPoller {
+            pending: Some(rx),
+            ..Default::default()
+        };
+        for _ in 0..100 {
+            assert!(poller.poll(&[std::process::id()], Instant::now()).is_none());
+        }
+        drop(held);
+        let pids = [std::process::id()];
+        let sample = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(sample) = poller.poll(&pids, Instant::now()) {
+                    break sample;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(sample.get(&pids[0]).is_some_and(|mb| *mb > 0));
+        assert!(poller.poll(&pids, Instant::now()).is_none());
+        assert!(poller.pending.is_none(), "no resample inside one second");
+    }
+
+    #[test]
+    fn supervisor_has_no_synchronous_memory_sampling() {
+        let supervisor = include_str!("supervisor.rs");
+        assert!(
+            !supervisor.contains(".sample("),
+            "the failure detector must never sample memory synchronously"
+        );
+        assert!(
+            !supervisor.contains("MemorySampler::new()"),
+            "OS sampler initialization is blocking too"
+        );
+    }
+
+    #[test]
+    fn health_events_redact_home_paths_in_rejected_reasons() {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .unwrap();
+        let home = std::path::PathBuf::from(home);
+        let rejected = crate::settings::Rejected {
+            file: "settings.json".into(),
+            reason: format!("Cannot apply {}/noPlayout/settings.json", home.display()),
+            at: "2026-12-07T00:00:00Z".into(),
+        };
+        let h = HealthState::new();
+        h.event(EventTone::Warn, rejected.reason);
+        let snap = h.snapshot();
+        assert!(snap.events[0].text == "Cannot apply ~/noPlayout/settings.json");
+        assert!(
+            !serde_json::to_string(&snap)
+                .unwrap()
+                .contains(home.to_str().unwrap())
+        );
     }
 
     #[test]

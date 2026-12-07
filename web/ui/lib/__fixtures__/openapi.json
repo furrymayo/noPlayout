@@ -494,6 +494,76 @@
         },
         "type": "object"
       },
+      "SettingsPeerStatus": {
+        "additionalProperties": {},
+        "properties": {
+          "paths": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoragePaths",
+                "description": "Full paths from loopback only; null for LAN peers or unavailable storage."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      },
+      "SettingsResponse": {
+        "description": "The peer-filtered settings response; document/status fields remain extensible.",
+        "properties": {
+          "document": {
+            "type": "object"
+          },
+          "rev": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SettingsPeerStatus"
+          }
+        },
+        "required": [
+          "document",
+          "rev",
+          "status"
+        ],
+        "type": "object"
+      },
+      "StoragePaths": {
+        "description": "The folders Settings → Storage shows and \"Open folder\" reveals (GAP-E7, ADR 0137 §4):\neverything lives under the data directory.",
+        "properties": {
+          "backups": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "library": {
+            "type": "string"
+          },
+          "logs": {
+            "type": "string"
+          },
+          "shows": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "shows",
+          "library",
+          "logs",
+          "backups"
+        ],
+        "type": "object"
+      },
       "TakeResponse": {
         "properties": {
           "advanceRefused": {
@@ -1939,17 +2009,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/SettingsResponse"
                 }
               }
             },
-            "description": "`{document, rev, status}` with `ETag: \"<rev>\"`; `status.paths {data, shows, library, logs, backups}`, `status.runningNow[]`"
+            "description": "`{document, rev, status}` with `ETag: \"<rev>\"`; `status.paths {data, shows, library, logs, backups} | null`, `status.runningNow[]`"
           },
           "503": {
             "description": "settings not available yet"
           }
         },
-        "summary": "The settings document, its revision (also the `ETag`) and status. A LAN peer never sees\nthe access token in clear: it reads `accessToken: {set: true|false}` (R1-8, ADR 0115\namendment); a loopback peer (the app, for its Copy button) gets the document as saved.\n`status.paths` names the storage folders (GAP-E7): as they are for a loopback peer (Settings\n→ Storage shows the folder by design, UI.md §4), home reduced to `~` for a LAN peer.",
+        "summary": "The settings document, its revision (also the `ETag`) and status. A LAN peer never sees\nthe access token in clear: it reads `accessToken: {set: true|false}` (R1-8, ADR 0115\namendment); a loopback peer (the app, for its Copy button) gets the document as saved.\n`status.paths` names the storage folders (GAP-E7): as they are for a loopback peer (Settings\n→ Storage shows the folder by design, UI.md §4); `null` for a LAN peer.",
         "tags": [
           "settings"
         ]
