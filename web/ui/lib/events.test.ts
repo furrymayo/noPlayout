@@ -87,7 +87,7 @@ describe('EventsClient', () => {
     r.client.stop();
   });
 
-  it('with no frame for 10 s it goes stale, closes and reconnects with since=<lastRev>', () => {
+  it('with no frame for 15 s it goes stale, closes and reconnects with since=<lastRev>', () => {
     const r = rig();
     r.client.start();
     r.last().open();
@@ -124,7 +124,7 @@ describe('EventsClient', () => {
     expect(r.last().url).toContain('since=3');
   });
 
-  it('a 503 on connect reads as "still starting" and retries after 1 s', async () => {
+  it('an initial refused upgrade stays starting and retries after 1 s (503 is opaque to browsers)', async () => {
     const r = rig();
     r.client.start();
     r.last().serverClose();
