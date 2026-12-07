@@ -131,6 +131,7 @@ async fn openapi_wire_fixtures_match_real_handlers() {
         })
         .unwrap(),
     );
+    let literals = format!("{}\n", literals.trim_end());
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../web/ui/lib/__fixtures__/engine-wire.ts");
     if std::env::var_os("NOPLAYOUT_WRITE_WIRE").is_some() {
