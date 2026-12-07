@@ -60,6 +60,8 @@ export const ROUTES = {
 } as const satisfies Record<string, RouteTemplate>;
 
 export type RouteKey = keyof typeof ROUTES;
+/** UI surfaces may call a typed, not-yet-merged endpoint without spelling its path again. */
+export type CallableRouteKey = RouteKey | keyof typeof PENDING_ROUTES;
 
 /**
  * Routes U0-engine adds (plan §1.9; D-054 token rotation, common-ui item 4). The guard test
@@ -108,8 +110,12 @@ export function queryString(query?: Query): string {
 }
 
 /** `http://127.0.0.1:8686` + the filled path + query. */
-export function routeUrl(origin: string, key: RouteKey, params?: PathParams, query?: Query): string {
-  return `${origin}${fillPath(ROUTES[key].path, params)}${queryString(query)}`;
+export function routeTemplate(key: CallableRouteKey): RouteTemplate {
+  return ({ ...PENDING_ROUTES, ...ROUTES })[key];
+}
+
+export function routeUrl(origin: string, key: CallableRouteKey, params?: PathParams, query?: Query): string {
+  return `${origin}${fillPath(routeTemplate(key).path, params)}${queryString(query)}`;
 }
 
 /** The `ws://` form of an `http://` origin. */

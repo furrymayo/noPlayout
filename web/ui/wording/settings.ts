@@ -196,7 +196,9 @@ export const settings = {
   ROTATE_CONFIRM_BODY:
     'Every controller and Companion button that uses the old key stops working until you give it the new one.', // WORDING: Usopp to confirm
   ROTATE_CONFIRM_BUTTON: 'Change key', // WORDING: Usopp to confirm
-  ROTATE_CANCEL: 'Cancel',
+  COPY_FAILED: "Couldn't copy. Try again.", // WORDING: Usopp to confirm
+  TAKE_ID_KEY_CONFLICT: 'This key is already in use.', // WORDING: Usopp to confirm
+  ROTATE_CANCEL: 'Cancel', // WORDING: Usopp to confirm
   ROTATE_RESULT: (key: string) => `New access key: ${key}. Copy it now; it isn't shown again.`, // WORDING: Usopp to confirm
   ROTATE_COPY: 'Copy key', // WORDING: Usopp to confirm
   ROTATE_DONE: 'Done', // WORDING: Usopp to confirm
