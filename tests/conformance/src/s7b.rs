@@ -11,7 +11,9 @@
 //! KEY frame with its arrival on the shared monotonic clock and the decoded patches. **t1** is
 //! the arrival of the first FILL frame whose pixels decode to the expected state **and whose KEY
 //! (same timecode, same paint's alpha patch) is present**, both staying so for 2 s (§2.13.1;
-//! ADR 0110: a stale, wrong or missing KEY does not restore a keyed picture); held frames and
+//! ADR 0110: a stale, wrong or missing KEY does not restore a keyed picture; dated at the later
+//! plane's arrival, and the stay needs the matched picture to keep progressing, no stretch over
+//! 100 ms without a fresh pair available, round-2/3 amendments); held frames and
 //! arrival gaps > 100 ms are judged on **both planes**, the KEY's including its absence until the
 //! window ends. Plus:
 //!
@@ -467,6 +469,11 @@ pub fn plane_gaps(arrivals: &[u64], from: u64, to: u64) -> (f64, u32) {
     (max, over)
 }
 
+/// The longest the restored matched pair may go without progressing inside its stay window: the
+/// done-when's existing 100 ms source-gap bound (PLAN §7 M2), applied to the pair as it is to
+/// each plane's arrivals (ADR 0110 round-3 amendment). Not a new threshold.
+pub const PAIR_PROGRESS_MAX_NS: u64 = 100_000_000;
+
 /// The pair state of one FILL frame (see [`judge_run`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pair {
@@ -545,18 +552,47 @@ pub fn judge_run(
     let Some(i0) = fill.iter().position(|f| f.arrival_ns >= t0) else {
         return j;
     };
-    // The candidate at `i` (available at `t1`) stays: both planes have data through the window
-    // end, and every FILL frame arriving from `i` until the window end has a good pair.
+    // The candidate at `i` (available at `t1`) stays (ADR 0110 round-3 amendment): both planes
+    // have data through the window end; every FILL frame arriving from `i` until the window end
+    // has a good pair whose paint repeats the previous FILL's (a held frame) or continues it
+    // (`p < n <= p + 4`, the continuity the break is detected with), never backwards; and the
+    // matched picture **progresses chronologically**: from `t1` to the window end there is no
+    // stretch over the done-when's 100 ms without a fresh, continuing pair becoming *available*
+    // (its later plane arriving) inside the window. A pair that only becomes available after the
+    // window end never counts towards it, so later KEY arrivals cannot certify a stay during which
+    // only stale or absent KEY was present; frozen and backwards pictures never progress.
     let stays = |i: usize, t1: u64| -> bool {
         let until = t1 + stay_ns;
         let enough = |last: Option<u64>| last.is_some_and(|l| l as f64 >= until as f64 - period_ns);
         if !enough(last_fill) || !enough(last_key) {
             return false; // not enough data (yet) on one of the planes
         }
-        fill[i..]
-            .iter()
-            .take_while(|f| f.arrival_ns <= until)
-            .all(|f| matches!(pair(f), Pair::Good { .. }))
+        let mut paint = fill[i].b;
+        let mut progress = vec![t1];
+        for f in fill[i + 1..].iter().take_while(|f| f.arrival_ns <= until) {
+            let Pair::Good { ready_ns, .. } = pair(f) else {
+                return false; // a bad or undecided pair inside the stay
+            };
+            match (paint, f.b) {
+                (Some(p), Some(n)) if n == p => {} // held: tolerated, bounded below
+                (Some(p), Some(n)) if n > p && n <= p + 4 => {
+                    paint = Some(n);
+                    if ready_ns <= until {
+                        progress.push(ready_ns);
+                    }
+                }
+                _ => return false, // backwards, a jump, or no paint
+            }
+        }
+        progress.sort_unstable();
+        let mut last = t1;
+        for t in progress {
+            if t.saturating_sub(last) > PAIR_PROGRESS_MAX_NS {
+                return false;
+            }
+            last = last.max(t);
+        }
+        until.saturating_sub(last) <= PAIR_PROGRESS_MAX_NS
     };
     let mut prev = fill[..i0].iter().rev().find_map(|f| f.b);
     let mut broken = false;
@@ -767,7 +803,8 @@ const EXCERPT_AFTER_NS: u64 = 1_000_000_000;
 
 /// The receiver's frames around one judged injection, enough to re-run [`judge_run`] offline
 /// (`noplayout-conformance s7b-rejudge`): FILL from `t0 − 0.5 s` (or the last arrival at or before
-/// `t0`, if earlier) to `end`, KEY from one more second before that to `end + 1 s`; `end` is
+/// `t0`, if earlier) to `end`, KEY from one more second before that to `end + 1 s` plus the first
+/// KEY of any kept FILL's timecode that arrived later still; `end` is
 /// `t1 + stay + 1 s`, or the last arrival when not restored. Compact rows: FILL
 /// `[arrivalNs, tc, a, b, [counter, hash, step] | null]`, KEY `[arrivalNs, tc, alphaN]`. The
 /// stream carries no names or addresses (decoded patches, timecodes and monotonic times only).
@@ -807,9 +844,21 @@ pub fn rx_excerpt(
             ])
         })
         .collect();
+    // KEY in the time window, plus the first KEY of every kept FILL's timecode wherever it
+    // arrived: a KEY lagging its FILL by more than the margin still re-judges as it was judged.
+    let fill_tcs: std::collections::HashSet<i64> = fill
+        .iter()
+        .filter(|f| f.arrival_ns >= from_f && f.arrival_ns <= end)
+        .map(|f| f.tc)
+        .collect();
+    let in_window = |k: &RxFrame| k.arrival_ns >= from_k && k.arrival_ns <= end + EXCERPT_AFTER_NS;
+    let mut first_of_tc = std::collections::HashSet::new();
     let key_rows: Vec<Value> = key
         .iter()
-        .filter(|k| k.arrival_ns >= from_k && k.arrival_ns <= end + EXCERPT_AFTER_NS)
+        .filter(|k| {
+            let first = fill_tcs.contains(&k.tc) && first_of_tc.insert(k.tc);
+            in_window(k) || (first && k.arrival_ns > end + EXCERPT_AFTER_NS)
+        })
         .map(|k| json!([k.arrival_ns, k.tc, k.alpha_n]))
         .collect();
     json!({"t0Ns": t0, "fill": fill_rows, "key": key_rows})
@@ -1584,10 +1633,10 @@ pub fn main(p: &Paths, args: &[String]) -> Result<bool, String> {
         "s7b": {
             "reference": a.reference,
             "label": if a.reference { "reference run" } else { "provisional: not reference hardware, not a pass" },
-            "receiver": "noplayout-oracle receive --stream: a separate NDI receiver process on the same machine; t1 is the availability (shared monotonic clock) of the first restored keyed pair: a FILL frame whose pixels decode to the expected state with its KEY (same timecode, same paint), dated at the later of the two arrivals, the pair staying matched for 2 s (ADR 0110 and its round-2 amendment)",
+            "receiver": "noplayout-oracle receive --stream: a separate NDI receiver process on the same machine; t1 is the availability (shared monotonic clock) of the first restored keyed pair: a FILL frame whose pixels decode to the expected state with its KEY (same timecode, same paint), dated at the later of the two arrivals, the pair staying matched and progressing for 2 s (ADR 0110 and its round-2/3 amendments)",
             "t0": "harness monotonic reading immediately before the injection (K5: the last KEY/FILL arrival before the block)",
             "ndiRuntime": runtime,
-            "judge": {"periodNs": period_ns(), "stayNs": STAY.as_nanos() as u64, "t1": "availability of the first restored pair: max(FILL arrival, matching KEY arrival); every FILL arriving until t1 + 2 s pairs correctly and both planes have data through then (ADR 0110 round-2 amendment); per-run receiver excerpts in runs[].rx / info.rx for `noplayout-conformance s7b-rejudge`"},
+            "judge": {"periodNs": period_ns(), "stayNs": STAY.as_nanos() as u64, "t1": "availability of the first restored pair: max(FILL arrival, matching KEY arrival); every FILL arriving until t1 + 2 s pairs correctly with a held or continuing (never backwards) paint, the matched pair keeps progressing (no stretch over 100 ms without a fresh pair available inside the window) and both planes have data through then (ADR 0110 round-2 and round-3 amendments); per-run receiver excerpts in runs[].rx / info.rx for `noplayout-conformance s7b-rejudge`"},
             "layout": "fill-key (NOPLAYOUT s7b … FILL / KEY)",
             "elapsedS": (now_ns() - started) as f64 / 1e9,
             "kinds": kinds,
@@ -2161,5 +2210,87 @@ mod tests {
         doc["s7b"]["k6"] = json!({"case": "K6 (kill-output)", "failures": ["no fault-inject output process"], "info": {}});
         let (r, ok) = rejudge_with(&doc, &WANT).unwrap();
         assert!(!ok, "{r}");
+    }
+
+    // ---- Chronological pair progress (re-review round 3, R3): inside the 2 s stay the matched
+    // picture must keep progressing, each new pair available within the stay, never over the
+    // done-when's 100 ms; held frames are tolerated within that bound. ----
+
+    /// [`scene`] with FILL slots `hold` (by index) repeating the previous slot's paint, the
+    /// matching KEY repeating it too (a frame the source held on both planes).
+    fn scene_held(hold: impl Fn(u64) -> bool) -> (Vec<RxFrame>, Vec<RxFrame>) {
+        let (mut fill, mut key) = scene();
+        let mut paint = 0;
+        for (k, (f, kf)) in fill.iter_mut().zip(key.iter_mut()).enumerate() {
+            if !hold(k as u64) {
+                paint = k as u32;
+            }
+            f.b = Some(paint);
+            kf.alpha_n = Some(paint);
+        }
+        (fill, key)
+    }
+
+    #[test]
+    fn isolated_held_frames_inside_the_stay_are_tolerated() {
+        // Two consecutive holds every half second after the restore (about 50 ms without a new
+        // pair, the most the retained mini runs show): still a restore at the first pair.
+        let start = RESTORED / P_NS + 10;
+        let (fill, key) = scene_held(|k| k > start && (k % 30 == 0 || k % 30 == 1));
+        let j = judged(&fill, &key);
+        let t1 = j
+            .outage
+            .t1_ns
+            .expect("held frames within the bound restore");
+        assert!((RESTORED..RESTORED + 2 * P_NS).contains(&t1), "t1 {t1}");
+        assert_eq!(verdict_of(&j), "pass");
+    }
+
+    #[test]
+    fn a_pair_held_over_100ms_inside_the_stay_is_not_a_restore_there() {
+        // Seven consecutive held slots (about 117 ms without a new pair) one second after the
+        // restore: no candidate whose stay covers the hold restores; t1 moves past it.
+        let hold_from = (RESTORED + 1_000_000_000) / P_NS;
+        let (fill, key) = scene_held(|k| (hold_from..hold_from + 7).contains(&k));
+        let j = judged(&fill, &key);
+        let t1 = j.outage.t1_ns.expect("restores after the hold");
+        assert!(t1 > hold_from * P_NS, "t1 {t1} before the hold ended");
+        assert_eq!(verdict_of(&j), "FAIL");
+    }
+
+    #[test]
+    fn a_stale_key_inside_the_stay_breaks_it_even_with_fresh_fill() {
+        // FILL progresses; for 150 ms one second after the restore the KEY keeps arriving on
+        // time but repeats the last good paint under each new timecode (stale content):
+        // the FILLs over that stretch have no matching KEY, so no stay covers it.
+        let stale_from = (RESTORED + 1_000_000_000) / P_NS;
+        let (fill, mut key) = scene();
+        for (k, kf) in key.iter_mut().enumerate() {
+            let k = k as u64;
+            if (stale_from..stale_from + 9).contains(&k) {
+                kf.alpha_n = Some(stale_from as u32 - 1);
+            }
+        }
+        let j = judged(&fill, &key);
+        let t1 = j.outage.t1_ns.expect("restores after the stale stretch");
+        assert!(t1 > stale_from * P_NS, "t1 {t1}");
+        assert_eq!(verdict_of(&j), "FAIL");
+    }
+
+    #[test]
+    fn a_frozen_or_stale_pair_excerpt_rejudges_identically() {
+        // The excerpt keeps everything the round-3 stay reads (KEY one second past the window).
+        let (fill, mut key) = scene();
+        let first = fill.iter().find(|f| f.arrival_ns >= RESTORED).unwrap().tc;
+        for kf in &mut key {
+            if kf.tc > first {
+                kf.arrival_ns += 3_000_000_000;
+            }
+        }
+        key.sort_by_key(|k| k.arrival_ns);
+        let full = judged(&fill, &key);
+        let x = rx_excerpt(&fill, &key, T0, full.outage.t1_ns, STAY_NS);
+        let (f2, k2, t0) = rx_from_excerpt(&x).unwrap();
+        assert_eq!(judge_run(&f2, &k2, t0, P_NS as f64, STAY_NS, &WANT), full);
     }
 }

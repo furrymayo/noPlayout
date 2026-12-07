@@ -13,6 +13,8 @@ mod recovery;
 mod s7a;
 mod s7b;
 #[cfg(test)]
+mod s7b_review_probes;
+#[cfg(test)]
 mod tests;
 mod witness;
 
