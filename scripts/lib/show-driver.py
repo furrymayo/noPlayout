@@ -72,19 +72,19 @@ class Api:
     def __init__(self, port, token):
         self.port, self.token = port, token
 
-    def call(self, method, path, body=None, upload=None):
+    def call(self, method, path, body=None, upload=None, timeout=3):
         if not path.startswith("/api/v1/"):
             raise Failure("refused non-API path")
         # curl reads credentials from stdin, never argv or a temporary config file.
         config = f'header = "x-noplayout-token: {self.token}"\n'
-        args = ["curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", "3",
+        args = ["curl", "--silent", "--show-error", "--noproxy", "*", "--max-time", str(timeout),
                 "--config", "-", "--request", method, "--write-out", "\n%{http_code}"]
         if body is not None:
             args += ["--header", "Content-Type: application/json", "--data-binary", json.dumps(body)]
         if upload:
             args += ["--form", f"file=@{upload};type=application/zip"]
         args += [f"http://localhost:{self.port}{path}"]
-        result = subprocess.run(args, input=config, text=True, capture_output=True, timeout=4)
+        result = subprocess.run(args, input=config, text=True, capture_output=True, timeout=timeout + .1)
         if result.returncode:
             raise Failure(f"{method} {path}: connection/timeout failure")
         text, code = result.stdout.rsplit("\n", 1)
@@ -194,12 +194,23 @@ class Expected:
             for x in channel["onAir"]:
                 if not any(t["takeId"] == x["takeId"] and {"channel": ch, "layer": x["layer"]} in t["onAir"] for t in state["tally"]):
                     return False
+        # Tally is sparse in the real API (only cued/on-air items). Validate both directions,
+        # including stale extra tally and cues, not just the presence of each on-air item.
+        tally = {t["takeId"]: ({(x["channel"], x["layer"]) for x in t["onAir"]}, set(t["cued"]))
+                 for t in state["tally"]}
+        if len(tally) != len(state["tally"]) or set(tally) - set(TARGETS):
+            return False
+        for number in TARGETS:
+            air = {(ch, layer) for ch, layers in self.air.items() for layer, (n, _) in layers.items() if n == number}
+            cues = {ch for ch, n in self.cued.items() if n == number}
+            if tally.get(number, (set(), set())) != (air, cues):
+                return False
         return True
 
 
 def poll(api, expected, deadline, journal=None):
     while time.monotonic() < deadline:
-        state = api.call("GET", "/api/v1/playout")
+        state = api.call("GET", "/api/v1/playout", timeout=max(.001, deadline - time.monotonic()))
         changed = True
         if journal:
             n, length = journal
@@ -239,7 +250,7 @@ def check_ndi(api, require=False):
     return "sending on both channels"
 
 
-def channel_pixels(state, ch, image, baseline, previous=None):
+def channel_pixels(state, ch, image, baseline, previous=None, asserted=None):
     from show_calibration import NAMES
     boxes = probe.regions()  # Constants of record: fixtures/test-shows/basketball-regions.json.
     on = {NAMES[x["takeId"]] for x in state["channels"][ch]["onAir"]}
@@ -247,6 +258,8 @@ def channel_pixels(state, ch, image, baseline, previous=None):
     # A full-frame matchup is API-only while absent, not an assertion of empty background.
     if "matchup" in on:
         names.add("matchup")
+    if asserted is not None:
+        names = set(asserted)
     regions, rules, covered = {}, {}, []
     for name in sorted(names):
         others = sorted(on - {name})
@@ -262,14 +275,14 @@ def channel_pixels(state, ch, image, baseline, previous=None):
     return {"baselineMatch": measured, "regions": regions, "apiOnly": covered}
 
 
-def sample_pixels(api, state, ch, out, label, baseline, previous=None):
+def sample_pixels(api, state, ch, out, label, baseline, previous=None, asserted=None):
     deadline = time.monotonic() + 3
     while True:
         try:
             path = out / f"{label}-ch{ch}.jpg"
             probe.capture(api.port, api.token, ch, path)
             image = probe.decode(path)
-            return image, channel_pixels(state, ch, image, baseline, previous)
+            return image, channel_pixels(state, ch, image, baseline, previous, asserted)
         except RuntimeError:
             if time.monotonic() >= deadline:
                 raise
@@ -282,10 +295,9 @@ def home_color_control(api, expected, out, baseline, keyboard=None):
     item_path = f"/api/v1/rundown/items/{stable_id(10)}/data"
 
     def set_color(value):
-        if keyboard is None:
-            api.call("PATCH", item_path, {"homeColor": value})
-        else:
-            keyboard.set_home_color(value)
+        # Oracle instrumentation, outside the 30 operator steps, in BOTH modes.
+        # The unchanged scorebug hides homeColor from its UI schema.
+        api.call("PATCH", item_path, {"homeColor": value})
         # Assert the document AND pending state, then observe the real live-update pixels.
         end = time.monotonic() + 3
         while time.monotonic() < end:
@@ -339,7 +351,7 @@ def checkpoint(api, expected, n, out, no_pixels, require_ndi, baseline, keyboard
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8686)
+    parser.add_argument("--port", type=int, help="otherwise discover engine.holder in --data-dir")
     parser.add_argument("--token")
     parser.add_argument("--token-file", type=Path)
     parser.add_argument("--data-dir", type=Path, default=Path(os.environ.get("NOPLAYOUT_DATA_DIR", Path.home() / "Library/Application Support/noPlayout")))
@@ -357,8 +369,18 @@ def main():
             for operation in ops:
                 expected.apply(operation)
         assert len(STEPS) == 30 and len(CHECKPOINTS) == 8 and not any(expected.air.values())
+        import show_keys
+        show_keys.self_test(STEPS)
         print("PASS dry-run: 30 steps, 8 checkpoints, final empty air; no keys sent")
         return
+    if a.port is None:
+        holder = (a.data_dir / "engine.holder").read_text().strip()
+        match = re.fullmatch(r"pid ([1-9][0-9]*) port ([1-9][0-9]*)", holder)
+        if not match:
+            raise Failure("engine holder is missing a valid port; use --port explicitly")
+        a.port = int(match[2])
+    if not 1 <= a.port <= 65535:
+        raise Failure("port must be between 1 and 65535")
     token = a.token or (a.token_file or a.data_dir / "engine.token").read_text().strip()
     if not re.fullmatch(r"[A-Za-z0-9._-]{8,256}", token):
         raise Failure("access key file is empty or invalid")
@@ -384,6 +406,7 @@ def main():
     if a.keys:
         import importlib
         keys = importlib.import_module("show_keys")
+        keys.APP_PID = int(os.environ["NOPLAYOUT_SHOW_APP_PID"])
     for n, (_, operations) in enumerate(STEPS, 1):
         for operation in operations:
             journal = None
@@ -391,18 +414,27 @@ def main():
                 ch, _ = TARGETS[operation[1]]
                 entries = api.call("GET", "/api/v1/playout")["channels"][ch]["onAir"]
                 journal = (operation[1], next(x["journalLen"] for x in entries if x["takeId"] == operation[1]))
-            deadline = time.monotonic() + 3
             if keys is not None:
                 keys.execute(operation)
             else:
                 execute_api(api, operation)
             expected.apply(operation)
-            state = poll(api, expected, deadline, journal)
+            # Poll for at most 3 s after the last input, not while traversing the UI.
+            state = poll(api, expected, time.monotonic() + 3, journal)
             (out / f"step-{n:02d}.json").write_text(json.dumps(state) + "\n")
-        if n == 10 and not a.no_pixels:
-            # Sample after the lower-third intro, before replacing it at step 12.
-            time.sleep(1.1)
-            probe.capture(api.port, api.token, "1", out / "player11-ch1.jpg")
+        if n == 12 and not a.no_pixels:
+            # The unchanged lower-third's intro lasts 1100 ms; compare settled graphics.
+            time.sleep(1.2)
+        if n in (10, 22, 26) and not a.no_pixels:
+            if n == 10:
+                time.sleep(1.2)
+            # Presence samples before replacement/OFF: not extra acceptance checkpoints.
+            ch = "2" if n == 26 else "1"
+            state = poll(api, expected, time.monotonic() + 3)
+            label = "player11" if n == 10 else f"step-{n:02d}"
+            name = {10: "lowerThird", 22: "ticker", 26: "timeout"}[n]
+            _, measured = sample_pixels(api, state, ch, out, label, baseline[ch], asserted={name})
+            (out / f"{label}-ch{ch}-pixels.json").write_text(json.dumps(measured, indent=2) + "\n")
         if n in CHECKPOINTS:
             line = checkpoint(api, expected, n, out, a.no_pixels, a.require_ndi, baseline, keys)
             if keys is not None:
