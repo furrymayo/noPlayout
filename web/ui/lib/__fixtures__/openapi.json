@@ -1,0 +1,2707 @@
+{
+  "components": {
+    "schemas": {
+      "ActionResponse": {
+        "description": "One dispatched action: its identity on the host bus and the renderer state.",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "dispatched": {
+            "description": "`{seq, instanceId, generation, slot?}` of the action on the channel's bus.",
+            "type": "object"
+          },
+          "renderer": {
+            "description": "`active`, or `restarting` when no renderer is active: the op changed engine state and\nthe journal; the page catches up when one registers (the response is then 202).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "renderer",
+          "dispatched"
+        ],
+        "type": "object"
+      },
+      "ActionsResponse": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "type": "object"
+      },
+      "ApiProblem": {
+        "$ref": "#/components/schemas/ProblemBody",
+        "description": "Boxed so a `Result<_, ApiProblem>` stays small on every handler path (clippy\n`result_large_err`); fields read through `Deref`."
+      },
+      "Bundle": {
+        "description": "The \"Copy diagnostics\" bundle (`GET /api/v1/diagnostics`).",
+        "properties": {
+          "generatedAtUtcMs": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "health": {
+            "description": "`GET /api/v1/health` as of now.",
+            "type": "object"
+          },
+          "log": {
+            "description": "The newest log lines, oldest first, redacted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "description": "The settings document with token fields removed; `null` before settings loaded.",
+            "type": "object"
+          },
+          "settingsStatus": {
+            "description": "Recovery status of the settings store (rejected files, warnings), redacted.",
+            "type": "object"
+          },
+          "versions": {
+            "$ref": "#/components/schemas/Versions"
+          }
+        },
+        "required": [
+          "generatedAtUtcMs",
+          "versions",
+          "settings",
+          "settingsStatus",
+          "health",
+          "log"
+        ],
+        "type": "object"
+      },
+      "ChannelFailure": {
+        "description": "A channel an all-channels op could not act on, with the plain note (ADR 0125 §2).",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "note"
+        ],
+        "type": "object"
+      },
+      "ClearAllResponse": {
+        "description": "CLEAR ALL's answer: every running channel was attempted; `failed` lists the ones that\nrefused (empty when all cleared). Nothing clearable at all is an error instead.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionResponse"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelFailure"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actions",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "CueOverride": {
+        "description": "RossTalk's `CUE takeid:buffer:layer` override for one cue (optional).",
+        "properties": {
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CueResponse": {
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "load": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preloaded": {
+            "description": "A fresh preload was dispatched (`false`: the same item was already cued unchanged).",
+            "type": "boolean"
+          },
+          "takeId": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itemId",
+          "takeId",
+          "channel",
+          "layer",
+          "preloaded"
+        ],
+        "type": "object"
+      },
+      "EventFrame": {
+        "description": "One frame on `/ws/events`.",
+        "properties": {
+          "kind": {
+            "description": "`snapshot` | `tally` | `playout` | `show` | `restore` | `autosave` | `health` | `settings`",
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          },
+          "rev": {
+            "description": "The playout revision this frame belongs to (health/settings frames carry the latest).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "kind",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "LayerBody": {
+        "description": "A channel + layer; absent = the selected item's layer.",
+        "properties": {
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "LibraryList": {
+        "properties": {
+          "graphics": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "graphics"
+        ],
+        "type": "object"
+      },
+      "ListenerStatus": {
+        "description": "The public listener as Health reports it (`listener`, ADR 0125 §8). `Failed` is the\nstartup outcome when the configured port is held by another program: the engine keeps\nrunning without a public listener and the app reaches it through the private loopback\norigin, so the operator can pick `suggestedPort` in Settings → Remote control (UI.md §4).",
+        "oneOf": [
+          {
+            "description": "No public listener has been asked for yet.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "starting"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "port": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "listening"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "port",
+              "scope",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "port": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "description": "UI.md §4 words (\"Port 8686 is already used by another program.\").",
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "suggested_port": {
+                "description": "The next free port above the configured one, probed and released, not bound.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "port",
+              "scope",
+              "reason",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "NameBody": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ProblemBody": {
+        "allOf": [
+          {
+            "description": "Route-specific extras (never paths, tokens or raw error text).",
+            "type": "object"
+          },
+          {
+            "properties": {
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "errors": {
+                "description": "Per-field errors for a 422 (JSON path, message).",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "status": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "title": {
+                "description": "The plain message (UI.md words), e.g. \"No item 47 in this show\".",
+                "type": "string"
+              },
+              "type": {
+                "description": "Always `about:blank`: the title and status carry the meaning.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "title",
+              "status"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "RestoreBody": {
+        "properties": {
+          "accept": {
+            "description": "`true` = Restore (Enter, D-007); `false` = Start clear.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accept"
+        ],
+        "type": "object"
+      },
+      "RestoreResponse": {
+        "description": "`POST /restore`'s answer: `restored` is `[channel, instances]` pairs; `failed` lists the\nchannels that could not be seeded (their records are offered again next start).",
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelFailure"
+            },
+            "type": "array"
+          },
+          "restored": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "accepted",
+          "restored",
+          "skipped",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "SelectorBody": {
+        "description": "Which item an op acts on; absent = the selected item.",
+        "properties": {
+          "selector": {
+            "description": "`{\"by\":\"selected\"}` | `{\"by\":\"channel\",\"channel\":\"1\"}` | `{\"by\":\"item\",\"itemId\":\"…\"}` |\n`{\"by\":\"takeId\",\"takeId\":10}`",
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "TakeResponse": {
+        "properties": {
+          "advanceRefused": {
+            "description": "TAKE & ADVANCE only: why nothing was cued next (\"This is the last item.\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "advanced": {
+            "description": "TAKE & ADVANCE only: the item cued next.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": "string"
+          },
+          "fromPreload": {
+            "description": "The preload was used (`false`: loaded then played).",
+            "type": "boolean"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "play": {
+            "$ref": "#/components/schemas/ActionResponse"
+          },
+          "selected": {
+            "description": "The selection after the take (D-007: unchanged unless `ui.afterTakeSelectNext`).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "takeId": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itemId",
+          "takeId",
+          "channel",
+          "layer",
+          "fromPreload",
+          "play"
+        ],
+        "type": "object"
+      },
+      "Versions": {
+        "properties": {
+          "arch": {
+            "type": "string"
+          },
+          "cef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "chromium": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "engine": {
+            "type": "string"
+          },
+          "ndiRuntime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "os": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "os",
+          "arch"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "The noPlayout engine's control API (`/api/v1`) and event socket (`/ws/events`). The OGraf Server API is served at `/ograf/v1` per its own specification.",
+    "license": {
+      "name": "Apache-2.0"
+    },
+    "title": "noPlayout API",
+    "version": "0.0.1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/diagnostics": {
+      "get": {
+        "operationId": "diagnostics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bundle"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The \"Copy diagnostics\" bundle: versions, settings with secrets removed, the last 500 log\nlines (tokens redacted), the health snapshot.",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The health document"
+          }
+        },
+        "summary": "Health, with the settings store's recovery status (never its document) and the public\nlistener's state.",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/internal/ctl": {
+      "post": {
+        "operationId": "ctl",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "description": "A `Ctl` request",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "loopback + launch token only"
+          }
+        },
+        "summary": "Dev control (`noplayout-engine ctl …`): import, command, inspect, faults. Loopback + launch\ntoken only.",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/api/v1/internal/shutdown": {
+      "post": {
+        "operationId": "shutdown",
+        "responses": {
+          "202": {
+            "description": "shutting down"
+          },
+          "403": {
+            "description": "loopback + launch token only"
+          }
+        },
+        "summary": "Stop the engine. Loopback + launch token only.",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/api/v1/library": {
+      "get": {
+        "operationId": "library_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryList"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Every graphic in the library with its stable id and current version.",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/import": {
+      "post": {
+        "operationId": "library_import",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "description": "field `file`: the zip",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The imported graphic"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Import an OGraf package zip (multipart field `file`, up to 512 MiB, streamed to a file\nstaged under the library root and removed on every exit path, validated by the library\nbefore it is published).",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/{graphicId}": {
+      "delete": {
+        "operationId": "library_delete",
+        "parameters": [
+          {
+            "description": "The library's stable graphic id",
+            "in": "path",
+            "name": "graphicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove a graphic and its versions; 409 while an instance or rundown item uses it.",
+        "tags": [
+          "library"
+        ]
+      },
+      "get": {
+        "operationId": "library_graphic",
+        "parameters": [
+          {
+            "description": "The library's stable graphic id",
+            "in": "path",
+            "name": "graphicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One graphic with its manifest.",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/outputs/ndi/check": {
+      "post": {
+        "operationId": "ndi_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          },
+          "description": "`{channel?}`"
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{accepted, channel}`"
+          },
+          "403": {
+            "description": "loopback + launch token only"
+          },
+          "503": {
+            "description": "no supervisor"
+          }
+        },
+        "summary": "`POST /api/v1/outputs/ndi/check` → `Down::NdiCheckAgain` (M2-D4; UI \"Check again\").\nLoopback + launch token only (the M2 contract, ADR 0115 \"existing legacy output-control\nhandlers retain their stricter launch-token checks\").",
+        "tags": [
+          "outputs"
+        ]
+      }
+    },
+    "/api/v1/outputs/test-pattern": {
+      "post": {
+        "operationId": "test_pattern",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "description": "`{on: bool, channel?}`",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{on, channel}`"
+          },
+          "403": {
+            "description": "loopback + launch token only"
+          },
+          "404": {
+            "description": "no such channel"
+          }
+        },
+        "summary": "`POST /api/v1/outputs/test-pattern {\"on\": bool}` (M2-D7). Loopback + launch token only.",
+        "tags": [
+          "outputs"
+        ]
+      }
+    },
+    "/api/v1/playout": {
+      "get": {
+        "operationId": "playout_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The whole playout state at a revision (ADR 0123 §13): show, selection, tally, channels,\npending changes, the restore offer, autosave.",
+        "tags": [
+          "playout"
+        ]
+      }
+    },
+    "/api/v1/restore": {
+      "get": {
+        "operationId": "restore_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{offer: RestoreOffer | null}`"
+          }
+        },
+        "summary": "The cold-start restore offer, or `{offer: null}`.",
+        "tags": [
+          "restore"
+        ]
+      },
+      "post": {
+        "operationId": "restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Answer the restore prompt.",
+        "tags": [
+          "restore"
+        ]
+      }
+    },
+    "/api/v1/rundown": {
+      "get": {
+        "operationId": "rundown",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The open show document (ADR 0117 shape).",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/clear-all": {
+      "post": {
+        "operationId": "rundown_clear_all",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearAllResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearAllResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "CLEAR ALL: every layer of every running channel except 999; preloads stay. Every channel is\nattempted; the ones that refused are listed in `failed`.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/clear-layer": {
+      "post": {
+        "operationId": "rundown_clear_layer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LayerBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionsResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "CLEAR LAYER (cut, D-007).",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/edits": {
+      "post": {
+        "operationId": "rundown_edit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "description": "An `Edit` object tagged by `op`",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The committed Change"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One show edit (ADR 0117 `Edit`, tagged by `op`: add, insert, delete, move, duplicate, paste,\nimport, renumber, setTakeId, swapTakeIds, setData, patchData, setTarget, setLiveUpdate,\nsetPinnedActions, renameItem, groups, Take ID keys). Answers the committed `Change`.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/items/{itemId}/action/{actionId}": {
+      "post": {
+        "operationId": "item_action",
+        "parameters": [
+          {
+            "description": "Rundown item id (UUID)",
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The manifest's customActions[].id",
+            "in": "path",
+            "name": "actionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          },
+          "description": "The action payload"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A custom action on an item's on-air instance (pinned actions, D-032 a). The body is the\npayload; it is validated against the graphic's schema before anything is sent.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/items/{itemId}/cue": {
+      "post": {
+        "operationId": "item_cue",
+        "parameters": [
+          {
+            "description": "Rundown item id (UUID)",
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CueResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CueResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cue (select + preload) an item by id.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/items/{itemId}/data": {
+      "patch": {
+        "operationId": "item_patch_data",
+        "parameters": [
+          {
+            "description": "Rundown item id (UUID)",
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "description": "Top-level fields to set; null removes",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The committed Change"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Partial data edit (JSON merge patch: a `null` removes the field), applied as ONE edit: every\nfield is validated before any is applied (R-E finding 2). Live-update items send the change\nto air after 150 ms; others keep it pending.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/items/{itemId}/discard-pending": {
+      "post": {
+        "operationId": "item_discard_pending",
+        "parameters": [
+          {
+            "description": "Rundown item id (UUID)",
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revert an item's pending fields to the on-air values (an undoable edit).",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/items/{itemId}/update-now": {
+      "post": {
+        "operationId": "item_update_now",
+        "parameters": [
+          {
+            "description": "Rundown item id (UUID)",
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionsResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send an item's pending changes (Live updates off) to its on-air instances.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/next-step": {
+      "post": {
+        "operationId": "rundown_next_step",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SelectorBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "NEXT STEP on the selected item if on air, else the most recently taken item still on air.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/out": {
+      "post": {
+        "operationId": "rundown_out",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SelectorBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "OUT: animated exit of the selected / most recently taken on-air item (D-007).",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/redo": {
+      "post": {
+        "operationId": "rundown_redo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Redo the last undone show edit.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/take": {
+      "post": {
+        "operationId": "rundown_take",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SelectorBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeResponse"
+                }
+              }
+            },
+            "description": "renderer restarting"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "TAKE (PLAN §2.7): the selected item, or the body's selector.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/take-and-advance": {
+      "post": {
+        "operationId": "rundown_take_and_advance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SelectorBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "TAKE & ADVANCE: take, then cue the next item in rundown order.",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/undo": {
+      "post": {
+        "operationId": "rundown_undo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Undo the last show edit (refused when it would remove or change an on-air item).",
+        "tags": [
+          "rundown"
+        ]
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "operationId": "snapshot",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{document, rev, status}` with `ETag: \"<rev>\"`"
+          },
+          "503": {
+            "description": "settings not available yet"
+          }
+        },
+        "summary": "The settings document, its revision (also the `ETag`) and status. A LAN peer never sees\nthe access token in clear: it reads `accessToken: {set: true|false}` (R1-8, ADR 0115\namendment); a loopback peer (the app, for its Copy button) gets the document as saved.",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "put",
+        "parameters": [
+          {
+            "description": "The revision read, quoted",
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`1` confirms an on-air restart/removal",
+            "in": "query",
+            "name": "confirmRestart",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "description": "The settings document",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{rev, warnings}`"
+          },
+          "409": {
+            "description": "stale revision"
+          },
+          "422": {
+            "description": "`{errors}`"
+          },
+          "428": {
+            "description": "restart confirmation or If-Match needed"
+          },
+          "503": {
+            "description": "apply failed; `{step, message}` or `{degraded}`"
+          }
+        },
+        "summary": "Apply a whole settings document with `If-Match: \"<rev>\"` (ADR 0115).",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/reapply": {
+      "post": {
+        "operationId": "reapply",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{rev, warnings}`"
+          },
+          "503": {
+            "description": "apply failed"
+          }
+        },
+        "summary": "Retry the saved document from the actual running resource set.",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/replace-newer": {
+      "post": {
+        "operationId": "replace_newer",
+        "parameters": [
+          {
+            "description": "The revision read, quoted",
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{rev, warnings}`"
+          },
+          "409": {
+            "description": "stale revision"
+          },
+          "428": {
+            "description": "If-Match needed"
+          }
+        },
+        "summary": "Replace a settings file written by a newer noPlayout (backed up first), with `If-Match`.",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/shows": {
+      "get": {
+        "operationId": "shows_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{shows: [{id, name}]}`"
+          }
+        },
+        "summary": "Every show in the shows folder.",
+        "tags": [
+          "shows"
+        ]
+      },
+      "post": {
+        "operationId": "shows_new",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{id, name, revision}`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create and open a new empty show (refused while anything is on air).",
+        "tags": [
+          "shows"
+        ]
+      }
+    },
+    "/api/v1/shows/rename": {
+      "post": {
+        "operationId": "shows_rename",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The committed Change"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rename the open show (an undoable edit).",
+        "tags": [
+          "shows"
+        ]
+      }
+    },
+    "/api/v1/shows/save": {
+      "post": {
+        "operationId": "shows_save",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{state, reason?}`"
+          }
+        },
+        "summary": "Write the open show now (autosave already runs 1 s after every edit). Answers 202 with the\nautosave status; the `autosave` event reports the outcome.",
+        "tags": [
+          "shows"
+        ]
+      }
+    },
+    "/api/v1/shows/save-as": {
+      "post": {
+        "operationId": "shows_save_as",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save the open show under a new name as a new show (and open that copy).",
+        "tags": [
+          "shows"
+        ]
+      }
+    },
+    "/api/v1/shows/{showId}/open": {
+      "post": {
+        "operationId": "shows_open",
+        "parameters": [
+          {
+            "description": "Show id (UUID)",
+            "in": "path",
+            "name": "showId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Open a show (refused while anything is on air: \"Clear the graphics on air before opening\nanother show.\").",
+        "tags": [
+          "shows"
+        ]
+      }
+    },
+    "/api/v1/takeid/{n}": {
+      "get": {
+        "operationId": "takeid_get",
+        "parameters": [
+          {
+            "description": "Take ID 1–9999",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rundown item"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The item with that Take ID (for Settings → Remote control \"Try it\").",
+        "tags": [
+          "takeid"
+        ]
+      }
+    },
+    "/api/v1/takeid/{n}/action/{actionId}": {
+      "post": {
+        "operationId": "takeid_action",
+        "parameters": [
+          {
+            "description": "Take ID 1–9999",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The manifest's customActions[].id",
+            "in": "path",
+            "name": "actionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          },
+          "description": "The action payload"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "D-032 (b): run a custom action on the on-air instance of the item with Take ID `n`; the\nbody is the payload. 404 \"No item 47 in this show\", 409 \"10 Scorebug isn't on air\", 422 with\nthe field errors; nothing is sent on any error.",
+        "tags": [
+          "takeid"
+        ]
+      }
+    },
+    "/api/v1/takeid/{n}/cue": {
+      "post": {
+        "operationId": "takeid_cue",
+        "parameters": [
+          {
+            "description": "Take ID 1–9999",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CueOverride"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CueResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CueResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cue the item with Take ID `n` (select + preload). Unknown → 404 \"No item 47 in this show\",\nnothing changes, Health lists it.",
+        "tags": [
+          "takeid"
+        ]
+      }
+    },
+    "/api/v1/takeid/{n}/next-step": {
+      "post": {
+        "operationId": "takeid_next_step",
+        "parameters": [
+          {
+            "description": "Take ID 1–9999",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "NEXT STEP on the item's on-air instance (409 \"10 Scorebug isn't on air\").",
+        "tags": [
+          "takeid"
+        ]
+      }
+    },
+    "/api/v1/takeid/{n}/out": {
+      "post": {
+        "operationId": "takeid_out",
+        "parameters": [
+          {
+            "description": "Take ID 1–9999",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "OUT on the item's on-air instance.",
+        "tags": [
+          "takeid"
+        ]
+      }
+    },
+    "/api/v1/takeid/{n}/take": {
+      "post": {
+        "operationId": "takeid_take",
+        "parameters": [
+          {
+            "description": "Take ID 1–9999",
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cue and take in one (the Stream Deck / Companion button).",
+        "tags": [
+          "takeid"
+        ]
+      }
+    },
+    "/ws/events": {
+      "get": {
+        "operationId": "events_ws",
+        "parameters": [
+          {
+            "description": "The last revision the client saw; anything else than the current one gets a snapshot first.",
+            "in": "path",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The access token (browser WebSockets cannot set headers), checked by the gate.",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventFrame"
+                }
+              }
+            },
+            "description": "WebSocket upgrade; frames are `EventFrame`s"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "`since` is not a revision number"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "engine starting, or too many event sockets"
+          }
+        },
+        "summary": "WebSocket of engine events (see [`EventFrame`]).",
+        "tags": [
+          "events"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "Health and diagnostics",
+      "name": "health"
+    },
+    {
+      "description": "Playout state",
+      "name": "playout"
+    },
+    {
+      "description": "Rundown operations and edits",
+      "name": "rundown"
+    },
+    {
+      "description": "Take ID routes (D-005, D-032)",
+      "name": "takeid"
+    },
+    {
+      "description": "The graphics library",
+      "name": "library"
+    },
+    {
+      "description": "Show files",
+      "name": "shows"
+    },
+    {
+      "description": "The cold-start restore offer",
+      "name": "restore"
+    },
+    {
+      "description": "Per-computer settings (ADR 0115)",
+      "name": "settings"
+    },
+    {
+      "description": "Output controls (M2)",
+      "name": "outputs"
+    },
+    {
+      "description": "Loopback-only routes needing the launch token",
+      "name": "internal"
+    },
+    {
+      "description": "The event WebSocket",
+      "name": "events"
+    }
+  ]
+}

@@ -28,6 +28,13 @@ OGraf
   Union (EBU). See third_party/ograf/LICENSE and README.md; bundled example dependency notices
   remain with their original sources.
 
+Fonts
+  web/ui/fonts/InterVariable.woff2: Inter, Copyright (c) 2016 The Inter Project Authors
+  (https://github.com/rsms/inter), SIL Open Font License 1.1 (web/ui/fonts/OFL-Inter.txt).
+  web/ui/fonts/JetBrainsMono-Regular.woff2: JetBrains Mono, Copyright 2020 The JetBrains Mono
+  Project Authors (https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1
+  (web/ui/fonts/OFL-JetBrainsMono.txt). Both are bundled with the desktop app's UI.
+
 Test fixtures
   fixtures/basketball-ograf-package/: Basketball OGraf Package, authored by Caleb (GitHub:
   furrymayo) and contributed to this repository under the Apache License, Version 2.0. The Barlow and Barlow
