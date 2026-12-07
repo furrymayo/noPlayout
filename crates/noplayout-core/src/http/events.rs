@@ -65,8 +65,16 @@ pub(crate) fn test_stall() -> &'static tokio::sync::watch::Sender<bool> {
     STALL.get_or_init(|| tokio::sync::watch::channel(true).0)
 }
 #[cfg(test)]
-async fn stall_if_asked(headers: &HeaderMap) {
-    if headers.get(TEST_STALL_HEADER).is_none() {
+pub(crate) fn test_stall_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    &LOCK
+}
+#[cfg(test)]
+async fn stall_if_asked(headers: &HeaderMap, live: bool) {
+    let Some(phase) = headers.get(TEST_STALL_HEADER) else {
+        return;
+    };
+    if (phase == "live") != live {
         return;
     }
     let mut rx = test_stall().subscribe();
@@ -77,7 +85,7 @@ async fn stall_if_asked(headers: &HeaderMap) {
     }
 }
 #[cfg(not(test))]
-async fn stall_if_asked(_: &HeaderMap) {}
+async fn stall_if_asked(_: &HeaderMap, _: bool) {}
 
 pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
     OpenApiRouter::new()
@@ -196,7 +204,7 @@ async fn serve(
     // the snapshot's revision are dropped afterwards, whether or not a snapshot frame is sent
     // (a client that is current already has them; R-E finding 8).
     let mut stream = playout.subscribe();
-    stall_if_asked(&headers).await;
+    stall_if_asked(&headers, false).await;
     let Ok(snapshot) = playout.snapshot().await else {
         return;
     };
@@ -223,15 +231,17 @@ async fn serve(
         let msg = tokio::select! {
             // A fresh deadline after every outbound frame: incoming pings cannot postpone it.
             _ = tokio::time::sleep_until(last_sent + std::time::Duration::from_secs(5)) => {
-                let Ok(snapshot) = playout.snapshot().await else { return; };
-                rev = snapshot.rev;
+                // Never consult the actor here: its newer events may still be queued.
                 frame(rev, "heartbeat", json!({}))
             },
             incoming = socket.recv() => match incoming {
                 None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
                 Some(Ok(_)) => continue,
             },
-            delivery = stream.next() => match delivery {
+            delivery = async {
+                stall_if_asked(&headers, true).await;
+                stream.next().await
+            } => match delivery {
                 None => return,
                 Some(Delivery::Event(e)) => {
                     if e.rev <= floor {

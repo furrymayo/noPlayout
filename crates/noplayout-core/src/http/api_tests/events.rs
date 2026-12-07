@@ -219,6 +219,60 @@ async fn events_socket_needs_the_playout_service() {
     stop.notify_one();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn stalled_socket_heartbeat_never_runs_ahead_of_queued_revisions() {
+    let _guard = crate::http::events::test_stall_lock().lock().await;
+    let stall = crate::http::events::test_stall();
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            crate::http::events::test_stall().send_replace(true);
+        }
+    }
+    let _release = Release;
+    stall.send_replace(false);
+    let h = HttpRig::start().await;
+    let mut ws = connect_stalled_phase(&h, "", "live").await;
+    let initial = next_frame(&mut ws).await;
+    let rev = initial["rev"].as_u64().unwrap();
+    assert_eq!(next_frame(&mut ws).await["kind"], "health");
+    assert_eq!(next_frame(&mut ws).await["kind"], "settings");
+    h.rig
+        .handle
+        .rename_show("Queued while stalled")
+        .await
+        .unwrap();
+    let queued_rev = h.rig.handle.snapshot().await.unwrap().rev;
+    assert!(queued_rev > rev);
+    let heartbeat = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            if let Some(Ok(Message::Text(text))) = ws.next().await {
+                let frame: Value = serde_json::from_str(&text).unwrap();
+                if frame["kind"] == "heartbeat" {
+                    break frame;
+                }
+            } else {
+                panic!("socket closed");
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        heartbeat["rev"], rev,
+        "heartbeat may not advertise queued actor revisions"
+    );
+    // Reconnecting from that heartbeat must resync, not skip the queued change.
+    let mut reconnect = connect(&h, &format!("?since={rev}")).await;
+    assert_eq!(next_frame(&mut reconnect).await["kind"], "snapshot");
+    stall.send_replace(true);
+    let show = frame_of(&mut ws, "show").await;
+    assert_eq!(
+        show["rev"], queued_rev,
+        "heartbeat must not discard queued frames"
+    );
+}
+
 /// Review R-E finding 8: a `since` that is no number is a 400 problem, not axum's text.
 #[tokio::test(flavor = "multi_thread")]
 async fn since_that_is_no_number_is_a_400_problem() {
@@ -286,13 +340,18 @@ async fn event_sockets_are_capped_and_a_slot_frees_on_close() {
 /// Connect with the test stall header: the server holds the socket between its subscribe and
 /// its snapshot until the test releases it.
 async fn connect_stalled(h: &HttpRig, query: &str) -> Socket {
+    connect_stalled_phase(h, query, "1").await
+}
+
+async fn connect_stalled_phase(h: &HttpRig, query: &str, phase: &str) -> Socket {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut request = format!("ws://127.0.0.1:{}/ws/events{query}", h.port)
         .into_client_request()
         .unwrap();
-    request
-        .headers_mut()
-        .insert(crate::http::events::TEST_STALL_HEADER, "1".parse().unwrap());
+    request.headers_mut().insert(
+        crate::http::events::TEST_STALL_HEADER,
+        phase.parse().unwrap(),
+    );
     let (socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
     assert_eq!(response.status().as_u16(), 101);
     socket
@@ -304,6 +363,7 @@ async fn connect_stalled(h: &HttpRig, query: &str) -> Socket {
 /// subscribe and its snapshot is not repeated (the floor is the snapshot's revision always).
 #[tokio::test(flavor = "multi_thread")]
 async fn lagged_socket_gets_a_snapshot_and_since_current_never_repeats_an_event() {
+    let _guard = crate::http::events::test_stall_lock().lock().await;
     let h = HttpRig::start().await;
     let stall = crate::http::events::test_stall();
     // How many revisions one rename bumps (every emitted event is one revision).
