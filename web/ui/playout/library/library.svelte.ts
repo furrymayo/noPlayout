@@ -25,7 +25,12 @@ export interface LibraryState {
 
 export const library: LibraryState = $state({ graphics: null, manifests: {}, loading: false });
 
+let generation = 0;
+let listRead = 0;
+
 export function resetLibrary(): void {
+  generation += 1;
+  listRead += 1;
   library.graphics = null;
   library.manifests = {};
   library.loading = false;
@@ -33,12 +38,13 @@ export function resetLibrary(): void {
 }
 
 export async function loadLibrary(): Promise<void> {
+  const read = ++listRead;
   library.loading = true;
   try {
     const r = await call<LibraryList>('libraryList');
-    library.graphics = r.body.graphics;
+    if (read === listRead) library.graphics = r.body.graphics;
   } finally {
-    library.loading = false;
+    if (read === listRead) library.loading = false;
   }
 }
 
@@ -49,12 +55,13 @@ export function ensureManifest(id: GraphicId): Promise<void> {
   if (library.manifests[id]) return Promise.resolve();
   const running = inFlight.get(id);
   if (running) return running;
+  const current = generation;
   const p = call<LibraryGraphic>('libraryGraphic', { params: { graphicId: id } })
     .then((r) => {
-      library.manifests[id] = r.body.manifest;
+      if (current === generation) library.manifests[id] = r.body.manifest;
     })
     .catch(() => {})
-    .finally(() => inFlight.delete(id));
+    .finally(() => { if (inFlight.get(id) === p) inFlight.delete(id); });
   inFlight.set(id, p);
   return p;
 }

@@ -16,7 +16,7 @@
   import { toast } from '../lib/ui.svelte.ts';
   import { playout as W } from '../wording/playout.ts';
   import * as act from './actions.ts';
-  import { draftFor, ensureManifest, library, libraryIds, loadLibrary, stepCountOf } from './library/library.svelte.ts';
+  import { draftFor, ensureManifest, library, libraryIds, loadLibrary, resetLibrary, stepCountOf } from './library/library.svelte.ts';
   import { pickZip, runImport } from './library/import.ts';
   import LibraryPicker from './library/LibraryPicker.svelte';
   import RestorePrompt from './RestorePrompt.svelte';
@@ -27,7 +27,7 @@
   import { transportModel } from './transport/derive.ts';
   import * as entry from './transport/takeid-entry.ts';
   import Transport from './transport/Transport.svelte';
-  import { arrivalOf, followSelection, keyHooks, noteArrivals, view } from './view.svelte.ts';
+  import { arrivalOf, followSelection, keyHooks, noteArrivals, resetView, view } from './view.svelte.ts';
 
   /** What the right column's snippets get (U2). */
   export interface PlayoutSlot {
@@ -97,7 +97,20 @@
   let target = $state<RundownItem | null>(null);
   let rundown = $state<Rundown | null>(null);
 
-  // ---- effects: arrivals, channel tab follows the selection, "✓ cued" ends when the cue moves ----
+  // ---- effects: process-bound view state, arrivals, channel following ----
+  $effect(() => {
+    void store.generation;
+    untrack(() => {
+      cancelPendingCue();
+      zone = entry.initial();
+      picker = false;
+      renumber = null;
+      target = null;
+      resetView();
+      resetLibrary();
+      void loadLibrary().catch(() => {});
+    });
+  });
   $effect(() => {
     if (playout) noteArrivals(playout.channels);
   });
@@ -335,7 +348,6 @@
     document.addEventListener('focusin', onFocus);
     const onBlur = () => queueMicrotask(onFocus);
     document.addEventListener('focusout', onBlur);
-    void loadLibrary().catch(() => {});
     if (store.engine.origin && !store.playout?.restoreOffer) void fetchOffer();
     return () => {
       offKey();

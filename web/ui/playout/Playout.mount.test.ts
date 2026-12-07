@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shellActions } from '../lib/actions.svelte.ts';
 import { configureApi, resetApi } from '../lib/api.ts';
 import { DEFAULT_BINDINGS, install, isFieldElement } from '../lib/hotkeys.ts';
-import { resetStore, store } from '../lib/store.svelte.ts';
+import { applyFrame, resetStore, store } from '../lib/store.svelte.ts';
 import type { PlayoutSnapshot, Show } from '../lib/types.ts';
 import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
 import { dispatchKey } from '../shell/keys.ts';
@@ -116,6 +116,17 @@ describe('Playout integration', () => {
     show(); await settle(); store.playout!.selected = 'new'; flushSync(); await settle();
     expect(edits).toEqual([{ op: 'collapseGroup', groupId: 'half', collapsed: false }]);
     expect(store.document!.groups[0]!.collapsed).toBe(true);
+  });
+  it('consumes committed channels frames and drops view state at an engine restart', async () => {
+    store.epoch = 'engine';
+    show(); await settle(); key('Digit1', '1');
+    const next = snapshot().channels;
+    next['1']!.onAir = [{ layer: 3, instanceId: 'committed', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];
+    applyFrame({ epoch: 'engine', rev: 2, kind: 'channels', payload: { channels: next } }); flushSync();
+    expect((document.querySelector('[data-testid="key-next-step"]') as HTMLButtonElement).disabled).toBe(false);
+    view.lastTaken = { channel: '1', instanceId: 'old-engine' };
+    store.generation += 1; flushSync(); await settle();
+    expect(document.body.textContent).not.toContain('Typed 1'); expect(view.lastTaken).toBeNull();
   });
   it('Escape closes a rundown menu without OUT; transport actions never ask for confirmation', async () => {
     store.playout!.channels['1']!.onAir = [{ layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];

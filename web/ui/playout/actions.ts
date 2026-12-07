@@ -18,14 +18,16 @@ import type {
   TakeResponse,
 } from '../lib/types.ts';
 import { toast } from '../lib/ui.svelte.ts';
+import { errors as E } from '../wording/errors.ts';
 import { view } from './view.svelte.ts';
 
 /** Show a refusal the way ADR-C's `kind` table says; returns false when the caller must act. */
 export function report(e: unknown): boolean {
   if (!(e instanceof ApiError)) {
-    toast(String(e), { tone: 'error' });
+    toast(E.ANSWER_NOT_UNDERSTOOD, { tone: 'error' });
     return true;
   }
+  if (e.kind === 'stale') return true;
   switch (behaviourFor(e)) {
     case 'restorePrompt':
     case 'engine':
