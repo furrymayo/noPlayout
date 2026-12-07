@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
+import signal
 import shutil
 import socket
 import subprocess
@@ -24,7 +26,7 @@ PATHS = [
     "bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer", "bin/host/ograf-host.js",
     "scripts/show-api.sh", "scripts/evidence-scan.py", "scripts/lib/show-driver.py",
     "scripts/lib/monitor-probe.py", "scripts/lib/show_calibration.py", "scripts/lib/show_keys.py",
-    "scripts/lib/show-kit.py", "fixtures/test-shows/basketball.show.json",
+    "scripts/lib/show-kit.py", "scripts/lib/show_fixtures.py", "fixtures/test-shows/basketball.show.json",
     "fixtures/test-shows/basketball-regions.json", "docs/test-shows/basketball-show.md",
 ] + ["fixtures/basketball-ograf-package/bball-" + name for name in
      ("sponsor-bug", "matchup", "scorebug", "lower-third", "ticker", "stat-card")]
@@ -39,12 +41,95 @@ def load(name, path):
     return module
 
 
+STAGE = "kit startup"
+
+
+class KitFailure(RuntimeError):
+    """Curated operator-facing errors only."""
+
+
+def keep_logs_default():
+    return os.environ.get("S7A_KEEP_LOGS", "1") == "1"
+
+
 def check_paths(root):
+    from show_fixtures import package_hash
     for name in PATHS:
         path = root / name
         if not path.resolve().is_relative_to(root.resolve()) or not path.exists():
-            raise RuntimeError("kit path missing or escaping kit: " + name)
-    print("PASS show-kit paths: all dependencies resolve inside the kit")
+            raise KitFailure("kit path missing or escaping kit: " + name)
+    regions = json.loads((root / "fixtures/test-shows/basketball-regions.json").read_text())
+    packages = {v["manifestId"]: v["versionHash"] for v in regions["graphics"].values()}
+    if len(packages) != 6:
+        raise KitFailure("kit requires exactly six calibrated packages")
+    for name, wanted in packages.items():
+        directory = root / "fixtures/basketball-ograf-package" / name
+        if not directory.resolve().is_relative_to(root.resolve()) or package_hash(directory) != wanted:
+            raise KitFailure("kit package hash differs or file missing: " + name)
+    print("PASS show-kit paths: all dependencies and six package hashes verified inside the kit")
+
+
+def launch_app(args, env, log):
+    return subprocess.Popen(args, env=env, stdout=log, stderr=log, start_new_session=True)
+
+
+def stop_driver(child):
+    if child.poll() is None:
+        os.killpg(child.pid, signal.SIGTERM)
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait(timeout=5)
+
+
+def stream_driver(args, env, out, raw, budget=1200):
+    """No pipe buffering deadlock and no lost progress on timeout or Ctrl-C."""
+    step = 0
+    with (out / "log.txt").open("w") as saved, (raw / "driver.log").open("wb") as errors:
+        child = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=errors,
+                                 start_new_session=True, bufsize=0)
+        assert child.stdout is not None
+        def emit(line):
+            nonlocal step
+            match = re.match(r"STEP ([0-9]+)/30\b", line)
+            if match:
+                step = int(match[1])
+            saved.write(line + "\n")
+            saved.flush()
+            print(line, flush=True)
+        try:
+            end, pending = time.monotonic() + budget, b""
+            with selectors.DefaultSelector() as selector:
+                selector.register(child.stdout, selectors.EVENT_READ)
+                while selector.get_map():
+                    remaining = end - time.monotonic()
+                    if remaining <= 0:
+                        if pending:
+                            emit(pending.decode("utf-8", errors="replace"))
+                        emit(f"FAIL timed out after step {step}")
+                        return 1
+                    for key, _ in selector.select(min(.1, remaining)):
+                        data = os.read(key.fd, 65536)
+                        pending += data
+                        while b"\n" in pending:
+                            line, pending = pending.split(b"\n", 1)
+                            emit(line.decode("utf-8", errors="replace"))
+                        if not data:
+                            selector.unregister(key.fileobj)
+                if pending:
+                    emit(pending.decode("utf-8", errors="replace"))
+            try:
+                return child.wait(timeout=max(.001, end - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                emit(f"FAIL timed out after step {step}")
+                return 1
+        except KeyboardInterrupt:
+            emit(f"FAIL interrupted after step {step}; cleaning up owned app and engine")
+            raise
+        finally:
+            stop_driver(child)
+            child.stdout.close()
 
 
 def settings(port):
@@ -68,7 +153,7 @@ def discover(driver, data, app):
     end = time.monotonic() + 60
     while time.monotonic() < end:
         if app.poll() is not None:
-            raise RuntimeError("kit app exited before the engine was ready")
+            raise KitFailure("kit app exited before the engine was ready")
         try:
             if not (data / "engine.lock").exists():
                 raise ValueError("no lock")
@@ -86,7 +171,7 @@ def discover(driver, data, app):
         except (OSError, ValueError, driver.Failure):
             pass
         time.sleep(.1)
-    raise RuntimeError("engine lock, persistent key and matching healthy engine were not ready within 60 s; integrate ADR 0136 first")
+    raise KitFailure("engine lock, persistent key and matching healthy engine were not ready within 60 s; integrate ADR 0136 first")
 
 
 def stop(app, api, engine_pid):
@@ -96,20 +181,18 @@ def stop(app, api, engine_pid):
         try:
             api.call("POST", "/api/v1/internal/shutdown")
             requested = True
-        except RuntimeError:
+        except Exception:
             pass
-    if not requested and engine_pid and app.poll() is None:
-        parent = subprocess.run(["ps", "-o", "ppid=", "-p", str(engine_pid)],
-                                capture_output=True, text=True, timeout=2).stdout.strip()
-        if parent == str(app.pid):
-            # Failed startup before credential discovery: only a verified direct child.
-            import signal
-            try:
-                os.kill(engine_pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+    if not requested:
+        # launch_app created this session: even discovery failure leaves a known,
+        # owned group. Never infer ownership from a global process-name search.
+        try:
+            os.killpg(app.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
     # Let the OS reap an exited engine even if the app kept its Child handle alive.
-    app.terminate()
+    if app.poll() is None:
+        app.terminate()
     try:
         app.wait(timeout=20)
     except subprocess.TimeoutExpired:
@@ -124,7 +207,7 @@ def stop(app, api, engine_pid):
                 break
             time.sleep(.1)
         else:
-            raise RuntimeError("owned engine did not exit after shutdown; profile cleanup is guarded by its OS lock")
+            raise KitFailure("owned engine did not exit after shutdown; profile cleanup is guarded by its OS lock")
 
 
 def cleanup_profile(raw):
@@ -142,22 +225,36 @@ def cleanup_profile(raw):
         shutil.rmtree(raw)
 
 
+def add_private_key(raw, deny):
+    # Discovery can fail after the engine created its persistent key.
+    try:
+        value = (raw / "data/engine.token").read_bytes().strip()
+    except OSError:
+        return
+    if value and value not in deny:
+        deny.append(value)
+
+
 def copy_logs(raw, out, scanner, deny):
-    # Redact in memory BEFORE logs enter the deliverable folder. Never copy the data dir.
+    # Redact in memory BEFORE logs enter the deliverable folder. Never copy credentials.
+    add_private_key(raw, deny)
     for file in sorted(raw.rglob("*")):
+        if file.name == "engine.token" or file.is_symlink():
+            continue
         if file.is_file() and (file.suffix == ".log" or file.name.startswith("engine.")):
             data, _ = scanner.redact(file.read_bytes(), deny)
             if scanner.findings(data, deny):
-                raise RuntimeError("kept log could not be redacted")
+                raise KitFailure("kept log could not be redacted")
             dest = out / "logs" / file.relative_to(raw)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
 
 
 def main():
+    global STAGE
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--keys", action="store_true")
-    p.add_argument("--keep-logs", action="store_true")
+    p.add_argument("--keep-logs", action="store_true", default=keep_logs_default())
     p.add_argument("--dry-run", action="store_true", help="exercise non-keystroke functions only")
     p.add_argument("--check-paths", type=Path, metavar="KIT")
     a = p.parse_args()
@@ -182,7 +279,7 @@ def main():
     check_paths(ROOT)
     session = subprocess.run(["launchctl", "managername"], capture_output=True, text=True, timeout=3).stdout.strip()
     if session != "Aqua":
-        raise RuntimeError("Double-click this file in Finder in the logged-in desktop (Aqua), not SSH")
+        raise KitFailure("Double-click this file in Finder in the logged-in desktop (Aqua), not SSH")
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     mode = "keys" if a.keys else "api"
     # Literal host label: no real machine name in filenames or metadata.
@@ -209,25 +306,22 @@ def main():
         engine_pid = None
         app = None
         code = 1
+        deny = [socket.gethostname().encode(), str(raw).encode(), str(Path.home()).encode()]
         try:
             with (raw / "app.log").open("w") as log:
-                app = subprocess.Popen([str(ROOT / "bin/noPlayout.app/Contents/MacOS/noplayout-app")],
-                                       env=env, stdout=log, stderr=log)
+                STAGE = "owned app launch"
+                app = launch_app([str(ROOT / "bin/noPlayout.app/Contents/MacOS/noplayout-app")], env, log)
+                STAGE = "engine discovery"
                 api, engine_pid = discover(driver, data, app)
                 env["NOPLAYOUT_SHOW_APP_PID"] = str(app.pid)
                 args = ["bash", str(ROOT / "scripts/show-api.sh"), "--port", str(api.port),
                         "--data-dir", str(data), "--results", str(out), "--require-ndi"]
                 if a.keys:
                     args.append("--keys")
-                # Only the driver's curated checkpoint output is streamed to Terminal.
-                with (out / "log.txt").open("w") as saved:
-                    run = subprocess.run(args, env=env, capture_output=True, text=True, timeout=600)
-                    saved.write(run.stdout)
-                    print(run.stdout, end="", flush=True)
-                    if run.stderr:
-                        (raw / "driver.log").write_text(run.stderr)
-                    code = run.returncode
+                STAGE = "show driver"
+                code = stream_driver(args, env, out, raw)
         finally:
+            add_private_key(raw, deny)
             if app:
                 if engine_pid is None:
                     try:
@@ -237,30 +331,39 @@ def main():
                         pass
                 try:
                     stop(app, api, engine_pid)
-                except (RuntimeError, OSError, subprocess.SubprocessError):
+                except (Exception, KeyboardInterrupt):
                     print("FAIL owned app/engine shutdown was not clean; local profile cleanup remains lock-guarded", flush=True)
                     code = 1
             scanner = load("evidence_scan", ROOT / "scripts/evidence-scan.py")
+            add_private_key(raw, deny)
+            if api:
+                deny.append(api.token.encode())
             if a.keep_logs:
-                deny = [socket.gethostname().encode(), str(raw).encode(), str(Path.home()).encode()]
-                if api:
-                    deny.append(api.token.encode())
                 copy_logs(raw, out, scanner, deny)
-            (out / "exit.json").write_text(json.dumps({"exitCode": code}) + "\n")
-            # PNGs require human privacy review before sharing, even after this text scan.
-            scanned = subprocess.run([sys.executable, str(ROOT / "scripts/evidence-scan.py"), str(out)], capture_output=True)
-            if scanned.returncode:
+            # Include the same deny list even when discovery failed or logs are disabled.
+            # PNGs still require human privacy review before sharing.
+            if any(scanner.findings(scanner.read(file)[0], deny) for file in scanner.walk([str(out)])):
                 print("FAIL evidence scan: keep this results folder local for redaction", flush=True)
                 code = 1
+            (out / "exit.json").write_text(json.dumps({"exitCode": code}) + "\n")
         if code:
-            raise RuntimeError("show acceptance did not pass; see the checkpoint log in results")
+            raise KitFailure("show acceptance did not pass; see the checkpoint log in results")
+
+
+def entrypoint():
+    try:
+        main()
+        return 0
+    except KeyboardInterrupt:
+        print(f"FAIL {STAGE}: interrupted; owned app and engine cleanup requested", flush=True)
+    except Exception as error:
+        detail = str(error) if isinstance(error, KitFailure) else "kit could not complete (" + type(error).__name__ + ")"
+        print(f"FAIL {STAGE}: {detail}", flush=True)
+    finally:
+        if "--check-paths" not in sys.argv:
+            print("DONE", flush=True)
+    return 1
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        print("FAIL " + (str(error) if isinstance(error, RuntimeError) else "kit launch or I/O failed"), flush=True)
-        sys.exit(1)
-    finally:
-        print("DONE", flush=True)
+    sys.exit(entrypoint())

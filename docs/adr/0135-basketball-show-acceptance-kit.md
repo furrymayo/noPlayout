@@ -103,6 +103,56 @@ and human Studio Monitor observations are pending in STATUS. Package F neither
 merges sibling UI branches nor certifies their integrated runtime. Rollback is
 using the prior kit; no existing show/profile or noComms state is changed.
 
+## R3 review tightening (proposed amendment, 2026-12-07)
+
+This section supersedes the corresponding limits above; the ADR is still proposed.
+Caleb via franky required all sixteen Claude-side review findings fixed on this
+branch, with strict regressions and fresh real-engine evidence.
+
+- Never retain `engine.token`, even redacted. Read it into the in-memory deny
+  list before and after cleanup whether discovery succeeded or not. Bare 32+
+  hex runs equal to a deny-list value are token findings; unrelated hashes are not.
+- On both channels, assert all non-matchup calibrated boxes with the same
+  occlusion exclusion. In particular, Main checks timeout leakage and Video Board
+  checks Main's graphics; the step-26 sample also checks Main.
+- Add matchup drawn at step 18 and >10% changed at step 19, lower-third presence
+  at 10, ticker before/after 23 and timeout presence at 26. The absent matchup
+  remains API-only. Exclusive rectangles below 200 px² are explicitly n/a.
+- Judge only after two captures at least 0.5 seconds apart agree ≥95% in each
+  asserted region; retain both JPEGs and match fractions. At a failed pixel
+  deadline keep FAIL and the original image, recapture after 5 seconds, and
+  record `recoveredAfter5s` even if the diagnostic picture now passes.
+- Recalibration keeps all six graphic boxes unchanged but grows the homeColor
+  sample from 54 to 150 px². Measured positive fraction is 0.58. Require ≥50%
+  positive/restored and <20% negative as before, with settling on that rectangle.
+- Add action image comparisons C2→C3 scorebug and step 22→23 ticker. Diagnostic
+  calibration measured 4.4911% and 0.8180% change (>20 RGB tolerance), so committed
+  thresholds are >2.2% and >0.4% (half measured effect rounded down to 0.1 point).
+  The ticker's largest scorebug-excluded rectangle contains only its static
+  label (measured action change 0%). Its action rectangle is therefore the
+  calibrated eroded ticker interior: layer 5 is topmost at step 23. This does not
+  alter the separate presence/transparent cross-channel oracle or its regions.
+- One fixture inventory filters hidden path components and `__MACOSX` from ZIPs
+  and reproduces the engine's package hash algorithm for all six path checks.
+  No engine hash/filtering code changes. The show template is the only source
+  of item data, actions and target mappings; remove the duplicate item table.
+- Stream each driver line to Terminal and flushed `log.txt`. Budget 1200 s,
+  per-step progress, `FAIL timed out after step N`, curated stage failures and
+  Ctrl-C cleanup. The owned app/engine and driver use isolated process sessions.
+  Honour `S7A_KEEP_LOGS` (default 1); no DONE for `--check-paths`; no-pixels success
+  says `PASS (no pixels: not acceptance)`.
+- Distinguish Automation, Accessibility and lost focus. Allow 30 seconds for the
+  first permission call and 5 seconds thereafter. Document all three one-time
+  permissions including Screen Recording. Screenshot evidence additionally
+  requires Screen Recording preflight, matching owned window ID/bounds, window-only
+  capture and PNG dimensions. Usopp's native picture review remains pending;
+  a non-empty desktop-only PNG is never accepted as window evidence.
+
+Regression tests retain the original reviewer probes' negative controls plus
+stream timeout, settle/recovery, exception/interrupt cleanup and screenshot
+identity checks. The full native keyboard/NDI gate is still owed; the kit does
+not mask the intermittent C1 OUT-picture freeze or change product code.
+
 ## Alternatives rejected
 
 - Fixed greys / the plan's guessed boxes: fail on a real empty monitor or overlap.

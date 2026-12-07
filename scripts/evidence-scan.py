@@ -42,6 +42,7 @@ import sys
 import zlib
 
 TOKEN_VALUE = rb"[A-Za-z0-9_-]{16,}"
+HEX_RUN_RE = re.compile(rb"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
 # `token: "<v>"` / `"token": "<v>"` / `token=<v>` / `NOPLAYOUT_IPC_TOKEN=<v>` / `page_token…`;
 # the value group is replaced, the field name kept.
 TOKEN_RE = re.compile(
@@ -175,6 +176,12 @@ def findings(data: bytes, deny: list[bytes]) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     for m in TOKEN_RE.finditer(data):
         out.append((line_of(data, m.start(2)), "token"))
+    # A bare engine.token has no key=value prefix. Do not flag arbitrary hashes;
+    # only runs equal to a known private deny-list value are credentials.
+    denied = set(deny)
+    for m in HEX_RUN_RE.finditer(data):
+        if m.group() in denied:
+            out.append((line_of(data, m.start()), "token"))
     for m in HOST_RE.finditer(data):
         out.append((line_of(data, m.start()), "host"))
     for m in USER_RE.finditer(data):

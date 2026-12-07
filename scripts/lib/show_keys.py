@@ -13,24 +13,45 @@ import time
 APP_PID = None
 DRY = False
 SENT = []
+FIRST_CALL = True
+AUTOMATION = ("Allow Terminal once in System Settings > Privacy & Security > Automation > Terminal > System Events, "
+              "then double-click RUN-SHOW-KEYS.command again.")
 ACCESSIBILITY = ("Allow Terminal once in System Settings > Privacy & Security > Accessibility, "
                  "then double-click RUN-SHOW-KEYS.command again.")
+SCREEN_RECORDING = ("Allow Terminal once in System Settings > Privacy & Security > Screen Recording, "
+                    "then double-click RUN-SHOW-KEYS.command again.")
+LOST_FOCUS = "The noPlayout window lost focus; keep hands off and run again."
+
+
+class OperatorFailure(RuntimeError):
+    """Curated keyboard/screenshot failures; never AppleScript stderr."""
 
 
 def apple(source):
+    global FIRST_CALL
     if DRY:
         return ""
-    p = subprocess.run(["osascript", "-e", source], capture_output=True, text=True, timeout=2)
+    first, FIRST_CALL = FIRST_CALL, False
+    try:
+        p = subprocess.run(["osascript", "-e", source], capture_output=True, text=True, timeout=30 if first else 5)
+    except subprocess.TimeoutExpired:
+        if first:
+            raise OperatorFailure("Keyboard control timed out; answer the macOS permission prompt, then run again.") from None
+        raise OperatorFailure("System Events timed out; keep the noPlayout window in front and run again.") from None
     if p.returncode:
-        if any(code in p.stderr for code in ("1002", "1743", "1719", "25211")):
-            raise RuntimeError("Keyboard control was refused. " + ACCESSIBILITY)
-        raise RuntimeError("System Events could not reach the noPlayout window. " + ACCESSIBILITY)
+        if "-1743" in p.stderr:
+            raise OperatorFailure("Keyboard control was refused. " + AUTOMATION)
+        if any(code in p.stderr for code in ("1002", "-1719", "-25211")):
+            raise OperatorFailure("Keyboard control was refused. " + ACCESSIBILITY)
+        if "focus lost" in p.stderr:
+            raise OperatorFailure(LOST_FOCUS)
+        raise OperatorFailure("System Events could not reach the noPlayout window; keep it in front and run again.")
     return p.stdout.strip()
 
 
 def activate():
     if not APP_PID:
-        raise RuntimeError("keyboard adapter has no owned app PID")
+        raise OperatorFailure("keyboard adapter has no owned app PID")
     apple('tell application "System Events"\n'
           f'set p to first application process whose unix id is {APP_PID}\n'
           'set frontmost of p to true\nend tell')
@@ -74,7 +95,7 @@ def focus(label, role, limit=100):
             return
         # Option+Tab includes buttons even when macOS Keyboard navigation is off.
         key(48, modifiers=("option",))
-    raise RuntimeError(f"Keyboard traversal could not find {label}; no API substitute was used")
+    raise OperatorFailure(f"Keyboard traversal could not find {label}; no API substitute was used")
 
 
 def button(label):
@@ -131,7 +152,7 @@ def execute(operation):
             field("Game clock", "7:43")
             button("Set")
     else:
-        raise RuntimeError("unmapped keyboard operation")
+        raise OperatorFailure("unmapped keyboard operation")
 
 
 def process_tree(roots):
@@ -149,6 +170,47 @@ def process_tree(roots):
     return [r for r in rows if r["pid"] in owned]
 
 
+def window_capture_info(bounds):
+    # CG's permission check and window list catch a desktop-only image even if
+    # screencapture exits zero. No titles or other applications enter evidence.
+    x, y, width, height = (int(v) for v in bounds.split(","))
+    source = ('ObjC.import("CoreGraphics");\n'
+              'if (!$.CGPreflightScreenCaptureAccess()) throw new Error("permission");\n'
+              'const windows = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo(17, 0));\n'
+              f'const w = windows.find(w => w.kCGWindowOwnerPID === {APP_PID} && '
+              f'w.kCGWindowLayer === 0 && Math.abs(w.kCGWindowBounds.X - {x}) <= 2 && '
+              f'Math.abs(w.kCGWindowBounds.Y - {y}) <= 2 && '
+              f'Math.abs(w.kCGWindowBounds.Width - {width}) <= 2 && '
+              f'Math.abs(w.kCGWindowBounds.Height - {height}) <= 2);\n'
+              'if (!w) throw new Error("window");\n'
+              'JSON.stringify({id:w.kCGWindowNumber,width:w.kCGWindowBounds.Width,height:w.kCGWindowBounds.Height});')
+    try:
+        result = subprocess.run(["osascript", "-l", "JavaScript", "-e", source],
+                                capture_output=True, text=True, timeout=5)
+        if result.returncode:
+            raise ValueError("not permitted or not visible")
+        info = json.loads(result.stdout)
+        if info["id"] <= 0 or info["width"] <= 0 or info["height"] <= 0:
+            raise ValueError("no window")
+        return info
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        raise OperatorFailure("Screenshot could not verify the noPlayout window. " + SCREEN_RECORDING) from None
+
+
+def verify_window_capture(png, info):
+    import struct
+    try:
+        data = png.read_bytes()
+        if info["id"] <= 0 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+            raise ValueError("no window PNG")
+        size = struct.unpack_from(">II", data, 16)
+        if not any(size == (round(info["width"] * scale), round(info["height"] * scale)) for scale in (1, 2)):
+            raise ValueError("wrong window size")
+        return size
+    except (OSError, ValueError, KeyError, TypeError, struct.error):
+        raise OperatorFailure("Screenshot failed window identity/size verification. " + SCREEN_RECORDING) from None
+
+
 def evidence(out, label, data_dir):
     activate()
     # Crop to the app's window without recording desktop names or unrelated windows.
@@ -159,11 +221,17 @@ def evidence(out, label, data_dir):
                    'end tell\nend tell')
     import re
     if not re.fullmatch(r"-?\d+,-?\d+,\d+,\d+", bounds):
-        raise RuntimeError("could not determine noPlayout window bounds")
+        raise OperatorFailure("could not determine noPlayout window bounds")
+    info = window_capture_info(bounds)
     png = out / f"{label}-window.png"
-    result = subprocess.run(["screencapture", "-x", "-R" + bounds, str(png)], capture_output=True, timeout=3)
-    if result.returncode or not png.exists() or not png.stat().st_size:
-        raise RuntimeError("Screenshot failed. Allow Terminal in Privacy & Security > Screen Recording and retry.")
+    result = subprocess.run(["screencapture", "-x", "-o", "-l" + str(info["id"]), str(png)],
+                            capture_output=True, timeout=5)
+    if result.returncode:
+        raise OperatorFailure("Screenshot failed. " + SCREEN_RECORDING)
+    size = verify_window_capture(png, info)
+    (out / f"{label}-window.json").write_text(json.dumps({"verifiedWindowId": info["id"],
+        "windowSize": [info["width"], info["height"]], "captureSize": size,
+        "screenRecordingPreflight": True, "humanReview": "pending Usopp and privacy review"}, indent=2) + "\n")
     holder = (Path(data_dir) / "engine.holder").read_text().split()
     metrics = process_tree({APP_PID, int(holder[1])})
     (out / f"{label}-resources.json").write_text(json.dumps({"processes": metrics,

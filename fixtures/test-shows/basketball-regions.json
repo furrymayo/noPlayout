@@ -8,6 +8,28 @@
   "baselineTolerance": 12,
   "transparentMinimum": 0.95,
   "drawnMaximumExclusive": 0.6,
+  "exclusiveMinimumArea": 200,
+  "homeColorMinimumArea": 150,
+  "actionChanges": {
+    "scorebug": {
+      "region": [116, 231, 364, 260],
+      "measuredFraction": 0.044911,
+      "minimumExclusive": 0.022,
+      "comparisonTolerance": 20,
+      "beforeSample": "calibrate-scorebug-before.jpg",
+      "afterSample": "calibrate-scorebug-after.jpg",
+      "thresholdMethod": "half measured effect rounded down to 0.1 percentage point"
+    },
+    "ticker": {
+      "region": [20, 243, 459, 265],
+      "measuredFraction": 0.00818,
+      "minimumExclusive": 0.004,
+      "comparisonTolerance": 20,
+      "beforeSample": "calibrate-14-step0.jpg",
+      "afterSample": "calibrate-ticker-after.jpg",
+      "thresholdMethod": "half measured effect rounded down to 0.1 percentage point"
+    }
+  },
   "graphics": {
     "sponsor": {
       "manifestId": "bball-sponsor-bug",
@@ -178,12 +200,12 @@
     "value": "#b3202a",
     "tolerance": 35,
     "region": [
-      220,
-      238,
-      223,
+      214,
+      241,
+      224,
       256
     ],
-    "calibrationFraction": 1.0
+    "calibrationFraction": 0.58
   },
   "method": "measured boxes only; runtime per-checkpoint occlusion exclusion with 4 px erosion"
 }

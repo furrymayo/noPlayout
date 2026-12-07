@@ -342,6 +342,7 @@ fn kit() -> Result<()> {
         "lib/show_calibration.py",
         "lib/show_keys.py",
         "lib/show-kit.py",
+        "lib/show_fixtures.py",
     ] {
         ditto(&root.join("scripts").join(f), &dest.join("scripts").join(f))?;
     }

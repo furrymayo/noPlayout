@@ -201,7 +201,7 @@ add cropped checkpoint PNGs and app/engine process-tree RSS/CPU. `xtask kit` pac
 scripts/fixtures/operator sheet and refuses missing/escaping static dependency paths. Standard
 numpad mode stays off; no confirmation is introduced for TAKE or clears. Keep noComms running.
 
-Local real-engine program-monitor runs passed C1–C8 twice consecutively with pixels enabled:
+Local real-engine program-monitor runs before the R3 tightening passed C1–C8 twice consecutively with pixels enabled:
 both repeat-empty baselines 1.0, C3 original/negative/restored 1.0/0.0/1.0; no covered-region
 exceptions at the scheduled checkpoints (absent matchup is deliberately API-only). These are
 development functional checks without NDI, not the M4 acceptance gate. One earlier unchanged-code
@@ -211,6 +211,19 @@ two green real runs without threshold or engine changes. Native button traversal
 (Option+Tab/Shift+Enter), screenshots and both mini NDI runs are unverified; integrate the sibling
 UI and ADR 0136 first. C3's temporary color PATCH/restore is oracle instrumentation in both modes,
 not one of the keyboard operator's 30 steps (the unchanged schema hides homeColor).
+
+R3 review tightening (2026-12-07): token files are never retained, even on failed discovery;
+both channels check wrong-channel leakage, including Main at step 26. Matchup samples at
+steps 18/19 prove drawn/changed. Two captures ≥0.5 s apart must agree ≥95% before judging;
+failed pixel deadlines keep FAIL plus a +5 s `recoveredAfter5s` diagnostic. Recalibration keeps
+the graphic boxes, grows homeColor to 150 px² (positive/negative/restored in the updated
+functional development run: 0.58/0.0867/0.58), and pins measured action thresholds >2.2%
+scorebug and >0.4% ticker. Exclusive regions <200 px² explicitly become n/a. Six package
+hashes are now checked before launch; hidden Finder metadata never enters import ZIPs.
+Progress is streamed/flushed with a 1200 s budget, permission errors distinguish Automation,
+Accessibility and lost focus, and owned sessions clean up on Ctrl-C. Window evidence checks
+Screen Recording preflight, owned ID/bounds and PNG size; native capture is still unverified.
+The stdlib R3 regressions are beside `test_show_kit.py`; no new dependencies or engine changes.
 
 | M4 reference-mini evidence | Status | Required record |
 |---|---|---|

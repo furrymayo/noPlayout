@@ -11,7 +11,8 @@ import sys
 import tempfile
 import time
 import uuid
-import zipfile
+
+from show_fixtures import package_zip
 
 _spec = importlib.util.spec_from_file_location("monitor_probe", Path(__file__).with_name("monitor-probe.py"))
 assert _spec is not None and _spec.loader is not None
@@ -52,16 +53,18 @@ STEPS = [
     ("Clear all channels", [("clear-all",)]),
     ("Verify final empty air", []),
 ]
-ITEMS = [
-    (1, "Sponsor", "sponsor-bug", "1", 2, {"sponsorName": "ACCEPTANCE", "logo": ""}, []),
-    (2, "Matchup", "matchup", "1", 4, {"eventTitle": "BASKETBALL", "eventSubtitle": "ACCEPTANCE SHOW", "awayName": "AWAY", "homeName": "HOME"}, []),
-    (10, "Scorebug", "scorebug", "1", 1, {"homeColor": "#b3202a", "awayAbbr": "AWAY", "homeAbbr": "HOME", "gameClock": "20:00", "clockRunning": False}, ["startClock", "addPoints", "stopClock", "setClock"]),
-    (11, "#23 Mitchell", "lower-third", "1", 3, {"firstName": "JORDAN", "lastName": "MITCHELL", "number": "23", "detail": "GUARD", "teamColor": "#b3202a"}, []),
-    (12, "#11 Carter", "lower-third", "1", 3, {"firstName": "ALEX", "lastName": "CARTER", "number": "11", "detail": "FORWARD", "teamColor": "#1f4fa3"}, []),
-    (14, "Ticker", "ticker", "1", 5, {"label": "SCORES", "paused": True, "items": [{"text": "ACCEPTANCE ONE"}, {"text": "ACCEPTANCE TWO"}]}, ["nextItem"]),
-    (15, "Timeout", "stat-card", "2", 1, {"firstName": "TIMEOUT", "lastName": "HOME", "title": "VIDEO BOARD", "number": "", "note": "ACCEPTANCE", "stats": []}, []),
-]
-TARGETS = {n: (ch, layer) for n, _, _, ch, layer, _, _ in ITEMS}
+def template():
+    return json.loads((ROOT / "fixtures/test-shows/basketball.show.json").read_text())
+
+
+TARGETS = {i["takeId"]: (i["target"]["channelId"], i["target"]["layer"]) for i in template()["items"]}
+STAGE = "initialization"
+
+
+def package_ids():
+    hashes = {i["takeId"]: i["graphic"]["versionHash"] for i in template()["items"]}
+    return {hashes[v["samples"][0]["takeId"]]: v["manifestId"] for v in
+            json.loads(probe.REGION_FILE.read_text())["graphics"].values()}
 
 
 class Failure(RuntimeError):
@@ -112,35 +115,30 @@ def setup(api, out):
         if (fmt["width"], fmt["height"], fmt.get("rate_num", fmt.get("rateNum")), fmt.get("rate_den", fmt.get("rateDen"))) != (1920, 1080, 60000, 1001):
             raise Failure("acceptance requires 1080p59.94 on both channels")
     graphics = {}
-    for suffix in sorted({i[2] for i in ITEMS}):
-        directory = ROOT / "fixtures/basketball-ograf-package" / f"bball-{suffix}"
+    packages = package_ids()
+    for manifest_id in sorted(packages.values()):
+        directory = ROOT / "fixtures/basketball-ograf-package" / manifest_id
         with tempfile.TemporaryDirectory(prefix="show-import-") as tmp:
             archive = Path(tmp) / "graphic.zip"
-            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
-                for file in sorted(directory.rglob("*")):
-                    if file.is_file():
-                        z.write(file, str(file.relative_to(directory)))
+            package_zip(directory, archive)
             api.call("POST", "/api/v1/library/import", upload=archive)
         # Look up the returned manifest id instead of guessing import response fields.
         for entry in api.call("GET", "/api/v1/library")["graphics"]:
             manifest = api.call("GET", f'/api/v1/library/{entry["id"]}')["manifest"]
-            if manifest["id"] == f"bball-{suffix}":
-                graphics[suffix] = entry
-    template = json.loads((ROOT / "fixtures/test-shows/basketball.show.json").read_text())
-    for number, _, suffix, _, _, _, _ in ITEMS:
-        wanted = next(i for i in template["items"] if i["takeId"] == number)["graphic"]["versionHash"]
-        if graphics[suffix]["current"] != wanted:
-            raise Failure(f"imported bball-{suffix} hash differs from the committed show")
-    if probe.REGION_FILE.exists():
-        for value in json.loads(probe.REGION_FILE.read_text())["graphics"].values():
-            suffix = value["manifestId"].removeprefix("bball-")
-            if graphics[suffix]["current"] != value["versionHash"]:
-                raise Failure("imported graphic hash differs from calibration; diagnostic recalibration required")
-    api.call("POST", "/api/v1/shows", {"name": template["name"]})
-    items = template["items"]
+            if manifest["id"] == manifest_id:
+                graphics[manifest_id] = entry
+    show = template()
+    for wanted, manifest_id in packages.items():
+        if graphics[manifest_id]["current"] != wanted:
+            raise Failure(f"imported {manifest_id} hash differs from the committed show")
+    for value in json.loads(probe.REGION_FILE.read_text())["graphics"].values():
+        if graphics[value["manifestId"]]["current"] != value["versionHash"]:
+            raise Failure("imported graphic hash differs from calibration; diagnostic recalibration required")
+    api.call("POST", "/api/v1/shows", {"name": show["name"]})
+    items = show["items"]
     for item in items:
-        suffix = next(i[2] for i in ITEMS if i[0] == item["takeId"])
-        item["graphic"]["id"] = graphics[suffix]["id"]
+        manifest_id = packages[item["graphic"]["versionHash"]]
+        item["graphic"]["id"] = graphics[manifest_id]["id"]
     api.call("POST", "/api/v1/rundown/edits", {"op": "insert", "items": items,
              "position": {"groupId": None, "after": None}})
     document = api.call("GET", "/api/v1/rundown")
@@ -250,16 +248,15 @@ def check_ndi(api, require=False):
     return "sending on both channels"
 
 
-def channel_pixels(state, ch, image, baseline, previous=None, asserted=None):
+def pixel_plan(state, ch, asserted=None):
     from show_calibration import NAMES
-    boxes = probe.regions()  # Constants of record: fixtures/test-shows/basketball-regions.json.
+    boxes = probe.regions()
     on = {NAMES[x["takeId"]] for x in state["channels"][ch]["onAir"]}
-    names = {"timeout"} if ch == "2" else {"sponsor", "scorebug", "lowerThird", "ticker"}
-    # A full-frame matchup is API-only while absent, not an assertion of empty background.
+    # Both directions: render/output cross-wiring is invisible to the API.
+    foreign = {"timeout"} if ch == "1" else {"sponsor", "scorebug", "lowerThird", "ticker"}
+    names = set(boxes) - {"matchup"} if asserted is None else set(asserted) | foreign
     if "matchup" in on:
         names.add("matchup")
-    if asserted is not None:
-        names = set(asserted)
     regions, rules, covered = {}, {}, []
     for name in sorted(names):
         others = sorted(on - {name})
@@ -267,31 +264,135 @@ def channel_pixels(state, ch, image, baseline, previous=None, asserted=None):
         if region is None:
             covered.append(f"{name} covered by {', '.join(others)}")
             continue
+        if probe.area(region) < 200:
+            covered.append(f"{name}: too small")
+            continue
         regions[name] = region
         rules[name] = "drawn" if name in on else "transparent"
-    if previous is not None and "lowerThird" not in regions:
-        raise Failure("C4 requires an exclusive lower-third region")
-    measured = probe.judge(image, baseline, rules, regions, previous)
-    return {"baselineMatch": measured, "regions": regions, "apiOnly": covered}
+    return regions, rules, covered
 
 
-def sample_pixels(api, state, ch, out, label, baseline, previous=None, asserted=None):
+def change_region(name, regions):
+    if name in ("scorebug", "ticker"):
+        actions = json.loads(probe.REGION_FILE.read_text()).get("actionChanges", {})
+        if name in actions:
+            return tuple(actions[name]["region"])
+    return regions[name]
+
+
+def channel_pixels(state, ch, image, baseline, previous=None, asserted=None, changes=None):
+    regions, rules, covered = pixel_plan(state, ch, asserted)
+    changes = dict(changes or {})
+    if previous is not None:
+        changes["lowerThird"] = (previous, .10)
+    if set(changes) - set(regions):
+        raise Failure("pixel change comparison requires a usable exclusive region")
+    measured = probe.judge(image, baseline, rules, regions)
+    for name, (before, minimum) in changes.items():
+        fraction = probe.changed_fraction(image, before, change_region(name, regions))
+        measured[name + "Changed"] = round(fraction, 6)
+        if fraction <= minimum:
+            raise Failure(f"{name} did not change more than {minimum * 100:g}%")
+    return {"baselineMatch": measured, "regions": regions, "apiOnly": covered,
+            "changeRegions": {name: change_region(name, regions) for name in changes}}
+
+
+def settled_capture(api, state, ch, out, label, baseline, previous=None, asserted=None, changes=None, color=None):
+    regions, _, _ = pixel_plan(state, ch, asserted)
+    for name in changes or {}:
+        regions[name + "Change"] = change_region(name, regions)
+    if color:
+        regions["homeColor"] = color[0]
+    path = out / f"{label}-ch{ch}.jpg"
+    before_path = out / f"{label}-settle-before-ch{ch}.jpg"
+    probe.capture(api.port, api.token, ch, path)
+    before = probe.decode(path)
     deadline = time.monotonic() + 3
     while True:
+        # At least half a second between capture completions, not two adjacent JPEGs.
+        time.sleep(.5)
+        if path.exists():
+            before_path.write_bytes(path.read_bytes())
+        probe.capture(api.port, api.token, ch, path)
+        image = probe.decode(path)
+        matches = {name: probe.baseline_fraction(image, before, box) for name, box in regions.items()}
+        if all(f >= .95 for f in matches.values()):
+            result = channel_pixels(state, ch, image, baseline, previous, asserted, changes)
+            result["settleMatch"] = {k: round(v, 6) for k, v in matches.items()}
+            result["settleIntervalMinimumSeconds"] = .5
+            if color:
+                rect, value, positive = color
+                fraction = probe.color_fraction(image, rect, value)
+                result["homeColorFraction"] = fraction
+                if not (fraction >= .50 if positive else fraction < .20):
+                    raise Failure("homeColor positive/negative pixel control failed")
+            return image, result
+        if time.monotonic() >= deadline:
+            raise Failure("program pixels did not settle to 95% agreement in asserted regions")
+        before = image
+
+
+def sample_pixels(api, state, ch, out, label, baseline, previous=None, asserted=None, changes=None, color=None):
+    result_path = out / f"{label}-ch{ch}-pixels.json"
+    deadline = time.monotonic() + 3
+    try:
+        while True:
+            try:
+                image, measured = settled_capture(api, state, ch, out, label, baseline, previous, asserted, changes, color)
+                measured["result"] = "PASS"
+                result_path.write_text(json.dumps(measured, indent=2) + "\n")
+                return image, measured
+            except RuntimeError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.1)
+    except RuntimeError as error:
+        # A recovered picture is diagnostic only. Preserve the failing JPEG and FAIL.
+        failed = out / f"{label}-ch{ch}.jpg"
+        if failed.exists():
+            failed.rename(out / f"{label}-failed-ch{ch}.jpg")
+        time.sleep(5)
+        recovered, recovery = False, None
         try:
-            path = out / f"{label}-ch{ch}.jpg"
-            probe.capture(api.port, api.token, ch, path)
-            image = probe.decode(path)
-            return image, channel_pixels(state, ch, image, baseline, previous, asserted)
-        except RuntimeError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(.1)
+            _, recovery = settled_capture(api, state, ch, out, label + "-after5s", baseline,
+                                          previous, asserted, changes, color)
+            recovered = True
+        except Exception:
+            pass
+        # Do not print exception strings from foreign libraries or private connection details.
+        measured = {"result": "FAIL", "recoveredAfter5s": recovered, "recoveryPixels": recovery}
+        result_path.write_text(json.dumps(measured, indent=2) + "\n")
+        print(f"{label} ch{ch} pixel FAIL; recoveredAfter5s: {str(recovered).lower()}", flush=True)
+        raise error
+
+
+def presence_samples(api, state, n, out, baseline):
+    specs = {10: ("1", "player11", "lowerThird"), 18: ("1", "step-18", "matchup"),
+             19: ("1", "step-19", "matchup"), 22: ("1", "step-22", "ticker"),
+             23: ("1", "step-23", "ticker"), 26: ("2", "step-26", "timeout")}
+    if n not in specs:
+        return
+    ch, label, name = specs[n]
+    changes = {}
+    if n == 19:
+        changes["matchup"] = (probe.decode(out / "step-18-ch1.jpg"), .10)
+    if n == 23:
+        minimum = json.loads(probe.REGION_FILE.read_text())["actionChanges"]["ticker"]["minimumExclusive"]
+        changes["ticker"] = (probe.decode(out / "step-22-ch1.jpg"), minimum)
+    _, measured = sample_pixels(api, state, ch, out, label, baseline[ch], asserted={name}, changes=changes)
+    for case in measured["apiOnly"]:
+        print(f"STEP {n} ch{ch} pixels: n/a (too small) [{case.split(':')[0]}]" if "too small" in case
+              else f"STEP {n} ch{ch} pixels: n/a ({case})", flush=True)
+    if n == 26:
+        # Also check timeout leakage onto Main while the Video Board is on air.
+        sample_pixels(api, state, "1", out, label, baseline["1"])
 
 
 def home_color_control(api, expected, out, baseline, keyboard=None):
     settings = json.loads(probe.REGION_FILE.read_text())["homeColor"]
     rect, color = settings["region"], settings["value"]
+    if probe.area(rect) < 150:
+        raise Failure("homeColor calibration requires at least 150 pixels; recalibrate")
     item_path = f"/api/v1/rundown/items/{stable_id(10)}/data"
 
     def set_color(value):
@@ -310,15 +411,9 @@ def home_color_control(api, expected, out, baseline, keyboard=None):
         raise Failure("homeColor data change did not reach engine")
 
     def measure(label, positive):
-        end = time.monotonic() + 3
-        while True:
-            image, _ = sample_pixels(api, poll(api, expected, time.monotonic() + 3), "1", out, label, baseline)
-            fraction = probe.color_fraction(image, rect, color)
-            if (fraction >= .50 if positive else fraction < .20):
-                return fraction
-            if time.monotonic() >= end:
-                raise Failure("homeColor positive/negative pixel control failed")
-            time.sleep(.1)
+        _, measured = sample_pixels(api, poll(api, expected, time.monotonic() + 3), "1", out, label,
+                                    baseline, color=(rect, color, positive))
+        return measured["homeColorFraction"]
 
     positive = measure("C3-homeColor", True)
     try:
@@ -340,16 +435,26 @@ def checkpoint(api, expected, n, out, no_pixels, require_ndi, baseline, keyboard
     if not no_pixels:
         for ch in ("1", "2"):
             previous = probe.decode(out / "player11-ch1.jpg") if n == 12 and ch == "1" else None
-            _, measured = sample_pixels(api, state, ch, out, label, baseline[ch], previous)
+            changes = {}
+            if n == 8 and ch == "1":
+                minimum = json.loads(probe.REGION_FILE.read_text())["actionChanges"]["scorebug"]["minimumExclusive"]
+                changes["scorebug"] = (probe.decode(out / "C2-ch1.jpg"), minimum)
+            _, measured = sample_pixels(api, state, ch, out, label, baseline[ch], previous, changes=changes)
             (out / f"{label}-ch{ch}-pixels.json").write_text(json.dumps(measured, indent=2) + "\n")
             covered.extend(measured["apiOnly"])
         if n == 8:
             home_color_control(api, expected, out, baseline["1"], keyboard)
-    notes = "".join(f"; pixels: n/a ({case})" for case in covered)
+    notes = "".join("; pixels: n/a (too small) [" + case.split(":")[0] + "]" if "too small" in case
+                    else f"; pixels: n/a ({case})" for case in covered)
     return f"{label} PASS state + {'pixels SKIPPED' if no_pixels else 'program pixels'}; NDI {ndi}{notes}"
 
 
+def final_line(no_pixels):
+    return "PASS (no pixels: not acceptance)" if no_pixels else "PASS"
+
+
 def main():
+    global STAGE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, help="otherwise discover engine.holder in --data-dir")
     parser.add_argument("--token")
@@ -373,6 +478,7 @@ def main():
         show_keys.self_test(STEPS)
         print("PASS dry-run: 30 steps, 8 checkpoints, final empty air; no keys sent")
         return
+    STAGE = "engine discovery"
     if a.port is None:
         holder = (a.data_dir / "engine.holder").read_text().strip()
         match = re.fullmatch(r"pid ([1-9][0-9]*) port ([1-9][0-9]*)", holder)
@@ -387,13 +493,16 @@ def main():
     out = a.results or Path(tempfile.mkdtemp(prefix="basketball-show-"))
     out.mkdir(parents=True, exist_ok=True)
     api = Api(a.port, token)
+    STAGE = "show setup"
     document = setup(api, out)
     if a.setup_only:
         print("PASS show imported and created through API")
         return
     import show_calibration
+    STAGE = "baseline capture"
     baseline = {} if a.no_pixels else show_calibration.baselines(sys.modules[__name__], api, out)
     if a.calibrate:
+        STAGE = "diagnostic calibration"
         if a.no_pixels:
             raise Failure("calibrate requires program pixels")
         show_calibration.calibrate(sys.modules[__name__], api, document, baseline, out)
@@ -407,7 +516,9 @@ def main():
         import importlib
         keys = importlib.import_module("show_keys")
         keys.APP_PID = int(os.environ["NOPLAYOUT_SHOW_APP_PID"])
-    for n, (_, operations) in enumerate(STEPS, 1):
+    for n, (description, operations) in enumerate(STEPS, 1):
+        STAGE = f"step {n} ({description})"
+        print(f"STEP {n}/30 {description}", flush=True)
         for operation in operations:
             journal = None
             if operation[0] == "action":
@@ -425,30 +536,34 @@ def main():
         if n == 12 and not a.no_pixels:
             # The unchanged lower-third's intro lasts 1100 ms; compare settled graphics.
             time.sleep(1.2)
-        if n in (10, 22, 26) and not a.no_pixels:
-            if n == 10:
-                time.sleep(1.2)
-            # Presence samples before replacement/OFF: not extra acceptance checkpoints.
-            ch = "2" if n == 26 else "1"
-            state = poll(api, expected, time.monotonic() + 3)
-            label = "player11" if n == 10 else f"step-{n:02d}"
-            name = {10: "lowerThird", 22: "ticker", 26: "timeout"}[n]
-            _, measured = sample_pixels(api, state, ch, out, label, baseline[ch], asserted={name})
-            (out / f"{label}-ch{ch}-pixels.json").write_text(json.dumps(measured, indent=2) + "\n")
+        if n in (10, 18, 19, 22, 23, 26) and not a.no_pixels:
+            if n in (10, 18, 19):
+                time.sleep(1.2)  # Unchanged fixture intros; settle check still required.
+            presence_samples(api, poll(api, expected, time.monotonic() + 3), n, out, baseline)
         if n in CHECKPOINTS:
             line = checkpoint(api, expected, n, out, a.no_pixels, a.require_ndi, baseline, keys)
             if keys is not None:
                 keys.evidence(out, CHECKPOINTS[n], a.data_dir)
             print(line, flush=True)
             lines.append(line)
-    print("PASS", flush=True)
-    (out / "result.txt").write_text("\n".join(lines + ["PASS"]) + "\n")
+    result = final_line(a.no_pixels)
+    print(result, flush=True)
+    (out / "result.txt").write_text("\n".join(lines + [result]) + "\n")
+
+
+def entrypoint():
+    try:
+        main()
+        return 0
+    except KeyboardInterrupt:
+        print(f"FAIL {STAGE}: interrupted; owned processes will be cleaned up", flush=True)
+    except Exception as error:
+        import show_keys
+        safe = isinstance(error, (Failure, probe.Failure, show_keys.OperatorFailure))
+        detail = str(error) if safe else "acceptance could not complete (" + type(error).__name__ + ")"
+        print(f"FAIL {STAGE}: {detail}", flush=True)
+    return 1
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except (RuntimeError, OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as e:
-        # Only our curated failures are printable. Library/network errors can contain private URLs/paths.
-        print(f"FAIL {e}" if isinstance(e, (Failure, RuntimeError)) else f"FAIL acceptance {type(e).__name__} (see the failed stage)", flush=True)
-        sys.exit(1)
+    sys.exit(entrypoint())
