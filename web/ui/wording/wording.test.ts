@@ -3,7 +3,9 @@
 // changes the snapshot on purpose (`vitest -u`).
 import { describe, expect, it } from 'vitest';
 import { errors } from './errors.ts';
+import { playout } from './playout.ts';
 import { shell } from './shell.ts';
+import { takeid } from './takeid.ts';
 
 /** Functions are listed with placeholder arguments so the shape of the sentence is reviewed. */
 function render(table: Record<string, unknown>): Record<string, string> {
@@ -26,8 +28,19 @@ describe('wording', () => {
   it('errors', () => {
     expect(render(errors)).toMatchSnapshot();
   });
+  it('playout (U1)', () => {
+    expect(render(playout)).toMatchSnapshot();
+  });
+  it('takeid (U1)', () => {
+    expect(render(takeid)).toMatchSnapshot();
+  });
   it('no developer artefacts: no JSON, paths or status codes in any string', () => {
-    for (const text of [...Object.values(render(shell)), ...Object.values(render(errors))]) {
+    for (const text of [
+      ...Object.values(render(shell)),
+      ...Object.values(render(errors)),
+      ...Object.values(render(playout)),
+      ...Object.values(render(takeid)),
+    ]) {
       expect(text).not.toMatch(/\{"|\/Users\/|\b[45]\d\d\b/);
     }
   });

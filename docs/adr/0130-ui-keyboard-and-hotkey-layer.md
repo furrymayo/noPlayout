@@ -60,6 +60,26 @@ The UI needs one place that turns a `KeyboardEvent` into one of those meanings.
   names, and `install()` (capturing, once, auto-repeat ignored, default prevented only when
   resolved).
 
+## U1 implementation addendum (2026-12-07; still proposed)
+
+- U1's Take ID entry is a pure table-tested machine. The mounted screen waits for both
+  successful cue acknowledgement and authoritative selection before showing “cued”; a
+  missing number, including a show shortcut, never issues an HTTP request.
+- Custom modals/popups register an optional closer with `holdModal`; consumed Escape
+  reaches the top custom modal through `closeTopModal` only when no queued dialog exists.
+  A restore offer registers without an effective closer and must still be answered.
+- The shell notifies inline editors through `lib/field-keys.ts` before its consumed
+  Enter/Escape blurs the field. This lets Enter save and Escape cancel without adding
+  another transport listener or relying on a bubbled event that no longer arrives.
+- Rundown duplicate/undo/redo shortcuts are screen-scoped editing commands, not
+  transport bindings. The mounted rundown handles only unconsumed edit chords on the
+  window so a Take-ID-only operator need not click into the list first; fields, modals,
+  repeat events and shell-consumed chords are excluded.
+- Mounted screen tests exercise the actual shell resolver/dispatcher: one Esc leaves a
+  modal field, the next closes the modal, no Esc also OUTs; Ctrl+Enter reaches U2's
+  pending-data hook while typing and is blocked by a modal. Custom modal tests cover
+  focus acquisition/trapping/restoration and modified Enter never submitting.
+
 ## Alternatives considered
 
 - Per-component `onkeydown`: rejected (focus-dependent, untestable globally).

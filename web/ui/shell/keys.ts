@@ -5,7 +5,8 @@
 
 import type { ShellActions } from '../lib/actions.svelte.ts';
 import type { Resolved } from '../lib/hotkeys.ts';
-import { type DialogEntry, cancelButton } from '../lib/ui.svelte.ts';
+import { type DialogEntry, cancelButton, closeTopModal } from '../lib/ui.svelte.ts';
+import { FIELD_CANCEL, FIELD_COMMIT, notifyField } from '../lib/field-keys.ts';
 
 export interface KeyDeps {
   actions: ShellActions;
@@ -21,13 +22,16 @@ export function dispatchKey(resolved: Resolved, event: KeyboardEvent, deps: KeyD
       const d = deps.topDialog();
       const c = d ? cancelButton(d) : null;
       if (d && c) deps.closeDialog(d.id, c.id);
+      else if (!d) closeTopModal();
       return;
     }
     case 'fieldCommit':
+      notifyField(event, FIELD_COMMIT);
       deps.blurActive();
       deps.actions.focusRundown?.();
       return;
     case 'fieldBlur':
+      notifyField(event, FIELD_CANCEL);
       deps.blurActive();
       return;
     default:

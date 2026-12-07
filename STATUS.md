@@ -258,7 +258,24 @@ save warnings; rejected banners distinguish defaults; shell count/aria words are
 output hover rows have individual state lights. Engine-v2 integration, native focus/layout,
 CEF/NDI and supported-Node validation remain separate evidence; no timing-path changes.
 
-Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
+**U1 (Playout rundown/transport, `m4/u1-rundown-transport`; ADRs 0129–0131, U1 addenda):**
+the Playout grid exposes U2 snippets; rundown groups/rows, tags, steps, channel/missing marks,
+menus, server-confirmed reorder/duplicate/delete/rename/Take ID edits, conflict alternatives,
+Target/Renumber dialogs, library search/import, empty show, transport and Take ID zone, show
+shortcut resolution and retryable restore prompt are built. Table and mounted tests cover
+entry rules, enablement, duplicate-ID alternatives, multipart import refusal, collapsed-group
+following, channels-event rendering, process resets, stale work, modal focus and one-action
+Esc/Ctrl+Enter. No TAKE/OUT/CLEAR confirmations. Browser fixture PNGs and geometry are retained
+outside the repo for parent review (not CEF/NDI evidence); 1920px anatomy matches token sizes,
+1280px wraps readout/cuts without horizontal overflow. Native `cargo xtask run` launched from
+an isolated data directory but internal-request refusals prevented live UI acceptance.
+`TODO(M4-U0-engine)`: merge the engine/app gaps, exercise live GAP-E1 conflict options,
+GAP-E2 layer selectors, GAP-E3/E6 event/remap content and GAP-E4 renumber preview (hidden while
+its route is pending), then the real Basketball/EBU import, 30-step keyboard and crash/restore
+runs. Native appearance, NDI output and Usopp's visual review remain unverified; U1 does not
+close M4. No dependencies or timing-path changes.
+
+Remaining: U2/U3 UI integration (monitors/strip/data, Output Setup, Settings, Health) and the mini
 acceptance runs are later packages. I1 does not complete M4.
 
 ## M2 (merged 2026-12-05 as 829162c; post-merge fix-up in progress)
