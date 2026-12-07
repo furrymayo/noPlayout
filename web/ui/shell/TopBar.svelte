@@ -48,7 +48,7 @@
     if (e === 'stopped') return { tone: 'error', text: W.ENGINE_STOPPED, hover: store.engine.error ?? '' };
     if (e === 'attachedNoToken') return { tone: 'warn', text: W.ENGINE_ATTACHED_NO_TOKEN, hover: '' };
     if (e === 'starting' || linkInfo.reason === 'starting') return { tone: 'off', text: W.ENGINE_STARTING, hover: '' };
-    if (store.link === 'stale' || (store.link === 'connecting' && linkInfo.reason !== 'ok' && linkInfo.reason !== 'noUrl'))
+    if (e === 'unreachable' || store.link === 'stale' || (store.link === 'connecting' && linkInfo.reason !== 'ok' && linkInfo.reason !== 'noUrl'))
       return { tone: 'error', text: W.ENGINE_NOT_ANSWERING, hover: W.ENGINE_NOT_ANSWERING_HOVER };
     return null;
   });
