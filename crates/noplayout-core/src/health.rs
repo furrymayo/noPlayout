@@ -989,7 +989,7 @@ mod tests {
         remote.event_client_closed();
         remote.event_client_closed();
         assert_eq!(remote.snapshot(t0).event_clients, 0, "never below zero");
-        let json = serde_json::to_value(&h.snapshot()).unwrap();
+        let json = serde_json::to_value(h.snapshot()).unwrap();
         assert_eq!(json["remote"]["eventClients"], 0);
         assert!(json["remote"]["lastCommand"]["atUtcMs"].is_u64());
         assert_eq!(json["events"][0]["tone"], "warn");

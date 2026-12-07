@@ -172,6 +172,32 @@ anything on the mini or with real CEF pages; the Tauri webview's exact `Origin` 
 confirmed by package F before the UI round. Merged with R on `m4/integrate-1`: the RossTalk
 listener shares the API's playout slot (one `OnceLock<PlayoutHandle>` in the engine binary).
 
+**U0-engine (UI round, Rust half; `m4/u0-engine`; ADRs 0136, 0137; D-054):** the engine gaps the UI
+needs (ui-plan §1.9). API: a Take ID conflict's `{number, holderItemId, holderName, nextFree?,
+options[]}` ride in the 409 body through `PlayoutError.extra`; `{"by":"layer"}` for OUT / NEXT STEP on
+any occupant (API instances too); the `show` event carries the edited items, the order and groups when
+the shape changed, the Take ID keys when they changed, and the show; `POST /rundown/renumber/preview`;
+G7 (ADR 0117 §5 amended): past 9999 a new Take ID wraps to the lowest free number; `message` after a
+paste/import remap; `GET /settings` `status.paths` (loopback as is, LAN `~`), `status.runningNow[]`
+and `outcome` on every settings 503; `ShowSummary.modifiedUtcMs`. Health: `recovery` counters,
+`lastFailover` / `lastRecovered`, `restoring`, `cantDraw`, structured `copyOnAir` / `copyInStandby`,
+`standby.inexact[]`, `output.lastRestart`, `memoryMb` per child (`sysinfo`, once a second), `remote`
+counters and a 50-line `events` ring; tested from the fake-renderer rig (warm, then cold through the
+loop guard). Gate: CORS for the app origins and `NOPLAYOUT_DEV_ORIGIN` next to the origin rule, one
+allow-list. **Launch token is persistent (D-054 a):** `<data>/engine.token`, created once (0600), reused
+on every start, rotated only by `POST /api/v1/token/rotate`; `NOPLAYOUT_UI_TOKEN` stays a harness
+override. **Removing an on-air channel no longer asks (D-054 b);** a format/mode restart still returns
+428. App: the engine is spawned without `--port` and found through `engine.holder`; exit code 3
+attaches (shell implementation pending at the predecessor WIP checkpoint); `engine_status` keeps
+`token` in webview IPC and adds `dataDir` / `tokenPath` (common-ui item 4 correction);
+`lan_addresses`, `open_external`, `reveal_path`, `copy_text`, `open_window`; CSP `http://127.0.0.1:*`.
+Deliberate limits: `TODO(M6)` Backups list/restore (Storage shows the last-good time only, GAP-E8);
+`TODO(M6)` Health render time (`Pong` carries no paint timing) and `recovery.instances[].checkpoint`
+(the host bus keeps no discard/overdue state); `TODO(M5)` the program monitor's ⋯ menu (background
+views, PNG still; GAP-M1/M2). The existing M2 UI's monitor tile keeps reading `engine_status.token`.
+`cargo deny check` reports RUSTSEC-2026-0649/0650 (serde_json 1.0.154, a pinned dependency; the bump is a
+separate PR).
+
 Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
 acceptance runs are later packages. I1 does not complete M4.
 
