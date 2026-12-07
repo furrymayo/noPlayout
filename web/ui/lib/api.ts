@@ -301,7 +301,9 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
 async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent: () => boolean): Promise<ApiResponse<T>> {
   const generation = config.generation();
   const channel = TRANSPORT_ROUTES.has(key) ? heldChannel(key, opts) : null;
-  if (TRANSPORT_ROUTES.has(key)) clearHeldStatus();
+  // Chained requests clear at the operator's press, not their delayed dispatch: a
+  // held answer arriving after that press must survive a previously queued OUT.
+  if (TRANSPORT_ROUTES.has(key) && !opts.onDispatched) clearHeldStatus();
   const ensureCurrent = () => {
     if (generation !== config.generation())
       throw new ApiError({ route: key, status: 0, title: W.ENGINE_STARTING, kind: 'stale' });

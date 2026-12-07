@@ -88,7 +88,7 @@ it('PB2 Ctrl+Shift+Space in a plain field is NEXT STEP, not TAKE & ADVANCE', asy
   expect(requests.filter(u => u.endsWith('/rundown/take-and-advance'))).toHaveLength(0);
 });
 // Q1/Q2 adopted from the I5 review; both original probes failed at 0d19aa6.
-it('PB3/Q1 keyboard Space, Esc, then held TAKE keeps the refusal visible after OUT', async () => {
+it.each([0, 25])('PB3/Q1 keyboard Space, Esc, then held TAKE at %i ms keeps the refusal visible after OUT', async heldDelay => {
   vi.useFakeTimers();
   let releaseFirst!: (r: Response) => void;
   configureApi({ fetch: vi.fn(async url => {
@@ -98,11 +98,11 @@ it('PB3/Q1 keyboard Space, Esc, then held TAKE keeps the refusal visible after O
   }) });
   requests.length = 0;
   key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(0);
-  key(document.body, 'Escape'); await vi.advanceTimersByTimeAsync(25); flushSync();
-  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take', 'out']);
+  key(document.body, 'Escape'); await vi.advanceTimersByTimeAsync(heldDelay); flushSync();
   expect(document.querySelector('[data-testid="transport-status"]')).toBeNull();
   releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
-  await vi.advanceTimersByTimeAsync(0); flushSync();
+  await vi.advanceTimersByTimeAsync(25); flushSync();
+  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take', 'out']);
   expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Main is being changed. Try again in a moment.');
   expect(ui.toasts).toHaveLength(0);
 });

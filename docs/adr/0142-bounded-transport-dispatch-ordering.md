@@ -31,7 +31,10 @@ engine ordering via sequence numbers is deferred. Expired unsent TAKEs need a to
 4. Transport and cue routes never automatically retry a held response, even when a caller
    passes retryHeld=true. Show the refusal through the existing error presentation. This
    supersedes ADR 0129's generic held retry for these routes only; unrelated retry policy
-   remains outside this slice and is owned by UI fix slice A.
+   remains outside this slice and is owned by UI fix slice A. Clear the held line when
+   transport is enqueued (the press), not again at delayed dispatch; a held answer that
+   arrives after an already queued OUT must remain visible whether it beats the 25 ms
+   pacing timer or arrives after the OUT. Direct, non-chained API calls still clear on call.
 5. Press order owns an already queued TAKE: 12 Enter Space then digits 13 or Backspace still
    sends the TAKE for the successful cue of 12, within the bounded hold. Editing the Take ID
    display retires that display, not a preceding transport press.

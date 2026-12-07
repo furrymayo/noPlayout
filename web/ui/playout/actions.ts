@@ -6,6 +6,7 @@
 import { ApiError, type ApiResponse, behaviourFor, call, TRANSPORT_ROUTES } from '../lib/api.ts';
 import { hooks } from '../lib/session.svelte.ts';
 import { applyChange, store } from '../lib/store.svelte.ts';
+import { clearHeldStatus } from '../lib/transport-status.svelte.ts';
 import type {
   ActionsResponse,
   Change,
@@ -66,6 +67,7 @@ export function resetTransport(): void {
 }
 
 export function sendTransport<T>(send: (dispatched: () => void, current: () => boolean) => Promise<T>, onExpired?: () => void): Promise<T | undefined> {
+  clearHeldStatus();
   const generation = store.generation;
   const show = store.document?.id;
   const reset = transportReset;
