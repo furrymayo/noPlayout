@@ -1179,4 +1179,3 @@ export const clockedDispatch = {
     "k": 5
   }
 } satisfies Wire.ActionResponse['dispatched'];
-

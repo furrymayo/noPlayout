@@ -112,7 +112,7 @@ it('readiness is the event upgrade/state, never a successful GET health or IPC p
   ws.onclose?.(); await vi.advanceTimersByTimeAsync(1000);
   const retry = sockets.at(-1)!; retry.onclose?.();
   expect(store.link).toBe('connecting');
-  expect(store.engine.state).not.toBe('running');
+  expect(store.engine.state).toBe('unreachable');
 });
 it('all request types reject late responses across an epoch, before callers see edit results', async () => {
   await begin();

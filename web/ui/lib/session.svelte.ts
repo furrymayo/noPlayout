@@ -45,7 +45,8 @@ export function engineStateOf(s: EngineStatus): EngineState {
   if (s.mode === 'attached' && !s.token) return 'attachedNoToken';
   // GET health can return 200 before the event upgrade is ready. A live socket and
   // delivered state are the browser/app readiness evidence, not a nullable IPC sample.
-  return store.link === 'live' && (store.health || store.playout) ? 'running' : 'starting';
+  if (store.link === 'live' && (store.health || store.playout)) return 'running';
+  return store.epoch !== null ? 'unreachable' : 'starting';
 }
 
 function applyStatus(s: EngineStatus): boolean {
@@ -165,7 +166,7 @@ export function startSession(): () => void {
     onLink: (state, reason) => {
       store.link = state;
       linkInfo.reason = reason;
-      if (state !== 'live' && store.engine.state === 'running') store.engine.state = 'starting';
+      if (state !== 'live' && store.engine.state === 'running') store.engine.state = 'unreachable';
     },
   });
   let stopped = false;
