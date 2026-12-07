@@ -4,7 +4,7 @@
   // exists, GAP-E7), Save as…, Renumber… (U1 registers the dialog; hidden until it does).
   import { ApiError, call } from '../lib/api.ts';
   import { shellActions } from '../lib/actions.svelte.ts';
-  import { store } from '../lib/store.svelte.ts';
+  import { channelName, store } from '../lib/store.svelte.ts';
   import type { ShowInfo, ShowSummary, ShowsList } from '../lib/types.ts';
   import { openDialog, toast } from '../lib/ui.svelte.ts';
   import { shell as W } from '../wording/shell.ts';
@@ -38,8 +38,8 @@
     const onAir = onAirCount();
     const names = Object.entries(store.playout?.channels ?? {})
       .filter(([, c]) => c.onAir.length > 0)
-      .map(([id]) => store.settings.document?.channels.find((c) => c.id === id)?.name ?? `Channel ${id}`);
-    const line = `${onAir} ${onAir === 1 ? 'graphic is' : 'graphics are'} on air on ${names.join(' and ')}.`;
+      .map(([id]) => channelName(id));
+    const line = W.ON_AIR_COUNT(onAir, names);
     const r = await openDialog({
       title: W.ON_AIR_TITLE,
       body: [e.title, line],

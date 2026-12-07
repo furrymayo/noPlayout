@@ -40,7 +40,10 @@ string, and no browser-automation tool in the pins. The repo had the design toke
    noPlayout ([Replace settings…] → confirm "Replace settings written by a newer noPlayout? A
    copy is kept in Backups." → `POST /settings/replace-newer` with `If-Match`), settings
    rejected ([Open Settings] [Details] [Dismiss]); the migrated toast once with [Show backup]
-   (GAP-A4). Derivation is data (`bannersFor`), rendering is thin.
+   (GAP-A4). Successful Reapply/Replace-newer responses display every `ApplyResult.warnings`
+   message verbatim in amber (UI.md §4.1 rows 4/5), rather than a plain-success toast.
+   Rejected banners distinguish defaults from last-good recovery via `loadedFrom`.
+   Derivation is data (`bannersFor`), rendering is thin.
 4. Dialogs and toasts are queues in `lib/ui.svelte.ts` rendered by `shell/Dialogs.svelte`
    (one modal at a time; focus input/default on open, trap Tab/focus while modal, restore the
    trigger after the queue closes; Enter = the default button with the `--take` fill,

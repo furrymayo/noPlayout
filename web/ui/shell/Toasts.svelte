@@ -1,6 +1,7 @@
 <script lang="ts">
   // The toast layer (ADR 0131 / ADR-E): bottom-right stack; amber for "something to know",
   // red for an error, neutral otherwise. An optional action button ("Show backup").
+  import { shell as W } from '../wording/shell.ts';
   import { dismissToast, ui } from '../lib/ui.svelte.ts';
 </script>
 
@@ -16,7 +17,7 @@
       {#if t.action}
         <button type="button" onclick={() => { t.action?.run(); dismissToast(t.id); }}>{t.action.label}</button>
       {/if}
-      <button type="button" class="quiet close" aria-label="Dismiss" onclick={() => dismissToast(t.id)}>✕</button>
+      <button type="button" class="quiet close" aria-label={W.TOAST_DISMISS} onclick={() => dismissToast(t.id)}>✕</button>
     </div>
   {/each}
 </div>
