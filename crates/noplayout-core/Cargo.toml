@@ -24,6 +24,8 @@ sha2.workspace = true
 zip.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Per-child memory for Health (GAP-H6, ADR 0137 §6); the pin is the workspace's.
+sysinfo = { workspace = true, default-features = false, features = ["system"] }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

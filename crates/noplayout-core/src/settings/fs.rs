@@ -12,6 +12,8 @@ pub trait SettingsFs: Send + Sync + 'static {
     /// The file's size without reading it (a size cap is checked before the bytes are in
     /// memory, ADR 0122 §2).
     fn len(&self, path: &Path) -> io::Result<u64>;
+    /// The file's last modification time (the show list's "Recent" order, GAP-E7).
+    fn modified(&self, path: &Path) -> io::Result<std::time::SystemTime>;
     fn remove(&self, path: &Path) -> io::Result<()>;
     fn list(&self, path: &Path) -> io::Result<Vec<PathBuf>>;
     fn mkdir(&self, path: &Path) -> io::Result<()>;
@@ -102,6 +104,9 @@ impl SettingsFs for RealFs {
             .map(|e| e.map(|e| e.path()))
             .collect()
     }
+    fn modified(&self, path: &Path) -> io::Result<std::time::SystemTime> {
+        std::fs::metadata(path)?.modified()
+    }
     fn mkdir(&self, path: &Path) -> io::Result<()> {
         std::fs::create_dir_all(path)
     }
@@ -174,10 +179,13 @@ mod fault {
         Remove,
         List,
         Mkdir,
+        Modified,
     }
     #[derive(Default)]
     struct State {
         files: BTreeMap<PathBuf, Vec<u8>>,
+        /// When each file was last created, written or renamed into place.
+        mtimes: BTreeMap<PathBuf, std::time::SystemTime>,
         durable: BTreeMap<PathBuf, Vec<u8>>,
         fail: Option<(Op, String)>,
         crash: Option<(Op, String)>,
@@ -271,12 +279,14 @@ mod fault {
                     return Err(io::ErrorKind::AlreadyExists.into());
                 }
                 s.files.insert(path.into(), vec![]);
+                s.mtimes.insert(path.into(), std::time::SystemTime::now());
                 Ok(())
             })
         }
         fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
             self.run(Op::Write, path, |s| {
                 *s.files.get_mut(path).ok_or_else(missing)? = bytes.to_vec();
+                s.mtimes.insert(path.into(), std::time::SystemTime::now());
                 Ok(())
             })
         }
@@ -287,6 +297,11 @@ mod fault {
             self.run(Op::Rename, to, |s| {
                 let bytes = s.files.remove(from).ok_or_else(missing)?;
                 s.files.insert(to.into(), bytes);
+                let at = s
+                    .mtimes
+                    .remove(from)
+                    .unwrap_or_else(std::time::SystemTime::now);
+                s.mtimes.insert(to.into(), at);
                 Ok(())
             })
         }
@@ -315,8 +330,17 @@ mod fault {
                     .ok_or_else(missing)
             })
         }
+        fn modified(&self, path: &Path) -> io::Result<std::time::SystemTime> {
+            self.run(Op::Modified, path, |s| {
+                if !s.files.contains_key(path) {
+                    return Err(missing());
+                }
+                Ok(s.mtimes.get(path).copied().unwrap_or(std::time::UNIX_EPOCH))
+            })
+        }
         fn remove(&self, path: &Path) -> io::Result<()> {
             self.run(Op::Remove, path, |s| {
+                s.mtimes.remove(path);
                 s.files.remove(path).map(|_| ()).ok_or_else(missing)
             })
         }

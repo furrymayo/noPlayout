@@ -27,7 +27,7 @@ async fn server(hub: Hub) -> (u16, Arc<Notify>) {
     let state = Arc::new(ApiState {
         health: HealthState::new(),
         library: None,
-        ui_token: Some(TOKEN.into()),
+        token: noplayout_core::token::LaunchToken::fixed(Some(TOKEN.into())),
         shutdown: stop.clone(),
         hostbus: None,
         host_dir: None,

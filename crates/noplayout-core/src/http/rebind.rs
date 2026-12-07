@@ -27,11 +27,13 @@ impl RouterPublisher {
 pub struct RebindableServer {
     current: Option<Bound>,
     router: watch::Receiver<Option<Router>>,
-    /// The per-launch UI token (`NOPLAYOUT_UI_TOKEN`); from a loopback peer it satisfies the
-    /// user access-token gate (ADR 0115). Never granted to LAN peers or internal routes here.
-    ui_token: Option<String>,
+    /// The launch token (ADR 0136 §2, persistent and rotatable); from a loopback peer it
+    /// satisfies the user access-token gate (ADR 0115). Never granted to LAN peers here.
+    token: Arc<crate::token::LaunchToken>,
     /// What Health reports under `listener` (ADR 0125 §8).
     status: watch::Sender<ListenerStatus>,
+    /// Health's remote-control counters (GAP-H5), fed by every gate this server binds.
+    remote: Option<Arc<crate::health::RemoteStats>>,
 }
 
 /// The public listener as Health reports it (`listener`, ADR 0125 §8). `Failed` is the
@@ -60,6 +62,7 @@ pub enum ListenerStatus {
         reason: String,
         /// The next free port above the configured one, probed and released, not bound.
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[schema(rename = "suggestedPort")]
         suggested_port: Option<u16>,
     },
 }
@@ -129,19 +132,25 @@ enum Previous {
 }
 impl RebindableServer {
     pub fn new() -> (Self, RouterPublisher) {
-        Self::with_ui_token(None)
+        Self::with_token(crate::token::LaunchToken::fixed(None))
     }
-    pub fn with_ui_token(ui_token: Option<String>) -> (Self, RouterPublisher) {
+    pub fn with_token(token: Arc<crate::token::LaunchToken>) -> (Self, RouterPublisher) {
         let (tx, rx) = watch::channel(None);
         (
             Self {
                 current: None,
                 router: rx,
-                ui_token,
+                token,
                 status: watch::channel(ListenerStatus::Starting).0,
+                remote: None,
             },
             RouterPublisher(tx),
         )
+    }
+    /// Count this listener's requests in Health's `remote` block (GAP-H5).
+    pub fn with_remote_stats(mut self, remote: Arc<crate::health::RemoteStats>) -> Self {
+        self.remote = Some(remote);
+        self
     }
     pub fn config(&self) -> Option<Server> {
         self.current.as_ref().map(|b| b.config.clone())
@@ -305,7 +314,12 @@ impl RebindableServer {
         let policy = Arc::new(RwLock::new(config.clone()));
         let mut tasks = Vec::new();
         for listener in listeners {
-            let gate = Gate::new(policy.clone(), self.ui_token.clone(), None);
+            let gate = Gate::new(
+                policy.clone(),
+                self.token.clone(),
+                None,
+                self.remote.clone(),
+            );
             let mut router = self.router.clone();
             tasks.push(tokio::spawn(async move {
                 let app = loop {
@@ -377,6 +391,95 @@ impl Scope {
         }
     }
 }
+/// `NOPLAYOUT_DEV_ORIGIN` (ADR 0136 §4): one exact origin, e.g. `http://localhost:5173`, that
+/// the gate admits for state-changing requests and CORS answers, for the vite dev loop. Unset
+/// by default, read once; never set by the kit or the app. The engine logs it at warn on start.
+pub const ENV_DEV_ORIGIN: &str = "NOPLAYOUT_DEV_ORIGIN";
+
+/// The development origin, read once from the environment (`None` when unset, empty or not an
+/// origin).
+pub fn dev_origin() -> Option<&'static str> {
+    static ORIGIN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    ORIGIN
+        .get_or_init(|| {
+            std::env::var(ENV_DEV_ORIGIN)
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty() && parse_origin(s).is_some())
+        })
+        .as_deref()
+}
+
+/// The app origins (ADR 0125 §8, common-ui §2): the Tauri webview (`tauri://localhost`,
+/// `http(s)://tauri.localhost`) and the development origin when set. The ONE allow-list the
+/// gate's cross-origin rule and the CORS answers share (there are not two lists).
+fn app_origin(o: &Origin, dev: Option<&str>) -> bool {
+    matches!(
+        (o.scheme.as_str(), o.host.as_str()),
+        ("tauri", "localhost") | ("http" | "https", "tauri.localhost")
+    ) || dev
+        .and_then(parse_origin)
+        .is_some_and(|d| d.scheme == o.scheme && d.host == o.host && d.port == o.port)
+}
+
+/// The request's `Origin` when it is an app origin: the value CORS echoes (GAP-E10). Any other
+/// origin, or none, gets no CORS headers at all (the browser then refuses to read the answer).
+pub(crate) fn cors_origin(request: &Request, dev: Option<&str>) -> Option<String> {
+    let origin = request
+        .headers()
+        .get(axum::http::header::ORIGIN)?
+        .to_str()
+        .ok()?
+        .trim();
+    let o = parse_origin(origin)?;
+    app_origin(&o, dev).then(|| origin.to_owned())
+}
+
+const CORS_ALLOW_METHODS: &str = "GET, POST, PUT, PATCH, DELETE";
+const CORS_ALLOW_HEADERS: &str = "content-type, x-noplayout-token, if-match, authorization";
+const CORS_EXPOSE_HEADERS: &str = "etag, retry-after";
+/// Browsers may cache a preflight this long (seconds).
+const CORS_MAX_AGE: &str = "600";
+
+/// The CORS headers every answer to an app origin carries: the origin echoed, the headers a
+/// client reads (`ETag`, `Retry-After`), `Vary: Origin`.
+fn with_cors(mut response: Response, origin: Option<&str>) -> Response {
+    let Some(origin) = origin.and_then(|o| axum::http::HeaderValue::from_str(o).ok()) else {
+        return response;
+    };
+    let h = response.headers_mut();
+    h.insert(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    h.insert(
+        axum::http::header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        axum::http::HeaderValue::from_static(CORS_EXPOSE_HEADERS),
+    );
+    h.insert(
+        axum::http::header::VARY,
+        axum::http::HeaderValue::from_static("origin"),
+    );
+    response
+}
+
+/// A CORS preflight (`OPTIONS` from an app origin): 204 with the methods and headers the UI
+/// uses. Answered before the scope/token check, since a preflight carries no credentials.
+fn preflight(origin: &str) -> Response {
+    let mut response = axum::http::StatusCode::NO_CONTENT.into_response();
+    let h = response.headers_mut();
+    h.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_METHODS,
+        axum::http::HeaderValue::from_static(CORS_ALLOW_METHODS),
+    );
+    h.insert(
+        axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
+        axum::http::HeaderValue::from_static(CORS_ALLOW_HEADERS),
+    );
+    h.insert(
+        axum::http::header::ACCESS_CONTROL_MAX_AGE,
+        axum::http::HeaderValue::from_static(CORS_MAX_AGE),
+    );
+    with_cors(response, Some(origin))
+}
+
 /// Words UI.md rev 4 has none for (the gate's problems keep ADR 0115's shape: the message in
 /// `detail`).
 pub(crate) mod gate_wording {
@@ -432,22 +535,26 @@ impl OriginLog {
 #[derive(Clone)]
 struct Gate {
     policy: Arc<RwLock<Server>>,
-    ui_token: Option<String>,
+    token: Arc<crate::token::LaunchToken>,
     private_port: Option<u16>,
     refused: Arc<std::sync::Mutex<OriginLog>>,
+    /// Health's remote-control counters (GAP-H5); `None` in tests without Health.
+    remote: Option<Arc<crate::health::RemoteStats>>,
 }
 
 impl Gate {
     fn new(
         policy: Arc<RwLock<Server>>,
-        ui_token: Option<String>,
+        token: Arc<crate::token::LaunchToken>,
         private_port: Option<u16>,
+        remote: Option<Arc<crate::health::RemoteStats>>,
     ) -> Self {
         Self {
             policy,
-            ui_token,
+            token,
             private_port,
             refused: Arc::default(),
+            remote,
         }
     }
 }
@@ -460,11 +567,12 @@ impl Gate {
 pub fn gated(
     router: Router,
     policy: Arc<RwLock<Server>>,
-    ui_token: Option<String>,
+    token: Arc<crate::token::LaunchToken>,
     private_port: u16,
+    remote: Option<Arc<crate::health::RemoteStats>>,
 ) -> Router {
     router.layer(middleware::from_fn_with_state(
-        Gate::new(policy, ui_token, Some(private_port)),
+        Gate::new(policy, token, Some(private_port), remote),
         gate_request,
     ))
 }
@@ -475,15 +583,32 @@ async fn gate_request(
     next: Next,
 ) -> Response {
     let config = gate.policy.read().expect("listener policy").clone();
+    // The token as of this request (ADR 0136 §2: a rotation applies to the next request).
+    let launch = gate.token.current();
+    // GAP-H5: every gated request counts; a state-changing one from another computer is the
+    // "last command" (method and path only: never the query string, which may carry a token).
+    if let Some(remote) = &gate.remote {
+        remote.note_request(std::time::Instant::now());
+        if !peer.ip().is_loopback()
+            && state_changing(request.method())
+            && request.method() != axum::http::Method::OPTIONS
+        {
+            remote.note_command(format!("{} {}", request.method(), request.uri().path()));
+        }
+    }
     if !peer.ip().is_loopback() && state_changing(request.method()) {
         tracing::info!(source = %peer, method = %request.method(), "state-changing HTTP request");
     }
+    // GAP-E10: an app origin gets CORS answers; every other origin gets none.
+    let dev = dev_origin();
+    let cors = cors_origin(&request, dev);
     if let Some((problem, origin)) = refuse_origin(
         &config,
-        gate.ui_token.as_deref(),
+        launch.as_deref(),
         gate.private_port,
         peer.ip(),
         &request,
+        dev,
     ) {
         if let Some(origin) = origin
             && gate
@@ -494,12 +619,18 @@ async fn gate_request(
         {
             tracing::warn!(%origin, "cross-origin state-changing request refused");
         }
-        return problem.into_response();
+        return with_cors(problem.into_response(), cors.as_deref());
     }
-    match refuse(&config, gate.ui_token.as_deref(), peer.ip(), &request) {
+    if request.method() == axum::http::Method::OPTIONS
+        && let Some(origin) = cors.as_deref()
+    {
+        return preflight(origin);
+    }
+    let response = match refuse(&config, launch.as_deref(), peer.ip(), &request) {
         Some(problem) => problem.into_response(),
         None => next.run(request).await,
-    }
+    };
+    with_cors(response, cors.as_deref())
 }
 
 fn state_changing(method: &axum::http::Method) -> bool {
@@ -514,9 +645,9 @@ fn state_changing(method: &axum::http::Method) -> bool {
 /// Every request: `Host` (or the URI's authority) must be an IP literal, `localhost`, the OS
 /// host name or `<hostname>.local`, any port; anything else is a DNS-rebinding read and is
 /// refused. State-changing methods: no `Origin` is fine (curl, Companion, RossTalk bridges);
-/// `Sec-Fetch-Site: cross-site` is refused; the app's origins and the engine's own public
-/// origins (`http`, a loopback name or the address the request reached, the public port) are
-/// admitted; the private renderer origin is admitted only with the launch token from loopback
+/// `Sec-Fetch-Site: cross-site` is refused; the app's origins (`app_origin`, plus the
+/// development origin `dev`) and the engine's own public origins (`http`, a loopback name or
+/// the address the request reached, the public port) are admitted; the private renderer origin is admitted only with the launch token from loopback
 /// (the app relay has it, graphics running in CEF do not); anything else is refused. The
 /// refused origin is returned for the throttled log.
 pub(crate) fn refuse_origin(
@@ -525,6 +656,7 @@ pub(crate) fn refuse_origin(
     private_port: Option<u16>,
     peer: IpAddr,
     request: &Request,
+    dev: Option<&str>,
 ) -> Option<(Problem, Option<String>)> {
     let refused = |detail: &str, origin: Option<String>| {
         Some((Problem::new(403, detail, serde_json::json!({})), origin))
@@ -554,11 +686,7 @@ pub(crate) fn refuse_origin(
     let Some(o) = parse_origin(origin) else {
         return refused(gate_wording::ORIGIN_REFUSED, logged);
     };
-    let app = matches!(
-        (o.scheme.as_str(), o.host.as_str()),
-        ("tauri", "localhost") | ("http" | "https", "tauri.localhost")
-    );
-    if app {
+    if app_origin(&o, dev) {
         return None;
     }
     let loopback_name = matches!(o.host.as_str(), "127.0.0.1" | "localhost" | "[::1]");
@@ -962,11 +1090,19 @@ mod tests {
         let launch = Some("launch_token_111");
         let path = "/api/v1/rundown/take";
         let public = |method: &str, headers: &[(&str, &str)]| {
-            refuse_origin(&c, launch, None, LAN, &req(method, path, headers)).map(|(p, _)| p.status)
+            refuse_origin(&c, launch, None, LAN, &req(method, path, headers), None)
+                .map(|(p, _)| p.status)
         };
         let private = |uri: &str, headers: &[(&str, &str)]| {
-            refuse_origin(&c, launch, Some(51234), LO4, &req("POST", uri, headers))
-                .map(|(p, _)| p.status)
+            refuse_origin(
+                &c,
+                launch,
+                Some(51234),
+                LO4,
+                &req("POST", uri, headers),
+                None,
+            )
+            .map(|(p, _)| p.status)
         };
         let host = ("host", "127.0.0.1:8686");
         // No Origin (curl, Companion, RossTalk bridges): unchanged.
@@ -1115,7 +1251,8 @@ mod tests {
                     "POST",
                     path,
                     &[phost, renderer, ("authorization", "Bearer user_token_000")]
-                )
+                ),
+                None,
             )
             .map(|(p, _)| p.status),
             Some(403)
@@ -1133,7 +1270,8 @@ mod tests {
                     "POST",
                     path,
                     &[phost, renderer, (crate::TOKEN_HEADER, "launch_token_111")]
-                )
+                ),
+                None,
             )
             .map(|(p, _)| p.status),
             Some(403)
@@ -1145,6 +1283,7 @@ mod tests {
             None,
             LAN,
             &req("POST", path, &[host, ("origin", "https://evil.example")]),
+            None,
         )
         .unwrap();
         assert_eq!(origin.as_deref(), Some("https://evil.example"));
@@ -1192,11 +1331,84 @@ mod tests {
                 launch,
                 None,
                 LO4,
-                &req("GET", "/ws/host/1", &[("host", "evil.example")])
+                &req("GET", "/ws/host/1", &[("host", "evil.example")]),
+                None,
             )
             .map(|(p, _)| p.status),
             Some(403)
         );
+    }
+
+    /// GAP-E10 / ADR 0136 §4: the gate and CORS share one allow-list: the app origins and the
+    /// development origin (exact), nothing else; `cors_origin` echoes exactly those.
+    #[test]
+    fn dev_origin_is_admitted_exactly_and_cors_echoes_app_origins_only() {
+        let c = Server {
+            port: 8686,
+            scope: Scope::Anyone,
+            access_token: None,
+        };
+        let dev = Some("http://localhost:5173");
+        let post = |origin: &str, dev: Option<&str>| {
+            refuse_origin(
+                &c,
+                None,
+                None,
+                LAN,
+                &req(
+                    "POST",
+                    "/api/v1/rundown/take",
+                    &[("host", "127.0.0.1:8686"), ("origin", origin)],
+                ),
+                dev,
+            )
+            .map(|(p, _)| p.status)
+        };
+        assert_eq!(post("http://localhost:5173", dev), None);
+        assert_eq!(post("HTTP://LOCALHOST:5173", dev), None, "case-insensitive");
+        assert_eq!(
+            post("http://localhost:5173", None),
+            Some(403),
+            "unset: refused"
+        );
+        assert_eq!(
+            post("http://localhost:5174", dev),
+            Some(403),
+            "another port"
+        );
+        assert_eq!(
+            post("https://localhost:5173", dev),
+            Some(403),
+            "another scheme"
+        );
+        assert_eq!(
+            post("http://127.0.0.1:5173", dev),
+            Some(403),
+            "another host"
+        );
+        let cors = |headers: &[(&str, &str)], dev: Option<&str>| {
+            cors_origin(&req("GET", "/api/v1/health", headers), dev)
+        };
+        for o in [
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+        ] {
+            assert_eq!(cors(&[("origin", o)], None).as_deref(), Some(o), "{o}");
+        }
+        assert_eq!(
+            cors(&[("origin", "http://localhost:5173")], dev).as_deref(),
+            Some("http://localhost:5173")
+        );
+        assert_eq!(cors(&[("origin", "http://localhost:5173")], None), None);
+        assert_eq!(
+            cors(&[("origin", "http://127.0.0.1:8686")], dev),
+            None,
+            "own origin: same-origin, no CORS"
+        );
+        assert_eq!(cors(&[("origin", "https://evil.example")], dev), None);
+        assert_eq!(cors(&[("origin", "null")], dev), None);
+        assert_eq!(cors(&[], dev), None);
     }
 
     /// A refused origin is logged once per origin per minute, and the table stays bounded.

@@ -114,8 +114,9 @@ fn every_user_route_is_gated_for_lan_peers_and_admits_tokens() {
 #[tokio::test(flavor = "multi_thread")]
 async fn gated_listener_on_loopback_needs_a_token_for_http_and_the_event_socket() {
     let h = HttpRig::start().await;
-    let (mut gated, publisher) =
-        crate::http::RebindableServer::with_ui_token(Some("launch_token_111".into()));
+    let (mut gated, publisher) = crate::http::RebindableServer::with_token(
+        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
+    );
     publisher.set_router(crate::http::router_with_settings(h.state.clone()));
     let port = {
         let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -202,8 +203,9 @@ async fn gated_listener_on_loopback_needs_a_token_for_http_and_the_event_socket(
 #[tokio::test(flavor = "multi_thread")]
 async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_works() {
     let h = HttpRig::start().await;
-    let (mut gated, publisher) =
-        crate::http::RebindableServer::with_ui_token(Some("launch_token_111".into()));
+    let (mut gated, publisher) = crate::http::RebindableServer::with_token(
+        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
+    );
     publisher.set_router(crate::http::router_with_settings(h.state.clone()));
     let port = {
         let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -283,12 +285,7 @@ async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_work
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
     tokio::spawn(crate::http::serve_router(
         socket,
-        crate::http::private_router(
-            h.state.clone(),
-            policy,
-            Some("launch_token_111".into()),
-            private_port,
-        ),
+        crate::http::private_router(h.state.clone(), policy, private_port),
         stop.clone(),
     ));
     let addr: std::net::SocketAddr = (Ipv4Addr::LOCALHOST, private_port).into();
@@ -334,5 +331,127 @@ async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_work
     )
     .await;
     assert_eq!(r.status, 200, "{r:?}");
+    stop.notify_one();
+}
+
+/// GAP-E10 (ADR 0136 §4): behind the gate, an app origin's preflight is a 204 with the methods
+/// and headers the UI uses, before any token check; its real requests carry the echoed origin
+/// and the exposed headers; a foreign origin gets no CORS header at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn cors_answers_app_origins_only_and_preflights_before_the_token_check() {
+    use axum::routing::{get, post};
+    let policy = std::sync::Arc::new(std::sync::RwLock::new(server(
+        8686,
+        crate::settings::Scope::Lan,
+        Some("user_token_000000"),
+    )));
+    let app = axum::Router::new()
+        .route(
+            "/api/v1/x",
+            get(|| async { "x" }).post(|| async { "posted" }),
+        )
+        .route("/api/v1/y", post(|| async { "y" }));
+    let app = crate::http::gated(
+        app,
+        policy,
+        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
+        51234,
+        None,
+    );
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    tokio::spawn(crate::http::serve_router(listener, app, stop.clone()));
+    let tauri = ("origin", "tauri://localhost");
+    // Preflight: no token, 204, the allow lists, the origin echoed.
+    let r = request(
+        addr,
+        "OPTIONS",
+        "/api/v1/x",
+        &[
+            tauri,
+            ("access-control-request-method", "POST"),
+            ("access-control-request-headers", "x-noplayout-token"),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 204, "{r:?}");
+    assert_eq!(
+        r.header("access-control-allow-origin").as_deref(),
+        Some("tauri://localhost")
+    );
+    assert_eq!(
+        r.header("access-control-allow-methods").as_deref(),
+        Some("GET, POST, PUT, PATCH, DELETE")
+    );
+    assert_eq!(
+        r.header("access-control-allow-headers").as_deref(),
+        Some("content-type, x-noplayout-token, if-match, authorization")
+    );
+    assert_eq!(r.header("vary").as_deref(), Some("origin"));
+    // The real request still needs the token; the refusal is readable by the browser.
+    let r = request(addr, "POST", "/api/v1/x", &[tauri], None).await;
+    assert_eq!(r.status, 401, "{r:?}");
+    assert_eq!(
+        r.header("access-control-allow-origin").as_deref(),
+        Some("tauri://localhost")
+    );
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/x",
+        &[tauri, (crate::TOKEN_HEADER, "launch_token_111")],
+        None,
+    )
+    .await;
+    assert_eq!((r.status, r.raw.as_str()), (200, "posted"), "{r:?}");
+    assert_eq!(
+        r.header("access-control-allow-origin").as_deref(),
+        Some("tauri://localhost")
+    );
+    assert_eq!(
+        r.header("access-control-expose-headers").as_deref(),
+        Some("etag, retry-after")
+    );
+    for o in ["http://tauri.localhost", "https://tauri.localhost"] {
+        let r = request(
+            addr,
+            "GET",
+            "/api/v1/x",
+            &[("origin", o), (crate::TOKEN_HEADER, "launch_token_111")],
+            None,
+        )
+        .await;
+        assert_eq!(r.header("access-control-allow-origin").as_deref(), Some(o));
+    }
+    // A foreign origin: no CORS header on the answer and no preflight (the gate's own 401).
+    let evil = ("origin", "https://evil.example");
+    let r = request(addr, "OPTIONS", "/api/v1/x", &[evil], None).await;
+    assert_ne!(r.status, 204, "{r:?}");
+    assert!(r.header("access-control-allow-origin").is_none(), "{r:?}");
+    let r = request(
+        addr,
+        "GET",
+        "/api/v1/x",
+        &[evil, (crate::TOKEN_HEADER, "launch_token_111")],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert!(r.header("access-control-allow-origin").is_none(), "{r:?}");
+    // No Origin at all (curl, Companion): no CORS headers either.
+    let r = request(
+        addr,
+        "GET",
+        "/api/v1/x",
+        &[(crate::TOKEN_HEADER, "launch_token_111")],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert!(r.header("access-control-allow-origin").is_none());
     stop.notify_one();
 }

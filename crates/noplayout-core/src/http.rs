@@ -14,7 +14,8 @@ pub use problem::ApiProblem;
 #[cfg(test)]
 pub(crate) use rebind::refuse;
 pub use rebind::{
-    ListenerApplied, ListenerStatus, RebindableServer, RouterPublisher, gated, suggest_port,
+    ENV_DEV_ORIGIN, ListenerApplied, ListenerStatus, RebindableServer, RouterPublisher, dev_origin,
+    gated, suggest_port,
 };
 
 use crate::TOKEN_HEADER;
@@ -32,8 +33,9 @@ pub struct ApiState {
     pub health: HealthState,
     /// Validated package snapshots; `None` is used by health-only test servers.
     pub library: Option<crate::library::Library>,
-    /// Token a supervising app must present to the internal routes; `None` disables them.
-    pub ui_token: Option<String>,
+    /// The launch token the internal routes, the monitor sockets and the gate check (ADR 0136
+    /// §2, persistent and rotatable); a fixed `None` disables the internal routes.
+    pub token: Arc<crate::token::LaunchToken>,
     /// Notified when an authorised shutdown request arrives.
     pub shutdown: Arc<Notify>,
     /// The host protocol (`/ws/host/<channel>`) and dev control; `None` in health-only servers.
@@ -67,7 +69,7 @@ impl Default for ApiState {
         Self {
             health: HealthState::new(),
             library: None,
-            ui_token: None,
+            token: crate::token::LaunchToken::fixed(None),
             shutdown: Arc::new(Notify::new()),
             hostbus: None,
             host_dir: None,
@@ -88,7 +90,7 @@ impl std::fmt::Debug for ApiState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ApiState")
             .field("library", &self.library)
-            .field("ui_token", &self.ui_token.as_ref().map(|_| "[redacted]"))
+            .field("token", &self.token)
             .field("hostbus", &self.hostbus.is_some())
             .field("host_dir", &self.host_dir)
             .field("monitor", &self.monitor.is_some())
@@ -124,7 +126,7 @@ pub fn user_router(state: Arc<ApiState>) -> Router {
         .merge(openapi::router(doc))
         .merge(
             // Settings routes read their body as `Json` or not at all; the same drain applies.
-            crate::settings::pending_routes(state.settings.clone())
+            crate::settings::pending_routes(state.settings.clone(), state.data.clone())
                 .layer(axum::middleware::from_fn(api_v1::buffer_body)),
         )
 }
@@ -139,10 +141,17 @@ pub fn user_router(state: Arc<ApiState>) -> Router {
 pub fn private_router(
     state: Arc<ApiState>,
     policy: Arc<std::sync::RwLock<crate::settings::Server>>,
-    ui_token: Option<String>,
     private_port: u16,
 ) -> Router {
-    base_router(state.clone()).merge(gated(user_router(state), policy, ui_token, private_port))
+    let remote = state.health.remote();
+    let token = state.token.clone();
+    base_router(state.clone()).merge(gated(
+        user_router(state),
+        policy,
+        token,
+        private_port,
+        Some(remote),
+    ))
 }
 
 fn base_router(state: Arc<ApiState>) -> Router {
@@ -380,8 +389,9 @@ async fn host_asset(
         .into_response())
 }
 
-/// Loopback + per-launch token gate for internal routes (E-034).
-fn authorize(
+/// Loopback + launch token gate for internal routes (E-034); the token is the current one
+/// (ADR 0136 §2: rotation switches it at once).
+pub(crate) fn authorize(
     state: &ApiState,
     peer: SocketAddr,
     headers: &HeaderMap,
@@ -404,17 +414,17 @@ fn authorize_with(
             "internal routes answer loopback only\n".into(),
         ));
     }
-    let Some(expected) = state.ui_token.as_deref() else {
+    if state.token.current().is_none() {
         return Err((
             StatusCode::FORBIDDEN,
             "this engine was started without a launch token (set NOPLAYOUT_UI_TOKEN)\n".into(),
         ));
-    };
+    }
     let presented = headers
         .get(TOKEN_HEADER)
         .and_then(|v| v.to_str().ok())
         .or(query_token);
-    if !presented.is_some_and(|p| crate::hostbus::state::token_eq(p, expected)) {
+    if !presented.is_some_and(|p| state.token.matches(p)) {
         tracing::warn!(%peer, "refused an internal request with a missing or wrong token");
         return Err((
             StatusCode::FORBIDDEN,
@@ -657,7 +667,7 @@ mod tests {
         let state = Arc::new(ApiState {
             health: HealthState::new(),
             library: None,
-            ui_token: ui_token.map(str::to_owned),
+            token: crate::token::LaunchToken::fixed(ui_token.map(str::to_owned)),
             shutdown: Arc::new(Notify::new()),
             hostbus: None,
             host_dir: None,

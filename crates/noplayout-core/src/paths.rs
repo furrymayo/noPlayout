@@ -23,6 +23,28 @@ pub fn log_dir(data: &std::path::Path) -> PathBuf {
     data.join("logs")
 }
 
+/// The folders Settings → Storage shows and "Open folder" reveals (GAP-E7, ADR 0137 §4):
+/// everything lives under the data directory.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoragePaths {
+    pub data: PathBuf,
+    pub shows: PathBuf,
+    pub library: PathBuf,
+    pub logs: PathBuf,
+    pub backups: PathBuf,
+}
+
+pub fn storage_paths(data: &std::path::Path) -> StoragePaths {
+    StoragePaths {
+        data: data.to_path_buf(),
+        shows: data.join("shows"),
+        library: data.join("library"),
+        logs: log_dir(data),
+        backups: data.join("backups"),
+    }
+}
+
 /// CEF cache root for one renderer slot (`root_cache_path` must be unique per running CEF).
 pub fn cef_cache_dir(data: &std::path::Path, channel: &str, slot: &str) -> PathBuf {
     data.join("cef-cache").join(format!("{channel}-{slot}"))

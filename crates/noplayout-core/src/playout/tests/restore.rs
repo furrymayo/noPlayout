@@ -136,6 +136,8 @@ async fn cold_start_offers_the_live_instances_and_accept_brings_them_back_as_the
         "only the registration snapshot"
     );
     // Accept: the bus is seeded, the pages rebuild from a Snapshot, steps and data come back.
+    let floor = rig.handle.snapshot().await.unwrap().rev;
+    let mut stream = rig.handle.subscribe();
     let outcome = rig.handle.restore(true).await.unwrap();
     assert!(outcome.accepted && outcome.skipped.is_empty());
     assert_eq!(
@@ -143,6 +145,15 @@ async fn cold_start_offers_the_live_instances_and_accept_brings_them_back_as_the
         vec![("1".to_string(), 2), ("2".to_string(), 1)]
     );
     rig.settle().await;
+    let changed = super::channels_events::channels_after(&rig, &mut stream, floor).await;
+    assert_eq!(
+        changed["channels"]["1"]["onAir"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        changed["channels"]["2"]["onAir"].as_array().unwrap().len(),
+        1
+    );
     assert_eq!(rig.page("1").state().snapshots, 2);
     let bug = rig.page("1").instance_on(1).unwrap();
     assert_eq!(

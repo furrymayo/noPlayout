@@ -593,14 +593,31 @@ fn add_batch_rolls_back_when_id_space_is_exhausted() {
         take_id: 9998,
     })
     .unwrap();
+    // G7 (ADR 0117 §5 amendment): past 9999 the batch wraps to the lowest free numbers.
+    r.apply(Edit::Add {
+        items: vec![draft("B"), draft("C")],
+        position: Position::end(None),
+        rule: AssignmentRule::HighestPlusOne,
+    })
+    .unwrap();
+    assert_eq!(numbers(&r), [9998, 9999, 1]);
+    // Every number used: the whole batch is refused and nothing changes.
+    r.apply(Edit::Add {
+        items: (0..9996).map(|n| draft(&format!("F{n}"))).collect(),
+        position: Position::end(None),
+        rule: AssignmentRule::HighestPlusOne,
+    })
+    .unwrap();
+    assert_eq!(r.document().items.len(), 9999);
     let before = r.document().clone();
-    assert!(
+    assert_eq!(
         r.apply(Edit::Add {
-            items: vec![draft("B"), draft("C")],
+            items: vec![draft("D"), draft("E")],
             position: Position::end(None),
-            rule: AssignmentRule::HighestPlusOne
+            rule: AssignmentRule::NextFreeAfterAbove
         })
-        .is_err()
+        .unwrap_err(),
+        ShowError::TakeIdsExhausted
     );
     assert_eq!(r.document(), &before);
     assert_eq!(r.item_by_take_id(9998).unwrap().id, a);
@@ -690,4 +707,75 @@ fn change_reports_content_changes_not_positional_shifts() {
     assert_eq!(restored.inserted_items, [first]);
     assert_eq!(restored.affected_items, [first]);
     assert!(!restored.order_changed);
+}
+
+/// G7 (ADR 0117 §5 amendment, GAP-E5): with 9999 used and a gap at 7, Add under both rules
+/// and Duplicate take the lowest free number instead of refusing.
+#[test]
+fn take_ids_wrap_to_the_lowest_free_number_past_9999() {
+    let mut r = Rundown::new(Show::new("Full")).unwrap();
+    let mut ids = vec![];
+    for _ in 0..8 {
+        ids.push(add(&mut r, "x", None, AssignmentRule::HighestPlusOne));
+    }
+    assert_eq!(numbers(&r), [1, 2, 3, 4, 5, 6, 7, 8]);
+    // Free the gap at 7 and park the last item on 9999.
+    r.apply(Edit::SetTakeId {
+        item_id: ids[6],
+        take_id: 9,
+    })
+    .unwrap();
+    r.apply(Edit::SetTakeId {
+        item_id: ids[7],
+        take_id: 9999,
+    })
+    .unwrap();
+    assert_eq!(numbers(&r), [1, 2, 3, 4, 5, 6, 9, 9999]);
+    let a = add(&mut r, "A", None, AssignmentRule::HighestPlusOne);
+    assert_eq!(
+        r.document()
+            .items
+            .iter()
+            .find(|i| i.id == a)
+            .unwrap()
+            .take_id,
+        7
+    );
+    // Below 9999 (the one above) there is no next number: the lowest free one, 8.
+    let b = add(
+        &mut r,
+        "B",
+        Some(ids[7]),
+        AssignmentRule::NextFreeAfterAbove,
+    );
+    assert_eq!(
+        r.document()
+            .items
+            .iter()
+            .find(|i| i.id == b)
+            .unwrap()
+            .take_id,
+        8
+    );
+    let change = r.apply(Edit::Duplicate { item_id: ids[7] }).unwrap();
+    let dup = change.inserted_items[0];
+    assert_eq!(
+        r.document()
+            .items
+            .iter()
+            .find(|i| i.id == dup)
+            .unwrap()
+            .take_id,
+        10
+    );
+    // Paste remaps wrap the same way.
+    let mut pasted = (*r.document().items[0]).clone();
+    pasted.take_id = 9999;
+    let change = r
+        .apply(Edit::Paste {
+            items: vec![pasted],
+            position: Position::end(None),
+        })
+        .unwrap();
+    assert_eq!(change.take_id_remap, [(9999, 11)]);
 }

@@ -464,3 +464,199 @@ async fn no_standby_means_the_preview_is_unavailable_and_health_says_off() {
     sup.shutdown().await;
     r.stop().await;
 }
+
+/// GAP-H1…H7 (ADR 0137 §6) from the fake-renderer rig: the Recovery block's structured copies,
+/// counters and last failover / recovery (warm, then cold through the loop guard with
+/// `restoring` while the fresh renderer launches), per-child `memoryMb`, the output's
+/// `lastRestart` after a K6 recycle, and the engine's Events ring.
+#[tokio::test(flavor = "multi_thread")]
+async fn health_recovery_counters_copies_memory_restart_and_events_from_the_rig() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    fs::write(r.root.join("fake-pages"), "").unwrap();
+    r.manager.add(r.spec("1")).await.unwrap();
+    assert!(
+        until(15, || recovery(&r)
+            .is_some_and(|h| h.standby.state == StandbyState::Ready))
+        .await,
+        "{:?}",
+        recovery(&r)
+    );
+    let channel = |r: &Rig| r.health.snapshot().channels[0].clone();
+    let h = recovery(&r).unwrap();
+    assert!(!h.restoring && !h.cant_draw);
+    assert_eq!((h.restarts, h.failovers, h.tries), (0, 0, 0));
+    assert!(h.last_failover.is_none() && h.last_recovered.is_none());
+    assert!(h.standby.inexact.is_empty());
+    // GAP-H3: a live instance has a live copy in both renderers' pages.
+    let ch = r.bus.channel("1").unwrap();
+    ch.command(crate::hostbus::state::Command::Load {
+        layer: 1,
+        graphic_url: "/g".into(),
+        data: None,
+        cued: false,
+    })
+    .await
+    .unwrap();
+    assert!(
+        until(10, || recovery(&r).is_some_and(|h| h.instances.iter().any(
+            |i| {
+                i.layer == 1
+                    && i.copy_on_air
+                        .as_ref()
+                        .is_some_and(|c| c.fidelity == crate::health::CopyFidelity::Live)
+                    && i.copy_in_standby
+                        .as_ref()
+                        .is_some_and(|c| c.fidelity == crate::health::CopyFidelity::Live)
+                    && i.quarantined.is_none()
+            }
+        )))
+        .await,
+        "{:?}",
+        recovery(&r).map(|h| h.instances)
+    );
+    // GAP-H6: resident memory of all three children, within a second or two.
+    assert!(
+        until(5, || {
+            let c = channel(&r);
+            c.renderer
+                .as_ref()
+                .is_some_and(|h| h.memory_mb.is_some_and(|mb| mb > 0))
+                && c.standby
+                    .as_ref()
+                    .is_some_and(|h| h.memory_mb.is_some_and(|mb| mb > 0))
+                && c.output
+                    .as_ref()
+                    .is_some_and(|h| h.memory_mb.is_some_and(|mb| mb > 0))
+        })
+        .await,
+        "{:?}",
+        channel(&r)
+    );
+    let json = serde_json::to_value(channel(&r)).unwrap();
+    assert!(json["renderer"]["memoryMb"].is_u64(), "{json}");
+    assert_eq!(
+        json["recovery"]["instances"][0]["copyOnAir"]["fidelity"],
+        "live"
+    );
+    assert_eq!(json["recovery"]["restoring"], false);
+    assert_eq!(json["recovery"]["cantDraw"], false);
+
+    // GAP-H1 warm: kill the active; the standby is promoted.
+    let before = crate::outputs::utc_ms();
+    r.manager
+        .fault(crate::ctl::Fault::KillRenderer {
+            channel: "1".into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        until(15, || recovery(&r).is_some_and(|h| h.failovers == 1)).await,
+        "{:?}",
+        recovery(&r)
+    );
+    let h = recovery(&r).unwrap();
+    assert_eq!((h.restarts, h.failovers), (1, 1));
+    let f = h.last_failover.clone().expect("last failover");
+    assert_eq!(f.kind, crate::health::FailoverKind::Warm);
+    assert!(
+        f.at_utc_ms >= before && f.at_utc_ms <= crate::outputs::utc_ms(),
+        "{f:?}"
+    );
+    assert!(!f.reason.is_empty());
+    assert!(f.duration_ms.is_some());
+    let recovered = h.last_recovered.clone().expect("recovered at");
+    assert!(recovered.at_utc_ms >= f.at_utc_ms);
+    assert!(!h.restoring);
+    let events = r.health.snapshot().events;
+    assert!(
+        events
+            .iter()
+            .any(|e| e.tone == crate::health::EventTone::Warn
+                && e.text.starts_with("Channel 1 renderer restarted (")
+                && e.text.ends_with("); graphics restored")),
+        "{events:?}"
+    );
+
+    // GAP-H1 cold (the loop guard: a repeat inside 10 s goes cold with a back-off): the fresh
+    // renderer launches while Health says `restoring`; then recovered, with `tries` 1.
+    r.manager
+        .fault(crate::ctl::Fault::KillRenderer {
+            channel: "1".into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        until(15, || recovery(&r).is_some_and(|h| h.restoring
+            && h.last_failover.as_ref().is_some_and(
+                |f| f.kind == crate::health::FailoverKind::Cold
+            )))
+        .await,
+        "{:?}",
+        recovery(&r)
+    );
+    let h = recovery(&r).unwrap();
+    // The cold restart counts once the fresh renderer launches; the failover count is warm only.
+    assert_eq!((h.restarts, h.failovers, h.tries), (1, 1, 1));
+    assert!(!h.cant_draw);
+    let cold_at = h.last_failover.clone().unwrap().at_utc_ms;
+    assert!(
+        until(20, || recovery(&r).is_some_and(|h| !h.restoring
+            && h.last_recovered
+                .as_ref()
+                .is_some_and(|x| x.at_utc_ms >= cold_at)))
+        .await,
+        "{:?}",
+        recovery(&r)
+    );
+    let h = recovery(&r).unwrap();
+    assert_eq!((h.restarts, h.failovers), (2, 1), "{h:?}");
+    let events = r.health.snapshot().events;
+    assert!(
+        events.iter().any(|e| e.text.contains("restoring graphics")),
+        "{events:?}"
+    );
+    assert!(
+        events.iter().any(|e| e.tone == crate::health::EventTone::Ok
+            && e.text == "Channel 1 recovered. Graphics are back on their last step."),
+        "{events:?}"
+    );
+
+    // GAP-H4: a K6 recycle stamps the output's lastRestart and an Events line.
+    r.manager
+        .fault(crate::ctl::Fault::KillOutput {
+            channel: "1".into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        until(15, || channel(&r)
+            .output
+            .as_ref()
+            .is_some_and(|o| o.last_restart.is_some()))
+        .await,
+        "{:?}",
+        channel(&r).output
+    );
+    let restart = channel(&r).output.unwrap().last_restart.unwrap();
+    assert_eq!(restart.reason, "the output process exited");
+    assert!(restart.at_utc_ms >= cold_at);
+    let json = serde_json::to_value(channel(&r)).unwrap();
+    assert!(json["output"]["lastRestart"]["atUtcMs"].is_u64(), "{json}");
+    let events = r.health.snapshot().events;
+    assert!(
+        events
+            .iter()
+            .any(|e| e.text == "Channel 1: NDI output restarted (the output process exited)"),
+        "{events:?}"
+    );
+    // The ring is in the health document, oldest first, camelCase.
+    let json = serde_json::to_value(r.health.snapshot()).unwrap();
+    assert!(
+        json["events"].as_array().is_some_and(|a| a.len() >= 4),
+        "{json}"
+    );
+    assert!(json["events"][0]["atUtcMs"].is_u64());
+    assert_eq!(json["remote"]["eventClients"], 0);
+    r.stop().await;
+}

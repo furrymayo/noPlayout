@@ -87,7 +87,7 @@ async fn engine_health_exposes_recovery_status_not_settings_document() {
 #[tokio::test]
 async fn pending_settings_routes_refuse_until_bootstrap_publishes_handle() {
     let slot = std::sync::Arc::new(std::sync::OnceLock::new());
-    let app = pending_routes(slot.clone());
+    let app = pending_routes(slot.clone(), None);
     let (status, _, body) = request(app.clone(), "GET", "/api/v1/settings", "", "").await;
     assert_eq!(status, 503);
     assert_eq!(body["detail"], "Settings aren't available. Try again.");
@@ -264,7 +264,8 @@ fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
         rev: 3,
         status,
     };
-    let lan = snapshot_for_peer(&snapshot, false);
+    let data = std::path::PathBuf::from(format!("{home}/noPlayout"));
+    let lan = snapshot_for_peer(&snapshot, false, Some(&data));
     assert_eq!(
         lan["document"]["server"]["accessToken"],
         json!({"set": true})
@@ -276,7 +277,29 @@ fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
         "{lan}"
     );
     assert!(!lan.to_string().contains(&home), "{lan}");
-    let local = snapshot_for_peer(&snapshot, true);
+    // GAP-E7: the storage paths, `~` for a LAN peer, as they are for a loopback peer.
+    assert_eq!(
+        lan["status"]["paths"]["shows"], "~/noPlayout/shows",
+        "{lan}"
+    );
+    assert_eq!(lan["status"]["paths"]["backups"], "~/noPlayout/backups");
+    let local = snapshot_for_peer(&snapshot, true, Some(&data));
+    assert_eq!(
+        local["status"]["paths"],
+        json!({
+            "data": format!("{home}/noPlayout"),
+            "shows": format!("{home}/noPlayout/shows"),
+            "library": format!("{home}/noPlayout/library"),
+            "logs": format!("{home}/noPlayout/logs"),
+            "backups": format!("{home}/noPlayout/backups"),
+        }),
+        "{local}"
+    );
+    assert!(
+        snapshot_for_peer(&snapshot, true, None)["status"]
+            .get("paths")
+            .is_none()
+    );
     assert_eq!(
         local["document"]["server"]["accessToken"],
         "user_token_000000"

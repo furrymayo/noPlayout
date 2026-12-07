@@ -168,13 +168,9 @@ async fn shutdown_flushes_the_show_and_the_next_start_opens_it_with_no_offer() {
     );
     assert!(snap.restore_offer.is_none(), "nothing was on air");
     let list = rig.handle.list_shows().await.unwrap();
-    assert_eq!(
-        list,
-        vec![ShowSummary {
-            id,
-            name: "Home vs Away".into()
-        }]
-    );
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].id, list[0].name.as_str()), (id, "Home vs Away"));
+    assert!(list[0].modified_utc_ms.is_some(), "GAP-E7: modifiedUtcMs");
 }
 
 #[tokio::test(flavor = "multi_thread")]

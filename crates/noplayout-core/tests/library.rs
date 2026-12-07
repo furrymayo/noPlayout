@@ -42,7 +42,7 @@ async fn actual_http_routes_serve_manifest_modules_and_assets_but_not_escapes() 
     let stop = Arc::new(Notify::new());
     let state = Arc::new(ApiState {
         health: HealthState::new(),
-        ui_token: None,
+        token: noplayout_core::token::LaunchToken::fixed(None),
         shutdown: stop.clone(),
         library: Some(library),
         hostbus: None,

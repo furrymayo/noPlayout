@@ -40,6 +40,11 @@ pub mod wording {
     pub const SETTINGS_UNAVAILABLE: &str = "Settings aren't available. Try again.";
     pub const SINCE_NOT_A_NUMBER: &str = "The since parameter must be a revision number."; // WORDING: Usopp to confirm
     pub const TOO_MANY_EVENT_SOCKETS: &str = "Too many event connections. Close one and try again."; // WORDING: Usopp to confirm
+    /// `POST /api/v1/token/rotate` without the current launch token from this computer.
+    pub const TOKEN_REQUIRED: &str =
+        "Changing the access key needs the current key, from this computer."; // WORDING: Usopp to confirm
+    pub const TOKEN_FIXED: &str = "The access key is set by the test harness for this run."; // WORDING: Usopp to confirm
+    pub const TOKEN_NOT_ROTATED: &str = "The access key couldn't be saved, so it didn't change."; // WORDING: Usopp to confirm
 }
 
 /// Boxed so a `Result<_, ApiProblem>` stays small on every handler path (clippy
@@ -156,6 +161,9 @@ impl ApiProblem {
 impl From<PlayoutError> for ApiProblem {
     fn from(e: PlayoutError) -> Self {
         let mut p = Self::new(Self::status_for(e.kind), e.message).with_errors(e.fields);
+        // The error's structured facts (a Take ID conflict's holder and options, GAP-E1)
+        // travel as flattened fields; `kind` is set last so an extra never shadows it.
+        p.extra.extend(e.extra);
         p.extra.insert(
             "kind".into(),
             serde_json::to_value(e.kind).unwrap_or(Value::Null),
@@ -169,12 +177,7 @@ impl From<PlayoutError> for ApiProblem {
 
 impl From<crate::show::ShowError> for ApiProblem {
     fn from(e: crate::show::ShowError) -> Self {
-        let options = e.options();
-        let mut p = Self::from(PlayoutError::from(e));
-        if !options.is_empty() {
-            p = p.with_extra("options", Value::from(options));
-        }
-        p
+        Self::from(PlayoutError::from(e))
     }
 }
 
@@ -253,9 +256,10 @@ mod tests {
         );
         let v = serde_json::to_value(&invalid).unwrap();
         assert_eq!(v["errors"][0]["path"], "/points");
+        let holder = uuid::Uuid::now_v7();
         let taken = ApiProblem::from(crate::show::ShowError::TakeIdTaken {
             number: 10,
-            holder_item_id: uuid::Uuid::now_v7(),
+            holder_item_id: holder,
             holder_name: "Scorebug".into(),
             next_free: Some(16),
         });
@@ -265,6 +269,13 @@ mod tests {
             taken.extra["options"],
             serde_json::json!(["Use 16 (next free)", "Swap with Scorebug"])
         );
+        // GAP-E1: the conflict's facts survive into the problem body beside `kind`.
+        let v = serde_json::to_value(&taken).unwrap();
+        assert_eq!(v["kind"], "conflict");
+        assert_eq!(v["number"], 10);
+        assert_eq!(v["holderItemId"], holder.to_string());
+        assert_eq!(v["holderName"], "Scorebug");
+        assert_eq!(v["nextFree"], 16);
         let failed = ApiProblem::graphic_failed(500, Some("boom".into()));
         assert_eq!(failed.status, 550);
         assert_eq!(failed.extra["statusCode"], 500);

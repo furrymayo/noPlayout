@@ -81,23 +81,29 @@ fn three_hundred_items_batch_renumber_index_and_history_stay_fast() {
 
 #[test]
 fn free_number_rules_at_the_ceiling_and_total_exhaustion_are_atomic() {
-    let mut r = model([9999]);
-    let before = r.document().clone();
     for rule in [
         AssignmentRule::NextFreeAfterAbove,
         AssignmentRule::HighestPlusOne,
     ] {
-        assert_eq!(
-            r.apply(Edit::Add {
+        // D-054 / G7 supersedes the old overflow refusal: both rules wrap to the lowest gap.
+        let mut r = model([9999]);
+        let added = r
+            .apply(Edit::Add {
                 items: vec![draft()],
                 position: Position::end(None),
-                rule
-            }),
-            Err(ShowError::TakeIdsExhausted)
-        );
-        assert_eq!(r.document(), &before);
+                rule,
+            })
+            .unwrap();
+        assert_eq!(r.item_by_take_id(1).unwrap().id, added.inserted_items[0]);
+        assert_eq!(r.document().items[0].take_id, 9999);
+        assert_eq!(r.revision(), 1);
+        r.undo().unwrap();
+        assert_eq!(r.document().items.len(), 1);
+        assert_eq!(r.document().items[0].take_id, 9999);
     }
-    // Duplicate/paste's next-free allocation can wrap to a gap, unlike highest+1.
+    let mut r = model([9999]);
+    let before = r.document().clone();
+    // Duplicate/paste's next-free allocation wraps to a gap as well.
     r.apply(Edit::Duplicate {
         item_id: before.items[0].id,
     })

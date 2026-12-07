@@ -7,6 +7,78 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
+#[tokio::test(flavor = "multi_thread")]
+async fn epoch_is_on_every_frame_and_health_and_idle_sockets_get_heartbeats() {
+    let h = HttpRig::start().await;
+    let health = h.get("/api/v1/health").await;
+    let epoch = health.body["epoch"]
+        .as_str()
+        .expect("engine epoch")
+        .to_owned();
+    assert_eq!(epoch.len(), 32);
+    assert!(epoch.bytes().all(|b| b.is_ascii_hexdigit()));
+    let mut socket = connect(&h, "").await;
+    for kind in ["snapshot", "health", "settings"] {
+        let f = next_frame(&mut socket).await;
+        assert_eq!(f["kind"], kind);
+        assert_eq!(f["epoch"], epoch);
+    }
+    // No incoming ping is needed. Bound at 7 seconds to allow scheduler jitter, not 15.
+    let f = tokio::time::timeout(std::time::Duration::from_secs(7), async {
+        loop {
+            let Some(Ok(Message::Text(t))) = socket.next().await else {
+                continue;
+            };
+            let f: Value = serde_json::from_str(&t).unwrap();
+            assert_eq!(f["epoch"], epoch);
+            if f["kind"] == "heartbeat" {
+                break f;
+            }
+        }
+    })
+    .await
+    .expect("heartbeat after 5 seconds of idle");
+    assert_eq!(f["payload"], json!({}));
+    assert_eq!(f["rev"], h.rig.handle.snapshot().await.unwrap().rev);
+    assert_eq!(h.get("/api/v1/health").await.body["epoch"], epoch);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn direct_ograf_load_emits_a_revisioned_channels_frame_on_the_socket() {
+    let h = HttpRig::with_library().await;
+    let graphics = h.get("/ograf/v1/graphics").await;
+    let id = graphics.body["graphics"][0]["id"].clone();
+    let mut socket = connect(&h, "").await;
+    let snapshot = next_frame(&mut socket).await;
+    let floor = snapshot["rev"].as_u64().unwrap();
+    let epoch = snapshot["epoch"].clone();
+    let response = h
+        .post(
+            "/ograf/v1/renderers/1/target/graphicInstance/load",
+            Some(json!({"renderTarget": {"layer": 1}, "graphicId": id, "params": {"data": {}}})),
+        )
+        .await;
+    assert_eq!(response.status, 200);
+    h.rig.settle().await;
+    let expected = serde_json::to_value(h.rig.handle.snapshot().await.unwrap().channels).unwrap();
+    let f = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let f = next_frame(&mut socket).await;
+            assert_eq!(f["epoch"], epoch);
+            if f["kind"] == "channels" && f["payload"]["channels"] == expected {
+                break f;
+            }
+        }
+    })
+    .await
+    .expect("OGraf changed channels, even though tally did not change");
+    assert!(f["rev"].as_u64().unwrap() > floor);
+    assert_eq!(
+        f["payload"]["channels"]["1"]["onAir"][0]["instanceId"],
+        response.body["graphicInstanceId"]
+    );
+}
+
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 

@@ -1,8 +1,10 @@
 //! The health document served at `GET /api/v1/health` and shown by the app.
 
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, RwLock};
-use std::time::Instant;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 /// Lifecycle of one child process as the engine sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +37,26 @@ pub struct ChildHealth {
     pub paints: Option<u64>,
     /// Plain-language reason when `state` is `missing` or `failed`.
     pub detail: Option<String>,
+    /// Resident memory of the process in MiB, sampled about once a second by its supervisor
+    /// (GAP-H6, ADR 0137 §6); `None` before the first sample or when the OS does not say.
+    #[serde(default, rename = "memoryMb", skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u64>,
+    /// Output only: the last K5/K6 recycle (GAP-H4), for the strip's "NDI output restarted" line.
+    #[serde(
+        default,
+        rename = "lastRestart",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_restart: Option<LastRestart>,
+}
+
+/// When and why the output process was last recycled (GAP-H4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastRestart {
+    pub at_utc_ms: u64,
+    /// Plain words ("a sender stopped responding", "the output process exited").
+    pub reason: String,
 }
 
 impl ChildHealth {
@@ -47,7 +69,65 @@ impl ChildHealth {
             chromium_version: None,
             paints: None,
             detail: None,
+            memory_mb: None,
+            last_restart: None,
         }
+    }
+}
+
+/// Resident memory of the engine's child processes through `sysinfo`, sampled at most once
+/// per [`MemorySampler::INTERVAL`] so the supervisor's heartbeat tick never pays for it twice
+/// (GAP-H6). Nothing here touches the frame path.
+pub struct MemorySampler {
+    system: Option<sysinfo::System>,
+    last: Option<Instant>,
+}
+
+impl Default for MemorySampler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MemorySampler {
+    pub const INTERVAL: Duration = Duration::from_secs(1);
+
+    pub fn new() -> Self {
+        Self {
+            system: sysinfo::System::new().ok(),
+            last: None,
+        }
+    }
+
+    /// `Some(pid → MiB)` when a sample was due and taken; `None` otherwise. A pid the OS does not
+    /// report (gone, or not ours to read) is absent from the map.
+    pub fn sample(
+        &mut self,
+        pids: &[u32],
+        now: Instant,
+    ) -> Option<std::collections::HashMap<u32, u64>> {
+        if self
+            .last
+            .is_some_and(|t| now.duration_since(t) < Self::INTERVAL)
+        {
+            return None;
+        }
+        self.last = Some(now);
+        let system = self.system.as_mut()?;
+        let wanted: Vec<sysinfo::Pid> = pids.iter().map(|p| sysinfo::Pid::from_u32(*p)).collect();
+        system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&wanted),
+            true,
+            sysinfo::ProcessRefreshKind::nothing().with_memory(),
+        );
+        Some(
+            pids.iter()
+                .filter_map(|p| {
+                    let process = system.process(sysinfo::Pid::from_u32(*p))?;
+                    Some((*p, process.memory() / (1024 * 1024)))
+                })
+                .collect(),
+        )
     }
 }
 
@@ -61,6 +141,53 @@ pub struct RecoveryHealth {
     pub standby: StandbyHealth,
     pub instances: Vec<InstanceRecovery>,
     pub pages: Vec<PageLag>,
+    /// A cold restore is in progress: no active renderer draws yet (the amber "Renderer
+    /// restarted, restoring graphics…" overlay, GAP-H1).
+    #[serde(default)]
+    pub restoring: bool,
+    /// Renderer restarts so far: warm promotions plus cold restores.
+    #[serde(default)]
+    pub restarts: u32,
+    /// Warm failovers (standby promoted) so far.
+    #[serde(default)]
+    pub failovers: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_failover: Option<FailoverHealth>,
+    /// When the last restore completed (the output pointed at the new renderer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_recovered: Option<RecoveredHealth>,
+    /// "Renderer can't draw": the loop guard gave up (PLAN §2.13.1; GAP-H2).
+    #[serde(default)]
+    pub cant_draw: bool,
+    /// Cold restores the loop guard has counted against the channel (0 after a quiet restore).
+    #[serde(default)]
+    pub tries: u32,
+}
+
+/// The last renderer failure and its recovery path (GAP-H1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailoverHealth {
+    pub at_utc_ms: u64,
+    /// Detection → the output pointed at the new renderer; `None` while still restoring.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    pub kind: FailoverKind,
+    /// Plain words for the failure ("no heartbeat", "the render process crashed").
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FailoverKind {
+    Warm,
+    Cold,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveredHealth {
+    pub at_utc_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +201,115 @@ pub struct StandbyHealth {
     /// heartbeat and the state stays `failed` until a launch succeeds (ADR 0124 §5).
     #[serde(default)]
     pub launch_failures: u32,
+    /// The standby's on-air copies whose timers may differ from the active's (why `ready` is
+    /// not `exact`; GAP-H3): the light's text, the hover and the tab ▲ derive from this.
+    #[serde(default)]
+    pub inexact: Vec<InexactCopy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InexactCopy {
+    pub instance_id: String,
+    pub timers: Vec<TimerHealth>,
+}
+
+/// One copy of an on-air instance (the active's or the standby's; GAP-H3), from the host bus's
+/// `CopyRecord`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyHealth {
+    pub fidelity: CopyFidelity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebuilt_at_utc_ms: Option<u64>,
+    pub timers: Vec<TimerHealth>,
+}
+
+/// UI.md §2.9 / §6: `live` (took every action as it happened), `checkpointExact` (rebuilt from
+/// the graphic's own checkpoint), `replayed` (rebuilt by replaying the journal), `replayedTimed`
+/// (replayed, and the graphic declared timing: its timers were restarted by replay).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CopyFidelity {
+    Live,
+    CheckpointExact,
+    Replayed,
+    ReplayedTimed,
+}
+
+impl From<crate::recovery::Fidelity> for CopyFidelity {
+    fn from(f: crate::recovery::Fidelity) -> Self {
+        use crate::recovery::Fidelity as F;
+        match f {
+            F::Live => Self::Live,
+            F::Checkpointed => Self::CheckpointExact,
+            F::Replayed => Self::Replayed,
+            F::ReplayedTimed => Self::ReplayedTimed,
+        }
+    }
+}
+
+/// One exposed timer of a replayed copy (§2.13.3a): a clock may be `behindMs` (a bound); a
+/// timer's `replayAgeMs` is diagnostic only; `declared` says the graphic declared it (manifest
+/// or sidecar) rather than noPlayout inferring it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimerHealth {
+    pub label: String,
+    pub kind: TimerKindHealth,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_age_ms: Option<u64>,
+    pub declared: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TimerKindHealth {
+    Clock,
+    Timer,
+}
+
+impl TimerHealth {
+    pub fn from_flag(flag: &crate::recovery::TimerFlag, declared: bool) -> Self {
+        Self {
+            label: flag.label.clone(),
+            kind: match flag.kind {
+                crate::recovery::TimerKind::Clock => TimerKindHealth::Clock,
+                crate::recovery::TimerKind::Timer => TimerKindHealth::Timer,
+            },
+            behind_ms: flag.behind_us.map(|us| us / 1000),
+            replay_age_ms: flag.replay_age_us.map(|us| us / 1000),
+            declared,
+        }
+    }
+}
+
+impl CopyHealth {
+    pub fn from_record(r: &crate::recovery::CopyRecord) -> Self {
+        let declared = r.declaration_source != crate::recovery::DeclarationSource::Implicit;
+        Self {
+            fidelity: r.fidelity.into(),
+            rebuilt_at_utc_ms: r
+                .rebuilt_at
+                .as_ref()
+                .and_then(|t| u64::try_from(t.utc_us / 1000).ok()),
+            timers: r
+                .timers
+                .iter()
+                .map(|f| TimerHealth::from_flag(f, declared))
+                .collect(),
+        }
+    }
+}
+
+/// An action left out of every replay because it froze every replica (K3b; GAP-H3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuarantinedHealth {
+    pub action_id: String,
+    pub at_utc_ms: u64,
 }
 
 /// UI.md §2.9 standby light, as the engine knows it: `ready` (promotable, exact or not),
@@ -97,6 +333,15 @@ pub struct InstanceRecovery {
     pub cued: bool,
     /// Journal entries a cold restore replays (UI.md §6 "1,284 actions").
     pub journal_len: usize,
+    /// The active renderer's copy (GAP-H3); `None` while its page has not registered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_on_air: Option<CopyHealth>,
+    /// The standby renderer's copy; `None` without a standby page or before it rebuilt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_in_standby: Option<CopyHealth>,
+    /// The action quarantined on this instance (K3b), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantined: Option<QuarantinedHealth>,
 }
 
 /// Which CEF page a lag row describes (UI.md §6 "Page lag: program · standby · preview").
@@ -136,6 +381,8 @@ pub struct EngineHealth {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Health {
+    /// Random process identity, independent of credentials (events contract v2, ADR 0137).
+    pub epoch: String,
     pub engine: EngineHealth,
     pub renderer: ChildHealth,
     pub output: ChildHealth,
@@ -157,6 +404,118 @@ pub struct Health {
     /// The RossTalk listener (M4-R, ADR 0127 §9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rosstalk: Option<RossTalkHealth>,
+    /// Remote-control traffic on the user routes (GAP-H5).
+    #[serde(default)]
+    pub remote: RemoteHealth,
+    /// The last [`HEALTH_EVENTS_KEPT`] engine events, oldest first (GAP-H7): restarts, failovers,
+    /// settings applied / rejected, port conflicts, unknown Take IDs, remote actions.
+    #[serde(default)]
+    pub events: Vec<HealthEvent>,
+}
+
+/// Health's "Remote control" block (GAP-H5): counted by the access gate and the events handler.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteHealth {
+    /// Open `/ws/events` sockets.
+    pub event_clients: usize,
+    /// Gated HTTP requests in the last 60 s (every method, every peer).
+    pub http_requests_per_min: usize,
+    /// The last state-changing request from another computer (method and path; never a query
+    /// string or a token).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_command: Option<LastCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastCommand {
+    pub at_utc_ms: u64,
+    pub text: String,
+}
+
+/// Events the ring keeps (GAP-H7).
+pub const HEALTH_EVENTS_KEPT: usize = 50;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EventTone {
+    Ok,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthEvent {
+    pub at_utc_ms: u64,
+    pub tone: EventTone,
+    /// Plain words (UI.md where it has them), never paths or tokens.
+    pub text: String,
+}
+
+/// Remote-control counters shared by the gate, the events handler and Health (GAP-H5).
+#[derive(Debug, Default)]
+pub struct RemoteStats {
+    requests: Mutex<VecDeque<Instant>>,
+    last_command: Mutex<Option<LastCommand>>,
+    event_clients: AtomicUsize,
+}
+
+/// Requests older than this fall out of `httpRequestsPerMin`.
+const REQUEST_WINDOW: Duration = Duration::from_secs(60);
+/// The request window never holds more stamps than this (a flood is still "many").
+const REQUEST_CAP: usize = 10_000;
+
+impl RemoteStats {
+    /// A gated HTTP request arrived.
+    pub fn note_request(&self, now: Instant) {
+        let mut q = self.requests.lock().unwrap_or_else(|p| p.into_inner());
+        while q
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > REQUEST_WINDOW)
+        {
+            q.pop_front();
+        }
+        if q.len() >= REQUEST_CAP {
+            q.pop_front();
+        }
+        q.push_back(now);
+    }
+    /// A state-changing request from another computer: `text` is "METHOD /path".
+    pub fn note_command(&self, text: String) {
+        *self.last_command.lock().unwrap_or_else(|p| p.into_inner()) = Some(LastCommand {
+            at_utc_ms: crate::outputs::utc_ms(),
+            text,
+        });
+    }
+    pub fn event_client_opened(&self) {
+        self.event_clients.fetch_add(1, Ordering::AcqRel);
+    }
+    pub fn event_client_closed(&self) {
+        let _ = self
+            .event_clients
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                Some(n.saturating_sub(1))
+            });
+    }
+    pub fn snapshot(&self, now: Instant) -> RemoteHealth {
+        let requests = {
+            let q = self.requests.lock().unwrap_or_else(|p| p.into_inner());
+            q.iter()
+                .filter(|t| now.duration_since(**t) <= REQUEST_WINDOW)
+                .count()
+        };
+        RemoteHealth {
+            event_clients: self.event_clients.load(Ordering::Acquire),
+            http_requests_per_min: requests,
+            last_command: self
+                .last_command
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
+        }
+    }
 }
 
 /// The `rosstalk` block (ADR 0127 §9). Unknown Take IDs asked for over RossTalk are in
@@ -251,6 +610,26 @@ struct ProcessScope {
     recovery: Arc<RwLock<Option<RecoveryHealth>>>,
 }
 
+/// One process-wide, non-credential identity. Hash fresh UUID randomness to a 128-bit hex
+/// identifier; unlike the persistent launch token this is never stored or reused at restart.
+/// Multiple UUIDs avoid the timestamp/version bits limiting the input to one UUID's entropy.
+pub fn process_epoch() -> &'static str {
+    static EPOCH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        for _ in 0..3 {
+            hash.update(
+                uuid::Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, 0, 0)).as_bytes(),
+            );
+        }
+        hash.finalize()[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    })
+}
+
 /// Shared, cheaply cloned health state. Writers hold the lock only to copy small values.
 #[derive(Debug, Clone)]
 pub struct HealthState {
@@ -265,6 +644,10 @@ pub struct HealthState {
     scopes: Arc<RwLock<std::collections::BTreeMap<String, ProcessScope>>>,
     playout: Arc<RwLock<Option<PlayoutHealth>>>,
     rosstalk: Arc<RwLock<Option<RossTalkHealth>>>,
+    /// Remote-control counters (GAP-H5), one per engine.
+    remote: Arc<RemoteStats>,
+    /// The event ring (GAP-H7), one per engine.
+    events: Arc<Mutex<VecDeque<HealthEvent>>>,
 }
 
 impl Default for HealthState {
@@ -286,11 +669,38 @@ impl HealthState {
             scopes: Arc::new(RwLock::new(Default::default())),
             playout: Arc::new(RwLock::new(None)),
             rosstalk: Arc::new(RwLock::new(None)),
+            remote: Arc::default(),
+            events: Arc::default(),
         }
     }
 
     pub fn renderer(&self) -> Arc<RwLock<ChildHealth>> {
         self.renderer.clone()
+    }
+
+    /// The remote-control counters the gate and the events handler feed (GAP-H5).
+    pub fn remote(&self) -> Arc<RemoteStats> {
+        self.remote.clone()
+    }
+
+    /// Record an engine event for Health's Events block (GAP-H7); the ring keeps the last
+    /// [`HEALTH_EVENTS_KEPT`].
+    pub fn event(&self, tone: EventTone, text: impl Into<String>) {
+        let text = text.into();
+        match tone {
+            EventTone::Ok => tracing::info!(event = %text, "health event"),
+            EventTone::Warn => tracing::warn!(event = %text, "health event"),
+            EventTone::Error => tracing::error!(event = %text, "health event"),
+        }
+        let mut ring = self.events.lock().unwrap_or_else(|p| p.into_inner());
+        while ring.len() >= HEALTH_EVENTS_KEPT {
+            ring.pop_front();
+        }
+        ring.push_back(HealthEvent {
+            at_utc_ms: crate::outputs::utc_ms(),
+            tone,
+            text,
+        });
     }
 
     fn outputs_mut(&self, f: impl FnOnce(&mut crate::outputs::OutputsHealth)) {
@@ -324,6 +734,8 @@ impl HealthState {
                 scopes: self.scopes.clone(),
                 playout: self.playout.clone(),
                 rosstalk: self.rosstalk.clone(),
+                remote: self.remote.clone(),
+                events: self.events.clone(),
                 ..Self::new()
             }
         };
@@ -463,6 +875,7 @@ impl HealthState {
             }
         }
         Health {
+            epoch: process_epoch().to_owned(),
             engine: EngineHealth {
                 state: "running".into(),
                 version: env!("CARGO_PKG_VERSION").into(),
@@ -491,6 +904,14 @@ impl HealthState {
                 .read()
                 .unwrap_or_else(|p| p.into_inner())
                 .clone(),
+            remote: self.remote.snapshot(Instant::now()),
+            events: self
+                .events
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .iter()
+                .cloned()
+                .collect(),
         }
     }
 }
@@ -553,6 +974,68 @@ mod tests {
         assert_eq!(json["output"]["state"], "starting");
         let back: Health = serde_json::from_value(json).unwrap();
         assert_eq!(back.renderer.state, ChildState::Ok);
+    }
+
+    /// GAP-H5/H7: the remote counters and the event ring, shared across channel scopes; the
+    /// ring keeps the last 50; the request window is a minute.
+    #[test]
+    fn remote_stats_and_the_event_ring_are_engine_wide_and_bounded() {
+        let h = HealthState::new();
+        let scoped = h.channel_scope("2");
+        for i in 0..(HEALTH_EVENTS_KEPT + 5) {
+            scoped.event(EventTone::Warn, format!("event {i}"));
+        }
+        let snap = h.snapshot();
+        assert_eq!(snap.events.len(), HEALTH_EVENTS_KEPT);
+        assert_eq!(snap.events[0].text, "event 5");
+        assert_eq!(
+            snap.events.last().unwrap().text,
+            format!("event {}", HEALTH_EVENTS_KEPT + 4)
+        );
+        assert_eq!(snap.events[0].tone, EventTone::Warn);
+        let t0 = Instant::now();
+        let remote = h.remote();
+        remote.note_request(t0);
+        remote.note_request(t0 + Duration::from_secs(30));
+        remote.note_request(t0 + Duration::from_secs(70));
+        remote.note_command("POST /api/v1/takeid/10/take".into());
+        remote.event_client_opened();
+        remote.event_client_opened();
+        remote.event_client_closed();
+        let r = remote.snapshot(t0 + Duration::from_secs(70));
+        assert_eq!(r.http_requests_per_min, 2, "the first stamp aged out");
+        assert_eq!(r.event_clients, 1);
+        assert_eq!(
+            r.last_command.as_ref().map(|c| c.text.as_str()),
+            Some("POST /api/v1/takeid/10/take")
+        );
+        remote.event_client_closed();
+        remote.event_client_closed();
+        assert_eq!(remote.snapshot(t0).event_clients, 0, "never below zero");
+        let json = serde_json::to_value(h.snapshot()).unwrap();
+        assert_eq!(json["remote"]["eventClients"], 0);
+        assert!(json["remote"]["lastCommand"]["atUtcMs"].is_u64());
+        assert_eq!(json["events"][0]["tone"], "warn");
+        // GAP-H6: our own process has memory; a pid nobody has does not; a second sample inside
+        // the interval is skipped.
+        let mut sampler = MemorySampler::new();
+        let me = std::process::id();
+        let now = Instant::now();
+        let m = sampler
+            .sample(&[me, u32::MAX - 7], now)
+            .expect("first sample is due");
+        assert!(m.get(&me).is_some_and(|mb| *mb > 0), "{m:?}");
+        assert!(!m.contains_key(&(u32::MAX - 7)));
+        assert!(
+            sampler
+                .sample(&[me], now + Duration::from_millis(500))
+                .is_none()
+        );
+        assert!(
+            sampler
+                .sample(&[me], now + MemorySampler::INTERVAL)
+                .is_some()
+        );
     }
 
     #[test]

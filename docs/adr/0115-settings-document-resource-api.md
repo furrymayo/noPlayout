@@ -51,7 +51,10 @@ prevents a surviving client's previous-run ETag matching accidentally and stays 
 - PUT with a quoted `If-Match`: 200 `{rev,warnings}`; 409 stale revision or held newer document;
   422 `{errors}` for invalid input; 428 `{restartNeeded}` for affected on-air channels unless
   `confirmRestart=1`: a restart of a channel with graphics on air, and the removal of one (same
-  flag, same field; the removal's message names the channel and says its graphics go off air);
+  flag, same field; the removal's message names the channel and says its graphics go off air).
+  **Amended 2026-12-07 (D-054 (b), supersedes R1-9):** the removal of a channel with graphics on
+  air applies at once with no 428 and no confirm flag ("trust the operator"; TAKE and CLEAR never
+  prompt either); only a format/mode restart of an on-air channel keeps the 428;
   503 `{step,message}` after a pre-commit failure, or `{degraded}` after failed
   restoration. Missing/malformed `If-Match` is 428 without pretending it was a restart refusal.
 - POST `/api/v1/settings/reapply`: retry the saved document from the actual running resource set,

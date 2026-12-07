@@ -24,6 +24,9 @@ pub const APP_STATE_VERSION: u32 = 1;
 pub struct ShowSummary {
     pub id: Uuid,
     pub name: String,
+    /// When the show file was last written (UTC ms), for the show menu's "Recent" order
+    /// (GAP-E7); `None` when the file system does not say.
+    pub modified_utc_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,6 +92,12 @@ impl ShowFiles {
                 Ok(show) => out.push(ShowSummary {
                     id: show.id,
                     name: show.name,
+                    modified_utc_ms: self
+                        .fs
+                        .modified(&path)
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
                 }),
                 Err(r) => tracing::warn!(file = %name, detail = %r.detail, "show file skipped"),
             }
@@ -241,13 +250,19 @@ mod tests {
         let broken = Uuid::now_v7();
         fs.create(&files.show_path(broken)).unwrap();
         fs.write(&files.show_path(broken), b"{ not json").unwrap();
+        let listed = files.list().unwrap();
+        assert_eq!(listed.len(), 1);
         assert_eq!(
-            files.list().unwrap(),
-            vec![ShowSummary {
-                id: show.id,
-                name: "Home vs Away".into()
-            }]
+            (listed[0].id, listed[0].name.as_str()),
+            (show.id, "Home vs Away")
         );
+        // GAP-E7: the file's write time rides along for the show menu's "Recent" order.
+        let modified = listed[0].modified_utc_ms.expect("a modification time");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        assert!(now - modified < 60_000, "{modified} vs {now}");
         assert!(fs.files().contains_key(&files.show_path(broken)));
         let r = files.load(broken).unwrap_err();
         assert_eq!(r.reason, wording::SHOW_FILE_INVALID);

@@ -50,6 +50,7 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(rundown_clear_layer))
         .routes(routes!(rundown_clear_all))
         .routes(routes!(rundown_edit))
+        .routes(routes!(rundown_renumber_preview))
         .routes(routes!(rundown_undo))
         .routes(routes!(rundown_redo))
         .routes(routes!(item_cue))
@@ -71,6 +72,7 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(shows_save_as))
         .routes(routes!(shows_rename))
         .routes(routes!(restore_get, restore_post))
+        .routes(routes!(token_rotate))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer_body));
     rest.merge(import).with_state(state)
@@ -415,8 +417,9 @@ pub async fn health(State(state): State<Arc<ApiState>>) -> Json<Value> {
     responses((status = 200, body = crate::diagnostics::Bundle)))]
 pub async fn diagnostics(State(state): State<Arc<ApiState>>) -> Json<crate::diagnostics::Bundle> {
     let settings = state.settings.get().map(|h| h.snapshot());
+    let launch = state.token.current();
     let mut secrets: Vec<&str> = vec![];
-    if let Some(t) = state.ui_token.as_deref() {
+    if let Some(t) = launch.as_deref() {
         secrets.push(t);
     }
     if let Some(t) = settings
@@ -468,7 +471,8 @@ pub async fn rundown(State(state): State<Arc<ApiState>>) -> ApiResult<Json<Value
 #[serde(rename_all = "camelCase")]
 pub struct SelectorBody {
     /// `{"by":"selected"}` | `{"by":"channel","channel":"1"}` | `{"by":"item","itemId":"…"}` |
-    /// `{"by":"takeId","takeId":10}`
+    /// `{"by":"takeId","takeId":10}` | `{"by":"layer","channel":"1","layer":5}` (`out` and
+    /// `next-step` only: whatever is on that layer, selection untouched; GAP-E2)
     #[schema(value_type = Option<Object>)]
     pub selector: Option<Selector>,
 }
@@ -588,10 +592,13 @@ pub async fn rundown_clear_all(State(state): State<Arc<ApiState>>) -> ApiResult<
 
 /// One show edit (ADR 0117 `Edit`, tagged by `op`: add, insert, delete, move, duplicate, paste,
 /// import, renumber, setTakeId, swapTakeIds, setData, patchData, setTarget, setLiveUpdate,
-/// setPinnedActions, renameItem, groups, Take ID keys). Answers the committed `Change`.
+/// setPinnedActions, renameItem, groups, Take ID keys). Answers the committed `Change`; a
+/// paste, import or duplicate that remapped Take IDs adds `message` (ADR 0117 §9: clients
+/// never compose that text). A Take ID conflict is a 409 with `{number, holderItemId,
+/// holderName, nextFree?, options[]}` beside the title (GAP-E1).
 #[utoipa::path(post, path = "/api/v1/rundown/edits", tag = "rundown",
     request_body(content = Object, description = "An `Edit` object tagged by `op`"),
-    responses((status = 200, description = "The committed Change", body = Object),
+    responses((status = 200, description = "The committed Change, plus `message` after a remap", body = Object),
         (status = 404, body = ApiProblem), (status = 409, body = ApiProblem), (status = 422, body = ApiProblem)))]
 pub async fn rundown_edit(
     State(state): State<Arc<ApiState>>,
@@ -599,8 +606,75 @@ pub async fn rundown_edit(
 ) -> ApiResult<Json<Value>> {
     let edit: Edit = parse_body(&body(b)?)?;
     check_edit_targets(&state, &edit).await?;
+    let pasted = matches!(
+        edit,
+        Edit::Paste { .. } | Edit::Import { .. } | Edit::Duplicate { .. }
+    );
     let change = playout(&state)?.edit(edit).await?;
-    Ok(Json(serde_json::to_value(change).unwrap_or(Value::Null)))
+    let message = pasted.then(|| change.paste_remap_message()).flatten();
+    let mut v = serde_json::to_value(change).unwrap_or(Value::Null);
+    if let Some(message) = message {
+        v["message"] = Value::from(message);
+    }
+    Ok(Json(v))
+}
+
+/// What a renumber would assign, in rundown order (GAP-E4; the Renumber dialog's preview).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RenumberPreviewResponse {
+    pub assignments: Vec<RenumberAssignment>,
+    /// The first and last new number, `null` for an empty selection.
+    #[schema(value_type = Option<Object>)]
+    pub range: Option<RenumberRange>,
+    /// "New Take IDs: 10–15" (ADR 0117 §9: clients never compose this), `null` when empty.
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RenumberAssignment {
+    pub item_id: Uuid,
+    pub from: u16,
+    pub to: u16,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RenumberRange {
+    pub from: u16,
+    pub to: u16,
+}
+
+impl From<crate::show::RenumberPreview> for RenumberPreviewResponse {
+    fn from(p: crate::show::RenumberPreview) -> Self {
+        let message = p.message();
+        Self {
+            assignments: p
+                .assignments
+                .into_iter()
+                .map(|(item_id, from, to)| RenumberAssignment { item_id, from, to })
+                .collect(),
+            range: p.range.map(|(from, to)| RenumberRange { from, to }),
+            message,
+        }
+    }
+}
+
+/// Preview a renumber (the `Renumber` body of `{"op":"renumber"}`) without changing anything:
+/// every selected item's current and new number. A collision with an untouched item is the
+/// same 409 the edit would answer (GAP-E1 shape).
+#[utoipa::path(post, path = "/api/v1/rundown/renumber/preview", tag = "rundown",
+    request_body(content = Object, description = "`{scope, start, step, grouping}` (ADR 0117 `Renumber`)"),
+    responses((status = 200, body = RenumberPreviewResponse),
+        (status = 404, body = ApiProblem), (status = 409, body = ApiProblem), (status = 422, body = ApiProblem)))]
+pub async fn rundown_renumber_preview(
+    State(state): State<Arc<ApiState>>,
+    b: Result<Bytes, BytesRejection>,
+) -> ApiResult<Json<RenumberPreviewResponse>> {
+    let spec: crate::show::Renumber = parse_body(&body(b)?)?;
+    let preview = playout(&state)?.preview_renumber(spec).await?;
+    Ok(Json(preview.into()))
 }
 
 /// Undo the last show edit (refused when it would remove or change an on-air item).
@@ -1107,6 +1181,46 @@ pub async fn shows_rename(
     let NameBody { name } = parse_body(&body(b)?)?;
     let change = playout(&state)?.rename_show(&name).await?;
     Ok(Json(serde_json::to_value(change).unwrap_or(Value::Null)))
+}
+
+// ---- launch token (ADR 0136 §2, D-054 a) ----
+
+/// Rotate the launch token: loopback peers presenting the current token only (the Origin/Host
+/// gate applies as to every state-changing POST). The new token is written to `engine.token`
+/// first, the gate switches to it at once (the old one is refused from this response on), and it
+/// is returned here once: `{token}`. Rotations serialize. Every controller needs the new token.
+#[utoipa::path(post, path = "/api/v1/token/rotate", tag = "token",
+    responses((status = 200, description = "`{token}`, the new launch token", body = Object),
+        (status = 401, description = "missing or obsolete launch token", body = ApiProblem),
+        (status = 403, description = "not loopback", body = ApiProblem),
+        (status = 409, description = "the token comes from the environment and cannot be rotated", body = ApiProblem),
+        (status = 500, body = ApiProblem)))]
+pub async fn token_rotate(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult<Json<Value>> {
+    if let Err((status, _)) = super::authorize(&state, peer, &headers) {
+        let status = if peer.ip().is_loopback() {
+            StatusCode::UNAUTHORIZED
+        } else {
+            status
+        };
+        return Err(ApiProblem::new(status, wording::TOKEN_REQUIRED));
+    }
+    match state.token.rotate().await {
+        Ok(token) => Ok(Json(json!({"token": token}))),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+            Err(ApiProblem::conflict(wording::TOKEN_FIXED))
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "the launch token could not be rotated");
+            Err(ApiProblem::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                wording::TOKEN_NOT_ROTATED,
+            ))
+        }
+    }
 }
 
 // ---- restore (ADR 0122 §5) ----

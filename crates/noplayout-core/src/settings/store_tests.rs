@@ -129,6 +129,7 @@ async fn pending_write_fails_before_any_resource_changes() {
     fs.fail(Op::Write, "settings.pending.json.tmp");
     let error = h.put(old.rev, value(&candidate), false).await.unwrap_err();
     assert_eq!(error.status, 503);
+    assert_eq!(error.extra["outcome"], "pendingWriteFailed", "GAP-E9 row 2");
     check(&h, &fake, &old.document, old.rev).await;
     assert_eq!(stored(&fs, "settings.json"), old.document);
     assert!(
@@ -228,10 +229,10 @@ async fn reapply_with_nothing_to_do_keeps_the_revision_and_writes_nothing() {
     h.close().await;
 }
 
-/// R1-9: removing a channel with graphics on air needs the same 428 confirmation a restart
-/// does, with the same confirm flag and `restartNeeded` field.
+/// D-054 (b) (supersedes R1-9): removing a channel with graphics on air applies at once, no
+/// 428 and no confirm flag; a format restart of an on-air channel still asks.
 #[tokio::test]
-async fn removing_an_onair_channel_needs_the_restart_confirmation() {
+async fn removing_an_onair_channel_applies_without_confirmation() {
     let fs = FaultFs::default();
     let (h, fake) = open(&fs).await;
     let mut two = h.snapshot().document.clone();
@@ -244,28 +245,23 @@ async fn removing_an_onair_channel_needs_the_restart_confirmation() {
     fake.0.lock().unwrap().onair = 3;
     let mut one = two.clone();
     one.channels.pop();
-    let problem = h.put(rev, value(&one), false).await.unwrap_err();
-    assert_eq!(problem.status, 428);
-    assert_eq!(
-        problem.detail,
-        REMOVE_ONAIR_CONFIRMATION.replace("{n}", "2")
-    );
-    assert_eq!(
-        problem.extra["restartNeeded"],
-        serde_json::json!([{"channel":"2","name":"Video Board","onAir":3}])
-    );
-    assert_eq!(
-        h.snapshot().rev,
-        rev,
-        "a refused confirmation changes nothing"
-    );
-    assert_eq!(fake.running().channels.len(), 2);
-    let applied = h.put(rev, value(&one), true).await.unwrap();
+    let applied = h.put(rev, value(&one), false).await.unwrap();
     assert_eq!(applied.rev, rev + 1);
     assert_eq!(fake.running().channels.len(), 1);
+    // The restart of an on-air channel keeps its confirmation.
+    let mut restarted = one.clone();
+    restarted.channels[0].format = crate::channelspec::FORMATS[1].1.into();
+    let problem = h
+        .put(applied.rev, value(&restarted), false)
+        .await
+        .unwrap_err();
+    assert_eq!(problem.status, 428);
+    assert_eq!(
+        problem.extra["restartNeeded"],
+        serde_json::json!([{"channel":"1","name":"Main","onAir":3}])
+    );
     h.close().await;
 }
-
 fn migrate_v0(mut v: serde_json::Value) -> Result<serde_json::Value, String> {
     v["schemaVersion"] = serde_json::json!(1);
     Ok(v)
@@ -389,4 +385,105 @@ async fn future_version_refused_never_overwritten_and_replace_newer_backs_up_fir
     check(&fresh, &resources, &doc, fresh.snapshot().rev).await;
     assert!(!fresh.snapshot().status.newer_version_held);
     fresh.close().await;
+}
+
+/// GAP-E9 (UI.md §4.1 row 8): `status.runningNow` lists every resource against the saved
+/// document from the actual running set, and a failed step's 503 says `stepFailed` (row 1).
+#[tokio::test]
+async fn running_now_follows_the_running_set_and_a_failed_step_is_step_failed() {
+    let fs = FaultFs::default();
+    let (h, fake) = open(&fs).await;
+    let rows = h.snapshot().status.running_now;
+    assert_eq!(
+        rows,
+        vec![
+            RunningNow {
+                resource: "Main".into(),
+                as_saved: true,
+                note: None
+            },
+            RunningNow {
+                resource: "Remote control".into(),
+                as_saved: true,
+                note: None
+            },
+            RunningNow {
+                resource: "RossTalk".into(),
+                as_saved: true,
+                note: None
+            },
+        ]
+    );
+    let old = h.snapshot();
+    let mut doc = old.document.clone();
+    doc.server.port += 1;
+    doc.channels.push(super::Channel {
+        id: "2".into(),
+        name: "Video Board".into(),
+        ..doc.channels[0].clone()
+    });
+    {
+        let mut s = fake.0.lock().unwrap();
+        s.fail = Some("Video Board, starting the channel".into());
+        // The failed channel start leaves the channel running (row 8 material).
+        s.failed_internal_restore = true;
+    }
+    let error = h.put(old.rev, value(&doc), true).await.unwrap_err();
+    assert_eq!(error.status, 503);
+    assert_eq!(error.extra["outcome"], "degraded", "{error:?}");
+    let rows = h.snapshot().status.running_now;
+    assert_eq!(rows[0].resource, "Main");
+    assert!(rows[0].as_saved);
+    let board = rows.iter().find(|r| r.resource == "Video Board").unwrap();
+    assert_eq!(
+        (board.as_saved, board.note.as_deref()),
+        (false, Some("not in the saved settings")),
+        "{rows:?}"
+    );
+    let remote = rows
+        .iter()
+        .find(|r| r.resource == "Remote control")
+        .unwrap();
+    assert!(remote.as_saved, "the listener step was undone: {rows:?}");
+    // A plain failed step (every undo fine) is row 1; a listener found running on another port
+    // than the saved one reads "on port N".
+    fake.0.lock().unwrap().failed_internal_restore = false;
+    h.reapply().await.unwrap();
+    let old = h.snapshot();
+    {
+        let mut s = fake.0.lock().unwrap();
+        s.fail = Some("Video Board, starting the channel".into());
+        s.running.listener = Some(doc.server.clone());
+    }
+    let error = h.put(old.rev, value(&doc), true).await.unwrap_err();
+    assert_eq!(error.status, 503);
+    assert_eq!(error.extra["outcome"], "stepFailed", "{error:?}");
+    assert!(
+        error.extra["step"]
+            .as_str()
+            .unwrap()
+            .starts_with("Video Board")
+    );
+    let rows = h.snapshot().status.running_now;
+    let remote = rows
+        .iter()
+        .find(|r| r.resource == "Remote control")
+        .unwrap();
+    assert_eq!(
+        (remote.as_saved, remote.note.as_deref()),
+        (false, Some(format!("on port {}", doc.server.port).as_str())),
+        "{rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|r| r.resource == "Video Board"),
+        "{rows:?}"
+    );
+    fake.0.lock().unwrap().running.listener = Some(old.document.server.clone());
+    h.reapply().await.unwrap();
+    assert!(
+        h.snapshot().status.running_now.iter().all(|r| r.as_saved),
+        "{:?}",
+        h.snapshot().status.running_now
+    );
+    h.close().await;
 }

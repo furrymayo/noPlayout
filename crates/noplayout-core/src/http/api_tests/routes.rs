@@ -242,8 +242,66 @@ async fn rundown_ops_edits_and_the_undo_guard() {
     assert_eq!(r.status, 409, "{r:?}");
     assert!(r.title().ends_with("is already Matchup."), "{r:?}");
     assert_eq!(r.body["kind"], "conflict");
-    // The model's "Use 16 (next free) / Swap with …" options do not cross `PlayoutError`
-    // (kind + message only, ADR 0123 §1); the UI round needs them (reported to franky).
+    // GAP-E1 (ADR 0137 §1): the conflict's facts ride in the 409 body so the rundown's ID
+    // field can offer [Use 3 (next free)] (setTakeId) and [Swap with Matchup] (swapTakeIds).
+    assert_eq!(r.body["number"], m_take, "{r:?}");
+    assert_eq!(r.body["holderItemId"], m.to_string());
+    assert_eq!(r.body["holderName"], "Matchup");
+    let next_free = r.body["nextFree"].as_u64().expect("nextFree") as u16;
+    assert!(next_free > m_take, "{r:?}");
+    assert_eq!(
+        r.body["options"],
+        json!([format!("Use {next_free} (next free)"), "Swap with Matchup"])
+    );
+    // GAP-E4: the renumber preview plans without mutating; a collision is the same 409.
+    let r = h
+        .post(
+            "/api/v1/rundown/renumber/preview",
+            Some(json!({"scope": "show", "start": 10, "step": 5, "grouping": "continuous"})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["assignments"][0]["itemId"], a.to_string());
+    assert_eq!(r.body["assignments"][0]["to"], 10);
+    assert_eq!(r.body["assignments"][1]["from"], m_take);
+    assert_eq!(r.body["assignments"][1]["to"], 15);
+    assert_eq!(r.body["range"], json!({"from": 10, "to": 15}));
+    assert_eq!(r.body["message"], "New Take IDs: 10–15");
+    let doc = h.get("/api/v1/rundown").await;
+    assert_eq!(
+        doc.body["items"][0]["takeId"], 1,
+        "the preview changed nothing: {doc:?}"
+    );
+    let r = h
+        .post(
+            "/api/v1/rundown/renumber/preview",
+            Some(json!({"scope": "show", "start": 0, "step": 1, "grouping": "continuous"})),
+        )
+        .await;
+    assert_eq!(r.status, 422, "{r:?}");
+    // GAP-E6: a paste that remapped answers the model's message; other edits carry none.
+    let pasted = doc.body["items"][0].clone();
+    let r = h
+        .post(
+            "/api/v1/rundown/edits",
+            Some(json!({"op": "paste", "items": [pasted], "position": {"groupId": null, "after": null}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let remapped = r.body["takeIdRemap"][0][1].as_u64().expect("remap");
+    assert_eq!(
+        r.body["message"],
+        format!("1 pasted items got new Take IDs: 1 → {remapped}")
+    );
+    let dup = r.body["insertedItems"][0].as_str().unwrap().to_owned();
+    let r = h
+        .post(
+            "/api/v1/rundown/edits",
+            Some(json!({"op": "delete", "itemIds": [dup]})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert!(r.body.get("message").is_none(), "{r:?}");
     let r = h
         .post("/api/v1/rundown/edits", Some(json!({"op": "nonsense"})))
         .await;
@@ -915,4 +973,93 @@ async fn late_request_bodies_are_drained_not_reset() {
         .await
         .unwrap();
     assert_eq!((r.status, r.title()), (413, "The request is too large."));
+}
+
+/// GAP-E2 (ADR 0137 §2): `{"by":"layer","channel","layer"}` on `out` and `next-step` acts on
+/// whatever is on that layer, here an instance loaded through `/ograf/v1` ("API: …" on the
+/// strip, no rundown item to select); TAKE refuses a layer; an empty layer is the usual 409.
+#[tokio::test(flavor = "multi_thread")]
+async fn out_and_next_step_by_layer_act_on_an_ograf_instance() {
+    let h = HttpRig::with_library().await;
+    let graphics = h.get("/api/v1/library").await;
+    let matchup_id = graphics.body["graphics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| {
+            g["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("Basketball – Matchup"))
+        })
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = h
+        .post(
+            "/ograf/v1/renderers/1/target/graphicInstance/load",
+            Some(json!({"renderTarget": {"layer": 5}, "graphicId": matchup_id, "params": {"data": {}}})),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let instance = r.body["graphicInstanceId"].as_str().unwrap().to_owned();
+    let r = h
+        .post(
+            "/ograf/v1/renderers/1/target/graphicInstance/playAction",
+            Some(
+                json!({"renderTarget": {"layer": 5}, "graphicInstanceId": instance, "params": {}}),
+            ),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    h.rig.settle().await;
+    assert_eq!(h.rig.on_layer("1", 5).await.unwrap().current_step, Some(0));
+    let by_layer =
+        |layer: u32| Some(json!({"selector": {"by": "layer", "channel": "1", "layer": layer}}));
+    // The strip shows "API: Basketball – Matchup" on layer 5 and nothing is selected.
+    let s = h.get("/api/v1/playout").await;
+    assert_eq!(s.body["channels"]["1"]["onAir"][0]["layer"], 5);
+    assert!(
+        s.body["channels"]["1"]["onAir"][0]["label"]
+            .as_str()
+            .unwrap()
+            .starts_with("API: "),
+        "{s:?}"
+    );
+    assert!(s.body["selected"].is_null());
+    let r = h.post("/api/v1/rundown/next-step", by_layer(5)).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["channel"], "1");
+    h.rig.settle().await;
+    assert_eq!(h.rig.on_layer("1", 5).await.unwrap().current_step, Some(1));
+    let r = h.post("/api/v1/rundown/take", by_layer(5)).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (422, "Choose an item to take, not a layer."),
+        "{r:?}"
+    );
+    let r = h.post("/api/v1/rundown/out", by_layer(7)).await;
+    assert_eq!(
+        (r.status, r.title()),
+        (409, "Nothing is on air on Channel 1 · Layer 7."),
+        "{r:?}"
+    );
+    let r = h.post("/api/v1/rundown/out", by_layer(5)).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.body["channel"], "1");
+    h.rig.settle().await;
+    let s = h.get("/api/v1/playout").await;
+    let selected_after = &s.body["selected"];
+    assert!(
+        selected_after.is_null(),
+        "OUT by layer never selects: {s:?}"
+    );
+    assert!(
+        s.body["channels"]["1"]["onAir"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["layer"] != 5 || e["phase"] != "playing"),
+        "{s:?}"
+    );
 }

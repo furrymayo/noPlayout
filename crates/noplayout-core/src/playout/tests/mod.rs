@@ -2,6 +2,7 @@
 //! answers Results, real show files through the fs layer (`FaultFs` for faults), a fake channel
 //! gate. The fixture-driven smoke uses the real library.
 
+mod channels_events;
 mod edits;
 mod ops;
 mod restore;

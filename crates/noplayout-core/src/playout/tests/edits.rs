@@ -318,3 +318,106 @@ async fn events_carry_a_monotonic_rev_and_a_lagging_subscriber_gets_a_snapshot()
     }
     assert!(saw_newer);
 }
+
+/// GAP-E3 (ADR 0137 §3): a `show` event carries the edited items' content, the order and
+/// groups when the rundown's shape changed, the Take ID keys when they changed, and the show's
+/// id and name, so a client applies it without refetching the document.
+#[tokio::test(flavor = "multi_thread")]
+async fn show_events_carry_the_edited_items_order_groups_and_keys() {
+    use crate::show::{Group, KeyAction, Position, TakeIdKey};
+    let rig = Rig::start(RigOptions::default()).await;
+    let a = rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    let b = rig.add("Matchup", &hash('b'), "1", 2, json!({})).await;
+    let mut stream = rig.handle.subscribe();
+    async fn next_show(stream: &mut crate::playout::EventStream) -> serde_json::Value {
+        loop {
+            match tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
+                .await
+                .expect("an event in time")
+                .expect("stream open")
+            {
+                Delivery::Event(e) if e.kind == EventKind::Show => return e.payload,
+                _ => continue,
+            }
+        }
+    }
+    // A rename: the item's content, no order (nothing moved), the show.
+    rig.handle
+        .edit(Edit::RenameItem {
+            item_id: a,
+            name: "Bug".into(),
+        })
+        .await
+        .unwrap();
+    let p = next_show(&mut stream).await;
+    assert_eq!(p["kind"], "edit");
+    assert_eq!(p["affectedItems"], json!([a]));
+    assert_eq!(p["items"].as_array().unwrap().len(), 1);
+    assert_eq!(p["items"][0]["id"], a.to_string());
+    assert_eq!(p["items"][0]["name"], "Bug");
+    assert_eq!(p["items"][0]["takeId"], 1);
+    assert!(p.get("order").is_none() && p.get("groups").is_none(), "{p}");
+    assert!(p.get("takeIdKeys").is_none());
+    assert_eq!(p["show"]["name"], "Untitled show");
+    assert!(uuid::Uuid::parse_str(p["show"]["id"].as_str().unwrap()).is_ok());
+    // A move: the new order (and the groups) ride along; nothing's content changed.
+    rig.handle
+        .edit(Edit::Move {
+            item_ids: vec![b],
+            position: Position {
+                group_id: None,
+                after: None,
+            },
+        })
+        .await
+        .unwrap();
+    let _ = rig
+        .handle
+        .edit(Edit::Move {
+            item_ids: vec![a],
+            position: Position::end(None),
+        })
+        .await
+        .unwrap();
+    let p = next_show(&mut stream).await;
+    let p = if p["orderChanged"] == true {
+        p
+    } else {
+        next_show(&mut stream).await
+    };
+    assert_eq!(p["orderChanged"], true);
+    assert_eq!(p["order"], json!([b, a]));
+    assert_eq!(p["groups"], json!([]));
+    assert_eq!(p["items"], json!([]));
+    // A group op: the groups (and order) even though no item's content changed.
+    let g = Group {
+        id: uuid::Uuid::now_v7(),
+        name: "Pregame".into(),
+        collapsed: false,
+    };
+    rig.handle
+        .edit(Edit::AddGroup { group: g.clone() })
+        .await
+        .unwrap();
+    let p = next_show(&mut stream).await;
+    assert_eq!(p["groups"][0]["name"], "Pregame");
+    assert_eq!(p["order"], json!([b, a]));
+    // Take ID keys: only when they changed.
+    rig.handle
+        .edit(Edit::PutTakeIdKey {
+            replace: None,
+            binding: TakeIdKey {
+                key: "F1".into(),
+                take_id: 1,
+                action: KeyAction::CueAndTake,
+            },
+        })
+        .await
+        .unwrap();
+    let p = next_show(&mut stream).await;
+    assert_eq!(
+        p["takeIdKeys"],
+        json!([{"key": "F1", "takeId": 1, "action": "cueAndTake"}])
+    );
+    assert!(p.get("order").is_none(), "{p}");
+}

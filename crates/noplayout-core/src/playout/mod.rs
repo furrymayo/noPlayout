@@ -108,6 +108,13 @@ pub enum Selector {
     TakeId {
         take_id: u16,
     },
+    /// Whatever is on air on that layer (GAP-E2, ADR 0137 §2): the strip's [■] and NEXT STEP
+    /// on an "API: …" instance or any chip, without changing the selection. `out` and
+    /// `next-step` only; TAKE needs an item.
+    Layer {
+        channel: String,
+        layer: u32,
+    },
 }
 
 /// RossTalk's partial `takeid:buffer:layer` override (ADR 0127 §5): an absent half is the
@@ -194,6 +201,14 @@ impl PlayoutHandle {
     /// A copy of the open document (items shared by pointer, ADR 0118 §2).
     pub async fn document(&self) -> Result<Show, PlayoutError> {
         self.ask(Msg::Document).await
+    }
+    /// What `Edit::Renumber(spec)` would assign, without changing anything (GAP-E4; the
+    /// Renumber dialog's "New Take IDs: 10–15"). A collision is the edit's own conflict.
+    pub async fn preview_renumber(
+        &self,
+        spec: crate::show::Renumber,
+    ) -> Result<crate::show::RenumberPreview, PlayoutError> {
+        self.ask(|r| Msg::PreviewRenumber(spec, r)).await
     }
     /// Write the open show now instead of after the autosave debounce (M4-E, `POST
     /// /api/v1/shows/save`). The write finishes in the background; the returned status is

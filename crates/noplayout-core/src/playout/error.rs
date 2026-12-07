@@ -3,6 +3,7 @@
 //! errors (a custom action payload that fails its schema) ride along for the 422 body.
 
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,13 +27,19 @@ pub enum ErrorKind {
 /// One field of a payload or document that failed, by JSON path (`/points`).
 pub type FieldError = crate::show::ValidationError;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
 #[error("{message}")]
 pub struct PlayoutError {
     pub kind: ErrorKind,
     pub message: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldError>,
+    /// Structured facts a client acts on without parsing `message` (GAP-E1, ADR 0137 §1): a
+    /// Take ID conflict carries `{number, holderItemId, holderName, nextFree?, options[]}` so the
+    /// rundown can offer "Use 16 (next free)" and "Swap with Scorebug". Flattened into the
+    /// problem body by `ApiProblem`. Never paths, tokens or raw error text.
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub extra: Map<String, Value>,
 }
 
 impl PlayoutError {
@@ -41,10 +48,15 @@ impl PlayoutError {
             kind,
             message: message.into(),
             fields: vec![],
+            extra: Map::new(),
         }
     }
     pub fn with_fields(mut self, fields: Vec<FieldError>) -> Self {
         self.fields = fields;
+        self
+    }
+    pub fn with_extra(mut self, key: &str, value: Value) -> Self {
+        self.extra.insert(key.to_owned(), value);
         self
     }
     pub fn not_found(message: impl Into<String>) -> Self {
@@ -82,7 +94,24 @@ impl From<crate::show::ShowError> for PlayoutError {
             S::Invalid(errors) => errors.clone(),
             _ => vec![],
         };
-        Self::new(kind, e.message()).with_fields(fields)
+        let mut error = Self::new(kind, e.message()).with_fields(fields);
+        if let S::TakeIdTaken {
+            number,
+            holder_item_id,
+            holder_name,
+            next_free,
+        } = &e
+        {
+            error = error
+                .with_extra("number", Value::from(*number))
+                .with_extra("holderItemId", Value::from(holder_item_id.to_string()))
+                .with_extra("holderName", Value::from(holder_name.clone()))
+                .with_extra("options", Value::from(e.options()));
+            if let Some(n) = next_free {
+                error = error.with_extra("nextFree", Value::from(*n));
+            }
+        }
+        error
     }
 }
 
@@ -91,6 +120,8 @@ impl From<crate::show::ShowError> for PlayoutError {
 pub mod wording {
     /// UI.md §2.7 / §2.10, `{n}` is the Take ID.
     pub const NO_ITEM_IN_SHOW: &str = "No item {n} in this show";
+    /// UI.md §6 Events line, `{n}` is the Take ID.
+    pub const TAKE_ID_NOT_FOUND: &str = "Take ID {n} not found (nothing taken)";
     /// UI.md §2.10, `{item}` is "10 Scorebug".
     pub const ITEM_NOT_ON_AIR: &str = "{item} isn't on air";
     /// UI.md §2.5 (a rundown row whose graphic the library no longer has).
@@ -118,6 +149,8 @@ pub mod wording {
     pub const NOTHING_ON_LAYER: &str = "Nothing is on air on Channel {n} · Layer {layer}."; // WORDING: Usopp to confirm
     /// UI.md §2.3 "NEXT STEP disabled on the last step".
     pub const LAST_STEP: &str = "This is the last step."; // WORDING: Usopp to confirm
+    /// TAKE with a layer selector (GAP-E2): a layer is an on-air occupant, not an item.
+    pub const LAYER_IS_NOT_AN_ITEM: &str = "Choose an item to take, not a layer."; // WORDING: Usopp to confirm
     pub const LAYER_RESERVED: &str = "Layer 999 is reserved for the test pattern."; // WORDING: Usopp to confirm
     /// `{id}` is the action id.
     pub const NO_SUCH_ACTION: &str = "This graphic has no action called {id}."; // WORDING: Usopp to confirm
@@ -182,5 +215,44 @@ mod tests {
             wording::fill(wording::ITEM_NOT_ON_AIR, &[("item", "10 Scorebug")]),
             "10 Scorebug isn't on air"
         );
+    }
+
+    /// GAP-E1: a Take ID conflict keeps its holder, the next free number and the options
+    /// through `PlayoutError`, flattened beside `kind` and `message`.
+    #[test]
+    fn take_id_conflicts_keep_their_options_as_structured_extra() {
+        let holder = uuid::Uuid::now_v7();
+        let e: PlayoutError = crate::show::ShowError::TakeIdTaken {
+            number: 10,
+            holder_item_id: holder,
+            holder_name: "Scorebug".into(),
+            next_free: Some(16),
+        }
+        .into();
+        assert_eq!(e.kind, ErrorKind::Conflict);
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["message"], "10 is already Scorebug.");
+        assert_eq!(v["number"], 10);
+        assert_eq!(v["holderItemId"], holder.to_string());
+        assert_eq!(v["holderName"], "Scorebug");
+        assert_eq!(v["nextFree"], 16);
+        assert_eq!(
+            v["options"],
+            serde_json::json!(["Use 16 (next free)", "Swap with Scorebug"])
+        );
+        // Without a free number there is no `nextFree` and one option.
+        let e: PlayoutError = crate::show::ShowError::TakeIdTaken {
+            number: 10,
+            holder_item_id: holder,
+            holder_name: "Scorebug".into(),
+            next_free: None,
+        }
+        .into();
+        let v = serde_json::to_value(&e).unwrap();
+        assert!(v.get("nextFree").is_none());
+        assert_eq!(v["options"], serde_json::json!(["Swap with Scorebug"]));
+        // Other errors carry no extra at all.
+        let v = serde_json::to_value(PlayoutError::not_found("x")).unwrap();
+        assert_eq!(v.as_object().unwrap().len(), 2, "{v}");
     }
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: core defaults only. The app's own commands need no extra grant.",
-  "windows": ["main"],
+  "description": "The main window and the Health window (ADR 0136 §5): core defaults only. The app's own commands need no extra grant.",
+  "windows": ["main", "health"],
   "permissions": ["core:default"]
 }
