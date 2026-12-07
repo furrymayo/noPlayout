@@ -169,6 +169,9 @@
     } catch (e) {
       if (engineGeneration !== store.generation) return false;
       if (e instanceof ApiError) {
+        // A newer edit owns the field now: complete the older work silently, without
+        // applying a fabricated Change or counting it as failed data-before-TAKE.
+        if (e.kind === 'superseded') return true;
         const fieldErr = e.errors.find((x) => fieldForPointer(x.path) === key);
         if (alive && itemId === id) {
           if (fieldErr) errors[key] = fieldErr.message;

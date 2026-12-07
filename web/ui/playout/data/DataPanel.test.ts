@@ -77,6 +77,27 @@ describe('DataPanel mount and request boundaries', () => {
     await settle(1); expect(requests[0]?.body).toEqual({ name: 'Typed' });
     field('name').blur(); flushSync(); expect(field('name').value).toBe('Remote');
   });
+  it('PD2 superseded held data edit stays silent after the newer value lands', async () => {
+    seed(true); show();
+    const bodies: unknown[] = [];
+    let release!: () => void;
+    configureApi({
+      sleep: () => new Promise<void>(resolve => { release = resolve; }),
+      fetch: async (_url, init) => {
+        const body = JSON.parse(String(init?.body)); bodies.push(body);
+        if (bodies.length === 1) return new Response(JSON.stringify({ title: 'Main is being changed.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } });
+        const updated = { ...store.document!.items[0]!, data: { ...store.document!.items[0]!.data, ...body } };
+        return new Response(JSON.stringify({ revision: 2, affectedItems: [updated.id], items: [updated], removedItems: [], insertedItems: [], orderChanged: false }), { headers: { 'content-type': 'application/json' } });
+      },
+    });
+    type('name', 'Smith'); await settle(150);
+    type('name', 'Smithers'); await settle(150);
+    expect(store.document!.items[0]!.data.name).toBe('Smithers');
+    release(); await settle();
+    expect(bodies).toEqual([{ name: 'Smith' }, { name: 'Smithers' }]);
+    expect(field('name').value).toBe('Smithers');
+    expect(ui.toasts).toHaveLength(0);
+  });
   it('invalid input cancels an older valid value instead of sending it later', async () => {
     seed(true); show(); type('score', '12'); type('score', '-1'); await settle(100);
     expect(requests).toEqual([]); expect(document.body.textContent).toContain('Use 0 or more');

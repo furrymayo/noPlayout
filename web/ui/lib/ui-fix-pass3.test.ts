@@ -28,7 +28,7 @@ it('PD2 skips held itemPatchData retry after a newer patch for the same item and
   await new Promise(r => setTimeout(r, 0));
   await call('itemPatchData', { params: { itemId: 'a' }, body: { name: 'Smithers' } });
   release?.();
-  expect(await first).toMatchObject({ kind: 'held' });
+  expect(await first).toMatchObject({ kind: 'superseded' });
   expect(bodies).toEqual(['{"name":"Smith"}', '{"name":"Smithers"}']);
 });
 

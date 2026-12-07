@@ -47,6 +47,7 @@ export type ProblemKind =
   | 'tooLarge'
   | 'preconditionRequired'
   | 'stale'
+  | 'superseded'
   | 'tokenRequired'
   | 'http';
 
@@ -356,7 +357,7 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   } else if (problem.kind === 'held' && canRetryHeld(key) && opts.retryHeld !== false) {
     await config.sleep((problem.retryAfter ?? 1) * 1000);
     ensureCurrent();
-    if (!patchCurrent()) throw problem;
+    if (!patchCurrent()) throw new ApiError({ route: key, status: 0, title: '', kind: 'superseded' });
     return call<T>(key, { ...opts, retryHeld: false });
   }
   if (problem.kind === 'busy') {
