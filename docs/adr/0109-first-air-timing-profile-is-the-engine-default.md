@@ -1,11 +1,6 @@
 # 0109. The first-air timing profile (`tc-pacer`, compositor pin on) is the engine's default for its children on macOS arm64
 
-- **Status:** proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b and
-  the two-mini D-043 row at pin 1, with the real-graphic check, on this head pass). Supersedes **only
-  the default clauses** of ADR 0087 decisions 1 and 4 ("default `qos`") and, on macOS arm64 first-air
-  hosts only, ADR 0085's "default off" for the compositor pin; every other clause of both stands
-  (D-048 turned the pin default off, D-049 turns it back on with ADR 0113, see the two amendments).
-  ADR 0106 (pump guard on) and ADR 0107 (lead 1.25) are unchanged.
+- **Status:** accepted (Caleb "accept", 2026-12-06, D-052). Was: proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b and the two-mini D-043 row at pin 1, with the real-graphic check, on this head pass). Supersedes **only the default clauses** of ADR 0087 decisions 1 and 4 ("default `qos`") and, on macOS arm64 first-air hosts only, ADR 0085's "default off" for the compositor pin; every other clause of both stands (D-048 turned the pin default off, D-049 turns it back on with ADR 0113, see the two amendments). ADR 0106 (pump guard on) and ADR 0107 (lead 1.25) are unchanged.
 - **Date:** 2026-12-05
 - **Deciders:** fix-up worker (Claude Fable 5.1) on Franky's direction (card t_03812d23), from the
   independent post-merge review's finding R1 (Codex, card t_dea3084b); Caleb approves or declines
