@@ -14,4 +14,7 @@ export default defineConfig({
   test: {
     include: ['**/*.test.ts', '../host/**/*.test.ts'],
   },
+  // ADR-H: happy-dom mount tests need Svelte's client runtime; vitest alone would resolve the
+  // server build (`mount` unavailable). Only the test run sees this.
+  ...(process.env.VITEST ? { resolve: { conditions: ['browser', 'module', 'development|production'] } } : {}),
 });
