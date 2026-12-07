@@ -32,7 +32,17 @@ pub struct Spec {
     /// `NOPLAYOUT_ORACLE_FIRST_AIR=1`) set it; the detector tests and CI leave it off, so an
     /// injected repeat is a `repeats` failure there on every host and rate.
     pub first_air: bool,
+    /// The row's frame geometry, as actually judged (the dump's frame lines, the received
+    /// frames); `None` = unknown. D-038, D-040 and D-044 are written for the **1920 × 1080**
+    /// 59.94 mode-A first-air row only (ADR 0110 §1), so every one of their exceptions goes
+    /// through [`Spec::first_air_row`], which needs the geometry to be known and exactly that.
+    /// Unknown geometry is judged strictly.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
+
+/// The one authorised first-air row (D-038): 1920 × 1080.
+pub const FIRST_AIR_ROW_SIZE: (u32, u32) = (1920, 1080);
 
 /// `NOPLAYOUT_ORACLE_FIRST_AIR`: the judge binary's switch for [`Spec::first_air`].
 pub const ENV_FIRST_AIR: &str = "NOPLAYOUT_ORACLE_FIRST_AIR";
@@ -151,21 +161,39 @@ pub enum RepeatBar {
 }
 
 impl Spec {
-    /// The repeat bar for this row on this judge: D-038 when the row is judged for first air
-    /// (`first_air`), is mode A at 60000/1001, and the judge (the receiver host in S1a and
-    /// S1b) runs on macOS arm64; zero otherwise.
+    /// Whether this judge is on macOS arm64 (the receiver host in S1a and S1b).
+    pub const JUDGE_IS_MACOS_ARM64: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+    /// **The one predicate every D-038 / D-040 / D-044 exception goes through** (ADR 0110 §1):
+    /// this row is the first-air row — judged for first air (`first_air`), exactly 1920 × 1080
+    /// (`width` / `height` known and equal to [`FIRST_AIR_ROW_SIZE`]), mode A at 60000/1001,
+    /// on a macOS arm64 judge. Anything else, including unknown geometry, is not the row and
+    /// is judged as written in PLAN §5.5. The repeat bar, the D-039 skip pairing rule, the
+    /// D-040 between-events band and the D-044 step rule are all derived from
+    /// [`Self::repeat_bar`], which is this predicate.
+    pub fn first_air_row(&self) -> bool {
+        self.first_air_row_on(Self::JUDGE_IS_MACOS_ARM64)
+    }
+
+    /// [`Self::first_air_row`] with the judge host given, for tests on any host.
+    pub fn first_air_row_on(&self, macos_arm64: bool) -> bool {
+        self.first_air
+            && macos_arm64
+            && (self.width, self.height) == (Some(FIRST_AIR_ROW_SIZE.0), Some(FIRST_AIR_ROW_SIZE.1))
+            && self.mode == Mode::A
+            && self.num == 60_000
+            && self.den == 1001
+    }
+
+    /// The repeat bar for this row on this judge: D-038 on the first-air row
+    /// ([`Self::first_air_row`]); zero otherwise.
     pub fn repeat_bar(&self) -> RepeatBar {
-        self.repeat_bar_on(cfg!(all(target_os = "macos", target_arch = "aarch64")))
+        self.repeat_bar_on(Self::JUDGE_IS_MACOS_ARM64)
     }
 
     /// [`Self::repeat_bar`] with the judge host given, for tests on any host.
     pub fn repeat_bar_on(&self, macos_arm64: bool) -> RepeatBar {
-        if self.first_air
-            && macos_arm64
-            && self.mode == Mode::A
-            && self.num == 60_000
-            && self.den == 1001
-        {
+        if self.first_air_row_on(macos_arm64) {
             RepeatBar::D038FirstAir
         } else {
             RepeatBar::Zero
@@ -680,7 +708,8 @@ pub fn analyze(spec: &Spec, frames: &[Observed], key_tcs: &[i64]) -> Report {
     };
     r.lag_band_limit_ms = limit_us / 1000.0;
 
-    // Thresholds (§5.5 table; repeats per the row's bar, D-038 for A 59.94 on macOS arm64).
+    // Thresholds (§5.5 table; repeats per the row's bar: D-038 on the first-air row only,
+    // `Spec::first_air_row` — 1920 × 1080, A 59.94, first air, macOS arm64 judge).
     r.repeat_bar = spec.repeat_bar();
     r.repeat_cap = spec.repeat_cap(r.repeat_bar, r.frames);
     let mut fail = |what: &str, bad: bool| {

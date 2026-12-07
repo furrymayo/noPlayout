@@ -145,6 +145,10 @@ describe('Health channel block (UI.md rev 4.1 §6)', () => {
       channelSummary(channel({ ndi: { enabled: false, layout: null, fill_type: null, senders: [] } })),
     ).toEqual({ tone: 'off', glyph: '○', text: 'No outputs turned on' });
     expect(channelTitle(channel())).toBe('Main · 1080p59.94');
+    // ADR 0111: a 2160p channel (NOPLAYOUT_SIZE=3840x2160) carries its real geometry and label.
+    const uhd = channel({ format: { width: 3840, height: 2160, rate_num: 50, rate_den: 1, label: '2160p50' } });
+    expect(uhd.format.width).toBe(3840);
+    expect(channelTitle(uhd)).toBe('Main · 2160p50');
   });
 
   it('summary line: worst wins, error → late frames → waiting → starting → sending', () => {

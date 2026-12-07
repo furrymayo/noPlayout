@@ -1,0 +1,18 @@
+pin0 load: "statusCode":200
+pin0 pre-play t+0ms {"perf":2504,"tl":2451,"vis":"visible","anims":[]}
+pin0 pre-play t+403ms {"perf":2949,"tl":2906,"vis":"visible","anims":[]}
+pin0 pre-play t+848ms {"perf":3352,"tl":3279,"vis":"visible","anims":[]}
+pin0 during-play t+0ms {"perf":3989,"tl":3974,"vis":"visible","anims":[{"ps":"running","pend":false,"ct":186,"st":3788,"dur":650},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":500},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":500},{"ps":"running","pend":false,"ct":186,"st":3788,"dur":500}]}
+pin0 during-play t+424ms {"perf":4426,"tl":4393,"vis":"visible","anims":[{"ps":"running","pend":false,"ct":604,"st":3788,"dur":650},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":500},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":500},{"ps":"running","pend":false,"ct":604,"st":3788,"dur":500}]}
+pin0 during-play t+860ms {"perf":4860,"tl":4842,"vis":"visible","anims":[{"ps":"running","pend":false,"ct":1054,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":1054,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":1054,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":1054,"st":3788,"dur":600},{"ps":"running","pend":false,"ct":1054,"st":3788,"dur":500},{"ps":"running","pend":false,"ct":1054,"st":3788,"dur":500}]}
+pin0 play: "statusCode":200  (1 s)
+pin0 during-play t+1293ms {"perf":5273,"tl":5160,"vis":"visible","anims":[]}
+pin0 during-play t+1706ms {"perf":5704,"tl":5575,"vis":"visible","anims":[]}
+pin0 during-play t+2203ms {"perf":6173,"tl":6172,"vis":"visible","anims":[]}
+pin0 during-play t+2606ms {"perf":6577,"tl":6484,"vis":"visible","anims":[]}
+pin0 during-play after-one-rAF rafFired=7075.5 {"perf":8092,"tl":8005,"vis":"visible","anims":[]}
+pin0 after-play t+0ms {"perf":8259,"tl":8217,"vis":"visible","anims":[]}
+pin0 after-play t+404ms {"perf":8703,"tl":8616,"vis":"visible","anims":[]}
+pin0 after-play t+849ms {"perf":9110,"tl":9043,"vis":"visible","anims":[]}
+timing profile: rt=tc-pacer (default) pin=0 (explicit) [3m
+pin0 switch lines: 2

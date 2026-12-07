@@ -1,4 +1,4 @@
-noplayout-oracle: receiving ["NOMADMAC1S-MAC-MINI-4.LOCAL (NOPLAYOUT D043)"] (NDI runtime NDI SDK APPLE 14:03:18 Nov 17 2026 6.4.0.2)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT D043)"] (NDI runtime NDI SDK APPLE 14:03:18 Nov 17 2026 6.4.0.2)
 noplayout-oracle: first readable frame after 0 lead-in frame(s), 2.1 s
 noplayout-oracle: 1675 FILL / 0 KEY frames received
 noplayout-oracle: 3474 FILL / 0 KEY frames received
@@ -22,4 +22,4 @@ noplayout-oracle: 34057 FILL / 0 KEY frames received
 noplayout-oracle: 35806 FILL / 0 KEY frames received
 noplayout-oracle: arrival gap: fill judged frame 22792 tc 1796409346808758 us, 64.8 ms, t+380.3 s
 noplayout-oracle: arrival gap: fill judged frame 35685 tc 1796409577889608 us, 16012.1 ms, t+611.3 s
-noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/nomad-mini-2s-Mac-Mini-20261204T182809Z-d043-receiver/frames.csv
+noplayout-oracle: judged frames written to /Users/Shared/noplayout-kit-m2/results/<host>-20261204T182809Z-d043-receiver/frames.csv

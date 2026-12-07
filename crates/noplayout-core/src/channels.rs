@@ -4,10 +4,11 @@ use crate::channelspec::{ChannelSpec, DEFAULT_LAYERS};
 use noplayout_proto::{MonitorConfig, NdiConfig, NdiLayout, OutputConfig};
 
 /// Every environment input read by `specs_from_env` and its delegated parsers.
-/// Keep this list exact: the test records the actual parser reads (PR #13 is not here).
+/// Keep this list exact: the test records the actual parser reads.
 pub const HARNESS_ENV_NAMES: &[&str] = &[
     "NOPLAYOUT_CHANNELS",
     crate::program::ENV_RATE,
+    crate::program::ENV_SIZE,
     crate::outputs::ENV_NDI,
     crate::outputs::ENV_NDI_NAME,
     crate::outputs::ENV_NDI_LAYOUT,
@@ -22,11 +23,13 @@ fn harness_with_env(is_set: impl Fn(&str) -> bool) -> bool {
 }
 
 /// The unchanged M2 environment startup parser, used only for harness launches.
-pub fn specs_from_env() -> Vec<ChannelSpec> {
+pub fn specs_from_env() -> Result<Vec<ChannelSpec>, crate::program::FormatEnvError> {
     specs_with_env(|k| std::env::var(k).ok())
 }
 
-fn specs_with_env(env: impl Fn(&str) -> Option<String>) -> Vec<ChannelSpec> {
+fn specs_with_env(
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<ChannelSpec>, crate::program::FormatEnvError> {
     let count = match env("NOPLAYOUT_CHANNELS") {
         None => 1,
         Some(v) => match v.parse::<usize>() {
@@ -37,8 +40,11 @@ fn specs_with_env(env: impl Fn(&str) -> Option<String>) -> Vec<ChannelSpec> {
             }
         },
     };
-    let format = crate::program::format_with_env(&env);
-    (1..=count)
+    let format = crate::program::format_from_vars(
+        env(crate::program::ENV_RATE),
+        env(crate::program::ENV_SIZE),
+    )?;
+    Ok((1..=count)
         .map(|n| ChannelSpec {
             id: n.to_string(),
             name: if n == 1 {
@@ -61,7 +67,7 @@ fn specs_with_env(env: impl Fn(&str) -> Option<String>) -> Vec<ChannelSpec> {
                 }
             },
         })
-        .collect()
+        .collect())
 }
 
 use crate::children::{self, Kind, Launch};
@@ -530,19 +536,26 @@ impl Manager {
                 children::plain_io_reason(e.kind()),
             )
         })?;
-        let mut args = vec!["--channel".into(), spec.id.clone().into()];
-        // Keep channel 1's original M2 argv and environment exactly on its startup format.
-        // Other formats must set the output clock explicitly; renderers receive Configure.
-        if spec.format != crate::program::format_from_env() {
-            args.extend([
-                "--rate".into(),
-                format!("{}/{}", spec.format.rate_num, spec.format.rate_den).into(),
-            ]);
-        }
+        tracing::info!(
+            channel = %spec.id,
+            width = spec.format.width,
+            height = spec.format.height,
+            rate = format!("{}/{}", spec.format.rate_num, spec.format.rate_den),
+            "channel format"
+        );
+        // The spec owns both output format variables, including on every cloned respawn.
+        // Keep the rate argv explicit too (the existing C0 launch contract).
+        let args = vec![
+            "--channel".into(),
+            spec.id.clone().into(),
+            "--rate".into(),
+            format!("{}/{}", spec.format.rate_num, spec.format.rate_den).into(),
+        ];
         let output_spec = Launch {
             kind: Kind::Output,
             exe: c.output_exe.clone(),
             args,
+            output_format: Some(spec.format),
             env_remove: vec![],
             monitor: Some(tap.clone()),
         };
@@ -843,7 +856,8 @@ mod tests {
         specs_with_env(|key| {
             reads.borrow_mut().insert(key.to_owned());
             None
-        });
+        })
+        .unwrap();
         assert_eq!(
             *reads.borrow(),
             HARNESS_ENV_NAMES.iter().map(|k| k.to_string()).collect()
@@ -851,8 +865,37 @@ mod tests {
     }
 
     #[test]
+    fn size_only_selects_harness_with_uhd_spec() {
+        assert!(harness_with_env(|key| key == crate::program::ENV_SIZE));
+        let specs = specs_with_env(env(&[(crate::program::ENV_SIZE, "3840x2160")])).unwrap();
+        assert_eq!(specs[0].format, Format::UHD2160P5994);
+    }
+
+    #[test]
+    fn timing_policy_knobs_do_not_select_harness() {
+        let policy = env(&[
+            ("NOPLAYOUT_RT_POLICY", "qos"),
+            ("NOPLAYOUT_CEF_PIN_FRAMES", "0"),
+        ]);
+        assert!(!harness_with_env(|key| policy(key).is_some()));
+        assert_eq!(
+            specs_with_env(policy).unwrap()[0].format,
+            Format::HD1080P5994
+        );
+    }
+
+    #[test]
+    fn harness_specs_refuse_bad_size_with_main_message() {
+        let err = specs_with_env(env(&[(crate::program::ENV_SIZE, "bad")])).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "refusing to start: NOPLAYOUT_SIZE=\"bad\" is not a supported size: use 1920x1080 or 3840x2160"
+        );
+    }
+
+    #[test]
     fn specs_default_is_m2_and_counts_are_bounded() {
-        let specs = specs_with_env(env(&[]));
+        let specs = specs_with_env(env(&[])).unwrap();
         assert_eq!(specs.len(), 1);
         assert_eq!(specs[0].id, "1");
         assert_eq!(specs[0].name, "Main");
@@ -860,7 +903,7 @@ mod tests {
         assert_eq!(specs[0].layers, DEFAULT_LAYERS);
         assert_eq!(specs[0].output, output_config("1", |_| None));
         for value in ["1", "2", "3", "4"] {
-            let specs = specs_with_env(env(&[("NOPLAYOUT_CHANNELS", value)]));
+            let specs = specs_with_env(env(&[("NOPLAYOUT_CHANNELS", value)])).unwrap();
             assert_eq!(specs.len(), value.parse::<usize>().unwrap());
             for (i, s) in specs.iter().enumerate().skip(1) {
                 assert_eq!(s.id, (i + 1).to_string());
@@ -875,7 +918,9 @@ mod tests {
         }
         for value in ["", "0", "5", "-1", "junk", " 2 "] {
             assert_eq!(
-                specs_with_env(env(&[("NOPLAYOUT_CHANNELS", value)])).len(),
+                specs_with_env(env(&[("NOPLAYOUT_CHANNELS", value)]))
+                    .unwrap()
+                    .len(),
                 1
             );
         }
@@ -890,7 +935,7 @@ mod tests {
             (ENV_NDI_FILL, "unshaped"),
             ("NOPLAYOUT_RATE", "50"),
         ];
-        let specs = specs_with_env(env(&pairs));
+        let specs = specs_with_env(env(&pairs)).unwrap();
         assert_eq!(specs[0].output, output_config("1", env(&pairs)));
         assert_eq!(
             (specs[0].format.rate_num, specs[0].format.rate_den),
@@ -909,7 +954,7 @@ mod tests {
             vec![(ENV_NDI_LAYOUT, "junk"), (ENV_NDI_FILL, "junk")],
         ] {
             assert_eq!(
-                specs_with_env(env(&pairs))[0].output,
+                specs_with_env(env(&pairs)).unwrap()[0].output,
                 output_config("1", env(&pairs))
             );
         }
@@ -919,12 +964,12 @@ mod tests {
             ("0", 60000, 1001),
             ("50/0", 60000, 1001),
             ("junk", 60000, 1001),
-            (" 50", 60000, 1001),
+            (" 50", 50, 1), // Main's shared parser trims the rate (ADR 0137).
         ] {
-            let s = specs_with_env(env(&[("NOPLAYOUT_RATE", value)]));
+            let s = specs_with_env(env(&[("NOPLAYOUT_RATE", value)])).unwrap();
             assert_eq!((s[0].format.rate_num, s[0].format.rate_den), (n, d));
         }
-        let s = specs_with_env(env(&[("NOPLAYOUT_CHANNELS", "2"), (ENV_NDI, "0")]));
+        let s = specs_with_env(env(&[("NOPLAYOUT_CHANNELS", "2"), (ENV_NDI, "0")])).unwrap();
         assert!(s[0].output.ndi.is_none());
         assert!(s[1].output.ndi.is_some());
     }

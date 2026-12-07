@@ -178,6 +178,12 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // ADR 0121 §6/§8: any parser input in the environment, or an explicit `--port`, selects
     // harness mode (the kit scripts pass only `--port`).
     let harness = channels::harness_mode() || port.is_some();
+    // Refuse an invalid harness format before opening listeners or launching any channel.
+    let harness_specs = if harness {
+        channels::specs_from_env()?
+    } else {
+        Vec::new()
+    };
     // ADR 0121: ordinary renderer origins never follow the rebindable public listener.
     // Harness mode retains M2's original single loopback origin and CLI port.
     let listener = http::bind(if harness {
@@ -289,7 +295,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
 
     let startup = async {
         if harness {
-            for spec in channels::specs_from_env() {
+            for spec in harness_specs {
                 manager.add(spec).await?;
             }
         }

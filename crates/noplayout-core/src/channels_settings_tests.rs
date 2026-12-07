@@ -2,7 +2,7 @@ use super::*;
 use crate::settings::ChannelOps;
 
 #[derive(Default)]
-struct Ross(Option<crate::settings::RossTalk>);
+pub(super) struct Ross(Option<crate::settings::RossTalk>);
 impl crate::settings::RossTalkOps for Ross {
     type Lease = Option<crate::settings::RossTalk>;
     fn snapshot(&self) -> Option<crate::settings::RossTalk> {

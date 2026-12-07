@@ -1,4 +1,4 @@
-noPlayout D-043 sender: /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261205T120453Z-d043-sender
+noPlayout D-043 sender: /Users/Shared/noplayout-kit-m2/results/<host>-20261205T120453Z-d043-sender
 kit: m1-176-g2e91311 aarch64-apple-darwin; session: Aqua; Mac14,3 27.2.1
 sources this machine will advertise: "NOPLAYOUT D043 Reference" (phase 1), then "NOPLAYOUT D043" (phase 2)
 start RUN-D043-RECEIVER.command on the other Mac FIRST; it waits for these names.
@@ -25,5 +25,5 @@ row: 721s OutputStats { slots: 43311, held: 4, superseded: 3, slots_skipped: 0, 
 row: engine exit 0 at 2026-12-05T12:18:59Z (row ended 2026-12-05T12:18:59Z)
 counters: OutputStats { slots: 46890, held: 4, superseded: 3, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 0, last_paint_seq: 46727, active_inc: 1, ndi: [NdiSenderStats { name: "NOPLAYOUT D043", kind: FillAlpha, state: Waiting, receivers: 0, submitted: 46728, detail: None }], monitor_sent: 11682, monitor_dropped: 0 }
 blocked sends: 0; late lane wakes: 0; late begin-frames: 0
-results: /Users/Shared/noplayout-kit-m2/results/NomadMac1s-Mac-mini-4-20261205T120453Z-d043-sender/sender.json (engine.log beside it)
+results: /Users/Shared/noplayout-kit-m2/results/<host>-20261205T120453Z-d043-sender/sender.json (engine.log beside it)
 DONE

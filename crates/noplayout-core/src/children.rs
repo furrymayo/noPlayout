@@ -68,6 +68,9 @@ pub struct Launch {
     pub kind: Kind,
     pub exe: PathBuf,
     pub args: Vec<OsString>,
+    /// Output clock and geometry from the channel spec, never the engine's ambient format.
+    /// Renderers receive their format in Configure; `None` removes both inherited knobs.
+    pub output_format: Option<proto::Format>,
     /// Inherited environment variables the child must not see (a respawned output process
     /// drops the one-shot `NOPLAYOUT_FAULT_INJECT`).
     pub env_remove: Vec<&'static str>,
@@ -386,6 +389,33 @@ async fn launch_inner(
     for k in &spec.env_remove {
         command.env_remove(k);
     }
+    // A channel spec is authoritative over ambient harness format knobs (ADR 0137).
+    command
+        .env_remove(proto::Format::ENV_RATE)
+        .env_remove(proto::Format::ENV_SIZE);
+    if let Some(format) = spec.output_format {
+        command.env(
+            proto::Format::ENV_RATE,
+            format!("{}/{}", format.rate_num, format.rate_den),
+        );
+        command.env(
+            proto::Format::ENV_SIZE,
+            format!("{}x{}", format.width, format.height),
+        );
+    }
+    // ADR 0109: the first-air timing profile, decided in one place for every launch (initial,
+    // respawn, standby, replacement). A knob removed for this child counts as absent.
+    let profile = crate::timing_profile::child_env(crate::timing_profile::Platform::host(), |k| {
+        if spec.env_remove.contains(&k) {
+            None
+        } else {
+            std::env::var_os(k).map(|v| v.to_string_lossy().into_owned())
+        }
+    });
+    for (k, v) in profile.set_on_child() {
+        command.env(k, v);
+    }
+    tracing::info!(kind, "{}", profile.log_line());
     if let Some(tap) = &spec.monitor {
         tap.expect_token(token.clone());
         command.env(proto::ENV_MONITOR_NAME, &tap.socket);
@@ -711,6 +741,7 @@ mod tests {
                 kind: Kind::Renderer,
                 exe: PathBuf::from("/definitely/not/here/noplayout-renderer"),
                 args: vec![],
+                output_format: None,
                 env_remove: vec![],
                 monitor: None,
             },

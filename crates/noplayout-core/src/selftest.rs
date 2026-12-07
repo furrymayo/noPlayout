@@ -73,6 +73,7 @@ async fn check_output(report: &mut Report, exe: PathBuf) {
         kind: Kind::Output,
         exe,
         args: vec!["--channel".into(), "selftest".into()],
+        output_format: None,
         env_remove: vec![],
         monitor: None,
     };
@@ -114,6 +115,7 @@ async fn cold_start_renderer(report: &mut Report, exe: &Path, cache_root: &Path)
             OsString::from("--cache-dir"),
             cache_root.join("cef-cache-cold").into_os_string(),
         ],
+        output_format: None,
         env_remove: vec![],
         monitor: None,
     };
@@ -152,6 +154,7 @@ async fn check_renderer(report: &mut Report, exe: PathBuf, cache_root: &Path) {
             OsString::from("--cache-dir"),
             cache.into_os_string(),
         ],
+        output_format: None,
         env_remove: vec![],
         monitor: None,
     };

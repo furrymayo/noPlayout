@@ -6,6 +6,8 @@ mod contract_tests;
 mod error_tests;
 #[path = "channels_failure_tests.rs"]
 mod failure_tests;
+#[path = "channels_launch_tests.rs"]
+mod launch_tests;
 #[path = "channels_preview_tests.rs"]
 mod preview_tests;
 #[path = "channels_settings_tests.rs"]
@@ -92,7 +94,7 @@ impl Rig {
         }
     }
     fn spec(&self, id: &str) -> ChannelSpec {
-        let mut s = specs_with_env(|_| None).remove(0);
+        let mut s = specs_with_env(|_| None).unwrap().remove(0);
         s.id = id.into();
         s.name = format!("Channel {id}");
         s.output.ndi.as_mut().unwrap().name = format!("Source {id}");
@@ -334,7 +336,11 @@ fn fake_child_process() {
         .unwrap();
     record(
         &mut log,
-        serde_json::json!({"pid":pid,"role":role,"args":std::env::var("C0_FAKE_ARGS").unwrap()}),
+        serde_json::json!({"pid":pid,"role":role,"args":std::env::var("C0_FAKE_ARGS").unwrap(),
+            "rt":std::env::var("NOPLAYOUT_RT_POLICY").ok(),
+            "pin":std::env::var("NOPLAYOUT_CEF_PIN_FRAMES").ok(),
+            "rate":std::env::var(proto::Format::ENV_RATE).ok(),
+            "size":std::env::var(proto::Format::ENV_SIZE).ok()}),
     );
     let mut current = None;
     // `fake-pages` marker (ADR 0124 tests): run the pages a real renderer would.

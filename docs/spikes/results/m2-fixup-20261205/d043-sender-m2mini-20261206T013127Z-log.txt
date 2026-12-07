@@ -1,0 +1,24 @@
+noPlayout D-043 sender: <kit>/results/<host>-20261206T013127Z-d043-sender
+kit: m1-206-g3e9e05e aarch64-apple-darwin; session: Aqua; Mac14,3 27.2.1
+sources this machine will advertise: "NOPLAYOUT D043 Reference" (phase 1), then "NOPLAYOUT D043" (phase 2)
+start RUN-D043-RECEIVER.command on the other Mac FIRST; it waits for these names.
+ndi: runtime found ()
+real graphic: PASS: bball-scorebug play 200 in 1s, no recovery (load "statusCode":200; profile rt=tc-pacer (explicit) pin=0 (explicit))
+reference: sending "NOPLAYOUT D043 Reference" fill-alpha unshaped 60000/1001 1920x1080 for 60s (3596 frames) from 2026-12-06T01:31:35Z
+reference: sender exit 0 at 2026-12-06T01:32:35Z ({"fill":"unshaped","layout":"fill-alpha","name":"NOPLAYOUT D043 Reference","sent":3596})
+row: engine mode A rate 60000/1001, source "NOPLAYOUT D043" fill-alpha, variant tc-pacer (rt tc-pacer, pin 0, pump guard 10500 us, begin-frame lead 1.25 periods), 780s from 2026-12-06T01:32:35Z
+load: {"dispatched":{"generation":1,"instanceId":"01a248fb-43f7-7584-adbb-a4feaee5df1a","seq":1,"slot":{"epoch":"125616060774666","k":16}},"result":{"generation":1,"instanceId":"01a248fb-43f7-7584-adbb-a4feaee5df1a","seq":1,"statusCode":200}}
+play: {"dispatched":{"generation":1,"instanceId":"01a248fb-43f7-7584-adbb-a4feaee5df1a","seq":2,"slot":{"epoch":"125616060774666","k":22}},"result":{"currentStep":0,"generation":1,"instanceId":"01a248fb-43f7-7584-adbb-a4feaee5df1a","seq":2,"statusCode":200}}
+row: sending; the receiver on the other Mac judges. Return here stops early; otherwise 780s.
+row: leave this window alone until it prints DONE (the receiver's DONE comes first, about a minute and a half earlier).
+row: 60s OutputStats { slots: 3575, held: 1, superseded: 0, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 0, last_paint_seq: 355
+row: 120s OutputStats { slots: 7215, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 0, last_paint_seq: 719
+row: 180s OutputStats { slots: 10791, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 0, last_paint_seq: 10
+row: 240s OutputStats { slots: 14365, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 0, last_paint_seq: 14
+row: 300s OutputStats { slots: 18002, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 1, last_paint_seq: 17
+row: 360s OutputStats { slots: 21555, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 2, last_paint_seq: 21
+row: 420s OutputStats { slots: 25202, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 4, last_paint_seq: 25
+row: 480s OutputStats { slots: 28768, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 4, last_paint_seq: 28
+row: 540s OutputStats { slots: 32400, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 4, last_paint_seq: 32
+row: 600s OutputStats { slots: 35975, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 4, last_paint_seq: 35
+row: 660s OutputStats { slots: 39543, held: 2, superseded: 1, slots_skipped: 0, submit_blocked: 0, pair_partial: 0, ring_overwrites: 0, late_max_us: 4, last_paint_seq: 39

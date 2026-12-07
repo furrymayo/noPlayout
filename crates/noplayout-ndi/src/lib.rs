@@ -15,6 +15,7 @@
 //! behave alike where the output process can see it.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 pub use grafton_ndi::RuntimeOptions;
@@ -235,6 +236,35 @@ impl Grafton {
     /// touching the real search).
     pub fn with_options(options: RuntimeOptions) -> Self {
         Grafton { options }
+    }
+
+    /// Test facility (ADR 0112 §4): `NOPLAYOUT_NDI_LIBRARY=<path>` makes THIS process detect
+    /// the runtime at that explicit path only. An explicit path never falls back to grafton's
+    /// search or [`INSTALL_LOCATIONS`] (ADR 0083), so a path that does not exist gives the
+    /// process the same "runtime missing" (`searched` list, detail, install link, Check again
+    /// re-running detection and staying missing) as a machine without the runtime, while the
+    /// host's real runtime is never uninstalled, moved or renamed. The output process reads it
+    /// at start (the engine and the app pass their environment to their children); the oracle
+    /// does not. Operators never need it.
+    pub const ENV_LIBRARY: &'static str = "NOPLAYOUT_NDI_LIBRARY";
+
+    /// [`Grafton::new`], unless [`Self::ENV_LIBRARY`] is set and non-empty: then the explicit
+    /// library path it names.
+    pub fn from_env() -> Self {
+        Self::from_library(std::env::var_os(Self::ENV_LIBRARY))
+    }
+
+    /// [`Grafton::from_env`] on a given value (`None` or empty → the default search).
+    pub fn from_library(path: Option<std::ffi::OsString>) -> Self {
+        match path.filter(|p| !p.is_empty()) {
+            Some(p) => Self::with_options(RuntimeOptions::new().library_path(PathBuf::from(p))),
+            None => Self::new(),
+        }
+    }
+
+    /// Whether detection is pinned to an explicit library path (no fallback search).
+    pub fn is_explicit(&self) -> bool {
+        self.options.configured_library_path().is_some()
     }
 
     /// Detection returning the concrete runtime (the receiver API lives on it).
@@ -610,6 +640,55 @@ mod tests {
                 first.searched[0]
             );
             assert_eq!(first.detail, RUNTIME_MISSING_DETAIL);
+        }
+    }
+
+    /// ADR 0112 §4: `NOPLAYOUT_NDI_LIBRARY` at a path that does not exist makes this process
+    /// see the runtime as missing, with the path in `searched` and the install link, and a
+    /// second detection ("Check again") reports the same, without touching the real search.
+    /// Unset or empty leaves the default search.
+    #[test]
+    fn missing_runtime_facility_from_env_value() {
+        assert!(!Grafton::from_library(None).is_explicit());
+        assert!(!Grafton::from_library(Some(std::ffi::OsString::new())).is_explicit());
+        let bad = std::env::temp_dir().join(format!(
+            "noplayout-ndi-facility-{}/libndi-not-here.dylib",
+            std::process::id()
+        ));
+        let api = Grafton::from_library(Some(bad.clone().into_os_string()));
+        assert!(api.is_explicit());
+        let first = api
+            .detect()
+            .err()
+            .expect("a missing explicit path is missing");
+        let again = api
+            .detect()
+            .err()
+            .expect("Check again: still missing, no crash");
+        assert_eq!(first, again);
+        assert_eq!(first.install_url, INSTALL_URL);
+        // As in the retry test: either grafton tried the one explicit path, or another test in
+        // this binary already selected a runtime and grafton refused the conflicting path.
+        if first.searched.is_empty() {
+            assert!(
+                first.detail.contains("Conflicting") || first.detail.contains("conflict"),
+                "{first}"
+            );
+        } else {
+            assert_eq!(first.searched.len(), 1, "{first}");
+            assert!(
+                first.searched[0].contains("libndi-not-here"),
+                "{}",
+                first.searched[0]
+            );
+            assert_eq!(first.detail, RUNTIME_MISSING_DETAIL);
+            // Never the install locations: an explicit path does not fall back (ADR 0083).
+            for location in INSTALL_LOCATIONS {
+                assert!(
+                    !first.searched.iter().any(|s| s.contains(location)),
+                    "{first}"
+                );
+            }
         }
     }
 

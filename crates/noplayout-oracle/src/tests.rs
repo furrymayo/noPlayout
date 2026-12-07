@@ -252,6 +252,8 @@ fn model(
         .collect()
 }
 
+/// The model rows are 1920 × 1080 (the geometry the first-air row needs, ADR 0110); the
+/// detector tests keep `first_air: false`, so they are strict regardless.
 fn spec(mode: Mode, num: u32, den: u32) -> Spec {
     Spec {
         mode,
@@ -259,6 +261,8 @@ fn spec(mode: Mode, num: u32, den: u32) -> Spec {
         den,
         warmup: 120,
         first_air: false,
+        width: Some(1920),
+        height: Some(1080),
     }
 }
 
@@ -351,6 +355,81 @@ fn d038_repeat_bar_selection() {
     // A 20-minute run gets 3 per started 10-minute block.
     assert_eq!(a5994.repeat_cap(RepeatBar::D038FirstAir, 71_928), 6);
     assert_eq!(a5994.repeat_cap(RepeatBar::D038FirstAir, 36_000), 6);
+}
+
+/// ADR 0110 §1 (post-merge review R4): the D-038 / D-040 / D-044 exceptions are bound to the
+/// exact 1920 × 1080 59.94 mode-A first-air row through the one predicate
+/// `Spec::first_air_row`. Every other identity is strict: UHD, unknown geometry, mode B, 50,
+/// another judge host. The positive control is the 1080 row. Each case is checked on the
+/// predicate, on the bar it selects and on the verdict of the pin's repeat shape (one hold,
+/// one paired catch-up), which only the first-air row may pass.
+#[test]
+fn first_air_row_is_bound_to_1920x1080_a5994_on_macos_arm64() {
+    use crate::analyze::RepeatBar;
+    let tcs = |f: &[Observed]| f.iter().map(|f| f.tc_100ns).collect::<Vec<_>>();
+    let row = |mode: Mode, num: u32, den: u32, size: Option<(u32, u32)>| Spec {
+        first_air: true,
+        width: size.map(|s| s.0),
+        height: size.map(|s| s.1),
+        ..spec(mode, num, den)
+    };
+    let hd = Some((1920, 1080));
+    // Positive control: the authorised row on the macOS arm64 judge.
+    let authorised = row(Mode::A, 60000, 1001, hd);
+    assert!(authorised.first_air_row_on(true));
+    assert_eq!(authorised.repeat_bar_on(true), RepeatBar::D038FirstAir);
+    // Strict: UHD 3840 × 2160 at 59.94 mode A, first air (the reviewer's reproduction).
+    let uhd = row(Mode::A, 60000, 1001, Some((3840, 2160)));
+    assert!(!uhd.first_air_row_on(true), "{uhd:?}");
+    assert_eq!(uhd.repeat_bar_on(true), RepeatBar::Zero);
+    // Strict: unknown geometry.
+    let unknown = row(Mode::A, 60000, 1001, None);
+    assert!(!unknown.first_air_row_on(true), "{unknown:?}");
+    assert_eq!(unknown.repeat_bar_on(true), RepeatBar::Zero);
+    // Strict: half-known geometry, 1080 + mode B, 1080 + 50, 1080 + 60, 1080 + 29.97.
+    for s in [
+        Spec {
+            height: None,
+            ..authorised
+        },
+        Spec {
+            width: None,
+            ..authorised
+        },
+        row(Mode::B, 60000, 1001, hd),
+        row(Mode::A, 50, 1, hd),
+        row(Mode::A, 60, 1, hd),
+        row(Mode::A, 30000, 1001, hd),
+        Spec {
+            first_air: false,
+            ..authorised
+        },
+    ] {
+        assert!(!s.first_air_row_on(true), "{s:?}");
+        assert_eq!(s.repeat_bar_on(true), RepeatBar::Zero, "{s:?}");
+    }
+    // Strict: the authorised row judged off macOS arm64.
+    assert!(!authorised.first_air_row_on(false));
+    assert_eq!(authorised.repeat_bar_on(false), RepeatBar::Zero);
+
+    // The verdicts follow the predicate: the pin's shape at 59.94 passes (partial) only on the
+    // authorised row on the macOS arm64 judge; UHD and unknown geometry fail `repeats`,
+    // `skips` and `lagBand` with the exception withheld.
+    let f = model(60000, 1001, (60000, 1001), (1, 2), Some("repeat"));
+    let on_macos_arm64 = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let r = analyze(&authorised, &f, &tcs(&f));
+    assert_eq!(r.pass && r.partial, on_macos_arm64, "{r:?}");
+    for s in [uhd, unknown] {
+        let r = analyze(&s, &f, &tcs(&f));
+        assert_eq!(r.repeat_bar, RepeatBar::Zero, "{s:?}");
+        assert_eq!(r.repeat_cap, 0);
+        assert_eq!(r.step_rule, StepRule::Written);
+        assert_eq!(r.lag_band_rule, LagBandRule::WholeRow);
+        for what in ["repeats", "skips", "lagBand"] {
+            assert!(r.failures.contains(&what.to_owned()), "{what}: {s:?} {r:?}");
+        }
+        assert!(!r.pass && !r.partial);
+    }
 }
 
 /// D-038 in the judge: on the macOS arm64 judge a first-air A 59.94 row with one repeat no

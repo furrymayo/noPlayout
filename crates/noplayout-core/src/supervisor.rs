@@ -310,6 +310,7 @@ async fn launch(
                 OsString::from("--cache-dir"),
                 cache.into_os_string(),
             ],
+            output_format: None,
             env_remove: vec![],
             // The channel's monitor socket, for the preview source (ADR 0124).
             monitor: env.monitor.clone(),

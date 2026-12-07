@@ -13,6 +13,8 @@ mod recovery;
 mod s7a;
 mod s7b;
 #[cfg(test)]
+mod s7b_review_probes;
+#[cfg(test)]
 mod tests;
 mod witness;
 
@@ -303,6 +305,25 @@ fn run() -> Result<bool, String> {
     }
     if raw.first().map(String::as_str) == Some("s7b") {
         return s7b_main(&raw[1..]);
+    }
+    // `noplayout-conformance s7b-rejudge FILE [--out FILE]`: re-judge an S7b results JSON from
+    // its per-run receiver excerpts (ADR 0110 round-2 amendment); offline, no engine.
+    if raw.first().map(String::as_str) == Some("s7b-rejudge") {
+        let file = raw.get(1).ok_or("s7b-rejudge needs a results JSON")?;
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+        let doc: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
+        let (report, ok) = s7b::rejudge(&doc)?;
+        let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+        match raw.get(2).map(String::as_str) {
+            Some("--out") => {
+                let out = raw.get(3).ok_or("--out needs a value")?;
+                std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
+            }
+            Some(other) => return Err(format!("s7b-rejudge: unknown argument {other}")),
+            None => println!("{text}"),
+        }
+        return Ok(ok);
     }
     let a = args()?;
     let out = a.root.join("target/conformance");
