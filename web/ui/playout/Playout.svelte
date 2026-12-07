@@ -94,7 +94,7 @@
 
   let zone = $state<entry.EntryState>(entry.initial());
   // A request acknowledgement is not tally: show “cued” only once both have arrived.
-  let pendingCue = $state<{ number: number; itemId: ItemId; accepted: boolean } | null>(null);
+  let pendingCue = $state<{ number: number; itemId: ItemId; accepted: boolean; answer: Promise<act.TakeIdOutcome> } | null>(null);
   let cueSerial = 0;
   let cueTimer: ReturnType<typeof setTimeout> | undefined;
   let queuedTake: { action: 'take' | 'takeAndAdvance' } | null = null;
@@ -240,10 +240,12 @@
     const serial = cueSerial;
     const showId = doc?.id;
     zone = entry.initial();
-    pendingCue = { number: n, itemId: match.itemId, accepted: false };
+    let answer!: (outcome: act.TakeIdOutcome) => void;
+    pendingCue = { number: n, itemId: match.itemId, accepted: false, answer: new Promise((resolve) => { answer = resolve; }) };
     const cue = pendingCue;
-    await act.sendTransport(async () => {
-      const outcome = take ? await act.takeIdTake(n) : await act.takeIdCue(n);
+    await act.sendTransport(async (dispatched) => {
+      const outcome = take ? await act.takeIdTake(n, dispatched) : await act.takeIdCue(n, dispatched);
+      answer(outcome);
       // Retiring the entry display must not erase a TAKE already pressed before OUT/cue.
       cue.accepted = outcome === 'ok' && !take;
       if (serial !== cueSerial || store.document?.id !== showId) return;
@@ -266,19 +268,23 @@
       const cue = pendingCue;
       const slot = { action };
       queuedTake = slot;
-      void act.sendTransport(async () => {
+      const generation = store.generation;
+      const showId = store.document?.id;
+      void act.sendTransport(async (dispatched, current) => {
+        const outcome = await cue.answer;
         if (queuedTake === slot) queuedTake = null;
-        if (cue.accepted) await performTake(slot.action);
+        if (outcome === 'ok' && current() && generation === store.generation && showId === store.document?.id) await performTake(slot.action, dispatched, current);
       });
-    } else void act.sendTransport(() => performTake(action));
+    } else void act.sendTransport((dispatched, current) => performTake(action, dispatched, current));
   }
 
-  async function performTake(action: 'take' | 'takeAndAdvance') {
+  async function performTake(action: 'take' | 'takeAndAdvance', onDispatched: () => void, current: () => boolean) {
     const generation = store.generation;
+    const showId = store.document?.id;
     const failed = await flushSelectedData(selectedId);
-    if (generation !== store.generation) return;
+    if (!current() || generation !== store.generation || showId !== store.document?.id) return;
     if (failed) toast(DW.PENDING(failed), { tone: 'warn' });
-    return action === 'take' ? act.take() : act.takeAndAdvance();
+    return action === 'take' ? act.take(onDispatched) : act.takeAndAdvance(onDispatched);
   }
 
   function selectNeighbour(direction: 'up' | 'down') {
@@ -290,7 +296,7 @@
     const origin = selectedId;
     const serial = ++neighbourSerial;
     const generation = store.generation;
-    void act.sendTransport(() => act.cueItem(next)).then((result) => {
+    void act.sendTransport((dispatched) => act.cueItem(next, dispatched)).then((result) => {
       if (serial !== neighbourSerial || generation !== store.generation) return;
       neighbourPending = false;
       // Keep the fast-arrow origin only until tally catches up or moves elsewhere.
@@ -344,18 +350,18 @@
         zone = r.state;
         if (r.effect.kind !== 'out') return;
         const s = selectorFor();
-        if (s && !model.out.disabled) void act.sendTransport(() => act.out(s));
+        if (s && !model.out.disabled) void act.sendTransport((dispatched) => act.out(s, dispatched));
         return;
       }
       case 'nextStep': {
         if (zone.status === 'cued') zone = entry.initial();
         const s = selectorFor();
-        if (s && !model.nextStep.disabled) void act.sendTransport(() => act.nextStep(s));
+        if (s && !model.nextStep.disabled) void act.sendTransport((dispatched) => act.nextStep(s, dispatched));
         return;
       }
       case 'clearAll':
         if (zone.status === 'cued') zone = entry.initial();
-        void act.sendTransport(() => act.clearAll());
+        void act.sendTransport(act.clearAll);
         return;
       case 'selectPrevious':
       case 'selectNext': {
@@ -374,15 +380,15 @@
   // ---- transport clicks ----
   function clearLayer() {
     const s = model.selected;
-    if (s) void act.sendTransport(() => act.clearLayer(s.target.channelId, s.target.layer));
+    if (s) void act.sendTransport((dispatched) => act.clearLayer(s.target.channelId, s.target.layer, dispatched));
   }
   function nextStepClick() {
     const s = selectorFor();
-    if (s) void act.sendTransport(() => act.nextStep(s));
+    if (s) void act.sendTransport((dispatched) => act.nextStep(s, dispatched));
   }
   function outClick() {
     const s = selectorFor();
-    if (s) void act.sendTransport(() => act.out(s));
+    if (s) void act.sendTransport((dispatched) => act.out(s, dispatched));
   }
 
   // ---- add / import ----
@@ -411,7 +417,7 @@
       const change = await act.edit({ op: 'add', items: [draft], position: addPosition(), rule: settings?.ui.newItemTakeId ?? 'nextFreeAfterAbove' });
       const id = change?.insertedItems[0];
       if (!id) return null;
-      void act.sendTransport(() => act.cueItem(id));
+      void act.sendTransport((dispatched) => act.cueItem(id, dispatched));
       return store.document?.items.find((i) => i.id === id)?.takeId ?? null;
     } finally {
       addingLayers.delete(reservation);
@@ -497,7 +503,7 @@
     ontakeandadvance={() => requestTake('takeAndAdvance')}
     onout={outClick}
     onclearlayer={clearLayer}
-    onclearall={() => void act.sendTransport(() => act.clearAll())}
+    onclearall={() => void act.sendTransport(act.clearAll)}
   />
 </div>
 

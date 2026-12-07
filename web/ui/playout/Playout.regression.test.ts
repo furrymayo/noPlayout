@@ -10,6 +10,8 @@ import { applyFrame, resetStore, store } from '../lib/store.svelte.ts';
 import type { OnAirEntry, PlayoutSnapshot, Show } from '../lib/types.ts';
 import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
 import { dispatchKey } from '../shell/keys.ts';
+import { resetTransport } from './actions.ts';
+import { registerDataFlush } from './data/flush.ts';
 import { ensureManifest, loadLibrary, resetLibrary } from './library/library.svelte.ts';
 import Playout from './Playout.svelte';
 import { resetView, showChannel, view } from './view.svelte.ts';
@@ -60,7 +62,78 @@ beforeEach(() => {
     requests.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : {}, method: init?.method ?? 'GET' }); return responder(String(url), init);
   }) });
 });
-afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetApi(); resetUi(); vi.restoreAllMocks(); });
+let offFlush: (() => void) | undefined;
+afterEach(async () => { offFlush?.(); offFlush = undefined; uninstall?.(); if (instance) await unmount(instance); instance = null; resetTransport(); resetApi(); resetUi(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+// Adopted from Claude review-r3/uifix2-b-probes C1–C5; observations are assertions.
+describe('bounded transport chain review regressions', () => {
+  const click = (id: string) => { (document.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click(); flushSync(); };
+  it.each(['held', 'hung'])('C1/C2 OUT and CLEAR ALL dispatch within 50 ms after a %s TAKE', async (kind) => {
+    const normal = responder;
+    const sleep = vi.fn(() => new Promise<void>(() => {}));
+    configureApi({ sleep });
+    responder = async (url, init) => url.endsWith('/rundown/take')
+      ? kind === 'hung' ? new Promise<Response>(() => {}) : new Response(JSON.stringify({ title: 'Channel 1 is held.', kind: 'held' }), {
+        status: 409, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' },
+      }) : normal(url, init);
+    show(); await settle(); await settle(); requests.length = 0;
+    vi.useFakeTimers();
+    key('Space', ' '); await vi.advanceTimersByTimeAsync(0);
+    key('Escape'); click('key-clear-all');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(requests.filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual(['take', 'out', 'clear-all']);
+    expect(sleep).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(posts('/take')).toHaveLength(1);
+  });
+  it('a cue answered after the 500 ms hold cannot send its queued TAKE after CLEAR ALL', async () => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); requests.length = 0; vi.useFakeTimers();
+    enter12(); key('Space', ' '); click('key-clear-all');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(posts('/clear-all')).toHaveLength(1);
+    resolve(json({})); await vi.advanceTimersByTimeAsync(50);
+    expect(posts('/take')).toHaveLength(0);
+  });
+  it('C3 a rejected data flush drops TAKE, reports failure and releases CLEAR ALL', async () => {
+    show(); await settle(); await settle(); requests.length = 0;
+    offFlush = registerDataFlush(() => Promise.reject(new Error('flush blew up')));
+    key('Space', ' '); await settle(); click('key-clear-all'); await settle();
+    expect(posts('/take')).toHaveLength(0);
+    expect(posts('/clear-all')).toHaveLength(1);
+    expect(ui.toasts).toHaveLength(1);
+  });
+  it('C4 a refused Add releases its layer reservation', async () => {
+    let n = 0; const normal = responder;
+    responder = async (url, init) => url.endsWith('/edits') && n++ === 0 ? json({ title: 'Refused.', kind: 'invalid' }, 422) : normal(url, init);
+    show(); await settle(); await settle();
+    for (let i = 0; i < 2; i++) {
+      click('rundown-add'); click('picker-card'); click('picker-add'); await settle(); await settle();
+    }
+    expect(posts('/edits').map((r) => (r.body.items as { target: { layer: number } }[])[0]!.target.layer)).toEqual([2, 2]);
+    expect(ui.toasts.some((t) => t.text === 'Refused.')).toBe(true);
+  });
+  it.each(['digits', 'Backspace'])('C5 12 Enter Space then %s still takes 12, not the edited entry', async (edit) => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    let selectedTakeId = 10;
+    const aired: number[] = [];
+    responder = async (url, init) => {
+      if (url.includes('/takeid/12/cue')) return new Promise((r) => { resolve = r; });
+      if (url.endsWith('/rundown/take')) aired.push(selectedTakeId);
+      return normal(url, init);
+    };
+    show(); await settle(); requests.length = 0;
+    enter12(); key('Space', ' ');
+    if (edit === 'digits') { key('Digit1', '1'); key('Digit3', '3'); } else key('Backspace');
+    await settle(); expect(posts('/take')).toHaveLength(0);
+    selectedTakeId = 12;
+    resolve(json({})); await settle(); await settle();
+    expect(requests.filter((r) => r.method === 'POST').map((r) => r.url.split('/').slice(-2).join('/'))).toEqual(['12/cue', 'rundown/take']);
+    expect(aired).toEqual([12]);
+    expect(document.querySelector('[data-testid="takeid-status"]')?.textContent?.trim()).toBe(edit === 'digits' ? 'Typed 13 · not cued' : 'Type a number');
+  });
+});
 
 // Adopted from Claude review-r3/uifix-b-probes/zz-b-playout.mount.test.ts.
 describe('slice B re-review Playout probes', () => {
@@ -119,10 +192,12 @@ describe('slice B re-review Playout probes', () => {
     resolve(json({})); await settle(); key('ArrowUp'); await settle();
     expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'l3']);
   });
-  it('B9 generation reset follows the unchanged selected item/channel pair again', async () => {
+  it.each([false, true])('B9 generation reset follows the unchanged selected item/channel pair again (replace objects=%s)', async (replaceObjects) => {
     store.document!.items[1]!.target.channelId = '2'; store.playout!.selected = 'l3';
     show(); await settle(); expect(view.channel).toBe('2');
-    store.generation++; store.document = JSON.parse(JSON.stringify(store.document!)); store.playout = { ...snapshot(), selected: 'l3' }; flushSync(); await settle();
+    store.generation++;
+    if (replaceObjects) { store.document = JSON.parse(JSON.stringify(store.document!)); store.playout = { ...snapshot(), selected: 'l3' }; }
+    flushSync(); await settle();
     expect(view.channel).toBe('2');
   });
   it('B10 remote group expansion drops the local override before the first collapse click', async () => {
@@ -186,8 +261,8 @@ describe('Playout review regressions', () => {
     let finish!: (r: Response) => void; const normal = responder;
     responder = async (url, init) => url.endsWith('/items/l3/cue') ? new Promise((r) => { finish = r; }) : normal(url, init);
     show(); await settle(); key('ArrowDown'); key('ArrowDown'); await settle();
-    // Both presses are retained, but the shared wire-order chain waits for the first answer.
-    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3']);
+    // Dispatch order is retained without waiting for the first cue's network answer.
+    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'card']);
     finish(json({})); await settle();
     expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'card']);
   });

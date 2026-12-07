@@ -12,6 +12,7 @@ import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
 import { dispatchKey } from '../shell/keys.ts';
 import { forget } from './data/manifests.svelte.ts';
 import { loadLibrary, resetLibrary } from './library/library.svelte.ts';
+import { resetTransport } from './actions.ts';
 import PlayoutWorkspace from './PlayoutWorkspace.svelte';
 import { resetView } from './view.svelte.ts';
 const manifest: OgrafManifest = { id: 'g', name: 'Graphic', stepCount: 1,
@@ -56,7 +57,7 @@ beforeEach(() => {
     return json({});
   }) });
 });
-afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetApi(); resetUi(); });
+afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetTransport(); resetApi(); resetUi(); });
 
 // Adopted from Claude review-r3/uifix-b-probes/zz-b-workspace.test.ts.
 // Keep the real capturing listener, mounted workspace and held PATCH from B1/B2/B8.

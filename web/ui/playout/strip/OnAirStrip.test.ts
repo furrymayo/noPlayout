@@ -11,6 +11,7 @@ import type { ChannelHealthView, OnAirEntry, Show } from '../../lib/types.ts';
 import { resetUi, ui } from '../../lib/ui.svelte.ts';
 import { forget, manifests } from '../data/manifests.svelte.ts';
 import { resetTab } from '../monitors/channel.svelte.ts';
+import { resetTransport } from '../actions.ts';
 import OnAirStrip from './OnAirStrip.svelte';
 
 const T0 = Date.UTC(2026, 11, 6, 14, 52, 30);
@@ -113,6 +114,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  resetTransport();
   if (instance) unmount(instance);
   instance = null;
 });

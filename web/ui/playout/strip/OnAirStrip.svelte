@@ -89,9 +89,9 @@
   async function out(chip: ChipModel) {
     if (!channel) return;
     const selector = { by: 'layer' as const, channel, layer: chip.entry.layer };
-    await sendTransport(async () => {
+    await sendTransport(async (onDispatched) => {
       try {
-        const r = await call<ActionResponse>('rundownOut', { body: { selector } });
+        const r = await call<ActionResponse>('rundownOut', { body: { selector }, onDispatched });
         noteAccepted(r);
       } catch (e) {
         if (e instanceof ApiError && e.kind !== 'busy') toast(e.title, { tone: 'error' });

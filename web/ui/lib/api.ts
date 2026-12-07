@@ -1,6 +1,6 @@
 // The HTTP client (ADR 0129 / ADR-C): one `call()` over the `routes.ts` table, the token
 // header, `application/problem+json` → `ApiError {status, title, kind, errors, problem}`,
-// 202 as success with `accepted`, `held` retried once after `Retry-After`, `busy` handed to the
+// 202 as success with `accepted`, `held` retried once only off transport/cue routes, `busy` handed to the
 // restore-prompt hook. Nothing here matches message text: behaviour follows `kind` and status.
 
 import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
@@ -105,7 +105,9 @@ export interface CallOptions {
   /** Settings: `If-Match: "<rev>"`. */
   ifMatch?: number | string;
   signal?: AbortSignal;
-  /** `held` → one retry after `Retry-After` (default on). */
+  /** Transport ordering: called immediately after fetch has been invoked, not answered. */
+  onDispatched?: () => void;
+  /** `held` → one retry after `Retry-After` for non-transport routes (default on). */
   retryHeld?: boolean;
 }
 
@@ -236,6 +238,12 @@ async function parseBody(res: Response): Promise<unknown> {
   return text.length ? text : null;
 }
 
+const TRANSPORT_ROUTES: ReadonlySet<CallableRouteKey> = new Set([
+  'rundownTake', 'rundownTakeAndAdvance', 'rundownNextStep', 'rundownOut',
+  'rundownClearLayer', 'rundownClearAll', 'itemCue', 'takeidCue', 'takeidTake',
+  'takeidNextStep', 'takeidOut',
+]);
+
 /** One request on a `routes.ts` key. Throws `ApiError`; never a bare `TypeError`. */
 export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions = {}): Promise<ApiResponse<T>> {
   const generation = config.generation();
@@ -264,7 +272,9 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
   }
   let res: Response;
   try {
-    res = await config.fetch(url, { method, headers, body, signal: opts.signal });
+    const pending = config.fetch(url, { method, headers, body, signal: opts.signal });
+    opts.onDispatched?.();
+    res = await pending;
   } catch (e) {
     if (opts.signal?.aborted) throw e;
     throw new ApiError({ route: key, status: 0, title: W.ENGINE_NOT_ANSWERING, kind: 'unreachable' });
@@ -280,7 +290,8 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
     };
   }
   const problem = problemFromResponse(key, res.status, res.headers, parsed);
-  if (problem.kind === 'held' && opts.retryHeld !== false) {
+  // D4: never replay an on-air transport/cue after the operator's press.
+  if (problem.kind === 'held' && !TRANSPORT_ROUTES.has(key) && opts.retryHeld !== false) {
     await config.sleep((problem.retryAfter ?? 1) * 1000);
     ensureCurrent();
     return call<T>(key, { ...opts, retryHeld: false });

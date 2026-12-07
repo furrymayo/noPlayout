@@ -344,7 +344,7 @@
               editValue={editing?.id === row.id ? editing.value : null}
               conflict={editing?.id === row.id ? conflict : null}
               dropMark={dropMark?.rowId === row.id ? dropMark.where : null}
-              onselect={() => void sendTransport(() => cueItem(row.id))}
+              onselect={() => void sendTransport((dispatched) => cueItem(row.id, dispatched))}
               onmenu={(x, y) => openMenu('item', row.id, x, y)}
               oneditTakeId={() => startEdit(row.id, 'takeId')}
               oncommitName={(name) => void commitName(row.id, name)}

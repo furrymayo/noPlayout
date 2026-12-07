@@ -3,6 +3,23 @@ import { configureApi, resetApi } from '../../lib/api.ts';
 import { ensureManifest, library, loadLibrary, resetLibrary } from './library.svelte.ts';
 afterEach(() => { resetApi(); resetLibrary(); });
 describe('Library lifecycle', () => {
+  it('refreshes a cached manifest on reload without an explicit ensure, including re-imported step count', async () => {
+    let steps = 2;
+    let reads = 0;
+    configureApi({ origin: () => 'http://localhost', fetch: async (url) => {
+      if (String(url).endsWith('/library/g')) reads++;
+      return new Response(JSON.stringify(String(url).endsWith('/library/g')
+        ? { manifest: { id: 'g', name: 'Graphic', stepCount: steps } }
+        : { graphics: [{ id: 'g', current: 'new' }] }), { headers: { 'content-type': 'application/json' } });
+    } });
+    await ensureManifest('g');
+    expect(library.manifests.g!.stepCount).toBe(2);
+    steps = 5;
+    await loadLibrary();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reads).toBe(2);
+    expect(library.manifests.g!.stepCount).toBe(5);
+  });
   it('ignores a late library read after the view resets', async () => {
     let finish!: (r: Response) => void;
     configureApi({ origin: () => 'http://localhost', fetch: () => new Promise<Response>((r) => { finish = r; }) });
