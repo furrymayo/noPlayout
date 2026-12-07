@@ -2,7 +2,7 @@
   // U1 owns this screen (`m4/u1-rundown-transport`). This stub renders only the existing
   // Program monitor for the first channel so the shell has something behind the top bar.
   // TODO(M4-U1): replace with the Playout grid (rundown, monitors, strip, data, transport).
-  import ProgramMonitor from '../ProgramMonitor.svelte';
+  import ProgramMonitor from './monitors/ProgramMonitor.svelte';
   import { channelIds, channelName, store } from '../lib/store.svelte.ts';
   import { wsOrigin } from '../lib/routes.ts';
   import { navigate } from '../shell/router.ts';

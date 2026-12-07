@@ -12,6 +12,8 @@ import {
   standbyLight,
 } from './recovery.ts';
 
+const lightOf = (...args: Parameters<typeof standbyLight>) => standbyLight(...args)!;
+
 const T0 = Date.UTC(2026, 11, 6, 14, 52, 30);
 const now = new Date(T0 + 3000);
 const time = (ms: number) => {
@@ -169,7 +171,7 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
   const onAir = [entry(), entry({ label: '14 Ticker', takeId: 14, instanceId: 'i-ticker', layer: 5 })];
 
   it('exact: neutral dot, plain chip, UI.md hover', () => {
-    const l = standbyLight(channel(recovery()), { ...ctx, onAir });
+    const l = lightOf(channel(recovery()), { ...ctx, onAir });
     expect(l).toMatchObject({ tone: 'ok', text: 'Standby ready', glyph: '●' });
     expect(l.hover.lines[0]).toBe(
       "Main has a spare renderer holding the same graphics. If Main's renderer fails, air comes back within 2 s with everything as it was, clocks included.",
@@ -187,7 +189,7 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
       },
       lastFailover: { atUtcMs: T0, durationMs: 200, kind: 'warm', reason: 'no heartbeat' },
     });
-    const l = standbyLight(channel(r), { ...ctx, onAir });
+    const l = lightOf(channel(r), { ...ctx, onAir });
     expect(l.tone).toBe('warn');
     expect(l.text).toBe('Standby ready · Scorebug clock not exact');
     expect(l.hover.title).toBe("▲ Standby ready, but Scorebug's clock isn't exact in it");
@@ -208,7 +210,7 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
         inexact: [{ instanceId: 'i-scorebug', timers: [message] }],
       },
     });
-    const l = standbyLight(channel(r), { ...ctx, onAir });
+    const l = lightOf(channel(r), { ...ctx, onAir });
     expect(l.text).toBe('Standby ready · Scorebug timed message not exact');
     expect(l.hover.lines[0]).toContain("Scorebug's timed message may differ (it may show again, or be gone).");
     expect(l.hover.lines.join(' ')).not.toContain('behind');
@@ -226,7 +228,7 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
         ],
       },
     });
-    const l = standbyLight(channel(r), { ...ctx, onAir });
+    const l = lightOf(channel(r), { ...ctx, onAir });
     expect(l.text).toBe('Standby ready · 2 not exact');
     expect(l.hover.lines.filter((x) => x.startsWith("Scorebug's own clock"))).toHaveLength(1);
     expect(l.hover.lines.filter((x) => x.startsWith("Ticker's item may differ"))).toHaveLength(1);
@@ -235,7 +237,7 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
 
   it('ready, inexact without GAP-H3 detail: generic text', () => {
     const r = recovery({ standby: { state: 'ready', eligibility: 'ready-inexact', launchFailures: 0 } });
-    const l = standbyLight(channel(r), { ...ctx, onAir });
+    const l = lightOf(channel(r), { ...ctx, onAir });
     expect(l.tone).toBe('warn');
     expect(l.text).toBe('Standby ready · not exact');
   });
@@ -245,7 +247,7 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
       standby: { state: 'rebuilding', eligibility: 'not-ready', launchFailures: 0 },
       lastFailover: { atUtcMs: T0, durationMs: 200, kind: 'warm', reason: '' },
     });
-    const l = standbyLight(channel(r), { ...ctx, onAir });
+    const l = lightOf(channel(r), { ...ctx, onAir });
     expect(l).toMatchObject({ tone: 'warn', text: 'Standby rebuilding…', glyph: '▲' });
     expect(l.hover.lines[0]).toBe(
       `Main switched to its standby at ${time(T0)} and is building a new one. If air fails before it's ready, noPlayout rebuilds air from scratch; the output holds its last frame meanwhile.`,
@@ -253,13 +255,13 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
   });
 
   it('not ready (ready but not eligible) and failed', () => {
-    const nr = standbyLight(channel(recovery({ standby: { state: 'ready', eligibility: 'not-ready', launchFailures: 0 } })), {
+    const nr = lightOf(channel(recovery({ standby: { state: 'ready', eligibility: 'not-ready', launchFailures: 0 } })), {
       ...ctx,
       onAir,
     });
     expect(nr.text).toBe('Standby not ready · restarting it');
     expect(nr.hover.lines[0]).toBe("Main's spare renderer stopped responding, so noPlayout is restarting it.");
-    const f = standbyLight(channel(recovery({ standby: { state: 'failed', eligibility: 'not-ready', launchFailures: 3 } })), {
+    const f = lightOf(channel(recovery({ standby: { state: 'failed', eligibility: 'not-ready', launchFailures: 3 } })), {
       ...ctx,
       onAir,
     });
@@ -269,7 +271,7 @@ describe('Standby light (§2.9 table; m4-wording failed state)', () => {
   });
 
   it('off: grey ring (D-033: unreachable in the product, tests only)', () => {
-    const l = standbyLight(channel(recovery({ standby: { state: 'off', eligibility: 'not-ready', launchFailures: 0 } })), {
+    const l = lightOf(channel(recovery({ standby: { state: 'off', eligibility: 'not-ready', launchFailures: 0 } })), {
       ...ctx,
       onAir,
     });
