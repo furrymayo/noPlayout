@@ -152,7 +152,6 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
       const e = frame.payload as { channels: PlayoutSnapshot['channels'] };
       if (frame.rev > s.revisions.channels) {
         s.revisions.channels = frame.rev;
-        if (s === store) heldStatusFrame(s.generation, Object.keys(e.channels));
         if (s.playout) s.playout.channels = e.channels;
         else hooks.playoutStale();
       }

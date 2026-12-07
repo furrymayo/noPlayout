@@ -1,6 +1,6 @@
 // The HTTP client (ADR 0129 / ADR-C): one `call()` over the `routes.ts` table, the token
 // header, `application/problem+json` → `ApiError {status, title, kind, errors, problem}`,
-// 202 as success with `accepted`, safe reads/idempotent edits retried once on `held`, `busy` handed to the
+// 202 as success with `accepted`, safe reads/guarded field edits retried once on `held`, `busy` handed to the
 // restore-prompt hook. Nothing here matches message text: behaviour follows `kind` and status.
 
 import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
@@ -132,6 +132,7 @@ export function configureApi(partial: Partial<ApiConfig>): void {
 /** Tests: back to the defaults. */
 export function resetApi(): void {
   config = defaults();
+  pendingDataPatches.clear();
 }
 
 export interface CallOptions {
@@ -277,8 +278,24 @@ async function parseBody(res: Response): Promise<unknown> {
   return text.length ? text : null;
 }
 
+// Markers live only while a patch is pending. A newer completed patch removes its marker,
+// which still makes an older held patch stale (its marker no longer matches).
+const pendingDataPatches = new Map<string, symbol>();
+
 /** One request on a `routes.ts` key. Throws `ApiError`; never a bare `TypeError`. */
 export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions = {}): Promise<ApiResponse<T>> {
+  const fields = key === 'itemPatchData' && opts.body && typeof opts.body === 'object' && !isFormData(opts.body)
+    ? Object.keys(opts.body).map(field => JSON.stringify([opts.params?.itemId, field])) : [];
+  const marker = Symbol();
+  for (const field of fields) pendingDataPatches.set(field, marker);
+  try {
+    return await request<T>(key, opts, () => fields.every(field => pendingDataPatches.get(field) === marker));
+  } finally {
+    for (const field of fields) if (pendingDataPatches.get(field) === marker) pendingDataPatches.delete(field);
+  }
+}
+
+async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent: () => boolean): Promise<ApiResponse<T>> {
   const generation = config.generation();
   const channel = TRANSPORT_ROUTES.has(key) ? heldChannel(key, opts) : null;
   if (TRANSPORT_ROUTES.has(key)) clearHeldStatus();
@@ -334,6 +351,7 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
   } else if (problem.kind === 'held' && canRetryHeld(key) && opts.retryHeld !== false) {
     await config.sleep((problem.retryAfter ?? 1) * 1000);
     ensureCurrent();
+    if (!patchCurrent()) throw problem;
     return call<T>(key, { ...opts, retryHeld: false });
   }
   if (problem.kind === 'busy') {

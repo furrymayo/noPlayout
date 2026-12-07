@@ -76,12 +76,17 @@ Transport/cue operations (TAKE, TAKE & ADVANCE, NEXT STEP, OUT, CLEAR*, item cue
 Take-ID cue/take/next/out), custom actions (item and Take ID), undo and redo never
 automatically retry a `held` refusal, including when a caller requests retry. The engine
 title appears once in transport status, not in an additional toast; no delayed operation
-remains. The retry allow-list is GET routes plus `itemPatchData` (idempotent field
-assignments); every other route is denied retries by default and keeps its normal refusal
-display. This supersedes the unconditional retry in Decision 4 above.
-The held transport title clears on the next accepted settings frame (complete status),
-the next accepted channels frame covering its captured target channel, or after five
-seconds, whichever is first. A new refusal restarts that timeout; no command is retained.
+remains. The retry allow-list is GET routes plus `itemPatchData` (field assignments);
+every other route is denied retries by default and keeps its normal refusal display.
+An `itemPatchData` held retry is skipped, returning the held problem, if a newer patch
+for any of the same item's fields has been sent since, even if the newer patch has
+already completed. Unrelated items/fields retain their one retry. Assignment alone
+is not idempotent with respect to intervening edits. This supersedes the unconditional
+retry in Decision 4 above.
+The held transport title clears on the next accepted settings-commit frame or after
+five seconds, whichever is first. Channels frames always carry the full map and may
+arrive during an apply (including a renderer restart), so they never end a hold.
+A new refusal restarts that timeout; no command is retained.
 Regression tests: `lib/ui-fix-held.test.ts`, `lib/ui-fix-rereview.test.ts`, the mounted
 custom-action tests and `lib/ui-fix-keys.mount.test.ts`.
 
@@ -93,8 +98,14 @@ enters that state only if the failed request actually sent a current credential.
 socket failures never trigger a probe without a credential in that upgrade. The top bar
 uses the marked access-key wording. After three failed event upgrades, one bounded
 authenticated settings GET distinguishes a 401 from an unavailable engine; while
-`tokenRequired`, it repeats every third failure. An unreachable probe or current HTTP
-failure clears the credential-only diagnosis and reports unreachable through IPC polls.
+`tokenRequired` or unreachable diagnosed by a probe/current HTTP failure, it repeats
+every third failure. An unreachable probe or current HTTP failure clears the
+credential-only diagnosis and reports unreachable through IPC polls.
+Only running/tokenRequired are demoted by socket failures: starting, stopped and
+attached-without-a-token remain authoritative shell states.
+Rundown refetch invalidations survive an outage with retry delays of 250 ms, doubling
+to a 5 s cap while the event link is down. Recovery wakes pending work immediately and
+resets the delay to 250 ms; successful GETs alone do not establish link readiness.
 A GET never establishes readiness; authenticated event state restores it. Credentials
 changing explicitly reconnect the socket and re-arm classification.
 A token-only change reconnects events and both monitor sockets without clearing

@@ -276,6 +276,64 @@ async fn cold_restore_keeps_take_order_when_a_preload_is_taken_after_a_direct_lo
     rig.handle.shutdown().await;
 }
 
+// Adopted from review_take_seq_probe2.rs: a later direct PlayAction must not reorder its load.
+#[tokio::test(flavor = "multi_thread")]
+async fn cold_restore_keeps_direct_load_order_when_played_after_a_rundown_take() {
+    let dir = temp_dir("restore-direct-load-order");
+    let rig = Rig::start(RigOptions {
+        dir: Some(dir.clone()),
+        ..RigOptions::default()
+    })
+    .await;
+    let a = rig.add("A", &hash('a'), "1", 1, json!({})).await;
+    rig.handle
+        .instance_load("1", 5, &hash('c'), None)
+        .await
+        .unwrap();
+    rig.settle().await;
+    rig.handle
+        .take(Selector::Item { item_id: a })
+        .await
+        .unwrap();
+    rig.settle().await;
+    rig.handle
+        .instance_play("1", 5, None, None, false, None)
+        .await
+        .unwrap();
+    rig.settle().await;
+    let seq = |snapshot: &PlayoutSnapshot, layer| {
+        snapshot.channels["1"]
+            .on_air
+            .iter()
+            .find(|i| i.layer == layer)
+            .unwrap()
+            .take_seq
+    };
+    let live = rig.handle.snapshot().await.unwrap();
+    assert!(seq(&live, 1) > seq(&live, 5));
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    rig.handle.shutdown().await;
+    std::mem::forget(rig);
+    let rig = Rig::start(RigOptions {
+        dir: Some(dir),
+        ..RigOptions::default()
+    })
+    .await;
+    rig.handle.restore(true).await.unwrap();
+    rig.settle().await;
+    let restored = rig.handle.snapshot().await.unwrap();
+    assert_eq!(
+        seq(&live, 1) > seq(&live, 5),
+        seq(&restored, 1) > seq(&restored, 5),
+        "restore keeps live order"
+    );
+    rig.handle.out(None).await.unwrap();
+    rig.settle().await;
+    assert!(rig.wait_gone("1", 1).await, "default OUT still targets A");
+    assert!(rig.on_layer("1", 5).await.is_some());
+    rig.handle.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn decline_starts_clear_and_the_journal_reads_empty_afterwards() {
     let dir = temp_dir("decline");

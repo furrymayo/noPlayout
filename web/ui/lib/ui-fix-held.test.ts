@@ -40,17 +40,20 @@ it.each<CallableRouteKey>(['itemAction', 'takeidAction', 'rundownUndo', 'rundown
   report(error);
   expect(transportStatus.title).toBe('Settings are being applied.'); expect(ui.toasts).toHaveLength(0);
 });
-it.each(['settings', 'channels'] as const)('the next %s frame for the held channel clears its title', async kind => {
+it('settings commit clears the held title; full-map channels frames do not', async () => {
   resetStore();
   const epoch = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   applyFrame({ epoch, rev: 1, kind: 'heartbeat', payload: {} });
   configureApi({ origin: () => 'http://localhost', generation: () => store.generation, fetch: vi.fn(async () => held()) });
   await call('rundownOut', { body: { selector: { by: 'layer', channel: '1', layer: 1 } } }).catch(() => null);
   expect(transportStatus.title).not.toBeNull();
-  applyFrame({ epoch, rev: 2, kind: 'channels', payload: { channels: { '2': { renderer: 'active', onAir: [] } } } });
+  const channels = { '1': { renderer: 'active', onAir: [] }, '2': { renderer: 'active', onAir: [] } };
+  applyFrame({ epoch, rev: 2, kind: 'channels', payload: { channels } });
   expect(transportStatus.title).not.toBeNull();
-  applyFrame({ epoch, rev: 1, kind: 'channels', payload: { channels: { '1': { renderer: 'active', onAir: [] } } } });
+  applyFrame({ epoch, rev: 1, kind: 'channels', payload: { channels } });
   expect(transportStatus.title).not.toBeNull(); // an older frame cannot end this hold
-  applyFrame({ epoch, rev: 3, kind, payload: kind === 'channels' ? { channels: { '1': { renderer: 'active', onAir: [] } } } : { rev: 1, status: {} } });
+  applyFrame({ epoch, rev: 3, kind: 'channels', payload: { channels: { ...channels, '1': { renderer: 'restarting', onAir: [] } } } });
+  expect(transportStatus.title).not.toBeNull(); // even target-channel changes can happen mid-apply
+  applyFrame({ epoch, rev: 4, kind: 'settings', payload: { rev: 1, status: {} } });
   expect(transportStatus.title).toBeNull();
 });
