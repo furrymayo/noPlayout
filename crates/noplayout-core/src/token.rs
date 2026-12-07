@@ -15,7 +15,6 @@
 //! The token never reaches logs, HTTP Health or diagnostics. The app shell may pass it
 //! through in-process `engine_status` IPC to its own webview (common-ui item 4 correction).
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
@@ -65,7 +64,7 @@ impl LaunchToken {
             }
             Err(e) => {
                 if e.kind() == std::io::ErrorKind::NotFound {
-                    tracing::info!(path = %path.display(), "no launch token yet; creating one");
+                    tracing::warn!(path = %path.display(), "no launch token yet; creating one");
                 } else {
                     tracing::warn!(path = %path.display(), reason = %e, "the launch token file is unusable; creating a new token");
                 }
@@ -138,38 +137,18 @@ pub fn read(data_dir: &Path) -> std::io::Result<String> {
     Ok(token.to_owned())
 }
 
-/// Temp file (0600 on unix) + fsync + rename over `path`; the temp is removed on any failure.
+/// Temp file (0600 on Unix) + fsync + platform replacement, through the one engine writer.
 fn write_atomic(path: &Path, token: &str) -> std::io::Result<()> {
-    let tmp = path.with_file_name(format!(
-        "{TOKEN_FILE}.tmp-{}-{}",
-        std::process::id(),
-        &crate::new_token()[20..]
-    ));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let result = (|| {
-        let mut file = options.open(&tmp)?;
-        file.write_all(token.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, path)?;
-        if let Some(dir) = path.parent()
-            && let Ok(d) = std::fs::File::open(dir)
-        {
-            // Best effort: the rename's durability.
-            let _ = d.sync_all();
+    match crate::settings::fs::atomic_write(&crate::settings::fs::RealFs, path, token.as_bytes()) {
+        Ok(()) => Ok(()),
+        Err(e) if e.committed => {
+            // The replacement already happened: keep memory consistent with the file. Do
+            // not leave a credential nobody can present just because directory sync failed.
+            tracing::warn!(error = %e.source, "launch token saved but directory sync was not confirmed");
+            Ok(())
         }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        Err(e) => Err(e.source),
     }
-    result
 }
 
 /// Unix: a token file readable by others is tightened to 0600 (warn); elsewhere nothing.
@@ -179,8 +158,8 @@ fn tighten(path: &Path) {
         use std::os::unix::fs::PermissionsExt;
         if let Ok(meta) = std::fs::metadata(path) {
             let mode = meta.permissions().mode() & 0o777;
-            if mode & !0o600 != 0 {
-                tracing::warn!(path = %path.display(), mode = format!("{mode:o}"), "the launch token file was readable by others; tightened to 0600");
+            if mode != 0o600 {
+                tracing::warn!(path = %path.display(), mode = format!("{mode:o}"), "the launch token file had nonstandard permissions; tightened to 0600");
                 if let Err(e) =
                     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
                 {
@@ -235,11 +214,13 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-            let again = LaunchToken::persistent(&dir).unwrap();
-            assert_eq!(again.current().as_deref(), Some(token.as_str()));
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600, "{mode:o}");
+            for mode in [0o644, 0o400] {
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+                let again = LaunchToken::persistent(&dir).unwrap();
+                assert_eq!(again.current().as_deref(), Some(token.as_str()));
+                let repaired = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(repaired, 0o600, "{mode:o} repaired to {repaired:o}");
+            }
         }
         // Empty or malformed: a new token, and the file now holds it.
         for bad in ["", "   \n", "two words", "\u{e9}t\u{e9}"] {

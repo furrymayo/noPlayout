@@ -1191,7 +1191,8 @@ pub async fn shows_rename(
 /// is returned here once: `{token}`. Rotations serialize. Every controller needs the new token.
 #[utoipa::path(post, path = "/api/v1/token/rotate", tag = "token",
     responses((status = 200, description = "`{token}`, the new launch token", body = Object),
-        (status = 403, description = "not loopback, or not the current token", body = ApiProblem),
+        (status = 401, description = "missing or obsolete launch token", body = ApiProblem),
+        (status = 403, description = "not loopback", body = ApiProblem),
         (status = 409, description = "the token comes from the environment and cannot be rotated", body = ApiProblem),
         (status = 500, body = ApiProblem)))]
 pub async fn token_rotate(
@@ -1200,6 +1201,11 @@ pub async fn token_rotate(
     headers: axum::http::HeaderMap,
 ) -> ApiResult<Json<Value>> {
     if let Err((status, _)) = super::authorize(&state, peer, &headers) {
+        let status = if peer.ip().is_loopback() {
+            StatusCode::UNAUTHORIZED
+        } else {
+            status
+        };
         return Err(ApiProblem::new(status, wording::TOKEN_REQUIRED));
     }
     match state.token.rotate().await {

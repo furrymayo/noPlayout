@@ -2718,6 +2718,16 @@
             },
             "description": "`{token}`, the new launch token"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "missing or obsolete launch token"
+          },
           "403": {
             "content": {
               "application/json": {
@@ -2726,7 +2736,7 @@
                 }
               }
             },
-            "description": "not loopback, or not the current token"
+            "description": "not loopback"
           },
           "409": {
             "content": {
@@ -2760,28 +2770,22 @@
         "parameters": [
           {
             "description": "The last revision the client saw; anything else than the current one gets a snapshot first.",
-            "in": "path",
+            "in": "query",
             "name": "since",
-            "required": true,
+            "required": false,
             "schema": {
               "format": "int64",
               "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
+              "type": "integer"
             }
           },
           {
             "description": "The access token (browser WebSockets cannot set headers), checked by the gate.",
-            "in": "path",
+            "in": "query",
             "name": "token",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           }
         ],

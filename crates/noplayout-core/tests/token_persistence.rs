@@ -3,7 +3,9 @@
 //! as the renderer and the output: `Hello`, `Pong`, the configure acknowledgement; no CEF, no
 //! NDI). The second run reads the same token; `POST /api/v1/token/rotate` switches it; the old
 //! token is refused from then on; the token never shows in Health, the diagnostics bundle or
-//! the engine's logs.
+//! the engine's logs. The shell-wrapper fake child harness is Unix-only; token unit tests
+//! remain cross-platform.
+#![cfg(unix)]
 use noplayout_core::{children, client, paths, settings::Settings, token};
 use serde_json::Value;
 use std::{
@@ -279,7 +281,7 @@ async fn relaunch_keeps_the_token_rotation_switches_it_and_it_never_leaks() {
         &[(noplayout_core::TOKEN_HEADER, "wrong")],
     )
     .await;
-    assert_eq!(status, 403);
+    assert_eq!(status, 401);
     let (status, body) = request(
         second.port,
         "POST",
@@ -302,7 +304,7 @@ async fn relaunch_keeps_the_token_rotation_switches_it_and_it_never_leaks() {
         &[(h[0].0, &h[0].1)],
     )
     .await;
-    assert_eq!(status, 403, "the old token is refused from the rotation on");
+    assert_eq!(status, 401, "the old token is refused from the rotation on");
     let monitor = |t: &str| {
         format!(
             "ws://127.0.0.1:{}/ws/monitor/1/program?token={t}",

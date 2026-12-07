@@ -188,7 +188,7 @@ allow-list. **Launch token is persistent (D-054 a):** `<data>/engine.token`, cre
 on every start, rotated only by `POST /api/v1/token/rotate`; `NOPLAYOUT_UI_TOKEN` stays a harness
 override. **Removing an on-air channel no longer asks (D-054 b);** a format/mode restart still returns
 428. App: the engine is spawned without `--port` and found through `engine.holder`; exit code 3
-attaches (shell implementation pending at the predecessor WIP checkpoint); `engine_status` keeps
+attaches; `engine_status` keeps
 `token` in webview IPC and adds `dataDir` / `tokenPath` (common-ui item 4 correction);
 `lan_addresses`, `open_external`, `reveal_path`, `copy_text`, `open_window`; CSP `http://127.0.0.1:*`.
 Deliberate limits: `TODO(M6)` Backups list/restore (Storage shows the last-good time only, GAP-E8);
@@ -196,7 +196,17 @@ Deliberate limits: `TODO(M6)` Backups list/restore (Storage shows the last-good 
 (the host bus keeps no discard/overdue state); `TODO(M5)` the program monitor's ⋯ menu (background
 views, PNG still; GAP-M1/M2). The existing M2 UI's monitor tile keeps reading `engine_status.token`.
 `cargo deny check` reports RUSTSEC-2026-0649/0650 (serde_json 1.0.154, a pinned dependency; the bump is a
-separate PR).
+separate PR). Events v2 adds a process `epoch` on Health and every event frame, full revisioned
+`channels` updates (the snapshot's channel-ID-keyed object, not an array; ADR 0137 contract note),
+and a heartbeat after five seconds without an outbound frame. Live socket and fake-page tests
+cover renderer Result commits, OUT disposal, OGraf loads, cue cleanup, restore and channel life.
+Native check: `cargo xtask run` on a clean profile used settings (not harness mode); killing only
+the app left the engine running; relaunch kept its PID, show, on-air/cued state and token, and the
+monitor upgraded with 101. This was an empty-show shell/attachment probe, not a visual or timing
+acceptance: the first probe saw renderer readiness change during headless K3a recovery; the repeat
+passed the attachment assertions. Real UI pixels, OS bridge interactions and live-show reattach
+still need human acceptance. The optional app Windows cross-check could not run its resource
+build (`llvm-rc` missing on the Mac); the required core Windows clippy check passes.
 
 Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
 acceptance runs are later packages. I1 does not complete M4.

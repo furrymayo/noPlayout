@@ -55,7 +55,8 @@ keep working, and that rotation is an explicit user action.
    Any other origin gets no CORS header at all. No crate, feature or pin changed.
 6. **App shell commands (GAP-A2…A6)** in `crates/noplayout-app`: `lan_addresses` (non-loopback,
    non-link-local IPv4 of the interfaces, through the pinned `sysinfo`); `open_external(url)`
-   with the allow-list `https://ndi.<tld>` / `https://www.ndi.<tld>`, `https://ograf.ebu.io`
+   with the explicit HTTPS allow-list `ndi.link`, `ndi.video`, `www.ndi.video`, `ograf.ebu.io`
+   (default HTTPS port only; no embedded username/password),
    and the engine's own `http://127.0.0.1:<port>` origin (`/api/docs`); `open_ndi_link` kept as
    its M2 alias; `reveal_path(path)` for paths that canonicalise under the data directory only
    (`open -R` / `explorer /select,` / `xdg-open`); `copy_text(text)` through `pbcopy` / `clip` /
@@ -67,7 +68,11 @@ keep working, and that rotation is an explicit user action.
 
 - `engine_status.token` is retained (common-ui item 4 correction, 2026-12-07 10:05); the shell
   adds `dataDir` and `tokenPath`. No separate `engine_token` command is needed.
-- Shell implementation and pure-part tests are pending at the predecessor WIP checkpoint.
+- Shell commands and their pure-part tests are implemented; native visual confirmation remains
+  a separate acceptance check.
+- `token` and `tokenPath` stay in `engine_status` IPC. The app rereads the key after rotation
+  and polls Health with it, including when the saved API requires a separate access token.
+  The current holder port is reread after a Settings port change.
 - `POST /api/v1/token/rotate` is new (not in the plan).
 
 ## Consequences
@@ -82,7 +87,7 @@ keep working, and that rotation is an explicit user action.
 - Tests: `token::tests` (create once, reuse, 0600, tighten, malformed → new, rotation
   serializes), `tests/token_persistence.rs` (a real `noplayout-engine` on fake children:
   relaunch keeps the token; rotation → old 403 on the internal route and the monitor socket,
-  new 101/200; never in Health, the bundle or the logs), `http/rebind.rs` and
+  new 101/200; rotation old key 401; never in Health, the bundle or the logs), `http/rebind.rs` and
   `http/api_tests/gate.rs` (dev origin exact; preflight 204 before the token check; echo and
   exposed headers for app origins only), `noplayout-app` unit tests (holder-line parsing,
   link allow-list, reveal path check, window routes, LAN filter).

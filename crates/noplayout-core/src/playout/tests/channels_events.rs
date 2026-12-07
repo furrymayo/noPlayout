@@ -225,4 +225,29 @@ async fn channels_event_follows_a_renderer_result_not_just_transport_dispatch() 
         channels_after(&rig, &mut stream, before.rev).await["channels"]["1"]["onAir"][0]["step"],
         0
     );
+    let floor = rig.handle.snapshot().await.unwrap().rev;
+    let next = rig
+        .handle
+        .instance_play("1", 3, Some(1), None, false, None)
+        .await
+        .unwrap();
+    let mut stream = rig.handle.subscribe();
+    // OGraf signals its end by omitting currentStep, independently of stepCount.
+    page.send(HostUp::Result(PageResult {
+        seq: next.dispatched.seq,
+        instance_id: next.dispatched.instance_id,
+        generation: next.dispatched.generation,
+        status_code: 200,
+        status_message: None,
+        current_step: None,
+        payload: None,
+        replay: false,
+    }))
+    .await;
+    next.result.await.unwrap();
+    rig.settle().await;
+    assert_eq!(
+        channels_after(&rig, &mut stream, floor).await["channels"]["1"]["onAir"][0]["atEnd"],
+        true
+    );
 }

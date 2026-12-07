@@ -99,6 +99,7 @@ pub struct EventFrame {
 }
 
 #[derive(Debug, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct SinceQuery {
     /// The last revision the client saw; anything else than the current one gets a snapshot first.
     pub since: Option<u64>,
