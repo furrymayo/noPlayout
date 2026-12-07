@@ -145,7 +145,9 @@ was filled and where the shape differs from the plan.
 
 - Every on-air entry has `takeSeq: u64`, a process-wide monotonic order assigned by the
   playout actor after accepting TAKE/direct-load dispatches. Restore assigns new sequences
-  in restore order. Retakes get a new sequence; step/results preserve it; disposing an
+  in each channel's first PlayAction journal order, falling back to load_seq for load-only
+  records (re-review F5). Cue-time preload order therefore cannot change the default OUT or
+  NEXT STEP target after a crash. Retakes get a new sequence; step/results preserve it; disposing an
   instance removes it without resetting the counter. Snapshot and `channels` frames carry
   the same value under the existing epoch/revision rules. The live OpenAPI playout response
   and generated TypeScript wire fixture expose the field.

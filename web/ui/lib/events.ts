@@ -27,9 +27,9 @@ export interface EventsOptions {
   onLink: (state: LinkState, reason: LinkReason) => void;
   /** `new WebSocket(url)` by default. */
   connect?: (url: string) => SocketLike;
-  /** After three opaque upgrade failures, one bounded authenticated read classifies 401.
-   * A successful GET never establishes event readiness. */
-  probeAuth?: () => Promise<'tokenRequired' | 'unknown'>;
+  /** After three opaque upgrade failures, a bounded authenticated read classifies 401.
+   * Repeat every third failure while tokenRequired. A GET never establishes readiness. */
+  probeAuth?: () => Promise<'tokenRequired' | 'unreachable' | 'unknown'>;
 }
 
 export class EventsClient {
@@ -39,6 +39,8 @@ export class EventsClient {
   private everOpened = false;
   private failedUpgrades = 0;
   private tokenRequired = false;
+  private unreachable = false;
+  private credentialSent = false;
   private epoch: string | null = null;
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,8 +73,23 @@ export class EventsClient {
     if (this.stopped) return;
     this.failedUpgrades = 0;
     this.tokenRequired = false;
+    this.unreachable = false;
     this.teardown();
     this.open();
+  }
+
+  /** Keep opaque upgrade failures consistent with a current authenticated HTTP 401. */
+  noteTokenRequired(): void {
+    this.tokenRequired = true;
+    this.unreachable = false;
+  }
+
+  /** A current HTTP failure disproves a previously diagnosed credential-only failure. */
+  noteUnreachable(): void {
+    if (this.stopped) return;
+    this.tokenRequired = false;
+    this.unreachable = true;
+    this.opts.onLink('connecting', 'unreachable');
   }
 
   private open(): void {
@@ -83,9 +100,10 @@ export class EventsClient {
       this.scheduleRetry();
       return;
     }
+    this.credentialSent = !!new URL(url).searchParams.get('token');
     const generation = ++this.generation;
     this.opened = false;
-    this.opts.onLink('connecting', this.tokenRequired ? 'tokenRequired' : 'ok');
+    this.opts.onLink('connecting', this.tokenRequired ? 'tokenRequired' : this.unreachable ? 'unreachable' : 'ok');
     let socket: SocketLike;
     try {
       socket = (this.opts.connect ?? defaultConnect)(url);
@@ -100,6 +118,7 @@ export class EventsClient {
       this.everOpened = true;
       this.failedUpgrades = 0;
       this.tokenRequired = false;
+      this.unreachable = false;
       this.opts.onLink('live', 'ok');
       this.armStale();
     };
@@ -107,6 +126,8 @@ export class EventsClient {
       if (generation !== this.generation) return;
       const frame = parseFrame(ev.data);
       if (!frame) return;
+      this.tokenRequired = false;
+      this.unreachable = false;
       this.armStale();
       if (frame.epoch !== this.epoch) {
         this.epoch = frame.epoch;
@@ -140,19 +161,21 @@ export class EventsClient {
     };
   }
 
-  /** Browser upgrade status is opaque; classify only authorization via one GET, never readiness. */
+  /** Browser upgrade status is opaque; authenticated GETs classify failures, never readiness. */
   private failed(): void {
     if (this.stopped) return;
     this.failedUpgrades += 1;
-    this.opts.onLink('connecting', this.tokenRequired ? 'tokenRequired' : this.everOpened ? 'unreachable' : 'starting');
-    if (this.failedUpgrades === 3 && this.opts.probeAuth) {
+    this.opts.onLink('connecting', this.tokenRequired ? 'tokenRequired' : this.unreachable || this.everOpened ? 'unreachable' : 'starting');
+    if (this.credentialSent && this.opts.probeAuth &&
+        (this.failedUpgrades === 3 || (this.tokenRequired && this.failedUpgrades % 3 === 0))) {
       const generation = this.generation;
       void this.opts.probeAuth().catch(() => 'unknown' as const).then(reason => {
         if (this.stopped || generation !== this.generation) return;
         if (reason === 'tokenRequired') {
           this.tokenRequired = true;
+          this.unreachable = false;
           this.opts.onLink('connecting', 'tokenRequired');
-        }
+        } else if (reason === 'unreachable') this.noteUnreachable();
         this.scheduleRetry();
       });
     } else this.scheduleRetry();

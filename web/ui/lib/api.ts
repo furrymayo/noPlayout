@@ -1,19 +1,41 @@
 // The HTTP client (ADR 0129 / ADR-C): one `call()` over the `routes.ts` table, the token
 // header, `application/problem+json` → `ApiError {status, title, kind, errors, problem}`,
-// 202 as success with `accepted`, `held` retried once after `Retry-After`, `busy` handed to the
+// 202 as success with `accepted`, safe reads/idempotent edits retried once on `held`, `busy` handed to the
 // restore-prompt hook. Nothing here matches message text: behaviour follows `kind` and status.
 
 import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
 import type { ErrorKind, FieldError } from './types.ts';
 import { errors as W } from '../wording/errors.ts';
-import { transportStatus } from './transport-status.svelte.ts';
+import { clearHeldStatus, showHeldStatus } from './transport-status.svelte.ts';
+import { store } from './store.svelte.ts';
+import type { SelectorBody } from './types.ts';
 
-/** Transport/cue operations are never replayed automatically, even on `held` (D4). */
+/** Playout actions share the one held-refusal line, without a second toast (D4/F2). */
 export const TRANSPORT_ROUTES: ReadonlySet<string> = new Set<CallableRouteKey>([
   'rundownTake', 'rundownTakeAndAdvance', 'rundownNextStep', 'rundownOut',
   'rundownClearLayer', 'rundownClearAll', 'itemCue', 'takeidCue', 'takeidTake',
-  'takeidOut', 'takeidNextStep',
+  'takeidOut', 'takeidNextStep', 'itemAction', 'takeidAction', 'rundownUndo', 'rundownRedo',
 ]);
+
+/** Deny by default: new action routes cannot acquire an automatic replay by accident. */
+const IDEMPOTENT_HELD_ROUTES: ReadonlySet<CallableRouteKey> = new Set(['itemPatchData']);
+function canRetryHeld(key: CallableRouteKey): boolean {
+  return routeTemplate(key).method === 'GET' || IDEMPOTENT_HELD_ROUTES.has(key);
+}
+
+/** Capture the operation's channel before selection or item targets can change. */
+function heldChannel(key: CallableRouteKey, opts: CallOptions): string | null {
+  if (key === 'rundownClearAll' || key === 'rundownUndo' || key === 'rundownRedo' || key === 'rundownEdit') return null;
+  const body = opts.body as (SelectorBody & { channel?: string }) | undefined;
+  const selector = body?.selector;
+  if (selector && (selector.by === 'channel' || selector.by === 'layer')) return selector.channel;
+  if (body?.channel) return body.channel;
+  const itemId = opts.params?.itemId ?? (selector?.by === 'item' ? selector.itemId : undefined);
+  const takeId = opts.params?.n ?? (selector?.by === 'takeId' ? selector.takeId : undefined);
+  const item = store.document?.items.find(i => itemId !== undefined ? i.id === itemId :
+    takeId !== undefined ? i.takeId === takeId : i.id === store.playout?.selected);
+  return item?.target.channelId ?? null;
+}
 
 /** `PlayoutError.kind` plus what the client sees without a problem body. */
 export type ProblemKind =
@@ -81,6 +103,8 @@ export interface ApiConfig {
   onBusy: (e: ApiError) => void;
   /** 401: the session displays the access-key state, not an error toast per request. */
   onTokenRequired: () => void;
+  /** A current HTTP request failed to reach the engine. */
+  onUnreachable: () => void;
   /** Session/process generation; late responses and held retries cannot cross it. */
   generation: () => number;
   fetch: typeof fetch;
@@ -94,6 +118,7 @@ const defaults = (): ApiConfig => ({
   generation: () => 0,
   onBusy: () => {},
   onTokenRequired: () => {},
+  onUnreachable: () => {},
   fetch: (...args) => globalThis.fetch(...args),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 });
@@ -117,7 +142,7 @@ export interface CallOptions {
   /** Settings: `If-Match: "<rev>"`. */
   ifMatch?: number | string;
   signal?: AbortSignal;
-  /** `held` → one retry after `Retry-After` (default on). */
+  /** Safe reads / explicitly idempotent edits only: one held retry (default on). */
   retryHeld?: boolean;
 }
 
@@ -255,10 +280,8 @@ async function parseBody(res: Response): Promise<unknown> {
 /** One request on a `routes.ts` key. Throws `ApiError`; never a bare `TypeError`. */
 export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions = {}): Promise<ApiResponse<T>> {
   const generation = config.generation();
-  if (TRANSPORT_ROUTES.has(key)) {
-    transportStatus.title = null;
-    transportStatus.generation = generation;
-  }
+  const channel = TRANSPORT_ROUTES.has(key) ? heldChannel(key, opts) : null;
+  if (TRANSPORT_ROUTES.has(key)) clearHeldStatus();
   const ensureCurrent = () => {
     if (generation !== config.generation())
       throw new ApiError({ route: key, status: 0, title: W.ENGINE_STARTING, kind: 'stale' });
@@ -270,6 +293,9 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
   const { method } = routeTemplate(key);
   const url = routeUrl(origin, key, opts.params, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', ...authHeaders() };
+  const credentialCurrent = () => headers['x-noplayout-token'] === authHeaders()['x-noplayout-token'] &&
+    headers.authorization === authHeaders().authorization;
+  const credentialSent = !!(headers['x-noplayout-token'] || headers.authorization);
   let body: BodyInit | undefined;
   if (opts.body !== undefined) {
     if (isFormData(opts.body)) {
@@ -287,6 +313,8 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
     res = await config.fetch(url, { method, headers, body, signal: opts.signal });
   } catch (e) {
     if (opts.signal?.aborted) throw e;
+    ensureCurrent();
+    if (credentialCurrent()) config.onUnreachable();
     throw new ApiError({ route: key, status: 0, title: W.ENGINE_NOT_ANSWERING, kind: 'unreachable' });
   }
   const parsed = await parseBody(res);
@@ -300,13 +328,10 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
     };
   }
   const problem = problemFromResponse(key, res.status, res.headers, parsed);
-  if (problem.kind === 'tokenRequired' &&
-      headers['x-noplayout-token'] === authHeaders()['x-noplayout-token'] &&
-      headers.authorization === authHeaders().authorization) config.onTokenRequired();
+  if (problem.kind === 'tokenRequired' && credentialSent && credentialCurrent()) config.onTokenRequired();
   if (problem.kind === 'held' && TRANSPORT_ROUTES.has(key)) {
-    transportStatus.title = problem.title;
-    transportStatus.generation = generation;
-  } else if (problem.kind === 'held' && opts.retryHeld !== false) {
+    showHeldStatus(problem.title, generation, channel);
+  } else if (problem.kind === 'held' && canRetryHeld(key) && opts.retryHeld !== false) {
     await config.sleep((problem.retryAfter ?? 1) * 1000);
     ensureCurrent();
     return call<T>(key, { ...opts, retryHeld: false });

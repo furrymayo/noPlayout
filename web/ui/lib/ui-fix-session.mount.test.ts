@@ -55,14 +55,46 @@ it('D14 an HTTP 401 maps to tokenRequired and polling does not erase the state',
   mounts.push(mount(TopBar, { target: document.body })); flushSync();
   expect(document.querySelector('[data-testid="engine-line"]')?.textContent).toBe('Access key changed. Open Settings › Remote to use the new key.');
 });
-it('D14 three failed upgrades do one authenticated GET; 401 is not reported as down', async () => {
+it('D14 probes every third failed upgrade while tokenRequired and detects a later outage', async () => {
   const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
     expect(new Headers(init?.headers).has('x-noplayout-token')).toBe(true); return json({}, 401);
   }); configureApi({ fetch }); stop = startSession(); await settle();
   for (let n = 0; n < 3; n++) { events().at(-1)!.onclose?.(); await vi.advanceTimersByTimeAsync(n < 2 ? 1000 : 0); }
   await settle(); expect(fetch).toHaveBeenCalledTimes(1); expect(store.engine.state).toBe('tokenRequired');
   for (let n = 0; n < 3; n++) { await vi.advanceTimersByTimeAsync(1000); events().at(-1)!.onclose?.(); }
-  expect(fetch).toHaveBeenCalledTimes(1); expect(store.engine.state).toBe('tokenRequired');
+  await settle(); expect(fetch).toHaveBeenCalledTimes(2); expect(store.engine.state).toBe('tokenRequired');
+  fetch.mockImplementation(async () => { throw new TypeError('connection refused'); });
+  for (let n = 0; n < 3; n++) { await vi.advanceTimersByTimeAsync(1000); events().at(-1)!.onclose?.(); }
+  await settle(); expect(fetch).toHaveBeenCalledTimes(3); expect(store.engine.state).toBe('unreachable');
+  await vi.advanceTimersByTimeAsync(1000); expect(store.engine.state).toBe('unreachable');
+});
+it('an HTTP 401 stays tokenRequired through opaque upgrades until HTTP proves an outage', async () => {
+  await live();
+  const fetch = vi.fn(async () => json({}, 401)); configureApi({ fetch });
+  await call('rundownTake').catch(() => null);
+  events().at(-1)!.onclose?.(); await vi.advanceTimersByTimeAsync(1000);
+  events().at(-1)!.onclose?.(); await settle();
+  expect(store.engine.state).toBe('tokenRequired');
+});
+it('an HTTP unreachable result clears tokenRequired, and an event frame restores running through polling', async () => {
+  const ws = await live(); configureApi({ fetch: vi.fn(async () => json({}, 401)) });
+  await call('rundownTake').catch(() => null);
+  configureApi({ fetch: vi.fn(async () => { throw new TypeError('connection refused'); }) });
+  await expect(call('rundownTake')).rejects.toMatchObject({ kind: 'unreachable' });
+  expect(store.engine.state).toBe('unreachable');
+  ws.onmessage?.({ data: JSON.stringify({ epoch: store.epoch, rev: 6, kind: 'heartbeat', payload: {} }) });
+  await settle(); await vi.advanceTimersByTimeAsync(1000);
+  expect(store.engine.state).toBe('running');
+});
+it('attached with an access credential can probe 401 instead of showing attachedNoToken', async () => {
+  mock.status = { mode: 'attached', port: 8686, health: null, error: null, token: null };
+  store.engine.accessToken = 'SYNTHETIC_ACCESS';
+  const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    expect(new Headers(init?.headers).has('authorization')).toBe(true); return json({}, 401);
+  }); configureApi({ fetch }); stop = startSession(); await settle();
+  expect(store.engine.state).not.toBe('attachedNoToken');
+  for (let n = 0; n < 3; n++) { events().at(-1)!.onclose?.(); await vi.advanceTimersByTimeAsync(n < 2 ? 1000 : 0); }
+  await settle(); expect(fetch).toHaveBeenCalledTimes(1); expect(store.engine.state).toBe('tokenRequired');
 });
 it('merged Mode::Starting takes precedence over stale live slices', async () => {
   await live(); mock.status = { ...mock.status, mode: 'starting' as EngineStatus['mode'] };
@@ -75,4 +107,41 @@ it('merged LAN paths:null hides storage rows, then loopback paths shows them', (
   store.settings.status!.paths = { data: 'synthetic-data', shows: '', library: '', logs: '', backups: '' }; flushSync();
   expect(document.querySelector('.mono')?.textContent).toBe('synthetic-data');
   expect(W.ENGINE_STARTING).toBeTruthy();
+});
+
+// Adopted from Claude's UI-fix re-review PC1–PC3.
+it('PC1 tokenRequired gives way to unreachable when the engine disappears', async () => {
+  await live(); configureApi({ fetch: vi.fn(async () => json({ title: 'Unauthorized' }, 401)) });
+  await call('rundownTake').catch(() => null);
+  mounts.push(mount(TopBar, { target: document.body })); flushSync();
+  expect(store.engine.state).toBe('tokenRequired');
+  configureApi({ fetch: vi.fn(async () => { throw new TypeError('connection refused'); }) });
+  mock.status = { ...mock.status, mode: 'attached', health: null };
+  for (let n = 0; n < 30; n++) { events().at(-1)?.onclose?.(); await vi.advanceTimersByTimeAsync(1000); }
+  await settle();
+  expect(store.engine.state).toBe('unreachable');
+  expect(document.querySelector('[data-testid="engine-line"]')?.textContent).toBe(W.ENGINE_NOT_ANSWERING);
+});
+it('PC2 token rotation racing an epoch change resets once and uses the new credential', async () => {
+  const ws = await live(); const generation = store.generation;
+  store.engine.token = 'SYNTHETIC_B'; mock.status = { ...mock.status, token: 'SYNTHETIC_B' };
+  ws.onclose?.(); await vi.advanceTimersByTimeAsync(1000); await settle();
+  const fresh = events().at(-1)!; fresh.onopen?.();
+  fresh.onmessage?.({ data: JSON.stringify({ epoch: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', rev: 1, kind: 'channels', payload: { channels: { '1': { renderer: 'active', onAir: [] } } } }) });
+  await settle();
+  expect(store.epoch).toBe('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+  expect(store.generation).toBe(generation + 1); expect(store.engine.state).toBe('running');
+  expect(new URL(fresh.url).searchParams.get('token') === mock.status.token).toBe(true);
+});
+it('PC3 attached without either credential never probes or shows access-key-changed', async () => {
+  mock.status = { mode: 'attached', port: 8686, health: null, error: null, token: null };
+  const fetch = vi.fn(async () => json({ title: 'Unauthorized' }, 401)); configureApi({ fetch });
+  stop = startSession(); await settle();
+  for (let n = 0; n < 6; n++) { events().at(-1)!.onclose?.(); await vi.advanceTimersByTimeAsync(1000); }
+  await settle();
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(call('settingsGet')).rejects.toMatchObject({ kind: 'tokenRequired' });
+  await settle(); mounts.push(mount(TopBar, { target: document.body })); flushSync();
+  expect(store.engine.state).toBe('attachedNoToken');
+  expect(document.querySelector('[data-testid="engine-line"]')?.textContent).toBe(W.ENGINE_ATTACHED_NO_TOKEN);
 });

@@ -70,7 +70,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<HotkeyAction, readonly string[]>>
 /** D-007: live even inside a text field. Fixed, not editable (ADR 0115). */
 export const ALTERNATES: Readonly<Record<string, HotkeyAction>> = {
   'Ctrl+Space': 'take',
-  'Ctrl+Shift+Space': 'takeAndAdvance',
+  'Ctrl+Shift+Space': 'nextStep',
 };
 
 /**

@@ -2947,7 +2947,15 @@ impl Actor {
         for i in live {
             by_channel.entry(i.channel.clone()).or_default().push(i);
         }
-        for (channel, instances) in by_channel {
+        for (channel, mut instances) in by_channel {
+            // Cue preloads can precede a later direct load but be TAKEn after it. The first
+            // PlayAction is the instance's take point; older load-only records use load_seq.
+            instances.sort_by_key(|i| {
+                i.journal
+                    .iter()
+                    .find(|(entry, _)| entry.method == crate::hostbus::wire::Method::PlayAction)
+                    .map_or(i.load_seq, |(entry, _)| entry.seq)
+            });
             let running = offer
                 .channels
                 .iter()

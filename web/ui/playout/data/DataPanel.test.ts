@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApi, resetApi } from '../../lib/api.ts';
+import { transportStatus } from '../../lib/transport-status.svelte.ts';
 import { DEFAULT_BINDINGS, install, isFieldElement } from '../../lib/hotkeys.ts';
 import { shellActions } from '../../lib/actions.svelte.ts';
 import { resetStore, store } from '../../lib/store.svelte.ts';
@@ -136,6 +137,15 @@ describe('DataPanel mount and request boundaries', () => {
     seed(); manifests.g1 = { state: 'missing' }; show();
     expect(document.querySelector('[data-testid="graphic-missing"]')?.textContent).toContain('This graphic is no longer in the library.');
     expect(document.querySelector('[data-testid="schema-form"]')).toBeNull();
+  });
+  it('a held custom action shows only the transport refusal and never retries', async () => {
+    seed(true); show();
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ title: 'Main is being changed.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
+    configureApi({ fetch });
+    (document.querySelector('[data-testid="action-startClock"]') as HTMLButtonElement).click();
+    await settle(1500);
+    expect(fetch).toHaveBeenCalledTimes(1); expect(transportStatus.title).toBe('Main is being changed.');
+    expect(transportStatus.channelId).toBe('1'); expect(ui.toasts).toHaveLength(0);
   });
   it('changing selected item closes an open action form so its payload cannot reach another item', async () => {
     seed(true); show(); (document.querySelector('[data-testid="action-setClock"]') as HTMLButtonElement).click(); flushSync();

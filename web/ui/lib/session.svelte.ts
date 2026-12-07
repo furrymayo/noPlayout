@@ -42,8 +42,9 @@ export const linkInfo: { reason: LinkReason } = $state({ reason: 'ok' });
 export function engineStateOf(s: EngineStatus): EngineState {
   if (s.mode === 'none') return 'stopped';
   if (s.mode === 'starting') return 'starting';
+  if (s.mode === 'attached' && !s.token && !store.engine.accessToken) return 'attachedNoToken';
   if (store.engine.state === 'tokenRequired') return 'tokenRequired';
-  if (s.mode === 'attached' && !s.token) return 'attachedNoToken';
+  if (linkInfo.reason === 'unreachable') return 'unreachable';
   // GET health can return 200 before the event upgrade is ready. A live socket and
   // delivered state are the browser/app readiness evidence, not a nullable IPC sample.
   if (store.link === 'live' && (store.health || store.playout)) return 'running';
@@ -138,7 +139,8 @@ export function startSession(): () => void {
   let connectedOrigin: string | null = null;
   let connectedToken: string | null = null;
   const requireToken = () => {
-    if (!stopped) {
+    if (!stopped && (store.engine.token || store.engine.accessToken)) {
+      events.noteTokenRequired();
       store.engine.state = 'tokenRequired';
       linkInfo.reason = 'tokenRequired';
     }
@@ -158,16 +160,25 @@ export function startSession(): () => void {
     accessToken: () => store.engine.accessToken,
     onBusy: (e) => onRestoreNeeded(e),
     onTokenRequired: requireToken,
+    onUnreachable: () => {
+      if (!stopped && store.engine.state === 'tokenRequired') events.noteUnreachable();
+    },
   });
   const events = new EventsClient({
     url: (since) => {
-      const { origin, token, state } = store.engine;
+      const { origin, token, accessToken, state } = store.engine;
       if (!origin || state === 'stopped') return null;
-      return eventsUrl(origin, since, token);
+      return eventsUrl(origin, since, token || accessToken);
     },
     probeAuth: async () => {
+      if (!store.engine.token && !store.engine.accessToken) return 'unknown';
       try { await call('settingsGet', { signal: AbortSignal.timeout(5000), retryHeld: false }); }
-      catch (e) { if (e instanceof ApiError && e.kind === 'tokenRequired') return 'tokenRequired'; }
+      catch (e) {
+        if (e instanceof ApiError && e.kind === 'tokenRequired') return 'tokenRequired';
+        if (e instanceof ApiError && e.kind === 'unreachable') return 'unreachable';
+        // The bounded probe timing out also means HTTP could not reach the engine.
+        if (e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')) return 'unreachable';
+      }
       return 'unknown';
     },
     onFrame: (frame) => {
@@ -175,6 +186,7 @@ export function startSession(): () => void {
       if (newEpoch) resetRefreshers();
       applyFrame(frame, hooks);
       store.link = 'live';
+      linkInfo.reason = 'ok';
       store.engine.state = 'running';
       if (newEpoch && frame.kind !== 'snapshot') hooks.playoutStale();
       if (!store.settings.document) hooks.settingsChanged(0);
@@ -183,6 +195,7 @@ export function startSession(): () => void {
       store.link = state;
       linkInfo.reason = reason;
       if (reason === 'tokenRequired') requireToken();
+      if (reason === 'unreachable' && store.engine.state !== 'attachedNoToken') store.engine.state = 'unreachable';
       if (state !== 'live' && store.engine.state === 'running') store.engine.state = 'unreachable';
     },
   });

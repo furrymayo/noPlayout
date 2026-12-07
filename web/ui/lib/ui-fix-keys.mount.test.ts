@@ -45,7 +45,7 @@ it('P4a inline form elsewhere does not swallow TAKE or OUT', async () => {
   expect(requests.filter(u => u.endsWith('/rundown/take'))).toHaveLength(1);
   expect(requests.filter(u => u.endsWith('/rundown/out'))).toHaveLength(1);
 });
-it.each([[false, 'take'], [true, 'take-and-advance']] as const)('P4b typing-safe alternate in inline form shift=%s', async (shiftKey, route) => {
+it.each([[false, 'take'], [true, 'next-step']] as const)('P4b typing-safe alternate in inline form shift=%s', async (shiftKey, route) => {
   const { input } = inline(); input.focus(); const e = key(input, 'Space', { ctrlKey: true, shiftKey }); await settle();
   expect(e.defaultPrevented).toBe(true); expect(requests.filter(u => u.endsWith(`/rundown/${route}`))).toHaveLength(1);
 });
@@ -72,4 +72,56 @@ it('P5 held transport title appears once in transport status and never retries',
   key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(1500); flushSync();
   expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Main is being changed. Try again in a moment.');
   expect(ui.toasts).toHaveLength(0); vi.useRealTimers();
+});
+
+// Adopted from Claude's UI-fix re-review PB1–PB6; observation probes now assert.
+it('PB1 Space and Escape in a select pause transport', async () => {
+  const select = document.createElement('select'); select.innerHTML = '<option>a</option><option>b</option>'; document.body.append(select); select.focus();
+  key(select, 'Space'); key(select, 'Escape'); await settle();
+  expect(requests.some(u => /rundown\/(?:take|out)$/.test(u))).toBe(false);
+});
+it('PB2 Ctrl+Shift+Space in a plain field is NEXT STEP, not TAKE & ADVANCE', async () => {
+  const input = document.createElement('input'); document.body.append(input); input.focus();
+  key(input, 'Space', { ctrlKey: true, shiftKey: true }); await settle();
+  expect(requests.filter(u => u.endsWith('/rundown/next-step'))).toHaveLength(1);
+  expect(requests.filter(u => u.endsWith('/rundown/take-and-advance'))).toHaveLength(0);
+});
+it('PB3 an older held TAKE arriving after a newer successful OUT still shows its refusal once', async () => {
+  let releaseFirst!: (r: Response) => void;
+  configureApi({ fetch: vi.fn(async url => {
+    const u = String(url); requests.push(u);
+    if (u.endsWith('/rundown/take')) return new Promise<Response>(r => { releaseFirst = r; });
+    return json({});
+  }) });
+  requests.length = 0;
+  key(document.body, 'Space'); await settle(); key(document.body, 'Escape'); await settle();
+  releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409)); await settle();
+  expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Main is being changed. Try again in a moment.');
+  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u))).toHaveLength(2);
+  expect(ui.toasts).toHaveLength(0);
+});
+it('PB4 held title expires at five seconds without retrying the TAKE', async () => {
+  vi.useFakeTimers();
+  try {
+    const fetch = vi.fn(async () => json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
+    configureApi({ fetch }); key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(0); flushSync();
+    await vi.advanceTimersByTimeAsync(4999); flushSync();
+    expect(document.querySelector('[data-testid="transport-status"]')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1); flushSync();
+    expect(document.querySelector('[data-testid="transport-status"]')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+it('PB5 no selection: Esc OUTs the graphic on the shown channel', async () => {
+  await unmount(instance); resetView(); store.playout!.selected = null;
+  store.playout!.channels['1']!.onAir = [{ takeSeq: 7, layer: 4, instanceId: 'api', generation: 1, label: 'API: Ticker', graphicName: 'g', phase: 'loaded', step: 0, stepCount: 1, atEnd: false, journalLen: 0 }];
+  instance = mount(PlayoutWorkspace, { target: document.body }); flushSync(); await settle(); requests.length = 0;
+  (document.activeElement as HTMLElement)?.blur(); key(document.body, 'Escape'); await settle();
+  expect(requests.filter(u => u.endsWith('/rundown/out'))).toHaveLength(1);
+});
+it('PB6 unchanged selection after a generation bump still OUTs the newest graphic', async () => {
+  store.playout!.selected = 'b'; flushSync(); await settle();
+  store.generation += 1; flushSync(); await settle(); requests.length = 0;
+  (document.activeElement as HTMLElement)?.blur(); key(document.body, 'Escape'); await settle();
+  expect(requests.filter(u => u.endsWith('/rundown/out'))).toHaveLength(1);
 });

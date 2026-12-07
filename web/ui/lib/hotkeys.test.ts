@@ -54,7 +54,7 @@ describe('resolve: the chord table in Playout', () => {
     ['ArrowDown', {}, { kind: 'action', action: 'selectNext', source: 'binding' }],
     ['Enter', { ctrlKey: true }, { kind: 'action', action: 'sendPending', source: 'binding' }],
     ['Space', { ctrlKey: true }, { kind: 'action', action: 'take', source: 'alternate' }],
-    ['Space', { ctrlKey: true, shiftKey: true }, { kind: 'action', action: 'takeAndAdvance', source: 'alternate' }],
+    ['Space', { ctrlKey: true, shiftKey: true }, { kind: 'action', action: 'nextStep', source: 'alternate' }],
     ['Digit1', {}, { kind: 'digit', digit: 1 }],
     ['Numpad7', {}, { kind: 'digit', digit: 7 }],
     ['Enter', {}, { kind: 'enter' }],
@@ -102,7 +102,7 @@ describe('resolve: the KeyContext gate', () => {
     expect(resolve('Enter', inField, std)).toEqual({ kind: 'fieldCommit' });
     expect(resolve('Digit1', inField, std)).toBeNull();
     expect(resolve('Ctrl+Space', inField, std)).toEqual({ kind: 'action', action: 'take', source: 'alternate' });
-    expect(resolve('Ctrl+Shift+Space', inField, std)).toEqual({ kind: 'action', action: 'takeAndAdvance', source: 'alternate' });
+    expect(resolve('Ctrl+Shift+Space', inField, std)).toEqual({ kind: 'action', action: 'nextStep', source: 'alternate' });
     expect(resolve('Shift+Escape', inField, std)).toBeNull();
     expect(resolve('Ctrl+Enter', inField, std)).toEqual({ kind: 'action', action: 'sendPending', source: 'binding' });
     expect(resolve('Ctrl+Enter', inDialog, std)).toBeNull();

@@ -73,20 +73,30 @@ truth: a Take ID on screen is always the engine's.
 ## UI-fix amendment (2026-12-07, D4)
 
 Transport/cue operations (TAKE, TAKE & ADVANCE, NEXT STEP, OUT, CLEAR*, item cue and
-Take-ID cue/take/next/out) never automatically retry a `held` refusal, including when a
-caller requests retry. The engine title appears once in transport status, not in an
-additional toast; no delayed operation remains. Reads and idempotent edits retain the
-one-second retry. This supersedes the unconditional retry in Decision 4 above.
-Regression tests: `lib/ui-fix-held.test.ts` and `lib/ui-fix-keys.mount.test.ts`.
+Take-ID cue/take/next/out), custom actions (item and Take ID), undo and redo never
+automatically retry a `held` refusal, including when a caller requests retry. The engine
+title appears once in transport status, not in an additional toast; no delayed operation
+remains. The retry allow-list is GET routes plus `itemPatchData` (idempotent field
+assignments); every other route is denied retries by default and keeps its normal refusal
+display. This supersedes the unconditional retry in Decision 4 above.
+The held transport title clears on the next accepted settings frame (complete status),
+the next accepted channels frame covering its captured target channel, or after five
+seconds, whichever is first. A new refusal restarts that timeout; no command is retained.
+Regression tests: `lib/ui-fix-held.test.ts`, `lib/ui-fix-rereview.test.ts`, the mounted
+custom-action tests and `lib/ui-fix-keys.mount.test.ts`.
 
 ## Access-key amendment (2026-12-07, D14/D15)
 
-Every HTTP 401 becomes `tokenRequired` independent of the problem's kind. The session
-holds that state through IPC polling until credentials change or authenticated event
-state returns. The top bar uses the marked access-key wording. After three opaque
-failed event upgrades, one bounded authenticated settings GET distinguishes a 401
-from an unavailable engine; a GET never establishes readiness. The probe is once per
-failure streak, re-armed by a successful upgrade or explicit credential reconnect.
+Every HTTP 401 becomes `tokenRequired` independent of the problem's kind, but the session
+enters that state only if the failed request actually sent a current credential.
+`attachedNoToken` wins when neither launch nor access credential is configured. Opaque
+socket failures never trigger a probe without a credential in that upgrade. The top bar
+uses the marked access-key wording. After three failed event upgrades, one bounded
+authenticated settings GET distinguishes a 401 from an unavailable engine; while
+`tokenRequired`, it repeats every third failure. An unreachable probe or current HTTP
+failure clears the credential-only diagnosis and reports unreachable through IPC polls.
+A GET never establishes readiness; authenticated event state restores it. Credentials
+changing explicitly reconnect the socket and re-arm classification.
 A token-only change reconnects events and both monitor sockets without clearing
 playout, document, health, settings, revision floors or generation; only a changed
 engine epoch clears those slices. Socket credentials are tracked separately from the

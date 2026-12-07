@@ -1,7 +1,11 @@
 // Adopted from review-u0web P5: held TAKE must not replay behind a newer operator action.
 import { afterEach, expect, it, vi } from 'vitest';
 import { call, configureApi, resetApi } from './api.ts';
-import type { CallableRouteKey } from './routes.ts';
+import { ROUTES, type CallableRouteKey } from './routes.ts';
+import { applyFrame, resetStore, store } from './store.svelte.ts';
+import { transportStatus } from './transport-status.svelte.ts';
+import { report } from '../playout/actions.ts';
+import { resetUi, ui } from './ui.svelte.ts';
 afterEach(resetApi);
 const held = () => new Response(JSON.stringify({ title: 'Settings are being applied.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' } });
 it('P5 held transport is not resent behind a newer TAKE', async () => {
@@ -11,10 +15,10 @@ it('P5 held transport is not resent behind a newer TAKE', async () => {
   await call('rundownTake');
   expect(first).toMatchObject({ kind: 'held' }); expect(fetch).toHaveBeenCalledTimes(2); expect(sleep).not.toHaveBeenCalled();
 });
-it.each<CallableRouteKey>(['rundownTake', 'rundownTakeAndAdvance', 'rundownOut', 'rundownClearLayer', 'rundownClearAll', 'rundownNextStep', 'itemCue', 'takeidTake', 'takeidCue', 'takeidOut', 'takeidNextStep'])('%s never retries held even when explicitly requested', async key => {
+it.each<CallableRouteKey>(['rundownTake', 'rundownTakeAndAdvance', 'rundownOut', 'rundownClearLayer', 'rundownClearAll', 'rundownNextStep', 'itemCue', 'takeidTake', 'takeidCue', 'takeidOut', 'takeidNextStep', 'itemAction', 'takeidAction', 'rundownUndo', 'rundownRedo'])('%s never retries held even when explicitly requested', async key => {
   const fetch = vi.fn(async () => held()), sleep = vi.fn(async () => {});
   configureApi({ origin: () => 'http://localhost', fetch, sleep });
-  await expect(call(key, { params: { itemId: 'a', n: 1 }, retryHeld: true })).rejects.toMatchObject({ kind: 'held' });
+  await expect(call(key, { params: { itemId: 'a', n: 1, actionId: 'start' }, retryHeld: true })).rejects.toMatchObject({ kind: 'held' });
   expect(fetch).toHaveBeenCalledTimes(1); expect(sleep).not.toHaveBeenCalled();
 });
 it.each<CallableRouteKey>(['settingsGet', 'itemPatchData'])('%s keeps the one-second held retry', async key => {
@@ -22,4 +26,31 @@ it.each<CallableRouteKey>(['settingsGet', 'itemPatchData'])('%s keeps the one-se
   configureApi({ origin: () => 'http://localhost', fetch, sleep });
   await expect(call(key, { params: { itemId: 'a' } })).rejects.toMatchObject({ kind: 'held' });
   expect(fetch).toHaveBeenCalledTimes(2); expect(sleep).toHaveBeenCalledExactlyOnceWith(1000);
+});
+it.each((Object.keys(ROUTES) as CallableRouteKey[]).filter(key => ROUTES[key].method !== 'GET' && key !== 'itemPatchData'))('%s is denied held retries unless explicitly idempotent', async key => {
+  const fetch = vi.fn(async () => held()), sleep = vi.fn(async () => {});
+  configureApi({ origin: () => 'http://localhost', fetch, sleep });
+  await expect(call(key, { params: { itemId: 'a', n: 1, actionId: 'start', graphicId: 'g', showId: 's' }, retryHeld: true })).rejects.toMatchObject({ kind: 'held' });
+  expect(fetch).toHaveBeenCalledTimes(1); expect(sleep).not.toHaveBeenCalled();
+});
+it.each<CallableRouteKey>(['itemAction', 'takeidAction', 'rundownUndo', 'rundownRedo'])('%s shows its held title once, without a duplicate toast', async key => {
+  resetUi(); transportStatus.title = null;
+  configureApi({ origin: () => 'http://localhost', fetch: vi.fn(async () => held()), sleep: vi.fn(async () => {}) });
+  const error = await call(key, { params: { itemId: 'a', n: 1, actionId: 'start' } }).catch(e => e);
+  report(error);
+  expect(transportStatus.title).toBe('Settings are being applied.'); expect(ui.toasts).toHaveLength(0);
+});
+it.each(['settings', 'channels'] as const)('the next %s frame for the held channel clears its title', async kind => {
+  resetStore();
+  const epoch = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  applyFrame({ epoch, rev: 1, kind: 'heartbeat', payload: {} });
+  configureApi({ origin: () => 'http://localhost', generation: () => store.generation, fetch: vi.fn(async () => held()) });
+  await call('rundownOut', { body: { selector: { by: 'layer', channel: '1', layer: 1 } } }).catch(() => null);
+  expect(transportStatus.title).not.toBeNull();
+  applyFrame({ epoch, rev: 2, kind: 'channels', payload: { channels: { '2': { renderer: 'active', onAir: [] } } } });
+  expect(transportStatus.title).not.toBeNull();
+  applyFrame({ epoch, rev: 1, kind: 'channels', payload: { channels: { '1': { renderer: 'active', onAir: [] } } } });
+  expect(transportStatus.title).not.toBeNull(); // an older frame cannot end this hold
+  applyFrame({ epoch, rev: 3, kind, payload: kind === 'channels' ? { channels: { '1': { renderer: 'active', onAir: [] } } } : { rev: 1, status: {} } });
+  expect(transportStatus.title).toBeNull();
 });
