@@ -7,7 +7,7 @@
   import { DEFAULT_BINDINGS, install, isFieldElement } from './lib/hotkeys.ts';
   import { startSession } from './lib/session.svelte.ts';
   import { store } from './lib/store.svelte.ts';
-  import { closeDialog, ui } from './lib/ui.svelte.ts';
+  import { closeDialog, modalOpen, ui } from './lib/ui.svelte.ts';
   import Health from './health/Health.svelte';
   import Playout from './playout/Playout.svelte';
   import Settings from './settings/Settings.svelte';
@@ -29,7 +29,7 @@
     const uninstall = install(window, {
       context: () => ({
         screen: route.screen,
-        dialogOpen: ui.dialogs.length > 0,
+        dialogOpen: modalOpen(),
         fieldFocused: isFieldElement(document.activeElement),
       }),
       get bindings() {

@@ -60,9 +60,27 @@ export interface ToastEntry {
 export interface UiState {
   dialogs: DialogEntry[];
   toasts: ToastEntry[];
+  /** Custom modals on screen (U1's Renumber / Target / picker / restore prompt): they gate hotkeys like dialogs. */
+  modals: number;
 }
 
-export const ui: UiState = $state({ dialogs: [], toasts: [] });
+export const ui: UiState = $state({ dialogs: [], toasts: [], modals: 0 });
+
+/** A custom modal opened; returns its closer. `dialogOpen` in the key context counts these too. */
+export function holdModal(): () => void {
+  ui.modals += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    ui.modals = Math.max(0, ui.modals - 1);
+  };
+}
+
+/** Any modal layer is up: the dialog queue's head or a custom modal. */
+export function modalOpen(): boolean {
+  return ui.dialogs.length > 0 || ui.modals > 0;
+}
 
 let nextId = 1;
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -137,4 +155,5 @@ export function resetUi(): void {
   toastTimers.clear();
   ui.dialogs.splice(0);
   ui.toasts.splice(0);
+  ui.modals = 0;
 }
