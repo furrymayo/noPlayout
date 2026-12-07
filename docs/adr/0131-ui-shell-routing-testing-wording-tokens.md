@@ -115,6 +115,23 @@ string, and no browser-automation tool in the pins. The repo had the design toke
   with `If-Match`, degraded → reapply → "Settings applied", migrated toast once).
 - Manual: `cargo xtask web && cargo xtask run` shows the shell against the real engine.
 
+## U1 implementation addendum (2026-12-07; still proposed)
+
+U1 fills the Playout grid and exposes typed `monitors`, `strip`, and `dataPanel` snippets
+for U2; no placeholder is rendered for an absent region. Rundown state, structural edits,
+transport derivations and restore offers consume the shared store/routes. A process
+`generation` change resets U1's transient view, library cache and in-flight cue identity;
+old library work cannot overwrite a newer cache. Failed restore requests remain retryable.
+Renumber preview is hidden until GAP-E4 is in the shared routes table, not simulated with
+client arithmetic; fake-route tests cover collision and stale-preview handling.
+
+The locked 1920px anatomy remains unchanged. At narrower desktop widths the readout/cuts
+wrap together, retaining the locked key and zone sizes rather than letting CLEAR controls
+fall outside the window. Browser fixture geometry at 1280px changed from a 1650px document
+width to 1280px. This responsive interpretation and all appearance still need Usopp's
+built-screen review; it is not a claim of native visual parity. No new ADR number is used:
+U1 implements this round's ADR-B/D/E/H/I rather than introducing a different architecture.
+
 ## Alternatives considered
 
 - A router dependency: rejected (not pinned, four routes).

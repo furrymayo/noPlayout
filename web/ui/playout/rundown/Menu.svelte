@@ -5,7 +5,7 @@
   import { holdModal } from '../../lib/ui.svelte.ts';
 
   // A popup owns Escape, digits and transport keys until dismissed.
-  onMount(holdModal);
+  onMount(() => holdModal(() => onclose()));
 
   export interface MenuItem {
     id: string;

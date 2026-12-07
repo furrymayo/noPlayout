@@ -5,7 +5,7 @@
   // for the hotkey layer (`holdModal`), so digits, Space and Esc never reach the transport.
   import type { Snippet } from 'svelte';
   import { onMount } from 'svelte';
-  import { holdModal } from '../lib/ui.svelte.ts';
+  import { holdModal, ui } from '../lib/ui.svelte.ts';
 
   interface Props {
     title: string;
@@ -22,23 +22,48 @@
 
   let el = $state<HTMLDivElement | null>(null);
 
+  function focusables(): HTMLElement[] {
+    return [...(el?.querySelectorAll<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]') ?? [])];
+  }
+  function focusDefault() {
+    const first = el?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [data-autofocus]');
+    (first ?? el)?.focus();
+  }
+  function isTop() {
+    return ui.dialogs.length === 0 && [...document.querySelectorAll('[data-custom-modal]')].at(-1) === el;
+  }
   onMount(() => {
-    const release = holdModal();
-    queueMicrotask(() => {
-      const first = el?.querySelector<HTMLElement>('input, select, textarea, [data-autofocus]');
-      (first ?? el)?.focus();
-    });
-    return release;
+    const previous = document.activeElement as HTMLElement | null;
+    const release = holdModal(() => onclose?.());
+    const guard = (e: FocusEvent) => {
+      if (isTop() && e.target instanceof Node && !el?.contains(e.target)) focusDefault();
+    };
+    document.addEventListener('focusin', guard);
+    queueMicrotask(() => { if (el?.isConnected && isTop()) focusDefault(); });
+    return () => {
+      release();
+      document.removeEventListener('focusin', guard);
+      queueMicrotask(() => { if (previous?.isConnected && !ui.dialogs.length) previous.focus(); });
+    };
   });
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+    if (e.defaultPrevented || !isTop()) return;
+    if (e.key === 'Tab') {
+      const fields = focusables();
+      const index = fields.indexOf(document.activeElement as HTMLElement);
+      const next = e.shiftKey ? (index <= 0 ? fields.length - 1 : index - 1) : (index + 1) % fields.length;
+      e.preventDefault();
+      e.stopPropagation();
+      (fields[next] ?? el)?.focus();
+    } else if (e.key === 'Escape') {
       if (onclose) {
         e.preventDefault();
         e.stopPropagation();
         onclose();
       }
     } else if (e.key === 'Enter' && onenter) {
+      if (e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON')) return;
       e.preventDefault();
@@ -55,6 +80,7 @@
   aria-modal="true"
   aria-label={title}
   data-testid={testid}
+  data-custom-modal
   tabindex="-1"
   bind:this={el}
   style:width="min({width}px, calc(100vw - 48px))"

@@ -128,6 +128,31 @@ describe('Playout integration', () => {
     store.generation += 1; flushSync(); await settle();
     expect(document.body.textContent).not.toContain('Typed 1'); expect(view.lastTaken).toBeNull();
   });
+  it('Escape in an inline Take ID editor cancels rather than committing on blur', async () => {
+    show(); await settle();
+    (document.querySelector('[data-testid="row-takeid"]') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); flushSync();
+    const input = document.querySelector('[data-testid="takeid-edit"]') as HTMLInputElement;
+    input.value = '99'; input.dispatchEvent(new Event('input', { bubbles: true }));
+    key('Escape', 'Escape'); await settle();
+    expect(document.querySelector('[data-testid="takeid-edit"]')).toBeNull();
+    expect(requests.some((x) => x.endsWith('/edits'))).toBe(false);
+  });
+  it('Ctrl+Enter reaches the pending-data hook inside a field, but an open modal blocks it', async () => {
+    const send = vi.fn(); keyHooks.sendPending = send;
+    show(); await settle();
+    const field = document.createElement('input'); document.body.append(field); field.focus();
+    key('Enter', 'Enter', { ctrlKey: true }); expect(send).toHaveBeenCalledTimes(1);
+    (document.querySelector('[data-testid="rundown-add"]') as HTMLButtonElement).click(); flushSync(); await settle();
+    key('Enter', 'Enter', { ctrlKey: true }); expect(send).toHaveBeenCalledTimes(1);
+  });
+  it('a custom modal takes two Esc presses from a field: blur, then close, never OUT', async () => {
+    show(); await settle();
+    (document.querySelector('[data-testid="rundown-add"]') as HTMLButtonElement).click(); flushSync(); await settle();
+    expect(document.activeElement?.tagName).toBe('INPUT');
+    key('Escape', 'Escape'); await settle(); expect(document.querySelector('[data-testid="library-picker"]')).not.toBeNull();
+    key('Escape', 'Escape'); await settle(); expect(document.querySelector('[data-testid="library-picker"]')).toBeNull();
+    expect(requests.some((x) => x.endsWith('/out'))).toBe(false);
+  });
   it('Escape closes a rundown menu without OUT; transport actions never ask for confirmation', async () => {
     store.playout!.channels['1']!.onAir = [{ layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];
     show(); await settle();

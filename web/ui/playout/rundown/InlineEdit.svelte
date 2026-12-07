@@ -1,9 +1,9 @@
 <script lang="ts">
   // An inline field in a rundown row (rename, Take ID). UI.md §2.7: Enter saves, Esc cancels.
-  // The shell's capturing key listener blurs the field on Enter/Esc before this component
-  // sees the key (ADR-D fieldCommit / fieldBlur), so the blur commit is deferred one tick and
-  // a following Esc cancels it; leaving the field any other way commits.
+  // The shell consumes Enter/Esc once and notifies this editor before blurring it.
+  // Direct component events still work in isolation; blur elsewhere commits.
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { FIELD_CANCEL, FIELD_COMMIT } from '../../lib/field-keys.ts';
 
   interface Props {
     value: string;
@@ -25,8 +25,15 @@
   });
 
   onMount(() => {
-    input?.focus();
-    input?.select();
+    const el = input;
+    el?.addEventListener(FIELD_COMMIT, commit);
+    el?.addEventListener(FIELD_CANCEL, cancel);
+    el?.focus();
+    el?.select();
+    return () => {
+      el?.removeEventListener(FIELD_COMMIT, commit);
+      el?.removeEventListener(FIELD_CANCEL, cancel);
+    };
   });
 
   function commit() {

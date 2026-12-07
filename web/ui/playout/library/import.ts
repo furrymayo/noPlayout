@@ -7,6 +7,7 @@ import { ApiError } from '../../lib/api.ts';
 import type { ImportResponse } from '../../lib/types.ts';
 import { openDialog, toast } from '../../lib/ui.svelte.ts';
 import { shell as S } from '../../wording/shell.ts';
+import { errors as E } from '../../wording/errors.ts';
 import { playout as W } from '../../wording/playout.ts';
 import { importPackage } from './library.svelte.ts';
 
@@ -38,7 +39,8 @@ export async function runImport(file: File, opts: { addedAs?: (r: ImportResponse
   try {
     imported = await importPackage(file);
   } catch (e) {
-    const title = e instanceof ApiError ? e.title : String(e);
+    if (e instanceof ApiError && e.kind === 'stale') return null;
+    const title = e instanceof ApiError ? e.title : E.ANSWER_NOT_UNDERSTOOD;
     const detail = e instanceof ApiError ? e.detail : null;
     void openDialog({
       title: W.IMPORT_FAILED_TITLE,

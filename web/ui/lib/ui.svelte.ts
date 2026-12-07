@@ -66,15 +66,27 @@ export interface UiState {
 
 export const ui: UiState = $state({ dialogs: [], toasts: [], modals: 0 });
 
+/** Custom modal callbacks are local UI ownership, not a second keyboard listener. */
+const modalClosers: { close?: () => void }[] = [];
+
 /** A custom modal opened; returns its closer. `dialogOpen` in the key context counts these too. */
-export function holdModal(): () => void {
+export function holdModal(close?: () => void): () => void {
+  const entry = { close };
+  modalClosers.push(entry);
   ui.modals += 1;
   let released = false;
   return () => {
     if (released) return;
     released = true;
+    const index = modalClosers.indexOf(entry);
+    if (index >= 0) modalClosers.splice(index, 1);
     ui.modals = Math.max(0, ui.modals - 1);
   };
+}
+
+/** The top custom modal owns Escape, including an uncloseable restore prompt. */
+export function closeTopModal(): void {
+  modalClosers.at(-1)?.close?.();
 }
 
 /** Any modal layer is up: the dialog queue's head or a custom modal. */
@@ -156,4 +168,5 @@ export function resetUi(): void {
   ui.dialogs.splice(0);
   ui.toasts.splice(0);
   ui.modals = 0;
+  modalClosers.splice(0);
 }
