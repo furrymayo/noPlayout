@@ -11,6 +11,12 @@ export interface ShellActions {
   key?: (resolved: Resolved, event: KeyboardEvent) => void;
   /** Return keyboard focus to the rundown after a field commits (ADR-D `focusRundown()`). */
   focusRundown?: () => void;
+  /** Ctrl+Enter outside a field: send the selected item's pending changes (U2's data panel registers; U1's key handler calls it for `sendPending`). */
+  sendPending?: () => void;
+  /** The data panel's "Find in library" for a missing graphic (U1's picker, opened for that item). */
+  openLibraryPicker?: (itemId: string) => void;
+  /** The data panel's "Import…" for a missing graphic (U1's import flow). */
+  importPackage?: () => void;
 }
 
 export const shellActions: ShellActions = $state({});

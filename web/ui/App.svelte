@@ -9,7 +9,7 @@
   import { store } from './lib/store.svelte.ts';
   import { closeDialog, modalOpen, ui } from './lib/ui.svelte.ts';
   import Health from './health/Health.svelte';
-  import Playout from './playout/Playout.svelte';
+  import Playout from './playout/PlayoutWorkspace.svelte';
   import Settings from './settings/Settings.svelte';
   import Setup from './setup/Setup.svelte';
   import Banners from './shell/banners/Banners.svelte';

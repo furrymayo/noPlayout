@@ -3,30 +3,31 @@
 // observed (for "most recently taken", §2.3), the last instance this window took, and the
 // hooks U2 can register for keys the transport does not own (Ctrl+Enter send pending).
 
-import type { ChannelId, ChannelPlayout } from '../lib/types.ts';
+import type { ChannelId, ChannelPlayout, ItemId } from '../lib/types.ts';
+import { store } from '../lib/store.svelte.ts';
+import { shellActions } from '../lib/actions.svelte.ts';
 
 export interface PlayoutView {
   /** The channel whose monitors / strip are shown; `null` until the store has channels. */
   channel: ChannelId | null;
   /** Set by a tab click; cleared when the selection moves (tabs follow the selected item). */
   channelPinned: boolean;
+  /** The selection at the tab click; a different selection releases that pin. */
+  forSelected: ItemId | null;
   /** The instance this window took last, if any. */
   lastTaken: { channel: ChannelId; instanceId: string } | null;
 }
 
-export const view: PlayoutView = $state({ channel: null, channelPinned: false, lastTaken: null });
+export const view: PlayoutView = $state({ channel: null, channelPinned: false, forSelected: null, lastTaken: null });
 
-export interface PlayoutKeyHooks {
-  /** Ctrl+Enter: send the data panel's pending changes (U2). */
-  sendPending?: () => void;
-}
-
-export const keyHooks: PlayoutKeyHooks = $state({});
+/** Compatibility name for the single shell action registry used by U2. */
+export const keyHooks = shellActions;
 
 /** Tests: back to the start. */
 export function resetView(): void {
   view.channel = null;
   view.channelPinned = false;
+  view.forSelected = null;
   view.lastTaken = null;
   arrivals.clear();
   counter = 0;
@@ -54,9 +55,10 @@ export function arrivalOf(instanceId: string): number {
 }
 
 /** A tab click: show that channel until the selection moves. */
-export function showChannel(channel: ChannelId): void {
+export function showChannel(channel: ChannelId, selected: ItemId | null = store.playout?.selected ?? null): void {
   view.channel = channel;
   view.channelPinned = true;
+  view.forSelected = selected;
 }
 
 /** The selection moved: the tabs follow it. */

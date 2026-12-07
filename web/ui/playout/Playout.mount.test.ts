@@ -10,6 +10,7 @@ import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
 import { dispatchKey } from '../shell/keys.ts';
 import { resetLibrary } from './library/library.svelte.ts';
 import Playout from './Playout.svelte';
+import PlayoutWorkspace from './PlayoutWorkspace.svelte';
 import { keyHooks, resetView, showChannel, view } from './view.svelte.ts';
 
 const item = (id: string, takeId: number, channelId = '1') => ({
@@ -27,8 +28,8 @@ let uninstall: (() => void) | undefined;
 const requests: string[] = [];
 let responder: (url: string, init?: RequestInit) => Promise<Response>;
 const settle = async () => { await new Promise((r) => setTimeout(r, 0)); flushSync(); };
-function show() {
-  instance = mount(Playout, { target: document.body });
+function show(integrated = false) {
+  instance = mount(integrated ? PlayoutWorkspace : Playout, { target: document.body });
   flushSync();
   uninstall = install(window, {
     bindings: DEFAULT_BINDINGS, layout: 'standard', get takeIdKeys() { return store.document?.takeIdKeys ?? []; },
@@ -63,6 +64,25 @@ afterEach(async () => {
 });
 
 describe('Playout integration', () => {
+  it('composes all panels, shares tab selection with the grid and dispatches Ctrl+Enter to the real data panel', async () => {
+    show(true); await settle();
+    expect(document.querySelector('[data-testid="monitors"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="on-air-strip"]')).not.toBeNull();
+    expect(shellActions.sendPending).toBeTypeOf('function');
+    const send = vi.spyOn(shellActions, 'sendPending');
+    const field = document.createElement('input'); document.body.append(field); field.focus();
+    key('Enter', 'Enter', { ctrlKey: true }); await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    (document.querySelector('[data-testid="tab-2"]') as HTMLButtonElement).click(); flushSync();
+    expect(view.channel).toBe('2');
+    expect(document.querySelector('[data-testid="monitors"]')?.getAttribute('data-channel')).toBe('2');
+    expect(document.querySelector('[data-testid="on-air-strip"]')?.getAttribute('data-channel')).toBe('2');
+    store.playout!.selected = 'new'; flushSync();
+    store.playout!.selected = 'old'; flushSync();
+    expect(view.channel).toBe('1');
+    expect(document.querySelector('[data-testid="monitors"]')?.getAttribute('data-channel')).toBe('1');
+    send.mockRestore();
+  });
   it('does not say cued before the request and authoritative selection; preserves a successful cue across channels', async () => {
     let resolve!: (r: Response) => void;
     const normal = responder;
