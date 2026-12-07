@@ -115,18 +115,20 @@
     );
   }
 
-  async function patch(id: string, key: string, value: unknown) {
+  async function patch(id: string, key: string, value: unknown): Promise<boolean> {
     try {
       const r = await call<Change>('itemPatchData', { params: { itemId: id }, body: { [key]: value === undefined ? null : value } });
       applyChange(r.body);
       if (itemId === id && !timers.has(key) && JSON.stringify(values[key]) === JSON.stringify(value)) staged.delete(key);
+      return true;
     } catch (e) {
       if (e instanceof ApiError) {
-        if (itemId !== id) return;
+        if (itemId !== id) return false;
         const fieldErr = e.errors.find((x) => fieldForPointer(x.path) === key);
         if (fieldErr) errors[key] = fieldErr.message;
         else if (e.kind !== 'busy') toast(e.title, { tone: 'error' });
       }
+      return false;
     }
   }
 
@@ -139,19 +141,33 @@
     }
   }
 
+  let sendingPending = false;
   async function updateNow() {
     const item = model?.item;
-    if (!item || !model?.pending.length) return;
+    if (!item || sendingPending || Object.keys(errors).length || (!model?.pending.length && !timers.size)) return;
+    sendingPending = true;
     try {
+      // A shortcut during the 100 ms debounce must send the text on screen, not the old
+      // server data. Await each PATCH before Update; a refused field never goes to air.
+      const queued = [...timers.keys()].map((key) => [key, structuredClone($state.snapshot(values[key]))] as const);
+      for (const [key] of queued) { clearTimeout(timers.get(key)); timers.delete(key); }
+      for (const [key, value] of queued) {
+        if (model?.item.id !== item.id || !await patch(item.id, key, value)) return;
+      }
+      if (model?.item.id !== item.id) return;
       await call<ActionsResponse>('itemUpdateNow', { params: { itemId: item.id } });
     } catch (e) {
       if (e instanceof ApiError && e.kind !== 'busy') toast(e.title, { tone: 'error' });
+    } finally {
+      sendingPending = false;
     }
   }
 
   async function discard() {
     const item = model?.item;
     if (!item) return;
+    cancelEdits();
+    errors = {};
     try {
       const r = await call<Change>('itemDiscardPending', { params: { itemId: item.id } });
       applyChange(r.body);
@@ -206,7 +222,7 @@
   function clickAction(a: OgrafAction) {
     if (!model?.actionsEnabled) return;
     if (hasPayload(a)) openAction = openAction === a.id ? null : a.id;
-    else void runAction(a, {});
+    else void runAction(a, {}).catch(() => {}); // runAction already reports the refusal.
   }
 
   async function togglePin(a: OgrafAction, pinned: boolean) {

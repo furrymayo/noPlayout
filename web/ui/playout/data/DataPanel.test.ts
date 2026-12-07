@@ -97,6 +97,14 @@ describe('DataPanel mount and request boundaries', () => {
     ui.dialogs = []; const handled = key(); handled.preventDefault(); field('name').dispatchEvent(handled); await settle(); expect(requests).toHaveLength(1);
     expect(shellActions.sendPending).toBeTypeOf('function');
   });
+  it('Ctrl+Enter flushes the latest debounced edit before sending pending data; Discard cancels a queued edit', async () => {
+    seed(true, true); show(); type('name', 'Latest');
+    field('name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle(); expect(requests.map((r) => [r.method, r.body])).toEqual([['PATCH', { name: 'Latest' }], ['POST', null]]);
+    await settle(100); expect(requests).toHaveLength(2);
+    type('name', 'Discard this'); (document.querySelector('[data-testid="discard"]') as HTMLButtonElement).click();
+    await settle(100); expect(requests.map((r) => r.method)).toEqual(['PATCH', 'POST', 'POST']);
+  });
   it('frozen footer Update and Discard use the item routes without confirmation', async () => {
     seed(true, true); show(); expect(document.querySelector('[data-testid="pending-footer"]')?.textContent).toContain('2 changes not sent');
     (document.querySelector('[data-testid="update-now"]') as HTMLButtonElement).click(); await settle();

@@ -251,6 +251,13 @@ describe('OnAirStrip', () => {
     expect(document.querySelector('[data-testid="standby-light"]')?.textContent).toContain('Standby rebuilding…');
   });
 
+  it('a no-payload refusal is reported once, not an unhandled rejected promise', async () => {
+    seed(); const strip = show();
+    configureApi({ fetch: async () => new Response(JSON.stringify({ title: 'That graphic is no longer on air.', status: 409, kind: 'notOnAir' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }) });
+    (strip.querySelector('[data-testid="pinned-startClock"]') as HTMLButtonElement).click();
+    await tick(); expect(ui.toasts.map((t) => t.text)).toEqual(['That graphic is no longer on air.']);
+  });
+
   it('with no recovery block there is no light and no note (engine before D2)', () => {
     seed();
     const strip = show();

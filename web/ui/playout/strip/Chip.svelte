@@ -29,7 +29,8 @@
     if (p.schema) {
       form = p;
     } else {
-      void onAction(chip, p, {});
+      // The owner already surfaced the refusal as a toast; only payload forms rethrow.
+      void onAction(chip, p, {}).catch(() => {});
     }
   }
 </script>

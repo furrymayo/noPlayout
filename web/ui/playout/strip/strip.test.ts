@@ -77,6 +77,12 @@ describe('chipsFor', () => {
     expect(chips[0]!.pinned.map((p) => p.id)).toEqual(['startClock', 'stopClock', 'setClock']);
     expect(chips[1]).toMatchObject({ step: '2/3', tags: { first: '▲ item may differ', more: null }, pinned: [] });
   });
+  it('chip quarantine uses that graphic’s action label, not a raw action id', () => {
+    const recovery: RecoveryHealth = { standby: { state: 'ready', eligibility: 'exact', launchFailures: 0 }, pages: [],
+      instances: [{ instanceId: 'i-scorebug', generation: 1, layer: 1, cued: false, journalLen: 1, quarantined: { actionId: 'showMessage', atUtcMs: 1 } }] };
+    const [chip] = chipsFor({ channel: { renderer: 'active', onAir: [entry()] }, recovery, document: doc, manifestFor, ctx });
+    expect(chip!.notes[0]!.tag).toBe('▲ "Show message" froze this graphic and was skipped');
+  });
   it('phase words and an empty channel', () => {
     const c = chipsFor({ channel: { renderer: 'active', onAir: [entry({ phase: 'loading' })] }, recovery: undefined, document: null, manifestFor, ctx });
     expect(c[0]!.phase).toBe('loading…');

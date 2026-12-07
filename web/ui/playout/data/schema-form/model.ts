@@ -341,5 +341,5 @@ function emptyOf(f: FieldModel): unknown {
 /** The field a 422 `errors[].path` JSON pointer names (`/points` → `points`, `/rows/2/name` → `rows`). */
 export function fieldForPointer(path: string): string | null {
   const m = path.match(/^\/(?:data\/)?([^/]+)/);
-  return m ? decodeURIComponent(m[1]!.replace(/~1/g, '/').replace(/~0/g, '~')) : null;
+  return m ? m[1]!.replace(/~1/g, '/').replace(/~0/g, '~') : null;
 }

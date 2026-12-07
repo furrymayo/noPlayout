@@ -218,6 +218,8 @@ describe('payload forms send only filled keys (UI.md §2.10 a)', () => {
     expect(fieldForPointer('/points')).toBe('points');
     expect(fieldForPointer('/rows/2/name')).toBe('rows');
     expect(fieldForPointer('/data/homeScore')).toBe('homeScore');
+    expect(fieldForPointer('/a~1b~0c')).toBe('a/b~c');
+    expect(fieldForPointer('/discount%')).toBe('discount%');
     expect(fieldForPointer('')).toBeNull();
   });
 });

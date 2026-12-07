@@ -333,7 +333,7 @@ export class RecoveryWatcher {
       if (!prev) continue;
       const name = ctx.names(ch.id);
       const onAir = ctx.onAir(ch.id);
-      if (failover !== undefined && failover !== prev.failover && r.lastFailover) {
+      if (failover !== undefined && failover !== prev.failover && r.lastFailover?.kind === 'warm') {
         const lines = timerLines(r, onAir);
         const head = W.FAILOVER_TOAST(name, when(failover, ctx.now), seconds(r.lastFailover.durationMs));
         out.push({

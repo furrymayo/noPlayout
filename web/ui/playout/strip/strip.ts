@@ -69,7 +69,7 @@ export function chipsFor(input: ChipsInput): ChipModel[] {
   const entries = [...(input.channel?.onAir ?? [])].sort((a, b) => a.layer - b.layer);
   return entries.map((entry) => {
     const rec = input.recovery?.instances.find((i) => i.instanceId === entry.instanceId);
-    const notes = notesFor(entry, rec, input.ctx);
+    const notes = notesFor(entry, rec, { ...input.ctx, actionName: actionNameFor(entry, input.document, input.manifestFor) });
     return {
       entry,
       text: W.CHIP(entry.layer, entry.label),

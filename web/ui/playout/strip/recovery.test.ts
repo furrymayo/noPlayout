@@ -340,6 +340,13 @@ describe('RecoveryWatcher: the toasts a health change makes (§2.9 "After a fail
     expect(t!.lines).toEqual(['Details stay on the On-air strip · Health has the log']);
   });
 
+  it('cold failure never claims a warm standby switch', () => {
+    const w = new RecoveryWatcher();
+    w.observe([channel(recovery())], { names, onAir: () => onAir, now, actionName: ctx.actionName });
+    expect(w.observe([channel(warm({ lastFailover: { atUtcMs: T0, durationMs: 1000, kind: 'cold', reason: '' } }))],
+      { names, onAir: () => onAir, now, actionName: ctx.actionName })).toEqual([]);
+  });
+
   it('cold path: "recovered at" toast when lastRecovered changes, with the per-timer notes', () => {
     const w = new RecoveryWatcher();
     w.observe([channel(recovery())], { names, onAir: () => onAir, now, actionName: ctx.actionName });
