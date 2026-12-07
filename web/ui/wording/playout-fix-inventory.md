@@ -1,0 +1,20 @@
+# Playout fix-round wording inventory (2026-12-07)
+
+For Usopp's wording review:
+
+- `takeid.CUEING(n)`: `cueing 12…` (example), neutral while cue acknowledgement/tally is
+  pending. Marked WORDING; digits have already been submitted. It never claims Preview is
+  ready before authoritative tally. D6 chooses this wording provisionally.
+- `playout.HOTKEYS_ICON`: `⌨`, moved from the Transport template into the wording table;
+  marked WORDING. The following `Hotkeys paused while typing` sentence is unchanged.
+- `setup.NDI_TOOLS_LINK`: `ndi.video/tools ↗`, verbatim UI.md text, moved into its table.
+- Existing `data.PENDING(n)` is reused for the trust-operator TAKE warning after a refused
+  field or the 300 ms flush bound; no new failure sentence is invented.
+- Removed unused `IMPORTING`, `UNDONE` and `REDONE` inventory entries; there was no rendered
+  loading/undo/redo message to change.
+
+Design decision for Usopp (D13, DECISION(franky)): OGraf v1 supplies no default layer.
+`+ Add` now targets the lowest layer in 1..20 that no other rundown item on the currently
+shown channel uses, falling back to L1 when all 20 are used. Other channels do not reserve
+layers. This is a default only: the existing Target dialog still edits it. No new visible
+wording or layout is introduced by the rule.

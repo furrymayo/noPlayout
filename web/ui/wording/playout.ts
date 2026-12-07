@@ -90,7 +90,6 @@ export const playout = {
   IMPORTED: (name: string) => `Imported ${name}`,
   IMPORTED_ADDED: (name: string, takeId: number) => `Imported ${name} · added as ${takeId}`,
   IMPORT_FAILED_TITLE: "This package can't be used",
-  IMPORTING: 'Importing…', // WORDING: Usopp to confirm
 
   // Transport (UI.md §2.1, §2.2; tokens; m4-wording §2 Transport)
   TAKE: 'TAKE',
@@ -117,6 +116,7 @@ export const playout = {
   CLEAR_ALL: 'CLEAR ALL',
   CLEAR_ALL_SUB: 'all layers · cut',
   HOTKEYS_PAUSED: 'Hotkeys paused while typing',
+  HOTKEYS_ICON: '⌨', // WORDING: Usopp to confirm (glyph previously inline)
   /** The strip badge on a 202 is U2's; the transport only toasts the engine's own sentence. */
 
   // Restore prompt (UI.md §2.6; visual mockup 06-restore-prompt)
@@ -129,9 +129,6 @@ export const playout = {
   /** `failed[]` notes come from the engine verbatim; this heads the toast. */
   RESTORE_PARTIAL: 'Some graphics could not be restored.', // WORDING: Usopp to confirm
 
-  // Undo / redo (UI.md §2.7 "Ctrl+Z undoes")
-  UNDONE: 'Undone', // WORDING: Usopp to confirm
-  REDONE: 'Redone', // WORDING: Usopp to confirm
 } as const;
 
 /** "12 L3 · #11 Carter": the Take ID and the name, as every surface shows an item (UI.md §2.7). */

@@ -4,6 +4,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetUi, ui } from '../../lib/ui.svelte.ts';
+import { playout as W } from '../../wording/playout.ts';
 import type { TransportModel } from './derive.ts';
 import { initial, lookupFrom, view } from './takeid-entry.ts';
 import Transport from './Transport.svelte';
@@ -83,6 +84,13 @@ describe('Transport', () => {
     expect(text('sub-take')).toBe('Nothing cued');
   });
 
+  it('R13 paused glyph is rendered from the wording table, not an inline literal', () => {
+    const wording = W as unknown as Record<string, string>;
+    const original = wording.HOTKEYS_ICON;
+    wording.HOTKEYS_ICON = 'keyboard-probe';
+    try { show(model(), true); expect(text('hotkeys-paused')).toBe('keyboard-probe Hotkeys paused while typing'); }
+    finally { if (original === undefined) delete wording.HOTKEYS_ICON; else wording.HOTKEYS_ICON = original; }
+  });
   it('"Hotkeys paused while typing" only while a field has focus', () => {
     show(model());
     expect(document.querySelector('[data-testid="hotkeys-paused"]')).toBeNull();

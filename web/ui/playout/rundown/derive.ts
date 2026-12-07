@@ -96,7 +96,7 @@ export function stepMeta(
   return null;
 }
 
-export function rundownRows(input: RowsInput): Row[] {
+export function rundownRows(input: RowsInput, cache?: Map<string, Row>): Row[] {
   const { doc, tally, selected, channels, channelIds, channelName, libraryIds, stepCount } = input;
   const byItem = new Map(tally.map((t) => [t.itemId, t]));
   const groups = new Map(doc.groups.map((g) => [g.id, g]));
@@ -106,6 +106,15 @@ export function rundownRows(input: RowsInput): Row[] {
   }
   const rows: Row[] = [];
   const seen = new Set<string>();
+  const retained = new Set<string>();
+  function groupRow(id: string, name: string, collapsed: boolean, count: number): GroupRow {
+    const key = `group:${id}`;
+    const previous = cache?.get(key);
+    const row = previous?.kind === 'group' && previous.name === name && previous.collapsed === collapsed && previous.count === count
+      ? previous : { kind: 'group' as const, id, name, collapsed, count };
+    cache?.set(key, row); retained.add(key);
+    return row;
+  }
   let currentGroup: string | null = null;
   let hidden = false;
   const pushGroup = (id: string) => {
@@ -113,7 +122,7 @@ export function rundownRows(input: RowsInput): Row[] {
     if (!g) return;
     seen.add(id);
     const collapsed = g.collapsed && !input.expandedGroups?.includes(id);
-    rows.push({ kind: 'group', id, name: g.name, collapsed, count: counts.get(id) ?? 0 });
+    rows.push(groupRow(id, g.name, collapsed, counts.get(id) ?? 0));
     hidden = collapsed;
   };
   for (const item of doc.items) {
@@ -131,24 +140,30 @@ export function rundownRows(input: RowsInput): Row[] {
       channelIds.length > 1 && item.target.channelId !== channelIds[0]
         ? initials(channelName(item.target.channelId))
         : null;
-    rows.push({
-      kind: 'item',
-      id: item.id,
-      takeId: item.takeId,
-      name: item.name,
-      groupId: gid,
-      meta: stepMeta(item, channels, stepCount),
-      tag: onAir ? 'on' : cued ? 'pvw' : null,
-      chip,
-      missing: libraryIds !== null && !libraryIds.has(item.graphic.id),
-      selected: selected === item.id,
-      item,
-    });
+    const meta = stepMeta(item, channels, stepCount);
+    const tag = onAir ? 'on' : cued ? 'pvw' : null;
+    const missing = libraryIds !== null && !libraryIds.has(item.graphic.id);
+    const isSelected = selected === item.id;
+    const key = `item:${item.id}`;
+    const previous = cache?.get(key);
+    // Compare item identity plus the row-relevant tally/on-air facts, not enclosing frame
+    // identities. Identical full channels/tally frames must not invalidate every child.
+    const row: ItemRow = previous?.kind === 'item' && previous.item === item &&
+      previous.takeId === item.takeId && previous.name === item.name && previous.groupId === gid &&
+      previous.meta === meta && previous.tag === tag && previous.chip === chip &&
+      previous.missing === missing && previous.selected === isSelected
+      ? previous : {
+          kind: 'item', id: item.id, takeId: item.takeId, name: item.name, groupId: gid,
+          meta, tag, chip, missing, selected: isSelected, item,
+        };
+    cache?.set(key, row); retained.add(key);
+    rows.push(row);
   }
   // Groups without items keep their place at the end, in document order.
   for (const g of doc.groups) {
-    if (!seen.has(g.id)) rows.push({ kind: 'group', id: g.id, name: g.name, collapsed: g.collapsed, count: 0 });
+    if (!seen.has(g.id)) rows.push(groupRow(g.id, g.name, g.collapsed, 0));
   }
+  if (cache) for (const key of cache.keys()) if (!retained.has(key)) cache.delete(key);
   return rows;
 }
 

@@ -56,7 +56,7 @@
     <span class="line1">{model.target.line1}</span>
     <span class="line2">{model.target.line2}</span>
     {#if typing}
-      <span class="paused" data-testid="hotkeys-paused">⌨ {W.HOTKEYS_PAUSED}</span>
+      <span class="paused" data-testid="hotkeys-paused">{W.HOTKEYS_ICON} {W.HOTKEYS_PAUSED}</span>
     {/if}
   </div>
 

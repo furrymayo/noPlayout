@@ -117,3 +117,27 @@ no-dialog transport/strip click cases. Ten assertions were red before these fixe
 older cancellation and exact-debounce tests are retained with the new binding semantics
 and stronger item/body assertions; no tests are deleted or skipped. S1/S2 inline hotkey
 routing probes remain slice A's ownership; this slice does not change the shared listener.
+
+### D13/D18 and R13–R15/S9 — row identity, defaults and inventory
+
+Each mounted Playout owns its row memo. Unchanged item identity plus row-relevant tally and
+on-air facts (tag, step metadata, selection), channel chip and missing-library state keep
+the same row object. Full channels/tally replacements with identical facts do not render
+all children again. Removed/hidden rows are evicted; the cache cannot grow beyond the
+visible rundown. The optional cache leaves standalone `rundownRows` callers pure.
+
+The adopted U1 P10 measurement mounts 300 items, two channels, then applies 100 channels
+frames with one alternating on-air step, flushing Svelte synchronously after each frame.
+On this happy-dom host before memoization: 1119.3 ms total / 11.19 ms per frame; after:
+435.7 ms total / 4.36 ms per frame. The initial integrated-base run (before scroll/cue fixes)
+was 1345.5 ms / 13.45 ms per frame. These are wall-time observations, not a native WebKit
+latency guarantee. `rows.memo.test.ts` asserts row identity, changed-item replacement and
+cache eviction (RED before memoization, GREEN after).
+
+D13 chooses the lowest unused rundown layer in 1..20 on the shown channel, L1 if full;
+OGraf provides no default layer. See `wording/playout-fix-inventory.md` for Usopp's note.
+R13 moves the keyboard glyph into the table and removes unused words; R14 reconciles U1's
+status with integrated routes; R15 cleans up a cancelled file picker on the next pick even
+when a webview omits `cancel`. S9 centralizes the unchanged NDI Tools link label. Regression
+tests first failed on the missing row identity, L2 default, picker cleanup, stale status and
+wording inventory, then passed. No dependency or timing-path changes.

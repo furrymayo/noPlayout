@@ -23,7 +23,7 @@
   import { pickZip, runImport } from './library/import.ts';
   import LibraryPicker from './library/LibraryPicker.svelte';
   import RestorePrompt from './RestorePrompt.svelte';
-  import { neighbour, positionAfter, rundownRows, takeIdIndex } from './rundown/derive.ts';
+  import { neighbour, positionAfter, rundownRows, takeIdIndex, type Row } from './rundown/derive.ts';
   import RenumberDialog from './rundown/RenumberDialog.svelte';
   import Rundown from './rundown/Rundown.svelte';
   import TargetDialog from './rundown/TargetDialog.svelte';
@@ -51,6 +51,7 @@
   const ids = $derived(channelIds(store));
   const name = (id: string) => channelName(id, store);
   let expandedGroups = $state<string[]>([]);
+  const rowCache = new Map<string, Row>();
   const rows = $derived(
     doc
       ? rundownRows({
@@ -63,7 +64,7 @@
           libraryIds: libraryIds(library),
           stepCount: (g) => stepCountOf(g, library),
           expandedGroups,
-        })
+        }, rowCache)
       : [],
   );
   const selectedId = $derived(playout?.selected ?? null);
@@ -358,9 +359,14 @@
   async function addGraphic(g: GraphicEntry): Promise<number | null> {
     await ensureManifest(g.id);
     const settings = store.settings.document;
+    const channelId = view.channel ?? ids[0] ?? '1';
+    // DECISION(franky): OGraf has no default layer. Use the lowest unused rundown
+    // layer on this channel (1..20), or L1 when all are used; wording inventory notes Usopp.
+    const used = new Set(doc?.items.filter((i) => i.target.channelId === channelId).map((i) => i.target.layer));
+    const layer = Array.from({ length: 20 }, (_, i) => i + 1).find((n) => !used.has(n)) ?? 1;
     const draft = draftFor(g, library.manifests[g.id], {
-      channelId: view.channel ?? ids[0] ?? '1',
-      layer: 1,
+      channelId,
+      layer,
       liveUpdate: settings?.ui.newItemsLiveUpdates ?? true,
     });
     const change = await act.edit({ op: 'add', items: [draft], position: addPosition(), rule: settings?.ui.newItemTakeId ?? 'nextFreeAfterAbove' });

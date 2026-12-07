@@ -20,7 +20,7 @@ const item = (id: string, takeId: number, channelId = '1', layer = 3) => ({
 });
 const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [],
   items: [item('bug', 10, '1', 1), item('l3', 12), item('card', 13, '1', 4)], dataSources: [], takeIdKeys: [] };
-const onAir = (): OnAirEntry => ({ layer: 1, instanceId: 'air', generation: 1, label: '10 bug', graphicName: 'Graphic', itemId: 'bug', takeId: 10, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 });
+const onAir = (): OnAirEntry => ({ ...{ takeSeq: 1 }, layer: 1, instanceId: 'air', generation: 1, label: '10 bug', graphicName: 'Graphic', itemId: 'bug', takeId: 10, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 });
 const snapshot = (): PlayoutSnapshot => ({ rev: 1, show: { id: 's', name: 'Show', revision: 1 },
   selected: 'bug', tally: [], channels: { '1': { renderer: 'active', onAir: [onAir()] }, '2': { renderer: 'active', onAir: [] } },
   pending: {}, autosave: { state: 'saved' } });
@@ -53,6 +53,7 @@ beforeEach(() => {
     if (url.endsWith('/library')) return json({ graphics: [{ id: 'g', name: 'Graphic', current: 'h', thumbnails: [] }] });
     if (url.endsWith('/library/g')) return json({ manifest: { id: 'g', name: 'Graphic', stepCount: 2 } });
     if (url.endsWith('/restore')) return json({ offer: null });
+    if (url.endsWith('/edits')) return json({ revision: 2, affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false, takeIdRemap: [] });
     return json({});
   };
   configureApi({ origin: () => 'http://localhost', fetch: vi.fn(async (url, init) => {
@@ -107,6 +108,9 @@ describe('Playout review regressions', () => {
     show(); await settle(); scroll.mockClear();
     for (let rev = 2; rev < 12; rev++) { applyFrame({ epoch: 'e1', rev, kind: 'channels', payload: { channels: snapshot().channels } }); flushSync(); }
     expect(scroll).not.toHaveBeenCalled(); store.playout!.selected = 'l3'; flushSync(); expect(scroll).toHaveBeenCalledTimes(1);
+    store.document!.groups = [{ id: 'half', name: 'Half', collapsed: true }];
+    store.document!.items[1]!.groupId = 'half'; flushSync(); scroll.mockClear();
+    store.document!.groups[0]!.collapsed = false; flushSync(); expect(scroll).toHaveBeenCalledTimes(1);
   });
   it('D12 cues expand groups only in the view, never in show edits or undo history', async () => {
     store.document!.groups = [{ id: 'half', name: 'Half', collapsed: true }]; store.document!.items[1]!.groupId = 'half';
@@ -136,10 +140,21 @@ describe('Playout review regressions', () => {
   it.each([
     ['Space', ' ', {}, '/take'], ['Space', ' ', { shiftKey: true }, '/take-and-advance'],
     ['ArrowRight', 'ArrowRight', {}, '/next-step'], ['Escape', 'Escape', {}, '/out'],
-    ['Escape', 'Escape', { shiftKey: true }, '/clear-all'], ['ArrowDown', 'ArrowDown', {}, '/cue'],
+    ['Escape', 'Escape', { shiftKey: true }, '/clear-all'], ['ArrowDown', 'ArrowDown', {}, '/cue'], ['ArrowUp', 'ArrowUp', {}, '/cue'],
   ] as const)('D20 shell keyboard table: %s %s %j -> %s once, without a dialog', async (code, k, modifiers, suffix) => {
+    if (code === 'ArrowUp') store.playout!.selected = 'l3';
     show(); await settle(); requests.length = 0; key(code, k, modifiers); await settle();
     expect(posts(suffix)).toHaveLength(1); expect(ui.dialogs).toEqual([]);
+  });
+  it.each([false, true])('D13 Add uses the lowest unused layer or L1 if full (full=%s)', async (full) => {
+    store.document!.items[0]!.target = { channelId: '2', layer: 1 };
+    store.document!.items[1]!.target = { channelId: '2', layer: 3 };
+    if (full) store.document!.items = Array.from({ length: 20 }, (_, i) => item(`layer-${i + 1}`, i + 1, '2', i + 1));
+    show(); await settle(); showChannel('2'); flushSync();
+    (document.querySelector('[data-testid="rundown-add"]') as HTMLButtonElement).click(); flushSync();
+    (document.querySelector('[data-testid="picker-card"]') as HTMLElement).click(); flushSync();
+    (document.querySelector('[data-testid="picker-add"]') as HTMLButtonElement).click(); await settle();
+    expect(posts('/edits')[0]?.body).toMatchObject({ op: 'add', items: [{ target: { channelId: '2', layer: full ? 1 : 2 } }] });
   });
   it('P10 measures 300 rows across 100 channels frames', async () => {
     store.document = { ...structuredClone(doc), items: Array.from({ length: 300 }, (_, i) => item(`it${i}`, i + 1, i % 2 ? '2' : '1', i % 9 + 1)) };

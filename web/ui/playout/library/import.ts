@@ -11,18 +11,27 @@ import { errors as E } from '../../wording/errors.ts';
 import { playout as W } from '../../wording/playout.ts';
 import { importPackage } from './library.svelte.ts';
 
+/** A new pick also cleans up webviews that never emit the native `cancel` event. */
+const pendingPicks = new WeakMap<Document, () => void>();
+
 /** Open the OS file picker for one `.zip`; `null` when the user cancels. */
 export function pickZip(doc: Document = document): Promise<File | null> {
+  pendingPicks.get(doc)?.();
   return new Promise((resolve) => {
     const input = doc.createElement('input');
     input.type = 'file';
     input.accept = '.zip,application/zip';
     input.style.display = 'none';
     doc.body.appendChild(input);
+    let finished = false;
     const done = (file: File | null) => {
+      if (finished) return;
+      finished = true;
+      pendingPicks.delete(doc);
       input.remove();
       resolve(file);
     };
+    pendingPicks.set(doc, () => done(null));
     input.addEventListener('change', () => done(input.files?.[0] ?? null));
     input.addEventListener('cancel', () => done(null));
     input.click();

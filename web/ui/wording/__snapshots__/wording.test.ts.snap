@@ -29,10 +29,10 @@ exports[`wording > playout (U1) 1`] = `
   "EMPTY_TITLE": "No graphics in this show yet.",
   "GROUP_COUNT": "{a} items",
   "GROUP_DELETED": "Deleted group {a} · its {b} items stay in the rundown · Ctrl+Z undoes",
+  "HOTKEYS_ICON": "⌨",
   "HOTKEYS_PAUSED": "Hotkeys paused while typing",
   "IMPORTED": "Imported {a}",
   "IMPORTED_ADDED": "Imported {a} · added as {b}",
-  "IMPORTING": "Importing…",
   "IMPORT_FAILED_TITLE": "This package can't be used",
   "LAST_ITEM_SUB": "last item · nothing to cue next",
   "LAST_STEP_SUB": "{a} · last step",
@@ -59,7 +59,6 @@ exports[`wording > playout (U1) 1`] = `
   "PICKER_NO_MATCH": "No graphics match "{a}"",
   "PICKER_SEARCH": "Search graphics",
   "PICKER_TITLE": "Add from library",
-  "REDONE": "Redone",
   "RENAME_BUTTON": "Rename",
   "RENAME_GROUP_LABEL": "Name",
   "RENAME_GROUP_TITLE": "Rename group",
@@ -105,7 +104,6 @@ exports[`wording > playout (U1) 1`] = `
   "TARGET_SAVE": "Save",
   "TARGET_TITLE": "Target · {a}",
   "THEN_CUES": "then cues {a} ↓",
-  "UNDONE": "Undone",
   "USE_NEXT_FREE": "Use {a} (next free)",
 }
 `;

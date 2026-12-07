@@ -23,7 +23,7 @@ const item = (id: string, takeId: number, channelId = '1') => ({ id, takeId, nam
 const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [], items: [item('old', 1), item('new', 12, '2')], dataSources: [], takeIdKeys: [] };
 const snapshot = (): PlayoutSnapshot => ({ rev: 1, show: { id: 's', name: 'Show', revision: 1 }, selected: 'old',
   tally: [{ itemId: 'old', takeId: 1, name: 'old', onAir: [{ channel: '1', layer: 3 }], cued: [] }],
-  channels: { '1': { renderer: 'active', onAir: [{ layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }] }, '2': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } });
+  channels: { '1': { renderer: 'active', onAir: [{ ...{ takeSeq: 1 }, layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }] }, '2': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 let instance: ReturnType<typeof mount> | null;
 let uninstall: (() => void) | undefined;

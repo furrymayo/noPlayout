@@ -411,7 +411,7 @@
                   <p class="what-to-do">
                     {#if row.tone === 'warn'}
                       {row.whatToDo.replace(/\s*\(ndi\.video\/tools ↗\)\.$/, '')}
-                      (<button type="button" class="link ndi-link" onclick={() => openExternalTools()}>ndi.video/tools ↗</button>).
+                      (<button type="button" class="link ndi-link" onclick={() => openExternalTools()}>{W.NDI_TOOLS_LINK}</button>).
                     {:else}
                       {row.whatToDo}
                     {/if}
