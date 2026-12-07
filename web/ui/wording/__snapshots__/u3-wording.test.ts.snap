@@ -345,6 +345,7 @@ exports[`wording (U3) > setup 1`] = `
   "NDI_LINK": "ndi.video ↗",
   "NDI_OUTPUT": "NDI output",
   "NDI_OUTPUT_FIRST": "NDI® output",
+  "NDI_TOOLS_LINK": "ndi.video/tools ↗",
   "NDI_TOOLS_URL": "https://ndi.video/tools",
   "NEXT": "Next ▸",
   "NO_OUTPUT": "Turn on at least one output for {a}",

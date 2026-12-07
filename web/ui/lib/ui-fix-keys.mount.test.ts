@@ -11,6 +11,7 @@ import { dispatchKey } from '../shell/keys.ts';
 import { resetLibrary } from '../playout/library/library.svelte.ts';
 import PlayoutWorkspace from '../playout/PlayoutWorkspace.svelte';
 import { resetView } from '../playout/view.svelte.ts';
+import { out, take } from '../playout/actions.ts';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const requests: string[] = [];
 let instance: ReturnType<typeof mount>;
@@ -94,10 +95,30 @@ it('PB3 an older held TAKE arriving after a newer successful OUT still shows its
     return json({});
   }) });
   requests.length = 0;
-  key(document.body, 'Space'); await settle(); key(document.body, 'Escape'); await settle();
-  releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409)); await settle();
+  // B serializes keyboard transport. Exercise genuinely out-of-order callers here
+  // so A's late-refusal regression still proves its original response ordering.
+  const pending = take(); await settle();
+  await out({ by: 'layer', channel: '1', layer: 1 }); await settle();
+  expect(document.querySelector('[data-testid="transport-status"]')).toBeNull();
+  releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
+  await pending; await settle();
   expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Main is being changed. Try again in a moment.');
   expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u))).toHaveLength(2);
+  expect(ui.toasts).toHaveLength(0);
+});
+it('I5 keyboard OUT waits for a pending TAKE rather than overtaking its response', async () => {
+  let releaseFirst!: (r: Response) => void;
+  configureApi({ fetch: vi.fn(async url => {
+    const u = String(url); requests.push(u);
+    if (u.endsWith('/rundown/take')) return new Promise<Response>(r => { releaseFirst = r; });
+    return json({});
+  }) });
+  requests.length = 0;
+  key(document.body, 'Space'); await settle(); key(document.body, 'Escape'); await settle();
+  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take']);
+  releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
+  await settle(); await settle();
+  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take', 'out']);
   expect(ui.toasts).toHaveLength(0);
 });
 it('PB4 held title expires at five seconds without retrying the TAKE', async () => {

@@ -8,19 +8,22 @@
   import type { Snippet } from 'svelte';
   import { onMount, untrack } from 'svelte';
   import { registerShellAction } from '../lib/actions.svelte.ts';
-  import { call } from '../lib/api.ts';
+  import { ApiError, call } from '../lib/api.ts';
+  import { takeid as TW } from '../wording/takeid.ts';
   import { DEFAULT_BINDINGS, type Resolved, isFieldElement } from '../lib/hotkeys.ts';
   import { registerRestoreHook } from '../lib/session.svelte.ts';
   import { channelIds, channelName, store } from '../lib/store.svelte.ts';
   import type { ChannelId, GraphicEntry, ItemId, RenumberScope, RestoreOffer, RestoreResponse, RundownItem } from '../lib/types.ts';
   import { toast } from '../lib/ui.svelte.ts';
   import { playout as W } from '../wording/playout.ts';
+  import { data as DW } from '../wording/data.ts';
+  import { flushSelectedData } from './data/flush.ts';
   import * as act from './actions.ts';
   import { draftFor, ensureManifest, library, libraryIds, loadLibrary, resetLibrary, stepCountOf } from './library/library.svelte.ts';
   import { pickZip, runImport } from './library/import.ts';
   import LibraryPicker from './library/LibraryPicker.svelte';
   import RestorePrompt from './RestorePrompt.svelte';
-  import { neighbour, positionAfter, rundownRows, takeIdIndex } from './rundown/derive.ts';
+  import { neighbour, positionAfter, rundownRows, takeIdIndex, type Row } from './rundown/derive.ts';
   import RenumberDialog from './rundown/RenumberDialog.svelte';
   import Rundown from './rundown/Rundown.svelte';
   import TargetDialog from './rundown/TargetDialog.svelte';
@@ -47,6 +50,8 @@
   const playout = $derived(store.playout);
   const ids = $derived(channelIds(store));
   const name = (id: string) => channelName(id, store);
+  let expandedGroups = $state<string[]>([]);
+  const rowCache = new Map<string, Row>();
   const rows = $derived(
     doc
       ? rundownRows({
@@ -58,7 +63,8 @@
           channelName: name,
           libraryIds: libraryIds(library),
           stepCount: (g) => stepCountOf(g, library),
-        })
+          expandedGroups,
+        }, rowCache)
       : [],
   );
   const selectedId = $derived(playout?.selected ?? null);
@@ -89,7 +95,15 @@
   // A request acknowledgement is not tally: show “cued” only once both have arrived.
   let pendingCue = $state<{ number: number; itemId: ItemId; accepted: boolean } | null>(null);
   let cueSerial = 0;
-  const zoneView = $derived(entry.view(zone, lookup));
+  let cueTimer: ReturnType<typeof setTimeout> | undefined;
+  let queuedTake: { action: 'take' | 'takeAndAdvance' } | null = null;
+  let requestedCue: ItemId | null = null;
+  let neighbourPending = false;
+  let neighbourSerial = 0;
+  const addingLayers = new Set<{ channelId: ChannelId; layer: number }>();
+  const zoneView = $derived(pendingCue
+    ? { ...entry.view(entry.initial(), lookup), status: TW.CUEING(pendingCue.number) }
+    : entry.view(zone, lookup));
   let typing = $state(false);
   let picker = $state(false);
   let renumber = $state<RenumberScope | null>(null);
@@ -101,6 +115,13 @@
     void store.generation;
     untrack(() => {
       cancelPendingCue();
+      requestedCue = null;
+      neighbourPending = false;
+      neighbourSerial += 1;
+      followedSelection = undefined;
+      followedChannel = undefined;
+      addingLayers.clear();
+      expandedGroups = [];
       zone = entry.initial();
       picker = false;
       renumber = null;
@@ -110,18 +131,33 @@
       void loadLibrary().catch(() => {});
     });
   });
+  const selectionChannel = $derived(selectedId && doc ? doc.items.find((i) => i.id === selectedId)?.target.channelId ?? null : null);
+  let followedSelection: ItemId | null | undefined;
+  let followedChannel: ChannelId | null | undefined;
   $effect(() => {
-    const item = selectedId && doc ? doc.items.find((i) => i.id === selectedId) : null;
-    followSelection(item?.target.channelId ?? null);
+    void store.generation;
+    const id = selectedId;
+    const channel = selectionChannel;
+    if (id === followedSelection && channel === followedChannel) return;
+    followedSelection = id;
+    followedChannel = channel;
+    untrack(() => followSelection(channel));
   });
   $effect(() => {
     const id = selectedId;
-    // A selection change may come from TAKE & ADVANCE or remote control. Read collapse
-    // untracked so deliberately collapsing the current group does not immediately reopen it.
+    // Only a cue moves the view; document replacements and deliberate collapse do not.
     untrack(() => {
+      if (id === requestedCue || !neighbourPending) requestedCue = null;
       const item = doc?.items.find((i) => i.id === id);
       const group = doc?.groups.find((g) => g.id === item?.groupId);
-      if (group?.collapsed) void act.edit({ op: 'collapseGroup', groupId: group.id, collapsed: false });
+      if (group?.collapsed && !expandedGroups.includes(group.id)) expandedGroups = [...expandedGroups, group.id];
+    });
+  });
+  $effect(() => {
+    const collapsed = new Set(doc?.groups.filter((g) => g.collapsed).map((g) => g.id));
+    untrack(() => {
+      const retained = expandedGroups.filter((id) => collapsed.has(id));
+      if (retained.length !== expandedGroups.length) expandedGroups = retained;
     });
   });
   $effect(() => {
@@ -130,6 +166,7 @@
   $effect(() => {
     if (pendingCue?.accepted && selectedId === pendingCue.itemId) {
       zone = { status: 'cued', digits: '', cued: pendingCue.number };
+      clearTimeout(cueTimer);
       pendingCue = null;
     }
   });
@@ -143,9 +180,13 @@
   let answering = $state(false);
 
   async function fetchOffer() {
+    const revision = store.revisions.restore;
     try {
       const r = await call<{ offer: RestoreOffer | null }>('restoreGet');
-      if (store.playout && r.body.offer) store.playout.restoreOffer = r.body.offer;
+      if (store.playout && store.revisions.restore === revision) {
+        if (r.body.offer) store.playout.restoreOffer = r.body.offer;
+        else delete store.playout.restoreOffer;
+      }
     } catch {
       // The next snapshot carries it.
     }
@@ -161,7 +202,10 @@
       if (notes.length) toast(W.RESTORE_PARTIAL, { tone: 'error', lines: notes, ms: 0 });
     } catch (e) {
       act.report(e);
-      // Keep the offer on a refused/failed request so the operator can retry.
+      if (e instanceof ApiError && (e.status === 404 || e.problem.code === 'NO_RESTORE_OFFER')) {
+        if (store.playout) delete store.playout.restoreOffer;
+      }
+      // Other refusals remain retryable; an expired offer must not hold hotkeys.
     } finally {
       answering = false;
     }
@@ -177,6 +221,8 @@
 
   function cancelPendingCue() {
     cueSerial += 1;
+    clearTimeout(cueTimer);
+    queuedTake = null;
     pendingCue = null;
   }
 
@@ -189,18 +235,63 @@
     }
     const serial = cueSerial;
     const showId = doc?.id;
+    zone = entry.initial();
     pendingCue = { number: n, itemId: match.itemId, accepted: false };
-    const outcome = take ? await act.takeIdTake(n) : await act.takeIdCue(n);
-    if (serial !== cueSerial || store.document?.id !== showId) return;
-    if (outcome === 'unknown') zone = entry.unknownNumber(n);
-    else if (outcome === 'failed') zone = entry.initial();
-    if (outcome === 'ok' && !take) pendingCue = { number: n, itemId: match.itemId, accepted: true };
-    else pendingCue = null;
+    const cue = pendingCue;
+    await act.sendTransport(async () => {
+      const outcome = take ? await act.takeIdTake(n) : await act.takeIdCue(n);
+      // Retiring the entry display must not erase a TAKE already pressed before OUT/cue.
+      cue.accepted = outcome === 'ok' && !take;
+      if (serial !== cueSerial || store.document?.id !== showId) return;
+      if (outcome === 'unknown') zone = entry.unknownNumber(n);
+      else if (outcome === 'failed') zone = entry.initial();
+      if (outcome === 'ok' && !take) {
+        pendingCue = cue;
+        cueTimer = setTimeout(() => { pendingCue = null; zone = entry.initial(); }, 2000);
+      } else {
+        queuedTake = null;
+        pendingCue = null;
+      }
+    });
+  }
+
+  function requestTake(action: 'take' | 'takeAndAdvance') {
+    if (pendingCue && !pendingCue.accepted) {
+      // One slot shared by keys and buttons, reserved in press order on the chain.
+      if (queuedTake) { queuedTake.action = action; return; }
+      const cue = pendingCue;
+      const slot = { action };
+      queuedTake = slot;
+      void act.sendTransport(async () => {
+        if (queuedTake === slot) queuedTake = null;
+        if (cue.accepted) await performTake(slot.action);
+      });
+    } else void act.sendTransport(() => performTake(action));
+  }
+
+  async function performTake(action: 'take' | 'takeAndAdvance') {
+    const generation = store.generation;
+    const failed = await flushSelectedData(selectedId);
+    if (generation !== store.generation) return;
+    if (failed) toast(DW.PENDING(failed), { tone: 'warn' });
+    return action === 'take' ? act.take() : act.takeAndAdvance();
   }
 
   function selectNeighbour(direction: 'up' | 'down') {
-    const next = neighbour(rows, selectedId, direction);
-    if (next && next !== selectedId) void act.cueItem(next);
+    const from = requestedCue ?? selectedId;
+    const next = neighbour(rows, from, direction);
+    if (!next || next === from) return;
+    requestedCue = next;
+    neighbourPending = true;
+    const origin = selectedId;
+    const serial = ++neighbourSerial;
+    const generation = store.generation;
+    void act.sendTransport(() => act.cueItem(next)).then((result) => {
+      if (serial !== neighbourSerial || generation !== store.generation) return;
+      neighbourPending = false;
+      // Keep the fast-arrow origin only until tally catches up or moves elsewhere.
+      if (!result || selectedId === next || selectedId !== origin) requestedCue = null;
+    });
   }
 
   function onKey(resolved: Resolved) {
@@ -235,10 +326,11 @@
         const r = entry.space(zone);
         zone = r.state;
         if (r.effect.kind !== 'take') return;
+        if (pendingCue && !pendingCue.accepted) { requestTake(resolved.action); return; }
         if (resolved.action === 'take') {
-          if (!model.take.disabled) void act.take();
+          if (!model.take.disabled) requestTake('take');
         } else if (!model.takeAndAdvance.disabled) {
-          void act.takeAndAdvance();
+          requestTake('takeAndAdvance');
         }
         return;
       }
@@ -248,18 +340,18 @@
         zone = r.state;
         if (r.effect.kind !== 'out') return;
         const s = selectorFor();
-        if (s && !model.out.disabled) void act.out(s);
+        if (s && !model.out.disabled) void act.sendTransport(() => act.out(s));
         return;
       }
       case 'nextStep': {
         if (zone.status === 'cued') zone = entry.initial();
         const s = selectorFor();
-        if (s && !model.nextStep.disabled) void act.nextStep(s);
+        if (s && !model.nextStep.disabled) void act.sendTransport(() => act.nextStep(s));
         return;
       }
       case 'clearAll':
         if (zone.status === 'cued') zone = entry.initial();
-        void act.clearAll();
+        void act.sendTransport(() => act.clearAll());
         return;
       case 'selectPrevious':
       case 'selectNext': {
@@ -278,15 +370,15 @@
   // ---- transport clicks ----
   function clearLayer() {
     const s = model.selected;
-    if (s) void act.clearLayer(s.target.channelId, s.target.layer);
+    if (s) void act.sendTransport(() => act.clearLayer(s.target.channelId, s.target.layer));
   }
   function nextStepClick() {
     const s = selectorFor();
-    if (s) void act.nextStep(s);
+    if (s) void act.sendTransport(() => act.nextStep(s));
   }
   function outClick() {
     const s = selectorFor();
-    if (s) void act.out(s);
+    if (s) void act.sendTransport(() => act.out(s));
   }
 
   // ---- add / import ----
@@ -298,16 +390,28 @@
   async function addGraphic(g: GraphicEntry): Promise<number | null> {
     await ensureManifest(g.id);
     const settings = store.settings.document;
+    const channelId = view.channel ?? ids[0] ?? '1';
+    // DECISION(franky): OGraf has no default layer. Use the lowest unused rundown
+    // layer on this channel (1..20), or L1 when all are used; wording inventory notes Usopp.
+    const used = new Set(doc?.items.filter((i) => i.target.channelId === channelId).map((i) => i.target.layer));
+    for (const pending of addingLayers) if (pending.channelId === channelId) used.add(pending.layer);
+    const layer = Array.from({ length: 20 }, (_, i) => i + 1).find((n) => !used.has(n)) ?? 1;
     const draft = draftFor(g, library.manifests[g.id], {
-      channelId: view.channel ?? ids[0] ?? '1',
-      layer: 1,
+      channelId,
+      layer,
       liveUpdate: settings?.ui.newItemsLiveUpdates ?? true,
     });
-    const change = await act.edit({ op: 'add', items: [draft], position: addPosition(), rule: settings?.ui.newItemTakeId ?? 'nextFreeAfterAbove' });
-    const id = change?.insertedItems[0];
-    if (!id) return null;
-    void act.cueItem(id);
-    return store.document?.items.find((i) => i.id === id)?.takeId ?? null;
+    const reservation = { channelId, layer };
+    addingLayers.add(reservation);
+    try {
+      const change = await act.edit({ op: 'add', items: [draft], position: addPosition(), rule: settings?.ui.newItemTakeId ?? 'nextFreeAfterAbove' });
+      const id = change?.insertedItems[0];
+      if (!id) return null;
+      void act.sendTransport(() => act.cueItem(id));
+      return store.document?.items.find((i) => i.id === id)?.takeId ?? null;
+    } finally {
+      addingLayers.delete(reservation);
+    }
   }
 
   async function onPick(g: GraphicEntry) {
@@ -368,6 +472,11 @@
       onimport={() => void importPackage(true)}
       onrenumber={(scope) => (renumber = scope)}
       ontarget={(item) => (target = item)}
+      oncollapse={(id) => {
+        if (!expandedGroups.includes(id)) return false;
+        expandedGroups = expandedGroups.filter((g) => g !== id);
+        return true;
+      }}
     />
     <div class="right">
       <div class="monitors">{#if monitors}{@render monitors(slot)}{/if}</div>
@@ -379,12 +488,12 @@
     {model}
     zone={zoneView}
     {typing}
-    ontake={() => void act.take()}
+    ontake={() => requestTake('take')}
     onnextstep={nextStepClick}
-    ontakeandadvance={() => void act.takeAndAdvance()}
+    ontakeandadvance={() => requestTake('takeAndAdvance')}
     onout={outClick}
     onclearlayer={clearLayer}
-    onclearall={() => void act.clearAll()}
+    onclearall={() => void act.sendTransport(() => act.clearAll())}
   />
 </div>
 

@@ -61,7 +61,7 @@
       <span role="status" data-testid="transport-status">{transportStatus.title}</span>
     {/if}
     {#if typing}
-      <span class="paused" data-testid="hotkeys-paused">⌨ {W.HOTKEYS_PAUSED}</span>
+      <span class="paused" data-testid="hotkeys-paused">{W.HOTKEYS_ICON} {W.HOTKEYS_PAUSED}</span>
     {/if}
   </div>
 

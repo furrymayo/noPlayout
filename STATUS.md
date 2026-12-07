@@ -285,11 +285,16 @@ Esc/Ctrl+Enter. No TAKE/OUT/CLEAR confirmations. Browser fixture PNGs and geomet
 outside the repo for parent review (not CEF/NDI evidence); 1920px anatomy matches token sizes,
 1280px wraps readout/cuts without horizontal overflow. Native `cargo xtask run` launched from
 an isolated data directory but internal-request refusals prevented live UI acceptance.
-`TODO(M4-U0-engine)`: merge the engine/app gaps, exercise live GAP-E1 conflict options,
-GAP-E2 layer selectors, GAP-E3/E6 event/remap content and GAP-E4 renumber preview (hidden while
-its route is pending), then the real Basketball/EBU import, 30-step keyboard and crash/restore
-runs. Native appearance, NDI output and Usopp's visual review remain unverified; U1 does not
-close M4. No dependencies or timing-path changes.
+Renumber preview, GAP-E1 conflict options, GAP-E2 layer selectors and GAP-E3/E6 event/remap
+content are integrated and exercised by wire/mount tests (M4-I3), not pending UI routes.
+UI fix slice B retains channel pins across document replacement; cue acknowledgement queues
+TAKE, with a two-second tally upgrade bound; cue-driven group expansion is view-only and
+unrelated frames do not scroll the rundown. Data edits flush to their original item on
+selection loss/blur/unmount; TAKE waits up to 300 ms, then trusts the operator with an unsent
+warning. Row objects are memoized per item and row-relevant tally/on-air facts. Remaining:
+real Basketball/EBU UI import, the 30-step native keyboard and crash/restore runs, native
+appearance, NDI output and Usopp's visual review. U1 does not close M4. No dependencies or
+timing-path changes.
 
 **U3 (Output Setup, Settings, Health; `m4/u3-setup-settings-health`; ADR 0134):** the four-step
 NDI-only wizard, seven Settings sections with one immutable draft/If-Match Apply, inline errors,

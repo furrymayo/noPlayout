@@ -5,7 +5,7 @@
   // Live updates switch; the pending footer "2 changes not sent · [Update] [Discard]" (also
   // Ctrl+Enter); custom actions as buttons (disabled with one hint line until the item is on
   // air) with inline payload forms and a pin toggle each; ⋯ → "Reset to the graphic's
-  // defaults"; the missing-graphic state. Typing echoes at once, `PATCH …/data` goes 100 ms
+  // defaults"; the missing-graphic state. Typing echoes at once, `PATCH …/data` goes 150 ms
   // after the last keystroke per field, and a remote change to a focused field waits for blur.
   import { onDestroy, untrack } from 'svelte';
   import { ApiError, call } from '../../lib/api.ts';
@@ -18,11 +18,12 @@
   import { actionName, hasPayload } from '../strip/strip.ts';
   import { panelFor, resetBody, resetNeedsConfirm, resetToast } from './data.ts';
   import { forget, load, manifestCache, manifestState } from './manifests.svelte.ts';
+  import { registerDataFlush } from './flush.ts';
   import { type GddProperty, defaultsOf, fieldForPointer, fieldsOf, validate } from './schema-form/model.ts';
   import SchemaForm from './schema-form/SchemaForm.svelte';
 
   /** ADR-B: the PATCH goes this long after the last keystroke per field. */
-  export const PATCH_DEBOUNCE_MS = 100;
+  export const PATCH_DEBOUNCE_MS = 150;
 
   let { debounceMs = PATCH_DEBOUNCE_MS }: { debounceMs?: number } = $props();
 
@@ -47,6 +48,9 @@
   let held: Record<string, unknown> | null = null;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const staged = new Set<string>();
+  // Capture the item, value and process at input time, never at selection loss/unmount.
+  const queued = new Map<string, { id: string; value: unknown; generation: number }>();
+  const active = new Set<{ id: string; key: string; generation: number; promise: Promise<boolean> }>();
   let previousData: Record<string, unknown> = {};
   let generation = -1;
   let alive = true;
@@ -54,9 +58,10 @@
   function cancelEdits() {
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
+    queued.clear();
     staged.clear();
   }
-  onDestroy(() => { alive = false; cancelEdits(); });
+  onDestroy(() => { alive = false; void flushQueued(itemId); cancelEdits(); });
 
   $effect(() => {
     const engineGeneration = store.generation;
@@ -66,6 +71,7 @@
     // replacing `values` retriggers this effect indefinitely as soon as a field has focus.
     untrack(() => {
       if ((item?.id ?? null) !== itemId || engineGeneration !== generation) {
+        if (engineGeneration === generation) void flushQueued(itemId);
         generation = engineGeneration;
         cancelEdits();
         itemId = item?.id ?? null;
@@ -94,6 +100,7 @@
     focused = key;
   }
   function onBlurKey(key: string) {
+    void flushQueued(itemId, key);
     if (focused === key) focused = null;
     if (held) {
       if (key in held) values[key] = held[key];
@@ -109,6 +116,7 @@
     const t = timers.get(key);
     if (t) clearTimeout(t);
     timers.delete(key);
+    queued.delete(key);
     const err = field ? validate(field, value) : null;
     staged.add(key);
     if (err) {
@@ -116,27 +124,56 @@
       return;
     }
     delete errors[key];
-    timers.set(
-      key,
-      setTimeout(() => {
-        timers.delete(key);
-        void patch(item.id, key, value);
-      }, debounceMs),
-    );
+    queued.set(key, { id: item.id, value: structuredClone($state.snapshot(value)), generation: store.generation });
+    timers.set(key, setTimeout(() => { void flushQueued(item.id, key); }, debounceMs));
   }
 
-  async function patch(id: string, key: string, value: unknown): Promise<boolean> {
+  async function flushQueued(id: string | null, onlyKey?: string): Promise<number> {
+    if (!id) return 0;
+    for (const [key, edit] of queued) {
+      if (edit.id !== id || (onlyKey !== undefined && key !== onlyKey)) continue;
+      clearTimeout(timers.get(key)); timers.delete(key); queued.delete(key);
+      if (edit.generation !== store.generation) continue;
+      const promise = patch(id, key, edit.value, edit.generation);
+      const work = { id, key, generation: edit.generation, promise };
+      active.add(work);
+      void promise.finally(() => active.delete(work));
+    }
+    const results = await Promise.all([...active]
+      .filter((w) => w.id === id && w.generation === store.generation && (onlyKey === undefined || w.key === onlyKey))
+      .map((w) => w.promise));
+    return results.filter((ok) => !ok).length;
+  }
+
+  async function flushForTake(id: string): Promise<number> {
+    if (id !== itemId) return 0;
+    const invalid = Object.keys(errors).length;
+    const count = Math.max(1, queued.size + [...active].filter((w) => w.id === id).length + invalid);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        flushQueued(id).then((failed) => failed + invalid),
+        new Promise<number>((resolve) => { timer = setTimeout(() => resolve(count), 300); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  }
+  $effect(() => registerDataFlush(flushForTake));
+
+  async function patch(id: string, key: string, value: unknown, engineGeneration = store.generation): Promise<boolean> {
     try {
       const r = await call<Change>('itemPatchData', { params: { itemId: id }, body: { [key]: value === undefined ? null : value } });
+      if (engineGeneration !== store.generation) return false;
       applyChange(r.body);
-      if (itemId === id && !timers.has(key) && JSON.stringify(values[key]) === JSON.stringify(value)) staged.delete(key);
+      if (alive && itemId === id && !timers.has(key) && JSON.stringify(values[key]) === JSON.stringify(value)) staged.delete(key);
       return true;
     } catch (e) {
+      if (engineGeneration !== store.generation) return false;
       if (e instanceof ApiError) {
-        if (itemId !== id) return false;
         const fieldErr = e.errors.find((x) => fieldForPointer(x.path) === key);
-        if (fieldErr) errors[key] = fieldErr.message;
-        else if (e.kind !== 'busy') toast(e.title, { tone: 'error' });
+        if (alive && itemId === id) {
+          if (fieldErr) errors[key] = fieldErr.message;
+          else if (e.kind !== 'busy' && e.kind !== 'stale') toast(e.title, { tone: 'error' });
+        } else if (e.kind !== 'busy' && e.kind !== 'stale') toast(e.title, { tone: 'error' });
       }
       return false;
     }
@@ -159,14 +196,8 @@
     const current = () => alive && store.generation === engineGeneration && model?.item.id === item.id;
     sendingPending = true;
     try {
-      // A shortcut during the 100 ms debounce must send the text on screen, not the old
-      // server data. Await each PATCH before Update; a refused field never goes to air.
-      const queued = [...timers.keys()].map((key) => [key, structuredClone($state.snapshot(values[key]))] as const);
-      for (const [key] of queued) { clearTimeout(timers.get(key)); timers.delete(key); }
-      for (const [key, value] of queued) {
-        if (!current() || !await patch(item.id, key, value)) return;
-      }
-      if (!current()) return;
+      // Update keeps its stricter refusal rule; TAKE uses the bounded, trust-operator hook.
+      if (await flushQueued(item.id) || !current()) return;
       await call<ActionsResponse>('itemUpdateNow', { params: { itemId: item.id } });
     } catch (e) {
       if (e instanceof ApiError && e.kind !== 'busy') toast(e.title, { tone: 'error' });

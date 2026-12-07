@@ -85,6 +85,7 @@ export const setup = {
   TEST_HELP: 'Bars, an alpha ramp and a moving box on every enabled output. Check them on your switcher or monitor.',
   WAITING_WHAT_TO_DO: 'Open the source on your switcher or in NDI Studio Monitor (ndi.video/tools ↗).',
   NDI_TOOLS_URL: 'https://ndi.video/tools',
+  NDI_TOOLS_LINK: 'ndi.video/tools ↗',
   /** r3 p.6: the what-to-do line under a red NDI row whose reason is a name clash. */
   ERROR_NAME_WHAT_TO_DO: 'Another computer uses this name. Go Back and change the source name.',
   TEST_ROW_KIND: 'NDI',

@@ -5,6 +5,7 @@ import { configureApi, resetApi } from '../lib/api.ts';
 import { resetStore, store } from '../lib/store.svelte.ts';
 import { resetUi } from '../lib/ui.svelte.ts';
 import { cleanStatus, twoChannels } from '../settings/fixtures.ts';
+import { setup as W } from '../wording/setup.ts';
 import Setup from './Setup.svelte';
 
 vi.mock('./TestThumbnail.svelte', async () => ({ default: (await import('../shell/Page.svelte')).default }));
@@ -24,6 +25,9 @@ beforeEach(() => {
   }) });
 });
 afterEach(() => { if (instance) unmount(instance); resetApi(); resetUi(); resetStore(); });
+it('S9 NDI Tools label is in the wording table', () => {
+  expect((W as unknown as Record<string, string>).NDI_TOOLS_LINK).toBe('ndi.video/tools ↗');
+});
 it('clones the reactive store into an editable draft; the Test step can start and finish every channel', async () => {
   instance = mount(Setup, { target: document.body }); flushSync();
   expect(document.querySelector('select')?.value).toBe('1080p59.94');
