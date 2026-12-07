@@ -15,7 +15,7 @@ export const errors = {
   /** `413` without a problem body (the import cap). */
   REQUEST_TOO_LARGE: 'The request is too large.', // WORDING: Usopp to confirm
   /** Settings 428 without a body (If-Match missing: a client bug, shown plainly). */
-  READ_SETTINGS_FIRST: 'Read the settings before applying changes.',
+  READ_SETTINGS_FIRST: 'Read the settings before applying changes.', // WORDING: Usopp to confirm
 } as const;
 
 /** "Channel 2" → the channel's name where the UI knows it (m4-wording W1 fallback rule). */
