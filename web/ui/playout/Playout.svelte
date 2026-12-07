@@ -15,6 +15,7 @@
   import { channelIds, channelName, store } from '../lib/store.svelte.ts';
   import type { ChannelId, GraphicEntry, ItemId, RenumberScope, RestoreOffer, RestoreResponse, RundownItem } from '../lib/types.ts';
   import { toast } from '../lib/ui.svelte.ts';
+  import { errors as E } from '../wording/errors.ts';
   import { playout as W } from '../wording/playout.ts';
   import { data as DW } from '../wording/data.ts';
   import { flushSelectedData } from './data/flush.ts';
@@ -274,8 +275,24 @@
         const outcome = await cue.answer;
         if (queuedTake === slot) queuedTake = null;
         if (outcome === 'ok' && current() && generation === store.generation && showId === store.document?.id) await performTake(slot.action, dispatched, current);
+      }, () => {
+        if (queuedTake === slot) queuedTake = null;
+        takeExpired();
       });
-    } else void act.sendTransport((dispatched, current) => performTake(action, dispatched, current));
+    } else void act.sendTransport((dispatched, current) => performTake(action, dispatched, current), takeExpired);
+  }
+
+  function takeExpired() {
+    toast(E.TAKE_NOT_SENT, { tone: 'warn' });
+  }
+
+  function clearAllNow() {
+    cancelPendingCue();
+    zone = entry.initial();
+    // CLEAR ALL supersedes every unsent press, including preparation already in flight.
+    // Reset invalidates their current() guards before opening any waiting gates.
+    act.resetTransport();
+    void act.sendTransport(act.clearAll);
   }
 
   async function performTake(action: 'take' | 'takeAndAdvance', onDispatched: () => void, current: () => boolean) {
@@ -360,8 +377,7 @@
         return;
       }
       case 'clearAll':
-        if (zone.status === 'cued') zone = entry.initial();
-        void act.sendTransport(act.clearAll);
+        clearAllNow();
         return;
       case 'selectPrevious':
       case 'selectNext': {
@@ -503,7 +519,7 @@
     ontakeandadvance={() => requestTake('takeAndAdvance')}
     onout={outClick}
     onclearlayer={clearLayer}
-    onclearall={() => void act.sendTransport(act.clearAll)}
+    onclearall={clearAllNow}
   />
 </div>
 

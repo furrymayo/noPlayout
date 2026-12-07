@@ -49,9 +49,9 @@ async function run<T>(req: () => Promise<ApiResponse<T>>): Promise<T | null> {
   }
 }
 
-// One wire-order chain shared by keys, rundown clicks and strip/transport clicks.
-// Hold through the data flush, not through a network answer. Each started entry
-// releases its successor on dispatch, completion or 500 ms, whichever comes first.
+// One bounded press-order chain shared by keys, rundown and transport clicks.
+// Hold through preparation, then release on the answer, 25 ms after fetch dispatch,
+// or 500 ms after starting, whichever comes first. This is not strict wire ordering.
 // The returned promise still represents completion for callers that need the answer.
 let transportTail: Promise<void> | null = null;
 let transportGeneration = -1;
@@ -66,7 +66,7 @@ export function resetTransport(): void {
   transportShow = undefined;
 }
 
-export function sendTransport<T>(send: (dispatched: () => void, current: () => boolean) => Promise<T>): Promise<T | undefined> {
+export function sendTransport<T>(send: (dispatched: () => void, current: () => boolean) => Promise<T>, onExpired?: () => void): Promise<T | undefined> {
   const generation = store.generation;
   const show = store.document?.id;
   const reset = transportReset;
@@ -77,22 +77,36 @@ export function sendTransport<T>(send: (dispatched: () => void, current: () => b
   }
   const previous = transportTail;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let dispatchTimer: ReturnType<typeof setTimeout> | undefined;
   let open!: () => void;
   const gate = new Promise<void>((resolve) => { open = resolve; });
+  let released = false;
   const release = () => {
+    released = true;
     clearTimeout(timer);
+    clearTimeout(dispatchTimer);
     transportReleases.delete(release);
     open();
   };
   transportReleases.add(release);
-  // Install the tail before starting: a synchronous dispatch can release this gate.
   transportTail = gate;
   let expired = false;
+  let sent = false;
   const current = () => !expired && reset === transportReset && generation === store.generation && show === store.document?.id;
+  const dispatched = () => {
+    if (sent || released) return;
+    sent = true;
+    dispatchTimer = setTimeout(release, 25);
+  };
   const run = async () => {
     if (!current()) return;
-    timer = setTimeout(() => { expired = true; release(); }, 500);
-    return send(release, current);
+    timer = setTimeout(() => {
+      const wasCurrent = current();
+      expired = true;
+      release();
+      if (!sent && wasCurrent) onExpired?.();
+    }, 500);
+    return send(dispatched, current);
   };
   const result = (previous ? previous.then(run) : run()).catch((error: unknown) => { report(error); return undefined; });
   void result.then(release);

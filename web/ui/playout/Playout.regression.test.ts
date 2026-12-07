@@ -79,8 +79,11 @@ describe('bounded transport chain review regressions', () => {
     show(); await settle(); await settle(); requests.length = 0;
     vi.useFakeTimers();
     key('Space', ' '); await vi.advanceTimersByTimeAsync(0);
-    key('Escape'); click('key-clear-all');
-    await vi.advanceTimersByTimeAsync(50);
+    key('Escape');
+    await vi.advanceTimersByTimeAsync(25);
+    expect(posts('/out')).toHaveLength(1);
+    click('key-clear-all');
+    await vi.advanceTimersByTimeAsync(25);
     expect(requests.filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual(['take', 'out', 'clear-all']);
     expect(sleep).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1500);
@@ -132,6 +135,81 @@ describe('bounded transport chain review regressions', () => {
     expect(requests.filter((r) => r.method === 'POST').map((r) => r.url.split('/').slice(-2).join('/'))).toEqual(['12/cue', 'rundown/take']);
     expect(aired).toEqual([12]);
     expect(document.querySelector('[data-testid="takeid-status"]')?.textContent?.trim()).toBe(edit === 'digits' ? 'Typed 13 · not cued' : 'Type a number');
+  });
+});
+
+// Adopted from review-r3/uifix3-b-probes D1–D7; observations are assertions.
+describe('pass 3 bounded queue regressions', () => {
+  const clickClear = () => { (document.querySelector('[data-testid="key-clear-all"]') as HTMLButtonElement).click(); flushSync(); };
+  async function start() { show(); await settle(); await settle(); requests.length = 0; vi.useFakeTimers(); }
+  it('D1 expires the queued slot so a Space re-press at 700 ms sends exactly one TAKE', async () => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    await start(); enter12(); key('Space', ' ');
+    await vi.advanceTimersByTimeAsync(700); key('Space', ' ');
+    await vi.advanceTimersByTimeAsync(300); resolve(json({}));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(posts('/take')).toHaveLength(1);
+    expect(ui.toasts.filter((t) => t.text === "TAKE not sent: the cue didn't answer in time")).toHaveLength(1);
+  });
+  it('D2 a lone expired TAKE shows the provisional wording exactly once', async () => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    await start(); enter12(); key('Space', ' ');
+    await vi.advanceTimersByTimeAsync(600); resolve(json({})); await vi.advanceTimersByTimeAsync(100);
+    expect(posts('/take')).toHaveLength(0);
+    expect(ui.toasts.map((t) => t.text)).toEqual(["TAKE not sent: the cue didn't answer in time"]);
+  });
+  it.each([false, true])('D3/D4 CLEAR ALL drops every unsent queued entry within 50 ms (stacked=%s)', async (stacked) => {
+    const normal = responder;
+    responder = async (url, init) => url.endsWith('/cue') ? new Promise(() => {}) : normal(url, init);
+    await start(); enter12(); key('Space', ' ');
+    if (stacked) { key('Digit1', '1'); key('Digit3', '3'); key('Enter', 'Enter'); key('Space', ' '); }
+    key('Escape'); clickClear();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(posts('/clear-all')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(requests.filter((r) => r.method === 'POST').map((r) => r.url.split('/').slice(-2).join('/'))).toEqual(['12/cue', 'rundown/clear-all']);
+    expect(ui.toasts).toHaveLength(0);
+  });
+  it('D6 CLEAR ALL preempts a 300 ms flush and queued OUT without a late TAKE', async () => {
+    await start();
+    offFlush = registerDataFlush(() => new Promise((r) => setTimeout(() => r(0), 300)));
+    key('Space', ' '); key('Escape'); clickClear();
+    await vi.advanceTimersByTimeAsync(50); expect(posts('/clear-all')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(950);
+    expect(requests.filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual(['clear-all']);
+  });
+  it('D7 cue answers at 400 ms then flushes: no TAKE after CLEAR ALL', async () => {
+    const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => setTimeout(() => r(json({})), 400)) : normal(url, init);
+    await start();
+    offFlush = registerDataFlush(() => new Promise((r) => setTimeout(() => r(0), 300)));
+    enter12(); key('Space', ' '); clickClear();
+    await vi.advanceTimersByTimeAsync(50); expect(posts('/clear-all')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1450);
+    expect(posts('/take')).toHaveLength(0);
+    expect(posts('/clear-all')).toHaveLength(1);
+  });
+  it('D7 CLEAR ALL during the post-cue flush invalidates the prepared TAKE', async () => {
+    const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => setTimeout(() => r(json({})), 400)) : normal(url, init);
+    await start();
+    const flush = vi.fn(() => new Promise<number>((r) => setTimeout(() => r(0), 300)));
+    offFlush = registerDataFlush(flush);
+    enter12(); key('Space', ' ');
+    await vi.advanceTimersByTimeAsync(450); expect(flush).toHaveBeenCalledTimes(1);
+    key('Escape', 'Escape', { shiftKey: true });
+    await vi.advanceTimersByTimeAsync(50); expect(posts('/clear-all')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1000); expect(posts('/take')).toHaveLength(0);
+  });
+  it('D5 a flush beyond the 500 ms bound drops TAKE and toasts even without CLEAR ALL', async () => {
+    await start();
+    offFlush = registerDataFlush(() => new Promise((r) => setTimeout(() => r(0), 700)));
+    key('Space', ' ');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(posts('/take')).toHaveLength(0);
+    expect(ui.toasts.map((t) => t.text)).toEqual(["TAKE not sent: the cue didn't answer in time"]);
   });
 });
 
@@ -260,10 +338,13 @@ describe('Playout review regressions', () => {
   it('P8 fast down/down steps from the requested cue before tally arrives', async () => {
     let finish!: (r: Response) => void; const normal = responder;
     responder = async (url, init) => url.endsWith('/items/l3/cue') ? new Promise((r) => { finish = r; }) : normal(url, init);
-    show(); await settle(); key('ArrowDown'); key('ArrowDown'); await settle();
-    // Dispatch order is retained without waiting for the first cue's network answer.
+    show(); await settle(); vi.useFakeTimers(); key('ArrowDown'); key('ArrowDown');
+    await vi.advanceTimersByTimeAsync(24);
+    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3']);
+    await vi.advanceTimersByTimeAsync(1);
+    // The second cue dispatches at 25 ms without waiting for the first network answer.
     expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'card']);
-    finish(json({})); await settle();
+    finish(json({})); await vi.advanceTimersByTimeAsync(0);
     expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'card']);
   });
   it('P4 channels frames do not scroll, selection and group expansion do', async () => {

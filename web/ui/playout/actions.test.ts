@@ -8,13 +8,16 @@ afterEach(() => { resetTransport(); resetApi(); vi.useRealTimers(); });
 
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 describe('transport dispatch gate', () => {
-  it('releases at dispatch without waiting for the request answer', async () => {
+  it('releases 25 ms after dispatch, never earlier while the answer is pending', async () => {
+    vi.useFakeTimers();
     let finish!: () => void;
     const next = vi.fn(async () => {});
-    void sendTransport(async (dispatched) => { dispatched?.(); await new Promise<void>((r) => { finish = r; }); });
+    void sendTransport(async (dispatched) => { dispatched(); await new Promise<void>((r) => { finish = r; }); });
     void sendTransport(next);
     await settle();
-    expect(next).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(24); expect(next).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1); expect(next).toHaveBeenCalledTimes(1);
     finish();
   });
   it('retains press order through a 300 ms flush but releases before the TAKE answers', async () => {
@@ -30,6 +33,8 @@ describe('transport dispatch gate', () => {
     });
     void sendTransport((dispatched) => clearAll(dispatched));
     await vi.advanceTimersByTimeAsync(299); expect(sent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1); expect(sent).toEqual(['take']);
+    await vi.advanceTimersByTimeAsync(24); expect(sent).toEqual(['take']);
     await vi.advanceTimersByTimeAsync(1); expect(sent).toEqual(['take', 'clear-all']);
   });
   it('releases an entry with no dispatch or answer at 500 ms, not before', async () => {
