@@ -423,7 +423,7 @@ export interface NameBody {
 
 export interface VersionEntry {
   hash: string;
-  [key: string]: unknown;
+  importedAtUtcMs: UtcMs;
 }
 
 /** One library graphic (`library.rs` `GraphicEntry`). */
@@ -463,9 +463,9 @@ export interface OgrafManifest {
 
 export interface OgrafAction {
   id: string;
-  name?: string;
+  name: string;
   description?: string;
-  schema?: Record<string, unknown>;
+  schema?: Record<string, unknown> | null;
   [key: string]: unknown;
 }
 
@@ -690,21 +690,13 @@ export interface ApplyResult {
 // ---- health (`health.rs`, `outputs.rs`, `http/rebind.rs`; GAP-H*) ----------------------------
 
 export type ListenerStatus =
-  | 'starting'
-  | { listening: { port: number; scope: Scope } }
-  | {
-      failed: {
-        port: number;
-        scope: Scope;
-        /** "Port 8686 is already used by another program." */
-        reason: string;
-        suggestedPort?: number;
-      };
-    };
+  | { state: 'starting' }
+  | { state: 'listening'; port: number; scope: Scope }
+  | { state: 'failed'; port: number; scope: Scope; reason: string; suggestedPort?: number };
 
 export type StandbyState = 'ready' | 'rebuilding' | 'off' | 'failed';
 export type StandbyEligibility = 'exact' | 'ready-inexact' | 'not-ready';
-export type PageKind = string;
+export type PageKind = 'program-active' | 'program-standby' | 'preview';
 
 /** GAP-H3: one timer's note after a replay (UI.md §2.9). */
 export interface TimerFlag {
@@ -767,7 +759,7 @@ export interface ChannelHealthView extends ChannelHealth {
   renderer?: ChildHealth & { paintMs?: { avg: number; budget: number } }; // GAP-H6
   standby?: ChildHealth;
   recovery?: RecoveryHealth;
-  output?: { lastRestart?: { atUtcMs: UtcMs; reason: string } }; // GAP-H4
+  output?: ChildHealth & { lastRestart?: { atUtcMs: UtcMs; reason: string } }; // GAP-H4
   memoryMb?: number; // GAP-H6
 }
 
@@ -806,6 +798,8 @@ export interface HealthEvent {
 
 /** `GET /api/v1/health` and the `health` frame. */
 export interface HealthView extends Omit<Health, 'channels'> {
+  standby?: ChildHealth;
+  supervisor?: unknown;
   channels?: ChannelHealthView[];
   /** The settings store's (redacted) status; `null` before settings loaded. */
   settings?: SettingsStatus | null;
