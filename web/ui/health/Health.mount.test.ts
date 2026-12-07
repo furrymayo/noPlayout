@@ -2,7 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { HealthView } from '../lib/types.ts';
-import { resetStore, store } from '../lib/store.svelte.ts';
+import { resetEpoch, resetStore, store } from '../lib/store.svelte.ts';
 import { channelHealth, cleanStatus, onAirEntry, snapshot } from '../settings/fixtures.ts';
 import Health from './Health.svelte';
 import { resetRing } from './ring.svelte.ts';
@@ -23,6 +23,12 @@ it('Reset counters resets all displayed counters and does not reset the engine',
   const b = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Reset counters')!; b.click(); flushSync();
   for (const metric of ['dropped', 'duplicated', 'restarts', 'failovers']) expect(document.querySelector(`[data-metric=${metric}] .value`)?.textContent).toBe('0');
   expect(store.health!.channels![0]!.frames.dropped).toBe(5);
+});
+it('an engine epoch change drops the previous process counter baselines', () => {
+  instance = mount(Health, { target: document.body }); flushSync();
+  [...document.querySelectorAll('button')].find((b) => b.textContent === 'Reset counters')!.click(); flushSync();
+  resetEpoch('new-test-epoch'); store.health = health(); flushSync();
+  expect(document.querySelector('[data-metric=dropped] .value')?.textContent).toBe('5');
 });
 it('renders Off rows with no receiver count and one runtime action box for the whole screen', () => {
   const h = health(); h.channels![0]!.ndi.enabled = false;

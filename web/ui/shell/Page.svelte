@@ -21,7 +21,7 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && ui.dialogs.length === 0) {
+    if (e.key === 'Escape' && !e.defaultPrevented && ui.dialogs.length === 0) {
       e.preventDefault();
       void close();
     }

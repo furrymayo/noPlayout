@@ -58,10 +58,16 @@
   let notice = $state<RuntimeNotice>(null);
 
   // The draft starts from the store's document once it is loaded (pre-filled on a re-run).
+  let draftGeneration = -1;
   $effect(() => {
+    const generation = store.generation;
     const doc = store.settings.document;
     const rev = store.settings.rev;
     untrack(() => {
+      if (draftGeneration !== generation) {
+        draftGeneration = generation; draft = null; base = null; baseRev = null;
+        serverErrors = []; outcome = null; step = 'format'; started.clear(); pattern = false;
+      }
       if (doc && !draft) {
         draft = structuredClone($state.snapshot(doc));
         base = structuredClone($state.snapshot(doc));

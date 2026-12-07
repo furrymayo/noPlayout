@@ -4,6 +4,7 @@
 // ring at least covers the time Health has been opened once. Reset counters only moves this
 // window's baseline (m4-wording: no confirmation).
 
+import { untrack } from 'svelte';
 import { channelName, store } from '../lib/store.svelte.ts';
 import type { HealthEvent } from '../lib/types.ts';
 import { type Observed, observe, pushEvents } from './events.ts';
@@ -24,9 +25,15 @@ let stop: (() => void) | null = null;
 /** Observe the store's health/settings slices once per change; idempotent. */
 export function startRing(now: () => number = () => Date.now()): () => void {
   if (stop) return stop;
+  let generation = store.generation;
   let prev: Observed = { health: null, settingsRev: null, settingsStatus: null };
   stop = $effect.root(() => {
     $effect(() => {
+      if (generation !== store.generation) {
+        generation = store.generation;
+        prev = { health: null, settingsRev: null, settingsStatus: null };
+        untrack(() => { ring.events = []; ring.baselines = {}; ring.since = null; });
+      }
       const next: Observed = {
         health: store.health,
         settingsRev: store.settings.rev,

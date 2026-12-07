@@ -7,6 +7,8 @@ export const shell = {
   APP_NAME: 'noPlayout',
 
   // Mode switch (UI.md §0.2; G2 (a): only PLAYOUT is rendered until M5, `shell/modes.ts`).
+  MODE_LABEL: 'Mode', // WORDING: Usopp to confirm (accessibility label)
+  TOAST_DISMISS: 'Dismiss', // WORDING: Usopp to confirm (accessibility label)
   MODE_EDIT: 'EDIT',
   MODE_PLAYOUT: 'PLAYOUT',
 
@@ -24,6 +26,9 @@ export const shell = {
   SAVE_AS_TITLE: 'Save as',
   SAVE_AS_BUTTON: 'Save as',
   /** Open/New while on air (m4-wording §2): engine text, then the count line. */
+  // WORDING: Usopp to confirm (count sentence centralized from the Show menu).
+  ON_AIR_COUNT: (count: number, channels: readonly string[]) =>
+    `${count} ${count === 1 ? 'graphic is' : 'graphics are'} on air on ${channels.join(' and ')}.`,
   ON_AIR_TITLE: 'Graphics are on air',
   ON_AIR_BUTTON_OPEN: 'Clear all and open',
   ON_AIR_BUTTON_NEW: 'Clear all and start new show',
@@ -62,6 +67,9 @@ export const shell = {
     `Some settings couldn't be used, so noPlayout loaded your last good settings (saved ${savedAt}). Rejected: ${rejected}.`,
   BANNER_REJECTED_NO_TIME: (rejected: string) =>
     `Some settings couldn't be used, so noPlayout loaded your last good settings. Rejected: ${rejected}.`, // WORDING: Usopp to confirm (no last-good time known)
+  // WORDING: Usopp to confirm (defaults fallback, not last-good recovery).
+  BANNER_REJECTED_DEFAULTS: (rejected: string) =>
+    `Some settings couldn't be used, so noPlayout loaded the default settings. Rejected: ${rejected}. Open Settings to check your outputs.`,
   BANNER_OPEN_SETTINGS: 'Open Settings',
   BANNER_DETAILS: 'Details',
   BANNER_DISMISS: 'Dismiss',

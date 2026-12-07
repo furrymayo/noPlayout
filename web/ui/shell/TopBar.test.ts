@@ -81,6 +81,11 @@ describe('TopBar', () => {
     expect(lights.map((l) => l.getAttribute('data-tone'))).toEqual(['error', 'off']);
     expect(lights[0]?.textContent).toContain('Main · NDI Runtime not installed');
     expect(lights[0]?.getAttribute('title')).toContain('NDI  NOPLAYOUT Main · Starting…');
+    const output = document.querySelector('[data-testid="output-hover-1"] [data-output]');
+    expect(output?.textContent).toContain('NDI  NOPLAYOUT Main');
+    expect(output?.querySelector('.light')?.getAttribute('data-tone')).toBe('off');
+    expect(output?.textContent).toContain('Starting…');
+    expect((lights[0] as HTMLButtonElement).getAttribute('aria-describedby')).toBe('output-hover-1');
     (lights[0] as HTMLButtonElement).click();
     expect(location.hash).toBe('#/health');
   });

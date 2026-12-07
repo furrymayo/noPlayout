@@ -2,7 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { configureApi, resetApi } from '../lib/api.ts';
-import { resetStore, store } from '../lib/store.svelte.ts';
+import { resetEpoch, resetStore, store } from '../lib/store.svelte.ts';
 import { closeDialog, currentDialog, resetUi, ui } from '../lib/ui.svelte.ts';
 import { cleanStatus, onAirEntry, snapshot, twoChannels } from './fixtures.ts';
 import Settings from './Settings.svelte';
@@ -53,6 +53,14 @@ it('keeps a settings draft across section changes; Discard restores the saved do
   await click('Outputs'); await click('General');
   expect(document.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(false);
   await click('Discard'); expect(document.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(true);
+});
+it('an engine epoch change invalidates the old draft and If-Match before new settings arrive', async () => {
+  start('general'); document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click(); flushSync();
+  expect(button('Apply').disabled).toBe(false);
+  resetEpoch('new-test-epoch'); flushSync(); expect(button('Apply').disabled).toBe(true);
+  store.settings = { document: twoChannels(), rev: 9, status: cleanStatus() }; flushSync();
+  expect(document.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(true);
+  expect(button('Apply').disabled).toBe(true);
 });
 it('409 reload keeps only my edits on top of fresh settings', async () => {
   start('general'); document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click(); flushSync();

@@ -16,6 +16,7 @@ export type ProblemKind =
   | 'stopped'
   | 'tooLarge'
   | 'preconditionRequired'
+  | 'stale'
   | 'http';
 
 export class ApiError extends Error {
@@ -69,6 +70,8 @@ export interface ApiConfig {
   accessToken: () => string | null;
   /** `busy` (409 ANSWER_RESTORE_FIRST): open the restore prompt (U1 renders it). */
   onBusy: (e: ApiError) => void;
+  /** Session/process generation; late responses and held retries cannot cross it. */
+  generation: () => number;
   fetch: typeof fetch;
   sleep: (ms: number) => Promise<void>;
 }
@@ -77,6 +80,7 @@ const defaults = (): ApiConfig => ({
   origin: () => null,
   token: () => null,
   accessToken: () => null,
+  generation: () => 0,
   onBusy: () => {},
   fetch: (...args) => globalThis.fetch(...args),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -234,6 +238,11 @@ async function parseBody(res: Response): Promise<unknown> {
 
 /** One request on a `routes.ts` key. Throws `ApiError`; never a bare `TypeError`. */
 export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions = {}): Promise<ApiResponse<T>> {
+  const generation = config.generation();
+  const ensureCurrent = () => {
+    if (generation !== config.generation())
+      throw new ApiError({ route: key, status: 0, title: W.ENGINE_STARTING, kind: 'stale' });
+  };
   const origin = config.origin();
   if (!origin) {
     throw new ApiError({ route: key, status: 0, title: W.ENGINE_STOPPED, kind: 'stopped' });
@@ -261,6 +270,7 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
     throw new ApiError({ route: key, status: 0, title: W.ENGINE_NOT_ANSWERING, kind: 'unreachable' });
   }
   const parsed = await parseBody(res);
+  ensureCurrent();
   if (res.ok) {
     return {
       status: res.status,
@@ -272,6 +282,7 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
   const problem = problemFromResponse(key, res.status, res.headers, parsed);
   if (problem.kind === 'held' && opts.retryHeld !== false) {
     await config.sleep((problem.retryAfter ?? 1) * 1000);
+    ensureCurrent();
     return call<T>(key, { ...opts, retryHeld: false });
   }
   if (problem.kind === 'busy') {

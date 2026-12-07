@@ -32,11 +32,16 @@
   let serverErrors = $state<FieldError[]>([]);
   let outcome = $state<Outcome | null>(null);
   $effect(() => { active = section; });
+  let draftGeneration = -1;
   $effect(() => {
+    const generation = store.generation;
     const doc = store.settings.document;
     const rev = store.settings.rev;
     untrack(() => {
-      if (doc && (!draft || countChanges(base, draft) === 0) && !busy) {
+      if (draftGeneration !== generation) {
+        draftGeneration = generation; base = null; draft = null; baseRev = null; serverErrors = []; outcome = null;
+      }
+      if (doc && (!draft || (!busy && countChanges(base, draft) === 0))) {
         base = structuredClone($state.snapshot(doc)); draft = structuredClone(base); baseRev = rev;
       }
     });

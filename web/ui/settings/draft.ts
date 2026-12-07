@@ -144,6 +144,7 @@ export function outcomeFor(e: ApiError): Outcome {
   const message = problemMessage(e);
   switch (e.kind) {
     case 'unreachable':
+    case 'stale':
     case 'stopped':
     case 'starting':
       return { kind: 'engine', message };

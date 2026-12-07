@@ -1,11 +1,9 @@
-// ADR 0128 (ADR-A): the events client with a fake socket: snapshot then deltas in order, an
-// old rev dropped, reconnect with `?since=<lastRev>`, stale after 10 s with no frame, a ping
-// every 5 s, 503 on connect → "still starting" and a retry after 1 s.
+// Events v2: ordered consumption/reconnect, server heartbeat liveness and upgrade retry.
+// Browser APIs deliberately do not classify a failed handshake via GET health.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EventsClient,
   type LinkReason,
-  PING_INTERVAL_MS,
   RETRY_MS,
   STALE_AFTER_MS,
   type SocketLike,
@@ -39,7 +37,7 @@ class FakeSocket implements SocketLike {
   }
 }
 
-function rig(probe?: () => Promise<'ok' | 'starting' | 'down'>) {
+function rig() {
   const sockets: FakeSocket[] = [];
   const frames: EventFrame[] = [];
   const links: [LinkState, LinkReason][] = [];
@@ -52,13 +50,12 @@ function rig(probe?: () => Promise<'ok' | 'starting' | 'down'>) {
     },
     onFrame: (f) => frames.push(f),
     onLink: (s, r) => links.push([s, r]),
-    probe,
   });
   return { client, sockets, frames, links, last: () => sockets[sockets.length - 1] as FakeSocket };
 }
 
-const snap = (rev: number): EventFrame => ({ rev, kind: 'snapshot', payload: { rev } });
-const tally = (rev: number): EventFrame => ({ rev, kind: 'tally', payload: { items: [], selected: null } });
+const snap = (rev: number): EventFrame => ({ epoch: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rev, kind: 'snapshot', payload: { rev } });
+const tally = (rev: number): EventFrame => ({ epoch: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rev, kind: 'tally', payload: { items: [], selected: null } });
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -79,17 +76,15 @@ describe('EventsClient', () => {
     expect(r.client.lastRev).toBe(7);
   });
 
-  it('pings every 5 s while open', () => {
-    const r = rig();
-    r.client.start();
-    const s = r.last();
-    s.open();
-    vi.advanceTimersByTime(PING_INTERVAL_MS + 10);
-    expect(s.sent).toEqual(['ping']);
-    s.frame(snap(1));
-    vi.advanceTimersByTime(PING_INTERVAL_MS);
-    expect(s.sent).toEqual(['ping', 'ping']);
+  it('heartbeat frames keep an idle engine live without unanswered text pings', () => {
+    const r = rig(); r.client.start(); const s = r.last(); s.open();
+    for (let i = 0; i < 12; i++) {
+      vi.advanceTimersByTime(5000);
+      s.frame({ ...tally(1), kind: 'heartbeat', payload: {} });
+    }
+    expect(s.sent).toEqual([]);
     expect(r.sockets).toHaveLength(1);
+    r.client.stop();
   });
 
   it('with no frame for 10 s it goes stale, closes and reconnects with since=<lastRev>', () => {
@@ -130,7 +125,7 @@ describe('EventsClient', () => {
   });
 
   it('a 503 on connect reads as "still starting" and retries after 1 s', async () => {
-    const r = rig(() => Promise.resolve('starting'));
+    const r = rig();
     r.client.start();
     r.last().serverClose();
     await vi.advanceTimersByTimeAsync(0);
@@ -139,9 +134,11 @@ describe('EventsClient', () => {
     expect(r.sockets).toHaveLength(2);
   });
 
-  it('no answer at all reads as unreachable', async () => {
-    const r = rig(() => Promise.resolve('down'));
+  it('an upgrade failure after previous live contact reads as unreachable', async () => {
+    const r = rig();
     r.client.start();
+    r.last().open();
+    r.client.reconnect();
     r.last().serverClose();
     await vi.advanceTimersByTimeAsync(0);
     expect(r.links.at(-1)).toEqual(['connecting', 'unreachable']);
@@ -184,7 +181,8 @@ describe('EventsClient', () => {
 
 describe('parseFrame', () => {
   it('accepts only text frames with a numeric rev and a known kind', () => {
-    expect(parseFrame('{"rev":1,"kind":"tally","payload":{}}')).toEqual({ rev: 1, kind: 'tally', payload: {} });
+    expect(parseFrame(JSON.stringify(tally(1)))).toEqual(tally(1));
+    expect(parseFrame('{"rev":1,"kind":"tally","payload":{}}')).toBeNull();
     expect(parseFrame('{"rev":"1","kind":"tally"}')).toBeNull();
     expect(parseFrame('{"rev":1,"kind":"nope"}')).toBeNull();
     expect(parseFrame('not json')).toBeNull();

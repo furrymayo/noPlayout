@@ -7,15 +7,35 @@
   const dialog = $derived(ui.dialogs[0] ?? null);
   let value = $state('');
   let inputEl = $state<HTMLInputElement | null>(null);
-  let dialogId = $state<number | null>(null);
+  let dialogEl = $state<HTMLDivElement | null>(null);
+  let restoreTarget: HTMLElement | null = null;
+
+  function focusDefault() {
+    if (!dialogEl || !dialog) return;
+    const button = defaultButton(dialog);
+    const target = inputEl ?? (button ? dialogEl.querySelector<HTMLElement>(`[data-testid="dialog-button-${button.id}"]`) : null) ?? dialogEl;
+    target.focus();
+    inputEl?.select();
+  }
 
   $effect(() => {
-    if (dialog && dialog.id !== dialogId) {
-      dialogId = dialog.id;
-      value = dialog.input?.value ?? '';
-      queueMicrotask(() => inputEl?.select());
+    const current = dialog;
+    const el = dialogEl;
+    if (!current) {
+      const target = restoreTarget;
+      restoreTarget = null;
+      queueMicrotask(() => { if (ui.dialogs.length === 0 && target?.isConnected) target.focus(); });
+      return;
     }
+    if (!el) return;
+    if (!restoreTarget) restoreTarget = document.activeElement as HTMLElement | null;
+    value = current.input?.value ?? '';
+    queueMicrotask(() => { if (ui.dialogs[0]?.id === current.id) focusDefault(); });
   });
+
+  function onFocusin(e: FocusEvent) {
+    if (dialog && dialogEl && e.target instanceof Node && !dialogEl.contains(e.target)) focusDefault();
+  }
 
   function press(id: string) {
     if (!dialog) return;
@@ -23,8 +43,14 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (!dialog) return;
-    if (e.key === 'Escape') {
+    if (!dialog || e.defaultPrevented) return;
+    if (e.key === 'Tab' && dialogEl) {
+      const fields = [...dialogEl.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled]), [tabindex="0"]')];
+      const index = fields.indexOf(document.activeElement as HTMLElement);
+      const next = e.shiftKey ? (index <= 0 ? fields.length - 1 : index - 1) : (index + 1) % fields.length;
+      e.preventDefault(); e.stopPropagation();
+      (fields[next] ?? dialogEl).focus();
+    } else if (e.key === 'Escape') {
       const c = cancelButton(dialog);
       if (c) {
         e.preventDefault();
@@ -32,19 +58,21 @@
         press(c.id);
       }
     } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       const d = defaultButton(dialog);
-      if (d) {
-        e.preventDefault();
-        e.stopPropagation();
-        press(d.id);
-      }
+      if (d) press(d.id);
     }
   }
 </script>
 
+<svelte:window onfocusin={onFocusin} />
+
 {#if dialog}
   <div class="scrim" role="presentation" onclick={() => { const c = cancelButton(dialog); if (c) press(c.id); }}></div>
   <div
+    bind:this={dialogEl}
     class="dialog"
     role="dialog"
     aria-modal="true"
