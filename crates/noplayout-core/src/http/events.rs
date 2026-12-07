@@ -30,21 +30,26 @@ pub const HEALTH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(
 /// next one is refused with a 503 problem before the upgrade (R-E finding 8).
 pub const MAX_EVENT_SOCKETS: usize = 32;
 
-/// One of the [`MAX_EVENT_SOCKETS`] slots, released when the socket's task ends.
-struct SocketSlot(Arc<AtomicUsize>);
+/// One of the [`MAX_EVENT_SOCKETS`] slots, released when the socket's task ends; Health's
+/// `remote.eventClients` follows it (GAP-H5).
+struct SocketSlot(Arc<AtomicUsize>, Arc<crate::health::RemoteStats>);
 impl SocketSlot {
-    fn take(count: &Arc<AtomicUsize>) -> Option<Self> {
+    fn take(count: &Arc<AtomicUsize>, remote: Arc<crate::health::RemoteStats>) -> Option<Self> {
         count
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < MAX_EVENT_SOCKETS).then_some(n + 1)
             })
             .ok()
-            .map(|_| Self(count.clone()))
+            .map(|_| {
+                remote.event_client_opened();
+                Self(count.clone(), remote)
+            })
     }
 }
 impl Drop for SocketSlot {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::AcqRel);
+        self.1.event_client_closed();
     }
 }
 
@@ -128,7 +133,7 @@ pub async fn events_ws(
         .get()
         .cloned()
         .ok_or_else(ApiProblem::starting)?;
-    let slot = SocketSlot::take(&state.event_sockets)
+    let slot = SocketSlot::take(&state.event_sockets, state.health.remote())
         .ok_or_else(|| ApiProblem::unavailable(wording::TOO_MANY_EVENT_SOCKETS))?;
     Ok(ws.on_upgrade(move |socket| serve(socket, state, playout, q.since, headers, slot)))
 }

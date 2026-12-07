@@ -101,10 +101,51 @@ pub enum Failure {
     K6,
 }
 
+/// Plain words for a failure kind (Health's `lastFailover.reason`, the Events ring).
+pub fn failure_reason(kind: Failure) -> &'static str {
+    match kind {
+        Failure::K1 => "the renderer process exited",
+        Failure::K2 => "the render process crashed",
+        Failure::K2g => "no paint for 250 ms",
+        Failure::K3a => "no heartbeat",
+        Failure::K3b => "an action froze the graphic",
+        Failure::K4 => "the renderer's UI thread stalled",
+        Failure::K5 => "a sender stopped responding",
+        Failure::K6 => "the output process exited",
+    }
+}
+
+/// Health Events texts (GAP-H7). `{name}` is the channel's display name, `{reason}` a
+/// [`failure_reason`]. UI.md rev 4 §6 gives the restarted / recovered / NDI shapes.
+pub mod wording {
+    /// UI.md §6 "Main renderer restarted (no heartbeat for 2 s); graphics restored".
+    pub const RENDERER_RESTARTED_WARM: &str =
+        "{name} renderer restarted ({reason}); graphics restored";
+    pub const RENDERER_RESTARTED_COLD: &str =
+        "{name} renderer restarted ({reason}); restoring graphics…"; // WORDING: Usopp to confirm
+    /// UI.md §2.9 "Renderer can't draw".
+    pub const RENDERER_CANT_DRAW: &str = "{name} renderer can't draw ({reason})"; // WORDING: Usopp to confirm
+    /// UI.md §6 "Main recovered at 14:31:02. Graphics are back on their last step." (the UI adds
+    /// the time from `atUtcMs`).
+    pub const RENDERER_RECOVERED: &str = "{name} recovered. Graphics are back on their last step.";
+    /// UI.md §2.9 "NDI output restarted: a sender stopped responding".
+    pub const OUTPUT_RESTARTED: &str = "{name}: NDI output restarted ({reason})"; // WORDING: Usopp to confirm
+
+    pub fn fill(template: &str, name: &str, reason: &str) -> String {
+        template.replace("{name}", name).replace("{reason}", reason)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Record {
     pub kind: Failure,
+    /// Wall-clock time of detection (UTC ms), for Health (GAP-H1).
+    #[serde(default)]
+    pub detected_utc_ms: u64,
+    /// Plain words for `kind` ([`failure_reason`]).
+    #[serde(default)]
+    pub reason: &'static str,
     /// `warm`, `cold`, `red` (the loop guard gave up), or `output` (K5/K6: the output process
     /// was recycled; the renderers were not touched, `failedInc` = `newInc` = the active).
     pub path: &'static str,
@@ -430,6 +471,13 @@ pub struct Supervisor {
     /// subprocess closes its socket before CEF reports `PageTerminated` (K2), and under load
     /// the close won the race and K2 was recorded as K3a (S7a, conformance on the Mac Studio).
     page_seen: Option<(u64, Instant)>,
+    /// Per-child resident memory for Health (GAP-H6), sampled about once a second.
+    memory: crate::health::MemorySampler,
+    /// When each K3b quarantine happened (journal seq → UTC ms), for Health (GAP-H3).
+    quarantined_at: std::collections::HashMap<u64, u64>,
+    /// The output's last K5/K6 recycle (GAP-H4): a respawn resets the output's health slot, so
+    /// `publish` writes this back every tick.
+    output_last_restart: Option<crate::health::LastRestart>,
 }
 
 impl Supervisor {
@@ -477,7 +525,17 @@ impl Supervisor {
             diverged_rebuilds: 0,
             k3b_watch: None,
             page_seen: None,
+            memory: crate::health::MemorySampler::new(),
+            quarantined_at: std::collections::HashMap::new(),
+            output_last_restart: None,
         }
+    }
+
+    /// The channel's display name for Health events ("Main"), else its id.
+    fn channel_name(&self) -> String {
+        self.health
+            .channel_name(&self.env.channel)
+            .unwrap_or_else(|| self.env.channel.clone())
     }
 
     pub fn view(&self) -> SharedView {
@@ -1160,6 +1218,7 @@ impl Supervisor {
             return;
         };
         let detected_ns = noplayout_frames::clock::mono_ns();
+        let detected_utc_ms = crate::outputs::utc_ms();
         let t0 = Instant::now();
         let failed_inc = failed.inc;
         let looping = self
@@ -1196,6 +1255,8 @@ impl Supervisor {
         };
         let mut record = Record {
             kind,
+            detected_utc_ms,
+            reason: failure_reason(kind),
             path: "warm",
             failed_inc,
             new_inc: None,
@@ -1268,11 +1329,27 @@ impl Supervisor {
                 self.cold_due = Some(tokio::time::Instant::now() + wait);
             }
         }
+        let (path, reason) = (record.path, record.reason);
         self.view
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .records
             .push(record);
+        // GAP-H7: the Events ring.
+        let name = self.channel_name();
+        let (tone, template) = match path {
+            "warm" => (
+                crate::health::EventTone::Warn,
+                wording::RENDERER_RESTARTED_WARM,
+            ),
+            "red" => (crate::health::EventTone::Error, wording::RENDERER_CANT_DRAW),
+            _ => (
+                crate::health::EventTone::Warn,
+                wording::RENDERER_RESTARTED_COLD,
+            ),
+        };
+        self.health
+            .event(tone, wording::fill(template, &name, reason));
     }
 
     /// K3b (§2.13.3): quarantine the action both replicas hung on, then cold-restore without it.
@@ -1291,6 +1368,9 @@ impl Supervisor {
             None => tracing::error!(seq, "K3b: the action is not in the journal"),
         }
         self.fail(Failure::K3b).await;
+        if let Some(q) = &q {
+            self.quarantined_at.insert(q.seq, crate::outputs::utc_ms());
+        }
         let mut v = self.view.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(q) = q {
             if let Some(r) = v.records.last_mut()
@@ -1351,6 +1431,8 @@ impl Supervisor {
             v.output_red |= red;
             v.records.push(Record {
                 kind,
+                detected_utc_ms: crate::outputs::utc_ms(),
+                reason: failure_reason(kind),
                 path: "output",
                 failed_inc: inc,
                 new_inc: None,
@@ -1360,6 +1442,22 @@ impl Supervisor {
                 flags: vec!["NDI output restarted: a sender stopped responding".into()],
             });
         }
+        // GAP-H4: the strip's "NDI output restarted" line reads this; GAP-H7: the Events ring.
+        self.output_last_restart = Some(crate::health::LastRestart {
+            at_utc_ms: crate::outputs::utc_ms(),
+            reason: failure_reason(kind).into(),
+        });
+        let restart = self.output_last_restart.clone();
+        crate::health::update(&self.health.output(), |h| h.last_restart = restart);
+        let name = self.channel_name();
+        self.health.event(
+            if red {
+                crate::health::EventTone::Error
+            } else {
+                crate::health::EventTone::Warn
+            },
+            wording::fill(wording::OUTPUT_RESTARTED, &name, failure_reason(kind)),
+        );
         if red {
             tracing::error!("output loop guard: 3 recycles in 5 min; the channel is red");
         }
@@ -1476,6 +1574,11 @@ impl Supervisor {
                     .last()
                     .map_or(Failure::K1, |r| r.kind);
                 self.last_promotion = Some((Instant::now(), kind));
+                let name = self.channel_name();
+                self.health.event(
+                    crate::health::EventTone::Ok,
+                    wording::fill(wording::RENDERER_RECOVERED, &name, ""),
+                );
                 self.start_standby();
             }
             Ok(Ok(r)) => {
@@ -1582,6 +1685,33 @@ impl Supervisor {
             })
             .unwrap_or_default();
         let bus = channel.as_ref().map(|v| v.counters.clone());
+        // GAP-H6: resident memory per child, about once a second (never on the frame path).
+        let pids: Vec<u32> = [
+            self.active.as_ref().and_then(|r| r.handle.pid),
+            self.standby.as_ref().and_then(|r| r.handle.pid),
+            self.output.as_ref().and_then(|o| o.handle.pid),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if let Some(memory) = self.memory.sample(&pids, Instant::now()) {
+            let slots = [
+                self.active.as_ref().map(|r| (r.handle.pid, &r.health)),
+                self.standby.as_ref().map(|r| (r.handle.pid, &r.health)),
+            ];
+            for (pid, slot) in slots.into_iter().flatten() {
+                let mb = pid.and_then(|p| memory.get(&p).copied());
+                crate::health::update(slot, |h| h.memory_mb = mb);
+            }
+            let out_pid = self.output.as_ref().and_then(|o| o.handle.pid);
+            let mb = out_pid.and_then(|p| memory.get(&p).copied());
+            crate::health::update(&self.health.output(), |h| h.memory_mb = mb);
+        }
+        if let Some(restart) = &self.output_last_restart {
+            // A respawn starts the slot afresh; the last recycle stays visible (GAP-H4).
+            let restart = restart.clone();
+            crate::health::update(&self.health.output(), |h| h.last_restart = Some(restart));
+        }
         let read = |h: &Arc<RwLock<ChildHealth>>| h.read().map(|g| g.clone()).ok();
         self.health.publish_renderers(
             self.active.as_ref().and_then(|r| read(&r.health)),
@@ -1628,6 +1758,80 @@ impl Supervisor {
         };
         let active_inc = self.active.as_ref().map(|r| r.inc);
         let standby_inc = self.standby.as_ref().map(|r| r.inc);
+        // GAP-H1/H2: counters and the last failover from the records; the cold path in progress.
+        let (restarts, failovers, last_failover, last_recovered, red, quarantined) = {
+            let v = self.view.lock().unwrap_or_else(|p| p.into_inner());
+            let renderer = |r: &&Record| r.path != "output";
+            let last = v.records.iter().rev().find(renderer);
+            let failover = last.map(|r| crate::health::FailoverHealth {
+                at_utc_ms: r.detected_utc_ms,
+                duration_ms: r.switched_ms,
+                kind: if r.path == "warm" {
+                    crate::health::FailoverKind::Warm
+                } else {
+                    crate::health::FailoverKind::Cold
+                },
+                reason: r.reason.to_owned(),
+            });
+            let recovered = v.records.iter().rev().filter(renderer).find_map(|r| {
+                r.switched_ms.map(|ms| crate::health::RecoveredHealth {
+                    at_utc_ms: r.detected_utc_ms.saturating_add(ms as u64),
+                })
+            });
+            (
+                u32::try_from(v.promotions + v.cold_restores).unwrap_or(u32::MAX),
+                u32::try_from(v.promotions).unwrap_or(u32::MAX),
+                failover,
+                recovered,
+                v.red,
+                v.quarantined.clone(),
+            )
+        };
+        let restoring = !red
+            && (self.active.is_none()
+                || self.cold_due.is_some()
+                || self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|(as_active, _)| *as_active));
+        // GAP-H3: each instance's copy in the active and the standby page, structured.
+        let page_of = |inc: Option<u64>| {
+            view.and_then(|v| {
+                v.pages.iter().find(|p| {
+                    p.role == crate::hostbus::wire::Role::Program && inc.is_some() && p.inc == inc
+                })
+            })
+        };
+        let copy = |page: Option<&crate::hostbus::state::PageView>, id: &str, generation: u64| {
+            page.and_then(|p| {
+                p.recovery
+                    .iter()
+                    .find(|r| r.instance_id == id && r.generation == generation)
+                    .map(crate::health::CopyHealth::from_record)
+            })
+        };
+        let active_page = page_of(active_inc);
+        let standby_page = page_of(standby_inc);
+        let inexact = view
+            .map(|v| {
+                standby_page
+                    .into_iter()
+                    .flat_map(|p| &p.recovery)
+                    .filter(|r| {
+                        !r.timers.is_empty()
+                            && v.instances.iter().any(|i| {
+                                !i.cued
+                                    && i.instance_id == r.instance_id
+                                    && i.generation == r.generation
+                            })
+                    })
+                    .map(|r| crate::health::InexactCopy {
+                        instance_id: r.instance_id.clone(),
+                        timers: crate::health::CopyHealth::from_record(r).timers,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let (instances, pages) = match view {
             None => (vec![], vec![]),
             Some(v) => (
@@ -1639,6 +1843,16 @@ impl Supervisor {
                         layer: i.layer,
                         cued: i.cued,
                         journal_len: i.journal_len,
+                        copy_on_air: copy(active_page, &i.instance_id, i.generation),
+                        copy_in_standby: copy(standby_page, &i.instance_id, i.generation),
+                        quarantined: quarantined
+                            .iter()
+                            .rev()
+                            .find(|q| q.instance_id == i.instance_id)
+                            .map(|q| crate::health::QuarantinedHealth {
+                                action_id: q.action.clone(),
+                                at_utc_ms: self.quarantined_at.get(&q.seq).copied().unwrap_or(0),
+                            }),
                     })
                     .collect(),
                 v.pages
@@ -1671,9 +1885,17 @@ impl Supervisor {
                 state,
                 eligibility,
                 launch_failures: self.standby_launch_failures,
+                inexact,
             },
             instances,
             pages,
+            restoring,
+            restarts,
+            failovers,
+            last_failover,
+            last_recovered,
+            cant_draw: red,
+            tries: u32::try_from(self.cold_attempts).unwrap_or(u32::MAX),
         }
     }
 

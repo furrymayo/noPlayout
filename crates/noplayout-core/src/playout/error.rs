@@ -120,6 +120,8 @@ impl From<crate::show::ShowError> for PlayoutError {
 pub mod wording {
     /// UI.md §2.7 / §2.10, `{n}` is the Take ID.
     pub const NO_ITEM_IN_SHOW: &str = "No item {n} in this show";
+    /// UI.md §6 Events line, `{n}` is the Take ID.
+    pub const TAKE_ID_NOT_FOUND: &str = "Take ID {n} not found (nothing taken)";
     /// UI.md §2.10, `{item}` is "10 Scorebug".
     pub const ITEM_NOT_ON_AIR: &str = "{item} isn't on air";
     /// UI.md §2.5 (a rundown row whose graphic the library no longer has).

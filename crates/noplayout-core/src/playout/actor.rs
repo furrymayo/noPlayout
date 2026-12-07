@@ -1193,6 +1193,11 @@ impl Actor {
             Some(i) => Ok(i.clone()),
             None => {
                 tracing::warn!(take_id = n, "unknown Take ID; nothing changed");
+                // GAP-H7: UI.md §6 "Take ID 47 not found (nothing taken)".
+                self.health.event(
+                    crate::health::EventTone::Warn,
+                    wording::fill(wording::TAKE_ID_NOT_FOUND, &[("n", &n.to_string())]),
+                );
                 self.unknown_take_ids
                     .push_back((n, crate::outputs::utc_ms()));
                 while self.unknown_take_ids.len() > UNKNOWN_TAKE_IDS_KEPT {

@@ -15,6 +15,8 @@ tauri-build.workspace = true
 noplayout-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# LAN addresses for Settings → Remote control (GAP-A2, ADR 0136 §5); the pin is the workspace's.
+sysinfo = { workspace = true, default-features = false, features = ["network"] }
 tauri = { workspace = true, features = ["custom-protocol"] }
 
 [lints]
