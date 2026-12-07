@@ -334,9 +334,20 @@ pub struct ChannelState {
 /// cold (S7a case 6 on the Mac Studio). A standby still behind after this is Not ready.
 pub const STANDBY_APPLY_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// 1080p59.94 (the default format; per-channel formats arrive with Output Setup in M4).
+/// The OGraf `renderCharacteristics` for a channel format (ADR 0111 amendment, D-050): the
+/// resolution and frame rate every `load` tells the graphic. The host sizes the graphic's slot
+/// from `resolution`, so a channel whose page is 3840×2160 must say 3840×2160 here.
+pub fn render_characteristics(format: &noplayout_proto::Format) -> Value {
+    json!({
+        "resolution": {"width": format.width, "height": format.height},
+        "frameRate": f64::from(format.rate_num) / f64::from(format.rate_den),
+    })
+}
+
+/// 1080p59.94: the characteristics of a channel built without a format ([`ChannelState::new`];
+/// per-channel formats arrive with Output Setup in M4).
 pub fn default_render_characteristics() -> Value {
-    json!({"resolution": {"width": 1920, "height": 1080}, "frameRate": 60000.0 / 1001.0})
+    render_characteristics(&noplayout_proto::Format::HD1080P5994)
 }
 
 /// Constant-time equality for launch tokens.
@@ -349,6 +360,19 @@ pub fn token_eq(a: &str, b: &str) -> bool {
 }
 
 impl ChannelState {
+    /// A channel whose pages render `format` (the engine's channel format, ADR 0111): every
+    /// `load` carries its resolution and rate as `renderCharacteristics`.
+    pub fn with_format(
+        channel: impl Into<String>,
+        time: TimeSource,
+        format: &noplayout_proto::Format,
+    ) -> Self {
+        Self {
+            render_characteristics: render_characteristics(format),
+            ..Self::new(channel, time)
+        }
+    }
+
     pub fn new(channel: impl Into<String>, time: TimeSource) -> Self {
         Self {
             channel: channel.into(),

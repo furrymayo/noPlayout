@@ -32,6 +32,87 @@ fn crop(data: &[u8], w: u32, bpp: u32, crops: &[[u32; 4]]) -> Vec<u8> {
     out
 }
 
+/// D-050 (2160p): the pattern decodes at both geometries, whole and through the dump crops;
+/// and the page the 12-05 UHD rows aired (the graphic's slot 1920×1080 in a 3840×2160 page,
+/// so the canvas drawn at half scale in the top-left quarter, patch B absent) is unreadable,
+/// never a wrong value. The fix was engine-side (`renderCharacteristics`, ADR 0111 amendment);
+/// the pattern and the decoder are unchanged.
+#[test]
+fn pattern_decodes_at_both_sizes_and_a_half_scale_page_never_reads() {
+    let (n, s) = (0x0012_3456, 0x00_0102_0304_u64 | (1 << 38));
+    for (w, h) in [(1920u32, 1080u32), (3840, 2160)] {
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        layout::paint(&mut buf, w, h, n, s, n);
+        let (fill, key) = planes(&buf);
+        let crops = layout::crops(w, h);
+        let (fc, kc) = (crop(&fill, w, 4, &crops), crop(&key, w, 1, &crops));
+        for (fd, kd, cr) in [
+            (&fill[..], &key[..], &[][..]),
+            (&fc[..], &kc[..], &crops[..]),
+        ] {
+            let f = Plane {
+                width: w,
+                height: h,
+                bpp: 4,
+                data: fd,
+                crops: cr,
+            };
+            let k = Plane {
+                width: w,
+                height: h,
+                bpp: 1,
+                data: kd,
+                crops: cr,
+            };
+            assert_eq!(
+                decode::read_patch(&f, layout::patch_a()),
+                Some((n, s)),
+                "{w}x{h}"
+            );
+            assert_eq!(
+                decode::read_patch(&f, layout::patch_b(w, h)),
+                Some((n, s)),
+                "{w}x{h}"
+            );
+            assert_eq!(decode::read_alpha(&k), Some(n), "{w}x{h}");
+            assert_eq!(decode::ramp_errors(&k), 0, "{w}x{h}");
+        }
+    }
+    // The 12-05 UHD page: a 3840×2160 canvas squeezed into a 1920×1080 box at the top left.
+    let (w, h) = (3840u32, 2160u32);
+    let mut full = vec![0u8; (w * h * 4) as usize];
+    layout::paint(&mut full, w, h, n, s, n);
+    let mut page = vec![0u8; full.len()];
+    for y in 0..h / 2 {
+        for x in 0..w / 2 {
+            let (d, src) = (
+                ((y * w + x) * 4) as usize,
+                ((2 * y * w + 2 * x) * 4) as usize,
+            );
+            page[d..d + 4].copy_from_slice(&full[src..src + 4]);
+        }
+    }
+    let (fill, key) = planes(&page);
+    let f = Plane {
+        width: w,
+        height: h,
+        bpp: 4,
+        data: &fill,
+        crops: &[],
+    };
+    let k = Plane {
+        width: w,
+        height: h,
+        bpp: 1,
+        data: &key,
+        crops: &[],
+    };
+    assert_eq!(decode::read_patch(&f, layout::patch_a()), None);
+    assert_eq!(decode::read_patch(&f, layout::patch_b(w, h)), None);
+    assert_ne!(decode::read_alpha(&k), Some(n));
+    assert!(decode::ramp_errors(&k) > 0);
+}
+
 #[test]
 fn encode_decode_round_trip_whole_and_cropped() {
     let (w, h) = (1920, 1080);

@@ -176,11 +176,31 @@ impl HostBus {
         events: Option<mpsc::UnboundedSender<BusEvent>>,
         library: Option<crate::library::Library>,
     ) -> Self {
+        Self::start_with_format(
+            channels,
+            time,
+            onair,
+            events,
+            library,
+            noplayout_proto::Format::HD1080P5994,
+        )
+    }
+
+    /// [`Self::start_with_library`] for channels rendering `format` (the engine's channel
+    /// format, ADR 0111): each page's `load` carries it as `renderCharacteristics` (D-050).
+    pub fn start_with_format(
+        channels: &[&str],
+        time: TimeSource,
+        onair: Option<onair::OnAirLog>,
+        events: Option<mpsc::UnboundedSender<BusEvent>>,
+        library: Option<crate::library::Library>,
+        format: noplayout_proto::Format,
+    ) -> Self {
         let mut map = HashMap::new();
         for ch in channels {
             let (tx, rx) = mpsc::channel(1024);
             let actor = Actor {
-                state: ChannelState::new(*ch, time.clone()),
+                state: ChannelState::with_format(*ch, time.clone(), &format),
                 pages: HashMap::new(),
                 waiters: HashMap::new(),
                 onair: onair.clone(),

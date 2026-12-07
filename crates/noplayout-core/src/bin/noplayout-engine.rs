@@ -199,15 +199,6 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         noplayout_core::hostbus::onair::OnAirLog::open(data.join("shows").join("dev.onair.jsonl"))?;
     let (bus_events, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
     let library = noplayout_core::library::Library::open(data.join("library"))?;
-    let bus = noplayout_core::hostbus::HostBus::start_with_library(
-        &[channel],
-        time,
-        Some(onair),
-        Some(bus_events),
-        Some(library.clone()),
-    );
-    let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
     // ADR 0111: an unsupported NOPLAYOUT_SIZE is a refusal to start (plain message on stderr).
     let format = noplayout_core::program::format_from_env()?;
     tracing::info!(
@@ -216,6 +207,17 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
         rate = format!("{}/{}", format.rate_num, format.rate_den),
         "channel format"
     );
+    // D-050: the host bus tells every graphic the channel's format (`renderCharacteristics`).
+    let bus = noplayout_core::hostbus::HostBus::start_with_format(
+        &[channel],
+        time,
+        Some(onair),
+        Some(bus_events),
+        Some(library.clone()),
+        format,
+    );
+    let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
     // M2: NDI output and monitor tap from the environment (M2-D2); the settings store is M4.
     let output_config = noplayout_core::outputs::output_config_from_env(channel);
     health.add_channel(noplayout_core::outputs::ChannelOutputs::new(
