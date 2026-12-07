@@ -26,7 +26,7 @@ import type {
 export type LinkState = 'connecting' | 'live' | 'stale' | 'stopped';
 
 /** How the engine reached (or did not reach) this window. */
-export type EngineState = 'starting' | 'running' | 'unreachable' | 'stopped' | 'attachedNoToken';
+export type EngineState = 'starting' | 'running' | 'unreachable' | 'stopped' | 'attachedNoToken' | 'tokenRequired';
 
 export interface EngineSlice {
   state: EngineState;

@@ -674,7 +674,7 @@ export interface SettingsStatus {
   degraded: Degraded[];
   warnings: SettingsWarning[];
   runningNow?: RunningNow[]; // GAP-E9
-  paths?: StoragePaths; // GAP-E7
+  paths?: StoragePaths | null; // null for non-loopback peers (common-ui 17d)
 }
 
 /** `GET /api/v1/settings` body (`ETag: "<rev>"`). */
@@ -827,7 +827,7 @@ export interface DiagnosticsBundle {
 
 // ---- app shell (`noplayout-app`) -------------------------------------------------------------
 
-export type EngineMode = 'spawned' | 'attached' | 'none';
+export type EngineMode = 'starting' | 'spawned' | 'attached' | 'none';
 
 /** What the app shell reports (Tauri command `engine_status`). */
 export interface EngineStatus {

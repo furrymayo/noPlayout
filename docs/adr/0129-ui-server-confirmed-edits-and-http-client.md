@@ -79,6 +79,21 @@ additional toast; no delayed operation remains. Reads and idempotent edits retai
 one-second retry. This supersedes the unconditional retry in Decision 4 above.
 Regression tests: `lib/ui-fix-held.test.ts` and `lib/ui-fix-keys.mount.test.ts`.
 
+## Access-key amendment (2026-12-07, D14/D15)
+
+Every HTTP 401 becomes `tokenRequired` independent of the problem's kind. The session
+holds that state through IPC polling until credentials change or authenticated event
+state returns. The top bar uses the marked access-key wording. After three opaque
+failed event upgrades, one bounded authenticated settings GET distinguishes a 401
+from an unavailable engine; a GET never establishes readiness. The probe is once per
+failure streak, re-armed by a successful upgrade or explicit credential reconnect.
+A token-only change reconnects events and both monitor sockets without clearing
+playout, document, health, settings, revision floors or generation; only a changed
+engine epoch clears those slices. Socket credentials are tracked separately from the
+mutable store, since Settings updates the store before the next IPC poll. `starting`
+is an explicit shell mode; `paths: null` hides storage rows. Regressions exercise the
+real session, top bar and monitor components in `lib/ui-fix-session.mount.test.ts`.
+
 ## Alternatives considered
 
 - Relaying every call through Tauri commands: rejected (≈ 45 routes, multipart import, no

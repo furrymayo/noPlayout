@@ -25,6 +25,7 @@ export type ProblemKind =
   | 'tooLarge'
   | 'preconditionRequired'
   | 'stale'
+  | 'tokenRequired'
   | 'http';
 
 export class ApiError extends Error {
@@ -78,6 +79,8 @@ export interface ApiConfig {
   accessToken: () => string | null;
   /** `busy` (409 ANSWER_RESTORE_FIRST): open the restore prompt (U1 renders it). */
   onBusy: (e: ApiError) => void;
+  /** 401: the session displays the access-key state, not an error toast per request. */
+  onTokenRequired: () => void;
   /** Session/process generation; late responses and held retries cannot cross it. */
   generation: () => number;
   fetch: typeof fetch;
@@ -90,6 +93,7 @@ const defaults = (): ApiConfig => ({
   accessToken: () => null,
   generation: () => 0,
   onBusy: () => {},
+  onTokenRequired: () => {},
   fetch: (...args) => globalThis.fetch(...args),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 });
@@ -137,6 +141,8 @@ export function authHeaders(): Record<string, string> {
 /** The one status → kind table for answers without `kind` (settings problems, bare statuses). */
 export function kindForStatus(status: number, title?: string): ProblemKind {
   switch (status) {
+    case 401:
+      return 'tokenRequired';
     case 404:
       return 'notFound';
     case 409:
@@ -180,6 +186,7 @@ export function problemFromResponse(
   }
   const title = problem.title;
   const kind =
+    status === 401 ? 'tokenRequired' :
     typeof problem.kind === 'string' && KINDS.has(problem.kind)
       ? (problem.kind as ErrorKind)
       : kindForStatus(status, title);
@@ -217,6 +224,7 @@ export function behaviourFor(e: ApiError): Behaviour {
       return e.route.startsWith('takeid') ? 'takeIdUnknown' : 'inline';
     case 'invalid':
       return e.errors.length > 0 ? 'fields' : 'inline';
+    case 'tokenRequired':
     case 'unreachable':
     case 'stopped':
     case 'starting':
@@ -292,6 +300,9 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
     };
   }
   const problem = problemFromResponse(key, res.status, res.headers, parsed);
+  if (problem.kind === 'tokenRequired' &&
+      headers['x-noplayout-token'] === authHeaders()['x-noplayout-token'] &&
+      headers.authorization === authHeaders().authorization) config.onTokenRequired();
   if (problem.kind === 'held' && TRANSPORT_ROUTES.has(key)) {
     transportStatus.title = problem.title;
     transportStatus.generation = generation;

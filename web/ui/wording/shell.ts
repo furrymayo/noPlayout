@@ -53,6 +53,7 @@ export const shell = {
   DIAGNOSTICS_COPY_FAILED: "Diagnostics couldn't be copied. Try again.", // WORDING: Usopp to confirm
 
   // Engine states (plan §4.1, m4-wording §2 "Shell / startup").
+  ENGINE_TOKEN_REQUIRED: 'Access key changed. Open Settings › Remote to use the new key.', // WORDING: Usopp to confirm (D14)
   ENGINE_STARTING: 'noPlayout is starting…',
   ENGINE_NOT_ANSWERING: '● ! Playout engine not answering · retrying',
   ENGINE_NOT_ANSWERING_HOVER:

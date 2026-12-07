@@ -14,7 +14,6 @@ import {
   replaceDocument,
   replacePlayout,
   replaceSettings,
-  resetEpoch,
   noHooks,
   store,
 } from './store.svelte.ts';
@@ -42,6 +41,8 @@ export const linkInfo: { reason: LinkReason } = $state({ reason: 'ok' });
 /** `engine_status` → the engine slice's state (plan §1.1 "starting / unreachable / stopped"). */
 export function engineStateOf(s: EngineStatus): EngineState {
   if (s.mode === 'none') return 'stopped';
+  if (s.mode === 'starting') return 'starting';
+  if (store.engine.state === 'tokenRequired') return 'tokenRequired';
   if (s.mode === 'attached' && !s.token) return 'attachedNoToken';
   // GET health can return 200 before the event upgrade is ready. A live socket and
   // delivered state are the browser/app readiness evidence, not a nullable IPC sample.
@@ -49,10 +50,9 @@ export function engineStateOf(s: EngineStatus): EngineState {
   return store.epoch !== null ? 'unreachable' : 'starting';
 }
 
-function applyStatus(s: EngineStatus): boolean {
+function applyStatus(s: EngineStatus): void {
   const e = store.engine;
   const origin = s.port ? `http://127.0.0.1:${s.port}` : null;
-  const changed = e.origin !== origin || e.token !== (s.token ?? null);
   e.mode = s.mode;
   e.port = s.port || null;
   e.origin = origin;
@@ -60,7 +60,6 @@ function applyStatus(s: EngineStatus): boolean {
   e.dataDir = s.dataDir ?? null;
   e.error = s.error;
   e.state = engineStateOf(s);
-  return changed;
 }
 
 export const REFETCH_RETRY_MS = 250;
@@ -133,6 +132,17 @@ export const hooks: FrameHooks = {
 
 /** Start the session; returns the stopper. */
 export function startSession(): () => void {
+  let stopped = false;
+  // Socket identity is independent of the mutable store: Remote updates the store before
+  // the IPC poll observes rotation. Only a new engine epoch invalidates state slices.
+  let connectedOrigin: string | null = null;
+  let connectedToken: string | null = null;
+  const requireToken = () => {
+    if (!stopped) {
+      store.engine.state = 'tokenRequired';
+      linkInfo.reason = 'tokenRequired';
+    }
+  };
   let refreshers: ReturnType<typeof coalesced>[] = [];
   const resetRefreshers = () => {
     refreshers.forEach((r) => r.stop());
@@ -147,12 +157,18 @@ export function startSession(): () => void {
     token: () => store.engine.token,
     accessToken: () => store.engine.accessToken,
     onBusy: (e) => onRestoreNeeded(e),
+    onTokenRequired: requireToken,
   });
   const events = new EventsClient({
     url: (since) => {
       const { origin, token, state } = store.engine;
       if (!origin || state === 'stopped') return null;
       return eventsUrl(origin, since, token);
+    },
+    probeAuth: async () => {
+      try { await call('settingsGet', { signal: AbortSignal.timeout(5000), retryHeld: false }); }
+      catch (e) { if (e instanceof ApiError && e.kind === 'tokenRequired') return 'tokenRequired'; }
+      return 'unknown';
     },
     onFrame: (frame) => {
       const newEpoch = frame.epoch !== store.epoch;
@@ -166,18 +182,20 @@ export function startSession(): () => void {
     onLink: (state, reason) => {
       store.link = state;
       linkInfo.reason = reason;
+      if (reason === 'tokenRequired') requireToken();
       if (state !== 'live' && store.engine.state === 'running') store.engine.state = 'unreachable';
     },
   });
-  let stopped = false;
   const poll = async () => {
     if (stopped) return;
     try {
       const s = await engineStatus();
       if (stopped) return;
-      if (applyStatus(s)) {
-        resetEpoch(null);
-        resetRefreshers();
+      applyStatus(s);
+      if (connectedOrigin !== store.engine.origin || connectedToken !== store.engine.token) {
+        connectedOrigin = store.engine.origin;
+        connectedToken = store.engine.token;
+        if (store.engine.state === 'tokenRequired') store.engine.state = 'starting';
         events.reconnect();
       }
     } catch (e) {
