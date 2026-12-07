@@ -105,6 +105,14 @@ profile_from_logs() { # <engine.log…>
   p=$(cat "$@" 2>/dev/null | grep -ao 'timing profile: rt=[^ ]* ([a-z]*) pin=[^ ]* ([a-z]*)' | sed 's/^timing profile: //' | sort -u | paste -sd';' -)
   if [ -n "$p" ]; then printf '%s' "$p"; else printf 'unknown'; fi
 }
+# The begin-frame lead the engine ran (ADR 0114: the default is one period + 4.17 ms, so its
+# ratio differs per rate): the engine's `begin-frame lead <r> periods (<ns> ns, <source>)` line,
+# distinct values joined with `;`, `unknown` when no log carries it.
+lead_from_logs() { # <engine.log…>
+  local l
+  l=$(cat "$@" 2>/dev/null | grep -ao 'begin-frame lead [0-9.]* periods ([0-9]* ns[^)]*)' | sed 's/^begin-frame lead //' | sort -u | paste -sd';' -)
+  if [ -n "$l" ]; then printf '%s' "$l"; else printf 'unknown'; fi
+}
 # "first-air profile (engine default, ADR 0109 / D-049): rt=tc-pacer pin=1" when the logs say exactly
 # that; otherwise what they said (or unknown), labelled so.
 profile_line() { # <profile string>
@@ -219,7 +227,7 @@ S1B="[]"
 # Pacing variants (ADR 0085, ADR 0087, ADR 0104, ADR 0109). A token is
 # `<rt-policy>[+pin][+guard|+noguard][+lead<NNN>]` or `default`; the mapping to
 # NOPLAYOUT_RT_POLICY / NOPLAYOUT_CEF_PIN_FRAMES / NOPLAYOUT_CEF_PUMP_GUARD_US / NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS
-# (`+lead<NNN>` = begin-frame lead N.NN periods; default 1.25 since ADR 0107 / D-047, `+lead100` the old value; RUN-LEAD-AB.command) is the twin of the S1A_VARIANTS loop in
+# (`+lead<NNN>` = begin-frame lead N.NN periods; no token = the engine's default, one period + 4.17 ms since ADR 0114 (= 1.25 periods at 59.94, ADR 0107 / D-047), `+lead100` the pre-D-047 value; RUN-LEAD-AB.command) is the twin of the S1A_VARIANTS loop in
 # m1-timing.command (kept in step by hand: four lines are smaller than a shared helper the kit
 # would have to ship). An explicit token exports both NOPLAYOUT_RT_POLICY and
 # NOPLAYOUT_CEF_PIN_FRAMES (unset is the engine's default since ADR 0109, not qos/pin-off);
@@ -241,8 +249,10 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     local ref alpha_mode="absolute (no reference)"
     ref=$(alpha_ref_file fill-alpha unshaped "$rate" "$size")
     if [ -s "$ref" ]; then alpha_mode="differential: ${ref##*/}"; else ref=""; fi
-    echo "s1b: $label mode $mode rate $rate size $size, $n frames, variant $variant (rt ${rt:-engine default}, pin ${pin:-engine default}, pump guard $guard us, begin-frame lead $lead periods), alpha round trip $alpha_mode"
-    export NOPLAYOUT_RATE=$rate NOPLAYOUT_SIZE=$size NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
+    echo "s1b: $label mode $mode rate $rate size $size, $n frames, variant $variant (rt ${rt:-engine default}, pin ${pin:-engine default}, pump guard $guard us, begin-frame lead $(if [ "$lead" = default ]; then echo "engine default (one period + 4.17 ms)"; else echo "$lead periods"; fi)), alpha round trip $alpha_mode"
+    export NOPLAYOUT_RATE=$rate NOPLAYOUT_SIZE=$size NOPLAYOUT_CEF_PUMP_GUARD_US=$guard
+    # ADR 0114: unset is the engine's per-rate default; only a `+lead<NNN>` token sets a ratio.
+    if [ "$lead" = default ]; then unset NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS; else export NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead; fi
     if [ "$variant" = default ]; then
       unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
     else
@@ -266,7 +276,7 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     # the timing profile from the engine's log (ADR 0109), the kit and the session. A row whose
     # received geometry is not the requested one is `pass:false` with `invalid:"geometry
     # mismatch"`, whatever the report's own verdict says: an HD surrogate never counts as UHD.
-    local rw rh received pass invalid profile ndi
+    local rw rh received pass invalid profile leadran leadjson ndi
     rw=$(jv width "$R"); rh=$(jv height "$R")
     if [ -n "$rw" ] && [ -n "$rh" ]; then received="${rw}x${rh}"; else received=""; fi
     pass=$(jv pass "$R"); [ "$pass" = true ] || pass=false
@@ -276,9 +286,13 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
       echo "s1b: $label: received geometry ${received:-none} is not the requested $size: pass:false (geometry mismatch)"
     fi
     profile=$(profile_from_logs "$rowdir/engine.log")
+    leadran=$(lead_from_logs "$rowdir/engine.log")
+    # `beginFrameLeadPeriods`: the token's ratio, null for the engine default (ADR 0114);
+    # `beginFrameLead`: what the engine log says ran.
+    leadjson=$lead; [ "$lead" != default ] || leadjson=null
     ndi=$(jv runtimeVersion "$R"); [ -n "$ndi" ] || ndi=null
-    echo "s1b: $label: pass $pass, requested $size, received ${received:-none}, timing profile $profile"
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
+    echo "s1b: $label: pass $pass, requested $size, received ${received:-none}, timing profile $profile, begin-frame lead $leadran"
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$leadjson,\"beginFrameLead\":$(json_str "$leadran"),\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     if [ "$variant" = default ]; then
@@ -288,9 +302,10 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
       pin=0
       case "$variant" in *+pin*) pin=1 ;; esac
     fi
-    guard=10500 lead=1.25
+    guard=10500 lead=default
     case "$variant" in *+noguard*) guard=0 ;; esac
     # `+lead100` → 1.00 periods (three digits: units, hundredths); the engine rejects anything outside 0.5–1.4.
+    # No token: the engine's default (ADR 0114: one period + 4.17 ms, = 1.25 periods at 59.94).
     case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
     if [ "$AB_BLOCK" = 1 ]; then
       for rate in 60000/1001 50; do
