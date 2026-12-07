@@ -1,14 +1,10 @@
-// The reconnecting `/ws/events` client (ADR 0128 / ADR-A). Frames go to `onFrame` in order; a
-// frame whose `rev` is below the last one seen is dropped here too (the store drops again,
-// so a replay after reconnect is harmless). Liveness: a text ping every 5 s, no frame for
-// 10 s → `stale`, the socket is closed and reopened with `?since=<lastRev>`. A connect that
-// fails is classified by `probe` (503 → the engine is still starting) and retried after 1 s.
+// Events v2: server heartbeat frames during idle periods, 15 s silence -> reconnect
+// with the last consumed revision. Only a successful WebSocket upgrade establishes readiness.
 
 import type { EventFrame } from './types.ts';
 import type { LinkState } from './store.svelte.ts';
 
-export const PING_INTERVAL_MS = 5000;
-export const STALE_AFTER_MS = 10000;
+export const STALE_AFTER_MS = 15000;
 export const RETRY_MS = 1000;
 
 /** The part of `WebSocket` the client uses, so tests can hand it a fake. */
@@ -21,8 +17,6 @@ export interface SocketLike {
   onerror: ((ev?: unknown) => void) | null;
 }
 
-export type ProbeResult = 'ok' | 'starting' | 'down';
-
 /** Why the link is in its state (the top bar's words follow this, not the state alone). */
 export type LinkReason = 'ok' | 'starting' | 'unreachable' | 'closed' | 'stale' | 'stopped' | 'noUrl';
 
@@ -33,15 +27,14 @@ export interface EventsOptions {
   onLink: (state: LinkState, reason: LinkReason) => void;
   /** `new WebSocket(url)` by default. */
   connect?: (url: string) => SocketLike;
-  /** Classifies a failed connect (`GET /api/v1/health`): `starting` on 503, `down` on no answer. */
-  probe?: () => Promise<ProbeResult>;
 }
 
 export class EventsClient {
   private socket: SocketLike | null = null;
   private opened = false;
   private stopped = true;
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private everOpened = false;
+  private epoch: string | null = null;
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
@@ -97,21 +90,19 @@ export class EventsClient {
     socket.onopen = () => {
       if (generation !== this.generation) return;
       this.opened = true;
+      this.everOpened = true;
       this.opts.onLink('live', 'ok');
       this.armStale();
-      this.pingTimer = setInterval(() => {
-        try {
-          socket.send('ping');
-        } catch {
-          // A closed socket reports through onclose.
-        }
-      }, PING_INTERVAL_MS);
     };
     socket.onmessage = (ev) => {
       if (generation !== this.generation) return;
-      this.armStale();
       const frame = parseFrame(ev.data);
       if (!frame) return;
+      this.armStale();
+      if (frame.epoch !== this.epoch) {
+        this.epoch = frame.epoch;
+        this.lastRev = null;
+      }
       if (this.lastRev !== null && frame.rev < this.lastRev) {
         this.dropped += 1;
         return;
@@ -136,15 +127,11 @@ export class EventsClient {
     };
   }
 
-  /** A connect that never opened: ask the engine why, then retry. */
+  /** Browsers hide upgrade error status (including 503); retry, never infer from GET health. */
   private failed(): void {
-    const generation = this.generation;
-    const probe = this.opts.probe ?? (() => Promise.resolve<ProbeResult>('down'));
-    void probe().then((result) => {
-      if (this.stopped || generation !== this.generation) return;
-      this.opts.onLink('connecting', result === 'starting' ? 'starting' : 'unreachable');
-      this.scheduleRetry();
-    });
+    if (this.stopped) return;
+    this.opts.onLink('connecting', this.everOpened ? 'unreachable' : 'starting');
+    this.scheduleRetry();
   }
 
   private armStale(): void {
@@ -167,10 +154,8 @@ export class EventsClient {
 
   private teardown(): void {
     this.generation += 1;
-    if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.staleTimer) clearTimeout(this.staleTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.pingTimer = null;
     this.staleTimer = null;
     this.retryTimer = null;
     const socket = this.socket;
@@ -194,7 +179,7 @@ function defaultConnect(url: string): SocketLike {
   return new WebSocket(url) as unknown as SocketLike;
 }
 
-const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings']);
+const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings', 'channels', 'heartbeat']);
 
 /** A text frame → `EventFrame`, or `null` for anything that is not one. */
 export function parseFrame(data: unknown): EventFrame | null {
@@ -207,6 +192,8 @@ export function parseFrame(data: unknown): EventFrame | null {
   }
   if (!v || typeof v !== 'object') return null;
   const f = v as Record<string, unknown>;
-  if (typeof f.rev !== 'number' || typeof f.kind !== 'string' || !KINDS.has(f.kind)) return null;
-  return { rev: f.rev, kind: f.kind as EventFrame['kind'], payload: f.payload };
+  if (typeof f.rev !== 'number' || !Number.isSafeInteger(f.rev) || f.rev < 0 ||
+      typeof f.epoch !== 'string' || !/^[0-9a-f]{32}$/i.test(f.epoch) ||
+      typeof f.kind !== 'string' || !KINDS.has(f.kind)) return null;
+  return { epoch: f.epoch, rev: f.rev, kind: f.kind as EventFrame['kind'], payload: f.payload };
 }

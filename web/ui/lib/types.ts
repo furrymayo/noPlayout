@@ -136,10 +136,14 @@ export type EventKind =
   | 'restore'
   | 'autosave'
   | 'health'
-  | 'settings';
+  | 'settings'
+  | 'channels'
+  | 'heartbeat';
 
 /** One frame on `/ws/events`. */
 export interface EventFrame {
+  /** Process identity, independent of the persistent access credential (events v2). */
+  epoch: string;
   /** The playout revision this frame belongs to (health/settings frames carry the latest). */
   rev: number;
   kind: EventKind;
@@ -798,6 +802,7 @@ export interface HealthEvent {
 
 /** `GET /api/v1/health` and the `health` frame. */
 export interface HealthView extends Omit<Health, 'channels'> {
+  epoch?: string; // Events v2 (U0-engine).
   standby?: ChildHealth;
   supervisor?: unknown;
   channels?: ChannelHealthView[];
