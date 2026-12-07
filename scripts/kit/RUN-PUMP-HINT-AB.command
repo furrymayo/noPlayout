@@ -7,8 +7,8 @@
 # Each renderer logs a 1 Hz `pump triggers` line (pumps and 10 ms spins per trigger: hint+,
 # hint0, fallback, probe) and one `pump spin` line per spin; scripts/pump-triggers.py reads
 # them. Pass/fail is the same first-air judge on both rows.
-# About 25 minutes with the alpha reference. Stop the noComms server on this Mac first (timing
-# runs need it quiet). Double-click in Finder on the reference Mac, Aqua session, screen left
-# alone; the window prints DONE.
+# About 25 minutes with the alpha reference. noComms stays running (D-053: reference runs are taken
+# under the production load). Double-click in Finder on the reference Mac, Aqua session, screen
+# left alone; the window prints DONE.
 cd "$(dirname "$0")" || exit 1
 S1B_VARIANTS="tc-pacer+pin+nohintceil tc-pacer+pin+hintceil" S1B_ROWS=d038 SKIP_FORMATS=1 REFERENCE=${REFERENCE:-1} SKIP_S7B=1 SKIP_S3=1 SKIP_FAULTS=1 exec bash ./m2-timing.command

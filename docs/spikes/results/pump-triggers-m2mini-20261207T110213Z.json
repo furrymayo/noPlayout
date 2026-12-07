@@ -1,0 +1,336 @@
+{
+ "spinThresholdUs": 9900,
+ "steadyAfterS": 30,
+ "rows": [
+  {
+   "folder": "<host>-20261207T110213Z",
+   "row": "s1b-1080p60000-A-tc-pacer+pin+hintceil",
+   "triggerLines": true,
+   "variant": "tc-pacer+pin+hintceil",
+   "cefPumpHintRoundUp": true,
+   "cefPumpGuardUs": 10500,
+   "kit": "m1-234-g7152468 aarch64-apple-darwin",
+   "session": "Aqua",
+   "judge": {
+    "pass": true,
+    "failures": [],
+    "frames": 35964,
+    "repeats": 0,
+    "repeatCap": 3,
+    "skips": 0,
+    "events": 0,
+    "stepErrors": 0,
+    "stepErrorsJudged": 0,
+    "lagBandJudgedMs": 1.7165,
+    "lagBandLimitMs": 4.171,
+    "timecodeErrors": 0,
+    "tears": 0,
+    "keyMismatch": 0,
+    "arrivalGaps": 0,
+    "maxArrivalGapMs": 18.1,
+    "alphaRoundTripErrors": 0
+   },
+   "lateBeginFrameLines": 0,
+   "deferredPumpCarriedLines": 21,
+   "renderers": {
+    "a": {
+     "roles": [
+      "active"
+     ],
+     "roundUp": [
+      "on"
+     ],
+     "minutes": 9.53,
+     "byTrigger": {
+      "hint+": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      },
+      "hint0": {
+       "pumps": 169316,
+       "spins": 304,
+       "spinsPerMin": 31.91,
+       "pumpsPerMin": 17773.2,
+       "spinShare": 0.0018
+      },
+      "fallback": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      },
+      "probe": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      }
+     },
+     "spinsPerMin": 31.91,
+     "pumpsPerMin": 17773.2,
+     "secondsWithSpin": 208,
+     "seconds": 572,
+     "secondsWithSpinShare": 0.3636,
+     "spinLinesSuppressed": 0,
+     "spinLines": {
+      "hint0": {
+       "lines": 304,
+       "tookMedianUs": 10001,
+       "tookMaxUs": 10084,
+       "deferredByGuard": 14,
+       "hintMs": {
+        "0": 304
+       },
+       "startVsHintUs": {
+        "median": 5,
+        "p10": 3,
+        "p90": 9,
+        "min": 2,
+        "max": 17784
+       }
+      }
+     }
+    },
+    "b": {
+     "roles": [
+      "standby"
+     ],
+     "roundUp": [
+      "on"
+     ],
+     "minutes": 9.53,
+     "byTrigger": {
+      "hint+": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      },
+      "hint0": {
+       "pumps": 33777,
+       "spins": 11,
+       "spinsPerMin": 1.15,
+       "pumpsPerMin": 3545.7,
+       "spinShare": 0.0003
+      },
+      "fallback": {
+       "pumps": 11396,
+       "spins": 32,
+       "spinsPerMin": 3.36,
+       "pumpsPerMin": 1196.3,
+       "spinShare": 0.0028
+      },
+      "probe": {
+       "pumps": 2,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.2,
+       "spinShare": 0.0
+      }
+     },
+     "spinsPerMin": 4.51,
+     "pumpsPerMin": 4742.2,
+     "secondsWithSpin": 32,
+     "seconds": 572,
+     "secondsWithSpinShare": 0.0559,
+     "spinLinesSuppressed": 0,
+     "spinLines": {
+      "hint0": {
+       "lines": 11,
+       "tookMedianUs": 10003,
+       "tookMaxUs": 10008,
+       "deferredByGuard": 1,
+       "hintMs": {
+        "0": 11
+       },
+       "startVsHintUs": {
+        "median": 8,
+        "p10": 5,
+        "p90": 9680,
+        "min": 5,
+        "max": 9920
+       }
+      },
+      "fallback": {
+       "lines": 32,
+       "tookMedianUs": 10005,
+       "tookMaxUs": 10026,
+       "deferredByGuard": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "folder": "<host>-20261207T110213Z",
+   "row": "s1b-1080p60000-A-tc-pacer+pin+nohintceil",
+   "triggerLines": true,
+   "variant": "tc-pacer+pin+nohintceil",
+   "cefPumpHintRoundUp": false,
+   "cefPumpGuardUs": 10500,
+   "kit": "m1-234-g7152468 aarch64-apple-darwin",
+   "session": "Aqua",
+   "judge": {
+    "pass": true,
+    "failures": [],
+    "frames": 35964,
+    "repeats": 2,
+    "repeatCap": 3,
+    "skips": 0,
+    "events": 1,
+    "stepErrors": 1,
+    "stepErrorsJudged": 0,
+    "lagBandJudgedMs": 0.73325,
+    "lagBandLimitMs": 4.171,
+    "timecodeErrors": 0,
+    "tears": 0,
+    "keyMismatch": 0,
+    "arrivalGaps": 0,
+    "maxArrivalGapMs": 22.7,
+    "alphaRoundTripErrors": 0
+   },
+   "lateBeginFrameLines": 0,
+   "deferredPumpCarriedLines": 19,
+   "renderers": {
+    "a": {
+     "roles": [
+      "active"
+     ],
+     "roundUp": [
+      "off"
+     ],
+     "minutes": 9.53,
+     "byTrigger": {
+      "hint+": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      },
+      "hint0": {
+       "pumps": 169200,
+       "spins": 306,
+       "spinsPerMin": 32.12,
+       "pumpsPerMin": 17761.6,
+       "spinShare": 0.0018
+      },
+      "fallback": {
+       "pumps": 1,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.1,
+       "spinShare": 0.0
+      },
+      "probe": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      }
+     },
+     "spinsPerMin": 32.12,
+     "pumpsPerMin": 17761.7,
+     "secondsWithSpin": 210,
+     "seconds": 572,
+     "secondsWithSpinShare": 0.3671,
+     "spinLinesSuppressed": 0,
+     "spinLines": {
+      "hint0": {
+       "lines": 306,
+       "tookMedianUs": 10001,
+       "tookMaxUs": 10102,
+       "deferredByGuard": 13,
+       "hintMs": {
+        "0": 306
+       },
+       "startVsHintUs": {
+        "median": 5,
+        "p10": 4,
+        "p90": 11,
+        "min": 2,
+        "max": 14075
+       }
+      }
+     }
+    },
+    "b": {
+     "roles": [
+      "standby"
+     ],
+     "roundUp": [
+      "off"
+     ],
+     "minutes": 9.51,
+     "byTrigger": {
+      "hint+": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      },
+      "hint0": {
+       "pumps": 33575,
+       "spins": 15,
+       "spinsPerMin": 1.58,
+       "pumpsPerMin": 3530.7,
+       "spinShare": 0.0004
+      },
+      "fallback": {
+       "pumps": 11389,
+       "spins": 38,
+       "spinsPerMin": 4.0,
+       "pumpsPerMin": 1197.6,
+       "spinShare": 0.0033
+      },
+      "probe": {
+       "pumps": 0,
+       "spins": 0,
+       "spinsPerMin": 0.0,
+       "pumpsPerMin": 0.0,
+       "spinShare": null
+      }
+     },
+     "spinsPerMin": 5.57,
+     "pumpsPerMin": 4728.3,
+     "secondsWithSpin": 36,
+     "seconds": 571,
+     "secondsWithSpinShare": 0.063,
+     "spinLinesSuppressed": 0,
+     "spinLines": {
+      "hint0": {
+       "lines": 16,
+       "tookMedianUs": 10003,
+       "tookMaxUs": 10012,
+       "deferredByGuard": 0,
+       "hintMs": {
+        "0": 16
+       },
+       "startVsHintUs": {
+        "median": 12,
+        "p10": 5,
+        "p90": 9995,
+        "min": 4,
+        "max": 15326
+       }
+      },
+      "fallback": {
+       "lines": 38,
+       "tookMedianUs": 10005,
+       "tookMaxUs": 10051,
+       "deferredByGuard": 1
+      }
+     }
+    }
+   }
+  }
+ ]
+}

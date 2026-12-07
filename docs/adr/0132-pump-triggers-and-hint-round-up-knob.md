@@ -1,7 +1,8 @@
 # 0132. Pump triggers and spins on the 1 Hz line; CEF's pump hint rounded up behind a knob (Robin's fix 2), off until the mini A/B
 
-- **Status:** proposed — the instrumentation is unconditional (stats on); the round-up knob ships
-  **off** and its default is Caleb's call after the M2-mini A/B (`RUN-PUMP-HINT-AB.command`)
+- **Status:** proposed (accepted when Caleb approves the PR). The instrumentation is unconditional
+  (stats on); the round-up knob ships **off**, and the M2-mini A/B (`RUN-PUMP-HINT-AB.command`, S1b
+  reference run 8, 2026-12-07) found nothing for it to act on, so the proposed default stays **off**
 - **Date:** 2026-12-07
 - **Deciders:** franky (card t_07a40c9c), from Robin's research (card t_2151b1d8); Caleb approves or declines
 - **Related:** ADR 0106 (the pump guard, on by default; unchanged), ADR 0107 (begin-frame lead 1.25,
@@ -85,6 +86,32 @@ posted while the pump's `Run` is not executing, and in this mode almost all UI-t
 the host about it when `Run` returns. That is exactly the gap fix 3's exit-time
 `OnScheduleMessagePumpWork(ceil ms)` would close. The mini run decides; this note only explains why
 the knob ships off.
+
+## M2-mini A/B result (2026-12-07, S1b reference run 8)
+
+`RUN-PUMP-HINT-AB.command`, kit m1-234-g7152468, Aqua, noComms running alongside (D-053), the D-038
+row twice with guard 10.5 ms, lead 1.25 and pin 1; `results/pump-triggers-m2mini-20261207T110213Z.md`,
+full write-up in the S1b doc.
+
+| row | `hint+` pumps / spins | spins/min, active (all = `hint0`) | seconds holding a spin | D-038 judge |
+|---|---|---|---|---|
+| round-up off | **0 / 0** | 32.1 | 36.7 % | pass (partial): 2 repeats, one Chromium 2-slot stall (`cef-paint-miss`), band 0.73 ms, arrival gaps 0 |
+| round-up on | **0 / 0** | 31.9 | 36.4 % | pass: 0 repeats, band 1.72 ms, arrival gaps 0 |
+
+- **CEF sent no positive hint on the mini either** (≈170,000 active pumps per row, plus the standby's).
+  The round-up never ran, so the two rows had the same pump schedule; the differences between them are
+  run-to-run noise, and the off row's event is the Chromium stall species, not the pump.
+- Every steady-window spin on the active renderer followed a "now" request and lasted 10.0–10.1 ms;
+  ~95 % started a few µs after CEF asked, not deferred by the guard. Only fix 3 (inside CEF) reaches
+  them.
+- **Decision 6 outcome:** second branch. The knob's default stays **off**. It stays in the tree, inert,
+  so the A/B can be repeated in one double-click after a CEF bump (a later CEF may send positive hints);
+  removing it is a separate change if Caleb prefers. The trigger instrumentation stays as fix 3's
+  baseline.
+- **Guard (ADR 0106):** the spin is a fixed 10.0 ms, so the 10.5 ms guard has ~0.4 ms of headroom; the
+  data gives no case for shrinking it, and no proposal is made. ADR 0106 and 0107 are unchanged.
+- noComms load did not change the spin rate measurably (share of stats-seconds with a spin, both
+  renderers: 21.0–21.6 % here vs 17.7–22.5 % in five rows before D-053).
 
 ## Consequences
 

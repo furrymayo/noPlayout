@@ -1,0 +1,27 @@
+
+=== s1b-1080p60000-A-tc-pacer+pin+hintceil  P=16.6833 ms  judged 35964 (warm-up 120)  clock: approx-output-start
+  oracle: rep 0 skip 0 tc 0 step 0 band 1.7/4.2 between-steps 1.7 p01-99 1.6 steps 0 | receiver: key tc 0 arrival gaps 0 (max 18.1 ms)
+  output: held 1 superseded 1 slots_skipped 0 submit_blocked 0 late_max 9 us stale 0 relocks 0 bursts 0 paint/s 59.07..60.85 late_max growth [(3.2, 5), (5.2, 6), (10.5, 7), (11.6, 8), (169.8, 9)]
+  renderer: stats lines 1204 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 1568 us
+  guard: 21 carried line(s), 2 at the guard's edge (deferral ≥ 9500 us): t+-0.6s deferred 11002 us pump 2385 us; t+-0.6s deferred 10341 us pump 1440 us | shorter deferrals' pump durations (rounded ms): [10000]
+  late paint: t+0.0s slot 79 held x1 next paint +1.11 ms after the cut-off (1.0 ms before T_k), 0 superseded
+  D-038 ledger: 0 repeat(s), bar d038FirstAir cap 3 partial False
+
+=== s1b-1080p60000-A-tc-pacer+pin+nohintceil  P=16.6833 ms  judged 35964 (warm-up 120)  clock: receiver
+  oracle: rep 2 skip 0 tc 0 step 1 band 33.5/4.2 between-steps 0.7 p01-99 0.7 steps 3 | receiver: key tc 0 arrival gaps 0 (max 22.7 ms)
+  output: held 2 superseded 0 slots_skipped 0 submit_blocked 0 late_max 14 us stale 0 relocks 0 bursts 0 paint/s 0.0..60.87 late_max growth [(0.4, 3), (8.8, 7), (62.1, 9), (458.5, 14)]
+  renderer: stats lines 1203 late begin-frame lines 0 (max 0 us, suppressed 0) 1 Hz late max 605 us
+  guard: 19 carried line(s), 2 at the guard's edge (deferral ≥ 9500 us): t+0.0s deferred 11004 us pump 1790 us; t+185.5s deferred 10985 us pump 1155 us | shorter deferrals' pump durations (rounded ms): [2000, 10000]
+  late paint: t+205.0s slot 12497 held x2 next paint +17.64 ms after the cut-off (1.0 ms before T_k), 0 superseded
+  D-038 ledger: 2 repeat(s), bar d038FirstAir cap 3 partial True
+    @ 12215 t+ 205.8s cef-paint-miss       late paint: slot 12497 held x2, next paint +17.64 ms after the cut-off, 0 superseded, no guard deferral within 1.5 s
+    @ 12216 t+ 205.8s cef-paint-miss       late paint: slot 12497 held x2, next paint +17.64 ms after the cut-off, 0 superseded, no guard deferral within 1.5 s
+  @ 12215 t+ 205.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, Δn 1 catch-up at 12218 whose stamp jumps 3 periods (lag back 2; no rAF through the hold; the catch-up is a §5.5 step error, the event's own)
+          held[(-0.8, 0.3, 2)] sup[] skp[] blk[]
+  @ 12216 t+ 205.8s repeat (+P, slot held)               Δ  16.68 dn=0 tcP=1.0
+          late paint, Δn 1 catch-up at 12218 whose stamp jumps 3 periods (lag back 2; no rAF through the hold; the catch-up is a §5.5 step error, the event's own)
+          held[(-0.8, 0.3, 2)] sup[] skp[] blk[]
+  @ 12218 t+ 205.8s sub-period step, dn 1 (step error)   Δ -33.42 dn=1 tcP=1.0
+          Δn 1 catch-up out of the hold at 12216: stamp jumped 3 periods, lag back 2 (nothing painted through the hold); a §5.5 step error on the event's own frame
+          held[(-0.8, 0.2, 2)] sup[] skp[] blk[]
