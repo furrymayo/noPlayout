@@ -42,21 +42,25 @@
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const staged = new Set<string>();
   let previousData: Record<string, unknown> = {};
+  let generation = -1;
+  let alive = true;
 
   function cancelEdits() {
     for (const t of timers.values()) clearTimeout(t);
     timers.clear();
     staged.clear();
   }
-  onDestroy(cancelEdits);
+  onDestroy(() => { alive = false; cancelEdits(); });
 
   $effect(() => {
+    const engineGeneration = store.generation;
     const item = model?.item ?? null;
     const data = item ? structuredClone($state.snapshot(item.data)) as Record<string, unknown> : {};
     // Track authoritative data only, never the local echo or focus; otherwise reading and
     // replacing `values` retriggers this effect indefinitely as soon as a field has focus.
     untrack(() => {
-      if ((item?.id ?? null) !== itemId) {
+      if ((item?.id ?? null) !== itemId || engineGeneration !== generation) {
+        generation = engineGeneration;
         cancelEdits();
         itemId = item?.id ?? null;
         values = data;
@@ -145,6 +149,8 @@
   async function updateNow() {
     const item = model?.item;
     if (!item || sendingPending || Object.keys(errors).length || (!model?.pending.length && !timers.size)) return;
+    const engineGeneration = store.generation;
+    const current = () => alive && store.generation === engineGeneration && model?.item.id === item.id;
     sendingPending = true;
     try {
       // A shortcut during the 100 ms debounce must send the text on screen, not the old
@@ -152,9 +158,9 @@
       const queued = [...timers.keys()].map((key) => [key, structuredClone($state.snapshot(values[key]))] as const);
       for (const [key] of queued) { clearTimeout(timers.get(key)); timers.delete(key); }
       for (const [key, value] of queued) {
-        if (model?.item.id !== item.id || !await patch(item.id, key, value)) return;
+        if (!current() || !await patch(item.id, key, value)) return;
       }
-      if (model?.item.id !== item.id) return;
+      if (!current()) return;
       await call<ActionsResponse>('itemUpdateNow', { params: { itemId: item.id } });
     } catch (e) {
       if (e instanceof ApiError && e.kind !== 'busy') toast(e.title, { tone: 'error' });

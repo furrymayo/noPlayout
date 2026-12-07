@@ -194,8 +194,24 @@ GAP-E10 merges. D-054 also reversed G9: no confirm on removing an on-air channel
 path (TAKE / OUT / CLEAR) opens a dialog (`web/ui/shell/keys.test.ts`).
 `TODO(M5)`: the ⋯ menu on the program monitor (background views, PNG still; GAP-M1/M2).
 
-Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
-acceptance runs are later packages. I1 does not complete M4.
+**U2 (monitors, strip and data panel, `m4/u2-monitors-strip-data`; ADRs 0132–0133):**
+channel-following tabs, a visible Preview/Program pair with recovery overlays and hidden-socket
+cleanup, per-layer chips/OUT, pinned actions and payload forms, standby hover/per-timer notes,
+failover/recovered toasts and the 60 s output-restart line. The schema data panel supplies
+cued/on-air/frozen titles, Live updates, pending Update/Discard, actions/pins, defaults reset
+and missing-graphic state. Takeover tests found and fixed a focused-field update loop, stale
+queued edits, action-form target changes, pending-send ordering and monitor retirement races.
+Vitest model and mount tests cover those boundaries; isolated browser fixtures exercise the
+Basketball manifest and recovery states. U0's events-v2/epoch changes are merged; local editor
+and monitor lifetimes follow its generation. **Not verified live:** U1 still owns the enclosing
+Playout grid (the route here is its stub); U0-engine's layer selector/Health additions and dev
+CORS are not merged here. Real cue/take/live score/pinned action/renderer-kill, Tauri focus,
+NDI receiver and Usopp's image-by-image visual acceptance remain integration checks. Desktop
+capture failed without a display; fixture screenshots are not live-engine evidence.
+`TODO(M6)`: form constructs outside the documented one-level GDD subset remain read-only.
+
+Remaining: the UI round's integration and the mini acceptance runs are later packages.
+I1 does not complete M4.
 
 ## M2
 

@@ -35,7 +35,7 @@
 <div class="monitors" data-testid="monitors" data-channel={channel ?? ''}>
   <ChannelTabs {tabs} onChoose={(id) => chooseChannel(id, store)} />
   {#if channel && origin}
-    {#key `${origin}:${channel}:${store.engine.token ?? ''}`}
+    {#key `${store.generation}:${origin}:${channel}:${store.engine.token ?? ''}`}
       <div class="tiles">
         <PreviewMonitor channelId={channel} {origin} token={store.engine.token} cued={playout?.cued} onAir={onAirByLayer(playout)} />
         <ProgramMonitor

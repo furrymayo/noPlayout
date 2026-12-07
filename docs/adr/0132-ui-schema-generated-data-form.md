@@ -1,0 +1,71 @@
+# 0132. Schema-generated data forms, local typing echo and custom-action payloads
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-07
+- **Deciders:** franky (card t_d0d66944, M4 UI package U2; UI plan §2 ADR-F and §3 U2)
+- **Related:** ADRs 0117, 0123, 0128, 0129, 0130, 0131; UI.md rev 4 §0.4, §0.6, §0.7, §2.2, §2.5, §2.10; Usopp's M4 wording pass Q1/Q2; D-007, D-032, D-035
+
+## Context
+
+OGraf graphics expose a GDD schema for data and optional schemas for their actions. The
+Basketball fixture and the EBU examples need ordinary fields and one-level lists, not a JSON
+editor. Item data is not schema-validated by the engine, so the UI must refuse invalid edits.
+Action payloads are also validated by the engine and return JSON-pointer field errors.
+
+## Decision
+
+1. `web/ui/playout/data/schema-form/model.ts` is the pure form model: strings (single-line,
+   multi-line, colour swatch plus hex, package file/image path, enum/select), integers and
+   numbers with raw text kept until valid, booleans, one-level objects and arrays of strings
+   or objects. GDD labels precede JSON Schema titles, then humanized keys. Order and hidden
+   annotations are respected. Unsupported kinds show Usopp's read-only sentence, never JSON.
+   No schema-form dependency is added.
+2. Validate type, required, numeric bounds, enum, string length and pattern before sending an
+   edited field. Invalid raw numeric input reaches the parent as invalid text so it cancels
+   any older queued value, rather than silently sending the last valid number. `Field`,
+   `ArrayEditor` and `SchemaForm` share the model; arrays send the whole array as one field.
+3. The data panel reads U0's store and route table. Typing is the sole local echo (ADR 0129):
+   PATCH one field 100 ms after its last input, only if valid. Reconcile authoritative data
+   without tracking the local echo in the effect. Focused remote changes wait until blur;
+   unrelated server updates do not erase queued local fields. Cancel unsent timers on
+   selection loss/change, engine-generation change or unmount. The engine remains the tally,
+   pending and on-air authority; no request result is interpreted as a completed TAKE/OUT.
+4. Update/Ctrl+Enter flushes queued valid PATCHes before `itemUpdateNow`; a refused field
+   stops that send. Discard cancels unsent local timers before `itemDiscardPending`. The
+   shell owns shortcut dispatch; a dialog blocks pending sends. The selected item's title
+   states cued/on air/frozen and the pending footer reads the engine's changed-key count.
+5. Actions use their manifest names. Cued-only action buttons stay visible but disabled with
+   Usopp's single hint line; pin toggles remain usable and are server-confirmed edits.
+   Payload forms are shared with the strip, submit only filled keys (false and zero count),
+   and map 422 pointers to inline errors. Empty fields are unchanged. Selection changes close
+   an inline action form so its payload cannot migrate to another item.
+6. Reset means the manifest's defaults, not values at the last TAKE (Usopp Q1). It sends
+   `setData`, confirms only on air with live updates enabled (Cancel default), and uses the
+   approved reset/frozen toast. Missing manifests show the missing-graphic state; library
+   and import buttons appear only when U1 has registered their shell actions.
+7. A shared reactive manifest cache calls `libraryGraphic`. All HTTP work uses U0's client,
+   including epoch/generation guards. Data-source links, overrides and controls stay hidden
+   until M4.5. User wording is centralized in `wording/data.ts` and `wording/strip.ts`, with
+   snapshots for Usopp and explicit WORDING markers where neither spec supplies words.
+
+## Verification and limits
+
+- `model.test.ts`: every supported GDD kind, defaults, depth limit, order, labels, required,
+  bounds/enum/length/pattern, invalid numbers, filled-key payloads and JSON pointers.
+- `SchemaForm.mount.test.ts`: array add/remove/reorder/edit, object sibling preservation,
+  unsupported values never rendered as JSON.
+- `DataPanel.test.ts`: mounted title states, missing/no-schema graphics, action/pin state,
+  debounce, focused remote guard, invalid-value cancellation, selection/unmount/generation
+  cleanup, PATCH-before-Update and Discard, dialog/handled-key pending suppression.
+- `OnAirStrip.test.ts` exercises the shared payload form with a fake HTTP client. Fixture
+  browser captures use the actual Basketball manifest but are not proof of live engine data,
+  Tauri focus behavior or NDI. U1 owns the enclosing Playout grid; integration and human
+  built-screen review remain acceptance work.
+- The engine's whole JSON Schema vocabulary is not an M4 form requirement. Unsupported
+  constructs keep defaults and the read-only note; no raw JSON escape hatch is offered.
+
+## Alternatives considered
+
+A schema-form library would add an unpinned dependency. An optimistic shared document would
+let local typing replace engine truth. A reset to last-TAKE values duplicates Discard and
+misstates on-air live-update behavior. These alternatives are rejected by the round's plan.

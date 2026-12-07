@@ -78,6 +78,10 @@ describe('DataPanel mount and request boundaries', () => {
     seed(true); show(); type('score', '12'); type('score', '-'); await settle(100);
     expect(requests).toEqual([]); expect(field('score').value).toBe('-');
   });
+  it('an engine generation change cancels a queued edit even if item identity is reused', async () => {
+    seed(true); show(); type('name', 'Old engine'); store.generation++; flushSync(); await settle(100);
+    expect(requests).toEqual([]);
+  });
   it('selection loss and unmount both cancel unsent edits', async () => {
     seed(true); show(); type('name', 'Do not send');
     store.playout!.selected = null; flushSync(); await settle(100); expect(requests).toEqual([]);

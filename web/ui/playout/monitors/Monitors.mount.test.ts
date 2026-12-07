@@ -41,6 +41,10 @@ describe('visible monitor pair', () => {
     expect(Socket.all.slice(2).every((s) => s.url.includes('/2/'))).toBe(true);
     expect(preview().textContent).toContain('Nothing cued');
   });
+  it('a changed engine generation retires both monitor sockets even with an unchanged origin', () => {
+    show(); store.generation++; flushSync();
+    expect(Socket.all).toHaveLength(4); expect(Socket.all.slice(0, 2).every((s) => s.closed)).toBe(true);
+  });
   it('preview state frames preserve the header and show the exact restarting words', () => {
     show(); const s = Socket.all.find((s) => s.url.includes('/preview'))!;
     s.onmessage?.({ data: '{"state":"restarting"}' }); flushSync();
