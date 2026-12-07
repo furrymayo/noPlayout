@@ -259,7 +259,6 @@ async fn monitor_ws(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
-    credential: Option<axum::Extension<SocketCredential>>,
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> Result<axum::response::Response, (StatusCode, String)> {
     let hub = state
@@ -267,27 +266,22 @@ async fn monitor_ws(
         .clone()
         .ok_or((StatusCode::NOT_FOUND, "no monitor relay\n".to_string()))?;
     let (launch, generation) = state.token.admission();
-    let revocation = match credential.map(|c| c.0) {
-        Some(SocketCredential::Launch(rx)) => Some(rx),
-        Some(SocketCredential::User) => None,
-        Some(SocketCredential::Scope) | None => {
-            authorize_with(&state, peer, &headers, q.token.as_deref())?;
-            // The captured generation precedes authorization: no upgrade/rotation gap.
-            if !launch.as_deref().is_some_and(|t| {
-                headers
-                    .get(TOKEN_HEADER)
-                    .and_then(|v| v.to_str().ok())
-                    .or(q.token.as_deref())
-                    .is_some_and(|p| crate::hostbus::state::token_eq(p, t))
-            }) {
-                return Err((
-                    StatusCode::FORBIDDEN,
-                    "wrong or missing launch token\n".into(),
-                ));
-            }
-            Some(generation)
-        }
-    };
+    // The public gate's user credential never widens this loopback + launch-only route.
+    authorize_with(&state, peer, &headers, q.token.as_deref())?;
+    // Capture before authorization, then compare against that same admission generation.
+    if !launch.as_deref().is_some_and(|t| {
+        headers
+            .get(TOKEN_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .or(q.token.as_deref())
+            .is_some_and(|p| crate::hostbus::state::token_eq(p, t))
+    }) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "wrong or missing launch token\n".into(),
+        ));
+    }
+    let revocation = Some(generation);
     let source = crate::monitor::parse_source(&source).ok_or((
         StatusCode::NOT_FOUND,
         "monitor source must be program or preview\n".to_string(),

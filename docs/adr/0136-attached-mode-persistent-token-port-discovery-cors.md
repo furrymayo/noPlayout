@@ -27,7 +27,11 @@ keep working, and that rotation is an explicit user action.
    stops that engine. `engine_status` carries `mode`, `port`, `dataDir`, `tokenPath`, `token`
    and the health document. This is in-process IPC to the app's own webview, never HTTP.
    The main window is built before start/attach runs on a background thread; IPC status stays
-   responsive while startup waits. Exit cancels and joins startup before stopping any owned
+   responsive while startup waits. `mode: starting` is set before the worker spawns and remains
+   until it publishes spawned/attached/failure; a matching Health PID cannot recover an in-flight
+   startup as attached. Starting status has no not-ready or missing-token error, and the UI
+   displays `Engine: starting…` (WORDING: Usopp to confirm) while continuing to poll.
+   Exit cancels and joins startup before stopping any owned
    child. In `mode: none`, every status / Check again re-reads the holder so an engine started
    later is discovered; only matching Health PID establishes an attachment and clears the
    previous startup error. A late-discovered engine is never stopped by the shell.
@@ -49,12 +53,15 @@ keep working, and that rotation is an explicit user action.
    monitor sockets, the diagnostics redaction) to it at once; the old token is refused from that
    response on; the new token is returned once in the body `{token}`. Rotations serialize on one
    mutex, comparing the presented credential again under that lock; a concurrent caller with
-   the now-obsolete credential gets 401 `TOKEN_REQUIRED`, never a second rotation. The Settings
+   the now-obsolete credential gets 401 `TOKEN_REQUIRED`, never a second rotation. The handler
+   spawns the rotation on its owned `Arc<LaunchToken>` and awaits the task; a disconnected
+   request cannot cancel the atomic write followed by in-memory publication and revocation.
+   The Settings
    button that calls it is U3's, after a confirm (rotation breaks every
    controller). Rotation publishes a generation watch: every `/ws/events` and `/ws/monitor`
    connection admitted with the launch token closes with policy code 1008 within one second,
    including an upgrade already in flight. Connections admitted with the user access token
-   stay open; the monitor also accepts that gate-validated user credential. Clients reconnect
+   stay open on `/ws/events`. Clients reconnect
    with the new token (the app re-reads it through `engine_status`), never retry the old one.
    The engine logs the fact of a rotation, never a value.
 4. **The app reads the token** from `engine.token` after the engine answers (spawned or attached),

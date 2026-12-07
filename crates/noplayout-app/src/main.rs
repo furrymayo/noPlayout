@@ -6,9 +6,9 @@ mod shell;
 mod shell_tests;
 mod wording;
 
-use engine::{BackgroundStartup, EngineState, EngineStatus, pending, stop};
+use engine::{BackgroundStartup, EngineState, EngineStatus, Mode, pending, stop};
 #[cfg(test)]
-use engine::{Engine, Mode, parse_holder};
+use engine::{Engine, parse_holder};
 use noplayout_core::client;
 #[cfg(test)]
 use shell::{external_url_allowed_at, reveal_target, usable_addresses, window_route};
@@ -41,10 +41,17 @@ async fn ndi_check_again(state: tauri::State<'_, EngineState>) -> Result<(), Str
 
 #[tauri::command]
 async fn engine_status(state: tauri::State<'_, EngineState>) -> Result<EngineStatus, String> {
+    engine_status_for(&state).await
+}
+
+async fn engine_status_for(state: &EngineState) -> Result<EngineStatus, String> {
     let mut status = state
         .lock()
         .map_err(|_| wording::SHELL_UNAVAILABLE)?
         .status(None);
+    if status.mode == Mode::Starting {
+        return Ok(status);
+    }
     let (port, token) = (status.port, status.token.clone());
     let health = tauri::async_runtime::spawn_blocking(move || {
         client::get_health_with_token(port, token.as_deref(), Duration::from_secs(2))

@@ -17,6 +17,7 @@ const ENV_ENGINE: &str = "NOPLAYOUT_ENGINE";
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Mode {
+    Starting,
     Spawned,
     Attached,
     None,
@@ -52,7 +53,7 @@ impl Engine {
             && health
                 .as_ref()
                 .is_some_and(|health| holder.is_some_and(|holder| holder.pid == health.engine.pid));
-        let health = if self.mode == Mode::None && !recovered {
+        let health = if self.mode == Mode::Starting || (self.mode == Mode::None && !recovered) {
             None
         } else {
             health
@@ -61,8 +62,12 @@ impl Engine {
             mode: if recovered { Mode::Attached } else { self.mode },
             port,
             health,
-            error: (if recovered { None } else { self.error.clone() })
-                .or_else(|| token.is_none().then(|| wording::TOKEN_UNAVAILABLE.into())),
+            error: if self.mode == Mode::Starting {
+                None
+            } else {
+                (if recovered { None } else { self.error.clone() })
+                    .or_else(|| token.is_none().then(|| wording::TOKEN_UNAVAILABLE.into()))
+            },
             token,
             data_dir: self.data.clone(),
             token_path: self.data.join(token::TOKEN_FILE),
@@ -118,7 +123,7 @@ pub(super) fn pending() -> Engine {
         }
     };
     Engine {
-        mode: Mode::None,
+        mode: Mode::Starting,
         port: 0,
         child: None,
         data,
@@ -224,6 +229,8 @@ impl BackgroundStartup {
         start: impl FnOnce(Arc<AtomicBool>) -> Engine + Send + 'static,
     ) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
+        // Publish before spawning: even a child answering immediately is still ours to classify.
+        state.lock().unwrap_or_else(|p| p.into_inner()).mode = Mode::Starting;
         let worker_cancel = cancel.clone();
         let task = std::thread::spawn(move || {
             let mut started = start(worker_cancel.clone());

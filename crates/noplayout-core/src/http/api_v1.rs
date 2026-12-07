@@ -1211,8 +1211,14 @@ pub async fn token_rotate(
     let presented = headers
         .get(crate::TOKEN_HEADER)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
-    match state.token.rotate_from(presented).await {
+        .unwrap_or_default()
+        .to_owned();
+    let token = state.token.clone();
+    // Dropping a disconnected request must not cancel publication after the atomic write.
+    let rotation = tokio::spawn(async move { token.rotate_from(&presented).await })
+        .await
+        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string()).into()));
+    match rotation {
         Ok(token) => Ok(Json(json!({"token": token}))),
         Err(crate::token::RotateError::TokenRequired) => Err(ApiProblem::new(
             StatusCode::UNAUTHORIZED,

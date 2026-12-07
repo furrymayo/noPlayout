@@ -85,23 +85,19 @@ impl LaunchToken {
                     tracing::warn!(path = %path.display(), "the launch token file is unusable; creating a new token");
                     // Atomic rename replaces links/FIFOs, but not a directory. Only remove
                     // an empty directory; never delete operator contents recursively.
-                    if std::fs::symlink_metadata(&path)?.file_type().is_dir() {
-                        std::fs::remove_dir(&path)?;
+                    if std::fs::symlink_metadata(&path)
+                        .map_err(|e| read_error(&path, e))?
+                        .file_type()
+                        .is_dir()
+                    {
+                        std::fs::remove_dir(&path).map_err(|e| read_error(&path, e))?;
                     }
                 }
                 let t = random_token()?;
                 write_atomic(&path, &t)?;
                 t
             }
-            Err(e) => {
-                return Err(std::io::Error::new(
-                    e.kind(),
-                    format!(
-                        "Could not read {}. Check the file's permissions and storage; it was not replaced.",
-                        path.display()
-                    ),
-                ));
-            }
+            Err(e) => return Err(read_error(&path, e)),
         };
         Ok(Arc::new(Self {
             current: RwLock::new(Some(token)),
@@ -172,6 +168,16 @@ impl LaunchToken {
         tracing::warn!("the launch token was rotated; every controller needs the new one");
         Ok(next)
     }
+}
+
+fn read_error(path: &Path, error: std::io::Error) -> std::io::Error {
+    std::io::Error::new(
+        error.kind(),
+        format!(
+            "Could not read {}. Check the file's permissions and storage; it was not replaced.",
+            path.display()
+        ),
+    )
 }
 
 /// Exactly 128 independent OS-random bits, with no UUID timestamp/version fields.
@@ -305,6 +311,21 @@ mod tests {
             "no timestamp prefix shared by rapid rotations"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn nonempty_token_directory_fails_with_the_plain_read_error_and_keeps_contents() {
+        let dir = temp_dir("nonempty");
+        let path = dir.join(TOKEN_FILE);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("operator-file"), b"keep").unwrap();
+        let err = LaunchToken::persistent(&dir).unwrap_err();
+        let unchanged = std::fs::read(path.join("operator-file")).unwrap() == b"keep";
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(unchanged);
+        assert!(err.to_string().starts_with("Could not read "));
+        assert!(err.to_string().contains(TOKEN_FILE));
+        assert!(err.to_string().contains("it was not replaced."));
     }
 
     #[cfg(unix)]

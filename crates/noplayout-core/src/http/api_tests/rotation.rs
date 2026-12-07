@@ -106,7 +106,7 @@ async fn rotation_write_denied_is_500_and_keeps_the_current_credential() {
     stop.notify_one();
 }
 
-/// Both socket surfaces revoke launch credentials, not independently configured user keys.
+/// Both socket surfaces revoke launch credentials; only events admit independent user keys.
 #[tokio::test(flavor = "multi_thread")]
 async fn rotation_closes_launch_sockets_with_policy_but_keeps_user_sockets_open() {
     use futures_util::{SinkExt, StreamExt};
@@ -179,12 +179,22 @@ async fn rotation_closes_launch_sockets_with_policy_but_keeps_user_sockets_open(
                 .await
                 .is_err()
         );
-        let (socket, _) = tokio_tungstenite::connect_async(format!(
+        let user = tokio_tungstenite::connect_async(format!(
             "ws://127.0.0.1:{port}{path}?token=user_token_000000"
         ))
-        .await
-        .unwrap();
-        user_sockets.push(socket);
+        .await;
+        if path == "/ws/events" {
+            user_sockets.push(user.expect("user token opens events").0);
+        } else {
+            assert!(
+                matches!(
+                    user,
+                    Err(tokio_tungstenite::tungstenite::Error::Http(response))
+                        if response.status() == 403
+                ),
+                "a user token is not a monitor credential"
+            );
+        }
         assert!(
             tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}{path}?token={new}"))
                 .await

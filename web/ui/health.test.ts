@@ -90,6 +90,13 @@ const channel = (over: Partial<ChannelHealth> = {}, senders: SenderHealth[] = [s
 });
 
 describe('statusLine', () => {
+  it('shows startup progress even if a child has already answered Health', () => {
+    // The Rust IPC mode is authoritative until the startup worker publishes its result.
+    const starting: EngineStatus = { ...status(child()), mode: 'starting' };
+    expect(statusLine({ ...starting, health: null })).toBe('Engine: starting…');
+    expect(statusLine(starting)).toBe('Engine: starting…');
+  });
+
   it('shows the M0 line when the renderer is up', () => {
     const s = status(child({ state: 'ok', cef_version: '156.0.31' }));
     expect(statusLine(s)).toBe('Engine: running · Renderer: CEF 156.0.31 OK');

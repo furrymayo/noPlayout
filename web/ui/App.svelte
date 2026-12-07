@@ -53,7 +53,7 @@
   {#if detail}
     <p class="detail">{detail}</p>
   {/if}
-  {#if status?.health}
+  {#if status?.health && (status.mode === 'spawned' || status.mode === 'attached')}
     <p class="meta">
       Engine {status.health.engine.version} on port {status.port}
       ({status.mode === 'attached' ? 'already running' : 'started by this app'})

@@ -220,8 +220,8 @@ async fn launch_token_from_loopback_satisfies_the_access_token_gate_for_app_and_
     );
     assert_eq!(
         ws("test_only_token_123").await,
-        101,
-        "the monitor accepts the gate-validated user access credential"
+        403,
+        "the monitor route keeps its own launch-token check"
     );
     assert_eq!(ws("wrong").await, 401);
     server.shutdown().await;
