@@ -263,3 +263,97 @@ says "supersedes".
    the gap in Decision 1 item 2, where `--size` stood in for an empty or mixed dump.
    `crates/noplayout-oracle/tests/dump_identity_cli.rs` drives the real binary; 3 of its 5 tests fail
    against fd39c14 (mixed HD/UHD + `--size 1920x1080` selected `d038FirstAir`, cap 3).
+
+## Amendment (re-review round 3, 2026-12-06): chronological pair progress, all identity evidence agrees
+
+Independent re-review t_6d1aa9d9 of 76eae28 found two more synthetic false-pass paths (fixed by
+card t_c66e2f41). Every negative input below is synthetic, not an observation of a mini failure.
+This section is additive; Decisions 1–3 and the round-2 amendment stand except where it says
+"supersedes". No threshold, fail line or cap changes.
+
+### R3: the stay is the matched picture progressing, not eventual pairs
+
+1. **Defect.** Round 2's stay checked that every FILL arriving in `[t1, t1 + 2 s]` *eventually*
+   had a good pair and that both planes had *some* traffic through the window end. It did not
+   check when those pairs became available, nor that the picture advanced. With full streams,
+   KEY repeating the first restored paint for 3 s (arriving on time, every 16.7 ms) and the
+   matching KEYs arriving 3 s late was certified at t1 = 201.5 ms / K1 pass; so were a picture
+   frozen on both planes after the first correct pair, and paints alternating backwards (90/80).
+2. **Rule (supersedes round-2 R3 item 1's stay sentence).** A candidate restores at its
+   availability `t1` only if, through `t1 + 2 s`:
+   - both planes have data through the window end (unchanged);
+   - every FILL arriving in the window pairs correctly (same timecode, same paint, probe state
+     correct; unchanged) **and** its paint either repeats the previous FILL's (a held frame) or
+     continues it with the continuity the break is detected with (`p < n ≤ p + 4`); a backwards
+     paint, a jump or a missing paint ends the candidate;
+   - **the matched picture progresses chronologically:** take `t1` and the availability
+     (`max(FILL arrival, matching KEY arrival)`) of every *fresh* continuing pair whose
+     availability falls inside the window; no interval between consecutive availabilities, nor
+     from the last one to the window end, exceeds **100 ms**. A pair that becomes available only
+     after the window end never counts towards it, so later KEY arrivals cannot certify a stay
+     during which only stale or absent KEY was present; a frozen or backwards picture has no
+     fresh pairs and never progresses.
+3. **Why 100 ms (not a new threshold).** It is the M2 done-when's existing source-gap bound
+   (PLAN §7 M2: "no source gap > 100 ms for K1–K4", ADR 0096), already applied per plane to
+   arrivals over `[t0, t1 + stay]`; it is now also applied to the restored pair's progress inside
+   the stay (`s7b::PAIR_PROGRESS_MAX_NS`). Isolated held frames stay tolerated within it: the
+   retained mini runs (`20261206T214253Z`, 122 restore-judged runs incl. K5 stuck and K6) show at
+   most 2 consecutive held FILLs and at most 50.1 ms between fresh pairs inside any stay, so the
+   bound neither bans legitimate repeats nor changes a retained verdict.
+4. **Same rule everywhere.** Live polling (`restore_at_receiver`), K5 stuck, K6 and the offline
+   `s7b-rejudge` all go through `judge_run`. The receiver excerpt now also keeps the first KEY of
+   every kept FILL's timecode that arrived after the excerpt's KEY margin, so a run whose KEY lags
+   its FILL by more than 1 s re-judges as it was judged (the stay reads those pairs).
+5. **Tests (real `judge_run` / `series_verdict`).** The reviewers' probes are kept as
+   `tests/conformance/src/s7b_review_probes.rs`: round 2's 700 ms constant-delay control (t1
+   901.2 ms, K1 FAIL) and round 3's leading / small-delay controls, short tails on either plane,
+   frozen picture, stale KEY with future matching KEYs, backwards paints. RED on 76eae28: 3 of 7
+   fail (frozen, stale-KEY, backwards: each 201.5 ms / pass); GREEN after (frozen and backwards not
+   restored; stale-KEY restored only at 3218 ms, FAIL). New module tests: two isolated held frames
+   per half second pass at the first pair; seven consecutive held pairs (≈ 117 ms) move t1 past the
+   hold; a 150 ms stale-content KEY inside the stay does too; the 3 s-lag excerpt re-judges
+   identically.
+6. **History.** Re-running `s7b-rejudge` on the committed `m2mini-20261206T214253Z-s7b-s7b.json.gz`
+   under this rule reproduces the committed `s7b-rejudge.json` byte for byte: every K1–K4 and cold
+   run, K5 stuck (3104.7 ms) and K6 (1202.3 ms) keep their t1 and verdicts. No fresh mini run is
+   needed for R3.
+
+### R4: every identity observation must agree
+
+1. **Defect.** The receiver judged the first-air bar from the received *geometry* only: a stream
+   observed at 50/1 judged as 60000/1001 still selected `d038FirstAir` (the run did fail overall,
+   on `frameRate`). `rejudge-d039.py` ignored `receiver.resolutionOk` / `frameRateOk` and the
+   observed `rateNum/rateDen`, and when the row's own label resolved a geometry it never looked
+   at the file label; mutations of the retained Dec 6 report each returned D-038 / cap 3 / no
+   failures / PASS (partial).
+2. **Rule (supersedes Decision 1's receiver and offline items where narrower).** The D-038
+   exception (and with it D-039/D-040/D-044) applies only when **every** piece of identity
+   evidence present agrees with the row being judged: exactly 1920 × 1080, mode A, 60000/1001,
+   first air, macOS arm64 judge. Mixed, unknown or contradictory identity is judged strictly.
+   - **Receiver (`receiver::judge`).** The row's geometry is known only when every FILL and KEY
+     frame has the requested size **and** the requested rate; otherwise `Spec` gets no geometry
+     (strict). `frameRate`/`resolution` failures are unchanged.
+   - **Dump CLI.** Unchanged (round 2): the dump carries geometry but no rate; `--rate`/`--mode`
+     are the run's own and the first-air predicate already requires 60000/1001 and mode A.
+   - **Offline (`rejudge-d039.py`).** `row_identity` collects the receiver's geometry, its
+     `resolutionOk`/`frameRateOk` flags, its observed rate against the judged rate, and the
+     geometry and rate named by **every** label (the row's and the file's; an unknown rate token
+     contradicts). Any conflict withholds the exception, and on the strict path the identity
+     checks are recomputed from the observations like the pacing checks: `resolution` /
+     `frameRate` are added when the flags or observed rate say so even if the report's own list
+     omits them, and a row whose identity evidence contradicts itself fails `rowIdentity` (it
+     cannot be credited as any row; ADR 0111 already makes a requested/received geometry
+     mismatch `pass: false`).
+3. **Tests.** `crates/noplayout-oracle/tests/receiver_identity.rs` (the reviewer's control plus
+   rate, KEY-plane rate/geometry, mixed, UHD, mode, first-air and host cases through the real
+   `receiver::judge`): 3 of 5 RED on 76eae28, GREEN after. `scripts/tests/test_rejudge_d039.py`
+   gains the reviewer's mutations over the real Dec 6 `frames.csv`, label/rate contradictions,
+   an inconsistent failure list and CLI runs: 6 of the 7 new tests RED on 76eae28's script; all
+   30 tests under `scripts/tests` GREEN after. The reviewer's `identity_controls.py` exits 0 (all six controls safe).
+4. **History (offline sweep of every committed kit results file and D-043 report).** The genuine
+   rows keep their verdicts: D-043 Dec 5 run 3 PASS (cap 3, exact), Dec 6 PASS (partial, D-038)
+   exact; Dec 5 12:04 and Dec 6 01:31 FAIL unchanged. Ten rows change, all pre-ADR 0111 rows
+   labelled `2160p` that received 1920 × 1080 (R5 of the first review): each gains `rowIdentity`;
+   nine already failed, and **`m2-timing-m2mini-20261203T023049Z` "S1b 2160p29.97 A" goes from PASS
+   to FAIL**. That row was never a UHD measurement (D-050: no HD surrogate counts as UHD), so no
+   current claim depends on it; it is recorded here rather than silently re-labelled.
