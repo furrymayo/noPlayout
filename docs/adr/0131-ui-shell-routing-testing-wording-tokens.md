@@ -42,7 +42,9 @@ string, and no browser-automation tool in the pins. The repo had the design toke
    rejected ([Open Settings] [Details] [Dismiss]); the migrated toast once with [Show backup]
    (GAP-A4). Derivation is data (`bannersFor`), rendering is thin.
 4. Dialogs and toasts are queues in `lib/ui.svelte.ts` rendered by `shell/Dialogs.svelte`
-   (one modal at a time; Enter = the default button with the `--take` fill, Esc = cancel) and
+   (one modal at a time; focus input/default on open, trap Tab/focus while modal, restore the
+   trigger after the queue closes; Enter = the default button with the `--take` fill,
+   Esc leaves a field then cancels, modified Enter does not submit) and
    `shell/Toasts.svelte`. Shell actions other packages provide (`lib/actions.svelte.ts`:
    `renumber`, `key`, `focusRundown`) make their controls appear only once registered (UI.md
    §0.7: no dead controls). The `busy` → restore-prompt hook is `registerRestoreHook` in the

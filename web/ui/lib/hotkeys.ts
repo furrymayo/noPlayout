@@ -121,11 +121,14 @@ function digitOf(code: string): number | null {
 export function resolve(chord: string | null, ctx: KeyContext, opts: ResolveOptions): Resolved | null {
   if (!chord) return null;
   if (ctx.dialogOpen) {
-    return chord === 'Escape' ? { kind: 'dialogClose' } : null;
+    if (chord === 'Escape') return { kind: ctx.fieldFocused ? 'fieldBlur' : 'dialogClose' };
+    return null;
   }
   const transportScreen = ctx.screen === 'playout' || (ctx.screen === 'edit' && opts.inEditMode === true);
   if (ctx.fieldFocused) {
-    // Enter commits, Esc leaves the field (never OUT); only the alternates fire (UI.md §0.6).
+    // Common-ui item 15: pending changes may be sent while typing in Playout.
+    if (ctx.screen === 'playout' && opts.bindings.sendPending?.includes(chord))
+      return { kind: 'action', action: 'sendPending', source: 'binding' };
     if (chord === 'Enter' || chord === 'NumpadEnter') return { kind: 'fieldCommit' };
     if (chord === 'Escape') return { kind: 'fieldBlur' };
     const alt = ALTERNATES[chord];
@@ -176,10 +179,11 @@ export function isFieldElement(el: Element | null): boolean {
 export function install(target: Window | Document, opts: InstallOptions): () => void {
   const listener = (ev: Event) => {
     const e = ev as KeyboardEvent;
-    if (e.repeat) return;
+    if (e.repeat || e.defaultPrevented) return;
     const resolved = resolve(chordOf(e), opts.context(), opts);
     if (!resolved) return;
     e.preventDefault();
+    e.stopPropagation();
     opts.onKey(resolved, e);
   };
   target.addEventListener('keydown', listener, { capture: true });
