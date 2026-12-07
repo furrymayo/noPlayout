@@ -104,14 +104,15 @@ describe('resolve: the KeyContext gate', () => {
     expect(resolve('Ctrl+Space', inField, std)).toEqual({ kind: 'action', action: 'take', source: 'alternate' });
     expect(resolve('Ctrl+Shift+Space', inField, std)).toEqual({ kind: 'action', action: 'nextStep', source: 'alternate' });
     expect(resolve('Shift+Escape', inField, std)).toBeNull();
-    expect(resolve('Ctrl+Enter', inField, std)).toBeNull();
+    expect(resolve('Ctrl+Enter', inField, std)).toEqual({ kind: 'action', action: 'sendPending', source: 'binding' });
+    expect(resolve('Ctrl+Enter', inDialog, std)).toBeNull();
   });
 
   it('in a dialog only Esc does anything, and it closes the dialog', () => {
     expect(resolve('Escape', inDialog, std)).toEqual({ kind: 'dialogClose' });
     expect(resolve('Space', inDialog, std)).toBeNull();
     expect(resolve('Ctrl+Space', inDialog, std)).toBeNull();
-    expect(resolve('Escape', { ...inDialog, fieldFocused: true }, std)).toEqual({ kind: 'dialogClose' });
+    expect(resolve('Escape', { ...inDialog, fieldFocused: true }, std)).toEqual({ kind: 'fieldBlur' });
   });
 
   it('outside Playout nothing fires; Edit fires only with "Enable hotkeys in Edit mode"', () => {
@@ -160,7 +161,7 @@ describe('install', () => {
     expect(listeners[0]?.opts).toEqual({ capture: true });
     const fire = (code: string, extra: Partial<KeyboardEvent> = {}) => {
       let prevented = false;
-      listeners[0]?.fn({ ...key(code), repeat: false, ...extra, preventDefault: () => (prevented = true) } as unknown as Event);
+      listeners[0]?.fn({ ...key(code), repeat: false, ...extra, preventDefault: () => (prevented = true), stopPropagation: () => {} } as unknown as Event);
       return prevented;
     };
     expect(fire('Space')).toBe(true);

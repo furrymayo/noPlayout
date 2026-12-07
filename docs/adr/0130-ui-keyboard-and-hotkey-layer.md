@@ -19,7 +19,8 @@ The UI needs one place that turns a `KeyboardEvent` into one of those meanings.
 
 1. **One listener.** `web/ui/lib/hotkeys.ts` installs one capturing `keydown` listener on
    `window` (`install()`), ignores auto-repeat, resolves the key and `preventDefault`s only
-   what it resolved. Components never bind transport keys themselves.
+   what it resolved, then stops propagation. Full-page views also honor `defaultPrevented`
+   so one Esc cannot both leave a field/cancel a modal and close the underlying page.
 2. **Chords.** `chordOf(event)` = modifiers in ADR 0115's canonical order `Ctrl+Shift+Alt+Meta`
    plus `KeyboardEvent.code` (`Ctrl+Shift+Space`, `ArrowRight`, `Digit1`, `NumpadEnter`); a
    bare modifier press is `null`. Meta is never read as Ctrl: the settings say what they say.
@@ -32,7 +33,10 @@ The UI needs one place that turns a `KeyboardEvent` into one of those meanings.
    `playout/transport/takeid-entry.ts`; this layer only names the keys.
 4. **The context gate** (`KeyContext {screen, dialogOpen, fieldFocused}`): with a dialog open
    only Esc resolves (`dialogClose`); with a field focused Enter → `fieldCommit` (blur, then
-   `focusRundown()`), Esc → `fieldBlur` (never OUT), the alternates fire, nothing else; off
+   `focusRundown()`), Esc → `fieldBlur` (never OUT), the alternates fire. Common-ui item 15
+   additionally admits the send-pending binding (default Ctrl+Enter) while typing in Playout;
+   dialogs block it. Esc leaves a focused field first, otherwise cancels the modal, otherwise
+   closes the page. Off
    the Playout screen nothing fires (Edit fires only with Settings → Hotkeys → Advanced
    "Enable hotkeys in Edit mode", M5). The transport bar shows "Hotkeys paused while typing"
    while a field has focus (U1).
