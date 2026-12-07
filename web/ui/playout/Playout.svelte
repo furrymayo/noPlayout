@@ -111,7 +111,7 @@
   let target = $state<RundownItem | null>(null);
   let rundown = $state<Rundown | null>(null);
 
-  // ---- effects: process-bound view state, arrivals, channel following ----
+  // ---- effects: process-bound view state and channel following ----
   $effect(() => {
     void store.generation;
     untrack(() => {

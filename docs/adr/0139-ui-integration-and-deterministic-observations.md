@@ -76,8 +76,8 @@ reverts of the integration merges and the following integration-fix commit.
   ADR 0138 reconciliation remains authoritative for timing/harness code.
 - Compose A's engine-owned `takeSeq` and held status with B's selected-id/channel
   pair pin comparison, ordered transport chain, data flush and centralized glyph.
-  The late-response regression uses genuinely concurrent callers; a separate
-  mounted key test proves keyboard OUT cannot overtake a pending TAKE.
+  I6 replaces the unbounded I5 test with the real keyboard PB3/Q1 late-held regression
+  and Q2's hung-TAKE OUT/CLEAR ALL deadline; bounded release is specified in ADR 0142.
 - F's fixed-content references and half-second, 99% settle refine decision 6:
   every capture discards its initial relay cache, BOTH fresh settled images must
   meet the same state-derived pixel rules, and the final channel occupancy/step/
@@ -96,3 +96,4 @@ reverts of the integration merges and the following integration-fix commit.
   stay intact; the sibling IPv6 suggestion test uses the same ownership rule.
   No sleep, retry of a failed assertion, serialized suite or weaker predicate is
   substituted for the requested 30 full-suite repetitions.
+- `rebind.rs` deliberately forks startup port reservation under `cfg(test)` to retain the successful probe's sockets; production still releases advisory suggestions immediately.
