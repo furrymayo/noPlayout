@@ -78,8 +78,11 @@ export const health = {
   STANDBY_READY_SEVERAL: (n: number) => `Standby ready · ${n} not exact`,
   STANDBY_REBUILDING: 'Standby rebuilding…',
   STANDBY_RESTARTING: 'Standby not ready · restarting it',
-  STANDBY_FAILED: 'Standby not ready · couldn't start',
+  STANDBY_FAILED: "Standby not ready · couldn't start",
   STANDBY_OFF: 'Standby off',
+  /** Ready-inexact without GAP-H3's per-timer detail (the timer's name isn't on the wire yet). */
+  STANDBY_READY_INEXACT_UNKNOWN: 'Standby ready · not exact', // WORDING: Usopp to confirm
+  TIMER_UNDECLARED: 'may differ (own timing)',
   /** "(up to 19 min 32 s)" after a clock's name in the header line (r4 p.11). */
   UP_TO: (bound: string) => `(up to ${bound})`,
   TIMER_CLOCK: 'clock',

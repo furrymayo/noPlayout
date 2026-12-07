@@ -51,10 +51,6 @@ export const settings = {
   NOT_AFFECTED: (others: string) => `${others} is not affected.`,
   NOT_AFFECTED_PLURAL: (others: string) => `${others} are not affected.`,
   RESTART_BUTTON: (channel: string) => `Apply and restart ${channel}`,
-  REMOVE_TITLE: (channel: string) => `Apply and remove ${channel}?`,
-  REMOVE_BODY: (channel: string, n: number) =>
-    `${channel} has ${n} ${n === 1 ? 'graphic' : 'graphics'} on air. Applying removes the channel: its graphics go off air at once (a cut) and its NDI® output stops.`,
-  REMOVE_BUTTON: (channel: string) => `Apply and remove ${channel}`,
 
   // General (UI.md §4 table; r3 p.17).
   GENERAL_OPEN_LAST_SHOW: 'Open the last show on start',
@@ -103,6 +99,9 @@ export const settings = {
   ACTION_SELECT_PREVIOUS: 'Select previous',
   ACTION_SELECT_NEXT: 'Select next',
   ACTION_CLEAR_ALL: 'CLEAR ALL (cuts)',
+  /** The engine's label in a conflict line ("Shift+Esc is already CLEAR ALL"). */
+  ACTION_CLEAR_ALL_PLAIN: 'CLEAR ALL',
+  UI_SCALE_RULE: 'Choose a scale greater than zero.',
   ACTION_SEND_PENDING: 'Send pending changes',
   ACTION_TAKE_ID_ENTRY: 'Take ID entry',
   TAKE_ID_ENTRY_KEYS: '0–9 · Enter · ⌫',
@@ -131,7 +130,7 @@ export const settings = {
   GRAB_NOTE_MAC:
     'macOS uses Ctrl+Space to switch keyboard input sources, so Ctrl+Space TAKE may never reach noPlayout. Turn that shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Input Sources, or use Space for TAKE.',
   GRAB_NOTE_LINUX:
-    'Some Linux input methods (fcitx, ibus) take Ctrl+Space, so Ctrl+Space TAKE may never reach noPlayout. Turn that shortcut off in the input method’s settings, or use Space for TAKE.',
+    "Some Linux input methods (fcitx, ibus) take Ctrl+Space, so Ctrl+Space TAKE may never reach noPlayout. Turn that shortcut off in the input method's settings, or use Space for TAKE.",
   // Take ID keys table (m4-wording §2).
   TAKE_ID_KEYS_TITLE: 'Take ID keys',
   TAKE_ID_KEYS_HELP: 'one key calls one numbered item (for keyboards and Stream Decks that send keys)', // r3 p.16
@@ -188,6 +187,19 @@ export const settings = {
   TOKEN_SET: 'A token is set: controllers must send it.',
   TOKEN_NONE: 'No token: anyone allowed by Who can connect can control noPlayout.',
   TOKEN_RULE: 'Use 16–128 letters, numbers, underscores or dashes.',
+  // Access key rotation (D-054 a, common-ui item 4; `POST /api/v1/token/rotate`).
+  ACCESS_KEY_TITLE: 'Access key', // WORDING: Usopp to confirm
+  ACCESS_KEY_HELP:
+    'The key this app and attached controllers use to talk to the playout engine. Changing it signs every controller out.', // WORDING: Usopp to confirm
+  ROTATE_BUTTON: 'Change access key…', // WORDING: Usopp to confirm
+  ROTATE_CONFIRM_TITLE: 'Change the access key?', // WORDING: Usopp to confirm
+  ROTATE_CONFIRM_BODY:
+    'Every controller and Companion button that uses the old key stops working until you give it the new one.', // WORDING: Usopp to confirm
+  ROTATE_CONFIRM_BUTTON: 'Change key', // WORDING: Usopp to confirm
+  ROTATE_CANCEL: 'Cancel',
+  ROTATE_RESULT: (key: string) => `New access key: ${key}. Copy it now; it isn't shown again.`, // WORDING: Usopp to confirm
+  ROTATE_COPY: 'Copy key', // WORDING: Usopp to confirm
+  ROTATE_DONE: 'Done', // WORDING: Usopp to confirm
   CONTROL_TITLE: 'Control',
   ROSSTALK_LABEL: 'RossTalk listener',
   ROSSTALK_SUB: '(XPression-compatible) · off by default',
