@@ -1,0 +1,153 @@
+// @vitest-environment happy-dom
+// Adopted from review-r3/ui-u1-probes: P1/P2/P4/P5/P6/P7/P8/P9/P10,
+// with wanted-behaviour assertions (the review originally logged most observations).
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shellActions } from '../lib/actions.svelte.ts';
+import { configureApi, resetApi } from '../lib/api.ts';
+import { DEFAULT_BINDINGS, install, isFieldElement } from '../lib/hotkeys.ts';
+import { applyFrame, resetStore, store } from '../lib/store.svelte.ts';
+import type { OnAirEntry, PlayoutSnapshot, Show } from '../lib/types.ts';
+import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
+import { dispatchKey } from '../shell/keys.ts';
+import { ensureManifest, loadLibrary, resetLibrary } from './library/library.svelte.ts';
+import Playout from './Playout.svelte';
+import { resetView, showChannel, view } from './view.svelte.ts';
+
+const item = (id: string, takeId: number, channelId = '1', layer = 3) => ({
+  id, takeId, name: id, groupId: null as string | null, graphic: { id: 'g', versionHash: 'h' }, data: {},
+  target: { channelId, layer }, liveUpdate: true, mappings: [], pinnedActions: [],
+});
+const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [],
+  items: [item('bug', 10, '1', 1), item('l3', 12), item('card', 13, '1', 4)], dataSources: [], takeIdKeys: [] };
+const onAir = (): OnAirEntry => ({ layer: 1, instanceId: 'air', generation: 1, label: '10 bug', graphicName: 'Graphic', itemId: 'bug', takeId: 10, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 });
+const snapshot = (): PlayoutSnapshot => ({ rev: 1, show: { id: 's', name: 'Show', revision: 1 },
+  selected: 'bug', tally: [], channels: { '1': { renderer: 'active', onAir: [onAir()] }, '2': { renderer: 'active', onAir: [] } },
+  pending: {}, autosave: { state: 'saved' } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+let instance: ReturnType<typeof mount> | null;
+let uninstall: (() => void) | undefined;
+const requests: { url: string; body: Record<string, unknown>; method: string }[] = [];
+let responder: (url: string, init?: RequestInit) => Promise<Response>;
+const settle = async (ms = 0) => { await new Promise((r) => setTimeout(r, ms)); flushSync(); };
+function show() {
+  instance = mount(Playout, { target: document.body }); flushSync();
+  uninstall = install(window, {
+    bindings: DEFAULT_BINDINGS, layout: 'standard', get takeIdKeys() { return store.document?.takeIdKeys ?? []; },
+    context: () => ({ screen: 'playout', dialogOpen: modalOpen(), fieldFocused: isFieldElement(document.activeElement) }),
+    onKey: (resolved, event) => dispatchKey(resolved, event, {
+      actions: shellActions, topDialog: () => ui.dialogs[0] ?? null,
+      closeDialog: () => {}, blurActive: () => (document.activeElement as HTMLElement)?.blur(),
+    }),
+  });
+}
+function key(code: string, k = code, extra: KeyboardEventInit = {}) {
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code, key: k, bubbles: true, cancelable: true, ...extra })); flushSync();
+}
+function enter12() { key('Digit1', '1'); key('Digit2', '2'); key('Enter', 'Enter'); }
+const posts = (suffix: string) => requests.filter((r) => r.method === 'POST' && r.url.endsWith(suffix));
+beforeEach(() => {
+  document.body.innerHTML = ''; resetStore(); resetUi(); resetView(); resetLibrary(); requests.length = 0;
+  store.epoch = 'e1'; store.document = structuredClone(doc); store.playout = snapshot();
+  responder = async (url) => {
+    if (url.endsWith('/library')) return json({ graphics: [{ id: 'g', name: 'Graphic', current: 'h', thumbnails: [] }] });
+    if (url.endsWith('/library/g')) return json({ manifest: { id: 'g', name: 'Graphic', stepCount: 2 } });
+    if (url.endsWith('/restore')) return json({ offer: null });
+    return json({});
+  };
+  configureApi({ origin: () => 'http://localhost', fetch: vi.fn(async (url, init) => {
+    requests.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : {}, method: init?.method ?? 'GET' }); return responder(String(url), init);
+  }) });
+});
+afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetApi(); resetUi(); vi.restoreAllMocks(); });
+
+describe('Playout review regressions', () => {
+  it.each([false, true])('P1 Enter leaves digits and queues transport until cue acknowledgement (advance=%s)', async (shiftKey) => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); enter12();
+    expect(document.querySelector('[data-testid="takeid-status"]')?.textContent).toContain('cueing 12…');
+    key('Space', ' ', { shiftKey }); expect(posts(shiftKey ? '/take-and-advance' : '/take')).toHaveLength(0);
+    resolve(json({})); await settle();
+    expect(posts(shiftKey ? '/take-and-advance' : '/take')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain('Space ignored');
+  });
+  it('P1 refused cue drops the queued TAKE and reports failure', async () => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); enter12(); key('Space', ' ');
+    resolve(json({ title: 'Cue refused.', kind: 'failed' }, 500)); await settle();
+    expect(posts('/take')).toHaveLength(0); expect(ui.toasts.some((t) => t.text === 'Cue refused.')).toBe(true);
+  });
+  it('P2 Esc immediately after Enter sends OUT, never spends Esc on submitted digits', async () => {
+    show(); await settle(); enter12(); key('Escape', 'Escape'); await settle();
+    expect(posts('/out')).toHaveLength(1); expect(posts('/out')[0]?.body).toEqual({ selector: { by: 'item', itemId: 'bug' } });
+  });
+  it('P7 accepted cue without matching tally expires to empty after 2 seconds', async () => {
+    show(); await settle(); enter12(); await settle();
+    await settle(2050);
+    expect(document.querySelector('[data-testid="takeid-status"]')?.textContent?.trim()).toBe('Type a number');
+    key('Space', ' '); await settle(); expect(posts('/take')).toHaveLength(1);
+  });
+  it('P5 pin survives document replacement, but selection channel changes release it', async () => {
+    show(); await settle(); showChannel('2'); flushSync();
+    store.document = { ...structuredClone(doc), name: 'Renamed' }; flushSync();
+    expect(view.channel).toBe('2'); expect(view.channelPinned).toBe(true);
+    store.document.items[0]!.target.channelId = '2'; flushSync(); expect(view.channelPinned).toBe(false);
+  });
+  it('P8 fast down/down steps from the requested cue before tally arrives', async () => {
+    let finish!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.endsWith('/items/l3/cue') ? new Promise((r) => { finish = r; }) : normal(url, init);
+    show(); await settle(); key('ArrowDown'); key('ArrowDown'); await settle();
+    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'card']); finish(json({})); await settle();
+  });
+  it('P4 channels frames do not scroll, selection and group expansion do', async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+    show(); await settle(); scroll.mockClear();
+    for (let rev = 2; rev < 12; rev++) { applyFrame({ epoch: 'e1', rev, kind: 'channels', payload: { channels: snapshot().channels } }); flushSync(); }
+    expect(scroll).not.toHaveBeenCalled(); store.playout!.selected = 'l3'; flushSync(); expect(scroll).toHaveBeenCalledTimes(1);
+  });
+  it('D12 cues expand groups only in the view, never in show edits or undo history', async () => {
+    store.document!.groups = [{ id: 'half', name: 'Half', collapsed: true }]; store.document!.items[1]!.groupId = 'half';
+    show(); await settle(); store.playout!.selected = 'l3'; flushSync(); await settle();
+    expect(document.querySelector('[data-item-id="l3"]')).not.toBeNull();
+    expect(posts('/edits')).toHaveLength(0); expect(store.document!.groups[0]!.collapsed).toBe(true);
+  });
+  it('P6 caches missing manifests until library reload', async () => {
+    const normal = responder; responder = async (url, init) => url.endsWith('/library/gone') ? json({ kind: 'notFound', title: 'Missing' }, 404) : normal(url, init);
+    await ensureManifest('gone'); await ensureManifest('gone');
+    expect(requests.filter((r) => r.url.endsWith('/library/gone'))).toHaveLength(1);
+    await loadLibrary(); await ensureManifest('gone'); expect(requests.filter((r) => r.url.endsWith('/library/gone'))).toHaveLength(2);
+  });
+  it('P9 obsolete restore offer is dismissed on 404 and transport resumes', async () => {
+    store.playout!.restoreOffer = { channels: [] }; const normal = responder;
+    responder = async (url, init) => url.endsWith('/restore') && init?.method === 'POST' ? json({ kind: 'notFound', code: 'NO_RESTORE_OFFER', title: 'There is nothing to restore.' }, 404) : normal(url, init);
+    show(); await settle(); (document.querySelector('[data-testid="restore-accept"]') as HTMLButtonElement).click(); await settle();
+    expect(document.querySelector('[data-testid="restore-prompt"]')).toBeNull();
+    (document.activeElement as HTMLElement)?.blur(); key('Space', ' '); await settle(); expect(posts('/take')).toHaveLength(1);
+  });
+  it('D19 a restore event outranks an older in-flight GET', async () => {
+    let resolve!: (r: Response) => void; const normal = responder; store.engine.origin = 'http://localhost';
+    responder = async (url, init) => url.endsWith('/restore') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); applyFrame({ epoch: 'e1', rev: 2, kind: 'restore', payload: { answered: true } }); flushSync();
+    resolve(json({ offer: { channels: [] } })); await settle(); expect(document.querySelector('[data-testid="restore-prompt"]')).toBeNull();
+  });
+  it.each([
+    ['Space', ' ', {}, '/take'], ['Space', ' ', { shiftKey: true }, '/take-and-advance'],
+    ['ArrowRight', 'ArrowRight', {}, '/next-step'], ['Escape', 'Escape', {}, '/out'],
+    ['Escape', 'Escape', { shiftKey: true }, '/clear-all'], ['ArrowDown', 'ArrowDown', {}, '/cue'],
+  ] as const)('D20 shell keyboard table: %s %s %j -> %s once, without a dialog', async (code, k, modifiers, suffix) => {
+    show(); await settle(); requests.length = 0; key(code, k, modifiers); await settle();
+    expect(posts(suffix)).toHaveLength(1); expect(ui.dialogs).toEqual([]);
+  });
+  it('P10 measures 300 rows across 100 channels frames', async () => {
+    store.document = { ...structuredClone(doc), items: Array.from({ length: 300 }, (_, i) => item(`it${i}`, i + 1, i % 2 ? '2' : '1', i % 9 + 1)) };
+    store.playout!.selected = 'it150'; show(); await settle(); await settle(); const t0 = performance.now();
+    for (let rev = 2; rev < 102; rev++) {
+      applyFrame({ epoch: 'e1', rev, kind: 'channels', payload: { channels: { '1': { renderer: 'active', onAir: [{ ...onAir(), itemId: 'it0', step: rev % 2 }] }, '2': { renderer: 'active', onAir: [] } } } }); flushSync();
+    }
+    const ms = performance.now() - t0; console.log(`P10: 300 rows x 100 frames: ${ms.toFixed(1)} ms total; ${(ms / 100).toFixed(2)} ms/frame (happy-dom)`);
+    expect(document.querySelectorAll('[data-item-id]')).toHaveLength(300);
+  });
+});

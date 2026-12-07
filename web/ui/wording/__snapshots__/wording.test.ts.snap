@@ -188,6 +188,7 @@ exports[`wording > takeid (U1) 1`] = `
   "BOX_EMPTY": "#",
   "CUED": "✓ {a} cued",
   "CUED_HINT": "Space takes it",
+  "CUEING": "cueing {a}…",
   "EMPTY_HINT": "Enter cues it on Preview",
   "EMPTY_STATUS": "Type a number",
   "LABEL": "CUE BY TAKE ID",

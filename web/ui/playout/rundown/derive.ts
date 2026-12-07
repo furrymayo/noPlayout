@@ -54,6 +54,8 @@ export interface RowsInput {
   libraryIds: ReadonlySet<GraphicId> | null;
   /** The manifest's `stepCount` for a graphic, when known. */
   stepCount: (graphicId: GraphicId) => number | undefined;
+  /** Auto-expansion on cue is view-only, never a document edit (D12). */
+  expandedGroups?: readonly string[];
 }
 
 /** "Video Board" → "VB", "Main" → "M" (up to three initials). */
@@ -110,8 +112,9 @@ export function rundownRows(input: RowsInput): Row[] {
     const g = groups.get(id);
     if (!g) return;
     seen.add(id);
-    rows.push({ kind: 'group', id, name: g.name, collapsed: g.collapsed, count: counts.get(id) ?? 0 });
-    hidden = g.collapsed;
+    const collapsed = g.collapsed && !input.expandedGroups?.includes(id);
+    rows.push({ kind: 'group', id, name: g.name, collapsed, count: counts.get(id) ?? 0 });
+    hidden = collapsed;
   };
   for (const item of doc.items) {
     const gid = item.groupId && groups.has(item.groupId) ? item.groupId : null;

@@ -55,5 +55,7 @@ export async function load(graphicId: string): Promise<void> {
         manifests[graphicId] = { state: 'failed', title: error.title };
       }
     }
+  } finally {
+    if (requests.get(graphicId) === request) requests.delete(graphicId);
   }
 }

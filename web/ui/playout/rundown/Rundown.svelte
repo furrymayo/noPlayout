@@ -28,8 +28,10 @@
     onimport: () => void;
     onrenumber: (scope: RenumberScope) => void;
     ontarget: (item: RundownItem) => void;
+    /** Collapse an auto-expanded view group without writing a no-op show edit. */
+    oncollapse?: (id: string) => boolean;
   }
-  let { rows, empty, selectedId, onadd, onimport, onrenumber, ontarget }: Props = $props();
+  let { rows, empty, selectedId, onadd, onimport, onrenumber, ontarget, oncollapse }: Props = $props();
 
   let panel = $state<HTMLDivElement | null>(null);
   let editing = $state<{ id: ItemId; field: 'name' | 'takeId'; value: string } | null>(null);
@@ -64,11 +66,10 @@
     for (const r of itemRows) void ensureManifest(r.item.graphic.id);
   });
 
-  // The selected row scrolls into view (UI.md §2.7 Enter: "row scrolls into view").
+  const selectedVisible = $derived(selectedId !== null && rows.some((r) => r.kind === 'item' && r.id === selectedId));
+  // A primitive visibility dependency retries exactly once after its group expands.
   $effect(() => {
-    // Retry after an expanded group's rows arrive from the engine.
-    void rows;
-    if (!selectedId || !panel) return;
+    if (!selectedId || !selectedVisible || !panel) return;
     const el = panel.querySelector<HTMLElement>(`[data-item-id="${selectedId}"]`);
     el?.scrollIntoView?.({ block: 'nearest' });
   });
@@ -174,6 +175,7 @@
   }
 
   async function toggleGroup(g: GroupRow) {
+    if (!g.collapsed && oncollapse?.(g.id)) return;
     await edit({ op: 'collapseGroup', groupId: g.id, collapsed: !g.collapsed });
   }
 

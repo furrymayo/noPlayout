@@ -18,6 +18,9 @@ export const takeid = {
   /** Space pressed while digits are pending: the hint line changes, nothing is taken. */
   SPACE_IGNORED: 'Space ignored: Enter first',
 
+  // WORDING: Usopp to confirm (D6: acknowledgement is not authoritative tally).
+  CUEING: (takeId: number) => `cueing ${takeId}…`,
+
   // Just cued (after Enter)
   CUED: (takeId: number) => `✓ ${takeId} cued`,
   CUED_HINT: 'Space takes it',

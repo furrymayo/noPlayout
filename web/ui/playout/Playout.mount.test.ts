@@ -118,10 +118,10 @@ describe('Playout integration', () => {
   });
   it('channel tab pin survives a rename and falls back when its channel disappears', async () => {
     show(); await settle(); showChannel('2');
-    store.document!.items[0]!.name = 'Renamed'; flushSync(); expect(view.channel).toBe('2');
+    store.document = { ...structuredClone(doc), items: [{ ...doc.items[0]!, name: 'Renamed' }, doc.items[1]!] }; flushSync(); expect(view.channel).toBe('2');
     delete store.playout!.channels['2']; flushSync(); expect(view.channel).toBe('1');
   });
-  it('cueing into a collapsed group requests expansion without inventing document state', async () => {
+  it('cueing into a collapsed group expands the view without inventing document state or undo entries', async () => {
     store.document!.groups = [{ id: 'half', name: '2nd Half', collapsed: true }];
     store.document!.items[1]!.groupId = 'half';
     const edits: unknown[] = [];
@@ -134,7 +134,8 @@ describe('Playout integration', () => {
       return normal(url, init);
     };
     show(); await settle(); store.playout!.selected = 'new'; flushSync(); await settle();
-    expect(edits).toEqual([{ op: 'collapseGroup', groupId: 'half', collapsed: false }]);
+    expect(edits).toEqual([]);
+    expect(document.querySelector('[data-item-id="new"]')).not.toBeNull();
     expect(store.document!.groups[0]!.collapsed).toBe(true);
   });
   it('consumes committed channels frames and drops view state at an engine restart', async () => {

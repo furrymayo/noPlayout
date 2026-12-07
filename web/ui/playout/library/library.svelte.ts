@@ -3,7 +3,8 @@
 // multipart import, and the `ItemDraft` for "Add to rundown". The list is read on demand
 // (picker open, after an import, Playout mount), never polled.
 
-import { call } from '../../lib/api.ts';
+import { ApiError, call } from '../../lib/api.ts';
+import { forget } from '../data/manifests.svelte.ts';
 import type {
   AssignmentRule,
   ChannelId,
@@ -35,10 +36,16 @@ export function resetLibrary(): void {
   library.manifests = {};
   library.loading = false;
   inFlight.clear();
+  missing.clear();
 }
 
 export async function loadLibrary(): Promise<void> {
   const read = ++listRead;
+  // A library reload/import can make a formerly missing graphic available.
+  generation += 1;
+  missing.clear();
+  inFlight.clear();
+  forget();
   library.loading = true;
   try {
     const r = await call<LibraryList>('libraryList');
@@ -49,10 +56,11 @@ export async function loadLibrary(): Promise<void> {
 }
 
 const inFlight = new Map<GraphicId, Promise<void>>();
+const missing = new Set<GraphicId>();
 
 /** Read a graphic's manifest once; a missing graphic (404) is simply not in `manifests`. */
 export function ensureManifest(id: GraphicId): Promise<void> {
-  if (library.manifests[id]) return Promise.resolve();
+  if (library.manifests[id] || missing.has(id)) return Promise.resolve();
   const running = inFlight.get(id);
   if (running) return running;
   const current = generation;
@@ -60,7 +68,9 @@ export function ensureManifest(id: GraphicId): Promise<void> {
     .then((r) => {
       if (current === generation) library.manifests[id] = r.body.manifest;
     })
-    .catch(() => {})
+    .catch((error) => {
+      if (current === generation && error instanceof ApiError && error.kind === 'notFound') missing.add(id);
+    })
     .finally(() => { if (inFlight.get(id) === p) inFlight.delete(id); });
   inFlight.set(id, p);
   return p;

@@ -8,7 +8,8 @@
   import type { Snippet } from 'svelte';
   import { onMount, untrack } from 'svelte';
   import { registerShellAction } from '../lib/actions.svelte.ts';
-  import { call } from '../lib/api.ts';
+  import { ApiError, call } from '../lib/api.ts';
+  import { takeid as TW } from '../wording/takeid.ts';
   import { DEFAULT_BINDINGS, type Resolved, isFieldElement } from '../lib/hotkeys.ts';
   import { registerRestoreHook } from '../lib/session.svelte.ts';
   import { channelIds, channelName, store } from '../lib/store.svelte.ts';
@@ -47,6 +48,7 @@
   const playout = $derived(store.playout);
   const ids = $derived(channelIds(store));
   const name = (id: string) => channelName(id, store);
+  let expandedGroups = $state<string[]>([]);
   const rows = $derived(
     doc
       ? rundownRows({
@@ -58,6 +60,7 @@
           channelName: name,
           libraryIds: libraryIds(library),
           stepCount: (g) => stepCountOf(g, library),
+          expandedGroups,
         })
       : [],
   );
@@ -90,7 +93,13 @@
   // A request acknowledgement is not tally: show “cued” only once both have arrived.
   let pendingCue = $state<{ number: number; itemId: ItemId; accepted: boolean } | null>(null);
   let cueSerial = 0;
-  const zoneView = $derived(entry.view(zone, lookup));
+  let cueTimer: ReturnType<typeof setTimeout> | undefined;
+  let queuedTake: 'take' | 'takeAndAdvance' | null = null;
+  let requestedCue: ItemId | null = null;
+  let neighbourSerial = 0;
+  const zoneView = $derived(pendingCue
+    ? { ...entry.view(entry.initial(), lookup), status: TW.CUEING(pendingCue.number) }
+    : entry.view(zone, lookup));
   let typing = $state(false);
   let picker = $state(false);
   let renumber = $state<RenumberScope | null>(null);
@@ -102,6 +111,9 @@
     void store.generation;
     untrack(() => {
       cancelPendingCue();
+      requestedCue = null;
+      neighbourSerial += 1;
+      expandedGroups = [];
       zone = entry.initial();
       picker = false;
       renumber = null;
@@ -114,18 +126,25 @@
   $effect(() => {
     if (playout) noteArrivals(playout.channels);
   });
+  const selectionChannel = $derived(selectedId && doc ? doc.items.find((i) => i.id === selectedId)?.target.channelId ?? null : null);
+  let followedSelection: ItemId | null | undefined;
+  let followedChannel: ChannelId | null | undefined;
   $effect(() => {
-    const item = selectedId && doc ? doc.items.find((i) => i.id === selectedId) : null;
-    followSelection(item?.target.channelId ?? null);
+    const id = selectedId;
+    const channel = selectionChannel;
+    if (id === followedSelection && channel === followedChannel) return;
+    followedSelection = id;
+    followedChannel = channel;
+    untrack(() => followSelection(channel));
   });
   $effect(() => {
     const id = selectedId;
-    // A selection change may come from TAKE & ADVANCE or remote control. Read collapse
-    // untracked so deliberately collapsing the current group does not immediately reopen it.
+    // Only a cue moves the view; document replacements and deliberate collapse do not.
     untrack(() => {
+      if (id === requestedCue) requestedCue = null;
       const item = doc?.items.find((i) => i.id === id);
       const group = doc?.groups.find((g) => g.id === item?.groupId);
-      if (group?.collapsed) void act.edit({ op: 'collapseGroup', groupId: group.id, collapsed: false });
+      if (group?.collapsed && !expandedGroups.includes(group.id)) expandedGroups = [...expandedGroups, group.id];
     });
   });
   $effect(() => {
@@ -134,6 +153,7 @@
   $effect(() => {
     if (pendingCue?.accepted && selectedId === pendingCue.itemId) {
       zone = { status: 'cued', digits: '', cued: pendingCue.number };
+      clearTimeout(cueTimer);
       pendingCue = null;
     }
   });
@@ -147,9 +167,13 @@
   let answering = $state(false);
 
   async function fetchOffer() {
+    const revision = store.revisions.restore;
     try {
       const r = await call<{ offer: RestoreOffer | null }>('restoreGet');
-      if (store.playout && r.body.offer) store.playout.restoreOffer = r.body.offer;
+      if (store.playout && store.revisions.restore === revision) {
+        if (r.body.offer) store.playout.restoreOffer = r.body.offer;
+        else delete store.playout.restoreOffer;
+      }
     } catch {
       // The next snapshot carries it.
     }
@@ -165,7 +189,10 @@
       if (notes.length) toast(W.RESTORE_PARTIAL, { tone: 'error', lines: notes, ms: 0 });
     } catch (e) {
       act.report(e);
-      // Keep the offer on a refused/failed request so the operator can retry.
+      if (e instanceof ApiError && (e.status === 404 || e.problem.code === 'NO_RESTORE_OFFER')) {
+        if (store.playout) delete store.playout.restoreOffer;
+      }
+      // Other refusals remain retryable; an expired offer must not hold hotkeys.
     } finally {
       answering = false;
     }
@@ -181,6 +208,8 @@
 
   function cancelPendingCue() {
     cueSerial += 1;
+    clearTimeout(cueTimer);
+    queuedTake = null;
     pendingCue = null;
   }
 
@@ -193,18 +222,35 @@
     }
     const serial = cueSerial;
     const showId = doc?.id;
+    zone = entry.initial();
     pendingCue = { number: n, itemId: match.itemId, accepted: false };
     const outcome = take ? await act.takeIdTake(n) : await act.takeIdCue(n);
     if (serial !== cueSerial || store.document?.id !== showId) return;
+    const queued = queuedTake;
+    queuedTake = null;
     if (outcome === 'unknown') zone = entry.unknownNumber(n);
     else if (outcome === 'failed') zone = entry.initial();
-    if (outcome === 'ok' && !take) pendingCue = { number: n, itemId: match.itemId, accepted: true };
-    else pendingCue = null;
+    if (outcome === 'ok' && !take) {
+      pendingCue = { number: n, itemId: match.itemId, accepted: true };
+      cueTimer = setTimeout(() => { pendingCue = null; zone = entry.initial(); }, 2000);
+      if (queued) void performTake(queued);
+    } else pendingCue = null;
+  }
+
+  function performTake(action: 'take' | 'takeAndAdvance') {
+    return action === 'take' ? act.take() : act.takeAndAdvance();
   }
 
   function selectNeighbour(direction: 'up' | 'down') {
-    const next = neighbour(rows, selectedId, direction);
-    if (next && next !== selectedId) void act.cueItem(next);
+    const from = requestedCue ?? selectedId;
+    const next = neighbour(rows, from, direction);
+    if (!next || next === from) return;
+    requestedCue = next;
+    const serial = ++neighbourSerial;
+    const generation = store.generation;
+    void act.cueItem(next).then((result) => {
+      if (!result && serial === neighbourSerial && generation === store.generation) requestedCue = null;
+    });
   }
 
   function onKey(resolved: Resolved) {
@@ -239,10 +285,14 @@
         const r = entry.space(zone);
         zone = r.state;
         if (r.effect.kind !== 'take') return;
+        if (pendingCue && !pendingCue.accepted) {
+          queuedTake = resolved.action;
+          return;
+        }
         if (resolved.action === 'take') {
-          if (!model.take.disabled) void act.take();
+          if (!model.take.disabled) void performTake('take');
         } else if (!model.takeAndAdvance.disabled) {
-          void act.takeAndAdvance();
+          void performTake('takeAndAdvance');
         }
         return;
       }
@@ -372,6 +422,11 @@
       onimport={() => void importPackage(true)}
       onrenumber={(scope) => (renumber = scope)}
       ontarget={(item) => (target = item)}
+      oncollapse={(id) => {
+        if (!expandedGroups.includes(id)) return false;
+        expandedGroups = expandedGroups.filter((g) => g !== id);
+        return true;
+      }}
     />
     <div class="right">
       <div class="monitors">{#if monitors}{@render monitors(slot)}{/if}</div>

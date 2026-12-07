@@ -73,3 +73,27 @@ Action payloads are also validated by the engine and return JSON-pointer field e
 A schema-form library would add an unpinned dependency. An optimistic shared document would
 let local typing replace engine truth. A reset to last-TAKE values duplicates Discard and
 misstates on-air live-update behavior. These alternatives are rejected by the round's plan.
+
+## Amendment — 2026-12-07, UI fix round slice B (D5/D6/D10–D12/D17/D19)
+
+The integrated Playout screen follows selection only when the selected item id or its target
+channel changes, not on document replacement. Cue-driven collapsed-group expansion is local
+view state; it never creates a show edit, autosave or undo entry. Scrolling follows selection
+or the selected row becoming visible, never unrelated channels frames. Fast arrow keys step
+from the last requested cue until authoritative selection catches up.
+
+Enter immediately clears submitted digits and shows neutral `cueing N…` (WORDING for Usopp).
+TAKE/TAKE & ADVANCE during the cue POST wait for success; failure drops the queued action.
+Esc after Enter is OUT. The cued checkmark still requires tally, and missing tally expires
+back to empty two seconds after acknowledgement, never back to typing.
+
+Manifest requests release their in-flight identity on every exit. A 404 is cached until the
+engine generation or library reload/import changes. Restore GET responses are guarded by
+the restore slice revision; a 404/NO_RESTORE_OFFER response dismisses an obsolete prompt.
+
+Regression evidence: `Playout.regression.test.ts` adopts U1 P1/P2/P4/P5/P6/P7/P8/P9 and adds
+the shell keyboard table; eleven assertions failed on the integrated base and pass after
+these fixes. `manifests.retry.test.ts` adopts W7 P3 (one request before, two after the fix).
+The existing group-expansion test now requires visible rows AND zero edits while retaining
+its unchanged-document assertion; the old requirement to write an expansion is superseded
+by D12, not removed for convenience. No native/NDI acceptance is claimed.
