@@ -3,6 +3,7 @@
 // `/ws/events` client feeds. The engine is the only authority (PLAN §2.14): nothing here is
 // derived from the UI's own requests; a frame older than the last applied one is dropped.
 
+import { channelLabel } from '../wording/errors.ts';
 import type {
   AutosaveStatus,
   Change,
@@ -332,10 +333,9 @@ export function replaceSettings(document: Settings, rev: number, status: Setting
 
 /** Channel name by slot id from settings, else from health, else "Channel {id}". */
 export function channelName(id: string, s: Store = store): string {
-  return (
+  return channelLabel(id,
     s.settings.document?.channels.find((c) => c.id === id)?.name ??
-    s.health?.channels?.find((c) => c.id === id)?.name ??
-    `Channel ${id}`
+    s.health?.channels?.find((c) => c.id === id)?.name,
   );
 }
 

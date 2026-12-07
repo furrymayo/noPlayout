@@ -8,6 +8,8 @@ import {
   runtimeMissing,
   senderLabel,
   senderStatus,
+  senderTone,
+  GLYPH,
 } from '../health.ts';
 import type { Degraded, HealthView } from '../lib/types.ts';
 import { shell as W } from '../wording/shell.ts';
@@ -18,6 +20,7 @@ export interface Light {
   tone: Tone;
   /** The one-line reason beside a red light ("NDI Runtime not installed"), else `null`. */
   reason: string | null;
+  outputs: { label: string; status: string; tone: Tone; glyph: string }[];
   /** The hover: one line per output with its status (UI.md §0.2). */
   hover: string;
 }
@@ -59,13 +62,18 @@ export function channelLights(input: LightsInput): Light[] {
     if (tone === 'error' && reasons.length === 0 && summary) {
       reasons.push(summary.text);
     }
-    const lines = ch ? ch.ndi.senders.map((s) => `${senderLabel(s)} · ${senderStatus(s)}`) : [];
+    const outputs = ch ? ch.ndi.senders.map((s) => {
+      const tone = senderTone(s.state);
+      return { label: senderLabel(s), status: senderStatus(s), tone, glyph: GLYPH[tone] };
+    }) : [];
+    const lines = outputs.map((output) => `${output.label} · ${output.status}`);
     if (summary) lines.unshift(summary.text);
     return {
       id,
       name,
       tone,
       reason: tone === 'error' ? (reasons[0] ?? null) : null,
+      outputs,
       hover: lines.join('\n'),
     };
   });

@@ -12,8 +12,8 @@ function render(table: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(table)) {
     if (typeof value === 'function') {
-      const args = ['{a}', '{b}', '{c}'].slice(0, value.length);
-      out[key] = String((value as (...a: string[]) => string)(...args));
+      const args: unknown[] = key === 'ON_AIR_COUNT' ? [2, ['{channel}', '{channel}']] : ['{a}', '{b}', '{c}'].slice(0, value.length);
+      out[key] = String((value as (...a: unknown[]) => string)(...args));
     } else {
       out[key] = String(value);
     }

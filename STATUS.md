@@ -180,12 +180,13 @@ vitest test checks; GAP-E4's route waits in `PENDING_ROUTES`), `api.ts` (one `ca
 access token, `If-Match`, 202 as `accepted`, problems → `ApiError` by `kind`: held retried once,
 busy → the restore-prompt hook, Take ID 404, field paths), `store.svelte.ts` (Svelte 5 slices,
 frames applied in revision order, older revs dropped, coalesced refetches until GAP-E3),
-`events.ts` (reconnecting `/ws/events` client: ping 5 s, stale 10 s, `?since`, 503 probe),
+`events.ts` (events-v2 reconnecting `/ws/events` client: server heartbeat, 15 s silence, `?since`,
+upgrade readiness rather than GET-health probes),
 `hotkeys.ts` (chords in ADR 0115 order, the `KeyContext` gate, fixed Take ID rows, G1 (a) numpad
 table off by default), `tokens.css` from the locked tokens with bundled Inter and JetBrains Mono
 (OFL, NOTICE), the shell (hash routes, top bar with show menu / lights / engine states / ⚙ /
 clock, banners for degraded / newer / rejected, migrated toast, dialog and toast queues) and
-wording files with a snapshot for Usopp's card. Tests: 239 vitest cases incl. happy-dom mounts of
+wording files with a snapshot for Usopp's card. Tests: vitest cases incl. happy-dom mounts of
 the top bar and the banners (happy-dom 21.0.4 is the round's one new devDependency). **Not here:**
 the screens (U1–U3 replace the route stubs; today's Health panel stays reachable), the engine
 and app gaps (U0-engine: ADRs 0136, 0137; the persistent `engine.token` and `POST
@@ -193,6 +194,18 @@ and app gaps (U0-engine: ADRs 0136, 0137; the persistent `engine.token` and `POS
 GAP-E10 merges. D-054 also reversed G9: no confirm on removing an on-air channel, and no key
 path (TAKE / OUT / CLEAR) opens a dialog (`web/ui/shell/keys.test.ts`).
 `TODO(M5)`: the ⋯ menu on the program monitor (background views, PNG still; GAP-M1/M2).
+
+**U0-web cross-vendor fixes (2026-12-07):** real-handler wire literals now type-check beside
+route/OpenAPI freshness guards (sample coverage, not a full schema proof). Dev credentials stay
+in memory and query tokens/legacy storage are scrubbed. Events-v2 epoch resets, independent
+slice revisions, fetched-document revisions and persistent refetch retries cover reconnect and
+HTTP/event races; channels frames carry eventual renderer state, heartbeat silence is 15 s,
+and readiness comes from the event upgrade/state, not GET health. Dialog focus is acquired,
+trapped and restored; consumed Esc does one action; Ctrl+Enter sends pending changes while
+text is focused in Playout but is blocked by dialogs. Reapply/replace-newer preserve committed
+save warnings; rejected banners distinguish defaults; shell count/aria words are centralized;
+output hover rows have individual state lights. Engine-v2 integration, native focus/layout,
+CEF/NDI and supported-Node validation remain separate evidence; no timing-path changes.
 
 Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini
 acceptance runs are later packages. I1 does not complete M4.
