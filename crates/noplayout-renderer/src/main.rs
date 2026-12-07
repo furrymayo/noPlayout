@@ -83,8 +83,9 @@ fn split_cef_version(full: &str) -> (String, String) {
 pub enum Wake {
     Down(Down),
     Closed(String),
-    /// CEF asks for `do_message_loop_work` in `ms` (≤ 0: now).
-    Pump(i64),
+    /// CEF asks for `do_message_loop_work` in `ms` (≤ 0: now); the instant it asked (ADR 0132:
+    /// a spin line says how late its pump started against `asked + ms`).
+    Pump(i64, Instant),
     /// Mode A: the begin-frame thread's deadline arrived.
     BeginFrame,
     /// A CEF callback has something for the engine.
@@ -102,7 +103,7 @@ fn wake_label(w: &Result<Wake, mpsc::RecvTimeoutError>) -> &'static str {
         Ok(Wake::Down(Down::HangUi { .. })) => "HangUi",
         Ok(Wake::Down(_)) => "control message",
         Ok(Wake::Closed(_)) => "socket closed",
-        Ok(Wake::Pump(_)) => "pump request",
+        Ok(Wake::Pump(..)) => "pump request",
         Ok(Wake::BeginFrame) => "begin-frame",
         Ok(Wake::Event(_)) => "event to the engine",
         Ok(Wake::UiProbe) => "UI probe",
@@ -227,6 +228,173 @@ fn pump_guard_from(value: Option<&str>) -> Duration {
     }
 }
 
+/// What put the pending pump on the schedule (ADR 0132). The earliest request wins; a guard
+/// deferral moves the pump later but keeps its trigger, so a spin is charged to what asked for
+/// the pump, not to the guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PumpTrigger {
+    /// `OnScheduleMessagePumpWork(delay_ms)` with `delay_ms > 0`: a delayed Chromium task.
+    Hint,
+    /// `OnScheduleMessagePumpWork(delay_ms ≤ 0)`: work to do now.
+    HintNow,
+    /// Nobody asked: [`cef_host::PUMP_FALLBACK`] after the last pump (and the first pump).
+    Fallback,
+    /// The paint probe (E-057) wants its invalidate delivered.
+    Probe,
+}
+
+impl PumpTrigger {
+    const ALL: [PumpTrigger; 4] = [Self::Hint, Self::HintNow, Self::Fallback, Self::Probe];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Hint => "hint+",
+            Self::HintNow => "hint0",
+            Self::Fallback => "fallback",
+            Self::Probe => "probe",
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The pending pump: when it runs, what asked for it, and for a hint the delay CEF gave and
+/// when it asked.
+#[derive(Clone, Copy, Debug)]
+struct PumpPlan {
+    at: Instant,
+    trigger: PumpTrigger,
+    hint: Option<(i64, Instant)>,
+}
+
+impl PumpPlan {
+    fn new(at: Instant, trigger: PumpTrigger) -> Self {
+        Self {
+            at,
+            trigger,
+            hint: None,
+        }
+    }
+
+    /// Ask for a pump at `at`: it replaces the plan only if it is earlier (the old
+    /// `next_pump = next_pump.min(at)`), and then it owns the trigger.
+    fn request(&mut self, at: Instant, trigger: PumpTrigger, hint: Option<(i64, Instant)>) {
+        if at < self.at {
+            *self = Self { at, trigger, hint };
+        }
+    }
+
+    /// CEF's `OnScheduleMessagePumpWork(ms)` received now, at `now`: the pump it asks for.
+    fn hint(&mut self, ms: i64, asked: Instant, now: Instant, round_up: bool) {
+        let trigger = if ms > 0 {
+            PumpTrigger::Hint
+        } else {
+            PumpTrigger::HintNow
+        };
+        self.request(now + hint_delay(ms, round_up), trigger, Some((ms, asked)));
+    }
+}
+
+/// The delay to pump after for CEF's hint `ms` (ADR 0132, Robin's fix 2). CEF passes
+/// `delta.InMilliseconds()` (truncated), so a pump at `now + ms` usually starts before the
+/// delayed task is ripe; the run loop then goes idle with that task due inside the external
+/// pump's 10 ms slice, and `MessagePumpExternal::Run` spins out the slice (its `Quit()` is a
+/// no-op). Rounding a positive hint up by 1 ms lets the task run on the pump it asked for.
+/// `ms ≤ 0` stays "now".
+fn hint_delay(ms: i64, round_up: bool) -> Duration {
+    let ms = ms.max(0) as u64;
+    Duration::from_millis(if round_up && ms > 0 { ms + 1 } else { ms })
+}
+
+/// Rounding the pump hint up is **off** by default until the mini A/B decides (ADR 0132):
+/// `NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP` unset → this, `1` → on, `0` → off. Kit tokens
+/// `+hintceil` / `+nohintceil`.
+const PUMP_HINT_ROUND_UP: bool = false;
+
+fn hint_round_up() -> bool {
+    hint_round_up_from(
+        std::env::var("NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP")
+            .ok()
+            .as_deref(),
+    )
+}
+
+/// `NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP` → on/off: unset → [`PUMP_HINT_ROUND_UP`]; `1`/`0` → on/off;
+/// anything else → the default, with a note.
+fn hint_round_up_from(value: Option<&str>) -> bool {
+    match value.map(str::trim) {
+        None => PUMP_HINT_ROUND_UP,
+        Some("1") => true,
+        Some("0") => false,
+        Some(v) => {
+            eprintln!(
+                "noplayout-renderer: NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP={v:?} ignored, default {}",
+                if PUMP_HINT_ROUND_UP { "on" } else { "off" }
+            );
+            PUMP_HINT_ROUND_UP
+        }
+    }
+}
+
+/// A pump this long is the external pump's spin (Robin, 2026-12-05: `MessagePumpExternal`
+/// spins out its 0.01 s slice). The mini's `pump max` is bimodal: under 2 ms or 10.000 ms and
+/// more, nothing between 2 and 9.9 ms in 1,203 seconds, so this threshold separates them.
+const PUMP_SPIN_MIN: Duration = Duration::from_micros(9_900);
+
+/// Pumps and spins per trigger since the renderer started (ADR 0132), for the 1 Hz line.
+#[derive(Default, Debug, PartialEq, Eq)]
+struct PumpTally {
+    pumps: [u64; 4],
+    spins: [u64; 4],
+}
+
+impl PumpTally {
+    /// Count a pump; `true` when it was a spin.
+    fn record(&mut self, trigger: PumpTrigger, took: Duration) -> bool {
+        let i = trigger.index();
+        self.pumps[i] += 1;
+        let spin = took >= PUMP_SPIN_MIN;
+        if spin {
+            self.spins[i] += 1;
+        }
+        spin
+    }
+
+    /// `hint+ 1200/31, hint0 5000/2, fallback 40/9, probe 0/0` (pumps/spins, cumulative).
+    fn summary(&self) -> String {
+        PumpTrigger::ALL
+            .iter()
+            .map(|t| {
+                let i = t.index();
+                format!("{} {}/{}", t.label(), self.pumps[i], self.spins[i])
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// How a spun pump's start sat against its hint: `hint 4 ms, started +620 us after asked+4 ms`
+/// (negative: before the hinted time).
+fn spin_hint_detail(hint: Option<(i64, Instant)>, started: Instant) -> String {
+    match hint {
+        Some((ms, asked)) => {
+            let due = asked + Duration::from_millis(ms.max(0) as u64);
+            let off_us = if started >= due {
+                (started - due).as_micros() as i128
+            } else {
+                -((due - started).as_micros() as i128)
+            };
+            format!(
+                " (hint {ms} ms, started {off_us:+} us after asked+{} ms)",
+                ms.max(0)
+            )
+        }
+        None => String::new(),
+    }
+}
+
 impl BeginFrameDue {
     /// On the begin-frame thread: slot `k`'s deadline arrived.
     fn raise(&self, deadline_ns: u64) {
@@ -271,33 +439,46 @@ impl BeginFrameDue {
 }
 
 /// `NOPLAYOUT_RENDERER_STATS` evidence (ADR 0102): one stderr line per begin-frame issued more
-/// than P/4 after its deadline, at most [`LateLines::PER_SECOND`] lines in any one-second
+/// than P/4 after its deadline, at most [`LineBudget::PER_SECOND`] lines in any one-second
 /// window; the rest are counted and reported in the next 1 Hz stats line. P/4 is the mode-A
 /// step check's allowance (PLAN §5.5), so every line is an event the oracle can see.
 struct LateLines {
     threshold_ns: u64,
-    window_start_ns: u64,
-    in_window: u32,
-    suppressed: u64,
+    budget: LineBudget,
 }
 
 impl LateLines {
-    const PER_SECOND: u32 = 20;
-
     fn new(period_ns: u64) -> Self {
         Self {
             threshold_ns: period_ns / 4,
-            window_start_ns: 0,
-            in_window: 0,
-            suppressed: 0,
+            budget: LineBudget::default(),
         }
     }
 
     /// Whether a begin-frame issued `late_ns` after its deadline gets a line at `now_ns`.
     fn admit(&mut self, late_ns: u64, now_ns: u64) -> bool {
-        if late_ns <= self.threshold_ns {
-            return false;
-        }
+        late_ns > self.threshold_ns && self.budget.admit(now_ns)
+    }
+
+    /// Lines suppressed since the last call (for the 1 Hz stats line).
+    fn take_suppressed(&mut self) -> u64 {
+        self.budget.take_suppressed()
+    }
+}
+
+/// At most [`LineBudget::PER_SECOND`] stderr lines of one kind in any one-second window; the
+/// rest are counted for the 1 Hz line (late begin-frame lines, ADR 0102; spin lines, ADR 0132).
+#[derive(Default)]
+struct LineBudget {
+    window_start_ns: u64,
+    in_window: u32,
+    suppressed: u64,
+}
+
+impl LineBudget {
+    const PER_SECOND: u32 = 20;
+
+    fn admit(&mut self, now_ns: u64) -> bool {
         if now_ns.saturating_sub(self.window_start_ns) >= 1_000_000_000 {
             self.window_start_ns = now_ns;
             self.in_window = 0;
@@ -311,7 +492,6 @@ impl LateLines {
         }
     }
 
-    /// Lines suppressed since the last call (for the 1 Hz stats line).
     fn take_suppressed(&mut self) -> u64 {
         std::mem::take(&mut self.suppressed)
     }
@@ -495,8 +675,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     );
     let mut config: Option<proto::RendererConfig> = None;
     let mut orphaned_at: Option<Instant> = None;
-    let mut next_pump = Instant::now();
+    let mut next_pump = PumpPlan::new(Instant::now(), PumpTrigger::Fallback);
     let pump_guard = pump_guard();
+    let hint_round_up = hint_round_up();
     eprintln!(
         "noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) {}",
         if pump_guard.is_zero() {
@@ -509,6 +690,14 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             )
         }
     );
+    eprintln!(
+        "noplayout-renderer: pump hint round-up (NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP) {} (default {})",
+        if hint_round_up { "on" } else { "off" },
+        if PUMP_HINT_ROUND_UP { "on" } else { "off" }
+    );
+    // ADR 0132: pumps and 10 ms spins per trigger, and one line per spin (stats on).
+    let mut pump_tally = PumpTally::default();
+    let mut spin_lines = LineBudget::default();
     let mut last_probe_ns = 0u64;
     let mut probe_gap_logged = u64::MAX;
     // NOPLAYOUT_RENDERER_STATS=1: paint/probe counters every second on stderr (CI diagnosis).
@@ -542,7 +731,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     };
 
     let code = loop {
-        let timeout = next_pump.saturating_duration_since(Instant::now());
+        let timeout = next_pump.at.saturating_duration_since(Instant::now());
         let woke = wake.recv_timeout(timeout);
         let t_iter = Instant::now();
         // A due begin-frame goes first, whatever woke the loop (ADR 0085).
@@ -566,9 +755,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         let what = wake_label(&woke);
         match woke {
-            Ok(Wake::Pump(ms)) => {
-                let at = Instant::now() + Duration::from_millis(ms.max(0) as u64);
-                next_pump = next_pump.min(at);
+            Ok(Wake::Pump(ms, asked)) => {
+                next_pump.hint(ms, asked, Instant::now(), hint_round_up);
             }
             Ok(Wake::BeginFrame) => {} // issued above, before anything else
             Ok(Wake::Event(ev)) => {
@@ -660,7 +848,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         let handled = t_iter.elapsed();
         last_handled = handled;
-        if Instant::now() >= next_pump {
+        if Instant::now() >= next_pump.at {
             // A pump can hold this thread ~10 ms; not with a begin-frame due inside the guard.
             // The guard yields to the external-pump contract: a pump is never deferred past
             // PUMP_STARVED since the last one (a late begin-frame thread on a loaded host
@@ -678,7 +866,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 if deferred_since.is_none() {
                     deferred_since = Some(Instant::now());
                 }
-                next_pump =
+                // The pump keeps its trigger: the guard only moves it later.
+                next_pump.at =
                     Instant::now() + Duration::from_nanos(until) + Duration::from_micros(500);
             } else {
                 if inside_guard {
@@ -690,7 +879,28 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 last_pump = Instant::now();
                 last_pump_took = last_pump - t_pump;
                 pump_max_this_second = pump_max_this_second.max(last_pump_took);
-                next_pump = last_pump + cef_host::PUMP_FALLBACK;
+                let ran = next_pump;
+                next_pump =
+                    PumpPlan::new(last_pump + cef_host::PUMP_FALLBACK, PumpTrigger::Fallback);
+                if pump_tally.record(ran.trigger, last_pump_took)
+                    && stats_every.is_some()
+                    && spin_lines.admit(clock::mono_ns())
+                {
+                    // One write(2), like the stats line (shared stderr).
+                    let line = format!(
+                        "noplayout-renderer: pump spin ({}): took {} us, trigger {}{}, deferred {} us \
+                         by the guard @{}\n",
+                        opts.slot,
+                        last_pump_took.as_micros(),
+                        ran.trigger.label(),
+                        spin_hint_detail(ran.hint, t_pump),
+                        deferred_since
+                            .map_or(0, |s| t_pump.saturating_duration_since(s).as_micros()),
+                        utc_ms(),
+                    );
+                    let _ =
+                        std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
+                }
                 if let Some(since) = deferred_since.take() {
                     let painted = cef
                         .shared
@@ -725,7 +935,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 "noplayout-renderer: stats: paints {}, dropped {}, last paint {} ms ago, \
                  probe seq {last_probe_seq}, last probe {} ms ago, begin-frames issued {} \
                  (late max {} us this second, collapsed {}), pump max {} us, pumps deferred {} forced {}, \
-                 late lines suppressed {} @{}\n",
+                 late lines suppressed {} @{}\n\
+                 noplayout-renderer: pump triggers ({} {}): {} (pumps/spins of {} us or more since start), \
+                 hint round-up {}, spin lines suppressed {} @{}\n",
                 cef.shared.paints.load(Ordering::Relaxed),
                 cef.shared.paints_dropped.load(Ordering::Relaxed),
                 clock::mono_ns().saturating_sub(cef.shared.last_paint_ns.load(Ordering::Relaxed))
@@ -738,6 +950,17 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 due.pumps_deferred.load(Ordering::Relaxed),
                 due.pumps_forced.load(Ordering::Relaxed),
                 late_lines.as_mut().map_or(0, LateLines::take_suppressed),
+                utc_ms(),
+                opts.slot,
+                if active.load(Ordering::Relaxed) {
+                    "active"
+                } else {
+                    "standby"
+                },
+                pump_tally.summary(),
+                PUMP_SPIN_MIN.as_micros(),
+                if hint_round_up { "on" } else { "off" },
+                spin_lines.take_suppressed(),
                 utc_ms(),
             );
             let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
@@ -776,7 +999,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     );
                 }
                 // The probe deadline may be sooner than CEF's next scheduled pump.
-                next_pump = next_pump.min(Instant::now() + Duration::from_millis(1));
+                next_pump.request(
+                    Instant::now() + Duration::from_millis(1),
+                    PumpTrigger::Probe,
+                    None,
+                );
             }
         }
         // K4 reads this thread's latency: name what held it for 200 ms or more (CI diagnosis).
@@ -818,6 +1045,89 @@ mod tests {
             Duration::from_micros(8_000)
         );
         assert_eq!(pump_guard_from(Some("ten")), PUMP_GUARD);
+    }
+
+    /// ADR 0132: CEF's truncated hint is rounded up by 1 ms only when it is positive and the knob
+    /// is on; "now" stays now.
+    #[test]
+    fn hint_round_up_adds_one_ms_to_positive_hints_only() {
+        assert_eq!(hint_delay(4, false), Duration::from_millis(4));
+        assert_eq!(hint_delay(4, true), Duration::from_millis(5));
+        assert_eq!(hint_delay(0, true), Duration::ZERO);
+        assert_eq!(hint_delay(-3, true), Duration::ZERO);
+        assert_eq!(hint_delay(-3, false), Duration::ZERO);
+        assert_eq!(hint_round_up_from(None), PUMP_HINT_ROUND_UP);
+        assert!(hint_round_up_from(Some("1")));
+        assert!(hint_round_up_from(Some(" 1 ")));
+        assert!(!hint_round_up_from(Some("0")));
+        assert_eq!(hint_round_up_from(Some("yes")), PUMP_HINT_ROUND_UP);
+    }
+
+    /// ADR 0132: the earliest request owns the pending pump's trigger; a later one changes
+    /// nothing (the old `next_pump.min(at)`), and a hint's delay follows the knob.
+    #[test]
+    fn pump_plan_keeps_the_earliest_request_and_its_trigger() {
+        let t0 = Instant::now();
+        let mut p = PumpPlan::new(t0 + cef_host::PUMP_FALLBACK, PumpTrigger::Fallback);
+        p.hint(40, t0, t0, false);
+        assert_eq!(
+            p.trigger,
+            PumpTrigger::Fallback,
+            "a hint after the fallback loses"
+        );
+        assert_eq!(p.at, t0 + cef_host::PUMP_FALLBACK);
+        p.hint(4, t0, t0, false);
+        assert_eq!(
+            (p.trigger, p.at),
+            (PumpTrigger::Hint, t0 + Duration::from_millis(4))
+        );
+        assert_eq!(p.hint, Some((4, t0)));
+        p.request(t0 + Duration::from_millis(1), PumpTrigger::Probe, None);
+        assert_eq!((p.trigger, p.hint), (PumpTrigger::Probe, None));
+        p.hint(0, t0, t0, true);
+        assert_eq!(
+            (p.trigger, p.at),
+            (PumpTrigger::HintNow, t0),
+            "hint 0 is now"
+        );
+        // Equal time: the plan already holding that time keeps its trigger.
+        p.request(t0, PumpTrigger::Probe, None);
+        assert_eq!(p.trigger, PumpTrigger::HintNow);
+
+        let mut q = PumpPlan::new(t0 + cef_host::PUMP_FALLBACK, PumpTrigger::Fallback);
+        q.hint(4, t0, t0, true);
+        assert_eq!(q.at, t0 + Duration::from_millis(5), "rounded up");
+    }
+
+    /// ADR 0132: a pump of 9.9 ms or more is a spin, counted under the trigger that asked for it.
+    #[test]
+    fn pump_tally_counts_spins_per_trigger() {
+        let mut t = PumpTally::default();
+        assert!(!t.record(PumpTrigger::Hint, Duration::from_micros(1_200)));
+        assert!(t.record(PumpTrigger::Hint, Duration::from_micros(10_003)));
+        assert!(!t.record(PumpTrigger::Fallback, Duration::from_micros(9_899)));
+        assert!(t.record(PumpTrigger::Fallback, PUMP_SPIN_MIN));
+        assert!(t.record(PumpTrigger::Probe, Duration::from_micros(23_611)));
+        assert!(!t.record(PumpTrigger::HintNow, Duration::from_micros(300)));
+        assert_eq!(t.summary(), "hint+ 2/1, hint0 1/0, fallback 2/1, probe 1/1");
+    }
+
+    #[test]
+    fn spin_hint_detail_signs_the_start_against_the_hinted_time() {
+        let t0 = Instant::now();
+        assert_eq!(spin_hint_detail(None, t0), "");
+        assert_eq!(
+            spin_hint_detail(Some((4, t0)), t0 + Duration::from_micros(4_620)),
+            " (hint 4 ms, started +620 us after asked+4 ms)"
+        );
+        assert_eq!(
+            spin_hint_detail(Some((4, t0)), t0 + Duration::from_micros(3_500)),
+            " (hint 4 ms, started -500 us after asked+4 ms)"
+        );
+        assert_eq!(
+            spin_hint_detail(Some((-1, t0)), t0 + Duration::from_micros(80)),
+            " (hint -1 ms, started +80 us after asked+0 ms)"
+        );
     }
 
     #[test]
