@@ -55,6 +55,8 @@ export interface Tally {
 
 /** One on-air instance as the On-air strip shows it. */
 export interface OnAirEntry {
+  /** Engine-assigned process-local committed take order, valid only in the current epoch. */
+  takeSeq: number;
   layer: number;
   instanceId: string;
   generation: number;
@@ -635,6 +637,8 @@ export interface Migrated {
 }
 
 export interface Degraded {
+  /** Structural resource identity; null for non-channel steps. Never parse step text. */
+  channelId: ChannelId | null;
   step: string;
   error: string;
   undoError: string;

@@ -149,6 +149,34 @@ async fn settings_schema_accepts_null_lan_paths_and_full_loopback_paths() {
     );
 }
 
+/// D7/D16: new client fields are documented as required structural wire fields.
+#[tokio::test(flavor = "multi_thread")]
+async fn ui_fix_order_and_degraded_channel_fields_are_in_the_live_openapi() {
+    let h = HttpRig::start().await;
+    let doc = h.get("/api/openapi.json").await.body;
+    let schemas = &doc["components"]["schemas"];
+    assert_eq!(
+        schemas["OnAirEntry"]["properties"]["takeSeq"]["format"],
+        "int64"
+    );
+    assert!(
+        schemas["OnAirEntry"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("takeSeq"))
+    );
+    assert!(
+        schemas["Degraded"]["required"]
+            .as_array()
+            .expect("structured degraded schema")
+            .contains(&json!("channelId"))
+    );
+    assert_eq!(
+        schemas["SettingsPeerStatus"]["properties"]["degraded"]["items"]["$ref"],
+        "#/components/schemas/Degraded"
+    );
+}
+
 /// Route/freshness guard only; field compatibility needs live response/schema tests too.
 /// The UI's route guard (`web/ui/lib/routes.test.ts`, ADR 0129) reads a committed copy of
 /// the document at `web/ui/lib/__fixtures__/openapi.json`, so a route the client spells

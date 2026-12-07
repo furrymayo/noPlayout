@@ -11,4 +11,5 @@ pub(crate) mod rig;
 mod rosstalk_ops;
 mod shows;
 mod smoke;
+mod take_sequence;
 mod takeid;

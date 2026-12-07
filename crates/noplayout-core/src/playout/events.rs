@@ -15,7 +15,7 @@ use uuid::Uuid;
 /// Buffered events per subscriber before it lags and resyncs by snapshot.
 pub const EVENT_BUFFER: usize = 256;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum EventKind {
     /// Per-item on-air / cued state changed (`payload` = [`Tally`]).
@@ -32,7 +32,7 @@ pub enum EventKind {
     Autosave,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayoutEvent {
     pub rev: u64,
@@ -40,7 +40,7 @@ pub struct PlayoutEvent {
     pub payload: Value,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RendererState {
     /// An authoritative renderer is active.
@@ -50,7 +50,7 @@ pub enum RendererState {
     Restarting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum AutosaveState {
     /// Saved, or nothing to save.
@@ -61,7 +61,7 @@ pub enum AutosaveState {
     Failing,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AutosaveStatus {
     pub state: AutosaveState,
@@ -69,7 +69,7 @@ pub struct AutosaveStatus {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Occupancy {
     pub channel: String,
@@ -77,7 +77,7 @@ pub struct Occupancy {
 }
 
 /// One rundown item's state for Companion buttons (UI.md §2.7: red on air, green cued).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TallyItem {
     pub item_id: Uuid,
@@ -88,7 +88,7 @@ pub struct TallyItem {
     pub cued: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Tally {
     pub items: Vec<TallyItem>,
@@ -96,9 +96,11 @@ pub struct Tally {
 }
 
 /// One on-air instance as the On-air strip shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OnAirEntry {
+    /// Process-local monotonic committed TAKE/direct-load order (D7); never a client arrival time.
+    pub take_seq: u64,
     pub layer: u32,
     pub instance_id: String,
     pub generation: u64,
@@ -116,7 +118,7 @@ pub struct OnAirEntry {
     pub journal_len: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CuedEntry {
     pub item_id: Uuid,
@@ -126,7 +128,7 @@ pub struct CuedEntry {
     pub phase: Phase,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelPlayout {
     pub renderer: RendererState,
@@ -135,7 +137,7 @@ pub struct ChannelPlayout {
     pub on_air: Vec<OnAirEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ShowInfo {
     pub id: Uuid,
@@ -144,7 +146,7 @@ pub struct ShowInfo {
 }
 
 /// The whole engine state at `rev`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayoutSnapshot {
     pub rev: u64,

@@ -92,6 +92,7 @@ export function channelHealth(over: Partial<ChannelHealthView> = {}): ChannelHea
 
 export function onAirEntry(over: Partial<OnAirEntry> = {}): OnAirEntry {
   return {
+    takeSeq: 1,
     layer: 1,
     instanceId: 'i-scorebug',
     generation: 1,

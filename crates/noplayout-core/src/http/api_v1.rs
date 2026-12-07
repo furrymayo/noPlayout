@@ -450,7 +450,7 @@ pub async fn diagnostics(State(state): State<Arc<ApiState>>) -> Json<crate::diag
 /// The whole playout state at a revision (ADR 0123 §13): show, selection, tally, channels,
 /// pending changes, the restore offer, autosave.
 #[utoipa::path(get, path = "/api/v1/playout", tag = "playout",
-    responses((status = 200, body = Object), (status = 503, body = ApiProblem)))]
+    responses((status = 200, body = crate::playout::PlayoutSnapshot), (status = 503, body = ApiProblem)))]
 pub async fn playout_state(State(state): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
     let snapshot = playout(&state)?.snapshot().await?;
     Ok(Json(serde_json::to_value(snapshot).unwrap_or(Value::Null)))

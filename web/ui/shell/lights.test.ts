@@ -63,12 +63,12 @@ describe('channelLights', () => {
 
   it('a degraded settings step turns its channel red with "Settings not fully applied"', () => {
     const h = health([channel('1', 'Main', [sender('NOPLAYOUT Main', 'sending')]), channel('2', 'Video Board', [sender('x', 'sending')])]);
-    const degraded = [{ step: 'channel 2 ndi', error: "Changing Video Board's NDI mode failed", undoError: 'in use' }];
+    const degraded = [{ channelId: '2', step: 'Video Board, starting the NDI sender', error: "Changing Video Board's NDI mode failed", undoError: 'in use' }];
     const lights = channelLights({ ids: ['1', '2'], name: names, health: h, degraded });
     expect(lights[0]?.tone).toBe('ok');
     expect(lights[1]?.tone).toBe('error');
     expect(lights[1]?.reason).toBe('Settings not fully applied');
-    expect(degradedChannels([{ step: 'server port', error: '', undoError: '' }]).size).toBe(0);
+    expect(degradedChannels([{ channelId: null, step: 'server port', error: '', undoError: '' }]).size).toBe(0);
   });
 
   it('a channel without health yet is off, named from settings', () => {

@@ -62,6 +62,9 @@ struct SettingsResponse {
 
 #[derive(serde::Serialize, utoipa::ToSchema)]
 struct SettingsPeerStatus {
+    /// Structured identity for output lights and tab badges, never parsed from step text.
+    #[schema(value_type = Vec<super::Degraded>)]
+    degraded: Value,
     /// Full paths from loopback only; null for LAN peers or unavailable storage.
     #[schema(required = true, nullable = true)]
     paths: Option<crate::paths::StoragePaths>,
@@ -105,10 +108,12 @@ pub fn snapshot_for_peer(
     } else {
         crate::diagnostics::settings_for_export(&snapshot.document)
     };
-    let fields = crate::diagnostics::settings_status_for_export(&snapshot.status)
+    let mut fields = crate::diagnostics::settings_status_for_export(&snapshot.status)
         .as_object()
         .cloned()
         .unwrap_or_default();
+    // Extract from the already redacted status; never reserialize the unfiltered text.
+    let degraded = fields.remove("degraded").unwrap_or_else(|| json!([]));
     let paths = if loopback {
         data.map(crate::paths::storage_paths)
     } else {
@@ -117,7 +122,11 @@ pub fn snapshot_for_peer(
     serde_json::to_value(SettingsResponse {
         document,
         rev: snapshot.rev,
-        status: SettingsPeerStatus { paths, fields },
+        status: SettingsPeerStatus {
+            degraded,
+            paths,
+            fields,
+        },
     })
     .unwrap_or(Value::Null)
 }

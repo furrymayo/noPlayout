@@ -16,7 +16,7 @@ class Socket {
   close() { this.closed = true; } send(s: string) { this.sent.push(s); }
 }
 let instance: ReturnType<typeof mount> | null;
-const onAir: OnAirEntry = { layer: 3, instanceId: 'i', generation: 1, label: '11 L3 · #23 Mitchell', graphicName: 'Lower third', itemId: 'i11', takeId: 11, phase: 'loaded', step: 1, stepCount: 1, atEnd: true, journalLen: 1 };
+const onAir: OnAirEntry = { takeSeq: 1, layer: 3, instanceId: 'i', generation: 1, label: '11 L3 · #23 Mitchell', graphicName: 'Lower third', itemId: 'i11', takeId: 11, phase: 'loaded', step: 1, stepCount: 1, atEnd: true, journalLen: 1 };
 function seed() {
   resetStore(); resetTab(); Socket.all = [];
   store.engine.origin = 'http://localhost:8686'; store.engine.token = 'fixture';

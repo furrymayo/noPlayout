@@ -40,7 +40,7 @@ export interface TabModel {
   onAir: boolean;
   /** Amber ▲: the channel's standby light is amber (§2.9). */
   warn: boolean;
-  /** `● !`: a degraded settings step names this channel (§4.1 row 8). */
+  /** `● !`: a degraded step's structured channelId matches this channel (D16). */
   degraded: boolean;
 }
 

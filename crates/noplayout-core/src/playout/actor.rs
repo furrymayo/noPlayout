@@ -327,8 +327,10 @@ pub(super) struct Actor {
     selected: Option<Uuid>,
     cued: BTreeMap<String, Cued>,
     origins: HashMap<(String, String), Origin>,
-    /// `(channel, instance)` in take order; the newest still on air is NEXT STEP / OUT's target.
-    taken: Vec<(String, String)>,
+    /// `(channel, instance, takeSeq)` in committed occupancy order, shared by every client.
+    taken: Vec<(String, String, u64)>,
+    /// Never reset by show/channel changes; a new engine process starts a new epoch.
+    last_take_seq: u64,
     pending: BTreeMap<Uuid, BTreeSet<String>>,
     live: HashMap<Uuid, (BTreeSet<String>, Instant)>,
     graphics_cache: HashMap<String, Arc<ResolvedGraphic>>,
@@ -378,6 +380,7 @@ impl Actor {
             cued: BTreeMap::new(),
             origins: HashMap::new(),
             taken: vec![],
+            last_take_seq: 0,
             pending: BTreeMap::new(),
             live: HashMap::new(),
             graphics_cache: HashMap::new(),
@@ -523,7 +526,8 @@ impl Actor {
             })
             .collect();
         self.origins.retain(|k, _| present.contains(k));
-        self.taken.retain(|k| present.contains(k));
+        self.taken
+            .retain(|(ch, id, _)| present.contains(&(ch.clone(), id.clone())));
         self.cued.retain(|ch, c| {
             self.layers.get(ch).is_some_and(|v| {
                 v.instances.iter().any(|i| {
@@ -784,6 +788,7 @@ impl Actor {
                 .map(|i| {
                     let o = self.origin(ch, &i.instance_id);
                     OnAirEntry {
+                        take_seq: self.take_seq(ch, &i.instance_id),
                         layer: i.layer,
                         instance_id: i.instance_id.clone(),
                         generation: i.generation,
@@ -1367,7 +1372,7 @@ impl Actor {
                 {
                     return Ok((ch, v.layer));
                 }
-                let last = self.taken.iter().rev().find_map(|(ch, id)| {
+                let last = self.taken.iter().rev().find_map(|(ch, id, _)| {
                     self.view(ch)?
                         .instances
                         .iter()
@@ -1377,7 +1382,7 @@ impl Actor {
                 return last.ok_or_else(|| PlayoutError::not_on_air(wording::NOTHING_ON_AIR));
             }
             Some(Selector::Channel { channel }) => {
-                let last = self.taken.iter().rev().find_map(|(ch, id)| {
+                let last = self.taken.iter().rev().find_map(|(ch, id, _)| {
                     (*ch == channel)
                         .then(|| self.view(ch))
                         .flatten()?
@@ -1447,6 +1452,23 @@ impl Actor {
             }
             ActionTarget::TakeId { take_id } => self.take_id_on_air(take_id),
         }
+    }
+
+    /// Called only after a TAKE/direct-load dispatch or a restore occupancy is accepted.
+    fn record_take(&mut self, channel: String, instance_id: String) {
+        self.last_take_seq = self
+            .last_take_seq
+            .checked_add(1)
+            .expect("take sequence exhausted");
+        self.taken.push((channel, instance_id, self.last_take_seq));
+    }
+
+    fn take_seq(&self, channel: &str, instance_id: &str) -> u64 {
+        self.taken
+            .iter()
+            .rev()
+            .find(|(ch, id, _)| ch == channel && id == instance_id)
+            .map_or(0, |(_, _, seq)| *seq)
     }
 
     // ---- dispatch ----
@@ -1799,8 +1821,7 @@ impl Actor {
         {
             o.played = true;
         }
-        self.taken
-            .push((channel.clone(), play.dispatched.instance_id.clone()));
+        self.record_take(channel.clone(), play.dispatched.instance_id.clone());
         // The taken instance holds the current data; pending keys are cleared only when no
         // other on-air instance of the item is still behind (finding 16).
         let others_on_air = self
@@ -2172,8 +2193,7 @@ impl Actor {
         let outcome = self
             .load(channel, layer, graphic, data, false, None)
             .await?;
-        self.taken
-            .push((channel.to_owned(), outcome.dispatched.instance_id.clone()));
+        self.record_take(channel.to_owned(), outcome.dispatched.instance_id.clone());
         Ok(outcome)
     }
 
@@ -2968,7 +2988,7 @@ impl Actor {
                         },
                     );
                 }
-                self.taken.push((channel.clone(), i.instance_id.clone()));
+                self.record_take(channel.clone(), i.instance_id.clone());
             }
             let Some(handle) = self.bus.channel(&channel) else {
                 self.dispose_records(&instances);
@@ -3013,7 +3033,7 @@ impl Actor {
                 .remove(&(channel.to_owned(), i.instance_id.clone()));
         }
         self.taken
-            .retain(|(ch, id)| ch != channel || !instances.iter().any(|i| i.instance_id == *id));
+            .retain(|(ch, id, _)| ch != channel || !instances.iter().any(|i| i.instance_id == *id));
     }
 }
 

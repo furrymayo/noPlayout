@@ -23,6 +23,7 @@ const time = (ms: number) => {
 };
 
 const entry = (over: Partial<OnAirEntry> = {}): OnAirEntry => ({
+  takeSeq: 1,
   layer: 1,
   instanceId: 'i-scorebug',
   generation: 1,

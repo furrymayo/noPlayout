@@ -167,6 +167,19 @@ async fn cold_start_offers_the_live_instances_and_accept_brings_them_back_as_the
         (Some(1), Some("B"))
     );
     assert_eq!(rig.page("2").instance_on(5).unwrap().step, Some(0));
+    // D7: a restored engine assigns fresh process-local sequence numbers in restore order.
+    let restored = serde_json::to_value(rig.handle.snapshot().await.unwrap()).unwrap();
+    let mut sequences: Vec<u64> = restored["channels"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|c| c["onAir"].as_array().unwrap())
+        .map(|e| e["takeSeq"].as_u64().expect("restore carries takeSeq"))
+        .collect();
+    assert!(sequences.iter().all(|n| *n > 0));
+    sequences.sort_unstable();
+    sequences.dedup();
+    assert_eq!(sequences.len(), 3, "restore sequence numbers are unique");
     let on3 = rig.on_layer("1", 3).await.unwrap();
     assert_eq!(on3.current_step, Some(1));
     let snap = rig.handle.snapshot().await.unwrap();

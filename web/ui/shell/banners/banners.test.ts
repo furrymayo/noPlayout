@@ -53,6 +53,7 @@ describe('bannersFor', () => {
       newerVersionHeld: true,
       degraded: [
         {
+          channelId: '2',
           step: 'channel 2 ndi',
           error:
             "Changing Video Board's NDI mode failed, and noPlayout couldn't put the old setting back: the source name NOPLAYOUT Video Board is in use on the network. Main is running normally. Video Board is running with no NDI output.",

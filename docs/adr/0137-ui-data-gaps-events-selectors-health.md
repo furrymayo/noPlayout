@@ -140,3 +140,22 @@ was filled and where the shape differs from the plan.
   items; rejected (the plan's risk list).
 - Counting remote requests in each handler: the gate already sees every user-route request;
   rejected.
+
+## UI-fix amendment (2026-12-07, D7/D16)
+
+- Every on-air entry has `takeSeq: u64`, a process-wide monotonic order assigned by the
+  playout actor after accepting TAKE/direct-load dispatches. Restore assigns new sequences
+  in restore order. Retakes get a new sequence; step/results preserve it; disposing an
+  instance removes it without resetting the counter. Snapshot and `channels` frames carry
+  the same value under the existing epoch/revision rules. The live OpenAPI playout response
+  and generated TypeScript wire fixture expose the field.
+- OUT/NEXT STEP use the selected on-air item if present, otherwise the highest `takeSeq`
+  still on air on the currently displayed channel. No per-window arrival stamps or
+  last-local-TAKE override remain. Selection on another on-air channel stays explicit.
+- Every degraded settings step carries `channelId: string | null` (GAP-E9). Add/remove,
+  reconfigure and restart steps retain that identity through failed apply/undo, reapply and
+  status export. Non-channel resources use null. Lights and channel-tab badges use this
+  structural field, never human message parsing. Older stored records default it to null.
+- Regression tests: `take_sequence_is_process_wide_and_survives_snapshot_channels_step_and_out`,
+  the cold-restore test, `degraded_channel_id_survives_failed_apply_and_status_export`,
+  `ui-fix-take-seq.test.ts`, the mounted remote-take transport test and `ui-fix-lights.test.ts`.

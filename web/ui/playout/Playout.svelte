@@ -27,7 +27,7 @@
   import { transportModel } from './transport/derive.ts';
   import * as entry from './transport/takeid-entry.ts';
   import Transport from './transport/Transport.svelte';
-  import { arrivalOf, followSelection, keyHooks, noteArrivals, resetView, view } from './view.svelte.ts';
+  import { followSelection, keyHooks, resetView, view } from './view.svelte.ts';
 
   /** What the right column's snippets get (U2). */
   export interface PlayoutSlot {
@@ -79,8 +79,7 @@
       playout,
       channelName: name,
       bindings: store.settings.document?.hotkeys.bindings ?? DEFAULT_BINDINGS,
-      lastTaken: view.lastTaken,
-      arrival: arrivalOf,
+      channel: view.channel,
       missing,
     }),
   );
@@ -110,9 +109,6 @@
       resetLibrary();
       void loadLibrary().catch(() => {});
     });
-  });
-  $effect(() => {
-    if (playout) noteArrivals(playout.channels);
   });
   $effect(() => {
     const item = selectedId && doc ? doc.items.find((i) => i.id === selectedId) : null;

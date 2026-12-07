@@ -18,6 +18,7 @@ let instance: ReturnType<typeof mount> | null = null;
 let requests: { url: string; method: string; body: unknown }[] = [];
 
 const entry = (over: Partial<OnAirEntry> = {}): OnAirEntry => ({
+  takeSeq: 1,
   layer: 1,
   instanceId: 'i-scorebug',
   generation: 1,

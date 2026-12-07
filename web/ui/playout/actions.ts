@@ -19,7 +19,6 @@ import type {
 } from '../lib/types.ts';
 import { toast } from '../lib/ui.svelte.ts';
 import { errors as E } from '../wording/errors.ts';
-import { view } from './view.svelte.ts';
 
 /** Show a refusal the way ADR-C's `kind` table says; returns false when the caller must act. */
 export function report(e: unknown): boolean {
@@ -57,8 +56,7 @@ export type TakeIdOutcome = 'ok' | 'unknown' | 'failed';
 
 async function takeIdOp(route: 'takeidCue' | 'takeidTake', n: number): Promise<TakeIdOutcome> {
   try {
-    const r = await call<CueResponse | TakeResponse>(route, { params: { n } });
-    if (route === 'takeidTake') rememberTake(r.body as TakeResponse);
+    await call<CueResponse | TakeResponse>(route, { params: { n } });
     return 'ok';
   } catch (e) {
     return report(e) ? 'failed' : 'unknown';
@@ -75,19 +73,12 @@ export function takeIdTake(n: number): Promise<TakeIdOutcome> {
   return takeIdOp('takeidTake', n);
 }
 
-function rememberTake(r: TakeResponse | null): void {
-  if (r?.play) view.lastTaken = { channel: r.channel, instanceId: r.play.dispatched.instanceId };
-}
-
-export async function take(): Promise<TakeResponse | null> {
-  const r = await run(() => call<TakeResponse>('rundownTake', { body: {} }));
-  rememberTake(r);
-  return r;
+export function take(): Promise<TakeResponse | null> {
+  return run(() => call<TakeResponse>('rundownTake', { body: {} }));
 }
 
 export async function takeAndAdvance(): Promise<TakeResponse | null> {
   const r = await run(() => call<TakeResponse>('rundownTakeAndAdvance', { body: {} }));
-  rememberTake(r);
   if (r?.advanceRefused) toast(r.advanceRefused, { tone: 'warn' });
   return r;
 }
