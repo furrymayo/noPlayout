@@ -3,7 +3,7 @@
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-07
 - **Deciders:** franky, card t_d0d66944 (UI fix pass 2, slice B Claude re-review)
-- **Related:** ADR 0129 (HTTP client and confirmed edits), ADR 0130 (keyboard), ADR 0132 (data flush)
+- **Related:** ADR 0129 (HTTP client and confirmed edits), ADR 0130 (keyboard), ADR 0140 (data flush)
 
 ## Context
 
@@ -39,6 +39,8 @@ engine ordering via sequence numbers is deferred. Expired unsent TAKEs need a to
    invalidate every unsent entry (including an in-flight data flush), clear the queued Take
    ID slot and submitted cue display, and dispatch CLEAR ALL immediately. Already dispatched
    requests are not cancelled. Deliberately superseded TAKEs do not show a timeout toast.
+   The show menu's clear-before-open/new uses the same chain and preemption; it still
+   waits for the actual CLEAR ALL answer and preserves its existing error handling.
 
 ## Verification
 

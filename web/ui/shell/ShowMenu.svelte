@@ -4,6 +4,7 @@
   // exists, GAP-E7), Save as…, Renumber… (U1 registers the dialog; hidden until it does).
   import { ApiError, call } from '../lib/api.ts';
   import { shellActions } from '../lib/actions.svelte.ts';
+  import { resetTransport, sendTransport } from '../playout/actions.ts';
   import { channelName, store } from '../lib/store.svelte.ts';
   import type { ShowInfo, ShowSummary, ShowsList } from '../lib/types.ts';
   import { openDialog, toast } from '../lib/ui.svelte.ts';
@@ -50,7 +51,19 @@
       cancelId: 'cancel',
     });
     if (r.button !== 'clear') return;
-    await call('rundownClearAll');
+    resetTransport();
+    // Use the same emergency chain as keys/clicks, but preserve this caller's
+    // error dialog and do not open a show before CLEAR ALL actually answers.
+    const cleared = await sendTransport(async (onDispatched) => {
+      try {
+        await call('rundownClearAll', { onDispatched });
+        return { ok: true as const };
+      } catch (error) {
+        return { ok: false as const, error };
+      }
+    });
+    if (!cleared) return;
+    if (!cleared.ok) throw cleared.error;
     await retry();
   }
 
