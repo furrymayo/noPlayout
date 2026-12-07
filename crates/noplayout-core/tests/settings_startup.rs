@@ -143,7 +143,13 @@ async fn real_two_channels_from_settings_keep_renderer_origin_after_public_rebin
         assert_eq!(snapshot["status"]["loadedFrom"], "settings");
         assert_eq!(snapshot["status"]["harnessMode"], false);
         let (_, before) = request(port, "GET", "/api/v1/health", "", "").await;
-        assert_eq!(before["settings"], snapshot["status"]);
+        // ADR 0137 exposes storage paths only in the dedicated Settings response,
+        // never Health. Keep equality for every other status field, including runningNow.
+        assert!(snapshot["status"]["paths"].is_object());
+        assert!(before["settings"].get("paths").is_none(), "Health must not expose storage paths");
+        let mut expected_status = snapshot["status"].clone();
+        assert!(expected_status.as_object_mut().unwrap().remove("paths").is_some());
+        assert_eq!(before["settings"], expected_status);
         let new_port = free_port();
         doc.server.port = new_port;
         let (status, _) = request(port, "PUT", "/api/v1/settings", &format!("If-Match: \"{}\"\r\n", snapshot["rev"].as_u64().unwrap()), &serde_json::to_string(&doc).unwrap()).await;
