@@ -21,13 +21,15 @@
 # pacing variants to run every S1b row under, ADR 0085/0087, the same tokens as the M1 kit's
 # S1A_VARIANTS: `qos` | `tc-pacer` | `tc-both` with optional `+pin` and `+noguard` (ADR 0106: the
 # CEF pump guard is on by default, `+noguard` turns it off for an A/B, `+guard` is the explicit
-# on), or `default` = the ENGINE's own profile with both variables unset (ADR 0109 / D-049:
+# on; ADR 0132: `+hintceil` / `+nohintceil` set NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP=1/0, the pump
+# hint round-up, for an A/B; neither token leaves it unset = the renderer's default), or
+# `default` = the ENGINE's own profile with both variables unset (ADR 0109 / D-049:
 # tc-pacer, pin on on macOS arm64; the row records what the engine log says it ran). An explicit token
 # exports BOTH NOPLAYOUT_RT_POLICY and NOPLAYOUT_CEF_PIN_FRAMES (`qos` = rt qos AND pin 0),
 # because unset no longer means qos/pin-off. Default `tc-pacer+pin`, the first-air profile
 # (D-049; ADR 0113 lets Web-Animations graphics finish under the pin); e.g.
 # `S1B_VARIANTS="qos tc-pacer tc-pacer+pin"` triples the S1b time and records `variant`,
-# `rtPolicy`, `cefPin`, `cefPumpGuardUs` and the engine's `timingProfile` per row; S7b and the
+# `rtPolicy`, `cefPin`, `cefPumpGuardUs`, `cefPumpHintRoundUp` and the engine's `timingProfile` per row; S7b and the
 # fault check always run the engine default and record it from the engine logs), SKIP_S1B=1,
 # SKIP_FORMATS=1 (only the four A/B rows), S1B_ROWS=d038 (only the D-038 row, 1080p59.94 A, of
 # the A/B block: a variant A/B on that row) or S1B_ROWS=formats (no A/B block: the eight formats
@@ -241,8 +243,9 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     local ref alpha_mode="absolute (no reference)"
     ref=$(alpha_ref_file fill-alpha unshaped "$rate" "$size")
     if [ -s "$ref" ]; then alpha_mode="differential: ${ref##*/}"; else ref=""; fi
-    echo "s1b: $label mode $mode rate $rate size $size, $n frames, variant $variant (rt ${rt:-engine default}, pin ${pin:-engine default}, pump guard $guard us, begin-frame lead $lead periods), alpha round trip $alpha_mode"
+    echo "s1b: $label mode $mode rate $rate size $size, $n frames, variant $variant (rt ${rt:-engine default}, pin ${pin:-engine default}, pump guard $guard us, pump hint round-up ${hintceil:-renderer default}, begin-frame lead $lead periods), alpha round trip $alpha_mode"
     export NOPLAYOUT_RATE=$rate NOPLAYOUT_SIZE=$size NOPLAYOUT_CEF_PUMP_GUARD_US=$guard NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS=$lead
+    if [ -n "$hintceil" ]; then export NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP=$hintceil; else unset NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP; fi
     if [ "$variant" = default ]; then
       unset NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES
     else
@@ -254,7 +257,7 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     export NOPLAYOUT_ORACLE_FIRST_AIR=1
     local R
     R=$(PORT=18690 NDI_LAYOUT=fill-alpha ALPHA_REF="$ref" bash "$KIT/scripts/dev-ndi-oracle-run.sh" "$mode" "$n" | tail -1)
-    unset NOPLAYOUT_RATE NOPLAYOUT_SIZE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS NOPLAYOUT_ORACLE_FIRST_AIR
+    unset NOPLAYOUT_RATE NOPLAYOUT_SIZE NOPLAYOUT_RT_POLICY NOPLAYOUT_CEF_PIN_FRAMES NOPLAYOUT_CEF_PUMP_GUARD_US NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP NOPLAYOUT_BEGIN_FRAME_LEAD_PERIODS NOPLAYOUT_ORACLE_FIRST_AIR
     case "$R" in "{"*) ;; *) R='{"error":"no report"}' ;; esac
     # A row dir per judged row. The A/B block and the formats block both judge 1080p50 A: with
     # the same name `mv` nests the second run inside the first (kit run 20261203T023049Z:
@@ -278,7 +281,7 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     profile=$(profile_from_logs "$rowdir/engine.log")
     ndi=$(jv runtimeVersion "$R"); [ -n "$ndi" ] || ndi=null
     echo "s1b: $label: pass $pass, requested $size, received ${received:-none}, timing profile $profile"
-    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"beginFrameLeadPeriods\":$lead,\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
+    rows+=("{\"label\":$(json_str "$label"),\"mode\":\"$mode\",\"rate\":\"$rate\",\"requestedSize\":\"$size\",\"receivedSize\":$(if [ -n "$received" ]; then json_str "$received"; else echo null; fi),\"frames\":$n,\"pass\":$pass,\"invalid\":$invalid,\"variant\":\"$variant\",\"rtPolicy\":$(if [ -n "$rt" ]; then json_str "$rt"; else echo null; fi),\"cefPin\":$(json_pin "$pin"),\"cefPumpGuardUs\":$guard,\"cefPumpHintRoundUp\":$(json_pin "$hintceil"),\"beginFrameLeadPeriods\":$lead,\"timingProfile\":$(json_str "$profile"),\"ndiRuntime\":$ndi,\"kit\":$(json_str "$KITV"),\"session\":$(json_str "$SESSION"),\"report\":$R}")
   }
   for variant in ${S1B_VARIANTS:-tc-pacer+pin}; do
     if [ "$variant" = default ]; then
@@ -288,8 +291,10 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
       pin=0
       case "$variant" in *+pin*) pin=1 ;; esac
     fi
-    guard=10500 lead=1.25
+    guard=10500 lead=1.25 hintceil=""
     case "$variant" in *+noguard*) guard=0 ;; esac
+    # ADR 0132: the pump hint round-up A/B (no token: unset, the renderer's default).
+    case "$variant" in *+nohintceil*) hintceil=0 ;; *+hintceil*) hintceil=1 ;; esac
     # `+lead100` → 1.00 periods (three digits: units, hundredths); the engine rejects anything outside 0.5–1.4.
     case "$variant" in *+lead[0-9][0-9][0-9]*) lead=$(printf '%s\n' "$variant" | sed -n 's/.*+lead\([0-9]\)\([0-9][0-9]\).*/\1.\2/p') ;; esac
     if [ "$AB_BLOCK" = 1 ]; then
