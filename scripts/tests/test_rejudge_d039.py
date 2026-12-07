@@ -40,11 +40,15 @@ def report(prefix):
 
 
 def with_geometry(rep, size):
+    # A coherent synthetic geometry: the receiver's frames and its alpha reference (round 4 reads
+    # both; a mutation of one alone is a contradiction, tested in IdentityAssertionsAreComplete).
     v = copy.deepcopy(rep)
     if size is None:
         v.pop("receiver", None)
     else:
         v["receiver"]["width"], v["receiver"]["height"] = size
+        if isinstance(v["receiver"].get("alphaRoundTripReference"), dict):
+            v["receiver"]["alphaRoundTripReference"]["size"] = f"{size[0]}x{size[1]}"
     return v
 
 
@@ -209,6 +213,134 @@ class ContradictoryIdentityIsStrict(unittest.TestCase):
             out = cli("--report", str(p), "--label", "synthetic-1080p50")
             self.assertRegex(out, r"PASS → FAIL \|")
             self.assertIn("rowIdentity", out)
+
+
+class IdentityAssertionsAreComplete(unittest.TestCase):
+    """Round-4 amendment (R4), re-review t_f2eb1a1e `identity_round3.py`: every identity assertion
+    the kit writes is reconciled before the exception is selected — the row's `requestedSize` /
+    `receivedSize` (ADR 0111), the receiver's alpha reference size/rate, an unsupported raster
+    token (explicit unknown geometry, not \"unlabelled\") and an explicit mode token in a label
+    (`<lines>p<rate> <mode>` / `s1b-<lines>p<rate>-<mode>-<variant>`). Synthetic metadata mutations
+    of the retained Dec 6 report and its real frames.csv; not hardware evidence. On cf4064d the
+    first four returned D-038 / cap 3 / no failures / PASS (partial)."""
+
+    HEALTHY = {**A5994, "label": "1080p59.94", "requestedSize": "1920x1080", "receivedSize": "1920x1080"}
+
+    def judged(self, row, label=None, rep=None):
+        rep = copy.deepcopy(report(DEC6)) if rep is None else rep
+        if label is None:
+            label = f"S1b {row.get('label', '')} {row.get('mode')} probe"
+        with tempfile.TemporaryDirectory() as d:
+            csv = pathlib.Path(d) / "frames.csv"
+            csv.write_bytes(gzip.decompress(pathlib.Path(f"{DEC6}-frames.csv.gz").read_bytes()))
+            return m.rejudge(row, rep, label, str(csv), "macos-arm64")
+
+    def assert_identity_fail(self, j, why, *flags):
+        self.assertFalse(j["d038"], why)
+        self.assertEqual(j["cap"], 0, why)
+        self.assertIn("repeats", j["fails"], why)
+        for flag in ("rowIdentity",) + flags:
+            self.assertIn(flag, j["fails"], why)
+        self.assertEqual(j["verdict"], "FAIL", why)
+        self.assertTrue(any("identity contradicts itself" in n for n in j["notes"]), why)
+
+    def assert_withheld_strict(self, j, why):
+        self.assertFalse(j["d038"], why)
+        self.assertEqual(j["cap"], 0, why)
+        self.assertIn("repeats", j["fails"], why)
+        self.assertEqual(j["verdict"], "FAIL", why)
+        self.assertTrue(any("D-038 exception withheld" in n for n in j["notes"]), why)
+
+    def test_healthy_hd_with_every_assertion_still_passes_partial(self):
+        for label in (None, "S1b 1080p59.94 A tc-pacer+pin", "s1b-1080p59.94-A-qos", "1080p60000 A"):
+            j = self.judged(self.HEALTHY, label)
+            self.assertTrue(j["d038"], label)
+            self.assertEqual((j["cap"], j["fails"]), (3, []), label)
+            self.assertEqual(j["verdict"], "PASS (partial, D-038)", label)
+
+    def test_requested_uhd_received_hd(self):
+        row = {**self.HEALTHY, "requestedSize": "3840x2160"}
+        self.assert_identity_fail(self.judged(row), "requested UHD, received HD", "resolution")
+
+    def test_received_size_uhd_vs_receiver_hd(self):
+        row = {**self.HEALTHY, "receivedSize": "3840x2160"}
+        self.assert_identity_fail(self.judged(row), "row receivedSize UHD vs receiver HD", "resolution")
+
+    def test_unsupported_raster_is_explicit_unknown_not_unlabelled(self):
+        row = {**self.HEALTHY, "label": "1440p59.94"}
+        self.assert_identity_fail(self.judged(row), "1440p label vs receiver HD")
+        # Alone (a dump-style report with no receiver geometry and no sizes) it still withholds.
+        rep = copy.deepcopy(report(DEC6))
+        rep.pop("receiver")
+        j = self.judged({**A5994, "label": "1440p59.94"}, "x", rep)
+        self.assert_withheld_strict(j, "1440p label alone")
+        self.assertIsNone(j["geometry"])
+
+    def test_labelled_mode_contradicts_row_mode(self):
+        self.assert_identity_fail(self.judged({**self.HEALTHY, "label": "1080p59.94 B"}), "row label mode B vs row A")
+        self.assert_identity_fail(self.judged(self.HEALTHY, "s1b-1080p59.94-B-qos"), "file label mode B vs row A")
+        self.assert_identity_fail(self.judged(self.HEALTHY, "S1b 1080p59.94 C qos"), "unknown mode token")
+
+    def test_descriptive_text_is_not_a_mode_assertion(self):
+        for label in ("1080p59.94 tc-pacer+pin", "reference run B", "S1b 1080p59.94 Bravo", "d043-receiver-report.json"):
+            j = self.judged({**self.HEALTHY}, label)
+            self.assertEqual(j["verdict"], "PASS (partial, D-038)", label)
+
+    def test_malformed_or_empty_sizes_are_not_discarded(self):
+        for field, value in (("requestedSize", "3840X2160x"), ("requestedSize", "abc"), ("receivedSize", "0x0"),
+                             ("requestedSize", ""), ("receivedSize", "1920 x 1080")):
+            row = {**self.HEALTHY, field: value}
+            self.assert_identity_fail(self.judged(row), f"{field}={value!r} vs receiver HD")
+        rep = copy.deepcopy(report(DEC6))
+        rep.pop("receiver")
+        j = self.judged({**A5994, "requestedSize": "abc"}, "x", rep)
+        self.assert_withheld_strict(j, "malformed requestedSize alone")
+
+    def test_absent_legacy_fields_are_not_invented(self):
+        # Pre-ADR 0111 rows have no sizes; the kit writes `receivedSize: null` when nothing arrived.
+        for row in ({**A5994, "label": "1080p60000"}, {**self.HEALTHY, "receivedSize": None}):
+            j = self.judged(row)
+            self.assertEqual(j["verdict"], "PASS (partial, D-038)", row)
+
+    def test_kit_geometry_mismatch_and_alpha_reference(self):
+        self.assert_identity_fail(self.judged({**self.HEALTHY, "invalid": "geometry mismatch"}), "kit invalid")
+        for key, value in (("size", "3840x2160"), ("rate", "50"), ("size", "bogus")):
+            rep = copy.deepcopy(report(DEC6))
+            rep["receiver"]["alphaRoundTripReference"][key] = value
+            self.assert_identity_fail(self.judged(self.HEALTHY, None, rep), f"alpha reference {key}={value}")
+
+    def test_cli_all_rows_and_report(self):
+        cases = {
+            "healthy": {},
+            "requested-uhd": {"requestedSize": "3840x2160"},
+            "received-uhd": {"receivedSize": "3840x2160"},
+            "label-1440p": {"label": "1440p59.94"},
+            "label-mode-b": {"label": "1080p59.94 B"},
+        }
+        with tempfile.TemporaryDirectory() as d:
+            csv = gzip.decompress(pathlib.Path(f"{DEC6}-frames.csv.gz").read_bytes())
+            for name, fields in cases.items():
+                row = {**self.HEALTHY, "variant": "probe", **fields, "report": report(DEC6)}
+                fixture = pathlib.Path(d) / f"{name}.json"
+                fixture.write_text(json.dumps({"s1b": [row]}))
+                rowdir = pathlib.Path(d) / f"s1b-{row['label'].replace(' ', '_')}-A-probe"
+                rowdir.mkdir(exist_ok=True)
+                (rowdir / "frames.csv").write_bytes(csv)
+                out = cli(str(fixture), "--frames-dir", d, "--all-rows")
+                if name == "healthy":
+                    self.assertIn("PASS → PASS (partial, D-038)", out)
+                else:
+                    self.assertRegex(out, r"PASS → FAIL \|", name)
+                    self.assertIn("rowIdentity", out, name)
+            p = pathlib.Path(d) / "dec6.json"
+            p.write_text(json.dumps(report(DEC6)))
+            framespath = pathlib.Path(d) / "frames.csv"
+            framespath.write_bytes(csv)
+            out = cli("--report", str(p), "--frames", str(framespath), "--label", "1080p59.94 B")
+            self.assertRegex(out, r"PASS → FAIL \|")
+            self.assertIn("rowIdentity", out)
+            out = cli("--report", str(p), "--frames", str(framespath), "--label", "1080p59.94 A")
+            self.assertIn("PASS → PASS (partial, D-038)", out)
 
 
 class Cli(unittest.TestCase):

@@ -25,7 +25,12 @@ exception and the row is judged as written. Round-3 amendment: every identity ob
 agree — the receiver's `resolutionOk`/`frameRateOk`, its observed `rateNum/rateDen` against the
 judged rate, and the geometry and rate named by every label (the row's and the file's); any
 conflict withholds the exception and fails `resolution`/`frameRate`/`rowIdentity` from the
-observations, whatever the report's own failure list says (`row_identity`). `first_air` is the report's `repeatBar` when present
+observations, whatever the report's own failure list says (`row_identity`). Round-4 amendment:
+the row's `requestedSize`/`receivedSize` (ADR 0111) and the kit's `invalid`, the receiver's alpha
+reference size/rate, an unsupported or malformed raster/size (`1440p`, `0x0`: an explicit unknown,
+never read as unlabelled) and an explicit mode token in the kit's label grammar (`1080p59.94 B`,
+`s1b-1080p50-A-qos`) against the row's mode are reconciled too (`identity_evidence`); a received
+size that is not the requested one also fails `resolution`. `first_air` is the report's `repeatBar` when present
 (`d038FirstAir`; a `zero` bar was not a first-air judgment); reports older than ADR 0104 have no
 bar and are taken as the first-air kit rows they were. The judge host is the kit's reference
 mini (macOS arm64) for every row this script is used on; it is not re-derived here.
@@ -58,6 +63,7 @@ Usage:
 import csv
 import json
 import os
+import re
 import sys
 
 WINDOW = 4  # D039_CATCH_UP_WINDOW
@@ -71,55 +77,146 @@ REFERENCE_JUDGE_HOST = "macos-arm64"  # analyze::Spec::JUDGE_IS_MACOS_ARM64
 SIZE_OF_LINES = {720: (1280, 720), 1080: (1920, 1080), 2160: (3840, 2160)}
 
 
-def label_geometry(label):
-    """`1080p59.94` / `s1b-2160p50-A-qos` / `S1b 1080p60000 A tc-pacer+pin` → (w, h) or None."""
-    import re
+# The kit's label grammar (scripts/m2-timing.command, m1-timing.command; round-4 amendment): a
+# format token `<lines>p[<rate>]` (`1080p59.94`, `2160p50`, `1080p60000`), optionally followed by
+# a mode token — one capital letter standing alone after a single ` `, `_` or `-` — as in the
+# row label `1080p59.94`, the display label `S1b 1080p59.94 A tc-pacer+pin` and the row dir /
+# s1b-rows name `s1b-2160p50-A-qos`. Nothing else in a label is read: descriptive text
+# (`reference run …`, variants, file names) asserts no identity.
+FORMAT_TOKEN = re.compile(r"(?<!\d)(\d+)p(\d+(?:\.\d+)?)?(?![A-Za-z\d])")
+MODE_AFTER_FORMAT = re.compile(r"[ _-]([A-Z])(?=[ _-]|$)")
+# ADR 0111: the kit's `requestedSize` / `receivedSize` are `<w>x<h>`, lowercase x, nothing else.
+SIZE_TOKEN = re.compile(r"(\d+)x(\d+)")
+MODES = ("A", "B")
 
-    m = re.search(r"(?<!\d)(\d{3,4})p", label or "")
-    return SIZE_OF_LINES.get(int(m.group(1))) if m else None
+
+def label_formats(label):
+    """[(lines, rate token or None, mode token or None)] for every format token in a label."""
+    label = label or ""
+    out = []
+    for m in FORMAT_TOKEN.finditer(label):
+        mode = MODE_AFTER_FORMAT.match(label, m.end())
+        out.append((int(m.group(1)), m.group(2), mode.group(1) if mode else None))
+    return out
+
+
+def label_geometry(label):
+    """`1080p59.94` / `s1b-2160p50-A-qos` / `S1b 1080p60000 A tc-pacer+pin` → (w, h); None when
+    the label names no raster; `"?<lines>p"` for a raster this tool does not know (`1440p`):
+    an explicit unknown geometry, never equal to a real size and never read as unlabelled."""
+    f = label_formats(label)
+    if not f:
+        return None
+    return SIZE_OF_LINES.get(f[0][0], f"?{f[0][0]}p")
 
 
 def label_rate(label):
     """The rate a label names (`1080p59.94` → 60000/1001), None when it names none, and
     `"?<token>"` for a rate token this tool does not know (never equal to a real rate, so an
     unknown rate label contradicts rather than confirms)."""
-    import re
-
-    m = re.search(r"(?<!\d)\d{3,4}p(\d+(?:\.\d+)?)", label or "")
-    if not m:
+    f = [r for _l, r, _m in label_formats(label) if r]
+    if not f:
         return None
-    return RATE_OF.get(m.group(1), "?" + m.group(1))
+    return RATE_OF.get(f[0], "?" + f[0])
 
 
-def row_identity(row, rep, label, rate):
-    """The row's judged geometry and its identity conflicts (ADR 0110; round-3 amendment, R4).
+def label_mode(label):
+    """The mode a label names in the kit grammar (`1080p59.94 B`, `s1b-1080p50-A-qos`), None when
+    it names none, `"?<letter>"` for a mode token that is neither A nor B."""
+    f = [md for _l, _r, md in label_formats(label) if md]
+    if not f:
+        return None
+    return f[0] if f[0] in MODES else "?" + f[0]
 
-    Every piece of identity evidence that is present must agree: the receiver's observed
-    geometry and its `resolutionOk` flag, its observed rate (`rateNum/rateDen`) and
-    `frameRateOk` flag against the rate being judged, and the geometry and rate named by every
-    label (the row's own and the file's). The geometry is returned only when nothing conflicts
-    and exactly one geometry is evidenced; otherwise None (unknown or contradictory: strict)."""
+
+def parse_size(value):
+    """A kit size string → (w, h), or `"?<value>"` (explicit but unknown: malformed, empty, 0x0)."""
+    if isinstance(value, str):
+        m = SIZE_TOKEN.fullmatch(value)
+        if m and int(m.group(1)) > 0 and int(m.group(2)) > 0:
+            return (int(m.group(1)), int(m.group(2)))
+    return f"?{value!r}"
+
+
+def receiver_size(rx):
+    w, h = rx.get("width"), rx.get("height")
+    if isinstance(w, int) and isinstance(h, int) and not isinstance(w, bool) and w > 0 and h > 0:
+        return (w, h)
+    return f"?{w!r}x{h!r}"
+
+
+def show_geometry(g):
+    return f"{g[0]}x{g[1]}" if isinstance(g, tuple) else f"unknown {g[1:]}"
+
+
+def identity_evidence(row, rep, label, rate):
+    """Every identity assertion present for a row, reconciled (ADR 0110; round-3 and round-4
+    amendments, R4). Returns dict(geometry, conflicts, unknown, size_mismatch).
+
+    Read, when present (an absent field is never invented; `receivedSize: null` is the kit's
+    \"nothing received\" and is absent):
+      - the receiver's geometry (`receiver.width/height`), its `resolutionOk` / `frameRateOk`
+        flags and its observed rate (`rateNum/rateDen`) against the judged rate;
+      - the receiver's alpha reference (`receiver.alphaRoundTripReference.size` / `.rate`);
+      - the row's `requestedSize` / `receivedSize` (ADR 0111) and the kit's `invalid` verdict;
+      - every label (the row's and the file's) in the kit grammar: raster, rate and mode token,
+        the mode against the row's `mode`.
+    A malformed or unsupported size/raster (`1440p`, `3840X2160x`, `0x0`) is an explicit unknown:
+    it withholds the exception on its own and contradicts any other geometry. Geometry is returned
+    only when nothing conflicts and every geometry assertion is the same known size; otherwise
+    None (unknown or contradictory: strict). `size_mismatch`: a received size differs from
+    `requestedSize` (the kit's ADR 0111 geometry mismatch; `resolution` fails)."""
     rx = rep.get("receiver") or {}
-    conflicts = []
+    conflicts, geometries = [], []
     if rx.get("resolutionOk") is False:
         conflicts.append("receiver resolutionOk false")
     if rx.get("frameRateOk") is False:
         conflicts.append("receiver frameRateOk false")
     if "rateNum" in rx and "rateDen" in rx and f"{rx['rateNum']}/{rx['rateDen']}" != rate:
         conflicts.append(f"received rate {rx['rateNum']}/{rx['rateDen']} is not {rate}")
-    geometries = []
-    if "width" in rx and "height" in rx:
-        geometries.append(("received", (rx["width"], rx["height"])))
+    if "width" in rx or "height" in rx:
+        geometries.append(("received", receiver_size(rx)))
+    ref = rx.get("alphaRoundTripReference")
+    if isinstance(ref, dict):
+        if "size" in ref:
+            geometries.append(("alpha reference", parse_size(ref["size"])))
+        if "rate" in ref and RATE_OF.get(ref["rate"], ref["rate"]) != rate:
+            conflicts.append(f"alpha reference rate {ref['rate']} is not {rate}")
+    requested = None
+    for field in ("requestedSize", "receivedSize"):
+        if row.get(field) is not None:
+            g = parse_size(row[field])
+            geometries.append((field, g))
+            if field == "requestedSize":
+                requested = g
+    if row.get("invalid") is not None:
+        conflicts.append(f"kit marked the row invalid ({row['invalid']})")
+    modes = [("row mode", row["mode"])] if row.get("mode") is not None else []
     for name in (row.get("label"), label):
-        g, r = label_geometry(name), label_rate(name)
-        if g:
-            geometries.append((f"label {name!r}", g))
-        if r and r != rate:
-            conflicts.append(f"label {name!r} names rate {r.lstrip('?')}, not {rate}")
+        for lines, r, md in label_formats(name):
+            geometries.append((f"label {name!r}", SIZE_OF_LINES.get(lines, f"?{lines}p")))
+            r = RATE_OF.get(r, "?" + r) if r else None
+            if r and r != rate:
+                conflicts.append(f"label {name!r} names rate {r.lstrip('?')}, not {rate}")
+            if md:
+                modes.append((f"label {name!r}", md if md in MODES else "?" + md))
+    if len({md for _, md in modes}) > 1:
+        conflicts.append("mode evidence disagrees: " + ", ".join(f"{w} {md.lstrip('?')}" for w, md in modes))
     if len({g for _, g in geometries}) > 1:
-        conflicts.append("geometry evidence disagrees: " + ", ".join(f"{w} {g[0]}x{g[1]}" for w, g in geometries))
-    geometry = geometries[0][1] if geometries and not conflicts else None
-    return geometry, conflicts
+        conflicts.append("geometry evidence disagrees: " + ", ".join(f"{w} {show_geometry(g)}" for w, g in geometries))
+    unknown = [f"{w} {show_geometry(g)}" for w, g in geometries if not isinstance(g, tuple)]
+    received = [g for w, g in geometries if w in ("received", "receivedSize")]
+    size_mismatch = requested is not None and any(g != requested for g in received)
+    known = {g for _, g in geometries}
+    geometry = next(iter(known)) if len(known) == 1 and not unknown and not conflicts else None
+    return dict(geometry=geometry, conflicts=conflicts, unknown=unknown, size_mismatch=size_mismatch)
+
+
+def row_identity(row, rep, label, rate):
+    """(geometry, conflicts) of `identity_evidence`: the row's judged geometry (None when unknown
+    or contradictory: strict) and every identity conflict."""
+    e = identity_evidence(row, rep, label, rate)
+    return e["geometry"], e["conflicts"]
 
 
 def row_geometry(row, rep, label, rate="60000/1001"):
@@ -169,6 +266,22 @@ def self_test():
         g, c = row_identity({"label": lbl}, rx_ok, "", "60000/1001")
         assert g is None and c, f"label {lbl} names another rate"
     assert label_rate("S1b 1080p60000 A tc-pacer+pin") == "60000/1001" and label_rate("trace-row-2") is None
+    # Round-4 amendment (R4): sizes, unsupported rasters and labelled modes are identity too.
+    assert label_geometry("1440p59.94") == "?1440p", "an unsupported raster is explicit unknown, not unlabelled"
+    assert label_mode("S1b 1080p59.94 B A probe") == "B" and label_mode("s1b-2160p50-A-qos") == "A"
+    assert label_mode("1080p59.94 tc-pacer+pin") is None and label_mode("reference run B") is None
+    assert label_mode("S1b 1080p59.94 Bravo") is None and label_mode("1080p59.94 C") == "?C"
+    assert parse_size("1920x1080") == hd and all(
+        isinstance(parse_size(v), str) for v in ("0x0", "3840X2160x", "", "1920 x 1080", None))
+    row_hd = {"mode": "A", "label": "1080p59.94", "requestedSize": "1920x1080", "receivedSize": "1920x1080"}
+    assert row_identity(row_hd, rx_ok, "S1b 1080p59.94 A probe", "60000/1001") == (hd, [])
+    for mutate in ({"requestedSize": "3840x2160"}, {"receivedSize": "3840x2160"}, {"label": "1440p59.94"},
+                   {"label": "1080p59.94 B"}, {"receivedSize": "0x0"}, {"invalid": "geometry mismatch"}):
+        g, c = row_identity(dict(row_hd, **mutate), rx_ok, "", "60000/1001")
+        assert g is None and c, mutate
+    e = identity_evidence({"label": "1440p59.94"}, {}, "", "60000/1001")
+    assert e["geometry"] is None and not e["conflicts"] and e["unknown"], "unknown alone withholds"
+    assert identity_evidence(dict(row_hd, requestedSize="3840x2160"), rx_ok, "", "60000/1001")["size_mismatch"]
     print("rejudge-d039.py: self-test ok (first-air row predicate, ADR 0110)")
 
 
@@ -368,7 +481,8 @@ def rejudge(row, rep, label, frames_csv=None, judge_host=None):
     num, den = (int(x) for x in rate.split("/")) if "/" in rate else (int(rate), 1)
     period_ms = den / num * 1000.0
     frames = rep.get("frames", 0)
-    geometry, conflicts = row_identity(row, rep, label, rate)
+    identity = identity_evidence(row, rep, label, rate)
+    geometry, conflicts = identity["geometry"], identity["conflicts"]
     first_air = rep.get("repeatBar", "d038FirstAir") == "d038FirstAir"
     is_d038 = first_air_row(mode, rate, geometry, first_air, judge_host or REFERENCE_JUDGE_HOST)
     steps = rep.get("lagSteps", [])
@@ -443,7 +557,7 @@ def rejudge(row, rep, label, frames_csv=None, judge_host=None):
         rx = rep.get("receiver") or {}
         observed_rate = f"{rx['rateNum']}/{rx['rateDen']}" if "rateNum" in rx and "rateDen" in rx else None
         identity_fails = [
-            ("resolution", rx.get("resolutionOk") is False),
+            ("resolution", rx.get("resolutionOk") is False or identity["size_mismatch"]),
             ("frameRate", rx.get("frameRateOk") is False or (observed_rate is not None and observed_rate != rate)),
             ("rowIdentity", bool(conflicts)),
         ]
@@ -459,6 +573,7 @@ def rejudge(row, rep, label, frames_csv=None, judge_host=None):
             f"judge host {judge_host} is not {REFERENCE_JUDGE_HOST}"
             if (judge_host or REFERENCE_JUDGE_HOST) != REFERENCE_JUDGE_HOST
             else "identity contradicts itself: " + "; ".join(conflicts) if conflicts
+            else "geometry unknown (" + "; ".join(identity["unknown"]) + ")" if identity["unknown"]
             else "geometry unknown" if geometry is None else f"geometry {geometry[0]}x{geometry[1]}"
         )
         notes.append(f"D-038 exception withheld (ADR 0110): {why}; judged as written (pacing recomputed)")
