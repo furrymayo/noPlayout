@@ -28,7 +28,8 @@ export interface EventsOptions {
   /** `new WebSocket(url)` by default. */
   connect?: (url: string) => SocketLike;
   /** After three opaque upgrade failures, a bounded authenticated read classifies 401.
-   * Repeat every third failure while tokenRequired. A GET never establishes readiness. */
+   * Repeat every third failure while tokenRequired or HTTP/probe-diagnosed unreachable.
+   * A GET never establishes readiness. */
   probeAuth?: () => Promise<'tokenRequired' | 'unreachable' | 'unknown'>;
 }
 
@@ -167,7 +168,7 @@ export class EventsClient {
     this.failedUpgrades += 1;
     this.opts.onLink('connecting', this.tokenRequired ? 'tokenRequired' : this.unreachable || this.everOpened ? 'unreachable' : 'starting');
     if (this.credentialSent && this.opts.probeAuth &&
-        (this.failedUpgrades === 3 || (this.tokenRequired && this.failedUpgrades % 3 === 0))) {
+        (this.failedUpgrades === 3 || ((this.tokenRequired || this.unreachable) && this.failedUpgrades % 3 === 0))) {
       const generation = this.generation;
       void this.opts.probeAuth().catch(() => 'unknown' as const).then(reason => {
         if (this.stopped || generation !== this.generation) return;

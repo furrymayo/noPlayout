@@ -145,3 +145,55 @@ it('PC3 attached without either credential never probes or shows access-key-chan
   expect(store.engine.state).toBe('attachedNoToken');
   expect(document.querySelector('[data-testid="engine-line"]')?.textContent).toBe(W.ENGINE_ATTACHED_NO_TOKEN);
 });
+
+// Adopted from Claude's pass-2 check, PE1/PE3/PE4.
+it.each(['probe', 'HTTP'] as const)('PE1 tokenRequired -> %s outage -> engine back with 401 returns to tokenRequired', async source => {
+  const fetch = vi.fn(async () => json({}, 401)); configureApi({ fetch }); stop = startSession(); await settle();
+  for (let n = 0; n < 3; n++) { events().at(-1)!.onclose?.(); await vi.advanceTimersByTimeAsync(n < 2 ? 1000 : 0); }
+  await settle(); expect(store.engine.state).toBe('tokenRequired');
+  fetch.mockImplementation(async () => { throw new TypeError('connection refused'); });
+  if (source === 'HTTP') await expect(call('rundownTake')).rejects.toMatchObject({ kind: 'unreachable' });
+  else for (let n = 0; n < 3; n++) { await vi.advanceTimersByTimeAsync(1000); events().at(-1)!.onclose?.(); }
+  await settle(); expect(store.engine.state).toBe('unreachable');
+  fetch.mockImplementation(async () => json({}, 401));
+  const before = fetch.mock.calls.length;
+  for (let n = 0; n < 3; n++) { await vi.advanceTimersByTimeAsync(1000); events().at(-1)!.onclose?.(); }
+  await settle();
+  expect(fetch).toHaveBeenCalledTimes(before + 1);
+  expect(store.engine.state).toBe('tokenRequired');
+});
+it('PE3 rundown refetch backs off through a 30 second outage', async () => {
+  await live(); const times: number[] = [], start = Date.now();
+  configureApi({ fetch: vi.fn(async u => {
+    if (new URL(String(u)).pathname.endsWith('/rundown')) times.push(Date.now() - start);
+    throw new TypeError('connection refused');
+  }) });
+  for (let n = 0; n < 30; n++) { events().at(-1)?.onclose?.(); await vi.advanceTimersByTimeAsync(1000); }
+  await settle();
+  expect(times).toEqual([250, 750, 1750, 3750, 7750, 12750, 17750, 22750, 27750]);
+  expect(store.engine.state).toBe('unreachable');
+  // Recovery wakes the pending invalidation now and resets its next retry to 250 ms.
+  configureApi({ fetch: vi.fn(async u => {
+    if (new URL(String(u)).pathname.endsWith('/rundown')) times.push(Date.now() - start);
+    return json({}); // still too old: keep the invalidation pending
+  }) });
+  events().at(-1)!.onopen?.(); await settle();
+  expect(times.at(-1)).toBe(30000);
+  await vi.advanceTimersByTimeAsync(249); expect(times.at(-1)).toBe(30000);
+  await vi.advanceTimersByTimeAsync(1); expect(times.at(-1)).toBe(30250);
+});
+it.each(['starting', 'none', 'attached'] as const)('PE4 socket failures never override managed %s state', async mode => {
+  await live(); mock.status = { ...mock.status, mode, ...(mode === 'attached' ? { token: null } : {}) };
+  configureApi({ fetch: vi.fn(async () => { throw new TypeError('connection refused'); }) });
+  // Observe the authoritative shell state before sampling socket failures.
+  await vi.advanceTimersByTimeAsync(1000);
+  const expected = mode === 'none' ? 'stopped' : mode === 'attached' ? 'attachedNoToken' : 'starting';
+  const seen: string[] = [];
+  events().at(-1)?.onclose?.();
+  for (let n = 0; n < 40; n++) {
+    await vi.advanceTimersByTimeAsync(250); seen.push(store.engine.state);
+    if (n % 4 === 1) events().at(-1)?.onclose?.();
+    seen.push(store.engine.state);
+  }
+  expect(new Set(seen)).toEqual(new Set([expected]));
+});

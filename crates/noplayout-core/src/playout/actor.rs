@@ -2948,9 +2948,12 @@ impl Actor {
             by_channel.entry(i.channel.clone()).or_default().push(i);
         }
         for (channel, mut instances) in by_channel {
-            // Cue preloads can precede a later direct load but be TAKEn after it. The first
-            // PlayAction is the instance's take point; older load-only records use load_seq.
+            // Rundown TAKE stamps its first PlayAction, not a cue preload. Direct OGraf
+            // occupancy is stamped at load, even if its first PlayAction comes much later.
             instances.sort_by_key(|i| {
+                if i.origin.is_none() {
+                    return i.load_seq;
+                }
                 i.journal
                     .iter()
                     .find(|(entry, _)| entry.method == crate::hostbus::wire::Method::PlayAction)

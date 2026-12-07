@@ -14,8 +14,8 @@ export function showHeldStatus(title: string, generation: number, channelId: str
   expiry = setTimeout(clearHeldStatus, 5000);
 }
 
-/** Settings is a complete status frame; channels identifies which channel it covers. */
-export function heldStatusFrame(generation: number, channels?: readonly string[]): void {
+/** A settings frame is emitted on commit, unlike channels updates during an apply. */
+export function heldStatusFrame(generation: number): void {
   if (transportStatus.generation !== generation || !transportStatus.title) return;
-  if (!channels || transportStatus.channelId === null || channels.includes(transportStatus.channelId)) clearHeldStatus();
+  clearHeldStatus();
 }

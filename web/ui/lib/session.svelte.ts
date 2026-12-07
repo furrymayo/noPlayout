@@ -66,7 +66,8 @@ function applyStatus(s: EngineStatus): void {
 export const REFETCH_RETRY_MS = 250;
 
 /** Coalesces bursts, but an invalidation survives failures and too-old responses. */
-function coalesced(run: (signal: AbortSignal) => Promise<boolean>) {
+function coalesced(run: (signal: AbortSignal) => Promise<boolean>, backoffWhileDown = false) {
+  let retryMs = REFETCH_RETRY_MS;
   let running = false;
   let again = false;
   let stopped = false;
@@ -84,16 +85,31 @@ function coalesced(run: (signal: AbortSignal) => Promise<boolean>) {
       clearTimeout(timeout);
       running = false;
       if (stopped) return;
-      if (again) { again = false; void go(); }
-      else if (!caughtUp) timer = setTimeout(() => { timer = undefined; void go(); }, REFETCH_RETRY_MS);
+      if (caughtUp || store.link === 'live') retryMs = REFETCH_RETRY_MS;
+      const rerun = again && (!backoffWhileDown || store.link === 'live');
+      again = false;
+      if (rerun) void go();
+      else if (!caughtUp) timer = setTimeout(() => {
+        timer = undefined;
+        if (backoffWhileDown && store.link !== 'live') retryMs = Math.min(retryMs * 2, 5000);
+        void go();
+      }, retryMs);
     }
   };
   return {
     ask() {
       if (stopped) return;
       if (running) { again = true; return; }
+      if (timer && backoffWhileDown && store.link !== 'live') return;
       if (timer) { clearTimeout(timer); timer = undefined; }
       void go();
+    },
+    recover() {
+      retryMs = REFETCH_RETRY_MS;
+      if (backoffWhileDown && timer && !stopped) {
+        clearTimeout(timer); timer = undefined;
+        void go();
+      }
     },
     stop() { stopped = true; clearTimeout(timer); controller?.abort(); },
   };
@@ -148,7 +164,7 @@ export function startSession(): () => void {
   let refreshers: ReturnType<typeof coalesced>[] = [];
   const resetRefreshers = () => {
     refreshers.forEach((r) => r.stop());
-    const rundown = coalesced(fetchRundown), playout = coalesced(fetchPlayout), settings = coalesced(fetchSettings);
+    const rundown = coalesced(fetchRundown, true), playout = coalesced(fetchPlayout), settings = coalesced(fetchSettings);
     refreshers = [rundown, playout, settings];
     activeHooks = { rundownStale: rundown.ask, playoutStale: playout.ask, settingsChanged: settings.ask };
   };
@@ -192,10 +208,12 @@ export function startSession(): () => void {
       if (!store.settings.document) hooks.settingsChanged(0);
     },
     onLink: (state, reason) => {
+      const recovering = state === 'live' && store.link !== 'live';
       store.link = state;
+      if (recovering) refreshers.forEach(r => r.recover());
       linkInfo.reason = reason;
       if (reason === 'tokenRequired') requireToken();
-      if (reason === 'unreachable' && store.engine.state !== 'attachedNoToken') store.engine.state = 'unreachable';
+      if (reason === 'unreachable' && (store.engine.state === 'running' || store.engine.state === 'tokenRequired')) store.engine.state = 'unreachable';
       if (state !== 'live' && store.engine.state === 'running') store.engine.state = 'unreachable';
     },
   });
