@@ -1,9 +1,6 @@
 # 0110. Oracle row identity (D-038 bound to the exact 1920 × 1080 row), both-plane S7b recovery judging, and the receiver's per-plane watchdog
 
-- **Status:** proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b on
-  this head passes). Refines, without superseding, ADR 0104 §1 (the D-038 bar's selection rule gains
-  the row's geometry), ADR 0094 §4 (`incomplete`: the per-plane watchdog) and ADR 0096 §3/§5 (S7b's
-  t1 and the source-gap verdict judge both required planes). No threshold, fail line or cap changes.
+- **Status:** accepted (Caleb "accept", 2026-12-06, D-052). Was: proposed (accepted when Caleb approves the PR; effective after the fresh D-027 S7a/S7b on this head passes). Refines, without superseding, ADR 0104 §1 (the D-038 bar's selection rule gains the row's geometry), ADR 0094 §4 (`incomplete`: the per-plane watchdog) and ADR 0096 §3/§5 (S7b's t1 and the source-gap verdict judge both required planes). No threshold, fail line or cap changes.
 - **Date:** 2026-12-05
 - **Deciders:** fix-up worker (Claude Fable 5.1) on Franky's direction (card t_03812d23), from the
   independent post-merge review's findings R3, R4 and R8 (Codex, card t_dea3084b); Caleb approves or

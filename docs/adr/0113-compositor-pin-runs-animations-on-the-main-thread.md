@@ -1,9 +1,6 @@
 # 0113. The compositor pin runs animations on Blink's main thread (`--disable-threaded-animation`)
 
-- **Status:** proposed (accepted when Caleb approves the PR; the pin-1 first-air default it enables is
-  effective after the fresh D-027 S7a/S7b and the two-mini D-043 row at pin 1, with the real-graphic
-  check, pass on this head). Refines ADR 0085 (what "pin on" appends); ADR 0109's amendment for D-049
-  returns the first-air pin default to on. ADR 0106 (pump guard) and ADR 0107 (lead 1.25) unchanged.
+- **Status:** accepted (Caleb "accept", 2026-12-06, D-052). Was: proposed (accepted when Caleb approves the PR; the pin-1 first-air default it enables is effective after the fresh D-027 S7a/S7b and the two-mini D-043 row at pin 1, with the real-graphic check, pass on this head). Refines ADR 0085 (what "pin on" appends); ADR 0109's amendment for D-049 returns the first-air pin default to on. ADR 0106 (pump guard) and ADR 0107 (lead 1.25) unchanged.
 - **Date:** 2026-12-06
 - **Deciders:** Franky (card t_03812d23), on Caleb's D-049 ("B is fine. Let's get it fixed.")
 - **Related:** ADR 0085 (the pin), ADR 0109 (first-air profile, amended by D-048 and D-049), ADR 0102
