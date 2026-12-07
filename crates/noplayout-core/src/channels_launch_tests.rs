@@ -143,8 +143,52 @@ async fn isolated_launch_scenario() {
             );
         }
     }
+    let expected_format = r.manager.specs().await.unwrap()[0].format;
+    assert_load_format(&r, 10, expected_format).await;
+    if scenario == "format" {
+        // A restart retains the actor/journal, but new loads must use the new spec.
+        let mut changed = r.manager.specs().await.unwrap().remove(0);
+        changed.format = proto::Format {
+            rate_num: 50,
+            rate_den: 1,
+            ..proto::Format::HD1080P5994
+        };
+        r.manager.restart(changed.clone()).await.unwrap();
+        assert_load_format(&r, 11, changed.format).await;
+        let live = r.wait_onair(|live| live.len() == 2).await;
+        let old = live.iter().find(|i| i.layer == 10).unwrap();
+        assert_eq!(
+            old.render_characteristics,
+            crate::hostbus::state::render_characteristics(&expected_format),
+            "restart must not rewrite an existing instance's load identity"
+        );
+    }
     if let Some(store) = store {
         store.close().await;
     }
     r.stop().await;
+}
+
+async fn assert_load_format(r: &Rig, layer: u32, format: proto::Format) {
+    r.bus
+        .channel("1")
+        .unwrap()
+        .command(Command::Load {
+            layer,
+            graphic_url: "/library/format/g.ograf.json".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    let live = r
+        .wait_onair(|live| live.iter().any(|i| i.layer == layer))
+        .await;
+    assert_eq!(
+        live.iter()
+            .find(|i| i.layer == layer)
+            .unwrap()
+            .render_characteristics,
+        crate::hostbus::state::render_characteristics(&format)
+    );
 }

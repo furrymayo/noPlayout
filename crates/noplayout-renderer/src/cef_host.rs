@@ -594,7 +594,7 @@ wrap_browser_process_handler! {
     impl BrowserProcessHandler {
         // May be called from any thread; the main loop turns it into a deadline.
         fn on_schedule_message_pump_work(&self, delay_ms: i64) {
-            let _ = self.wake.send(Wake::Pump(delay_ms));
+            let _ = self.wake.send(Wake::Pump(delay_ms, Instant::now()));
         }
     }
 }

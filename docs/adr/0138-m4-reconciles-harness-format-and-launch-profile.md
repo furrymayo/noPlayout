@@ -71,6 +71,34 @@ The single-channel engine startup from main is superseded, not a second startup 
 - Local process checks are functional only: NDI runtime and reference-mini Aqua acceptance
   remain unverified by this merge. No new timing or first-air evidence is claimed.
 
+## M4-I4 reconciliation — 2026-12-07
+
+Main through `5f4c14d` (PRs #14, #16 and #15) is merged without rebasing.
+
+- Keep main's final ADR 0114 lead implementation and log in `program::open`, alongside
+  C0's typed `OpenError` and D2's standby-only `preview_url`. The default lead is now
+  one period plus 4,170,833 ns, byte-identical to the previous lead at 59.94; this is
+  main's change, not a new M4 timing policy.
+- Keep ADR 0132's pump trigger instrumentation and default-OFF hint round-up knob exactly
+  as main; combine its stats line with M4's preview counters. No guard or pump scheduling
+  resolution is needed beyond the auto-merge.
+- Consume ADR 0111's final `renderCharacteristics` fix per channel, not once from the
+  engine environment. `HostBus::start_with_format` retains main's constructor contract;
+  dynamic channels use the same `ChannelState::with_format`. Before every manager launch
+  (ordinary settings, harness, add, restart and rollback), the retained actor acknowledges
+  the spec's format for future loads. Existing instances retain their journalled load
+  characteristics and snapshot identity; journals and per-channel mirrors are not replaced.
+- Rechecked the parser reads against `HARNESS_ENV_NAMES`: CHANNELS, RATE, SIZE and the four
+  NDI inputs remain the exact seven-name set. Lead, pump guard, pump hint round-up, RT policy
+  and compositor pin are timing overrides, not channel-spec parser inputs or harness markers.
+  The fallible parser refusal still happens before listeners/children; no settings-format
+  validation change was made.
+- All initial and respawned output/active/standby children still use
+  `children::launch_inner` and main's unchanged central `timing_profile`.
+- Main owns ADRs 0114 and 0132. M4's existing ADR rows remain unchanged; 0128–0131 and
+  0133–0137 have no files on this integration branch and remain reserved for the UI branches.
+  No dependency changes are introduced by this resolution.
+
 ## Rollback
 
 Revert the integration on the feature branch with a normal follow-up revert, never rewrite

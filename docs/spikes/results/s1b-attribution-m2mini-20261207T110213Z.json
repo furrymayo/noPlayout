@@ -1,0 +1,290 @@
+{
+ "run": "<host>-20261207T110213Z",
+ "rows": [
+  {
+   "row": "s1b-1080p60000-A-tc-pacer+pin+hintceil",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "tc-pacer+pin+hintceil",
+   "P_ms": 16.6833,
+   "judged": 35964,
+   "warmup": 120,
+   "dump_frames": 36084,
+   "clock_anchor": "approx-output-start",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 1204,
+    "late_lines": 0,
+    "late_max_us": 0,
+    "suppressed": 0,
+    "stats_late_max_us": 1568,
+    "carried_lines": 21,
+    "carried_at_edge": [
+     {
+      "t_rel_s": -0.6,
+      "deferred_us": 11002,
+      "pump_us": 2385
+     },
+     {
+      "t_rel_s": -0.6,
+      "deferred_us": 10341,
+      "pump_us": 1440
+     }
+    ],
+    "carried_short_deferrals_pump_us": [
+     10000
+    ],
+    "late_paint_lines": [
+     {
+      "t_rel_s": 0.0,
+      "slot": 79,
+      "held": 1,
+      "cutoff_ms": 1.0,
+      "seq": 58,
+      "late_ms": 1.11,
+      "aired_slot": 80,
+      "aired_seq": 58,
+      "superseded": 0
+     }
+    ]
+   },
+   "renderer_late": [],
+   "d038": {
+    "bar": "d038FirstAir",
+    "cap": 3,
+    "partial": false,
+    "repeats": 0,
+    "ledger": []
+   },
+   "oracle": {
+    "repeats": 0,
+    "skips": 0,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 0,
+    "lag_band": 1.7165,
+    "limit": 4.170833333333333,
+    "between_steps": 1.7165,
+    "p01p99": 1.65,
+    "steps_total": 0,
+    "failures": [],
+    "arrival_gaps": 0,
+    "max_arrival_gap_ms": 18.142916
+   },
+   "output": {
+    "held": 1,
+    "superseded": 1,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 9,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "displaced_split": "fill 0/0, key 0/0, fill-alpha 0/0 | paint margin min 13.73 ms this second, late paints 1 (lines suppressed 0)",
+    "lane_lines": [],
+    "paint_rate_min": 59.07,
+    "paint_rate_max": 60.85,
+    "late_growth": [
+     [
+      3.2,
+      5
+     ],
+     [
+      5.2,
+      6
+     ],
+     [
+      10.5,
+      7
+     ],
+     [
+      11.6,
+      8
+     ],
+     [
+      169.8,
+      9
+     ]
+    ],
+    "stats_lines": 554,
+    "pacer_lines": 554
+   },
+   "events": []
+  },
+  {
+   "row": "s1b-1080p60000-A-tc-pacer+pin+nohintceil",
+   "mode": "A",
+   "rate": "60000/1001",
+   "variant": "tc-pacer+pin+nohintceil",
+   "P_ms": 16.6833,
+   "judged": 35964,
+   "warmup": 120,
+   "dump_frames": 36084,
+   "clock_anchor": "receiver",
+   "chromium_stderr": [],
+   "renderer": {
+    "stats_lines": 1203,
+    "late_lines": 0,
+    "late_max_us": 0,
+    "suppressed": 0,
+    "stats_late_max_us": 605,
+    "carried_lines": 19,
+    "carried_at_edge": [
+     {
+      "t_rel_s": 0.0,
+      "deferred_us": 11004,
+      "pump_us": 1790
+     },
+     {
+      "t_rel_s": 185.5,
+      "deferred_us": 10985,
+      "pump_us": 1155
+     }
+    ],
+    "carried_short_deferrals_pump_us": [
+     2000,
+     10000
+    ],
+    "late_paint_lines": [
+     {
+      "t_rel_s": 205.0,
+      "slot": 12497,
+      "held": 2,
+      "cutoff_ms": 1.0,
+      "seq": 12336,
+      "late_ms": 17.64,
+      "aired_slot": 12499,
+      "aired_seq": 12336,
+      "superseded": 0
+     }
+    ]
+   },
+   "renderer_late": [],
+   "d038": {
+    "bar": "d038FirstAir",
+    "cap": 3,
+    "partial": true,
+    "repeats": 2,
+    "ledger": [
+     {
+      "at": 12215,
+      "t_rel_s": 205.8,
+      "cause": "cef-paint-miss",
+      "detail": "late paint: slot 12497 held x2, next paint +17.64 ms after the cut-off, 0 superseded, no guard deferral within 1.5 s"
+     },
+     {
+      "at": 12216,
+      "t_rel_s": 205.8,
+      "cause": "cef-paint-miss",
+      "detail": "late paint: slot 12497 held x2, next paint +17.64 ms after the cut-off, 0 superseded, no guard deferral within 1.5 s"
+     }
+    ]
+   },
+   "oracle": {
+    "repeats": 2,
+    "skips": 0,
+    "tc_errors": 0,
+    "key_tc_errors": 0,
+    "step_errors": 1,
+    "lag_band": 33.5,
+    "limit": 4.170833333333333,
+    "between_steps": 0.73325,
+    "p01p99": 0.6665,
+    "steps_total": 3,
+    "failures": [],
+    "arrival_gaps": 0,
+    "max_arrival_gap_ms": 22.652083
+   },
+   "output": {
+    "held": 2,
+    "superseded": 0,
+    "slots_skipped": 0,
+    "submit_blocked": 0,
+    "late_max_us": 14,
+    "stale": 0,
+    "relocks": 0,
+    "bursts": 0,
+    "displaced_split": "fill 0/0, key 0/0, fill-alpha 0/0 | paint margin min 15.07 ms this second, late paints 1 (lines suppressed 0)",
+    "lane_lines": [],
+    "paint_rate_min": 0.0,
+    "paint_rate_max": 60.87,
+    "late_growth": [
+     [
+      0.4,
+      3
+     ],
+     [
+      8.8,
+      7
+     ],
+     [
+      62.1,
+      9
+     ],
+     [
+      458.5,
+      14
+     ]
+    ],
+    "stats_lines": 575,
+    "pacer_lines": 576
+   },
+   "events": [
+    {
+     "at": 12215,
+     "t_rel_s": 205.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, \u0394n 1 catch-up at 12218 whose stamp jumps 3 periods (lag back 2; no rAF through the hold; the catch-up is a \u00a75.5 step error, the event's own)",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 12216,
+     "t_rel_s": 205.8,
+     "kind": "repeat (+P, slot held)",
+     "dn": 0,
+     "delta_ms": 16.68,
+     "tc_periods": 1.0,
+     "cause": "late paint, \u0394n 1 catch-up at 12218 whose stamp jumps 3 periods (lag back 2; no rAF through the hold; the catch-up is a \u00a75.5 step error, the event's own)",
+     "held_inc": [
+      [
+       -0.8,
+       0.3,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    },
+    {
+     "at": 12218,
+     "t_rel_s": 205.8,
+     "kind": "sub-period step, dn 1 (step error)",
+     "dn": 1,
+     "delta_ms": -33.42,
+     "tc_periods": 1.0,
+     "cause": "\u0394n 1 catch-up out of the hold at 12216: stamp jumped 3 periods, lag back 2 (nothing painted through the hold); a \u00a75.5 step error on the event's own frame",
+     "held_inc": [
+      [
+       -0.8,
+       0.2,
+       2
+      ]
+     ],
+     "superseded_inc": [],
+     "slots_skipped_inc": []
+    }
+   ]
+  }
+ ]
+}

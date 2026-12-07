@@ -103,6 +103,96 @@ fn every_action_carries_ts_non_decreasing_in_seq_order_and_fans_out() {
     assert_eq!(s.journal(&d.instance_id).unwrap().len(), 50);
 }
 
+/// D-050 / ADR 0111 amendment: a page's `renderCharacteristics` are the channel's format at
+/// both sizes and all four rates. Before the fix every load said 1920×1080 at 59.94, so the
+/// host sized each graphic's slot 1920×1080 in the top-left quarter of a 3840×2160 page (the
+/// 12-05 UHD rows: the frame oracle drawn at half scale, every frame unreadable).
+#[test]
+fn load_render_characteristics_follow_the_channel_format() {
+    use noplayout_proto::Format;
+    for (width, height) in [(1920, 1080), (3840, 2160)] {
+        for (rate_num, rate_den) in [(60000, 1001), (50, 1), (30000, 1001), (25, 1)] {
+            let f = Format {
+                width,
+                height,
+                rate_num,
+                rate_den,
+            };
+            let mut s = ChannelState::with_format("1", TimeSource::with_run("run-a".into()), &f);
+            s.register(7, false, &reg(Role::WebFill, None, None))
+                .unwrap();
+            let (_, out) = s
+                .dispatch(Command::Load {
+                    layer: 10,
+                    graphic_url: "/library/x/g.ograf.json".into(),
+                    data: None,
+                    cued: false,
+                })
+                .unwrap();
+            let HostDown::Action(a) = &out.sends[0].1 else {
+                panic!()
+            };
+            assert_eq!(
+                a.params["renderCharacteristics"],
+                json!({"resolution": {"width": width, "height": height},
+                       "frameRate": f64::from(rate_num) / f64::from(rate_den)}),
+                "{width}x{height} at {rate_num}/{rate_den}"
+            );
+        }
+    }
+    // No format (tests, the M1 constructors): 1080p59.94, byte-identical to before the fix.
+    assert_eq!(
+        default_render_characteristics(),
+        json!({"resolution": {"width": 1920, "height": 1080}, "frameRate": 60000.0 / 1001.0})
+    );
+    assert_eq!(
+        render_characteristics(&Format::HD1080P5994),
+        default_render_characteristics()
+    );
+}
+
+#[tokio::test]
+async fn bus_constructors_and_dynamic_channels_keep_distinct_formats() {
+    use super::HostBus;
+    use noplayout_proto::Format;
+    let hd = Format::HD1080P5994;
+    let uhd = Format {
+        rate_num: 25,
+        rate_den: 1,
+        ..Format::UHD2160P5994
+    };
+    let bus = HostBus::start_with_format(&["1"], TimeSource::new(), None, None, None, uhd);
+    assert!(bus.add_channel("2"));
+    assert!(bus.add_channel_with_format("3", uhd));
+    assert!(!bus.add_channel_with_format("1", hd));
+    for (id, format) in [("1", uhd), ("2", hd), ("3", uhd)] {
+        bus.channel(id)
+            .unwrap()
+            .command(Command::Load {
+                layer: 10,
+                graphic_url: "/library/x/g.ograf.json".into(),
+                data: None,
+                cued: false,
+            })
+            .await
+            .unwrap();
+        let mut register = reg(Role::WebFill, None, None);
+        register.channel = id.into();
+        let mut page = bus.attach_page(id, false, register).await.unwrap();
+        let HostDown::Snapshot(snapshot) = page.recv().await.unwrap().unwrap() else {
+            panic!("first message must be a snapshot");
+        };
+        assert_eq!(
+            snapshot.layers[0].render_characteristics,
+            render_characteristics(&format)
+        );
+        page.gone().await;
+    }
+    for id in ["1", "2", "3"] {
+        assert!(bus.remove_channel(id).await);
+    }
+}
+
 #[test]
 fn reversed_result_completion_commits_state_in_seq_order() {
     let mut s = ch();
