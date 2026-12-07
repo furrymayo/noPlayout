@@ -27,11 +27,13 @@ impl RouterPublisher {
 pub struct RebindableServer {
     current: Option<Bound>,
     router: watch::Receiver<Option<Router>>,
-    /// The per-launch UI token (`NOPLAYOUT_UI_TOKEN`); from a loopback peer it satisfies the
-    /// user access-token gate (ADR 0115). Never granted to LAN peers or internal routes here.
-    ui_token: Option<String>,
+    /// The launch token (ADR 0136 §2, persistent and rotatable); from a loopback peer it
+    /// satisfies the user access-token gate (ADR 0115). Never granted to LAN peers here.
+    token: Arc<crate::token::LaunchToken>,
     /// What Health reports under `listener` (ADR 0125 §8).
     status: watch::Sender<ListenerStatus>,
+    /// Health's remote-control counters (GAP-H5), fed by every gate this server binds.
+    remote: Option<Arc<crate::health::RemoteStats>>,
 }
 
 /// The public listener as Health reports it (`listener`, ADR 0125 §8). `Failed` is the
@@ -129,19 +131,25 @@ enum Previous {
 }
 impl RebindableServer {
     pub fn new() -> (Self, RouterPublisher) {
-        Self::with_ui_token(None)
+        Self::with_token(crate::token::LaunchToken::fixed(None))
     }
-    pub fn with_ui_token(ui_token: Option<String>) -> (Self, RouterPublisher) {
+    pub fn with_token(token: Arc<crate::token::LaunchToken>) -> (Self, RouterPublisher) {
         let (tx, rx) = watch::channel(None);
         (
             Self {
                 current: None,
                 router: rx,
-                ui_token,
+                token,
                 status: watch::channel(ListenerStatus::Starting).0,
+                remote: None,
             },
             RouterPublisher(tx),
         )
+    }
+    /// Count this listener's requests in Health's `remote` block (GAP-H5).
+    pub fn with_remote_stats(mut self, remote: Arc<crate::health::RemoteStats>) -> Self {
+        self.remote = Some(remote);
+        self
     }
     pub fn config(&self) -> Option<Server> {
         self.current.as_ref().map(|b| b.config.clone())
@@ -305,7 +313,12 @@ impl RebindableServer {
         let policy = Arc::new(RwLock::new(config.clone()));
         let mut tasks = Vec::new();
         for listener in listeners {
-            let gate = Gate::new(policy.clone(), self.ui_token.clone(), None);
+            let gate = Gate::new(
+                policy.clone(),
+                self.token.clone(),
+                None,
+                self.remote.clone(),
+            );
             let mut router = self.router.clone();
             tasks.push(tokio::spawn(async move {
                 let app = loop {
@@ -521,22 +534,26 @@ impl OriginLog {
 #[derive(Clone)]
 struct Gate {
     policy: Arc<RwLock<Server>>,
-    ui_token: Option<String>,
+    token: Arc<crate::token::LaunchToken>,
     private_port: Option<u16>,
     refused: Arc<std::sync::Mutex<OriginLog>>,
+    /// Health's remote-control counters (GAP-H5); `None` in tests without Health.
+    remote: Option<Arc<crate::health::RemoteStats>>,
 }
 
 impl Gate {
     fn new(
         policy: Arc<RwLock<Server>>,
-        ui_token: Option<String>,
+        token: Arc<crate::token::LaunchToken>,
         private_port: Option<u16>,
+        remote: Option<Arc<crate::health::RemoteStats>>,
     ) -> Self {
         Self {
             policy,
-            ui_token,
+            token,
             private_port,
             refused: Arc::default(),
+            remote,
         }
     }
 }
@@ -549,11 +566,12 @@ impl Gate {
 pub fn gated(
     router: Router,
     policy: Arc<RwLock<Server>>,
-    ui_token: Option<String>,
+    token: Arc<crate::token::LaunchToken>,
     private_port: u16,
+    remote: Option<Arc<crate::health::RemoteStats>>,
 ) -> Router {
     router.layer(middleware::from_fn_with_state(
-        Gate::new(policy, ui_token, Some(private_port)),
+        Gate::new(policy, token, Some(private_port), remote),
         gate_request,
     ))
 }
@@ -564,6 +582,19 @@ async fn gate_request(
     next: Next,
 ) -> Response {
     let config = gate.policy.read().expect("listener policy").clone();
+    // The token as of this request (ADR 0136 §2: a rotation applies to the next request).
+    let launch = gate.token.current();
+    // GAP-H5: every gated request counts; a state-changing one from another computer is the
+    // "last command" (method and path only: never the query string, which may carry a token).
+    if let Some(remote) = &gate.remote {
+        remote.note_request(std::time::Instant::now());
+        if !peer.ip().is_loopback()
+            && state_changing(request.method())
+            && request.method() != axum::http::Method::OPTIONS
+        {
+            remote.note_command(format!("{} {}", request.method(), request.uri().path()));
+        }
+    }
     if !peer.ip().is_loopback() && state_changing(request.method()) {
         tracing::info!(source = %peer, method = %request.method(), "state-changing HTTP request");
     }
@@ -572,7 +603,7 @@ async fn gate_request(
     let cors = cors_origin(&request, dev);
     if let Some((problem, origin)) = refuse_origin(
         &config,
-        gate.ui_token.as_deref(),
+        launch.as_deref(),
         gate.private_port,
         peer.ip(),
         &request,
@@ -594,7 +625,7 @@ async fn gate_request(
     {
         return preflight(origin);
     }
-    let response = match refuse(&config, gate.ui_token.as_deref(), peer.ip(), &request) {
+    let response = match refuse(&config, launch.as_deref(), peer.ip(), &request) {
         Some(problem) => problem.into_response(),
         None => next.run(request).await,
     };

@@ -229,10 +229,10 @@ async fn reapply_with_nothing_to_do_keeps_the_revision_and_writes_nothing() {
     h.close().await;
 }
 
-/// R1-9: removing a channel with graphics on air needs the same 428 confirmation a restart
-/// does, with the same confirm flag and `restartNeeded` field.
+/// D-054 (b) (supersedes R1-9): removing a channel with graphics on air applies at once, no
+/// 428 and no confirm flag; a format restart of an on-air channel still asks.
 #[tokio::test]
-async fn removing_an_onair_channel_needs_the_restart_confirmation() {
+async fn removing_an_onair_channel_applies_without_confirmation() {
     let fs = FaultFs::default();
     let (h, fake) = open(&fs).await;
     let mut two = h.snapshot().document.clone();
@@ -245,28 +245,23 @@ async fn removing_an_onair_channel_needs_the_restart_confirmation() {
     fake.0.lock().unwrap().onair = 3;
     let mut one = two.clone();
     one.channels.pop();
-    let problem = h.put(rev, value(&one), false).await.unwrap_err();
-    assert_eq!(problem.status, 428);
-    assert_eq!(
-        problem.detail,
-        REMOVE_ONAIR_CONFIRMATION.replace("{n}", "2")
-    );
-    assert_eq!(
-        problem.extra["restartNeeded"],
-        serde_json::json!([{"channel":"2","name":"Video Board","onAir":3}])
-    );
-    assert_eq!(
-        h.snapshot().rev,
-        rev,
-        "a refused confirmation changes nothing"
-    );
-    assert_eq!(fake.running().channels.len(), 2);
-    let applied = h.put(rev, value(&one), true).await.unwrap();
+    let applied = h.put(rev, value(&one), false).await.unwrap();
     assert_eq!(applied.rev, rev + 1);
     assert_eq!(fake.running().channels.len(), 1);
+    // The restart of an on-air channel keeps its confirmation.
+    let mut restarted = one.clone();
+    restarted.channels[0].format = crate::channelspec::FORMATS[1].1.into();
+    let problem = h
+        .put(applied.rev, value(&restarted), false)
+        .await
+        .unwrap_err();
+    assert_eq!(problem.status, 428);
+    assert_eq!(
+        problem.extra["restartNeeded"],
+        serde_json::json!([{"channel":"1","name":"Main","onAir":3}])
+    );
     h.close().await;
 }
-
 fn migrate_v0(mut v: serde_json::Value) -> Result<serde_json::Value, String> {
     v["schemaVersion"] = serde_json::json!(1);
     Ok(v)

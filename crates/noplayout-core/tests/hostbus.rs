@@ -74,7 +74,7 @@ async fn out_preview_route_serves_the_host_runtime_in_role_preview() {
     let state = Arc::new(ApiState {
         health: HealthState::new(),
         library: None,
-        ui_token: None,
+        token: noplayout_core::token::LaunchToken::fixed(None),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: None,
@@ -151,7 +151,7 @@ async fn dynamic_channels_remove_routes_and_stop_retained_handles_without_touchi
     let state = Arc::new(ApiState {
         health: HealthState::new(),
         library: None,
-        ui_token: None,
+        token: noplayout_core::token::LaunchToken::fixed(None),
         shutdown: stop.clone(),
         hostbus: Some(clone),
         host_dir: None,
@@ -208,7 +208,7 @@ async fn registration_snapshot_live_actions_and_ctl_results() {
     let state = Arc::new(ApiState {
         health: HealthState::new(),
         library: None,
-        ui_token: Some("ui-token".into()),
+        token: noplayout_core::token::LaunchToken::fixed(Some("ui-token".into())),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: None,
@@ -428,7 +428,7 @@ async fn commands_before_the_program_page_registers_get_results() {
     let state = Arc::new(ApiState {
         health: HealthState::new(),
         library: None,
-        ui_token: Some("ui-token".into()),
+        token: noplayout_core::token::LaunchToken::fixed(Some("ui-token".into())),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: None,

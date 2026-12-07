@@ -112,9 +112,18 @@ fn ctl(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let Some(token) = std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty()) else {
+    // The override first; else the persistent token of the data directory (ADR 0136 §2).
+    let token = std::env::var(ENV_UI_TOKEN)
+        .ok()
+        .filter(|t| !t.is_empty())
+        .or_else(|| {
+            paths::data_dir()
+                .ok()
+                .and_then(|d| noplayout_core::token::read(&d).ok())
+        });
+    let Some(token) = token else {
         eprintln!(
-            "noplayout-engine ctl: set {ENV_UI_TOKEN} to the token the engine was started with"
+            "noplayout-engine ctl: set {ENV_UI_TOKEN}, or run with the data directory that holds engine.token"
         );
         return ExitCode::from(2);
     };
@@ -229,18 +238,16 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
     let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
     let monitor = noplayout_core::monitor::Hub::new();
-    let ui_token = std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty());
-    // ADR 0136 §2: an app that attaches later reads the launch token from `<data>/engine.token`
-    // (0600, removed when this guard drops at the end of `run`, so on every clean exit).
-    let _token_file = ui_token.as_deref().and_then(|t| {
-        match noplayout_core::instance::TokenFile::write(&data, t) {
-            Ok(f) => Some(f),
-            Err(e) => {
-                tracing::error!(error = %e, "cannot write the engine token file; an attaching app has no token");
-                None
-            }
+    // ADR 0136 §2 (D-054 a): the launch token is persistent in `<data>/engine.token` (created
+    // once, reused on every start, rotated only by `POST /api/v1/token/rotate`); the
+    // `NOPLAYOUT_UI_TOKEN` override (harness scripts, `ctl`) is used as given and not persisted.
+    let token = match std::env::var(ENV_UI_TOKEN).ok().filter(|t| !t.is_empty()) {
+        Some(t) => {
+            tracing::info!("launch token taken from {ENV_UI_TOKEN} (not persisted)");
+            noplayout_core::token::LaunchToken::fixed(Some(t))
         }
-    });
+        None => noplayout_core::token::LaunchToken::persistent(&data)?,
+    };
     if let Some(origin) = http::dev_origin() {
         // ADR 0136 §4: a development origin widens the gate and CORS; never set in the kit or
         // the app, so say so loudly.
@@ -261,14 +268,16 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // The gate lets the app and monitor WebSocket present the launch token from loopback in
     // place of the document's access token (ADR 0115). Health follows the listener's status
     // (ADR 0125 §8).
-    let (http_server, publisher) = http::RebindableServer::with_ui_token(ui_token.clone());
+    let (http_server, publisher) = http::RebindableServer::with_token(token.clone());
+    // Health's "Remote control" block counts the public listener's requests (GAP-H5).
+    let http_server = http_server.with_remote_stats(health.remote());
     let listener_status = http_server.status();
     let settings_slot = Arc::new(std::sync::OnceLock::new());
     let playout_slot = Arc::new(std::sync::OnceLock::new());
     let state = Arc::new(ApiState {
         library: Some(library.clone()),
         health: health.clone(),
-        ui_token: ui_token.clone(),
+        token: token.clone(),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: paths::host_dir(),
@@ -290,12 +299,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let internal_app = if harness {
         app.clone()
     } else {
-        http::private_router(
-            state,
-            private_policy.clone(),
-            ui_token.clone(),
-            bound.port(),
-        )
+        http::private_router(state, private_policy.clone(), bound.port())
     };
     let server = tokio::spawn(http::serve_router(
         listener,
@@ -395,6 +399,40 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     tracing::info!(loaded_from = ?report.status.loaded_from,
         rejected = report.status.rejected.len(), newer_version_held = report.status.newer_version_held,
         "settings startup complete");
+    // GAP-H7: what settings startup found, and a public port another program holds.
+    for rejected in &report.status.rejected {
+        health.event(
+            noplayout_core::health::EventTone::Error,
+            format!("{} {}", health_wording::SETTINGS_REJECTED, rejected.reason),
+        );
+    }
+    if !report.status.degraded.is_empty() {
+        health.event(
+            noplayout_core::health::EventTone::Error,
+            health_wording::SETTINGS_DEGRADED,
+        );
+    }
+    let mut last_listener_failure: Option<String> = None;
+    let note_listener = |health: &HealthState, last: &mut Option<String>| {
+        let failed = match &*listener_status.borrow() {
+            http::ListenerStatus::Failed { reason, .. } => Some(reason.clone()),
+            _ => None,
+        };
+        if failed != *last {
+            match &failed {
+                Some(reason) => {
+                    health.event(noplayout_core::health::EventTone::Error, reason.clone())
+                }
+                None if last.is_some() => health.event(
+                    noplayout_core::health::EventTone::Ok,
+                    health_wording::LISTENER_BACK,
+                ),
+                None => {}
+            }
+            *last = failed;
+        }
+    };
+    note_listener(&health, &mut last_listener_failure);
     let mut settings_events = settings.subscribe();
 
     let term = terminate_signal();
@@ -405,6 +443,12 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
                 match event {
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         let snapshot = settings.snapshot();
+                        // GAP-H7: a committed revision (the UI's "Settings applied" toast).
+                        health.event(noplayout_core::health::EventTone::Ok, health_wording::SETTINGS_APPLIED);
+                        if !snapshot.status.degraded.is_empty() {
+                            health.event(noplayout_core::health::EventTone::Error, health_wording::SETTINGS_DEGRADED);
+                        }
+                        note_listener(&health, &mut last_listener_failure);
                         playout.set_options(PlayoutOptions::from(&snapshot.document.ui)).await;
                         if let Ok(mut p) = private_policy.write() {
                             *p = snapshot.document.server.clone();
@@ -469,6 +513,17 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     shutdown?;
     tracing::info!("engine stopped");
     Ok(ExitCode::SUCCESS)
+}
+
+/// Health Events texts the engine binary writes (GAP-H7).
+mod health_wording {
+    /// UI.md §4.1 "Settings applied" (the toast), as the Events line.
+    pub const SETTINGS_APPLIED: &str = "Settings applied.";
+    /// UI.md §4.1 row 8.
+    pub const SETTINGS_DEGRADED: &str = "Settings not fully applied.";
+    /// Prefix; the store's reason follows.
+    pub const SETTINGS_REJECTED: &str = "Settings file set aside:"; // WORDING: Usopp to confirm
+    pub const LISTENER_BACK: &str = "Remote control is listening again."; // WORDING: Usopp to confirm
 }
 
 /// The private origin's policy until the settings document arrives: loopback only and a random

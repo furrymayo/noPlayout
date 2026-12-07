@@ -114,8 +114,9 @@ fn every_user_route_is_gated_for_lan_peers_and_admits_tokens() {
 #[tokio::test(flavor = "multi_thread")]
 async fn gated_listener_on_loopback_needs_a_token_for_http_and_the_event_socket() {
     let h = HttpRig::start().await;
-    let (mut gated, publisher) =
-        crate::http::RebindableServer::with_ui_token(Some("launch_token_111".into()));
+    let (mut gated, publisher) = crate::http::RebindableServer::with_token(
+        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
+    );
     publisher.set_router(crate::http::router_with_settings(h.state.clone()));
     let port = {
         let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -202,8 +203,9 @@ async fn gated_listener_on_loopback_needs_a_token_for_http_and_the_event_socket(
 #[tokio::test(flavor = "multi_thread")]
 async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_works() {
     let h = HttpRig::start().await;
-    let (mut gated, publisher) =
-        crate::http::RebindableServer::with_ui_token(Some("launch_token_111".into()));
+    let (mut gated, publisher) = crate::http::RebindableServer::with_token(
+        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
+    );
     publisher.set_router(crate::http::router_with_settings(h.state.clone()));
     let port = {
         let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -283,12 +285,7 @@ async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_work
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
     tokio::spawn(crate::http::serve_router(
         socket,
-        crate::http::private_router(
-            h.state.clone(),
-            policy,
-            Some("launch_token_111".into()),
-            private_port,
-        ),
+        crate::http::private_router(h.state.clone(), policy, private_port),
         stop.clone(),
     ));
     let addr: std::net::SocketAddr = (Ipv4Addr::LOCALHOST, private_port).into();
@@ -354,7 +351,13 @@ async fn cors_answers_app_origins_only_and_preflights_before_the_token_check() {
             get(|| async { "x" }).post(|| async { "posted" }),
         )
         .route("/api/v1/y", post(|| async { "y" }));
-    let app = crate::http::gated(app, policy, Some("launch_token_111".into()), 51234);
+    let app = crate::http::gated(
+        app,
+        policy,
+        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
+        51234,
+        None,
+    );
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .await
         .unwrap();

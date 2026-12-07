@@ -51,6 +51,7 @@ const EXPECTED: &[(&str, &str)] = &[
     ("post", "/api/v1/outputs/ndi/check"),
     ("get", "/api/v1/restore"),
     ("post", "/api/v1/restore"),
+    ("post", "/api/v1/token/rotate"),
     ("post", "/api/v1/internal/shutdown"),
     ("post", "/api/v1/internal/ctl"),
     ("get", "/ws/events"),

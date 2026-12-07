@@ -59,7 +59,7 @@ impl Rig {
         let state = std::sync::Arc::new(crate::http::ApiState {
             health: health.clone(),
             library: None,
-            ui_token: Some("rig".into()),
+            token: crate::token::LaunchToken::fixed(Some("rig".into())),
             shutdown: stop.clone(),
             hostbus: Some(bus.clone()),
             host_dir: None,

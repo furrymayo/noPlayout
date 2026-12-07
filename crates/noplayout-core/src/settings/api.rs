@@ -137,7 +137,7 @@ struct Options {
 }
 /// Apply a whole settings document with `If-Match: "<rev>"` (ADR 0115).
 #[utoipa::path(put, path = "/api/v1/settings", tag = "settings",
-    params(("If-Match" = String, Header, description = "The revision read, quoted"), ("confirmRestart" = Option<String>, Query, description = "`1` confirms an on-air restart/removal")),
+    params(("If-Match" = String, Header, description = "The revision read, quoted"), ("confirmRestart" = Option<String>, Query, description = "`1` confirms a format/mode restart of an on-air channel (a removal never asks, D-054 b)")),
     request_body(content = Object, description = "The settings document"),
     responses((status = 200, description = "`{rev, warnings}`", body = Object), (status = 409, description = "stale revision"), (status = 422, description = "`{errors}`"), (status = 428, description = "restart confirmation or If-Match needed"), (status = 503, description = "apply failed; `{step, message}` or `{degraded}`")))]
 async fn put(

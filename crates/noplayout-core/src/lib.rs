@@ -30,6 +30,7 @@ pub mod show;
 pub mod supervisor;
 pub mod testpattern;
 pub mod time;
+pub mod token;
 
 /// Default HTTP port (IDEA §4.2: web output port, default 8686).
 pub const DEFAULT_PORT: u16 = 8686;

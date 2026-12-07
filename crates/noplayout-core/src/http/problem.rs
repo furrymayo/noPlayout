@@ -40,6 +40,11 @@ pub mod wording {
     pub const SETTINGS_UNAVAILABLE: &str = "Settings aren't available. Try again.";
     pub const SINCE_NOT_A_NUMBER: &str = "The since parameter must be a revision number."; // WORDING: Usopp to confirm
     pub const TOO_MANY_EVENT_SOCKETS: &str = "Too many event connections. Close one and try again."; // WORDING: Usopp to confirm
+    /// `POST /api/v1/token/rotate` without the current launch token from this computer.
+    pub const TOKEN_REQUIRED: &str =
+        "Changing the access key needs the current key, from this computer."; // WORDING: Usopp to confirm
+    pub const TOKEN_FIXED: &str = "The access key is set by the test harness for this run."; // WORDING: Usopp to confirm
+    pub const TOKEN_NOT_ROTATED: &str = "The access key couldn't be saved, so it didn't change."; // WORDING: Usopp to confirm
 }
 
 /// Boxed so a `Result<_, ApiProblem>` stays small on every handler path (clippy

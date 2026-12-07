@@ -72,6 +72,7 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(shows_save_as))
         .routes(routes!(shows_rename))
         .routes(routes!(restore_get, restore_post))
+        .routes(routes!(token_rotate))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer_body));
     rest.merge(import).with_state(state)
@@ -416,8 +417,9 @@ pub async fn health(State(state): State<Arc<ApiState>>) -> Json<Value> {
     responses((status = 200, body = crate::diagnostics::Bundle)))]
 pub async fn diagnostics(State(state): State<Arc<ApiState>>) -> Json<crate::diagnostics::Bundle> {
     let settings = state.settings.get().map(|h| h.snapshot());
+    let launch = state.token.current();
     let mut secrets: Vec<&str> = vec![];
-    if let Some(t) = state.ui_token.as_deref() {
+    if let Some(t) = launch.as_deref() {
         secrets.push(t);
     }
     if let Some(t) = settings
@@ -1179,6 +1181,40 @@ pub async fn shows_rename(
     let NameBody { name } = parse_body(&body(b)?)?;
     let change = playout(&state)?.rename_show(&name).await?;
     Ok(Json(serde_json::to_value(change).unwrap_or(Value::Null)))
+}
+
+// ---- launch token (ADR 0136 §2, D-054 a) ----
+
+/// Rotate the launch token: loopback peers presenting the current token only (the Origin/Host
+/// gate applies as to every state-changing POST). The new token is written to `engine.token`
+/// first, the gate switches to it at once (the old one is refused from this response on), and it
+/// is returned here once: `{token}`. Rotations serialize. Every controller needs the new token.
+#[utoipa::path(post, path = "/api/v1/token/rotate", tag = "token",
+    responses((status = 200, description = "`{token}`, the new launch token", body = Object),
+        (status = 403, description = "not loopback, or not the current token", body = ApiProblem),
+        (status = 409, description = "the token comes from the environment and cannot be rotated", body = ApiProblem),
+        (status = 500, body = ApiProblem)))]
+pub async fn token_rotate(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult<Json<Value>> {
+    if let Err((status, _)) = super::authorize(&state, peer, &headers) {
+        return Err(ApiProblem::new(status, wording::TOKEN_REQUIRED));
+    }
+    match state.token.rotate().await {
+        Ok(token) => Ok(Json(json!({"token": token}))),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+            Err(ApiProblem::conflict(wording::TOKEN_FIXED))
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "the launch token could not be rotated");
+            Err(ApiProblem::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                wording::TOKEN_NOT_ROTATED,
+            ))
+        }
+    }
 }
 
 // ---- restore (ADR 0122 §5) ----

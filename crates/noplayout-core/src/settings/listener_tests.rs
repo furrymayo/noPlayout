@@ -155,8 +155,9 @@ fn lan_gate_accepts_private_loopback_link_local_not_public_or_unspecified() {
 /// its own launch-token check, so the access token alone still cannot open it.
 #[tokio::test]
 async fn launch_token_from_loopback_satisfies_the_access_token_gate_for_app_and_monitor_ws() {
-    let (mut server, publisher) =
-        crate::http::RebindableServer::with_ui_token(Some("launch-only".into()));
+    let (mut server, publisher) = crate::http::RebindableServer::with_token(
+        crate::token::LaunchToken::fixed(Some("launch-only".into())),
+    );
     let config = Server {
         port: free_port().await,
         scope: Scope::Localhost,
@@ -167,7 +168,7 @@ async fn launch_token_from_loopback_satisfies_the_access_token_gate_for_app_and_
     let state = std::sync::Arc::new(crate::http::ApiState {
         health: crate::health::HealthState::new(),
         library: None,
-        ui_token: Some("launch-only".into()),
+        token: crate::token::LaunchToken::fixed(Some("launch-only".into())),
         shutdown: std::sync::Arc::new(tokio::sync::Notify::new()),
         hostbus: None,
         host_dir: None,
@@ -238,7 +239,7 @@ async fn optional_access_token_covers_user_routes_but_does_not_replace_internal_
     let state = std::sync::Arc::new(crate::http::ApiState {
         health: crate::health::HealthState::new(),
         library: None,
-        ui_token: Some("launch-only".into()),
+        token: crate::token::LaunchToken::fixed(Some("launch-only".into())),
         shutdown: std::sync::Arc::new(tokio::sync::Notify::new()),
         hostbus: None,
         host_dir: None,

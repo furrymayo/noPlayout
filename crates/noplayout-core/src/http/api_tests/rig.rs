@@ -139,7 +139,7 @@ impl HttpRig {
         let state = Arc::new(ApiState {
             health: rig.health.clone(),
             library: library.clone(),
-            ui_token: Some("launch_token_111".into()),
+            token: crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
             hostbus: Some(rig.bus.clone()),
             listener: Some(listener_rx),
             data: Some(rig.dir.clone()),

@@ -178,9 +178,6 @@ const SAVE_FAILED: &str = "The new settings worked but couldn't be saved, so noP
 const DIR_WARNING: &str = "Settings applied. The disk didn't confirm the save: after a power cut the previous settings may come back. noPlayout keeps retrying.";
 const LAST_GOOD_WARNING: &str = "Settings applied. The backup copy (last good settings) couldn't be updated; noPlayout tries again next time.";
 const RESTART_CONFIRMATION: &str = "Applying restarts the renderer: its outputs go blank briefly, then the graphics come back on their current step.";
-/// `{n}` is the channel slot. TODO(M4-F1): wording goes to Usopp (franky); keep it in this one place.
-pub(crate) const REMOVE_ONAIR_CONFIRMATION: &str =
-    "Channel {n} has graphics on air. Removing it takes them off air.";
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Pending {
@@ -643,36 +640,26 @@ impl<R: SettingsResources> Actor<R> {
             }
         }
     }
-    /// Steps that take graphics off air need the operator's confirmation (428 with
-    /// `restartNeeded`; UI.md §4): a restart of an on-air channel, and the removal of one
-    /// (R1-9). `confirmRestart=1` covers both.
+    /// A format/mode restart of a channel with graphics on air needs the operator's
+    /// confirmation (428 with `restartNeeded`, `confirmRestart=1`; UI.md §4). Removing such a
+    /// channel does not (D-054 (b), 2026-12-07, superseding R1-9): the operator's action is
+    /// immediate, as TAKE and CLEAR are.
     fn confirmation_needed(&self, steps: &[Step]) -> Option<Problem> {
-        let running = self.resources.running();
-        let mut affected = Vec::new();
-        let mut detail: Option<String> = None;
-        for step in steps {
-            let (id, name, action) = match step {
-                Step::ChannelRestart(c) => (&c.id, c.name.as_str(), "restart"),
-                Step::ChannelRemove(id) => (
-                    id,
-                    running.channels.get(id).map_or("", |c| c.name.as_str()),
-                    "remove",
-                ),
-                _ => continue,
-            };
-            let onair = self.resources.onair_count(id);
-            if onair == 0 {
-                continue;
-            }
-            if action == "remove" && detail.is_none() {
-                detail = Some(REMOVE_ONAIR_CONFIRMATION.replace("{n}", id));
-            }
-            affected.push(json!({"channel": id, "name": name, "onAir": onair}));
-        }
+        let affected: Vec<Value> = steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::ChannelRestart(c) => Some(c),
+                _ => None,
+            })
+            .filter_map(|c| {
+                let onair = self.resources.onair_count(&c.id);
+                (onair > 0).then(|| json!({"channel": c.id, "name": c.name, "onAir": onair}))
+            })
+            .collect();
         (!affected.is_empty()).then(|| {
             Problem::new(
                 428,
-                detail.unwrap_or_else(|| RESTART_CONFIRMATION.into()),
+                RESTART_CONFIRMATION,
                 json!({"restartNeeded": affected}),
             )
         })
