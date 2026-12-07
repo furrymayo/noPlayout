@@ -71,6 +71,10 @@ The UI needs one place that turns a `KeyboardEvent` into one of those meanings.
 - The shell notifies inline editors through `lib/field-keys.ts` before its consumed
   Enter/Escape blurs the field. This lets Enter save and Escape cancel without adding
   another transport listener or relying on a bubbled event that no longer arrives.
+- Rundown duplicate/undo/redo shortcuts are screen-scoped editing commands, not
+  transport bindings. The mounted rundown handles only unconsumed edit chords on the
+  window so a Take-ID-only operator need not click into the list first; fields, modals,
+  repeat events and shell-consumed chords are excluded.
 - Mounted screen tests exercise the actual shell resolver/dispatcher: one Esc leaves a
   modal field, the next closes the modal, no Esc also OUTs; Ctrl+Enter reaches U2's
   pending-data hook while typing and is blocked by a modal. Custom modal tests cover

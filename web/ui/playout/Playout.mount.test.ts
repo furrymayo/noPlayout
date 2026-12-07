@@ -128,6 +128,22 @@ describe('Playout integration', () => {
     store.generation += 1; flushSync(); await settle();
     expect(document.body.textContent).not.toContain('Typed 1'); expect(view.lastTaken).toBeNull();
   });
+  it('Ctrl+D duplicates the selected item even when Take ID keys left focus on the page', async () => {
+    const edits: unknown[] = [];
+    const normal = responder;
+    responder = async (url, init) => {
+      if (url.endsWith('/edits')) {
+        edits.push(JSON.parse(String(init?.body)));
+        return json({ revision: 2, kind: 'noop', affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false, takeIdRemap: [] });
+      }
+      return normal(url, init);
+    };
+    show(); await settle(); (document.activeElement as HTMLElement)?.blur();
+    key('KeyD', 'd', { ctrlKey: true }); await settle();
+    expect(edits).toEqual([{ op: 'duplicate', itemId: 'old' }]);
+    (document.querySelector('[data-testid="rundown-add"]') as HTMLButtonElement).click(); flushSync(); await settle();
+    key('KeyD', 'd', { ctrlKey: true }); await settle(); expect(edits).toHaveLength(1);
+  });
   it('Escape in an inline Take ID editor cancels rather than committing on blur', async () => {
     show(); await settle();
     (document.querySelector('[data-testid="row-takeid"]') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); flushSync();

@@ -9,7 +9,7 @@
   import { isFieldElement } from '../../lib/hotkeys.ts';
   import { channelName, store } from '../../lib/store.svelte.ts';
   import type { ItemId, RenumberScope, RundownItem } from '../../lib/types.ts';
-  import { openDialog, toast } from '../../lib/ui.svelte.ts';
+  import { modalOpen, openDialog, toast } from '../../lib/ui.svelte.ts';
   import { shell as S } from '../../wording/shell.ts';
   import { itemLabel, onAirPlaces, playout as W } from '../../wording/playout.ts';
   import { cueItem, edit, redo, undo } from '../actions.ts';
@@ -242,7 +242,7 @@
 
   /** Ctrl+D duplicate, Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo, while no field has focus. */
   function onKeydown(e: KeyboardEvent) {
-    if (isFieldElement(e.target as Element) || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.defaultPrevented || e.repeat || modalOpen() || isFieldElement(e.target as Element) || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const code = e.code;
     if (code === 'KeyD' && !e.shiftKey && selectedId) {
       e.preventDefault();
@@ -294,6 +294,8 @@
   }
 </script>
 
+<!-- Editing shortcuts only; transport remains the shell's single capturing listener. -->
+<svelte:window onkeydown={onKeydown} />
 <div class="rundown" data-testid="rundown">
   <div class="head">
     <span class="label">{W.RUNDOWN}</span>
@@ -311,7 +313,7 @@
       <button type="button" onclick={onadd}>{W.EMPTY_ADD}</button>
     </div>
   {:else}
-    <div class="list" role="listbox" aria-label={W.RUNDOWN} tabindex="0" bind:this={panel} onkeydown={onKeydown}>
+    <div class="list" role="listbox" aria-label={W.RUNDOWN} tabindex="0" bind:this={panel}>
       {#each rows as row (row.kind + ':' + row.id)}
         {#if row.kind === 'group'}
           <div
