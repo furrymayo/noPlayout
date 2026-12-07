@@ -7,11 +7,12 @@
   // air) with inline payload forms and a pin toggle each; ⋯ → "Reset to the graphic's
   // defaults"; the missing-graphic state. Typing echoes at once, `PATCH …/data` goes 100 ms
   // after the last keystroke per field, and a remote change to a focused field waits for blur.
+  import { onDestroy, untrack } from 'svelte';
   import { ApiError, call } from '../../lib/api.ts';
   import { registerShellAction, shellActions } from '../../lib/actions.svelte.ts';
   import { applyChange, channelName, store } from '../../lib/store.svelte.ts';
   import type { ActionsResponse, Change, OgrafAction, RundownItem } from '../../lib/types.ts';
-  import { openDialog, toast } from '../../lib/ui.svelte.ts';
+  import { openDialog, toast, ui } from '../../lib/ui.svelte.ts';
   import { data as W } from '../../wording/data.ts';
   import ActionForm from '../strip/ActionForm.svelte';
   import { actionName, hasPayload } from '../strip/strip.ts';
@@ -39,31 +40,44 @@
   let focused = $state<string | null>(null);
   let held: Record<string, unknown> | null = null;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const staged = new Set<string>();
+  let previousData: Record<string, unknown> = {};
+
+  function cancelEdits() {
+    for (const t of timers.values()) clearTimeout(t);
+    timers.clear();
+    staged.clear();
+  }
+  onDestroy(cancelEdits);
 
   $effect(() => {
     const item = model?.item ?? null;
-    if (!item) {
-      itemId = null;
-      values = {};
-      errors = {};
-      return;
-    }
-    if (item.id !== itemId) {
-      itemId = item.id;
-      values = structuredClone($state.snapshot(item.data)) as Record<string, unknown>;
-      errors = {};
-      held = null;
-      for (const t of timers.values()) clearTimeout(t);
-      timers.clear();
-      return;
-    }
-    // Same item, new data from the engine: take every key but the focused one.
-    const data = $state.snapshot(item.data) as Record<string, unknown>;
-    const next: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(data)) next[k] = k === focused ? values[k] : v;
-    if (focused && !(focused in data)) next[focused] = values[focused];
-    if (focused) held = data;
-    values = next;
+    const data = item ? structuredClone($state.snapshot(item.data)) as Record<string, unknown> : {};
+    // Track authoritative data only, never the local echo or focus; otherwise reading and
+    // replacing `values` retriggers this effect indefinitely as soon as a field has focus.
+    untrack(() => {
+      if ((item?.id ?? null) !== itemId) {
+        cancelEdits();
+        itemId = item?.id ?? null;
+        values = data;
+        errors = {};
+        held = null;
+        focused = null;
+        openAction = null;
+        menuOpen = false;
+      } else {
+        const next = { ...data };
+        for (const key of new Set([...Object.keys(values), ...Object.keys(data)])) {
+          const changed = JSON.stringify(data[key]) !== JSON.stringify(previousData[key]);
+          if (key === focused) {
+            next[key] = values[key];
+            if (changed) held = data;
+          } else if (staged.has(key)) next[key] = values[key];
+        }
+        values = next;
+      }
+      previousData = data;
+    });
   });
 
   function onFocusKey(key: string) {
@@ -71,8 +85,9 @@
   }
   function onBlurKey(key: string) {
     if (focused === key) focused = null;
-    if (held && key in held) {
-      values[key] = held[key];
+    if (held) {
+      if (key in held) values[key] = held[key];
+      else delete values[key];
       held = null;
     }
   }
@@ -81,14 +96,16 @@
     const item = model?.item;
     if (!item) return;
     const field = fields.find((f) => f.key === key);
+    const t = timers.get(key);
+    if (t) clearTimeout(t);
+    timers.delete(key);
     const err = field ? validate(field, value) : null;
+    staged.add(key);
     if (err) {
       errors[key] = err;
       return;
     }
     delete errors[key];
-    const t = timers.get(key);
-    if (t) clearTimeout(t);
     timers.set(
       key,
       setTimeout(() => {
@@ -102,8 +119,10 @@
     try {
       const r = await call<Change>('itemPatchData', { params: { itemId: id }, body: { [key]: value === undefined ? null : value } });
       applyChange(r.body);
+      if (itemId === id && !timers.has(key) && JSON.stringify(values[key]) === JSON.stringify(value)) staged.delete(key);
     } catch (e) {
       if (e instanceof ApiError) {
+        if (itemId !== id) return;
         const fieldErr = e.errors.find((x) => fieldForPointer(x.path) === key);
         if (fieldErr) errors[key] = fieldErr.message;
         else if (e.kind !== 'busy') toast(e.title, { tone: 'error' });
@@ -207,7 +226,7 @@
   let root = $state<HTMLElement | null>(null);
   $effect(() => {
     const onKeydown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && root && e.target instanceof Node && root.contains(e.target)) {
+      if (!e.defaultPrevented && !e.repeat && !ui.dialogs.length && !document.querySelector('[role="dialog"]') && e.key === 'Enter' && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && root && e.target instanceof Node && root.contains(e.target)) {
         e.preventDefault();
         void updateNow();
       }
@@ -270,8 +289,8 @@
         </div>
       {:else if manifest?.state === 'failed'}
         <div class="missing-note">{manifest.title}</div>
-      {:else if schema}
-        <SchemaForm {fields} bind:values {errors} {onChange} {onFocusKey} {onBlurKey} />
+      {:else if manifest?.state === 'ready'}
+        {#if schema}<SchemaForm {fields} bind:values {errors} {onChange} {onFocusKey} {onBlurKey} />{/if}
         {#if actions.length}
           <div class="actions" data-testid="actions">
             <div class="label">{W.ACTIONS}</div>

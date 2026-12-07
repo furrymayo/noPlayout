@@ -40,7 +40,10 @@
     const r = parseNumber(text, field.kind === 'integer' ? 'integer' : 'number');
     if (r.error) {
       localError = r.error;
-      rawFor = value;
+      rawFor = text;
+      // Propagate invalid raw input too: the parent must cancel an older queued PATCH,
+      // and action-form validation must not send the previous valid number.
+      onInput(text);
       return;
     }
     localError = null;
