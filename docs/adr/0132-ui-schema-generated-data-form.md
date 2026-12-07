@@ -141,3 +141,39 @@ status with integrated routes; R15 cleans up a cancelled file picker on the next
 when a webview omits `cancel`. S9 centralizes the unchanged NDI Tools link label. Regression
 tests first failed on the missing row identity, L2 default, picker cleanup, stale status and
 wording inventory, then passed. No dependency or timing-path changes.
+
+### Slice B re-review — ordered transport and non-disruptive reload
+
+The shared `actions.sendTransport` promise chain owns every Playout transport/cue send:
+keys, Take ID entry/shortcuts, rundown clicks, post-add cues, transport buttons and strip
+OUT. Its unit of work includes the data flush AND the following TAKE; later actions cannot
+overtake a flush. Separate TAKE presses still produce separate sends. During an unanswered
+Take ID cue, keyboard and button TAKE/TAKE & ADVANCE instead share one replaceable slot,
+reserved on the chain at the first press. Cue failure drops that slot. A later OUT/cue can
+retire entry feedback but cannot erase an earlier queued TAKE. Waiting sends are bound to
+the engine generation and show; a new process/show starts an independent chain. This is UI
+request ordering only, not a change to the engine or renderer timing path.
+
+Library reload/import retires missing/failed/loading manifest entries and all in-flight
+request identities, while ready manifests remain rendered. Ready entries refresh in the
+background without a loading transition; a refused refresh retains the last ready value.
+Only the latest request identity can replace it. Engine-generation changes still invalidate
+every entry. The rundown manifest cache refreshes its ready entries too.
+
+An acknowledged arrow cue stops supplying the arrow origin on any later selection change;
+if selection moved elsewhere before the answer, the answer retires that origin immediately.
+The selected-id/channel following trackers reset with the engine generation. Local group
+expansion overrides are removed when their groups disappear or become expanded in the show.
+Unanswered Adds reserve their default layer on their channel until the edit succeeds or
+fails; process reset clears reservations. With only L1 occupied, two fast Adds choose L2/L3.
+The existing all-layers-used fallback remains L1.
+
+Verification: `Playout.regression.test.ts` and `Playout.data-regression.test.ts` adopt Claude's
+B1–B11 re-review probes. All seven findings were reproduced RED before their fixes. B3,
+B4b, B5 and B6 remain passing controls. B6's original null-tag assertion is corrected:
+the still-selected off-air item is PVW, as `rundownRows` has always derived. The prior fast
+arrow test now requires only the first cue before its held answer, then both cue ids in
+press order afterward; no press is dropped. Additional tests cover mixed click/key wire
+order, queued TAKE then OUT, remote selection before cue acknowledgement, exact free-layer
+choices, and manifest background refresh/failure/retired-response handling. No dependency,
+wording, layout, native acceptance or timing-path change is implied.

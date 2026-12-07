@@ -17,4 +17,6 @@ Design decision for Usopp (D13, DECISION(franky)): OGraf v1 supplies no default 
 `+ Add` now targets the lowest layer in 1..20 that no other rundown item on the currently
 shown channel uses, falling back to L1 when all 20 are used. Other channels do not reserve
 layers. This is a default only: the existing Target dialog still edits it. No new visible
-wording or layout is introduced by the rule.
+wording or layout is introduced by the rule. Unanswered Adds also reserve their chosen
+layer on that channel until the edit answers (success or failure); an engine restart clears
+these reservations. With only L1 occupied, two fast Adds therefore default to L2 and L3.

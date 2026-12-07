@@ -12,7 +12,7 @@
   import { modalOpen, openDialog, toast } from '../../lib/ui.svelte.ts';
   import { shell as S } from '../../wording/shell.ts';
   import { itemLabel, onAirPlaces, playout as W } from '../../wording/playout.ts';
-  import { cueItem, edit, redo, undo } from '../actions.ts';
+  import { cueItem, edit, redo, sendTransport, undo } from '../actions.ts';
   import { ensureManifest } from '../library/library.svelte.ts';
   import type { GroupRow, ItemRow, Row } from './derive.ts';
   import { type DropMark, markFor, moveFor } from './drag.ts';
@@ -344,7 +344,7 @@
               editValue={editing?.id === row.id ? editing.value : null}
               conflict={editing?.id === row.id ? conflict : null}
               dropMark={dropMark?.rowId === row.id ? dropMark.where : null}
-              onselect={() => void cueItem(row.id)}
+              onselect={() => void sendTransport(() => cueItem(row.id))}
               onmenu={(x, y) => openMenu('item', row.id, x, y)}
               oneditTakeId={() => startEdit(row.id, 'takeId')}
               oncommitName={(name) => void commitName(row.id, name)}

@@ -5,7 +5,7 @@
 
 import { ApiError, type ApiResponse, behaviourFor, call } from '../lib/api.ts';
 import { hooks } from '../lib/session.svelte.ts';
-import { applyChange } from '../lib/store.svelte.ts';
+import { applyChange, store } from '../lib/store.svelte.ts';
 import type {
   ActionsResponse,
   Change,
@@ -47,6 +47,27 @@ async function run<T>(req: () => Promise<ApiResponse<T>>): Promise<T | null> {
     report(e);
     return null;
   }
+}
+
+// One wire-order chain shared by keys, rundown clicks and strip/transport clicks.
+// Enqueue the entire data flush + TAKE, never just the eventual POST. A retired
+// process/show cannot send waiting actions into its replacement.
+let transportTail: Promise<unknown> | null = null;
+let transportGeneration = -1;
+let transportShow: string | undefined;
+export function sendTransport<T>(send: () => Promise<T>): Promise<T | undefined> {
+  const generation = store.generation;
+  const show = store.document?.id;
+  if (generation !== transportGeneration || show !== transportShow) {
+    transportGeneration = generation;
+    transportShow = show;
+    transportTail = null;
+  }
+  const run = async () => generation === store.generation && show === store.document?.id ? send() : undefined;
+  const result = (transportTail ? transportTail.then(run) : run()).catch((error: unknown) => { report(error); return undefined; });
+  transportTail = result;
+  void result.then(() => { if (transportTail === result) transportTail = null; });
+  return result;
 }
 
 export function cueItem(itemId: ItemId): Promise<CueResponse | null> {

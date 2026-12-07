@@ -4,7 +4,7 @@
 // (picker open, after an import, Playout mount), never polled.
 
 import { ApiError, call } from '../../lib/api.ts';
-import { forget } from '../data/manifests.svelte.ts';
+import { reloadManifests } from '../data/manifests.svelte.ts';
 import type {
   AssignmentRule,
   ChannelId,
@@ -45,7 +45,8 @@ export async function loadLibrary(): Promise<void> {
   generation += 1;
   missing.clear();
   inFlight.clear();
-  forget();
+  reloadManifests();
+  for (const id of Object.keys(library.manifests)) void ensureManifest(id, true);
   library.loading = true;
   try {
     const r = await call<LibraryList>('libraryList');
@@ -59,8 +60,8 @@ const inFlight = new Map<GraphicId, Promise<void>>();
 const missing = new Set<GraphicId>();
 
 /** Read a graphic's manifest once; a missing graphic (404) is simply not in `manifests`. */
-export function ensureManifest(id: GraphicId): Promise<void> {
-  if (library.manifests[id] || missing.has(id)) return Promise.resolve();
+export function ensureManifest(id: GraphicId, refresh = false): Promise<void> {
+  if ((!refresh && library.manifests[id]) || missing.has(id)) return Promise.resolve();
   const running = inFlight.get(id);
   if (running) return running;
   const current = generation;

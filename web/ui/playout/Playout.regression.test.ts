@@ -62,6 +62,92 @@ beforeEach(() => {
 });
 afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetApi(); resetUi(); vi.restoreAllMocks(); });
 
+// Adopted from Claude review-r3/uifix-b-probes/zz-b-playout.mount.test.ts.
+describe('slice B re-review Playout probes', () => {
+  it.each(['take', 'take-and-advance'])('B4 pending Take ID cue has one queued slot shared by Space and %s click', async (button) => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); enter12(); key('Space', ' ');
+    (document.querySelector(`[data-testid="key-${button}"]`) as HTMLButtonElement).click(); await settle();
+    expect(posts('/take')).toHaveLength(0); expect(posts('/take-and-advance')).toHaveLength(0);
+    resolve(json({})); await settle(); await settle();
+    expect(posts(button === 'take' ? '/take' : '/take-and-advance')).toHaveLength(1);
+    expect(posts('/take').length + posts('/take-and-advance').length).toBe(1);
+  });
+  it('B4 ordered cue, queued TAKE, OUT does not erase the earlier TAKE', async () => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); enter12(); key('Space', ' '); key('Escape', 'Escape'); await settle();
+    expect(posts('/out')).toHaveLength(0);
+    resolve(json({})); await settle(); await settle();
+    expect(requests.filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual(['cue', 'take', 'out']);
+  });
+  it('B4b refused cue drops the shared queued TAKE, shows failure and leaves an empty zone', async () => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); enter12(); key('Space', ' ');
+    resolve(json({ title: 'Channel 1 is not running.', kind: 'conflict' }, 409)); await settle(); await settle();
+    expect(posts('/take')).toHaveLength(0); expect(ui.toasts.some((t) => t.text === 'Channel 1 is not running.')).toBe(true);
+    expect(document.querySelector('[data-testid="takeid-status"]')?.textContent?.trim()).toBe('Type a number');
+  });
+  it('B6 memoised rows follow tally and on-air step changes', async () => {
+    show(); await settle(); await settle();
+    const row = (id: string) => document.querySelector(`[data-item-id="${id}"]`)!;
+    applyFrame({ epoch: 'e1', rev: 2, kind: 'tally', payload: { items: [{ itemId: 'l3', takeId: 12, name: 'l3', onAir: [], cued: [{ channel: '1', layer: 3 }] }], selected: 'bug' } }); flushSync();
+    expect(row('l3').querySelector('[data-testid="row-tag"]')).not.toBeNull();
+    applyFrame({ epoch: 'e1', rev: 3, kind: 'tally', payload: { items: [{ itemId: 'bug', takeId: 10, name: 'bug', onAir: [{ channel: '1', layer: 1 }], cued: [] }], selected: 'bug' } }); flushSync();
+    const before = row('bug').querySelector('[data-testid="row-meta"]')?.textContent;
+    applyFrame({ epoch: 'e1', rev: 4, kind: 'channels', payload: { channels: { '1': { renderer: 'active', onAir: [{ ...onAir(), step: 1 }] }, '2': { renderer: 'active', onAir: [] } } } }); flushSync();
+    expect(row('bug').querySelector('[data-testid="row-meta"]')?.textContent).not.toBe(before);
+    expect(row('l3').querySelector('[data-testid="row-tag"]')).toBeNull();
+    applyFrame({ epoch: 'e1', rev: 5, kind: 'channels', payload: { channels: { '1': { renderer: 'active', onAir: [] }, '2': { renderer: 'active', onAir: [] } } } }); flushSync();
+    applyFrame({ epoch: 'e1', rev: 6, kind: 'tally', payload: { items: [], selected: 'bug' } }); flushSync();
+    // Selection remains bug, so its off-air tag returns to PVW (derive.ts selected fallback).
+    expect(row('bug').querySelector('[data-testid="row-tag"]')?.textContent?.trim()).toBe('PVW');
+  });
+  it('B7 after an acknowledged cue, a remote selection is the next arrow origin', async () => {
+    show(); await settle(); requests.length = 0; key('ArrowDown'); await settle();
+    applyFrame({ epoch: 'e1', rev: 2, kind: 'tally', payload: { items: [], selected: 'card' } }); flushSync(); await settle();
+    key('ArrowUp'); await settle();
+    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'l3']);
+  });
+  it('B7 a remote selection before the cue answer also retires the requested origin', async () => {
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.endsWith('/items/l3/cue') && !resolve ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); key('ArrowDown');
+    applyFrame({ epoch: 'e1', rev: 2, kind: 'tally', payload: { items: [], selected: 'card' } }); flushSync();
+    resolve(json({})); await settle(); key('ArrowUp'); await settle();
+    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'l3']);
+  });
+  it('B9 generation reset follows the unchanged selected item/channel pair again', async () => {
+    store.document!.items[1]!.target.channelId = '2'; store.playout!.selected = 'l3';
+    show(); await settle(); expect(view.channel).toBe('2');
+    store.generation++; store.document = JSON.parse(JSON.stringify(store.document!)); store.playout = { ...snapshot(), selected: 'l3' }; flushSync(); await settle();
+    expect(view.channel).toBe('2');
+  });
+  it('B10 remote group expansion drops the local override before the first collapse click', async () => {
+    store.document!.groups = [{ id: 'half', name: 'Half', collapsed: true }]; store.document!.items[1]!.groupId = 'half';
+    show(); await settle(); store.playout!.selected = 'l3'; flushSync(); await settle();
+    store.document = { ...JSON.parse(JSON.stringify(store.document!)), groups: [{ id: 'half', name: 'Half', collapsed: false }] }; flushSync(); requests.length = 0;
+    (document.querySelector('[data-testid="rundown-group"]') as HTMLElement).click(); await settle();
+    expect(posts('/edits')).toHaveLength(1); expect(posts('/edits')[0]?.body).toEqual({ op: 'collapseGroup', groupId: 'half', collapsed: true });
+  });
+  it.each([false, true])('B11 two unanswered Adds reserve different free layers (only L1 occupied=%s)', async (onlyL1) => {
+    if (onlyL1) store.document!.items = [store.document!.items[0]!];
+    let resolve!: (r: Response) => void; const normal = responder;
+    responder = async (url, init) => url.endsWith('/edits') && !resolve ? new Promise((r) => { resolve = r; }) : normal(url, init);
+    show(); await settle(); await settle();
+    for (let i = 0; i < 2; i++) {
+      (document.querySelector('[data-testid="rundown-add"]') as HTMLButtonElement).click(); flushSync();
+      (document.querySelector('[data-testid="picker-card"]') as HTMLElement).click(); flushSync();
+      (document.querySelector('[data-testid="picker-add"]') as HTMLButtonElement).click(); await settle();
+    }
+    const layers = posts('/edits').map((r) => (r.body.items as { target: { layer: number } }[])[0]!.target.layer);
+    resolve(json({ revision: 2, affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false, takeIdRemap: [] })); await settle();
+    expect(layers).toEqual(onlyL1 ? [2, 3] : [2, 5]);
+  });
+});
+
 describe('Playout review regressions', () => {
   it.each([false, true])('P1 Enter leaves digits and queues transport until cue acknowledgement (advance=%s)', async (shiftKey) => {
     let resolve!: (r: Response) => void; const normal = responder;
@@ -100,7 +186,10 @@ describe('Playout review regressions', () => {
     let finish!: (r: Response) => void; const normal = responder;
     responder = async (url, init) => url.endsWith('/items/l3/cue') ? new Promise((r) => { finish = r; }) : normal(url, init);
     show(); await settle(); key('ArrowDown'); key('ArrowDown'); await settle();
-    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'card']); finish(json({})); await settle();
+    // Both presses are retained, but the shared wire-order chain waits for the first answer.
+    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3']);
+    finish(json({})); await settle();
+    expect(posts('/cue').map((r) => r.url.split('/').at(-2))).toEqual(['l3', 'card']);
   });
   it('P4 channels frames do not scroll, selection and group expansion do', async () => {
     const scroll = vi.fn();

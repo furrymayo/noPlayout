@@ -14,6 +14,7 @@
   import { recovery as R } from '../../wording/recovery.ts';
   import { strip as W } from '../../wording/strip.ts';
   import { untrack } from 'svelte';
+  import { sendTransport } from '../actions.ts';
   import { manifestFor, load, manifestCache } from '../data/manifests.svelte.ts';
   import { currentChannel } from '../monitors/channel.svelte.ts';
   import Chip from './Chip.svelte';
@@ -87,14 +88,15 @@
 
   async function out(chip: ChipModel) {
     if (!channel) return;
-    try {
-      const r = await call<ActionResponse>('rundownOut', {
-        body: { selector: { by: 'layer', channel, layer: chip.entry.layer } },
-      });
-      noteAccepted(r);
-    } catch (e) {
-      if (e instanceof ApiError && e.kind !== 'busy') toast(e.title, { tone: 'error' });
-    }
+    const selector = { by: 'layer' as const, channel, layer: chip.entry.layer };
+    await sendTransport(async () => {
+      try {
+        const r = await call<ActionResponse>('rundownOut', { body: { selector } });
+        noteAccepted(r);
+      } catch (e) {
+        if (e instanceof ApiError && e.kind !== 'busy') toast(e.title, { tone: 'error' });
+      }
+    });
   }
 
   async function action(chip: ChipModel, p: PinnedAction, payload: Record<string, unknown>) {

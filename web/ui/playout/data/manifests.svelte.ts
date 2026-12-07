@@ -31,23 +31,37 @@ export function forget(graphicId?: string): void {
   manifestCache.revision += 1;
 }
 
-export async function load(graphicId: string): Promise<void> {
+/** Reload/import retires failed and in-flight entries, but never hides a ready form. */
+export function reloadManifests(): void {
+  if (generation !== store.generation) { forget(); return; }
+  requests.clear();
+  const ready: string[] = [];
+  for (const [id, entry] of Object.entries(manifests)) {
+    if (entry.state === 'ready') ready.push(id);
+    else delete manifests[id];
+  }
+  manifestCache.revision += 1;
+  for (const id of ready) void load(id, true);
+}
+
+export async function load(graphicId: string, refresh = false): Promise<void> {
   const started = store.generation;
   if (generation !== started) {
     generation = started;
     for (const key of Object.keys(manifests)) delete manifests[key];
     requests.clear();
   }
-  if (manifests[graphicId] || requests.has(graphicId)) return;
+  if ((!refresh && manifests[graphicId]) || requests.has(graphicId)) return;
+  const ready = manifests[graphicId]?.state === 'ready';
   const request = {};
   requests.set(graphicId, request);
-  manifests[graphicId] = { state: 'loading' };
+  if (!ready) manifests[graphicId] = { state: 'loading' };
   const current = () => store.generation === started && requests.get(graphicId) === request;
   try {
     const response = await call<LibraryGraphic>('libraryGraphic', { params: { graphicId } });
     if (current()) manifests[graphicId] = { state: 'ready', manifest: response.body.manifest };
   } catch (error) {
-    if (!current()) return;
+    if (!current() || ready) return;
     if (error instanceof ApiError && error.kind === 'notFound') manifests[graphicId] = { state: 'missing' };
     else {
       delete manifests[graphicId];

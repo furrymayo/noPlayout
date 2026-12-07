@@ -97,9 +97,11 @@
   let pendingCue = $state<{ number: number; itemId: ItemId; accepted: boolean } | null>(null);
   let cueSerial = 0;
   let cueTimer: ReturnType<typeof setTimeout> | undefined;
-  let queuedTake: 'take' | 'takeAndAdvance' | null = null;
+  let queuedTake: { action: 'take' | 'takeAndAdvance' } | null = null;
   let requestedCue: ItemId | null = null;
+  let neighbourPending = false;
   let neighbourSerial = 0;
+  const addingLayers = new Set<{ channelId: ChannelId; layer: number }>();
   const zoneView = $derived(pendingCue
     ? { ...entry.view(entry.initial(), lookup), status: TW.CUEING(pendingCue.number) }
     : entry.view(zone, lookup));
@@ -115,7 +117,11 @@
     untrack(() => {
       cancelPendingCue();
       requestedCue = null;
+      neighbourPending = false;
       neighbourSerial += 1;
+      followedSelection = undefined;
+      followedChannel = undefined;
+      addingLayers.clear();
       expandedGroups = [];
       zone = entry.initial();
       picker = false;
@@ -133,6 +139,7 @@
   let followedSelection: ItemId | null | undefined;
   let followedChannel: ChannelId | null | undefined;
   $effect(() => {
+    void store.generation;
     const id = selectedId;
     const channel = selectionChannel;
     if (id === followedSelection && channel === followedChannel) return;
@@ -144,10 +151,17 @@
     const id = selectedId;
     // Only a cue moves the view; document replacements and deliberate collapse do not.
     untrack(() => {
-      if (id === requestedCue) requestedCue = null;
+      if (id === requestedCue || !neighbourPending) requestedCue = null;
       const item = doc?.items.find((i) => i.id === id);
       const group = doc?.groups.find((g) => g.id === item?.groupId);
       if (group?.collapsed && !expandedGroups.includes(group.id)) expandedGroups = [...expandedGroups, group.id];
+    });
+  });
+  $effect(() => {
+    const collapsed = new Set(doc?.groups.filter((g) => g.collapsed).map((g) => g.id));
+    untrack(() => {
+      const retained = expandedGroups.filter((id) => collapsed.has(id));
+      if (retained.length !== expandedGroups.length) expandedGroups = retained;
     });
   });
   $effect(() => {
@@ -227,17 +241,36 @@
     const showId = doc?.id;
     zone = entry.initial();
     pendingCue = { number: n, itemId: match.itemId, accepted: false };
-    const outcome = take ? await act.takeIdTake(n) : await act.takeIdCue(n);
-    if (serial !== cueSerial || store.document?.id !== showId) return;
-    const queued = queuedTake;
-    queuedTake = null;
-    if (outcome === 'unknown') zone = entry.unknownNumber(n);
-    else if (outcome === 'failed') zone = entry.initial();
-    if (outcome === 'ok' && !take) {
-      pendingCue = { number: n, itemId: match.itemId, accepted: true };
-      cueTimer = setTimeout(() => { pendingCue = null; zone = entry.initial(); }, 2000);
-      if (queued) void performTake(queued);
-    } else pendingCue = null;
+    const cue = pendingCue;
+    await act.sendTransport(async () => {
+      const outcome = take ? await act.takeIdTake(n) : await act.takeIdCue(n);
+      // Retiring the entry display must not erase a TAKE already pressed before OUT/cue.
+      cue.accepted = outcome === 'ok' && !take;
+      if (serial !== cueSerial || store.document?.id !== showId) return;
+      if (outcome === 'unknown') zone = entry.unknownNumber(n);
+      else if (outcome === 'failed') zone = entry.initial();
+      if (outcome === 'ok' && !take) {
+        pendingCue = cue;
+        cueTimer = setTimeout(() => { pendingCue = null; zone = entry.initial(); }, 2000);
+      } else {
+        queuedTake = null;
+        pendingCue = null;
+      }
+    });
+  }
+
+  function requestTake(action: 'take' | 'takeAndAdvance') {
+    if (pendingCue && !pendingCue.accepted) {
+      // One slot shared by keys and buttons, reserved in press order on the chain.
+      if (queuedTake) { queuedTake.action = action; return; }
+      const cue = pendingCue;
+      const slot = { action };
+      queuedTake = slot;
+      void act.sendTransport(async () => {
+        if (queuedTake === slot) queuedTake = null;
+        if (cue.accepted) await performTake(slot.action);
+      });
+    } else void act.sendTransport(() => performTake(action));
   }
 
   async function performTake(action: 'take' | 'takeAndAdvance') {
@@ -253,10 +286,15 @@
     const next = neighbour(rows, from, direction);
     if (!next || next === from) return;
     requestedCue = next;
+    neighbourPending = true;
+    const origin = selectedId;
     const serial = ++neighbourSerial;
     const generation = store.generation;
-    void act.cueItem(next).then((result) => {
-      if (!result && serial === neighbourSerial && generation === store.generation) requestedCue = null;
+    void act.sendTransport(() => act.cueItem(next)).then((result) => {
+      if (serial !== neighbourSerial || generation !== store.generation) return;
+      neighbourPending = false;
+      // Keep the fast-arrow origin only until tally catches up or moves elsewhere.
+      if (!result || selectedId === next || selectedId !== origin) requestedCue = null;
     });
   }
 
@@ -292,14 +330,11 @@
         const r = entry.space(zone);
         zone = r.state;
         if (r.effect.kind !== 'take') return;
-        if (pendingCue && !pendingCue.accepted) {
-          queuedTake = resolved.action;
-          return;
-        }
+        if (pendingCue && !pendingCue.accepted) { requestTake(resolved.action); return; }
         if (resolved.action === 'take') {
-          if (!model.take.disabled) void performTake('take');
+          if (!model.take.disabled) requestTake('take');
         } else if (!model.takeAndAdvance.disabled) {
-          void performTake('takeAndAdvance');
+          requestTake('takeAndAdvance');
         }
         return;
       }
@@ -309,18 +344,18 @@
         zone = r.state;
         if (r.effect.kind !== 'out') return;
         const s = selectorFor();
-        if (s && !model.out.disabled) void act.out(s);
+        if (s && !model.out.disabled) void act.sendTransport(() => act.out(s));
         return;
       }
       case 'nextStep': {
         if (zone.status === 'cued') zone = entry.initial();
         const s = selectorFor();
-        if (s && !model.nextStep.disabled) void act.nextStep(s);
+        if (s && !model.nextStep.disabled) void act.sendTransport(() => act.nextStep(s));
         return;
       }
       case 'clearAll':
         if (zone.status === 'cued') zone = entry.initial();
-        void act.clearAll();
+        void act.sendTransport(() => act.clearAll());
         return;
       case 'selectPrevious':
       case 'selectNext': {
@@ -339,15 +374,15 @@
   // ---- transport clicks ----
   function clearLayer() {
     const s = model.selected;
-    if (s) void act.clearLayer(s.target.channelId, s.target.layer);
+    if (s) void act.sendTransport(() => act.clearLayer(s.target.channelId, s.target.layer));
   }
   function nextStepClick() {
     const s = selectorFor();
-    if (s) void act.nextStep(s);
+    if (s) void act.sendTransport(() => act.nextStep(s));
   }
   function outClick() {
     const s = selectorFor();
-    if (s) void act.out(s);
+    if (s) void act.sendTransport(() => act.out(s));
   }
 
   // ---- add / import ----
@@ -363,17 +398,24 @@
     // DECISION(franky): OGraf has no default layer. Use the lowest unused rundown
     // layer on this channel (1..20), or L1 when all are used; wording inventory notes Usopp.
     const used = new Set(doc?.items.filter((i) => i.target.channelId === channelId).map((i) => i.target.layer));
+    for (const pending of addingLayers) if (pending.channelId === channelId) used.add(pending.layer);
     const layer = Array.from({ length: 20 }, (_, i) => i + 1).find((n) => !used.has(n)) ?? 1;
     const draft = draftFor(g, library.manifests[g.id], {
       channelId,
       layer,
       liveUpdate: settings?.ui.newItemsLiveUpdates ?? true,
     });
-    const change = await act.edit({ op: 'add', items: [draft], position: addPosition(), rule: settings?.ui.newItemTakeId ?? 'nextFreeAfterAbove' });
-    const id = change?.insertedItems[0];
-    if (!id) return null;
-    void act.cueItem(id);
-    return store.document?.items.find((i) => i.id === id)?.takeId ?? null;
+    const reservation = { channelId, layer };
+    addingLayers.add(reservation);
+    try {
+      const change = await act.edit({ op: 'add', items: [draft], position: addPosition(), rule: settings?.ui.newItemTakeId ?? 'nextFreeAfterAbove' });
+      const id = change?.insertedItems[0];
+      if (!id) return null;
+      void act.sendTransport(() => act.cueItem(id));
+      return store.document?.items.find((i) => i.id === id)?.takeId ?? null;
+    } finally {
+      addingLayers.delete(reservation);
+    }
   }
 
   async function onPick(g: GraphicEntry) {
@@ -450,12 +492,12 @@
     {model}
     zone={zoneView}
     {typing}
-    ontake={() => void performTake('take')}
+    ontake={() => requestTake('take')}
     onnextstep={nextStepClick}
-    ontakeandadvance={() => void performTake('takeAndAdvance')}
+    ontakeandadvance={() => requestTake('takeAndAdvance')}
     onout={outClick}
     onclearlayer={clearLayer}
-    onclearall={() => void act.clearAll()}
+    onclearall={() => void act.sendTransport(() => act.clearAll())}
   />
 </div>
 

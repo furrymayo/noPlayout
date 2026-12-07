@@ -11,7 +11,7 @@ import type { Change, OgrafManifest, PlayoutSnapshot, Show } from '../lib/types.
 import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
 import { dispatchKey } from '../shell/keys.ts';
 import { forget } from './data/manifests.svelte.ts';
-import { resetLibrary } from './library/library.svelte.ts';
+import { loadLibrary, resetLibrary } from './library/library.svelte.ts';
 import PlayoutWorkspace from './PlayoutWorkspace.svelte';
 import { resetView } from './view.svelte.ts';
 const manifest: OgrafManifest = { id: 'g', name: 'Graphic', stepCount: 1,
@@ -57,6 +57,64 @@ beforeEach(() => {
   }) });
 });
 afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetApi(); resetUi(); });
+
+// Adopted from Claude review-r3/uifix-b-probes/zz-b-workspace.test.ts.
+// Keep the real capturing listener, mounted workspace and held PATCH from B1/B2/B8.
+describe('slice B re-review workspace probes', () => {
+  function press(code: string, k = code) {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code, key: k, bubbles: true, cancelable: true })); flushSync();
+  }
+  it.each([
+    ['B1', 'ArrowDown', '/cue'], ['B2', 'Escape', '/out'],
+  ])('%s TAKE holds the later %s behind its data flush', async (_probe, code, suffix) => {
+    let resolve!: (r: Response) => void; patchResponse = () => new Promise((r) => { resolve = r; });
+    show(); await settle(); await settle(); type(); field().blur(); flushSync(); shellActions.focusRundown?.(); flushSync();
+    press('Space', ' '); press(code!); await settle();
+    expect(writes().filter((r) => r.method === 'POST')).toHaveLength(0);
+    resolve(json({ revision: 2, affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false })); await settle(); await settle();
+    const posts = writes().filter((r) => r.method === 'POST');
+    expect(posts).toHaveLength(2); expect(posts[0]?.url).toMatch(/\/rundown\/take$/); expect(posts[1]?.url.endsWith(suffix!)).toBe(true);
+  });
+  it('B1/B2 all click transports and cues share the held TAKE chain', async () => {
+    let resolve!: (r: Response) => void; patchResponse = () => new Promise((r) => { resolve = r; });
+    show(); await settle(); await settle(); type(); field().blur(); shellActions.focusRundown?.(); flushSync();
+    press('Space', ' ');
+    (document.querySelector('[data-item-id="new"]') as HTMLElement).click(); flushSync();
+    for (const id of ['next-step', 'out', 'clear-layer', 'clear-all', 'take', 'take-and-advance']) {
+      const button = document.querySelector(`[data-testid="key-${id}"]`) as HTMLButtonElement;
+      expect(button.disabled).toBe(false); button.click(); flushSync();
+    }
+    (document.querySelector('[data-testid="chip-out"]') as HTMLButtonElement).click(); flushSync();
+    press('Digit1', '1'); press('Digit2', '2'); press('Enter', 'Enter'); await settle();
+    expect(writes().filter((r) => r.method === 'POST')).toHaveLength(0);
+    resolve(json({ revision: 2, affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false })); await settle(); await settle();
+    expect(writes().filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual([
+      'take', 'cue', 'next-step', 'out', 'clear-layer', 'clear-all', 'take', 'take-and-advance', 'out', 'cue',
+    ]);
+  });
+  it('B3 two TAKE presses during the flush still send two TAKEs', async () => {
+    let resolve!: (r: Response) => void; patchResponse = () => new Promise((r) => { resolve = r; });
+    show(); await settle(); await settle(); type(); field().blur(); shellActions.focusRundown?.(); flushSync();
+    press('Space', ' '); press('Space', ' '); await settle();
+    resolve(json({ revision: 2, affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false })); await settle(); await settle();
+    expect(writes().filter((r) => r.url.endsWith('/take'))).toHaveLength(2);
+  });
+  it('B5 a queued edit to a deleted item reports its refusal', async () => {
+    patchResponse = async () => json({ title: 'Item not found.', kind: 'notFound' }, 404);
+    show(); await settle(); await settle(); type();
+    store.document = { ...structuredClone(doc), items: [item('new', 12, '1')] }; store.playout!.selected = 'new'; flushSync(); await settle(); await settle();
+    expect(patch()[0]?.url).toContain('/items/old/data'); expect(ui.toasts.some((t) => t.text === 'Item not found.')).toBe(true);
+  });
+  it('B8 library reload while typing keeps the same field, focus and text; Space never TAKEs', async () => {
+    show(); await settle(); await settle(); type();
+    const before = field(); expect(document.activeElement).toBe(before);
+    const reload = loadLibrary(); flushSync();
+    expect(field()).toBe(before); expect(document.activeElement).toBe(before); expect(before.value).toBe('Carter');
+    requests.length = 0; press('Space', ' '); await reload; await settle(); await settle();
+    expect(field()).toBe(before); expect(document.activeElement).toBe(before); expect(before.value).toBe('Carter');
+    expect(writes().filter((r) => r.url.endsWith('/take'))).toHaveLength(0);
+  });
+});
 
 describe('integrated data-before-transport regressions (S3/S4/S5/S6/S7/S8)', () => {
   it('P1 pin survives applyChange, not just in-place mutation', async () => {
