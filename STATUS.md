@@ -291,8 +291,23 @@ its route is pending), then the real Basketball/EBU import, 30-step keyboard and
 runs. Native appearance, NDI output and Usopp's visual review remain unverified; U1 does not
 close M4. No dependencies or timing-path changes.
 
-Remaining: U2/U3 UI integration (monitors/strip/data, Output Setup, Settings, Health) and the mini
-acceptance runs are later packages. I1 does not complete M4.
+**U3 (Output Setup, Settings, Health; `m4/u3-setup-settings-health`; ADR 0134):** the four-step
+NDI-only wizard, seven Settings sections with one immutable draft/If-Match Apply, inline errors,
+all apply outcome rows, stale reload/keep and on-air restart confirmation are built. D-054
+removal has no dialog; access-key rotation confirms and shows its result once, never in logs,
+toasts or browser storage. Health has NDI status/Off rows, optional metrics, recovery copies,
+CEF page lag, Remote/RossTalk, newest-first last-50 events and local counter baselines.
+U0-web's events v2, epoch/slice floors and focus/Esc fixes are merged; old-process drafts and
+counter baselines are invalidated. Mounted tests cover the apply bar/outcomes, cards/runtime,
+no-confirm removal, rotation, stale edits, hotkeys, epoch changes and test-pattern races.
+The app builds/launches but this headless session cannot capture a display; screenshots use
+explicit development fixtures, not engine or NDI evidence. U0-engine/app gaps (rotation live,
+CORS, persistent-token refresh, port discovery, paths/window/link commands, optional Health
+fields), Basketball import through the real UI, native keyboard behaviour and Usopp's visual
+approval remain unverified. `TODO(M6)`: calibrated cold-replay time is not on the wire; Health
+shows journal counts, not an invented measured time. Backups/Restore remains deferred to M6.
+
+Remaining: the UI integration and the mini acceptance runs. I1 does not complete M4.
 
 ## M2 (merged 2026-12-05 as 829162c; post-merge fix-up in progress)
 

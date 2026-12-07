@@ -3,7 +3,7 @@
 // 202 as success with `accepted`, `held` retried once after `Retry-After`, `busy` handed to the
 // restore-prompt hook. Nothing here matches message text: behaviour follows `kind` and status.
 
-import { ROUTES, type PathParams, type Query, type RouteKey, routeUrl } from './routes.ts';
+import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
 import type { ErrorKind, FieldError } from './types.ts';
 import { errors as W } from '../wording/errors.ts';
 
@@ -237,7 +237,7 @@ async function parseBody(res: Response): Promise<unknown> {
 }
 
 /** One request on a `routes.ts` key. Throws `ApiError`; never a bare `TypeError`. */
-export async function call<T = unknown>(key: RouteKey, opts: CallOptions = {}): Promise<ApiResponse<T>> {
+export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions = {}): Promise<ApiResponse<T>> {
   const generation = config.generation();
   const ensureCurrent = () => {
     if (generation !== config.generation())
@@ -247,7 +247,7 @@ export async function call<T = unknown>(key: RouteKey, opts: CallOptions = {}): 
   if (!origin) {
     throw new ApiError({ route: key, status: 0, title: W.ENGINE_STOPPED, kind: 'stopped' });
   }
-  const { method } = ROUTES[key];
+  const { method } = routeTemplate(key);
   const url = routeUrl(origin, key, opts.params, opts.query);
   const headers: Record<string, string> = { accept: 'application/json', ...authHeaders() };
   let body: BodyInit | undefined;

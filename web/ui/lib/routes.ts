@@ -62,6 +62,8 @@ export const ROUTES = {
 } as const satisfies Record<string, RouteTemplate>;
 
 export type RouteKey = keyof typeof ROUTES;
+/** Kept for shared API callers; all callable endpoints are now served. */
+export type CallableRouteKey = RouteKey;
 
 /** No UI routes are waiting on an engine implementation in this integrated build. */
 export const PENDING_ROUTES = {} as const satisfies Record<string, RouteTemplate>;
@@ -101,8 +103,12 @@ export function queryString(query?: Query): string {
 }
 
 /** `http://127.0.0.1:8686` + the filled path + query. */
-export function routeUrl(origin: string, key: RouteKey, params?: PathParams, query?: Query): string {
-  return `${origin}${fillPath(ROUTES[key].path, params)}${queryString(query)}`;
+export function routeTemplate(key: CallableRouteKey): RouteTemplate {
+  return ROUTES[key];
+}
+
+export function routeUrl(origin: string, key: CallableRouteKey, params?: PathParams, query?: Query): string {
+  return `${origin}${fillPath(routeTemplate(key).path, params)}${queryString(query)}`;
 }
 
 /** The `ws://` form of an `http://` origin. */

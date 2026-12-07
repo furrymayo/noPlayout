@@ -1,0 +1,24 @@
+.settings { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.settings > .page { flex: 1; }
+.settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-6); min-height: 100%; }
+.settings nav { border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--space-1); padding-right: var(--space-4); }
+.settings nav button { text-align: left; border-color: transparent; background: transparent; }
+.settings nav button.active { color: var(--text); background: var(--surface-3); border-color: var(--border-strong); }
+.settings-content { max-width: 1400px; min-width: 0; padding-bottom: var(--space-5); }
+.settings h2 { font-size: var(--size-panel-title); margin: 0 0 var(--space-5); }
+.settings h3 { font-size: var(--size-body); margin: var(--space-4) 0 var(--space-2); }
+.settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.settings .fields { display: flex; flex-direction: column; gap: var(--space-4); }
+.settings label, .settings .actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.settings label { width: fit-content; }
+.settings .output-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(450px, 1fr)); gap: var(--space-5); }
+.settings .error { margin: var(--space-1) 0; color: var(--error); }
+.settings .hint { color: var(--text-3); font-size: var(--size-small); }
+.settings .warn { color: var(--warn); } .settings .off { color: var(--off); }
+.settings table { width: 100%; border-collapse: collapse; }
+.settings th { text-align: left; color: var(--text-3); font-size: var(--size-small); font-weight: 600; }
+.settings td, .settings th { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.settings td:first-child, .settings th:first-child { padding-left: 0; }
+.settings .mono, .settings code { font-family: var(--font-mono); font-size: var(--size-small); overflow-wrap: anywhere; }
+.settings pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.settings .section-block { margin-top: var(--space-6); }
