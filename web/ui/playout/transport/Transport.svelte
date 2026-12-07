@@ -179,4 +179,18 @@
   .clear {
     min-width: 140px;
   }
+  /* Keep the locked key/zone sizes at smaller desktop widths. The readout and cuts
+     wrap together; no control disappears beyond the window edge at 1280 × 720. */
+  @media (max-width: 1750px) {
+    .transport {
+      height: auto;
+      flex-wrap: wrap;
+      padding-top: var(--space-2);
+      padding-bottom: var(--space-2);
+    }
+    .target {
+      flex-basis: calc(100% - 460px);
+      min-width: 240px;
+    }
+  }
 </style>

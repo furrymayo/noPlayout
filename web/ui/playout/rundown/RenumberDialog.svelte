@@ -1,17 +1,16 @@
 <script lang="ts">
   // Renumber… (UI.md §2.7; m4-wording §2): group ⋯ or show menu. Start at, Step, the
-  // show-level grouping choice, the preview "New Take IDs: 10–15" (engine's GAP-E4 message
-  // when the route exists, else the local one-run range), the Stream Deck warning, and
-  // "Renumber 6 items". Ctrl+Z undoes.
+  // show-level grouping choice, the engine's GAP-E4 preview once the route exists,
+  // the Stream Deck warning, and “Renumber 6 items”. Ctrl+Z undoes.
   import { untrack } from 'svelte';
   import { ROUTES, type RouteKey } from '../../lib/routes.ts';
-  import { call } from '../../lib/api.ts';
+  import { ApiError, call } from '../../lib/api.ts';
   import type { RenumberPreview, RenumberScope, Show } from '../../lib/types.ts';
   import { shell as S } from '../../wording/shell.ts';
   import { playout as W } from '../../wording/playout.ts';
   import Modal from '../Modal.svelte';
   import { edit } from '../actions.ts';
-  import { type RenumberForm, defaultForm, itemsInScope, localPreview, toEdit, validForm } from './renumber.ts';
+  import { type RenumberForm, defaultForm, itemsInScope, toEdit, validForm } from './renumber.ts';
 
   interface Props {
     scope: RenumberScope;
@@ -34,33 +33,40 @@
   });
   const valid = $derived(validForm(form, count));
 
-  /** GAP-E4: the engine's preview once its route is in `ROUTES`; else the local range. */
+  /** GAP-E4: absent route means absent preview, never a simulated engine result. */
   let engineMessage = $state<string | null>(null);
+  let previewError = $state<string | null>(null);
+  let previewReady = $state(false);
   const previewKey = 'rundownRenumberPreview';
   const enginePreview = previewKey in ROUTES;
   $effect(() => {
-    if (!enginePreview || !valid) {
-      engineMessage = null;
-      return;
-    }
+    engineMessage = null;
+    previewError = null;
+    previewReady = false;
+    if (!enginePreview || !valid) return;
     const body = toEdit(form);
     let live = true;
     call<RenumberPreview>(previewKey as unknown as RouteKey, { body })
       .then((r) => {
-        if (live) engineMessage = r.body.message ?? null;
+        if (live) {
+          engineMessage = r.body.message ?? null;
+          previewReady = true;
+        }
       })
-      .catch(() => {
-        if (live) engineMessage = null;
+      .catch((e) => {
+        if (live) previewError = e instanceof ApiError ? e.title : null;
       });
     return () => {
       live = false;
     };
   });
-  const preview = $derived(engineMessage ?? (enginePreview ? null : localPreview(form, count)));
+  // TODO(M4-U0-engine): GAP-E4. Do not pretend a local arithmetic range checked collisions.
+  const preview = $derived(engineMessage);
+  const canRenumber = $derived(valid && (!enginePreview || previewReady));
 
   let busy = $state(false);
   async function renumber() {
-    if (!valid || busy) return;
+    if (!canRenumber || busy) return;
     busy = true;
     try {
       const change = await edit(toEdit(form));
@@ -92,10 +98,11 @@
   {#if preview}
     <p class="preview" data-testid="renumber-preview">{preview}</p>
   {/if}
+  {#if previewError}<p class="error" role="alert">{previewError}</p>{/if}
   <p class="warning">{W.RENUMBER_WARNING}</p>
   {#snippet buttons()}
     <button type="button" onclick={onclose}>{S.BUTTON_CANCEL}</button>
-    <button type="button" class="primary" disabled={!valid || busy} data-testid="renumber-go" onclick={renumber}>{W.RENUMBER_BUTTON(count)}</button>
+    <button type="button" class="primary" disabled={!canRenumber || busy} data-testid="renumber-go" onclick={renumber}>{W.RENUMBER_BUTTON(count)}</button>
   {/snippet}
 </Modal>
 
@@ -127,6 +134,9 @@
   .preview {
     margin: var(--space-4) 0 0;
     font-weight: 600;
+  }
+  .error {
+    color: var(--error);
   }
   .warning {
     margin: var(--space-2) 0 0;
