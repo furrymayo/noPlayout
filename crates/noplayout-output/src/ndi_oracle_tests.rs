@@ -55,6 +55,8 @@ fn receiver_options(name: &str, layout: Layout) -> Options {
             den: 1001,
             warmup: WARMUP,
             first_air: false,
+            width: None,
+            height: None,
         },
         name,
         layout,

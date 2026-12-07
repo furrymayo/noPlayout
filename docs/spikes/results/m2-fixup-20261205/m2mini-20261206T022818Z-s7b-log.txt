@@ -1,0 +1,200 @@
+noPlayout M2 timing kit: <kit>/results/<host>-20261206T022818Z
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m1-209-g5c5b259 aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.001,"maxMs":0.282},"sleep1ms":{"p50Ms":1.270,"p95Ms":1.291,"maxMs":1.565}}
+ndi: runtime found ()
+s7b: 20 runs per kind (all kinds), K5 1, K6 1, --reference, engine default timing profile (both variables unset, ADR 0109), 1920x1080, kit m1-209-g5c5b259 aarch64-apple-darwin, session Aqua
+s7b: K1 × 20
+s7b: K1 run 1/20: detected Some(12.0) ms, outage at the receiver Some(31.0) ms, max gap 25 ms, path Some("warm")
+s7b: K1 run 2/20: detected Some(10.0) ms, outage at the receiver Some(34.0) ms, max gap 25 ms, path Some("warm")
+s7b: K1 run 3/20: detected Some(12.0) ms, outage at the receiver Some(30.0) ms, max gap 24 ms, path Some("warm")
+s7b: K1 run 4/20: detected Some(19.0) ms, outage at the receiver Some(39.0) ms, max gap 25 ms, path Some("warm")
+s7b: K1 run 5/20: detected Some(9.0) ms, outage at the receiver Some(35.0) ms, max gap 31 ms, path Some("warm")
+s7b: K1 run 6/20: detected Some(12.0) ms, outage at the receiver Some(38.0) ms, max gap 23 ms, path Some("warm")
+s7b: K1 run 7/20: detected Some(12.0) ms, outage at the receiver Some(31.0) ms, max gap 41 ms, path Some("warm")
+s7b: K1 run 8/20: detected Some(11.0) ms, outage at the receiver Some(1049.0) ms, max gap 148 ms, path Some("warm")
+s7b: K1 run 9/20: detected Some(10.0) ms, outage at the receiver Some(26.0) ms, max gap 38 ms, path Some("warm")
+s7b: K1 run 10/20: detected Some(8.0) ms, outage at the receiver Some(34.0) ms, max gap 25 ms, path Some("warm")
+s7b: K1 run 11/20: detected Some(9.0) ms, outage at the receiver Some(22.0) ms, max gap 25 ms, path Some("warm")
+s7b: K1 run 12/20: detected Some(10.0) ms, outage at the receiver Some(24.0) ms, max gap 28 ms, path Some("warm")
+s7b: K1 run 13/20: detected Some(10.0) ms, outage at the receiver Some(26.0) ms, max gap 24 ms, path Some("warm")
+s7b: K1 run 14/20: detected Some(9.0) ms, outage at the receiver Some(34.0) ms, max gap 25 ms, path Some("warm")
+s7b: K1 run 15/20: detected Some(9.0) ms, outage at the receiver Some(20.0) ms, max gap 34 ms, path Some("warm")
+s7b: K1 run 16/20: detected Some(12.0) ms, outage at the receiver Some(30.0) ms, max gap 26 ms, path Some("warm")
+s7b: K1 run 17/20: detected Some(11.0) ms, outage at the receiver Some(26.0) ms, max gap 26 ms, path Some("warm")
+s7b: K1 run 18/20: detected Some(11.0) ms, outage at the receiver Some(37.0) ms, max gap 25 ms, path Some("warm")
+s7b: K1 run 19/20: detected Some(12.0) ms, outage at the receiver Some(29.0) ms, max gap 31 ms, path Some("warm")
+s7b: K1 run 20/20: detected Some(11.0) ms, outage at the receiver Some(27.0) ms, max gap 25 ms, path Some("warm")
+s7b: K2 × 20
+s7b: K2 run 1/20: detected Some(14.0) ms, outage at the receiver Some(37.0) ms, max gap 28 ms, path Some("warm")
+s7b: K2 run 2/20: detected Some(13.0) ms, outage at the receiver Some(34.0) ms, max gap 23 ms, path Some("warm")
+s7b: K2 run 3/20: detected Some(13.0) ms, outage at the receiver Some(28.0) ms, max gap 23 ms, path Some("warm")
+s7b: K2 run 4/20: detected Some(13.0) ms, outage at the receiver Some(32.0) ms, max gap 31 ms, path Some("warm")
+s7b: K2 run 5/20: detected Some(13.0) ms, outage at the receiver Some(34.0) ms, max gap 26 ms, path Some("warm")
+s7b: K2 run 6/20: detected Some(14.0) ms, outage at the receiver Some(30.0) ms, max gap 32 ms, path Some("warm")
+s7b: K2 run 7/20: detected Some(16.0) ms, outage at the receiver Some(43.0) ms, max gap 26 ms, path Some("warm")
+s7b: K2 run 8/20: detected Some(15.0) ms, outage at the receiver Some(41.0) ms, max gap 28 ms, path Some("warm")
+s7b: K2 run 9/20: detected Some(15.0) ms, outage at the receiver Some(29.0) ms, max gap 22 ms, path Some("warm")
+s7b: K2 run 10/20: detected Some(13.0) ms, outage at the receiver Some(28.0) ms, max gap 23 ms, path Some("warm")
+s7b: K2 run 11/20: detected Some(14.0) ms, outage at the receiver Some(29.0) ms, max gap 26 ms, path Some("warm")
+s7b: K2 run 12/20: detected Some(17.0) ms, outage at the receiver Some(43.0) ms, max gap 24 ms, path Some("warm")
+s7b: K2 run 13/20: detected Some(15.0) ms, outage at the receiver Some(41.0) ms, max gap 28 ms, path Some("warm")
+s7b: K2 run 14/20: detected Some(13.0) ms, outage at the receiver Some(38.0) ms, max gap 21 ms, path Some("warm")
+s7b: K2 run 15/20: detected Some(13.0) ms, outage at the receiver Some(32.0) ms, max gap 36 ms, path Some("warm")
+s7b: K2 run 16/20: detected Some(13.0) ms, outage at the receiver Some(31.0) ms, max gap 23 ms, path Some("warm")
+s7b: K2 run 17/20: detected Some(12.0) ms, outage at the receiver Some(28.0) ms, max gap 23 ms, path Some("warm")
+s7b: K2 run 18/20: detected Some(15.0) ms, outage at the receiver Some(27.0) ms, max gap 24 ms, path Some("warm")
+s7b: K2 run 19/20: detected Some(14.0) ms, outage at the receiver Some(31.0) ms, max gap 24 ms, path Some("warm")
+s7b: K2 run 20/20: detected Some(15.0) ms, outage at the receiver Some(40.0) ms, max gap 22 ms, path Some("warm")
+s7b: K2g × 20
+s7a: K2g stopped pid 34860 of [34860] (browser 34858); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 1/20: detected Some(351.0) ms, outage at the receiver Some(377.0) ms, max gap 22 ms, path Some("warm")
+s7a: K2g stopped pid 34868 of [34868] (browser 34864); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 2/20: detected Some(348.0) ms, outage at the receiver Some(374.0) ms, max gap 23 ms, path Some("warm")
+s7a: K2g stopped pid 34897 of [34897] (browser 34891); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 3/20: detected Some(364.0) ms, outage at the receiver Some(391.0) ms, max gap 26 ms, path Some("warm")
+s7a: K2g stopped pid 34921 of [34921] (browser 34915); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 4/20: detected Some(366.0) ms, outage at the receiver Some(393.0) ms, max gap 22 ms, path Some("warm")
+s7a: K2g stopped pid 34945 of [34945] (browser 34939); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 5/20: detected Some(354.0) ms, outage at the receiver Some(381.0) ms, max gap 39 ms, path Some("warm")
+s7a: K2g stopped pid 34969 of [34969] (browser 34963); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 6/20: detected Some(354.0) ms, outage at the receiver Some(381.0) ms, max gap 23 ms, path Some("warm")
+s7a: K2g stopped pid 34993 of [34993] (browser 34987); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 7/20: detected Some(367.0) ms, outage at the receiver Some(395.0) ms, max gap 32 ms, path Some("warm")
+s7a: K2g stopped pid 35017 of [35017] (browser 35011); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 8/20: detected Some(358.0) ms, outage at the receiver Some(384.0) ms, max gap 23 ms, path Some("warm")
+s7a: K2g stopped pid 35041 of [35041] (browser 35035); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 9/20: detected Some(355.0) ms, outage at the receiver Some(382.0) ms, max gap 23 ms, path Some("warm")
+s7a: K2g stopped pid 35065 of [35065] (browser 35059); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 10/20: detected Some(367.0) ms, outage at the receiver Some(394.0) ms, max gap 24 ms, path Some("warm")
+s7a: K2g stopped pid 35090 of [35090] (browser 35084); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 11/20: detected Some(363.0) ms, outage at the receiver Some(390.0) ms, max gap 22 ms, path Some("warm")
+s7a: K2g stopped pid 35114 of [35114] (browser 35108); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 12/20: detected Some(368.0) ms, outage at the receiver Some(395.0) ms, max gap 29 ms, path Some("warm")
+s7a: K2g stopped pid 35138 of [35138] (browser 35132); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 13/20: detected Some(350.0) ms, outage at the receiver Some(377.0) ms, max gap 24 ms, path Some("warm")
+s7a: K2g stopped pid 35169 of [35169] (browser 35163); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 14/20: detected Some(369.0) ms, outage at the receiver Some(395.0) ms, max gap 25 ms, path Some("warm")
+s7a: K2g stopped pid 35196 of [35196] (browser 35190); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 15/20: detected Some(348.0) ms, outage at the receiver Some(374.0) ms, max gap 24 ms, path Some("warm")
+s7a: K2g stopped pid 35220 of [35220] (browser 35214); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 16/20: detected Some(355.0) ms, outage at the receiver Some(382.0) ms, max gap 23 ms, path Some("warm")
+s7a: K2g stopped pid 35244 of [35244] (browser 35238); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 17/20: detected Some(352.0) ms, outage at the receiver Some(381.0) ms, max gap 23 ms, path Some("warm")
+s7a: K2g stopped pid 35268 of [35268] (browser 35262); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 18/20: detected Some(347.0) ms, outage at the receiver Some(376.0) ms, max gap 30 ms, path Some("warm")
+s7a: K2g stopped pid 35292 of [35292] (browser 35286); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 19/20: detected Some(368.0) ms, outage at the receiver Some(395.0) ms, max gap 23 ms, path Some("warm")
+s7a: K2g stopped pid 35316 of [35316] (browser 35310); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g run 20/20: detected Some(363.0) ms, outage at the receiver Some(391.0) ms, max gap 25 ms, path Some("warm")
+s7b: K2g-static × 20
+s7a: K2g stopped pid 35374 of [35374] (browser 35372); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 1/20: detected Some(543.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35382 of [35382] (browser 35378); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 2/20: detected Some(268.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35407 of [35407] (browser 35401); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 3/20: detected Some(260.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35435 of [35435] (browser 35429); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 4/20: detected Some(351.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35459 of [35459] (browser 35453); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 5/20: detected Some(331.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35483 of [35483] (browser 35477); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 6/20: detected Some(323.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35507 of [35507] (browser 35501); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 7/20: detected Some(293.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35531 of [35531] (browser 35525); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 8/20: detected Some(273.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35555 of [35555] (browser 35549); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 9/20: detected Some(354.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35582 of [35582] (browser 35576); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 10/20: detected Some(325.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35606 of [35606] (browser 35600); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 11/20: detected Some(302.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35633 of [35633] (browser 35627); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 12/20: detected Some(333.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35671 of [35671] (browser 35665); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 13/20: detected Some(339.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35695 of [35695] (browser 35689); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 14/20: detected Some(353.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35723 of [35723] (browser 35717); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 15/20: detected Some(268.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35747 of [35747] (browser 35741); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 16/20: detected Some(335.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35781 of [35781] (browser 35775); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 17/20: detected Some(289.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35806 of [35806] (browser 35800); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 18/20: detected Some(268.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35830 of [35830] (browser 35824); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 19/20: detected Some(269.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7a: K2g stopped pid 35854 of [35854] (browser 35848); gpu flags ["--gpu-recent-crash-count=0", "--gpu-preferences=WAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAADgAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAoAAAAAAAAAAgAAAAAAAAADAAAAAEAAAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA="]
+s7b: K2g-static run 20/20: detected Some(274.0) ms, outage at the receiver None ms, max gap 0 ms, path Some("warm")
+s7b: K3a × 20
+s7b: K3a run 1/20: detected Some(509.0) ms, outage at the receiver Some(530.0) ms, max gap 28 ms, path Some("warm")
+s7b: K3a run 2/20: detected Some(514.0) ms, outage at the receiver Some(529.0) ms, max gap 24 ms, path Some("warm")
+s7b: K3a run 3/20: detected Some(574.0) ms, outage at the receiver Some(589.0) ms, max gap 28 ms, path Some("warm")
+s7b: K3a run 4/20: detected Some(506.0) ms, outage at the receiver Some(526.0) ms, max gap 32 ms, path Some("warm")
+s7b: K3a run 5/20: detected Some(510.0) ms, outage at the receiver Some(526.0) ms, max gap 30 ms, path Some("warm")
+s7b: K3a run 6/20: detected Some(500.0) ms, outage at the receiver Some(516.0) ms, max gap 27 ms, path Some("warm")
+s7b: K3a run 7/20: detected Some(601.0) ms, outage at the receiver Some(622.0) ms, max gap 24 ms, path Some("warm")
+s7b: K3a run 8/20: detected Some(509.0) ms, outage at the receiver Some(525.0) ms, max gap 26 ms, path Some("warm")
+s7b: K3a run 9/20: detected Some(517.0) ms, outage at the receiver Some(538.0) ms, max gap 23 ms, path Some("warm")
+s7b: K3a run 10/20: detected Some(568.0) ms, outage at the receiver Some(591.0) ms, max gap 23 ms, path Some("warm")
+s7b: K3a run 11/20: detected Some(506.0) ms, outage at the receiver Some(523.0) ms, max gap 26 ms, path Some("warm")
+s7b: K3a run 12/20: detected Some(513.0) ms, outage at the receiver Some(528.0) ms, max gap 28 ms, path Some("warm")
+s7b: K3a run 13/20: detected Some(518.0) ms, outage at the receiver Some(539.0) ms, max gap 26 ms, path Some("warm")
+s7b: K3a run 14/20: detected Some(409.0) ms, outage at the receiver Some(428.0) ms, max gap 27 ms, path Some("warm")
+s7b: K3a run 15/20: detected Some(507.0) ms, outage at the receiver Some(529.0) ms, max gap 24 ms, path Some("warm")
+s7b: K3a run 16/20: detected Some(555.0) ms, outage at the receiver Some(579.0) ms, max gap 27 ms, path Some("warm")
+s7b: K3a run 17/20: detected Some(540.0) ms, outage at the receiver Some(564.0) ms, max gap 24 ms, path Some("warm")
+s7b: K3a run 18/20: detected Some(519.0) ms, outage at the receiver Some(543.0) ms, max gap 24 ms, path Some("warm")
+s7b: K3a run 19/20: detected Some(410.0) ms, outage at the receiver Some(427.0) ms, max gap 24 ms, path Some("warm")
+s7b: K3a run 20/20: detected Some(510.0) ms, outage at the receiver Some(529.0) ms, max gap 25 ms, path Some("warm")
+s7b: K4 × 20
+s7b: K4 run 1/20: detected Some(708.0) ms, outage at the receiver Some(720.0) ms, max gap 24 ms, path Some("warm")
+s7b: K4 run 2/20: detected Some(609.0) ms, outage at the receiver Some(625.0) ms, max gap 23 ms, path Some("warm")
+s7b: K4 run 3/20: detected Some(715.0) ms, outage at the receiver Some(732.0) ms, max gap 25 ms, path Some("warm")
+s7b: K4 run 4/20: detected Some(724.0) ms, outage at the receiver Some(745.0) ms, max gap 22 ms, path Some("warm")
+s7b: K4 run 5/20: detected Some(654.0) ms, outage at the receiver Some(670.0) ms, max gap 23 ms, path Some("warm")
+s7b: K4 run 6/20: detected Some(696.0) ms, outage at the receiver Some(718.0) ms, max gap 28 ms, path Some("warm")
+s7b: K4 run 7/20: detected Some(734.0) ms, outage at the receiver Some(754.0) ms, max gap 27 ms, path Some("warm")
+s7b: K4 run 8/20: detected Some(609.0) ms, outage at the receiver Some(631.0) ms, max gap 25 ms, path Some("warm")
+s7b: K4 run 9/20: detected Some(709.0) ms, outage at the receiver Some(730.0) ms, max gap 23 ms, path Some("warm")
+s7b: K4 run 10/20: detected Some(713.0) ms, outage at the receiver Some(735.0) ms, max gap 23 ms, path Some("warm")
+s7b: K4 run 11/20: detected Some(609.0) ms, outage at the receiver Some(631.0) ms, max gap 26 ms, path Some("warm")
+s7b: K4 run 12/20: detected Some(593.0) ms, outage at the receiver Some(606.0) ms, max gap 23 ms, path Some("warm")
+s7b: K4 run 13/20: detected Some(759.0) ms, outage at the receiver Some(777.0) ms, max gap 24 ms, path Some("warm")
+s7b: K4 run 14/20: detected Some(745.0) ms, outage at the receiver Some(761.0) ms, max gap 29 ms, path Some("warm")
+s7b: K4 run 15/20: detected Some(727.0) ms, outage at the receiver Some(747.0) ms, max gap 24 ms, path Some("warm")
+s7b: K4 run 16/20: detected Some(611.0) ms, outage at the receiver Some(629.0) ms, max gap 23 ms, path Some("warm")
+s7b: K4 run 17/20: detected Some(666.0) ms, outage at the receiver Some(693.0) ms, max gap 25 ms, path Some("warm")
+s7b: K4 run 18/20: detected Some(600.0) ms, outage at the receiver Some(617.0) ms, max gap 25 ms, path Some("warm")
+s7b: K4 run 19/20: detected Some(713.0) ms, outage at the receiver Some(738.0) ms, max gap 25 ms, path Some("warm")
+s7b: K4 run 20/20: detected Some(609.0) ms, outage at the receiver Some(628.0) ms, max gap 23 ms, path Some("warm")
+s7b: cold × 20
+s7b: cold run 1/20: detected Some(9.0) ms, outage at the receiver Some(383.0) ms, max gap 29 ms, path Some("cold")
+s7b: cold run 2/20: detected Some(11.0) ms, outage at the receiver Some(378.0) ms, max gap 27 ms, path Some("cold")
+s7b: cold run 3/20: detected Some(8.0) ms, outage at the receiver Some(362.0) ms, max gap 21 ms, path Some("cold")
+s7b: cold run 4/20: detected Some(10.0) ms, outage at the receiver Some(378.0) ms, max gap 22 ms, path Some("cold")
+s7b: cold run 5/20: detected Some(10.0) ms, outage at the receiver Some(363.0) ms, max gap 21 ms, path Some("cold")
+s7b: cold run 6/20: detected Some(9.0) ms, outage at the receiver Some(359.0) ms, max gap 24 ms, path Some("cold")
+s7b: cold run 7/20: detected Some(8.0) ms, outage at the receiver Some(372.0) ms, max gap 24 ms, path Some("cold")
+s7b: cold run 8/20: detected Some(8.0) ms, outage at the receiver Some(353.0) ms, max gap 25 ms, path Some("cold")
+s7b: cold run 9/20: detected Some(9.0) ms, outage at the receiver Some(360.0) ms, max gap 24 ms, path Some("cold")
+s7b: cold run 10/20: detected Some(9.0) ms, outage at the receiver Some(371.0) ms, max gap 24 ms, path Some("cold")
+s7b: cold run 11/20: detected Some(9.0) ms, outage at the receiver Some(370.0) ms, max gap 25 ms, path Some("cold")
+s7b: cold run 12/20: detected Some(9.0) ms, outage at the receiver Some(345.0) ms, max gap 23 ms, path Some("cold")
+s7b: cold run 13/20: detected Some(10.0) ms, outage at the receiver Some(353.0) ms, max gap 22 ms, path Some("cold")
+s7b: cold run 14/20: detected Some(8.0) ms, outage at the receiver Some(349.0) ms, max gap 23 ms, path Some("cold")
+s7b: cold run 15/20: detected Some(7.0) ms, outage at the receiver Some(348.0) ms, max gap 29 ms, path Some("cold")
+s7b: cold run 16/20: detected Some(10.0) ms, outage at the receiver Some(362.0) ms, max gap 21 ms, path Some("cold")
+s7b: cold run 17/20: detected Some(11.0) ms, outage at the receiver Some(375.0) ms, max gap 24 ms, path Some("cold")
+s7b: cold run 18/20: detected Some(9.0) ms, outage at the receiver Some(338.0) ms, max gap 25 ms, path Some("cold")
+s7b: cold run 19/20: detected Some(8.0) ms, outage at the receiver Some(350.0) ms, max gap 22 ms, path Some("cold")
+s7b: cold run 20/20: detected Some(11.0) ms, outage at the receiver Some(341.0) ms, max gap 23 ms, path Some("cold")
+s7b: K5 slow
+s7b: K5 stuck
+s7b: K6
+s7b: exit 1
+s7b: 10 engine log(s) kept as <kit>/results/<host>-20261206T022818Z/s7b-engine-*.log
+s7b: first-air profile (engine default, ADR 0109 / D-048): rt=tc-pacer pin=0
+results: <kit>/results/<host>-20261206T022818Z/results.json
+DONE

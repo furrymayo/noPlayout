@@ -176,6 +176,7 @@ fn web() -> Result<()> {
 
 /// `cargo xtask kit`: the timing kit (D-020) for a Mac with no Rust toolchain: release
 /// binaries (with S7a's and S7b's harnesses in `noplayout-conformance`), the renderer bundle,
+/// the desktop app (`bin/noplayout-app`, web UI embedded; ADR 0112 §4, `RUN-M2-NATIVE.command`),
 /// the host runtime, the fixtures, `m1-timing.command` (S1a, S2, memory and S7a in one results
 /// JSON) and `m2-timing.command` with its `RUN-*.command` wrappers (S1b, the receiver-side
 /// fault check, S3 and S7b; M2 tasks 7–9), as `target/kit/noplayout-m1-kit-<target>/` plus a
@@ -206,9 +207,24 @@ fn kit() -> Result<()> {
     let fault_exe = build_fault_output(true)?;
     let tests = build_test_executables()?;
     let root = root();
-    if !root.join("web/dist/host/ograf-host.js").exists() {
+    if !root.join("web/dist/host/ograf-host.js").exists()
+        || !root.join("web/dist/ui/index.html").exists()
+    {
         web()?;
     }
+    // The desktop app (ADR 0112 §4): the release `noplayout-app` embeds `web/dist/ui` at build
+    // time (`custom-protocol`), so it is built after the web step, and it launches the engine
+    // next to its own executable, so `bin/noplayout-app` runs the kit's engine, renderer and
+    // output. `RUN-M2-NATIVE.command` is its driver.
+    let mut app = cargo();
+    app.args([
+        "build",
+        "--release",
+        "--locked",
+        "--package",
+        "noplayout-app",
+    ]);
+    status(app)?;
     let target = host_target();
     let name = format!("noplayout-m1-kit-{target}");
     let base = root.join("target").join("kit");
@@ -241,6 +257,7 @@ fn kit() -> Result<()> {
         "noplayout-output",
         "noplayout-oracle",
         "noplayout-conformance",
+        "noplayout-app",
     ] {
         ditto(&profile.join(exe), &bin.join(exe))?;
     }
@@ -286,6 +303,12 @@ fn kit() -> Result<()> {
     ditto(
         &root.join("scripts/m2-timing.command"),
         &dest.join("m2-timing.command"),
+    )?;
+    // ADR 0112: the publication scanner travels with the kit so a results folder can be scanned
+    // (and redacted) on the Mac that made it, before it goes anywhere.
+    ditto(
+        &root.join("scripts/evidence-scan.py"),
+        &dest.join("scripts/evidence-scan.py"),
     )?;
     for entry in std::fs::read_dir(root.join("scripts/kit"))? {
         let entry = entry?;
@@ -823,6 +846,33 @@ mod tests {
             assert!(
                 lock.contains(&entry),
                 "Cargo.lock must hold {krate} {CEF_CRATE_VERSION}"
+            );
+        }
+    }
+
+    /// ADR 0109: the engine supplies the first-air timing profile (`tc-pacer`, compositor pin)
+    /// to its children on macOS arm64 when the knobs are absent. CI must not inherit that: the
+    /// 3-vCPU runners starve CEF under a time-constraint pacer (ADR 0071), so the workflow sets
+    /// both knobs explicitly at the top level, where every lane and step inherits them.
+    #[test]
+    fn ci_workflow_sets_the_timing_knobs_explicitly() {
+        let text = std::fs::read_to_string(root().join(".github/workflows/ci.yml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let mut lines = text.lines();
+        lines
+            .find(|l| *l == "env:")
+            .expect("ci.yml has a top-level env: block");
+        let block: Vec<&str> = lines
+            .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('#'))
+            .collect();
+        for want in [
+            r#"NOPLAYOUT_RT_POLICY: "qos""#,
+            r#"NOPLAYOUT_CEF_PIN_FRAMES: "0""#,
+        ] {
+            assert!(
+                block.iter().any(|l| l.trim() == want),
+                "ci.yml's top-level env must set {want} (ADR 0109, ADR 0071); block: {block:?}"
             );
         }
     }

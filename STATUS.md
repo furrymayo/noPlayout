@@ -2,7 +2,46 @@
 
 **Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
-## M2 (in progress)
+## M2 (merged 2026-12-05 as 829162c; post-merge fix-up in progress)
+
+**Post-merge fix-up acceptance matrix** (cold review t_dea3084b; branch `fix/m2-cold-review`, card
+t_03812d23). PR #7's D-043 run 3 pass stands. The pin-1 re-proof on 5a39b17 (kit m1-212, 2026-12-06:
+S7a, S7b, two-mini D-043 with the real-graphic check) passed. **Re-review round 2 (t_8827e0ef,
+fix-up t_43d2f4d0):** two synthetic oracle safety defects fixed (S7b t1 dated at the FILL while its
+KEY was late; offline strict re-judge kept a relaxed failure list, and `--size` stood in for a mixed
+dump's identity — ADR 0110 round-2 amendment). The 12-06 S7b passed the old oracle and kept no
+receiver frames; the **fresh S7b on the fixed kit (m1-222 = b218ecc, 2026-12-06 21:42) passed under
+the pair-availability rule** and kept per-run receiver excerpts, so it can be re-judged offline. S7a
+and D-043 are unaffected (harness/oracle change only). **R5 dispositions: D-050** (Caleb,
+2026-12-06): 1080p50 A stays required and is *not passed*; 2160p ×4 *not passed* until the UHD
+oracle fix and the four rows run. Both are follow-up t_10d659cd (after this PR merges). Neither
+gates first air.
+
+| # | Finding | Code / tests on this branch | Evidence still owed |
+|---|---|---|---|
+| R1 | App launch used `qos`/pin-off, D-043 passed on `tc-pacer`+pin | Engine sets the first-air profile for its children on macOS arm64 when absent, explicit knobs win, CI `qos`/`0` explicit (ADR 0109); RED→GREEN. **Profile is `tc-pacer` + pin 1 again (D-049, Caleb 2026-12-05)** with ADR 0113: the pin also runs animations on Blink's main thread, because pin 1 alone froze the document timeline once a compositor-thread animation ran, so every Web-Animations graphic's `play` timed out (504; D-048 had turned the pin off). Pinned Basketball conformance RED on 5c5b259 (6/6 504) → GREEN (16/16), now a CI step; `docs/spikes/results/m2-fixup-20261205/d049/` | Two-mini D-043 row at pin 0 (kit m1-206, 2026-12-06 01:31): **FAIL** — `lagBand` 17.37 ms (limit 4.17), one late paint ratchets latency a slot (D-039 b). **Two-mini D-043 row at pin 1 on the D-049 kit (m1-212 = 5a39b17, Aqua, 2026-12-06 14:45): pass** under the D-038 bar (§6.1 *partial*): 35,964 frames, one matched event (2-slot hold at frame 1614 + catch-up; 2 repeats, cap 3; cause one late paint), 0 unpaired skips, 0 tc / judged step errors, band between events 1.72 ms (limit 4.17), 0 arrival gaps (max 23.9 ms), 0 disconnects; offline re-judge agrees; real-graphic check PASS (scorebug `play` 200 in 1 s). `d043-attribution-20261206T144517Z.txt`, ADR 0109 "Evidence" |
+| R2 | No D-027 S7a/S7b at the final renderer/profile | Kit S7a/S7b run the engine default profile and record it | **Kit m1-200 (pin 1), 2026-12-05: FAIL** — S7a 17/21 and S7b K5/K6 failed at `play` 504 (cause: the pin, reproduced; ADR 0109 amendment). **Kit m1-206 (pin 0):** S7a **pass** (21 cases + static, 0 failures); S7b run void — harness defect in R3's pairing (below), K5/K6 ok. **Kit m1-209 (pin 0) S7b, 2026-12-06 02:28:** R3 fix works (every kind restored 20/20), but **K1 run 8 failed**: a 148 ms FILL / 129 ms KEY gap at the receiver ~0.4 s after a clean warm promotion (output-process send stall while the standby renderer started; such stalls only in the K1 series), outage 1049 ms > 500 ms line, verdict FAIL. **Kit m1-212 (5a39b17, pin 1 default with ADR 0113, Aqua, 2026-12-06): pass.** S7a `20261206T125153Z` exit 0: eight kinds ×20, 21 recovery cases, 600 s static control, 0 failures. S7b `20261206T134731Z` exit 0: K1, K2, K2g, K3a, K4, cold restored 20/20 on the expected path, no FILL/KEY gap > 100 ms (max 53 / 49 ms), outage max K1 42 / K2 65 / K4 818 / cold 364 ms; K5 slow/stuck, K6 no failures. Engine logs: `rt=tc-pacer (default) pin=1 (default)`. **Kit m1-222 (b218ecc, same default profile, Aqua, 2026-12-06 21:42): S7b pass under the round-2 pair-availability judge** (R3 row) |
+| R3 | S7b judged FILL gaps only | Both-plane verdict, matched-pair t1, open-interval gaps (ADR 0110 §2); RED→GREEN. Fixed after kit m1-206: t1 paired KEY with FILL patch A, which the probe covers, so it never matched on the wire; now patch B, fixtures model the probe (RED→GREEN). **Round 2:** t1 = max(FILL, matching KEY arrival), stay measured from there on both planes, K5 stuck/K6 on the same judge, per-run receiver excerpts + `noplayout-conformance s7b-rejudge` (ADR 0110 round-2 amendment); reviewer probe RED→GREEN (901 ms, K1 FAIL). **Round 3:** the stay needs the matched picture to progress — every FILL in the window pairs with a held or continuing (never backwards) paint, and fresh pairs become available inside the window with no stretch over the done-when's 100 ms; later KEYs cannot certify a stale-KEY stay (ADR 0110 round-3 amendment); reviewers' 7 synthetic probes kept as tests, 3 RED→GREEN (frozen, stale KEY, backwards), controls unchanged | Part of R2; on the wire the fixed judge restored every kind 20/20 (kit m1-209 and m1-212). **Fresh S7b `20261206T214253Z` (kit m1-222 = b218ecc, pin 1 default, Aqua): pass**, `s7b: exit 0`, `s7b-rejudge: exit 0`: K1, K2, K2g, K3a, K4, cold restored 20/20 on the expected path, t1 at the pair (KEY the later plane in 7/120 runs, ≤ 1.5 ms), no FILL/KEY gap > 100 ms, outage max K1 38 / K2 99 / K2g 396 / K3a 610 / K4 823 / cold 567 ms; K5 slow no failures, K5 stuck restored 3105 ms, K6 1202 ms; every run's re-judge agrees with the record. Per-run receiver excerpts kept in `s7b.json.gz`; re-judging the committed redacted file reproduces `s7b-rejudge.json` byte for byte — **also under the round-3 rule** (every t1 and verdict unchanged; inside the stays at most 2 consecutive held FILLs and 50.1 ms between fresh pairs), so no fresh mini run is needed for round 3 |
+| R4 | D-038/040/044 exceptions leaked to 2160p | `Spec` row identity, exact 1920×1080 A 59.94 macOS arm64 (ADR 0110 §1); reviewer probe kept, RED→GREEN. **Round 2:** `rejudge-d039.py` recomputes strict pacing checks from the observations (UHD/unknown/contradicting/mode/rate/bar/host), `--judge-host`; dump CLI refuses `--size` on a mixed dump and never uses it for an empty one; offline + CLI tests RED→GREEN. **Round 3:** every identity observation must agree — the receiver keeps the geometry (and so the D-038 bar) only when every FILL/KEY frame has the requested size *and* rate; `rejudge-d039.py` checks `resolutionOk`/`frameRateOk`, the observed rate and every label's geometry and rate, withholds the exception on any conflict and fails `resolution`/`frameRate`/`rowIdentity` from the observations (ADR 0110 round-3 amendment); receiver 3/5 and offline 6/7 new tests RED→GREEN, reviewer's `identity_controls.py` all safe. **Round 4:** offline, every identity assertion the kit writes must agree before the exception is selected — the row's `requestedSize`/`receivedSize` and `invalid`, the receiver's alpha reference size/rate, and each label's raster, rate and mode token (kit grammar only, against the row's mode); an unsupported/malformed raster or size (`1440p`, `0x0`) is an explicit unknown that withholds the exception, a contradiction fails `rowIdentity` (and `resolution` for received ≠ requested) (ADR 0110 round-4 amendment); 7/10 new offline tests RED→GREEN incl. the actual CLI, reviewer's `identity_round3.py` 4 → 0 safety failures | none (D-043 Dec 5 run 3 PASS and Dec 6 PASS partial unchanged under the round-3 script, exact from frames.csv). Offline sweep of every committed kit results file: the only changes are the ten pre-ADR 0111 2160p-labelled rows that received 1080 (each gains `rowIdentity`; Dec 3 2160p29.97 A PASS → FAIL, never a UHD measurement, no claim rests on it). Round-4 sweep (78 rows incl. the eight-format rows with their own kit metadata, exact from `frames.csv`): no verdict, bar, failure list or judged geometry changes |
+| R5 | "2160p" rows were HD geometry | `NOPLAYOUT_SIZE` (ADR 0111), requested vs received geometry, mismatch never passes; kit results.json pin field fixed for bash 3.2 (b3cdb75) | **Kit m1-200 (0d69a1a, pin 1 before ADR 0113), 2026-12-05, single mini:** 1080p59.94/29.97/25 A pass, **1080p50 A fail** (3986 repeats/skips, band 20.4 ms, each hold a paint 0–3 ms past the cut-off); **all four 2160p rows unexercised** (received 0×0: the frame-oracle pattern does not decode at 3840×2160 although the engine and dump are 3840×2160) — a harness gap, not a pass and not a measured fail. Not re-run on 5a39b17; the 29.97 and 25 passes precede ADR 0113 (renderer change), so they are not a current-code measurement. **Round 3 (t_c66e2f41): documented code/evidence equivalence rationale for 1080p25 A and 1080p29.97 A** (`r5-1080p25-2997-equivalence.md`): between 0d69a1a and this head the only change reaching those rows' frames is ADR 0113's `disable-threaded-animation`, which has nothing to act on in the frame-oracle page (a 2D canvas drawn from rAF, no CSS/Web Animations); both rows re-judge PASS exactly from `frames.csv` under the round-3 script (0 repeats, cap 0; band 1.7 ms vs 10.00 / 8.34). Pass carried forward by equivalence, labelled as such, not a fresh measurement and not D-050; residual risk stated (cap 0, one late paint fails); t_10d659cd's eight-row run re-measures them and a fail there withdraws the rationale; a Caleb §6.1 ruling would supersede it. **PLAN §6.1 disposition D-050 (Caleb, 2026-12-06, "50 A / 4k A"): 1080p50 A stays a required format, *not passed* (partial) until follow-up t_10d659cd attributes and fixes it (59.94 values unchanged, no threshold change, no mode-B substitute); 2160p ×4 *not passed* until t_10d659cd fixes the UHD frame-oracle pattern and the four rows run on the M2 (no HD surrogate counts). Neither gates first air (1080p59.94 A, D-038). D015 is not narrowed and no threshold is widened.** Windows/Linux pending (D-019) |
+| R6 | Launch tokens / machine names in tracked evidence | Fail-closed scanner incl. `.gz`, tracked evidence redacted, CI step (ADR 0112); token-carrying proto types print `token: "<redacted>"` in `Debug` (approved by Caleb 2026-12-05) | Scanner gap fixed 2026-12-06: NDI writes machine names upper-cased (`<NAME>-MAC-MINI-4.LOCAL`), which the case-sensitive host pattern missed — 78 such names in tracked evidence (some already on main from PR #7) now redacted, pattern case-insensitive with a seeded test. History (Caleb 2026-12-05): **leave history** — per-process tokens of finished processes, tree redacted, no rewrite/force-push |
+| R7 | No native M2 surface evidence | Per-process missing-runtime facility, app in kit, `RUN-M2-NATIVE.command`; the app honours a pre-set `NOPLAYOUT_UI_TOKEN` for the engine it starts (approved by Caleb 2026-12-05) | Build-Mac Aqua smoke (no NDI runtime, no Screen Recording grant): app/test pattern/missing-runtime/Check again/no crash pass, receiver-count steps skipped, screenshots not captured — functional only. **M2 mini, kit m1-209, Aqua, 2026-12-06 03:02: pass, 20/20 steps** — test pattern on Program, receiver count 0→1→0, runtime-missing with list/install link/Check again, no crash, monitor still working; cropped screenshots + logs in `docs/spikes/results/m2-fixup-20261205/native-20261206T030220Z/`. Its top-level `ndiRuntime: "not found"` is a kit labelling bug (runtime present, 6.3.2.0 in every step's health), fixed in the kit (round 2). Identity 5c5b259 pin 0; the renderer changed since (D-049) and the launch default is pin 1. The kit m1-222 refresh run (`RUN-M2-NATIVE.command` at the default profile) was offered to Caleb on 2026-12-06 as optional and **not run (his call)**, so the native evidence stays at that identity; `crates/noplayout-app`, `crates/noplayout-ndi`, `crates/noplayout-output` and `web/` are unchanged since 5c5b259, and in `crates/noplayout-core` only the timing-profile default (pin 1) changed |
+| R8 | Receiver watchdog ignored a stalled FILL | Per-plane watchdog (ADR 0110 §3); RED→GREEN | none |
+
+**Post-merge fix-up, part B (t_03812d23, branch `fix/m2-cold-review-b`, 2026-12-05; review
+t_dea3084b R2/R5/R6/R7).** Harness geometry knob `NOPLAYOUT_SIZE` with one parser in
+`noplayout-proto` (ADR 0111): the engine refuses an unsupported size, the output uses the same
+parser, the kit's eight-format rows run at their real geometry and record requested vs received
+geometry, the engine's `timing profile:` line, runtime, kit version and session; `RUN-FORMATS.command`
+collects the matrix. S7a/S7b in the kit now run the engine's own default timing profile (ADR 0109,
+part A) and read it back from the kept engine logs; explicit variant tokens export both variables.
+Evidence hygiene (ADR 0112): `scripts/evidence-scan.py` (fail-closed, looks inside `.gz`, `--redact`)
+ran over the tracked evidence; CI runs it. Native M2 evidence facility: `NOPLAYOUT_NDI_LIBRARY`
+(per-process missing-runtime path), the app ships in the kit, `RUN-M2-NATIVE.command` captures the
+health/screenshot sequence. **Not done here:** the fresh Aqua S7a/S7b, the eight-format matrix and
+the native run themselves (Caleb runs the kit; results are evidence only when they come back). The
+token-logging change and the app's preset UI token were approved by Caleb on 2026-12-05 and applied
+(ADR 0112 §3/§4); the historical copies in git history stay (Caleb: "leave history").
 
 **Bench items (D-045, Caleb, 2026-12-04, kit `m1-166-g5f951b5`, `BENCH.md` §A/§B): done.** D-010 closed:
 Separate Fill & Key keyed correctly in both Shaped and Unshaped on Caleb's switcher, **Shaped stays the
@@ -120,8 +159,10 @@ row (the receiver's single 45–61 ms arrival gap is that slot); repeats are CEF
 UI-thread stalls as in S1a; mode B 59.94 skips are the 60→59.94 conversion (38 vs 36 ideal);
 1080p50 B passed clean. The NDI send path and the receiver added nothing (`submit_blocked` 0,
 differential alpha 0 errors every row). The rows ran `qos` because that was the kit's S1b
-default; the kit's S1b default is now `tc-pacer+pin` (S1a run 3's winner; the engine default is
-unchanged). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
+default; the kit's S1b default is now `tc-pacer+pin` (S1a run 3's choice; D-048 had turned the pin off
+because it made Web-Animations graphics' `play` time out, D-049 / ADR 0113 fixed that; since ADR
+0109 the engine gives its children `tc-pacer` / pin 1 on macOS arm64 when the knobs are absent,
+proven on 5a39b17 by the fresh D-027 S7a/S7b and a two-mini D-043 row at pin 1, 2026-12-06). Harness defects found by the run and fixed: S3 shutdown port (2 h 46 m hang), the
 fixed 50 Hz receiver wait (four empty 25/29.97 rows), and three fault-test defects (absolute
 alpha in-process, `tc-bump` 100 ns short of the next slot, `block-key` firing on the counting
 lane). S7a on the merged head (20261202T161131Z): 18/18, all kinds within a few ms of 11-28,
@@ -311,9 +352,11 @@ exactly from the kit's `frames.csv` (`--frames-dir <kit run>`); kit m1-141 on th
 the first cut, so its S1b run is re-judged offline under D-042 and the next kit carries it.
 
 Deliberate limits of part C, each marked in code or in the results:
-- `TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry (the channel
-  format is fixed until the settings store) and say so per row; they are rate rows, never a
-  2160p pass.
+- ~~`TODO(M4)` `m2-timing.command`: the four 2160p S1b rows run at 1080p geometry~~ Resolved by
+  the post-merge fix-up (ADR 0111, 2026-12-05): every S1b row runs at its real geometry
+  (`NOPLAYOUT_SIZE`), records requested and received geometry, and a mismatch is never a pass.
+  Every committed "2160p" row before kit m1-180 is an HD rate row. The true eight-format matrix is
+  still to be collected (`RUN-FORMATS.command`); until then no 2160p row has passed.
 - `TODO(M6)` `m2-timing.command`: no Windows or Linux kit; their S1b/S7b/S3 rows are
   `pending (D-019)` in every results file.
 - `TODO(M3)` S3's second 480 × 270 stream is a labelled stand-in (the preview tap has no
@@ -520,8 +563,10 @@ the renderer's UI thread, and two gated variants are in for the kit to compare o
 the compositor pin (`NOPLAYOUT_CEF_PIN_FRAMES=1`, Chromium's
 `--run-all-compositor-stages-before-draw`, the only place mode A's depth can be pinned: the
 ratchet is Blink's main-thread high-latency mode, invisible to arrival times) and the
-timing-thread policy (`NOPLAYOUT_RT_POLICY=tc-pacer|tc-both`). Both default off. The
-deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
+timing-thread policy (`NOPLAYOUT_RT_POLICY=tc-pacer|tc-both`). Both default off in the bare
+parse; since ADR 0109 (post-merge fix-up) the engine sets `tc-pacer` for its children on macOS
+arm64 when the knob is absent and the pin on with main-thread animations (D-049, ADR 0113),
+CI keeps `qos` / off explicitly. The deterministic selector harness (`noplayout-output/src/select_tests.rs`) reproduces the mini's
 B-row flap on the pre-fix rule and passes the §5.5 rows on the new one. **Reference re-run
 pending** (`S1A_VARIANTS="qos qos+pin tc-pacer+pin"`, Aqua, `REFERENCE=1`); the defaults move
 on that evidence plus an S7a run on the same head. S2 on

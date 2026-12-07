@@ -155,7 +155,7 @@ What changed, in the order the paint travels:
    one-period wrap with P/8 of hysteresis, guard rule on arrival bursts), never later than
    `T_k − 1 ms`. The 900-slot hysteresis is gone.
 5. **Output and renderer, thread policy (gated).** `NOPLAYOUT_RT_POLICY=qos|tc-pacer|tc-both`
-   (default `qos`, unchanged) puts the pacer and/or the begin-frame thread under macOS's
+   (default `qos` at the time; since ADR 0109 the engine sets `tc-pacer` on macOS arm64) puts the pacer and/or the begin-frame thread under macOS's
    time-constraint policy with a P/4 budget; each process logs what it got.
 6. **Kit.** `S1A_VARIANTS="qos qos+pin tc-pacer+pin"` runs every S1a row per variant and records
    `variant`, `rtPolicy`, `cefPin` in the row; the per-row `engine.log` carries the pacer's 1 Hz

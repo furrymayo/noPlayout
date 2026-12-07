@@ -1,0 +1,812 @@
+{
+  "s7a": {
+    "cases": [
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c2-bf28-743f-a897-61edcc1a42e3\",\"seq\":2,\"slot\":{\"epoch\":\"105134206656625\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c2-bf28-743f-a897-61edcc1a42e3\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+          "expected a warm promotion, got null",
+          "the picture was not restored: null"
+        ],
+        "info": null,
+        "name": "recovery/k2-render-process-kill"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c2-d81f-7639-86cc-0f0f0816a539\",\"seq\":2,\"slot\":{\"epoch\":\"105140591242916\",\"k\":57}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c2-d81f-7639-86cc-0f0f0816a539\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+          "expected a warm promotion, got null",
+          "the picture was not restored: null"
+        ],
+        "info": null,
+        "name": "recovery/kill-mid-intro-k2"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c2-f0c1-73ff-9296-6be4dc540ed7\",\"seq\":2,\"slot\":{\"epoch\":\"105146899814125\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c2-f0c1-73ff-9296-6be4dc540ed7\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+          "expected a warm promotion, got null",
+          "the picture was not restored: null"
+        ],
+        "info": null,
+        "name": "recovery/kill-mid-intro-k1"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c3-09bc-7521-af3a-c80c84cf20cb\",\"seq\":2,\"slot\":{\"epoch\":\"105153298153958\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c3-09bc-7521-af3a-c80c84cf20cb\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+          "expected a warm promotion, got null",
+          "the picture was not restored: null"
+        ],
+        "info": null,
+        "name": "recovery/k3a-mid-intro"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c3-22b0-75bd-a066-6e393272188a\",\"seq\":2,\"slot\":{\"epoch\":\"105159688821750\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c3-22b0-75bd-a066-6e393272188a\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+          "expected a warm promotion, got null",
+          "the picture was not restored: null"
+        ],
+        "info": null,
+        "name": "recovery/k2g-gpu-stall-raf-advancing"
+      },
+      {
+        "failures": [],
+        "info": {
+          "detectedMs": 507.901334,
+          "error": null,
+          "gapsOver100ms": 0,
+          "heldSlots": 0,
+          "interrupted": null,
+          "maxGapMs": 0.0,
+          "outageMs": null,
+          "paintsAfterStop": null,
+          "path": "warm",
+          "record": "K2g",
+          "run": 1,
+          "seamless": false,
+          "standbyEligibility": "exact",
+          "standbyIndicator": "Standby: exact",
+          "trace": null,
+          "wrongSlots": 0
+        },
+        "name": "recovery/k2g-gpu-stall-raf-stopped"
+      },
+      {
+        "failures": [],
+        "info": {
+          "indicatorAfterRebuild": "Standby: exact",
+          "secondKillFlags": []
+        },
+        "name": "recovery/probe-static-declared-exact"
+      },
+      {
+        "failures": [],
+        "info": {
+          "firstKillClockErrorS": -0.11446162499999986,
+          "indicatorAfterRebuild": "Standby: ready — not exact for noPlayout recovery probe (timed) own timing",
+          "replayAgeS": 3.129457167,
+          "secondKillBehindS": 2.327661625000001,
+          "secondKillFlags": [
+            "noPlayout recovery probe (timed) may differ (own timing)"
+          ]
+        },
+        "name": "recovery/probe-timed-undeclared-inexact"
+      },
+      {
+        "failures": [],
+        "info": {
+          "falseDeclarationDetected": true,
+          "firstKillClockErrorS": -0.10328766700000003,
+          "indicatorAfterRebuild": "Standby: exact",
+          "replayAgeS": 3.116862208,
+          "secondKillBehindS": 2.3998043330000005,
+          "secondKillFlags": []
+        },
+        "name": "recovery/probe-timed-false-declaration-caught"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-134f-77c5-b09b-bea6a65075af\",\"seq\":2,\"slot\":{\"epoch\":\"105221281191541\",\"k\":57}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-134f-77c5-b09b-bea6a65075af\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case3-data-fed-clock"
+      },
+      {
+        "failures": [
+          "play 20: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-3267-76d7-ba7e-638b6ac7e9c1\",\"seq\":2,\"slot\":{\"epoch\":\"105229249174708\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-3267-76d7-ba7e-638b6ac7e9c1\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case5-ticker-dwell"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-5178-7556-83ba-51e27be7153a\",\"seq\":2,\"slot\":{\"epoch\":\"105237198913000\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-5178-7556-83ba-51e27be7153a\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case6-expired-message-immediate"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-708c-7244-9b97-0b67710563d8\",\"seq\":2,\"slot\":{\"epoch\":\"105245152254291\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-708c-7244-9b97-0b67710563d8\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case6-expired-message-after-guard"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-8f9e-7525-a078-ea06c0e27438\",\"seq\":2,\"slot\":{\"epoch\":\"105253113548250\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-8f9e-7525-a078-ea06c0e27438\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case7-message-control-immediate"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-aead-7464-b4a0-ad28406eb16d\",\"seq\":2,\"slot\":{\"epoch\":\"105261064451000\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-aead-7464-b4a0-ad28406eb16d\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case7-message-control-after-guard"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-cdc7-7789-8501-ae86ea55566e\",\"seq\":2,\"slot\":{\"epoch\":\"105269018479458\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-cdc7-7789-8501-ae86ea55566e\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-addpoints-257-warm"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c4-eccd-75e9-9b0d-f0739bd19e0e\",\"seq\":2,\"slot\":{\"epoch\":\"105276965547541\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c4-eccd-75e9-9b0d-f0739bd19e0e\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-addpoints-257-cold"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c5-0bd7-7516-98c0-b8ca1146b5f2\",\"seq\":2,\"slot\":{\"epoch\":\"105284905549875\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c5-0bd7-7516-98c0-b8ca1146b5f2\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-startclock-warm"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c5-2adf-70d5-8f38-31d04d987e4f\",\"seq\":2,\"slot\":{\"epoch\":\"105292861768125\",\"k\":55}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c5-2adf-70d5-8f38-31d04d987e4f\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-startclock-cold"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c5-49ea-728f-9793-0b10efc152e2\",\"seq\":2,\"slot\":{\"epoch\":\"105300795638083\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c5-49ea-728f-9793-0b10efc152e2\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case1-self-run-clock"
+      },
+      {
+        "failures": [
+          "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247c5-68f8-740a-b778-c3b92197adf0\",\"seq\":2,\"slot\":{\"epoch\":\"105308751176291\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247c5-68f8-740a-b778-c3b92197adf0\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}"
+        ],
+        "info": {},
+        "name": "recovery/basketball-case2-clock-out-and-back"
+      }
+    ],
+    "elapsedS": 1050.681606291,
+    "kinds": [
+      {
+        "kind": "K1",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247b5-894d-771f-acb4-67cab2e27447\",\"seq\":2,\"slot\":{\"epoch\":\"104266209625666\",\"k\":194}},\"result\":{\"generation\":1,\"instanceId\":\"01a247b5-894d-771f-acb4-67cab2e27447\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": 500.0,
+          "heldSlotsMax": null,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "FAIL",
+          "withinFailLine": 0
+        }
+      },
+      {
+        "kind": "K2",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247b5-a286-7387-956c-219cb582b35b\",\"seq\":2,\"slot\":{\"epoch\":\"104274910820375\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247b5-a286-7387-956c-219cb582b35b\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldSlotsMax": null,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "K2g",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247b5-bb7d-7624-b0a5-af7718045fc5\",\"seq\":2,\"slot\":{\"epoch\":\"104281301659541\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247b5-bb7d-7624-b0a5-af7718045fc5\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldSlotsMax": null,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "K2g-static",
+        "runs": [
+          {
+            "detectedMs": 507.179042,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 1,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 343.28775,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 2,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 263.189208,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 3,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 266.0995,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 4,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 298.815125,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 5,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 276.772083,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 6,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 261.408958,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 7,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 350.953084,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 8,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 339.97475,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 9,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 341.984125,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 10,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 293.632917,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 11,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 293.28625,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 12,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 305.646875,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 13,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 294.997708,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 14,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 255.970042,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 15,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 315.79775,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 16,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 294.599709,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 17,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 330.438541,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 18,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 275.960833,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 19,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          },
+          {
+            "detectedMs": 295.111125,
+            "error": null,
+            "gapsOver100ms": 0,
+            "heldSlots": 0,
+            "interrupted": null,
+            "maxGapMs": 0.0,
+            "outageMs": null,
+            "paintsAfterStop": null,
+            "path": "warm",
+            "record": "K2g",
+            "run": 20,
+            "seamless": false,
+            "standbyEligibility": "exact",
+            "standbyIndicator": "Standby: exact",
+            "trace": null,
+            "wrongSlots": 0
+          }
+        ],
+        "runsWanted": 20,
+        "setupError": null,
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": 507.179042,
+            "p50": 295.111125
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldSlotsMax": 0,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "restored": 0,
+          "runs": 20,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "K3a",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247b9-2b18-72f5-a953-3237c3623ec5\",\"seq\":2,\"slot\":{\"epoch\":\"104506479751041\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247b9-2b18-72f5-a953-3237c3623ec5\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": 1000.0,
+          "heldSlotsMax": null,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "FAIL",
+          "withinFailLine": 0
+        }
+      },
+      {
+        "kind": "K4",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247b9-4409-7106-a0b1-06136e200f4f\",\"seq\":2,\"slot\":{\"epoch\":\"104512861000291\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247b9-4409-7106-a0b1-06136e200f4f\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": 1000.0,
+          "heldSlotsMax": null,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "FAIL",
+          "withinFailLine": 0
+        }
+      },
+      {
+        "kind": "cold",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247b9-5cf6-70fc-9a70-0b6d55b6bfb4\",\"seq\":2,\"slot\":{\"epoch\":\"104519248978791\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247b9-5cf6-70fc-9a70-0b6d55b6bfb4\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": false,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": null,
+          "heldSlotsMax": null,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "recorded (no fail line)",
+          "withinFailLine": null
+        }
+      },
+      {
+        "kind": "kill-mid-intro",
+        "runs": [],
+        "runsWanted": 20,
+        "setupError": "play 10: {\"dispatched\":{\"generation\":1,\"instanceId\":\"01a247b9-7576-7051-b599-3bc474afa1cc\",\"seq\":2,\"slot\":{\"epoch\":\"104525527922958\",\"k\":56}},\"result\":{\"generation\":1,\"instanceId\":\"01a247b9-7576-7051-b599-3bc474afa1cc\",\"seq\":2,\"statusCode\":504,\"statusMessage\":\"Graphic method timed out after 5000 ms\"}}",
+        "standby": true,
+        "summary": {
+          "detectionMs": {
+            "max": null,
+            "p50": null
+          },
+          "errors": 0,
+          "failLineMs": 500.0,
+          "heldSlotsMax": null,
+          "outageMs": {
+            "max": null,
+            "p50": null,
+            "p95": null
+          },
+          "paths": [],
+          "restored": 0,
+          "runs": 0,
+          "runsWithGapsOver100ms": 0,
+          "verdict": "FAIL",
+          "withinFailLine": 0
+        }
+      }
+    ],
+    "label": "reference run",
+    "pending": {
+      "linux": "pending (D-019)",
+      "windows": "pending (D-019)"
+    },
+    "receiver": "output-process slot dump (M1 has no NDI; t1 is the output slot time T_k, not an NDI receiver's arrival)",
+    "reference": true,
+    "staticScene": {
+      "failures": [],
+      "info": {
+        "paintsPerSecond": {
+          "max": 10,
+          "min": 9
+        },
+        "recoveries": [],
+        "seconds": 600,
+        "slots": 36003,
+        "windowsWithoutADumpedSlot": 0
+      }
+    },
+    "t0": "harness monotonic reading immediately before the injection (before the ctl request for K1/K3a/K4/cold)"
+  }
+}

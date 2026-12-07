@@ -331,6 +331,19 @@ async fn launch_inner(
     for k in &spec.env_remove {
         command.env_remove(k);
     }
+    // ADR 0109: the first-air timing profile, decided in one place for every launch (initial,
+    // respawn, standby, replacement). A knob removed for this child counts as absent.
+    let profile = crate::timing_profile::child_env(crate::timing_profile::Platform::host(), |k| {
+        if spec.env_remove.contains(&k) {
+            None
+        } else {
+            std::env::var_os(k).map(|v| v.to_string_lossy().into_owned())
+        }
+    });
+    for (k, v) in profile.set_on_child() {
+        command.env(k, v);
+    }
+    tracing::info!(kind, "{}", profile.log_line());
     if let Some(tap) = &spec.monitor {
         tap.expect_token(token.clone());
         command.env(proto::ENV_MONITOR_NAME, &tap.socket);

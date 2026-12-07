@@ -1,0 +1,39 @@
+noPlayout M2 native evidence: <kit>/results/host-20261206T030220Z-native
+kit: m1-209-g5c5b259 aarch64-apple-darwin; session: Aqua; macOS 27.2.1 (26B131); Mac14,3
+step 1: kit complete: pass (app, engine, output, oracle present; kit m1-209-g5c5b259 aarch64-apple-darwin)
+step 2: port free: pass (nothing answers on port 8686)
+step 3: ndi runtime present: pass (found (version not reported))
+app: launched (pid 36786), waiting for the engine on port 8686
+step 4: app launched normally: pass (engine answered with a renderer; runtime state ok)
+test pattern: {"channel":"1","on":true}
+step 5: test pattern on Program: pass (health test_pattern true)
+screenshot: 01-program-test-pattern.png (1932792 bytes)
+step 6: screenshot: program with test pattern: pass
+step 7: receiver count 0 before any receiver: pass (receivers 0)
+step 8: receiver connected: count >= 1: pass (receivers 1)
+screenshot: 02-receiver-connected.png (1990256 bytes)
+step 9: screenshot: receiver connected: pass
+receiver: exit 1; {"frames":0,"repeats":0,"repeatAt":[],"repeatBar":"zero","repeatCap":0,"partial":false,"skips":0,"skipsPaired":0,"skipsUnpaired":0,"events":[],"eventsTotal":0,"
+step 10: receiver stopped: count back to 0: pass (receivers 0; receiver exit 1)
+screenshot: 03-receiver-gone.png (2013724 bytes)
+step 11: screenshot: receiver gone: pass
+<kit>/RUN-M2-NATIVE.command: line 93: 36786 Terminated: 15          "$APP" > "$OUT/$1" 2>&1
+step 12: app quit (SIGTERM + engine shutdown route): pass (app and engine gone; port 8686 silent)
+relaunch: NOPLAYOUT_NDI_LIBRARY points at a path that does not exist (this process only; the Mac's runtime is untouched)
+app: launched (pid 37460), waiting for the engine on port 8686
+step 13: app relaunched with the missing-runtime facility: pass (engine answered; runtime state missing)
+step 14: health: runtime missing with searched list and install link: pass ("install_url":"https://ndi.link/NDIRedistV6Apple")
+screenshot: 04-runtime-missing.png (2066623 bytes)
+step 15: screenshot: runtime missing: pass
+check again: {"accepted":true,"channel":"1"}
+step 16: check again: still missing, no crash: pass (runtime missing; app pid alive; renderer ok)
+screenshot: 05-check-again.png (2060516 bytes)
+step 17: screenshot: after check again: pass
+step 18: program monitor still working without the runtime: pass (renderer paints 189 -> 685 with the test pattern on; app alive)
+screenshot: 06-still-working.png (2056912 bytes)
+step 19: screenshot: still working: pass
+<kit>/RUN-M2-NATIVE.command: line 93: 37460 Terminated: 15          "$APP" > "$OUT/$1" 2>&1
+step 20: app quit after the missing-runtime run: pass (app and engine gone)
+results: <kit>/results/host-20261206T030220Z-native/native.json
+scan: clean (ADR 0112)
+DONE

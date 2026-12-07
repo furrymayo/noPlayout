@@ -208,7 +208,14 @@ async fn run(port: u16) -> anyhow::Result<ExitCode> {
     );
     let (faults, mut fault_rx) = tokio::sync::mpsc::unbounded_channel();
     let (outputs, mut outputs_rx) = tokio::sync::mpsc::unbounded_channel();
-    let format = noplayout_core::program::format_from_env();
+    // ADR 0111: an unsupported NOPLAYOUT_SIZE is a refusal to start (plain message on stderr).
+    let format = noplayout_core::program::format_from_env()?;
+    tracing::info!(
+        width = format.width,
+        height = format.height,
+        rate = format!("{}/{}", format.rate_num, format.rate_den),
+        "channel format"
+    );
     // M2: NDI output and monitor tap from the environment (M2-D2); the settings store is M4.
     let output_config = noplayout_core::outputs::output_config_from_env(channel);
     health.add_channel(noplayout_core::outputs::ChannelOutputs::new(

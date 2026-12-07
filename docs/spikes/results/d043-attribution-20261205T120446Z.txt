@@ -1,4 +1,4 @@
-D-043 attribution, receiver nomad-mini-2s-Mac-Mini-20261205T120446Z-d043-receiver, sender NomadMac1s-Mac-mini-4-20261205T120453Z-d043-sender
+D-043 attribution, receiver <host>-20261205T120446Z-d043-receiver, sender <host>-20261205T120453Z-d043-sender
 
 1. Sender hold timeline (pacer 1 Hz lines where `held` grew; the active renderer's deltas for that second)
    time (UTC)      slots   t+s    held  +   | renderer: paints  begin-frames  late max  pump max  deferred forced
