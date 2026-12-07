@@ -77,13 +77,21 @@ string, and no browser-automation tool in the pins. The repo had the design toke
    `web/ui/lib/__fixtures__/engine-wire.ts`; `npm run check` checks their `satisfies Wire.*`
    declarations without casts. Coverage: all three listener variants, base health/child fields,
    Basketball library detail (including null action schemas), library versions, rename Change,
-   empty rundown/playout, default settings and show summaries. UUIDs, journal filename,
+   empty rundown/playout, default settings and show summaries. Per-channel output/renderer
+   ChildHealth and opaque supervisor fields are sampled through the health handler; an actual
+   `hostbus::state::Dispatched` serde sample also checks the `{k, epoch}` output-clock slot.
+   UUIDs, journal filename,
    process/time values and the time-seeded settings revision are normalized, not field names
    or types. This is sample coverage, not exhaustive schema generation: optional recovery
    additions, nonempty transport/restore responses and future v2 events still need their own
    fixtures/integration proof. Handwritten contract literals cover per-channel ChildHealth and
    a negative compile check requires OGraf action names. The engine's ListenerStatus OpenAPI
    `suggested_port` annotation remains U0-engine's correction; actual serde uses `suggestedPort`.
+   The wire audit also cross-checked playout/events and restore structs, show document/edit/
+   numbering enums, API response/body builders, settings document/status/problems, library
+   import/delete/detail builders, health/output/recovery enums, diagnostics and app status.
+   These are UI projections (opaque JSON remains unknown); TypeScript does not validate UUIDs,
+   integer ranges or runtime payloads. GAP-E/H/A additions remain optional pending the engine.
 7. Mount-test file names must differ from their pure-logic sibling by more than case
    (`banners.test.ts` + `Banners.mount.test.ts`): the repo is checked out on case-insensitive
    filesystems.
