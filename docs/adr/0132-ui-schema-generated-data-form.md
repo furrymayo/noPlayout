@@ -38,7 +38,11 @@ Action payloads are also validated by the engine and return JSON-pointer field e
    Usopp's single hint line; pin toggles remain usable and are server-confirmed edits.
    Payload forms are shared with the strip, submit only filled keys (false and zero count),
    and map 422 pointers to inline errors. Empty fields are unchanged. Selection changes close
-   an inline action form so its payload cannot migrate to another item.
+   an inline action form so its payload cannot migrate to another item. The additive
+   `inlineDialogKey` helper in the shared keyboard installer recognizes `data-inline-dialog`:
+   Enter stays with the payload form, Ctrl+Enter never sends panel data, first Esc leaves a
+   field and focuses its dialog, second Esc cancels. The panel has no competing key listener.
+   Action-form completion/cancel returns focus through U1's `focusRundown` action.
 6. Reset means the manifest's defaults, not values at the last TAKE (Usopp Q1). It sends
    `setData`, confirms only on air with live updates enabled (Cancel default), and uses the
    approved reset/frozen toast. Missing manifests show the missing-graphic state; library

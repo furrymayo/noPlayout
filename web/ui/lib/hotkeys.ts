@@ -172,6 +172,29 @@ export function isFieldElement(el: Element | null): boolean {
   return (el as HTMLElement).isContentEditable === true;
 }
 
+/** Inline action/note dialogs own their keys without entering the shell modal queue.
+ * The first Esc leaves a field and focuses the dialog, so the next Esc can cancel rather
+ * than escaping to OUT. All other keys stay local (including Enter and Ctrl+Enter).
+ */
+export function inlineDialogKey(event: KeyboardEvent, context: KeyContext): boolean {
+  const el = event.target;
+  const dialog = typeof Element !== 'undefined' && el instanceof Element
+    ? el.closest<HTMLElement>('[data-inline-dialog]') ?? el.ownerDocument.querySelector<HTMLElement>('[data-inline-dialog]')
+    : null;
+  if (!dialog || context.dialogOpen) return false;
+  if (event.code === 'Escape' && isFieldElement(dialog.ownerDocument.activeElement)) {
+    event.preventDefault();
+    event.stopPropagation();
+    (dialog.ownerDocument.activeElement as HTMLElement | null)?.blur();
+    dialog.focus();
+  } else if (event.code === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    dialog.dispatchEvent(new Event('noplayout:inline-cancel'));
+  }
+  return true;
+}
+
 /**
  * Install the one capturing `keydown` listener on `target`. Resolved keys are
  * `preventDefault`ed; auto-repeat never fires a transport action. Returns the uninstaller.
@@ -180,7 +203,9 @@ export function install(target: Window | Document, opts: InstallOptions): () => 
   const listener = (ev: Event) => {
     const e = ev as KeyboardEvent;
     if (e.repeat || e.defaultPrevented) return;
-    const resolved = resolve(chordOf(e), opts.context(), opts);
+    const context = opts.context();
+    if (inlineDialogKey(e, context)) return;
+    const resolved = resolve(chordOf(e), context, opts);
     if (!resolved) return;
     e.preventDefault();
     e.stopPropagation();

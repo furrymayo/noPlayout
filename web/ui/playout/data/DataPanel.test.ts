@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApi, resetApi } from '../../lib/api.ts';
+import { DEFAULT_BINDINGS, install, isFieldElement } from '../../lib/hotkeys.ts';
 import { shellActions } from '../../lib/actions.svelte.ts';
 import { resetStore, store } from '../../lib/store.svelte.ts';
 import type { OgrafManifest, PlayoutSnapshot, RundownItem, Show } from '../../lib/types.ts';
@@ -42,14 +43,18 @@ function changeData(data: Record<string, unknown>) {
   const doc = JSON.parse(JSON.stringify(store.document)) as Show;
   doc.items[0]!.data = data; store.document = doc; flushSync();
 }
+let stopKeys: () => void;
 beforeEach(() => {
+  stopKeys = install(window, { context: () => ({ screen: 'playout', dialogOpen: !!ui.dialogs.length, fieldFocused: isFieldElement(document.activeElement) }), bindings: DEFAULT_BINDINGS, layout: 'standard', onKey: (resolved) => {
+    if (resolved.kind === 'action' && resolved.action === 'sendPending') shellActions.sendPending?.();
+  } });
   vi.useFakeTimers(); resetStore(); resetApi(); resetUi(); forget(); requests = []; document.body.innerHTML = '';
   configureApi({ origin: () => 'http://localhost:8686', token: () => 'fixture', fetch: async (url, init) => {
     requests.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null, method: init?.method ?? 'GET' });
     return new Response(JSON.stringify({ revision: 2, affectedItems: [], removedItems: [], insertedItems: [], orderChanged: false }), { status: 200 });
   } });
 });
-afterEach(() => { if (instance) unmount(instance); instance = null; vi.useRealTimers(); });
+afterEach(() => { stopKeys(); if (instance) unmount(instance); instance = null; vi.useRealTimers(); });
 
 describe('DataPanel mount and request boundaries', () => {
   it.each([[false, false, 'CUED', 'Not on air yet'], [true, false, 'ON AIR', 'changes go live'], [true, true, 'ON AIR', '']])(

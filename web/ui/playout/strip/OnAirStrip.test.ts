@@ -225,6 +225,8 @@ describe('OnAirStrip', () => {
     expect(light.textContent).toContain('Standby ready · Scorebug clock not exact');
     expect(strip.querySelector('[data-testid="ndi-restarted"]')?.textContent).toMatch(/^▲ NDI output restarted at \d\d:\d\d:\d\d: a sender stopped responding/);
     expect(strip.querySelector('[data-testid="renderer-restarting"]')?.textContent).toBe('⟳ Renderer restarting · command accepted');
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    flushSync(); expect(chip.querySelector('[data-testid="note-card"]')).toBeNull();
   });
 
   it('the failover toast fires once when a later health frame carries a new failover', () => {

@@ -12,7 +12,7 @@
   import { registerShellAction, shellActions } from '../../lib/actions.svelte.ts';
   import { applyChange, channelName, store } from '../../lib/store.svelte.ts';
   import type { ActionsResponse, Change, OgrafAction, RundownItem } from '../../lib/types.ts';
-  import { openDialog, toast, ui } from '../../lib/ui.svelte.ts';
+  import { openDialog, toast } from '../../lib/ui.svelte.ts';
   import { data as W } from '../../wording/data.ts';
   import ActionForm from '../strip/ActionForm.svelte';
   import { actionName, hasPayload } from '../strip/strip.ts';
@@ -243,26 +243,15 @@
     }
   }
 
-  // Ctrl+Enter while typing in the panel sends the pending changes (UI.md §2.5); outside a
-  // field the shell's hotkey layer resolves `sendPending` and U1's handler calls the action.
-  let root = $state<HTMLElement | null>(null);
-  $effect(() => {
-    const onKeydown = (e: KeyboardEvent) => {
-      if (!e.defaultPrevented && !e.repeat && !ui.dialogs.length && !document.querySelector('[role="dialog"]') && e.key === 'Enter' && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && root && e.target instanceof Node && root.contains(e.target)) {
-        e.preventDefault();
-        void updateNow();
-      }
-    };
-    window.addEventListener('keydown', onKeydown);
-    return () => window.removeEventListener('keydown', onKeydown);
-  });
+  // Ctrl+Enter is resolved once by the shared capturing keyboard layer. U1 dispatches
+  // sendPending to the shell action registered above, including while a field has focus.
 
   function retryManifest() {
     if (model) forget(model.item.graphic.id);
   }
 </script>
 
-<section class="panel" data-testid="data-panel" bind:this={root}>
+<section class="panel" data-testid="data-panel">
   {#if !model}
     <div class="empty">{W.NOTHING_SELECTED}</div>
   {:else}
