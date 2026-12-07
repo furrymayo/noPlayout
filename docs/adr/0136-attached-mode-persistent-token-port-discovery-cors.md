@@ -39,7 +39,9 @@ keep working, and that rotation is an explicit user action.
    new token to the file first, then switches every check (the gate, the internal routes, the
    monitor sockets, the diagnostics redaction) to it at once; the old token is refused from that
    response on; the new token is returned once in the body `{token}`. Rotations serialize on one
-   mutex. The Settings button that calls it is U3's, after a confirm (rotation breaks every
+   mutex, comparing the presented credential again under that lock; a concurrent caller with
+   the now-obsolete credential gets 401 `TOKEN_REQUIRED`, never a second rotation. The Settings
+   button that calls it is U3's, after a confirm (rotation breaks every
    controller). The engine logs the fact of a rotation, never a value.
 4. **The app reads the token** from `engine.token` after the engine answers (spawned or attached),
    and `engine_status` re-reads it on every call so a rotation is picked up without a restart.

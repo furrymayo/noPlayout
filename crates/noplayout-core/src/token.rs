@@ -44,7 +44,7 @@ impl std::fmt::Debug for LaunchToken {
 
 impl LaunchToken {
     /// A token given from outside (the `NOPLAYOUT_UI_TOKEN` override, tests), or none at all:
-    /// nothing is persisted and [`Self::rotate`] is refused.
+    /// nothing is persisted and [`Self::rotate_from`] is refused.
     pub fn fixed(token: Option<String>) -> Arc<Self> {
         Arc::new(Self {
             current: RwLock::new(token.filter(|t| !t.is_empty())),
@@ -100,8 +100,24 @@ impl LaunchToken {
     /// Replace the token: written to the file first (atomically), then switched in memory, so
     /// a crash between the two leaves the file ahead (the next start reads the new one) rather
     /// than a token nobody holds. Returns the new token, once, for the caller's response.
+    pub async fn rotate_from(&self, presented: &str) -> std::io::Result<String> {
+        let _one_at_a_time = self.rotation.lock().await;
+        if !self.matches(presented) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "the current launch token is required",
+            ));
+        }
+        self.rotate_locked().await
+    }
+
+    #[cfg(test)]
     pub async fn rotate(&self) -> std::io::Result<String> {
         let _one_at_a_time = self.rotation.lock().await;
+        self.rotate_locked().await
+    }
+
+    async fn rotate_locked(&self) -> std::io::Result<String> {
         let Some(path) = &self.file else {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,

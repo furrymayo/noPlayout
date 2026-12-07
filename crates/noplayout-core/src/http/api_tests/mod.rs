@@ -7,4 +7,5 @@ mod gate;
 mod ograf;
 mod openapi;
 mod rig;
+mod rotation;
 mod routes;

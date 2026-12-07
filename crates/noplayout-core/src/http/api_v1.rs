@@ -1208,8 +1208,16 @@ pub async fn token_rotate(
         };
         return Err(ApiProblem::new(status, wording::TOKEN_REQUIRED));
     }
-    match state.token.rotate().await {
+    let presented = headers
+        .get(crate::TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    match state.token.rotate_from(presented).await {
         Ok(token) => Ok(Json(json!({"token": token}))),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(ApiProblem::new(
+            StatusCode::UNAUTHORIZED,
+            wording::TOKEN_REQUIRED,
+        )),
         Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
             Err(ApiProblem::conflict(wording::TOKEN_FIXED))
         }
