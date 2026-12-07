@@ -90,7 +90,9 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
 pub struct EventFrame {
     /// The playout revision this frame belongs to (health/settings frames carry the latest).
     pub rev: u64,
-    /// `snapshot` | `tally` | `playout` | `show` | `restore` | `autosave` | `health` | `settings`
+    /// Random process identity, shared with `GET /api/v1/health`, never a credential.
+    pub epoch: String,
+    /// `snapshot` | `channels` | `tally` | `playout` | `show` | `restore` | `autosave` | `health` | `settings` | `heartbeat`
     pub kind: String,
     #[schema(value_type = Object)]
     pub payload: Value,
@@ -141,6 +143,7 @@ pub async fn events_ws(
 fn frame(rev: u64, kind: &str, payload: Value) -> Message {
     let f = EventFrame {
         rev,
+        epoch: crate::health::process_epoch().to_owned(),
         kind: kind.into(),
         payload,
     };
@@ -208,9 +211,15 @@ async fn serve(
     let mut settings_rx = state.settings.get().map(|h| h.subscribe());
     let mut tick = tokio::time::interval(HEALTH_INTERVAL);
     tick.tick().await;
+    let mut last_sent = tokio::time::Instant::now();
     loop {
         let msg = tokio::select! {
-            biased;
+            // A fresh deadline after every outbound frame: incoming pings cannot postpone it.
+            _ = tokio::time::sleep_until(last_sent + std::time::Duration::from_secs(5)) => {
+                let Ok(snapshot) = playout.snapshot().await else { return; };
+                rev = snapshot.rev;
+                frame(rev, "heartbeat", json!({}))
+            },
             incoming = socket.recv() => match incoming {
                 None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
                 Some(Ok(_)) => continue,
@@ -258,5 +267,6 @@ async fn serve(
         if socket.send(msg).await.is_err() {
             return;
         }
+        last_sent = tokio::time::Instant::now();
     }
 }

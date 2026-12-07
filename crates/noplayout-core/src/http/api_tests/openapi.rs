@@ -124,3 +124,52 @@ async fn openapi_documents_every_route_and_the_router_serves_each_documented_one
     );
     assert!(docs.raw.contains("noPlayout API"));
 }
+
+/// Route/freshness guard only; field compatibility needs live response/schema tests too.
+#[tokio::test(flavor = "multi_thread")]
+async fn openapi_snapshot_matches_the_committed_fixture() {
+    let h = HttpRig::start().await;
+    let doc = h.get("/api/openapi.json").await;
+    assert_eq!(doc.status, 200);
+    let current = format!("{}\n", serde_json::to_string_pretty(&doc.body).unwrap());
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../web/ui/lib/__fixtures__/openapi.json");
+    if std::env::var_os("NOPLAYOUT_WRITE_OPENAPI").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &current).unwrap();
+        return;
+    }
+    assert!(
+        std::fs::read_to_string(path).unwrap_or_default() == current,
+        "OpenAPI fixture stale: NOPLAYOUT_WRITE_OPENAPI=1 cargo test -p noplayout-core openapi_snapshot"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listener_schema_uses_the_live_serde_field_names() {
+    let h = HttpRig::start().await;
+    let doc = h.get("/api/openapi.json").await.body;
+    let schema = &doc["components"]["schemas"]["ListenerStatus"];
+    let value = serde_json::to_value(crate::http::ListenerStatus::Failed {
+        port: 8686,
+        scope: crate::settings::Scope::Anyone,
+        reason: "Port 8686 is already used by another program.".into(),
+        suggested_port: Some(8687),
+    })
+    .unwrap();
+    let failed = schema["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|variant| variant["properties"]["state"]["enum"] == json!(["failed"]))
+        .unwrap();
+    for field in value.as_object().unwrap().keys() {
+        assert!(
+            failed["properties"].get(field).is_some(),
+            "missing wire field {field}"
+        );
+    }
+    assert!(failed["properties"].get("suggested_port").is_none());
+    let validator = jsonschema::validator_for(schema).unwrap();
+    assert!(validator.is_valid(&value));
+}

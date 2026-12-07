@@ -12,7 +12,8 @@
 //! `NOPLAYOUT_UI_TOKEN` in the environment is a harness / dev override ([`LaunchToken::fixed`]):
 //! that token is used as given, nothing is persisted and rotation is refused.
 //!
-//! The token never reaches logs, Health, diagnostics or `engine_status` (only its path does).
+//! The token never reaches logs, HTTP Health or diagnostics. The app shell may pass it
+//! through in-process `engine_status` IPC to its own webview (common-ui item 4 correction).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

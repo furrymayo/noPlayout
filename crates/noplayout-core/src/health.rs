@@ -381,6 +381,8 @@ pub struct EngineHealth {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Health {
+    /// Random process identity, independent of credentials (events contract v2, ADR 0137).
+    pub epoch: String,
     pub engine: EngineHealth,
     pub renderer: ChildHealth,
     pub output: ChildHealth,
@@ -606,6 +608,26 @@ struct ProcessScope {
     standby: Arc<RwLock<Option<ChildHealth>>>,
     supervisor: Arc<RwLock<Option<serde_json::Value>>>,
     recovery: Arc<RwLock<Option<RecoveryHealth>>>,
+}
+
+/// One process-wide, non-credential identity. Hash fresh UUID randomness to a 128-bit hex
+/// identifier; unlike the persistent launch token this is never stored or reused at restart.
+/// Multiple UUIDs avoid the timestamp/version bits limiting the input to one UUID's entropy.
+pub fn process_epoch() -> &'static str {
+    static EPOCH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        for _ in 0..3 {
+            hash.update(
+                uuid::Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, 0, 0)).as_bytes(),
+            );
+        }
+        hash.finalize()[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    })
 }
 
 /// Shared, cheaply cloned health state. Writers hold the lock only to copy small values.
@@ -853,6 +875,7 @@ impl HealthState {
             }
         }
         Health {
+            epoch: process_epoch().to_owned(),
             engine: EngineHealth {
                 state: "running".into(),
                 version: env!("CARGO_PKG_VERSION").into(),

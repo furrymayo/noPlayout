@@ -62,6 +62,7 @@ pub enum ListenerStatus {
         reason: String,
         /// The next free port above the configured one, probed and released, not bound.
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[schema(rename = "suggestedPort")]
         suggested_port: Option<u16>,
     },
 }

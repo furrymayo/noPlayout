@@ -337,6 +337,8 @@ pub(super) struct Actor {
     refused_show: Option<(String, String)>,
     autosave: Autosave,
     unknown_take_ids: VecDeque<(u16, u64)>,
+    /// Full channel slices change even when tally does not (API loads, step Results, dispose).
+    last_channels: Option<BTreeMap<String, ChannelPlayout>>,
     last_tally: Option<Tally>,
     started: Instant,
 }
@@ -384,6 +386,7 @@ impl Actor {
             refused_show: None,
             autosave: Autosave::default(),
             unknown_take_ids: VecDeque::new(),
+            last_channels: None,
             last_tally: None,
             started: Instant::now(),
         }
@@ -555,6 +558,15 @@ impl Actor {
         } else if layers_changed {
             // Journal lengths and steps move without the tally (finding 3).
             self.publish_health();
+        }
+        // Compare the actual snapshot slice, not transport op names or tally: direct API
+        // loads, asynchronous Result commits, OUT disposal and cue cleanup all arrive here.
+        // Metadata-only show edits can also change the cue's label with no bus mutation.
+        let channels = self.snapshot().channels;
+        if self.last_channels.as_ref() != Some(&channels) {
+            let payload = json!({"channels": channels});
+            self.last_channels = Some(channels);
+            self.emit(EventKind::Channels, payload);
         }
     }
 

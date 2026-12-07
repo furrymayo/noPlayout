@@ -20,6 +20,8 @@ pub const EVENT_BUFFER: usize = 256;
 pub enum EventKind {
     /// Per-item on-air / cued state changed (`payload` = [`Tally`]).
     Tally,
+    /// The complete per-channel snapshot slice changed (events contract v2, ADR 0137).
+    Channels,
     /// A playout op happened or a result arrived (`payload` names the op).
     Playout,
     /// The show document changed or another show opened (`payload` = `Change` or show info).

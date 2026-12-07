@@ -262,6 +262,11 @@ async fn relaunch_keeps_the_token_rotation_switches_it_and_it_never_leaks() {
 
     // Second run: the same token; a wrong one is refused; rotation switches at once.
     let second = start(&root).await;
+    let second_health = request(second.port, "GET", "/api/v1/health", &[]).await.1;
+    assert_ne!(
+        health["epoch"], second_health["epoch"],
+        "process restart changes epoch despite the persistent token"
+    );
     assert_eq!(
         token::read(&root).unwrap(),
         token,
