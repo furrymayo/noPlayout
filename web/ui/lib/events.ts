@@ -103,6 +103,10 @@ export class EventsClient {
         this.epoch = frame.epoch;
         this.lastRev = null;
       }
+      if (frame.kind === 'heartbeat') {
+        this.opts.onFrame(frame);
+        return;
+      }
       if (this.lastRev !== null && frame.rev < this.lastRev) {
         this.dropped += 1;
         return;

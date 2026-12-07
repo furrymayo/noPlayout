@@ -3,7 +3,7 @@
 // response `Change`. Refusals show the engine's `title` verbatim (a toast), except the kinds
 // a screen handles itself (`takeIdUnknown`, `busy` → restore prompt, engine down → top bar).
 
-import { ApiError, type ApiResponse, behaviourFor, call } from '../lib/api.ts';
+import { ApiError, type ApiResponse, behaviourFor, call, TRANSPORT_ROUTES } from '../lib/api.ts';
 import { hooks } from '../lib/session.svelte.ts';
 import { applyChange } from '../lib/store.svelte.ts';
 import type {
@@ -27,7 +27,7 @@ export function report(e: unknown): boolean {
     toast(E.ANSWER_NOT_UNDERSTOOD, { tone: 'error' });
     return true;
   }
-  if (e.kind === 'stale') return true;
+  if (e.kind === 'stale' || (e.kind === 'held' && TRANSPORT_ROUTES.has(e.route))) return true;
   switch (behaviourFor(e)) {
     case 'restorePrompt':
     case 'engine':

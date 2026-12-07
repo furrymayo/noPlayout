@@ -127,6 +127,8 @@ export function resetEpoch(epoch: string | null, s: Store = store): void {
 export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: Store = store): FrameOutcome {
   if (!Number.isSafeInteger(frame.rev) || frame.rev < 0 || !frame.epoch) return 'dropped';
   if (frame.epoch !== s.epoch) resetEpoch(frame.epoch, s);
+  // Heartbeats check process identity only; they never consume state or raise a floor.
+  if (frame.kind === 'heartbeat') return 'applied';
   if (frame.rev < s.lastRev) return 'dropped';
   // Hooks may start a read synchronously: publish its required revision first.
   s.lastRev = frame.rev;
@@ -189,8 +191,6 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
       }
       break;
     }
-    case 'heartbeat':
-      break;
     default:
       return 'dropped';
   }

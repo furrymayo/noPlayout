@@ -70,6 +70,15 @@ truth: a Take ID on screen is always the engine's.
 - `web/ui/lib/routes.test.ts`: every template against the OpenAPI copy, pending routes absent,
   URL builders.
 
+## UI-fix amendment (2026-12-07, D4)
+
+Transport/cue operations (TAKE, TAKE & ADVANCE, NEXT STEP, OUT, CLEAR*, item cue and
+Take-ID cue/take/next/out) never automatically retry a `held` refusal, including when a
+caller requests retry. The engine title appears once in transport status, not in an
+additional toast; no delayed operation remains. Reads and idempotent edits retain the
+one-second retry. This supersedes the unconditional retry in Decision 4 above.
+Regression tests: `lib/ui-fix-held.test.ts` and `lib/ui-fix-keys.mount.test.ts`.
+
 ## Alternatives considered
 
 - Relaying every call through Tauri commands: rejected (≈ 45 routes, multipart import, no

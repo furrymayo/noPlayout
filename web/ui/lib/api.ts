@@ -6,6 +6,14 @@
 import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
 import type { ErrorKind, FieldError } from './types.ts';
 import { errors as W } from '../wording/errors.ts';
+import { transportStatus } from './transport-status.svelte.ts';
+
+/** Transport/cue operations are never replayed automatically, even on `held` (D4). */
+export const TRANSPORT_ROUTES: ReadonlySet<string> = new Set<CallableRouteKey>([
+  'rundownTake', 'rundownTakeAndAdvance', 'rundownNextStep', 'rundownOut',
+  'rundownClearLayer', 'rundownClearAll', 'itemCue', 'takeidCue', 'takeidTake',
+  'takeidOut', 'takeidNextStep',
+]);
 
 /** `PlayoutError.kind` plus what the client sees without a problem body. */
 export type ProblemKind =
@@ -239,6 +247,10 @@ async function parseBody(res: Response): Promise<unknown> {
 /** One request on a `routes.ts` key. Throws `ApiError`; never a bare `TypeError`. */
 export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions = {}): Promise<ApiResponse<T>> {
   const generation = config.generation();
+  if (TRANSPORT_ROUTES.has(key)) {
+    transportStatus.title = null;
+    transportStatus.generation = generation;
+  }
   const ensureCurrent = () => {
     if (generation !== config.generation())
       throw new ApiError({ route: key, status: 0, title: W.ENGINE_STARTING, kind: 'stale' });
@@ -280,7 +292,10 @@ export async function call<T = unknown>(key: CallableRouteKey, opts: CallOptions
     };
   }
   const problem = problemFromResponse(key, res.status, res.headers, parsed);
-  if (problem.kind === 'held' && opts.retryHeld !== false) {
+  if (problem.kind === 'held' && TRANSPORT_ROUTES.has(key)) {
+    transportStatus.title = problem.title;
+    transportStatus.generation = generation;
+  } else if (problem.kind === 'held' && opts.retryHeld !== false) {
     await config.sleep((problem.retryAfter ?? 1) * 1000);
     ensureCurrent();
     return call<T>(key, { ...opts, retryHeld: false });

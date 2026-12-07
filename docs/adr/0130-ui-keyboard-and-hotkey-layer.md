@@ -80,6 +80,17 @@ The UI needs one place that turns a `KeyboardEvent` into one of those meanings.
   pending-data hook while typing and is blocked by a modal. Custom modal tests cover
   focus acquisition/trapping/restoration and modified Enter never submitting.
 
+## UI-fix amendment (2026-12-07, D2/D3)
+
+Inline action/note forms are not modals: only a key whose target is inside that form is
+local. Enter/Escape/Ctrl+Enter stay local; the first Escape leaves a text field and the
+next cancels the form. Focus elsewhere always resolves normally. Ctrl+Space and
+Ctrl+Shift+Space pass through even inside the form and mean TAKE and TAKE & ADVANCE,
+respectively (binding round-3 D2, superseding the earlier NEXT STEP alternate mapping).
+Only text-entry inputs, textarea, select and contenteditable pause keys. Checkbox,
+radio, range, button, file and color controls do not; resolved Space prevents their
+native default. Real-workspace regressions live in `lib/ui-fix-keys.mount.test.ts`.
+
 ## Alternatives considered
 
 - Per-component `onkeydown`: rejected (focus-dependent, untestable globally).

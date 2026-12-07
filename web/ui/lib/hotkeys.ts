@@ -70,7 +70,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<HotkeyAction, readonly string[]>>
 /** D-007: live even inside a text field. Fixed, not editable (ADR 0115). */
 export const ALTERNATES: Readonly<Record<string, HotkeyAction>> = {
   'Ctrl+Space': 'take',
-  'Ctrl+Shift+Space': 'nextStep',
+  'Ctrl+Shift+Space': 'takeAndAdvance',
 };
 
 /**
@@ -164,24 +164,24 @@ export interface InstallOptions extends ResolveOptions {
   onKey: (resolved: Resolved, event: KeyboardEvent) => void;
 }
 
-/** A keyboard focus is in a field: inputs, textareas, selects, contenteditable. */
+/** Only text-entry controls pause Playout hotkeys (D3). */
 export function isFieldElement(el: Element | null): boolean {
   if (!el) return false;
   const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') return !new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'image', 'hidden']).has((el as HTMLInputElement).type);
   return (el as HTMLElement).isContentEditable === true;
 }
 
-/** Inline action/note dialogs own their keys without entering the shell modal queue.
- * The first Esc leaves a field and focuses the dialog, so the next Esc can cancel rather
- * than escaping to OUT. All other keys stay local (including Enter and Ctrl+Enter).
+/** Inline forms are not modals. Only a target inside the form owns local keys;
+ * typing-safe transport alternates still go through the shell context gate.
  */
 export function inlineDialogKey(event: KeyboardEvent, context: KeyContext): boolean {
   const el = event.target;
   const dialog = typeof Element !== 'undefined' && el instanceof Element
-    ? el.closest<HTMLElement>('[data-inline-dialog]') ?? el.ownerDocument.querySelector<HTMLElement>('[data-inline-dialog]')
+    ? el.closest<HTMLElement>('[data-inline-dialog]')
     : null;
-  if (!dialog || context.dialogOpen) return false;
+  if (!dialog || context.dialogOpen || chordOf(event)! in ALTERNATES) return false;
   if (event.code === 'Escape' && isFieldElement(dialog.ownerDocument.activeElement)) {
     event.preventDefault();
     event.stopPropagation();
