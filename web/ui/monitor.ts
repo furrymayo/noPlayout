@@ -1,7 +1,24 @@
-// Program monitor client (M2-D6): one WebSocket to `/ws/monitor/<channel>/program`; each binary
-// message is a JPEG, answered with text "next" once it has been drawn (one frame in flight);
-// text `{"state":"no_signal"}` means no frame for 1 s. Reconnects with a short back-off. The
-// socket is injectable so the state machine is unit-tested without a browser.
+// Monitor client (M2-D6, ADR 0133 / ADR-G): one WebSocket to `/ws/monitor/<channel>/<source>`;
+// each binary message is a JPEG, answered with text "next" once it has been drawn (one frame in
+// flight); text `{"state":"no_signal"}` means no frame for 1 s (program). The preview source
+// also sends `{"state":"restarting"|"ok"|"unavailable"}` (ADR 0124 §3), reported through
+// `onState`. Reconnects with a short back-off. The socket is injectable so the state machine
+// is unit-tested without a browser.
+
+/** The preview source's state frames (ADR 0124 §3). */
+export type PreviewState = 'restarting' | 'ok' | 'unavailable';
+
+export const PREVIEW_STATES: ReadonlySet<string> = new Set<PreviewState>(['restarting', 'ok', 'unavailable']);
+
+/** `{"state":"restarting"}` → `restarting`; anything else (incl. `no_signal`) → `null`. */
+export function parseStateFrame(text: string): PreviewState | null {
+  try {
+    const v = JSON.parse(text) as { state?: unknown };
+    return typeof v?.state === 'string' && PREVIEW_STATES.has(v.state) ? (v.state as PreviewState) : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface MonitorSocket {
   binaryType: string;
@@ -22,6 +39,8 @@ export interface MonitorOptions {
   /** Draw one JPEG; "next" is sent when the returned promise settles. */
   onFrame: (jpeg: ArrayBuffer) => Promise<void> | void;
   onNoSignal: () => void;
+  /** Preview only: the source's `restarting` / `ok` / `unavailable` text frames. */
+  onState?: (state: PreviewState) => void;
   onConnected?: () => void;
   onDisconnected?: () => void;
   connect?: (url: string) => MonitorSocket;
@@ -83,7 +102,12 @@ export class MonitorClient {
 
   private async receive(socket: MonitorSocket, data: unknown): Promise<void> {
     if (typeof data === 'string') {
-      if (data.trim() === NO_SIGNAL) this.o.onNoSignal();
+      if (data.trim() === NO_SIGNAL) {
+        this.o.onNoSignal();
+        return;
+      }
+      const state = parseStateFrame(data);
+      if (state) this.o.onState?.(state);
       return;
     }
     let bytes: ArrayBuffer;

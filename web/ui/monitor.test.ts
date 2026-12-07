@@ -6,7 +6,9 @@ import {
   NO_SIGNAL,
   type Picture,
   PictureState,
+  type PreviewState,
   monitorUrl,
+  parseStateFrame,
 } from './monitor.ts';
 
 class FakeSocket implements MonitorSocket {
@@ -94,6 +96,45 @@ describe('MonitorClient', () => {
     await tick();
     expect(noSignal).toEqual([1]);
     expect(s.sent).toEqual([]);
+  });
+
+  it('reports the preview state frames (ADR 0124 §3) through onState, never as no_signal', async () => {
+    const sockets: FakeSocket[] = [];
+    const states: PreviewState[] = [];
+    const noSignal: number[] = [];
+    new MonitorClient({
+      origin: 'ws://127.0.0.1:8686',
+      channel: '1',
+      source: 'preview',
+      token: 't',
+      onFrame: () => {},
+      onNoSignal: () => noSignal.push(1),
+      onState: (s) => states.push(s),
+      connect: (url) => {
+        const s = new FakeSocket(url);
+        sockets.push(s);
+        return s;
+      },
+    });
+    const s = sockets[0];
+    expect(s.url).toContain('/ws/monitor/1/preview?token=t');
+    s.onmessage?.({ data: '{"state":"restarting"}' });
+    s.onmessage?.({ data: ' {"state":"ok"} ' });
+    s.onmessage?.({ data: '{"state":"unavailable"}' });
+    s.onmessage?.({ data: '{"state":"no_signal"}' });
+    s.onmessage?.({ data: 'not json' });
+    await tick();
+    expect(states).toEqual(['restarting', 'ok', 'unavailable']);
+    expect(noSignal).toEqual([1]);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('parseStateFrame accepts only the three known states', () => {
+    expect(parseStateFrame('{"state":"ok"}')).toBe('ok');
+    expect(parseStateFrame('{"state":"no_signal"}')).toBeNull();
+    expect(parseStateFrame('{"state":1}')).toBeNull();
+    expect(parseStateFrame('[]')).toBeNull();
+    expect(parseStateFrame('{')).toBeNull();
   });
 
   it('reconnects after close and stops after close()', async () => {
