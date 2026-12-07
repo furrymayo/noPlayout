@@ -927,3 +927,76 @@ PASS partial under D-044) and run 7's default row (same-host, PASS as frames) th
 arrival-gap verdict for the D-038 row comes from this second-machine row and is 0. ADR 0107 is accepted
 (**D-047**, Caleb, 2026-12-05): lead 1.25 is the code default from this commit's successor; this row ran
 at 1.25 through the kit knob and counts as the new default's evidence (same lead, same binaries).
+
+### Reference run 8 (`RUN-PUMP-HINT-AB`, ADR 0132): M2 Mac mini, 2026-12-07, kit `m1-234-g7152468`, the D-038 row with the CEF pump-hint round-up off then on — **CEF sent no positive hint; the round-up never acted**
+
+`<host>-20261207T110213Z` (Aqua, hands off, **noComms running alongside, D-053** — the first reference
+run under the production load), two 10-minute 1080p59.94 A rows of 35,964 judged frames under
+`tc-pacer+pin` with the engine's other defaults (guard 10,500 µs ADR 0106, lead 1.25 ADR 0107, pin 1),
+D-036 alpha reference: `+nohintceil` (`NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP=0`, today's schedule) then
+`+hintceil` (`=1`); each engine log reads the knob back (`pump hint round-up ... off` / `on`) and
+`results.json` records `cefPumpHintRoundUp` false / true. Raw files
+`results/m2-timing-m2mini-20261207T110213Z.{json,log}`,
+`results/s1b-frames-m2mini-20261207T110213Z-1080p59.94-A-{nohintceil,hintceil}.csv.gz`,
+`results/s1b-engine-m2mini-20261207T110213Z-1080p59.94-A-{nohintceil,hintceil}.log.gz`; attribution
+`results/s1b-attribution-m2mini-20261207T110213Z.{txt,json}`; pump report
+`results/pump-triggers-m2mini-20261207T110213Z.{md,json}` (`scripts/pump-triggers.py`, active renderer,
+steady window = after the first 30 s, 9.53 min per row).
+
+**Spins per minute by trigger (active renderer; a spin is a pump of ≥ 9.9 ms):**
+
+| row | `hint+` | `hint0` | `fallback` | `probe` | all | pumps/min (all) | seconds holding a spin |
+|---|---|---|---|---|---|---|---|
+| round-up off | **0** (0 pumps) | 32.1 | 0 | 0 | **32.1** | 17,762 | 36.7 % |
+| round-up on | **0** (0 pumps) | 31.9 | 0 | 0 | **31.9** | 17,773 | 36.4 % |
+
+Standby renderer: 5.6 / 4.5 spins/min (off / on), from `hint0` (1.6 / 1.2) and the 33 ms fallback
+(4.0 / 3.4; an idle standby is pumped mostly by the fallback); again 0 `hint+` pumps.
+
+**D-038 row metrics (first-air judge, both `pass: true`):**
+
+| row | repeats (cap 3) | events | skips | tc | step errors (judged) | band judged (limit 4.17) | tears / key | arrival gaps (max) | alpha | late begin-frames | carried lines |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| round-up off | 2 (partial) | 1 × 2-slot @12215 (t+205.8 s) | 0 | 0 | 1 (0) | 0.73 ms (whole 33.5) | 0 / 0 | 0 (22.7 ms) | 0 of 539,460 | 0 | 19 |
+| round-up on | **0** | 0 | 0 | 0 | 0 (0) | 1.72 ms | 0 / 0 | 0 (18.1 ms) | 0 of 539,460 | 0 | 21 |
+
+Both rows: pacer `late max` ≤ 14 µs, `slots_skipped 0`, `submit_blocked 0`, `pumps forced 0`, 1 Hz
+begin-frame late max ≤ 1.6 ms, disconnects 0, fill/key tc mismatch 0.
+
+**1. Fix 2 had nothing to act on.** In ~170,000 active-renderer pumps per row, and in the standby's,
+CEF never passed a positive delay to `OnScheduleMessagePumpWork`: the dev box's zero (ADR 0132) holds on
+the mini. The round-up only touches `ms > 0`, so the two rows ran the same pump schedule, and this A/B is
+in effect an A/A repeat: spin rates 32.1 vs 31.9/min, seconds holding a spin 36.7 vs 36.4 %, the
+difference is noise. Every steady-window spin on the active renderer followed a `hint0` ("now") request,
+and almost all of them (293 of 306 / 290 of 304) were not deferred by the guard and started a few µs after
+CEF asked (median 5–6 µs, p90 11–15 µs, all `hint0` spins): the pump ran at once, went idle inside
+`MessagePumpExternal::Run`, and waited out the 10 ms slice. That is the case Robin's fix 3 addresses (CEF
+honouring `Quit()` / reporting its next delayed task on exit); no host-side schedule can avoid it.
+
+**2. The spin is a fixed 10.0 ms.** Steady-window spins took 9,999–10,102 µs (active) and
+10,000–10,051 µs (standby); per-second `pump max` was bimodal again (one second in ~1,200 per row at
+2.1–2.4 ms, none between 2.4 and 9.9 ms). ADR 0106's 10.5 ms guard therefore has ~0.4 ms
+of headroom over the hold it protects against, and the data gives no case for shrinking it. With the
+guard on there was no late begin-frame in either row.
+
+**3. noComms load (D-053) did not change the spin picture.** The share of renderer stats-seconds with
+a ≥ 9.9 ms pump (both renderers, after 30 s, the only form older logs allow) is 21.6 / 21.0 % here
+against 17.7–22.5 % in five rows taken before D-053, when the kits said to stop noComms (run 7's two
+rows, the 12-05 formats 1080p59.94 row, both 12-06 D-043 sender rows). The D-038 metrics are in line
+with those rows (run 7 default row band 1.73, D-043 12-06 band 1.72).
+
+**4. The off row's one event is the Chromium 2-slot stall, not the pump schedule.** @12215 is
+`cef-paint-miss`: `held x2`, `0 superseded`, the next paint **+17.64 ms** after the cut-off, catch-up
+stamp jumps 3 periods (the step error is the event's own, judged 0), no guard deferral within 1.5 s, no
+late begin-frame — the species of run 6, run 7's `+lead125` row and D-043's 12-06 row. The round-up
+cannot have caused or prevented it (it did nothing in either row). One new detail from the trigger
+line: in that same second the active renderer's `fallback` count went from 2 to 3 — its only 33 ms
+fallback pump of the steady window, i.e. CEF had not asked for a pump for 33 ms around the stall — next
+to a 10.03 ms `hint0` spin that the guard did not defer. One case, so a lead, not a finding: the next
+stall on a row with stats on will say whether a missing pump request (work posted while `Run` was
+executing, never announced to the host) is part of this species.
+
+**Verdict.** The round-up's default stays **off** (ADR 0132 decision 6, second branch): CEF 156.0.31 sends
+no positive hints here, so the knob is inert; it stays in the tree, off, to re-check after a CEF bump.
+The `pump triggers` instrumentation stays as the baseline for fix 3. ADR 0106 and 0107 are unchanged,
+and nothing in this run argues for shrinking the guard.
