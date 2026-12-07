@@ -206,7 +206,7 @@ describe('OnAirStrip', () => {
           },
         ],
       },
-      output: { lastRestart: { atUtcMs: T0, reason: 'a sender stopped responding' } },
+      output: { state: 'ok', pid: null, version: null, cef_version: null, chromium_version: null, paints: null, detail: null, lastRestart: { atUtcMs: T0, reason: 'a sender stopped responding' } },
     };
     seed({ health: [health], renderer: 'restarting' });
     const strip = show();

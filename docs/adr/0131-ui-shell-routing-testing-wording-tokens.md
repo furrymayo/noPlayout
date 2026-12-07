@@ -65,7 +65,21 @@ string, and no browser-automation tool in the pins. The repo had the design toke
    browser resolve conditions in test mode so those files get Svelte's client runtime. This is
    the one new npm dependency of the round. No Playwright/WebDriver: neither is pinned,
    `tauri-driver` does not support macOS WebKit; end-to-end proof is package F.
-6. Mount-test file names must differ from their pure-logic sibling by more than case
+6. The OpenAPI route guard checks path/method presence; the Rust snapshot check checks the
+   committed OpenAPI document's freshness. Neither connects TypeScript fields to OpenAPI schemas
+   (several schemas are opaque objects). `openapi_wire_fixtures_match_real_handlers` separately
+   captures real HTTP-handler responses as TypeScript literals in
+   `web/ui/lib/__fixtures__/engine-wire.ts`; `npm run check` checks their `satisfies Wire.*`
+   declarations without casts. Coverage: all three listener variants, base health/child fields,
+   Basketball library detail (including null action schemas), library versions, rename Change,
+   empty rundown/playout, default settings and show summaries. UUIDs, journal filename,
+   process/time values and the time-seeded settings revision are normalized, not field names
+   or types. This is sample coverage, not exhaustive schema generation: optional recovery
+   additions, nonempty transport/restore responses and future v2 events still need their own
+   fixtures/integration proof. Handwritten contract literals cover per-channel ChildHealth and
+   a negative compile check requires OGraf action names. The engine's ListenerStatus OpenAPI
+   `suggested_port` annotation remains U0-engine's correction; actual serde uses `suggestedPort`.
+7. Mount-test file names must differ from their pure-logic sibling by more than case
    (`banners.test.ts` + `Banners.mount.test.ts`): the repo is checked out on case-insensitive
    filesystems.
 

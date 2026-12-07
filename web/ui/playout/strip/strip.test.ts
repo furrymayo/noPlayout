@@ -26,7 +26,7 @@ const manifest: OgrafManifest = {
     { id: 'stopClock', name: 'Stop clock' },
     { id: 'setClock', name: 'Set clock', schema: { type: 'object', properties: { gameClock: { type: 'string' } } } },
     { id: 'showMessage', name: 'Show message', schema: { type: 'object', properties: { text: { type: 'string' } } } },
-    { id: 'noName' },
+    { id: 'noName', name: '' },
   ],
 };
 
@@ -47,7 +47,7 @@ describe('pinned actions (UI.md §2.10 a)', () => {
   it('an API instance or a manifest not yet loaded has none', () => {
     expect(pinnedFor(entry({ itemId: undefined }), doc, manifestFor)).toEqual([]);
     expect(pinnedFor(entry(), doc, () => null)).toEqual([]);
-    expect(hasPayload({ id: 'x', schema: { type: 'object', properties: {} } })).toBe(false);
+    expect(hasPayload({ id: 'x', name: 'X', schema: { type: 'object', properties: {} } })).toBe(false);
   });
 });
 

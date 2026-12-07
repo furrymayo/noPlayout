@@ -293,7 +293,7 @@ describe('program overlays and the strip line (GAP-H1/H2/H4)', () => {
   });
 
   it('NDI output restarted: amber for 60 s, then nothing', () => {
-    const ch = channel(recovery(), { output: { lastRestart: { atUtcMs: T0, reason: 'a sender stopped responding' } } });
+    const ch = channel(recovery(), { output: { state: 'ok', pid: null, version: null, cef_version: null, chromium_version: null, paints: null, detail: null, lastRestart: { atUtcMs: T0, reason: 'a sender stopped responding' } } });
     expect(ndiRestartLine(ch, new Date(T0 + 59_000))).toBe(
       `▲ NDI output restarted at ${time(T0)}: a sender stopped responding. Receivers reconnect on their own.`,
     );
