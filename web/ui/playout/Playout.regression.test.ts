@@ -68,6 +68,37 @@ afterEach(async () => { offFlush?.(); offFlush = undefined; uninstall?.(); if (i
 // Adopted from Claude review-r3/uifix2-b-probes C1–C5; observations are assertions.
 describe('bounded transport chain review regressions', () => {
   const click = (id: string) => { (document.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click(); flushSync(); };
+  // Adopted from Claude's pass-4 E1/E2 probes, with both bounds and entry points pinned.
+  describe.each(['click', 'keyboard'])('CLEAR ALL via %s', (path) => {
+    it.each(['E1 dispatched TAKE', 'E2 cue-queued TAKE'])('%s keeps its dispatch gap, bounded to 50 ms', async (scenario) => {
+      const normal = responder;
+      const times: { action: string; at: number }[] = [];
+      responder = async (url, init) => {
+        if (url.includes('/takeid/12/cue')) return new Promise((resolve) => setTimeout(() => resolve(json({})), 300));
+        if (url.endsWith('/rundown/take')) {
+          times.push({ action: 'take', at: Date.now() });
+          return new Promise(() => {});
+        }
+        if (url.endsWith('/clear-all')) times.push({ action: 'clear-all', at: Date.now() });
+        return normal(url, init);
+      };
+      show(); await settle(); await settle(); requests.length = 0;
+      vi.useFakeTimers();
+      if (scenario.startsWith('E2')) enter12();
+      key('Space', ' ');
+      await vi.advanceTimersByTimeAsync(scenario.startsWith('E2') ? 305 : 1);
+      expect(posts('/rundown/take')).toHaveLength(1);
+      if (path === 'click') click('key-clear-all');
+      else key('Escape', 'Escape', { shiftKey: true });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts('/clear-all')).toHaveLength(1);
+      expect(times.map((t) => t.action)).toEqual(['take', 'clear-all']);
+      const gap = times[1]!.at - times[0]!.at;
+      expect(gap).toBeGreaterThanOrEqual(25);
+      expect(gap).toBeLessThanOrEqual(50);
+      expect(ui.toasts).toEqual([]);
+    });
+  });
   it.each(['held', 'hung'])('C1/C2 OUT and CLEAR ALL dispatch within 50 ms after a %s TAKE', async (kind) => {
     const normal = responder;
     const sleep = vi.fn(() => new Promise<void>(() => {}));

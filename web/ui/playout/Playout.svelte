@@ -290,8 +290,8 @@
     cancelPendingCue();
     zone = entry.initial();
     // CLEAR ALL supersedes every unsent press, including preparation already in flight.
-    // Reset invalidates their current() guards before opening any waiting gates.
-    act.resetTransport();
+    // Invalidate their current() guards, keeping any already-dispatched entry's gap.
+    act.resetTransport('preempt');
     void act.sendTransport(act.clearAll);
   }
 

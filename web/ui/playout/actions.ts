@@ -57,13 +57,19 @@ let transportTail: Promise<void> | null = null;
 let transportGeneration = -1;
 let transportShow: string | undefined;
 let transportReset = 0;
-const transportReleases = new Set<() => void>();
-export function resetTransport(): void {
+const transportEntries = new Set<{ gate: Promise<void>; sent: boolean; release: () => void }>();
+export function resetTransport(mode: 'all' | 'preempt' = 'all'): void {
   transportReset++;
-  for (const release of transportReleases) release();
   transportTail = null;
-  transportGeneration = -1;
-  transportShow = undefined;
+  for (const entry of transportEntries) {
+    // Emergency preemption drops unsent work, but preserves an active dispatch gap.
+    if (mode === 'preempt' && entry.sent) transportTail = entry.gate;
+    else entry.release();
+  }
+  if (mode === 'all') {
+    transportGeneration = -1;
+    transportShow = undefined;
+  }
 }
 
 export function sendTransport<T>(send: (dispatched: () => void, current: () => boolean) => Promise<T>, onExpired?: () => void): Promise<T | undefined> {
@@ -85,17 +91,17 @@ export function sendTransport<T>(send: (dispatched: () => void, current: () => b
     released = true;
     clearTimeout(timer);
     clearTimeout(dispatchTimer);
-    transportReleases.delete(release);
+    transportEntries.delete(entry);
     open();
   };
-  transportReleases.add(release);
+  const entry = { gate, sent: false, release };
+  transportEntries.add(entry);
   transportTail = gate;
   let expired = false;
-  let sent = false;
   const current = () => !expired && reset === transportReset && generation === store.generation && show === store.document?.id;
   const dispatched = () => {
-    if (sent || released) return;
-    sent = true;
+    if (entry.sent || released) return;
+    entry.sent = true;
     dispatchTimer = setTimeout(release, 25);
   };
   const run = async () => {
@@ -104,7 +110,7 @@ export function sendTransport<T>(send: (dispatched: () => void, current: () => b
       const wasCurrent = current();
       expired = true;
       release();
-      if (!sent && wasCurrent) onExpired?.();
+      if (!entry.sent && wasCurrent) onExpired?.();
     }, 500);
     return send(dispatched, current);
   };
