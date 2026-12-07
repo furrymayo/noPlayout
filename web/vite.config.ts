@@ -1,8 +1,12 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 // The Svelte UI lives in ui/ and builds to dist/ui, which the Tauri app embeds (tauri.conf.json).
-export default defineConfig({
+// Tests run in node; a file that mounts a component opts into happy-dom with
+// `// @vitest-environment happy-dom` (ADR 0131), and the browser resolve conditions make
+// Svelte's client runtime the one those tests get.
+export default defineConfig(({ mode }) => ({
   root: 'ui',
   base: './',
   plugins: [svelte()],
@@ -11,10 +15,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
   },
+  ...(mode === 'test' ? { resolve: { conditions: ['browser', ...defaultClientConditions] } } : {}),
   test: {
     include: ['**/*.test.ts', '../host/**/*.test.ts'],
   },
-  // ADR-H: happy-dom mount tests need Svelte's client runtime; vitest alone would resolve the
-  // server build (`mount` unavailable). Only the test run sees this.
-  ...(process.env.VITEST ? { resolve: { conditions: ['browser', 'module', 'development|production'] } } : {}),
-});
+}));
