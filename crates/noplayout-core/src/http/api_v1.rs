@@ -1214,11 +1214,11 @@ pub async fn token_rotate(
         .unwrap_or_default();
     match state.token.rotate_from(presented).await {
         Ok(token) => Ok(Json(json!({"token": token}))),
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(ApiProblem::new(
+        Err(crate::token::RotateError::TokenRequired) => Err(ApiProblem::new(
             StatusCode::UNAUTHORIZED,
             wording::TOKEN_REQUIRED,
         )),
-        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+        Err(crate::token::RotateError::Io(e)) if e.kind() == std::io::ErrorKind::Unsupported => {
             Err(ApiProblem::conflict(wording::TOKEN_FIXED))
         }
         Err(e) => {

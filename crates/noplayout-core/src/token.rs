@@ -25,6 +25,15 @@ pub const TOKEN_FILE: &str = "engine.token";
 /// run up to this length (an operator may set one by hand).
 const MAX_TOKEN_LEN: usize = 256;
 
+/// Authentication refusal is distinct from a permission failure writing the token file.
+#[derive(Debug, thiserror::Error)]
+pub enum RotateError {
+    #[error("the current launch token is required")]
+    TokenRequired,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
 pub struct LaunchToken {
     current: RwLock<Option<String>>,
     /// The persistent file; `None` for a fixed (environment) token.
@@ -128,15 +137,12 @@ impl LaunchToken {
     /// Replace the token: written to the file first (atomically), then switched in memory, so
     /// a crash between the two leaves the file ahead (the next start reads the new one) rather
     /// than a token nobody holds. Returns the new token, once, for the caller's response.
-    pub async fn rotate_from(&self, presented: &str) -> std::io::Result<String> {
+    pub async fn rotate_from(&self, presented: &str) -> Result<String, RotateError> {
         let _one_at_a_time = self.rotation.lock().await;
         if !self.matches(presented) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "the current launch token is required",
-            ));
+            return Err(RotateError::TokenRequired);
         }
-        self.rotate_locked().await
+        self.rotate_locked().await.map_err(Into::into)
     }
 
     #[cfg(test)]

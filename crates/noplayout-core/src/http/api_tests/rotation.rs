@@ -66,6 +66,46 @@ async fn concurrent_rotations_accept_one_current_token_and_return_a_live_key() {
     stop.notify_one();
 }
 
+/// A disk failure during rotation is not an authentication failure.
+#[cfg(unix)]
+#[tokio::test]
+async fn rotation_write_denied_is_500_and_keeps_the_current_credential() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = HttpRig::start().await;
+    let (state, token) = persistent_state(&h).await;
+    let socket = crate::http::bind(0).await.unwrap();
+    let addr = (Ipv4Addr::LOCALHOST, socket.local_addr().unwrap().port()).into();
+    let stop = Arc::new(tokio::sync::Notify::new());
+    tokio::spawn(crate::http::serve_router(
+        socket,
+        crate::http::router_with_settings(state),
+        stop.clone(),
+    ));
+    let old = token.current().unwrap();
+    let (_, generation) = token.admission();
+    std::fs::set_permissions(&h.rig.dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let response = request(
+        addr,
+        "POST",
+        "/api/v1/token/rotate",
+        &[(crate::TOKEN_HEADER, &old)],
+        None,
+    )
+    .await;
+    std::fs::set_permissions(&h.rig.dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        response.status, 500,
+        "disk permission failure is not TOKEN_REQUIRED"
+    );
+    assert!(token.matches(&old));
+    assert!(crate::token::read(&h.rig.dir).unwrap() == old);
+    assert!(
+        !generation.has_changed().unwrap(),
+        "failed rotation must not revoke sockets"
+    );
+    stop.notify_one();
+}
+
 /// Both socket surfaces revoke launch credentials, not independently configured user keys.
 #[tokio::test(flavor = "multi_thread")]
 async fn rotation_closes_launch_sockets_with_policy_but_keeps_user_sockets_open() {
