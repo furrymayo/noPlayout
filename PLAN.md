@@ -1464,6 +1464,7 @@ Caleb's written approval, recorded as a D-nnn). Evidence owner = who produces th
 | R2 | accelerated OSR path | **stop** until an ADR + cards exist; deferral only by Caleb | Franky | S2 + M6 4-channel numbers |
 | R3 | "needs a strong GPU" label | in scope if the 2160p runs pass | M6 card | 30-min oracle runs |
 | R3 | drop 2160p from the list | **deferral** only by Caleb (Q4; D-015 keeps all formats required) | Franky | same |
+| R3 | hardware class for UHD (D-055, Caleb 2026-12-07) | **2160p25 A: in scope on M2-class (8 GB) hardware** (10-min S1b pass, kit m1-241). **2160p29.97/50/59.94 A: need bigger hardware** — *not passed* on M2-class (29.97 host stalls; 50/59.94 renderer 44–52 / 39–45 paints/s), still in the format list, not a deferral and not a removal; unexercised on larger hardware until one is named | Franky | `docs/spikes/results/m2-formats-20261207/`; 30-min runs (§6.2) still owed |
 | R4 | own libloading NDI wrapper | in scope | build card | loopback + oracle runs |
 | R5 | hold the cef pin | in scope | Renovate PR | S1 + pixel re-run |
 | R6 | custom macOS bundling | in scope | M0/M6 card | notarization dry run |
@@ -2120,6 +2121,8 @@ timecode. An OS that only passes in free-run mode has its 59.94/29.97 formats ma
 
 **Q4. 50 Hz and UHD on every OS. Decided: (a).** All eight formats stay required; the GPU shared-texture path is built in
 v1 if S2 or the M6 runs show it is needed (ADR first). Franky returns with numbers before proposing any deferral.
+*D-055 (2026-12-07), macOS arm64:* 2160p25 A is supported on M2-class (8 GB) hardware; 2160p29.97/50/59.94 A need bigger
+hardware (§6.1 R3). No format leaves the list.
 
 **Q5. Private CI. Decided.** The §8.2 reduced schedule (≈ $30/month expected, up to ≈ $56 at twice the activity; Intel
 macOS checks after merge; native arm64 `preflight` on PRs) and a $60/month Actions spending limit set at the private switch.

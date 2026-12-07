@@ -157,3 +157,14 @@ ADR 0111 amendment tells a 1080p59.94 channel's graphic exactly what the old har
 - **2160p25:** pass as written.
 
 Mode B would not rescue 50/59.94: it changes which painted frame airs, not how many Chromium paints.
+
+## Dispositions: D-055 (Caleb, 2026-12-07, "Q1c / Q2 a")
+
+- **1080p59.94 A (first air):** keeps its *partial pass* from the two-mini D-043 passes. This row's
+  FAIL (4 repeats in 2 Chromium 2-slot stalls, cap 3) and the stall rate above (≈0.73 per 10 min,
+  ≈17 % of 10-minute rows over the cap; observed 2 of 11) are recorded in STATUS (R1, R5). Revisit at
+  the next CEF bump. No stall-trace card now, no threshold change.
+- **UHD on macOS arm64:** 2160p25 A is supported on M2-class (8 GB) hardware. 2160p29.97/50/59.94 A
+  need bigger hardware: not passed on M2-class, still in the format list, unexercised on larger
+  hardware (PLAN §6.1 R3, ADR 0111 result paragraph).
+- **D-051** (1080p25/29.97 carry-forward) is superseded by this run's fresh passes.

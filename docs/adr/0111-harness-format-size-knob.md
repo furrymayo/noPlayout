@@ -112,3 +112,13 @@ unchanged. RED on the hard-coded value, GREEN on this. `pattern_decodes_at_both_
 12-05 page (a 3840×2160 canvas squeezed into a 1920×1080 slot) is unreadable, never a wrong value.
 Local paint-dump re-run at 3840×2160 (59.94 and 50): 0 unreadable, 0 ramp errors. The four UHD rows still
 need the mini run (`RUN-FORMATS.command`). Until then no 2160p row has passed.
+
+**Result on the M2 mini (2026-12-07, `RUN-FORMATS.command`, kit m1-241, pin 1, noComms running).** The
+oracle decoded every UHD frame at all four rates (0 unreadable), so the four rows are real UHD
+measurements. 2160p25 A passes (0 events, band 1.60 ms). 2160p29.97 A fails on two host-stall windows
+(time-constraint pacer woke 28–51 ms late, 42 unpaired skips, 18 arrival gaps up to 108.9 ms).
+2160p50 A and 2160p59.94 A fail on renderer throughput (44–52 and 39–45 paints per second).
+**Disposition D-055 (Caleb, 2026-12-07):** 2160p25 A is supported on M2-class (8 GB) hardware;
+2160p29.97/50/59.94 A need bigger hardware (PLAN §6.1 R3). Nothing in this ADR changes: the thresholds
+are the same for every geometry, and no HD row stands in for a UHD one. Evidence:
+`docs/spikes/results/m2-formats-20261207/evidence.md`.

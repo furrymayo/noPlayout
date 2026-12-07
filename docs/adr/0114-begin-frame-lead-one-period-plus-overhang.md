@@ -87,3 +87,13 @@ well after slot k−1's cut-off), which fits this attribution and adds nothing t
   at 59.94, where 1.25 P is the default, so their meaning is unchanged.
 - If 1080p50 A still fails on the mini at this lead, the overhang hypothesis is wrong for 50 Hz and the
   row goes back to Caleb as a §6.1 question. No threshold is widened and mode B is not substituted.
+
+## Result (2026-12-07)
+
+`RUN-FORMATS.command` on the M2 mini (kit m1-241, pin 1, engine default lead, noComms running):
+1080p50 A **passes** the standard bar (0 events, band 1.60 ms; paint margin p50 0.02 → 17.19 ms), and
+1080p29.97 and 1080p25 A pass again (0 events, bands 1.70 / 1.60 ms) as fresh measurements that replace
+D-051's carry-forward. 1080p59.94 ran the same lead to the nanosecond (20 854 166 ns, margin p50 13.99 vs
+14.05 ms on 12-05); its `repeats` fail (4 of cap 3) is two Chromium 2-slot paint stalls unrelated to the
+lead, and D-055 keeps first air at *partial pass*. Evidence:
+`docs/spikes/results/m2-formats-20261207/evidence.md`.
