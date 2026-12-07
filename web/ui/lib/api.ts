@@ -143,6 +143,8 @@ export interface CallOptions {
   /** Settings: `If-Match: "<rev>"`. */
   ifMatch?: number | string;
   signal?: AbortSignal;
+  /** Transport ordering: called immediately after fetch has been invoked, not answered. */
+  onDispatched?: () => void;
   /** Safe reads / explicitly idempotent edits only: one held retry (default on). */
   retryHeld?: boolean;
 }
@@ -327,7 +329,9 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   }
   let res: Response;
   try {
-    res = await config.fetch(url, { method, headers, body, signal: opts.signal });
+    const pending = config.fetch(url, { method, headers, body, signal: opts.signal });
+    opts.onDispatched?.();
+    res = await pending;
   } catch (e) {
     if (opts.signal?.aborted) throw e;
     ensureCurrent();
@@ -346,6 +350,7 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   }
   const problem = problemFromResponse(key, res.status, res.headers, parsed);
   if (problem.kind === 'tokenRequired' && credentialSent && credentialCurrent()) config.onTokenRequired();
+  // D4: never replay an on-air transport/cue after the operator's press.
   if (problem.kind === 'held' && TRANSPORT_ROUTES.has(key)) {
     showHeldStatus(problem.title, generation, channel);
   } else if (problem.kind === 'held' && canRetryHeld(key) && opts.retryHeld !== false) {

@@ -12,6 +12,7 @@ import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
 import { dispatchKey } from '../shell/keys.ts';
 import { forget } from './data/manifests.svelte.ts';
 import { loadLibrary, resetLibrary } from './library/library.svelte.ts';
+import { resetTransport } from './actions.ts';
 import PlayoutWorkspace from './PlayoutWorkspace.svelte';
 import { resetView } from './view.svelte.ts';
 const manifest: OgrafManifest = { id: 'g', name: 'Graphic', stepCount: 1,
@@ -56,7 +57,7 @@ beforeEach(() => {
     return json({});
   }) });
 });
-afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetApi(); resetUi(); });
+afterEach(async () => { uninstall?.(); if (instance) await unmount(instance); instance = null; resetTransport(); resetApi(); resetUi(); });
 
 // Adopted from Claude review-r3/uifix-b-probes/zz-b-workspace.test.ts.
 // Keep the real capturing listener, mounted workspace and held PATCH from B1/B2/B8.
@@ -75,21 +76,25 @@ describe('slice B re-review workspace probes', () => {
     const posts = writes().filter((r) => r.method === 'POST');
     expect(posts).toHaveLength(2); expect(posts[0]?.url).toMatch(/\/rundown\/take$/); expect(posts[1]?.url.endsWith(suffix!)).toBe(true);
   });
-  it('B1/B2 all click transports and cues share the held TAKE chain', async () => {
+  it.each([false, true])('B1/B2 all click transports share the held TAKE chain except emergency CLEAR ALL (clear=%s)', async (emergency) => {
     let resolve!: (r: Response) => void; patchResponse = () => new Promise((r) => { resolve = r; });
     show(); await settle(); await settle(); type(); field().blur(); shellActions.focusRundown?.(); flushSync();
     press('Space', ' ');
     (document.querySelector('[data-item-id="new"]') as HTMLElement).click(); flushSync();
-    for (const id of ['next-step', 'out', 'clear-layer', 'clear-all', 'take', 'take-and-advance']) {
+    for (const id of ['next-step', 'out', 'clear-layer', 'take', 'take-and-advance']) {
       const button = document.querySelector(`[data-testid="key-${id}"]`) as HTMLButtonElement;
       expect(button.disabled).toBe(false); button.click(); flushSync();
     }
     (document.querySelector('[data-testid="chip-out"]') as HTMLButtonElement).click(); flushSync();
     press('Digit1', '1'); press('Digit2', '2'); press('Enter', 'Enter'); await settle();
     expect(writes().filter((r) => r.method === 'POST')).toHaveLength(0);
+    if (emergency) {
+      (document.querySelector('[data-testid="key-clear-all"]') as HTMLButtonElement).click(); flushSync(); await settle();
+      expect(writes().filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual(['clear-all']);
+    }
     resolve(json({ revision: 2, affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false })); await settle(); await settle();
-    expect(writes().filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual([
-      'take', 'cue', 'next-step', 'out', 'clear-layer', 'clear-all', 'take', 'take-and-advance', 'out', 'cue',
+    expect(writes().filter((r) => r.method === 'POST').map((r) => r.url.split('/').at(-1))).toEqual(emergency ? ['clear-all'] : [
+      'take', 'cue', 'next-step', 'out', 'clear-layer', 'take', 'take-and-advance', 'out', 'cue',
     ]);
   });
   it('B3 two TAKE presses during the flush still send two TAKEs', async () => {

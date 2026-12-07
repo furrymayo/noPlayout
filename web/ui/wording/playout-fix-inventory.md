@@ -2,6 +2,9 @@
 
 For Usopp's wording review:
 
+- `errors.TAKE_NOT_SENT`: `TAKE not sent: the cue didn't answer in time` when an unsent
+  TAKE expires at the transport preparation bound. Marked WORDING; Usopp to confirm.
+  Intentional CLEAR ALL cancellation is silent, not a cue timeout.
 - `takeid.CUEING(n)`: `cueing 12…` (example), neutral while cue acknowledgement/tally is
   pending. Marked WORDING; digits have already been submitted. It never claims Preview is
   ready before authoritative tally. D6 chooses this wording provisionally.

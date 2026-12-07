@@ -6,6 +6,7 @@ import { resetStore, store } from '../../lib/store.svelte.ts';
 import { resetUi, ui } from '../../lib/ui.svelte.ts';
 import type { Show } from '../../lib/types.ts';
 import { rundownRows } from './derive.ts';
+import { resetTransport } from '../actions.ts';
 import Rundown from './Rundown.svelte';
 
 let instance: ReturnType<typeof mount> | null = null;
@@ -25,7 +26,7 @@ function editId() {
   input.value = '10'; input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
 }
-afterEach(async () => { if (instance) await unmount(instance); instance = null; document.body.innerHTML = ''; resetApi(); resetUi(); });
+afterEach(async () => { if (instance) await unmount(instance); instance = null; document.body.innerHTML = ''; resetTransport(); resetApi(); resetUi(); });
 describe('Rundown row operations', () => {
   it.each(['use-next-free', 'swap'])('keeps duplicate-number refusal inline and sends the %s operation', async (choice) => {
     const bodies: unknown[] = [];

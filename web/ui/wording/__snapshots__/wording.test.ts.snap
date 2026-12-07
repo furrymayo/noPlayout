@@ -8,6 +8,7 @@ exports[`wording > errors 1`] = `
   "ENGINE_STOPPED": "noPlayout has stopped. Restart it to continue.",
   "READ_SETTINGS_FIRST": "Read the settings before applying changes.",
   "REQUEST_TOO_LARGE": "The request is too large.",
+  "TAKE_NOT_SENT": "TAKE not sent: the cue didn't answer in time",
 }
 `;
 

@@ -48,36 +48,80 @@ async function run<T>(req: () => Promise<ApiResponse<T>>): Promise<T | null> {
   }
 }
 
-// One wire-order chain shared by keys, rundown clicks and strip/transport clicks.
-// Enqueue the entire data flush + TAKE, never just the eventual POST. A retired
-// process/show cannot send waiting actions into its replacement.
-let transportTail: Promise<unknown> | null = null;
+// One bounded press-order chain shared by keys, rundown and transport clicks.
+// Hold through preparation, then release on the answer, 25 ms after fetch dispatch,
+// or 500 ms after starting, whichever comes first. This is not strict wire ordering.
+// The returned promise still represents completion for callers that need the answer.
+let transportTail: Promise<void> | null = null;
 let transportGeneration = -1;
 let transportShow: string | undefined;
-export function sendTransport<T>(send: () => Promise<T>): Promise<T | undefined> {
+let transportReset = 0;
+const transportReleases = new Set<() => void>();
+export function resetTransport(): void {
+  transportReset++;
+  for (const release of transportReleases) release();
+  transportTail = null;
+  transportGeneration = -1;
+  transportShow = undefined;
+}
+
+export function sendTransport<T>(send: (dispatched: () => void, current: () => boolean) => Promise<T>, onExpired?: () => void): Promise<T | undefined> {
   const generation = store.generation;
   const show = store.document?.id;
+  const reset = transportReset;
   if (generation !== transportGeneration || show !== transportShow) {
     transportGeneration = generation;
     transportShow = show;
     transportTail = null;
   }
-  const run = async () => generation === store.generation && show === store.document?.id ? send() : undefined;
-  const result = (transportTail ? transportTail.then(run) : run()).catch((error: unknown) => { report(error); return undefined; });
-  transportTail = result;
-  void result.then(() => { if (transportTail === result) transportTail = null; });
+  const previous = transportTail;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let dispatchTimer: ReturnType<typeof setTimeout> | undefined;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  let released = false;
+  const release = () => {
+    released = true;
+    clearTimeout(timer);
+    clearTimeout(dispatchTimer);
+    transportReleases.delete(release);
+    open();
+  };
+  transportReleases.add(release);
+  transportTail = gate;
+  let expired = false;
+  let sent = false;
+  const current = () => !expired && reset === transportReset && generation === store.generation && show === store.document?.id;
+  const dispatched = () => {
+    if (sent || released) return;
+    sent = true;
+    dispatchTimer = setTimeout(release, 25);
+  };
+  const run = async () => {
+    if (!current()) return;
+    timer = setTimeout(() => {
+      const wasCurrent = current();
+      expired = true;
+      release();
+      if (!sent && wasCurrent) onExpired?.();
+    }, 500);
+    return send(dispatched, current);
+  };
+  const result = (previous ? previous.then(run) : run()).catch((error: unknown) => { report(error); return undefined; });
+  void result.then(release);
+  void gate.then(() => { if (transportTail === gate) transportTail = null; });
   return result;
 }
 
-export function cueItem(itemId: ItemId): Promise<CueResponse | null> {
-  return run(() => call<CueResponse>('itemCue', { params: { itemId } }));
+export function cueItem(itemId: ItemId, onDispatched?: () => void): Promise<CueResponse | null> {
+  return run(() => call<CueResponse>('itemCue', { params: { itemId }, onDispatched }));
 }
 
 export type TakeIdOutcome = 'ok' | 'unknown' | 'failed';
 
-async function takeIdOp(route: 'takeidCue' | 'takeidTake', n: number): Promise<TakeIdOutcome> {
+async function takeIdOp(route: 'takeidCue' | 'takeidTake', n: number, onDispatched?: () => void): Promise<TakeIdOutcome> {
   try {
-    await call<CueResponse | TakeResponse>(route, { params: { n } });
+    await call<CueResponse | TakeResponse>(route, { params: { n }, onDispatched });
     return 'ok';
   } catch (e) {
     return report(e) ? 'failed' : 'unknown';
@@ -85,39 +129,39 @@ async function takeIdOp(route: 'takeidCue' | 'takeidTake', n: number): Promise<T
 }
 
 /** Enter in the Take ID zone, or a Take ID key with action `cue`. */
-export function takeIdCue(n: number): Promise<TakeIdOutcome> {
-  return takeIdOp('takeidCue', n);
+export function takeIdCue(n: number, onDispatched?: () => void): Promise<TakeIdOutcome> {
+  return takeIdOp('takeidCue', n, onDispatched);
 }
 
 /** A Take ID key with action `cueAndTake`. */
-export function takeIdTake(n: number): Promise<TakeIdOutcome> {
-  return takeIdOp('takeidTake', n);
+export function takeIdTake(n: number, onDispatched?: () => void): Promise<TakeIdOutcome> {
+  return takeIdOp('takeidTake', n, onDispatched);
 }
 
-export function take(): Promise<TakeResponse | null> {
-  return run(() => call<TakeResponse>('rundownTake', { body: {} }));
+export function take(onDispatched?: () => void): Promise<TakeResponse | null> {
+  return run(() => call<TakeResponse>('rundownTake', { body: {}, onDispatched }));
 }
 
-export async function takeAndAdvance(): Promise<TakeResponse | null> {
-  const r = await run(() => call<TakeResponse>('rundownTakeAndAdvance', { body: {} }));
+export async function takeAndAdvance(onDispatched?: () => void): Promise<TakeResponse | null> {
+  const r = await run(() => call<TakeResponse>('rundownTakeAndAdvance', { body: {}, onDispatched }));
   if (r?.advanceRefused) toast(r.advanceRefused, { tone: 'warn' });
   return r;
 }
 
-export function nextStep(selector: Selector): Promise<unknown> {
-  return run(() => call('rundownNextStep', { body: { selector } }));
+export function nextStep(selector: Selector, onDispatched?: () => void): Promise<unknown> {
+  return run(() => call('rundownNextStep', { body: { selector }, onDispatched }));
 }
 
-export function out(selector: Selector): Promise<unknown> {
-  return run(() => call('rundownOut', { body: { selector } }));
+export function out(selector: Selector, onDispatched?: () => void): Promise<unknown> {
+  return run(() => call('rundownOut', { body: { selector }, onDispatched }));
 }
 
-export function clearLayer(channel: ChannelId, layer: number): Promise<ActionsResponse | null> {
-  return run(() => call<ActionsResponse>('rundownClearLayer', { body: { channel, layer } }));
+export function clearLayer(channel: ChannelId, layer: number, onDispatched?: () => void): Promise<ActionsResponse | null> {
+  return run(() => call<ActionsResponse>('rundownClearLayer', { body: { channel, layer }, onDispatched }));
 }
 
-export async function clearAll(): Promise<ClearAllResponse | null> {
-  const r = await run(() => call<ClearAllResponse>('rundownClearAll', { body: {} }));
+export async function clearAll(onDispatched?: () => void): Promise<ClearAllResponse | null> {
+  const r = await run(() => call<ClearAllResponse>('rundownClearAll', { body: {}, onDispatched }));
   for (const f of r?.failed ?? []) toast(f.note, { tone: 'error' });
   return r;
 }

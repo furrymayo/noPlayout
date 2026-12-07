@@ -9,6 +9,7 @@ import type { PlayoutSnapshot, Show } from '../lib/types.ts';
 import { modalOpen, resetUi, ui } from '../lib/ui.svelte.ts';
 import { dispatchKey } from '../shell/keys.ts';
 import { resetLibrary } from './library/library.svelte.ts';
+import { resetTransport } from './actions.ts';
 import Playout from './Playout.svelte';
 import PlayoutWorkspace from './PlayoutWorkspace.svelte';
 import { keyHooks, resetView, showChannel, view } from './view.svelte.ts';
@@ -60,7 +61,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   uninstall?.(); if (instance) await unmount(instance); instance = null;
-  keyHooks.sendPending = undefined; resetApi(); resetUi();
+  keyHooks.sendPending = undefined; resetTransport(); resetApi(); resetUi();
 });
 
 describe('Playout integration', () => {
