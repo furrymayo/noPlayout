@@ -3,7 +3,7 @@
   // The shell's capturing key listener blurs the field on Enter/Esc before this component
   // sees the key (ADR-D fieldCommit / fieldBlur), so the blur commit is deferred one tick and
   // a following Esc cancels it; leaving the field any other way commits.
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
 
   interface Props {
     value: string;
@@ -18,6 +18,11 @@
   let text = $state(untrack(() => value));
   let input = $state<HTMLInputElement | null>(null);
   let done = false;
+  let blurTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => {
+    done = true;
+    clearTimeout(blurTimer);
+  });
 
   onMount(() => {
     input?.focus();
@@ -47,7 +52,7 @@
   }
 
   function onBlur() {
-    setTimeout(commit, 0);
+    blurTimer = setTimeout(commit, 0);
   }
 
   /** The owner keeps the editor open after a refused commit: let it be edited again. */

@@ -87,7 +87,11 @@ export function stepMeta(
     return null;
   }
   const n = stepCount(item.graphic.id);
-  return n !== undefined && n > 1 ? W.STEPS(n) : null;
+  if (n !== undefined && n > 1) {
+    const cued = Object.values(channels).some((c) => c.cued?.itemId === item.id);
+    return cued ? W.STEP_OF(0, n) : W.STEPS(n);
+  }
+  return null;
 }
 
 export function rundownRows(input: RowsInput): Row[] {

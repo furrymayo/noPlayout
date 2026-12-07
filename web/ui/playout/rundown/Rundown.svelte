@@ -66,6 +66,8 @@
 
   // The selected row scrolls into view (UI.md §2.7 Enter: "row scrolls into view").
   $effect(() => {
+    // Retry after an expanded group's rows arrive from the engine.
+    void rows;
     if (!selectedId || !panel) return;
     const el = panel.querySelector<HTMLElement>(`[data-item-id="${selectedId}"]`);
     el?.scrollIntoView?.({ block: 'nearest' });

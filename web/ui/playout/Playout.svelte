@@ -106,6 +106,16 @@
     followSelection(item?.target.channelId ?? null);
   });
   $effect(() => {
+    const id = selectedId;
+    // A selection change may come from TAKE & ADVANCE or remote control. Read collapse
+    // untracked so deliberately collapsing the current group does not immediately reopen it.
+    untrack(() => {
+      const item = doc?.items.find((i) => i.id === id);
+      const group = doc?.groups.find((g) => g.id === item?.groupId);
+      if (group?.collapsed) void act.edit({ op: 'collapseGroup', groupId: group.id, collapsed: false });
+    });
+  });
+  $effect(() => {
     if (!view.channel || !ids.includes(view.channel)) view.channel = ids[0] ?? null;
   });
   $effect(() => {

@@ -116,6 +116,11 @@ describe('rundownRows', () => {
     expect(stepMeta(doc.items[2]!, channels, base.stepCount)).toBeNull();
   });
 
+  it('cued multi-step item shows 0/count rather than idle step count', () => {
+    const cue = { itemId: 'b', takeId: 2, name: 'Matchup', layer: 1, phase: 'loaded' as const };
+    expect(stepMeta(doc.items[1]!, { ...channels, '1': { ...channels['1']!, cued: cue } }, base.stepCount)).toBe('0/2');
+  });
+
   it('channel chip only with more than one channel and not on the first', () => {
     const by = Object.fromEntries(rows.filter((r) => r.kind === 'item').map((r) => [r.id, r]));
     expect(by.d.chip).toBe('VB');

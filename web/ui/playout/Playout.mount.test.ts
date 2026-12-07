@@ -101,6 +101,22 @@ describe('Playout integration', () => {
     store.document!.items[0]!.name = 'Renamed'; flushSync(); expect(view.channel).toBe('2');
     delete store.playout!.channels['2']; flushSync(); expect(view.channel).toBe('1');
   });
+  it('cueing into a collapsed group requests expansion without inventing document state', async () => {
+    store.document!.groups = [{ id: 'half', name: '2nd Half', collapsed: true }];
+    store.document!.items[1]!.groupId = 'half';
+    const edits: unknown[] = [];
+    const normal = responder;
+    responder = async (url, init) => {
+      if (url.endsWith('/edits')) {
+        edits.push(JSON.parse(String(init?.body)));
+        return json({ revision: 2, kind: 'noop', affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false, takeIdRemap: [] });
+      }
+      return normal(url, init);
+    };
+    show(); await settle(); store.playout!.selected = 'new'; flushSync(); await settle();
+    expect(edits).toEqual([{ op: 'collapseGroup', groupId: 'half', collapsed: false }]);
+    expect(store.document!.groups[0]!.collapsed).toBe(true);
+  });
   it('Escape closes a rundown menu without OUT; transport actions never ask for confirmation', async () => {
     store.playout!.channels['1']!.onAir = [{ layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];
     show(); await settle();
