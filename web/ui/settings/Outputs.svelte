@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { channelSummary, runtimeMissing, runtimeNotice, type RuntimeNotice } from '../health.ts';
+  import { channelSummary, RUNTIME_FOUND_TEXT, runtimeMissing, runtimeNotice, type RuntimeNotice } from '../health.ts';
   import { call } from '../lib/api.ts';
   import { store } from '../lib/store.svelte.ts';
   import type { FieldError, Settings } from '../lib/types.ts';
@@ -19,7 +19,7 @@
 </script>
 <div class="fields">
   <label>{W.OUTPUTS_FORMAT}<select aria-label={W.OUTPUTS_FORMAT} value={formatLabel(showFormat(doc))} onchange={(e) => { const f = formatByLabel(e.currentTarget.value); if (f) onedit(setShowFormat(doc, f)); }}>{#each FORMATS as row}<option value={row.label}>{optionText(row)}</option>{/each}</select><span class="hint">{W.OUTPUTS_ALL_CHANNELS}</span></label>
-  <RuntimeBox {notice} missing={runtimeMissing(store.health)} foundText={WS.RUNTIME_FOUND_WIZARD(doc.channels.map((c) => c.name).join(' and '))} {checkAgain} />
+  <RuntimeBox {notice} missing={runtimeMissing(store.health)} foundText={RUNTIME_FOUND_TEXT} {checkAgain} />
   <div class="output-cards">
     {#each doc.channels as ch, i (ch.id)}
       <div class="fields">

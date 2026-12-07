@@ -32,6 +32,9 @@ proposals are explicitly marked in the wording modules and their review snapshot
    If-Match; only a 200 reaches the commit point. Failed follow-up reads are not labelled a
    failed commit. Discard reloads the latest shared snapshot. A 409 offers reload/keep:
    re-read, then reapply changed leaves and channel changes by slot id as pending edits.
+   The eager Settings module also installs one saved-preferences observer: UI size changes
+   apply via CSS zoom across screens, never from the unapplied draft. U0's process generation
+   invalidates old drafts/ETags and Health baselines before a new process snapshot arrives.
 4. Apply outcomes follow status/kind and the optional structured outcome field, never message
    matching. Field pointers map inline; failed steps have a red bar; stale has amber;
    committed warnings use amber toasts and Health. U0 owns startup/degraded banners.

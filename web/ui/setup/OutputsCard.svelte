@@ -140,6 +140,9 @@
       </Disclosure>
     </div>
   {/if}
+  {#if !channel.ndi.enabled && extra}
+    <div class="advanced"><Disclosure label={W.ADVANCED}>{@render extra()}</Disclosure></div>
+  {/if}
   {#if footer}{@render footer()}{/if}
 </article>
 

@@ -37,6 +37,14 @@ beforeEach(() => {
   }) });
 });
 afterEach(() => { if (instance) unmount(instance); resetStore(); resetApi(); resetUi(); });
+it('channel format and layers stay editable in Advanced with NDI turned off', async () => {
+  start('outputs');
+  const card = document.querySelector('[data-testid=outputs-card-1]')!;
+  card.querySelector<HTMLInputElement>('input[type=checkbox]')!.click(); flushSync();
+  const advanced = card.querySelector<HTMLButtonElement>('[aria-expanded]');
+  expect(advanced).not.toBeNull(); advanced!.click(); flushSync();
+  expect(card.textContent).toContain('Format for this channel'); expect(card.textContent).toContain('Layers');
+});
 it('removes an on-air channel on Apply without any dialog, one PUT and the original If-Match', async () => {
   start(); await click('Remove channel');
   expect(ui.dialogs).toHaveLength(0);

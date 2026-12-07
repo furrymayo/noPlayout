@@ -19,7 +19,22 @@ const ch = channelHealth({ recovery: { standby: { state: 'ready', eligibility: '
 if (missing) ch.ndi.senders = ch.ndi.senders.map((s) => ({ ...s, state: 'error', receivers: 0, detail: 'NDI Runtime not installed' }));
 store.health = { engine: { state: 'running', version: '0.0.1', pid: 1, uptime_ms: 3600000 }, renderer: child, output: child, channels: [ch, channelHealth({ id: '2', name: 'Video Board', ndi: { enabled: true, layout: 'fill_key', fill_type: 'shaped', senders: [{ name: 'NOPLAYOUT Video Board FILL', kind: 'fill', state: missing ? 'error' : 'sending', receivers: missing ? 0 : 1, detail: missing ? 'NDI Runtime not installed' : null }] } })], remote: { eventClients: 1, httpRequestsPerMin: 22, lastCommand: { atUtcMs: 1000, text: 'setClock 10' } }, rosstalk: { enabled: false, state: 'off', port: 7788, tcpClients: 0, unknownCount: 0 }, events: [{ atUtcMs: 1000, tone: 'warn', text: 'Main switched to standby in 0.2 s: renderer stopped responding' }], ndi: { runtime: { state: missing ? 'missing' : 'ok', version: null, searched: [], detail: null, install_url: null } } };
 configureApi({ origin: () => 'http://localhost', fetch: async (url, opts) => {
-  if (String(url).endsWith('/settings') && opts?.method === 'PUT') { doc = JSON.parse(String(opts.body)) as Settings; rev++; return Response.json({ rev, warnings: [] }); }
+  if (String(url).endsWith('/settings') && opts?.method === 'PUT') {
+    const scenario = query.get('outcome');
+    if (scenario) {
+      const messages: Record<string, string> = {
+        stale: 'These settings were changed somewhere else while you edited (another window or remote control).',
+        stepFailed: "Couldn't apply. Nothing changed: your previous settings are still running. Failed at: Video Board, starting the NDI sender. Reason: the name is in use on the network.",
+        pendingWriteFailed: "Settings couldn't be saved, so nothing changed. Check free disk space and that the settings folder can be written.",
+        saveFailedUndone: "The new settings worked but couldn't be saved, so noPlayout undid them. Your previous settings are running.",
+        degraded: "Settings not fully applied. Video Board is running with no NDI output. Your saved settings didn't change.",
+        fields: 'Check the highlighted fields.', restart: 'Applying restarts the renderer.',
+      };
+      const status = scenario === 'stale' ? 409 : scenario === 'fields' ? 422 : scenario === 'restart' ? 428 : 503;
+      return Response.json({ title: 'Check your settings', detail: messages[scenario], outcome: scenario, errors: scenario === 'fields' ? [{ path: '/channels/0/ndi/sourceName', message: 'Another channel already uses this name.' }] : [], restartNeeded: scenario === 'restart' ? [{ channel: '1', name: 'Main', onAir: 1 }] : undefined }, { status });
+    }
+    doc = JSON.parse(String(opts.body)) as Settings; rev++; return Response.json({ rev, warnings: [] });
+  }
   if (String(url).endsWith('/settings')) return Response.json({ document: doc, rev, status: cleanStatus() } satisfies SettingsSnapshot);
   return Response.json({});
 } });
@@ -30,3 +45,15 @@ if (query.get('page') === 'setup') {
   const n = steps.indexOf(query.get('step') ?? 'format');
   for (let i = 0; i < n; i++) { document.querySelector<HTMLButtonElement>('[data-testid=next]')?.click(); await new Promise((r) => setTimeout(r, 20)); flushSync(); }
 }
+if (query.has('outcome')) {
+  document.querySelectorAll<HTMLInputElement>('[data-testid=outputs-card-1] input[type=radio]')[1]?.click();
+  flushSync();
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Apply')?.click();
+  await new Promise((r) => setTimeout(r, 50)); flushSync();
+}
+if (query.has('expanded')) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[aria-expanded=false]')) button.click();
+  flushSync();
+}
+document.documentElement.dataset.fixtureReady = 'true';
+document.documentElement.dataset.horizontalOverflow = String(document.documentElement.scrollWidth > innerWidth);

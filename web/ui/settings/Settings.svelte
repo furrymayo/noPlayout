@@ -1,3 +1,7 @@
+<script module lang="ts">
+  import { startPreferences } from './preferences.svelte.ts';
+  if (typeof document !== 'undefined') startPreferences();
+</script>
 <script lang="ts">
   // One local document and ETag for all sections. Only a committed PUT makes it saved;
   // controller edits never overwrite this window's dirty draft (ADR 0129, 0134).

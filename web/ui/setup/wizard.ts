@@ -2,7 +2,7 @@
 // document draft (format, channels, NDI per channel), the per-step validation that gates Next,
 // first-launch detection, the Test step's rows and the on-air note. Components are thin.
 
-import type { ChannelHealth, SenderHealth } from '../health.ts';
+import type { ChannelHealth, Health, RuntimeNotice, SenderHealth } from '../health.ts';
 import { GLYPH, type Tone, senderLabel, senderStatus, senderTone } from '../health.ts';
 import type { Channel, ChannelId, FieldError, Ndi, PlayoutSnapshot, Settings, SettingsStatus, VideoFormat } from '../lib/types.ts';
 import { setup as W } from '../wording/setup.ts';
@@ -10,6 +10,13 @@ import { CHANNEL_IDS, MAX_CHANNELS, validateChannels } from '../settings/validat
 import { DEFAULT_FORMAT, formatLabel } from './formats.ts';
 
 export const STEPS = ['format', 'channels', 'outputs', 'test'] as const;
+
+/** UI.md §1.5: unlike Health's transient startup notice, detection stays in place in the wizard. */
+export function wizardRuntimeNotice(previous: RuntimeNotice, health: Health | null): RuntimeNotice {
+  if (health?.ndi?.runtime.state === 'missing') return 'missing';
+  if (health?.ndi?.runtime.state === 'ok' && previous !== null) return 'found';
+  return null;
+}
 export type Step = (typeof STEPS)[number];
 
 export function stepIndex(step: Step): number {

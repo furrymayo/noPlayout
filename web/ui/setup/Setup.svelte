@@ -5,7 +5,7 @@
   // outputs as configured; Finish stops the test pattern and lands on Playout. First launch
   // shows "Skip for now" (one unchanged PUT creates the last-good copy); a re-run shows Cancel.
   import { onMount, untrack } from 'svelte';
-  import { type RuntimeNotice, runtimeMissing, runtimeNotice } from '../health.ts';
+  import { type RuntimeNotice, runtimeMissing } from '../health.ts';
   import { ApiError, call } from '../lib/api.ts';
   import { fetchSettings } from '../lib/session.svelte.ts';
   import { channelName, store } from '../lib/store.svelte.ts';
@@ -44,6 +44,7 @@
     stepErrors,
     stepIndex,
     testRows,
+    wizardRuntimeNotice,
   } from './wizard.ts';
 
   let step = $state<Step>('format');
@@ -77,7 +78,7 @@
   });
 
   $effect(() => {
-    const next = runtimeNotice(untrack(() => notice), store.health);
+    const next = wizardRuntimeNotice(untrack(() => notice), store.health);
     untrack(() => {
       if (next !== notice) notice = next;
     });
