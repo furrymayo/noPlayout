@@ -25,13 +25,18 @@ pub fn log_dir(data: &std::path::Path) -> PathBuf {
 
 /// The folders Settings → Storage shows and "Open folder" reveals (GAP-E7, ADR 0137 §4):
 /// everything lives under the data directory.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StoragePaths {
+    #[schema(value_type = String)]
     pub data: PathBuf,
+    #[schema(value_type = String)]
     pub shows: PathBuf,
+    #[schema(value_type = String)]
     pub library: PathBuf,
+    #[schema(value_type = String)]
     pub logs: PathBuf,
+    #[schema(value_type = String)]
     pub backups: PathBuf,
 }
 

@@ -4,6 +4,7 @@
 // derived from the UI's own requests; a frame older than the last applied one is dropped.
 
 import { channelLabel } from '../wording/errors.ts';
+import { clearHeldStatus, heldStatusFrame } from './transport-status.svelte.ts';
 import type {
   AutosaveStatus,
   Change,
@@ -26,7 +27,7 @@ import type {
 export type LinkState = 'connecting' | 'live' | 'stale' | 'stopped';
 
 /** How the engine reached (or did not reach) this window. */
-export type EngineState = 'starting' | 'running' | 'unreachable' | 'stopped' | 'attachedNoToken';
+export type EngineState = 'starting' | 'running' | 'unreachable' | 'stopped' | 'attachedNoToken' | 'tokenRequired';
 
 export interface EngineSlice {
   state: EngineState;
@@ -95,6 +96,7 @@ export const store: Store = $state(initialStore());
 
 /** Tests: everything back to the start. */
 export function resetStore(): void {
+  clearHeldStatus();
   Object.assign(store, initialStore());
 }
 
@@ -120,6 +122,7 @@ export type FrameOutcome = 'applied' | 'dropped';
 export function resetEpoch(epoch: string | null, s: Store = store): void {
   const engine = s.engine;
   const generation = s.generation + 1;
+  if (s === store) clearHeldStatus();
   Object.assign(s, initialStore(), { engine, epoch, generation });
 }
 
@@ -127,6 +130,8 @@ export function resetEpoch(epoch: string | null, s: Store = store): void {
 export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: Store = store): FrameOutcome {
   if (!Number.isSafeInteger(frame.rev) || frame.rev < 0 || !frame.epoch) return 'dropped';
   if (frame.epoch !== s.epoch) resetEpoch(frame.epoch, s);
+  // Heartbeats check process identity only; they never consume state or raise a floor.
+  if (frame.kind === 'heartbeat') return 'applied';
   if (frame.rev < s.lastRev) return 'dropped';
   // Hooks may start a read synchronously: publish its required revision first.
   s.lastRev = frame.rev;
@@ -147,6 +152,7 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
       const e = frame.payload as { channels: PlayoutSnapshot['channels'] };
       if (frame.rev > s.revisions.channels) {
         s.revisions.channels = frame.rev;
+        if (s === store) heldStatusFrame(s.generation, Object.keys(e.channels));
         if (s.playout) s.playout.channels = e.channels;
         else hooks.playoutStale();
       }
@@ -184,13 +190,12 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
       const e = frame.payload as SettingsEvent | null;
       if (e && e.rev >= (s.settings.rev ?? -1) && e.rev >= s.wanted.settings) {
         s.wanted.settings = e.rev;
+        if (s === store) heldStatusFrame(s.generation);
         s.settings.status = e.status;
         if (e.rev !== s.settings.rev) hooks.settingsChanged(e.rev);
       }
       break;
     }
-    case 'heartbeat':
-      break;
     default:
       return 'dropped';
   }

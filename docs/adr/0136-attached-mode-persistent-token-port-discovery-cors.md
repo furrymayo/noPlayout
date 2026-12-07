@@ -26,12 +26,25 @@ keep working, and that rotation is an explicit user action.
    means an engine is already running: the app attaches to the holder's port instead and never
    stops that engine. `engine_status` carries `mode`, `port`, `dataDir`, `tokenPath`, `token`
    and the health document. This is in-process IPC to the app's own webview, never HTTP.
+   The main window is built before start/attach runs on a background thread; IPC status stays
+   responsive while startup waits. `mode: starting` is set before the worker spawns and remains
+   until it publishes spawned/attached/failure; a matching Health PID cannot recover an in-flight
+   startup as attached. Starting status has no not-ready or missing-token error, and the UI
+   displays `Engine: starting…` (WORDING: Usopp to confirm) while continuing to poll.
+   Exit cancels and joins startup before stopping any owned
+   child. In `mode: none`, every status / Check again re-reads the holder so an engine started
+   later is discovered; only matching Health PID establishes an attachment and clears the
+   previous startup error. A late-discovered engine is never stopped by the shell.
 2. **Persistent launch token (GAP-E11, D-054 (a)).** `noplayout_core::token::LaunchToken` owns
    the engine's launch token in `<data>/engine.token`: created once (temp file + fsync + rename,
    mode 0600 on unix, the per-user data directory's default ACL on Windows), read and reused on
    every later start, never deleted on exit, never regenerated per launch. A missing, empty or
-   malformed file gets a fresh token (logged at warn, never the value); a unix mode wider than
-   0600 is tightened with a warning. The file holds the token only. `NOPLAYOUT_UI_TOKEN` stays a
+   malformed or non-regular file gets a fresh token (logged at warn, never the value); symlinks
+   are replaced, never read or chmodded through. Other read errors fail startup with a plain
+   message naming the file, without overwriting it. New credentials are 128 OS-random bits,
+   hex encoded through the already-locked `getrandom` 0.4.3; old UUID-shaped files remain valid.
+   A unix mode wider than 0600 is tightened on the opened regular file with a warning. The file
+   holds the token only. `NOPLAYOUT_UI_TOKEN` stays a
    harness / dev override: used as given, not persisted, not rotatable (409). `noplayout-engine
    ctl` falls back to the data directory's file when the variable is unset.
 3. **Rotation.** `POST /api/v1/token/rotate` (loopback peers presenting the current token in
@@ -39,8 +52,18 @@ keep working, and that rotation is an explicit user action.
    new token to the file first, then switches every check (the gate, the internal routes, the
    monitor sockets, the diagnostics redaction) to it at once; the old token is refused from that
    response on; the new token is returned once in the body `{token}`. Rotations serialize on one
-   mutex. The Settings button that calls it is U3's, after a confirm (rotation breaks every
-   controller). The engine logs the fact of a rotation, never a value.
+   mutex, comparing the presented credential again under that lock; a concurrent caller with
+   the now-obsolete credential gets 401 `TOKEN_REQUIRED`, never a second rotation. The handler
+   spawns the rotation on its owned `Arc<LaunchToken>` and awaits the task; a disconnected
+   request cannot cancel the atomic write followed by in-memory publication and revocation.
+   The Settings
+   button that calls it is U3's, after a confirm (rotation breaks every
+   controller). Rotation publishes a generation watch: every `/ws/events` and `/ws/monitor`
+   connection admitted with the launch token closes with policy code 1008 within one second,
+   including an upgrade already in flight. Connections admitted with the user access token
+   stay open on `/ws/events`. Clients reconnect
+   with the new token (the app re-reads it through `engine_status`), never retry the old one.
+   The engine logs the fact of a rotation, never a value.
 4. **The app reads the token** from `engine.token` after the engine answers (spawned or attached),
    and `engine_status` re-reads it on every call so a rotation is picked up without a restart.
    The token stays in the app's own webview IPC; never in logs, HTTP Health or diagnostics.

@@ -213,6 +213,43 @@ async fn stop(mut e: Engine, token: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn unreadable_token_startup_error_reaches_the_file_log_before_exit() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("np-startup-log-{}", noplayout_core::new_token()));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join(token::TOKEN_FILE);
+    fs::write(&path, b"not-a-live-token").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_noplayout-engine"));
+    let output = tokio::time::timeout(
+        Duration::from_secs(15),
+        command
+            .env_clear()
+            .env(paths::ENV_DATA_DIR, &root)
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut logs = String::new();
+    for entry in fs::read_dir(root.join("logs")).unwrap().flatten() {
+        logs.push_str(&fs::read_to_string(entry.path()).unwrap());
+    }
+    fs::remove_dir_all(root).unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Could not read "));
+    assert!(
+        logs.contains("Could not read "),
+        "startup error must reach the log before its guard drops"
+    );
+    assert!(logs.contains(token::TOKEN_FILE));
+    assert!(logs.contains("it was not replaced."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn relaunch_keeps_the_token_rotation_switches_it_and_it_never_leaks() {
     let root =
         std::env::temp_dir().join(format!("noplayout-token-{}", noplayout_core::new_token()));

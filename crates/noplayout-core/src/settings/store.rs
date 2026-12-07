@@ -28,9 +28,13 @@ pub struct Migrated {
     pub from_version: u64,
     pub backup_file: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Degraded {
+    /// The affected channel slot; null for listener/RossTalk/storage resources (D16).
+    #[serde(default)]
+    #[schema(required = true, nullable = true)]
+    pub channel_id: Option<String>,
     pub step: String,
     pub error: String,
     pub undo_error: String,
@@ -577,11 +581,12 @@ impl<R: SettingsResources> Actor<R> {
         let mut applied = Vec::new();
         for step in steps {
             let label = step.label();
+            let channel_id = step.channel_id().map(str::to_owned);
             let before = self.resources.running();
             match self.resources.apply(step).await {
-                Ok(lease) => applied.push((label, lease)),
+                Ok(lease) => applied.push((label, channel_id, lease)),
                 Err(error) => {
-                    self.note_failed_restore(&before, &label, &error.message);
+                    self.note_failed_restore(&before, &label, channel_id, &error.message);
                     let message = format!(
                         "Couldn't apply. Nothing changed: your previous settings are still running. Failed at: {label}. Reason: {}",
                         error.message
@@ -617,7 +622,7 @@ impl<R: SettingsResources> Actor<R> {
                 self.view.rev = candidate_rev;
                 self.view.status.degraded.clear();
                 self.view.status.warnings.clear();
-                for (_, lease) in applied {
+                for (_, _, lease) in applied {
                     self.resources.commit(lease);
                 }
                 self.publish();
@@ -667,17 +672,18 @@ impl<R: SettingsResources> Actor<R> {
     /// `outcome` is the §4.1 row when every undo succeeded; a failed undo makes it `degraded`.
     async fn rollback(
         &mut self,
-        applied: Vec<(String, R::Applied)>,
+        applied: Vec<(String, Option<String>, R::Applied)>,
         step: &str,
         message: &str,
         cause: &str,
         outcome: &str,
     ) -> Problem {
         let mut degraded = Vec::new();
-        for (label, lease) in applied.into_iter().rev() {
+        for (label, channel_id, lease) in applied.into_iter().rev() {
             if let Err(e) = self.resources.undo(lease).await {
                 tracing::error!(step = %label, error = %e.message, "settings rollback failed");
                 degraded.push(Degraded {
+                    channel_id,
                     step: label,
                     error: format!("{step}: {cause}"),
                     undo_error: e.message,
@@ -727,10 +733,17 @@ impl<R: SettingsResources> Actor<R> {
             )
         }
     }
-    fn note_failed_restore(&mut self, before: &RunningResources, step: &str, error: &str) {
+    fn note_failed_restore(
+        &mut self,
+        before: &RunningResources,
+        step: &str,
+        channel_id: Option<String>,
+        error: &str,
+    ) {
         if self.resources.running() != *before {
             self.view.status.degraded.retain(|d| d.step != step);
             self.view.status.degraded.push(Degraded {
+                channel_id,
                 step: step.into(),
                 error: error.into(),
                 undo_error: "The old setting couldn't be restored.".into(),
@@ -939,11 +952,12 @@ impl<R: SettingsResources> Actor<R> {
         let mut applied = Vec::new();
         for step in self.plan(doc) {
             let label = step.label();
+            let channel_id = step.channel_id().map(str::to_owned);
             let before = self.resources.running();
             match self.resources.apply(step).await {
-                Ok(lease) => applied.push((label, lease)),
+                Ok(lease) => applied.push((label, channel_id, lease)),
                 Err(e) => {
-                    self.note_failed_restore(&before, &label, &e.message);
+                    self.note_failed_restore(&before, &label, channel_id, &e.message);
                     let problem = self
                         .rollback(
                             applied,
@@ -978,7 +992,7 @@ impl<R: SettingsResources> Actor<R> {
         }
         self.view.document = doc.clone();
         self.view.status.degraded.clear();
-        for (_, lease) in applied {
+        for (_, _, lease) in applied {
             self.resources.commit(lease);
         }
         if let Err(e) = saved {

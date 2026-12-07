@@ -450,7 +450,7 @@ pub async fn diagnostics(State(state): State<Arc<ApiState>>) -> Json<crate::diag
 /// The whole playout state at a revision (ADR 0123 §13): show, selection, tally, channels,
 /// pending changes, the restore offer, autosave.
 #[utoipa::path(get, path = "/api/v1/playout", tag = "playout",
-    responses((status = 200, body = Object), (status = 503, body = ApiProblem)))]
+    responses((status = 200, body = crate::playout::PlayoutSnapshot), (status = 503, body = ApiProblem)))]
 pub async fn playout_state(State(state): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
     let snapshot = playout(&state)?.snapshot().await?;
     Ok(Json(serde_json::to_value(snapshot).unwrap_or(Value::Null)))
@@ -1208,9 +1208,23 @@ pub async fn token_rotate(
         };
         return Err(ApiProblem::new(status, wording::TOKEN_REQUIRED));
     }
-    match state.token.rotate().await {
+    let presented = headers
+        .get(crate::TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let token = state.token.clone();
+    // Dropping a disconnected request must not cancel publication after the atomic write.
+    let rotation = tokio::spawn(async move { token.rotate_from(&presented).await })
+        .await
+        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string()).into()));
+    match rotation {
         Ok(token) => Ok(Json(json!({"token": token}))),
-        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+        Err(crate::token::RotateError::TokenRequired) => Err(ApiProblem::new(
+            StatusCode::UNAUTHORIZED,
+            wording::TOKEN_REQUIRED,
+        )),
+        Err(crate::token::RotateError::Io(e)) if e.kind() == std::io::ErrorKind::Unsupported => {
             Err(ApiProblem::conflict(wording::TOKEN_FIXED))
         }
         Err(e) => {

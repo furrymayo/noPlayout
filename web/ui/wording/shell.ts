@@ -22,7 +22,7 @@ export const shell = {
   UNTITLED_SHOW: 'Untitled show',
   NEW_SHOW_TITLE: 'New show',
   NEW_SHOW_NAME_LABEL: 'Name',
-  NEW_SHOW_BUTTON: 'Create',
+  NEW_SHOW_BUTTON: 'Create', // WORDING: Usopp to confirm
   SAVE_AS_TITLE: 'Save as',
   SAVE_AS_BUTTON: 'Save as',
   /** Open/New while on air (m4-wording §2): engine text, then the count line. */
@@ -42,7 +42,7 @@ export const shell = {
   LIGHT_REASON: (channel: string, reason: string) => `${channel} · ${reason}`,
 
   // ⚙ menu (UI.md §0.2; "Data sources" not at first air, §0.7).
-  GEAR_MENU_LABEL: 'Menu',
+  GEAR_MENU_LABEL: 'Menu', // WORDING: Usopp to confirm (accessibility label)
   GEAR_SETTINGS: 'Settings',
   GEAR_HEALTH: 'Health',
   GEAR_OUTPUT_SETUP: 'Output setup…',
@@ -53,6 +53,7 @@ export const shell = {
   DIAGNOSTICS_COPY_FAILED: "Diagnostics couldn't be copied. Try again.", // WORDING: Usopp to confirm
 
   // Engine states (plan §4.1, m4-wording §2 "Shell / startup").
+  ENGINE_TOKEN_REQUIRED: 'Access key changed. Open Settings › Remote to use the new key.', // WORDING: Usopp to confirm (D14)
   ENGINE_STARTING: 'noPlayout is starting…',
   ENGINE_NOT_ANSWERING: '● ! Playout engine not answering · retrying',
   ENGINE_NOT_ANSWERING_HOVER:

@@ -51,13 +51,34 @@ impl IntoResponse for Problem {
             .into_response()
     }
 }
+/// The peer-filtered settings response; document/status fields remain extensible.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct SettingsResponse {
+    #[schema(value_type = Object)]
+    document: Value,
+    rev: u64,
+    status: SettingsPeerStatus,
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct SettingsPeerStatus {
+    /// Structured identity for output lights and tab badges, never parsed from step text.
+    #[schema(value_type = Vec<super::Degraded>)]
+    degraded: Value,
+    /// Full paths from loopback only; null for LAN peers or unavailable storage.
+    #[schema(required = true, nullable = true)]
+    paths: Option<crate::paths::StoragePaths>,
+    #[serde(flatten)]
+    fields: serde_json::Map<String, Value>,
+}
+
 /// The settings document, its revision (also the `ETag`) and status. A LAN peer never sees
 /// the access token in clear: it reads `accessToken: {set: true|false}` (R1-8, ADR 0115
 /// amendment); a loopback peer (the app, for its Copy button) gets the document as saved.
 /// `status.paths` names the storage folders (GAP-E7): as they are for a loopback peer (Settings
-/// → Storage shows the folder by design, UI.md §4), home reduced to `~` for a LAN peer.
+/// → Storage shows the folder by design, UI.md §4); `null` for a LAN peer.
 #[utoipa::path(get, path = "/api/v1/settings", tag = "settings",
-    responses((status = 200, description = "`{document, rev, status}` with `ETag: \"<rev>\"`; `status.paths {data, shows, library, logs, backups}`, `status.runningNow[]`", body = Object), (status = 503, description = "settings not available yet")))]
+    responses((status = 200, description = "`{document, rev, status}` with `ETag: \"<rev>\"`; `status.paths {data, shows, library, logs, backups} | null`, `status.runningNow[]`", body = SettingsResponse), (status = 503, description = "settings not available yet")))]
 async fn snapshot(
     State(state): State<RouteState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -75,30 +96,39 @@ async fn snapshot(
 /// token replaced by `{set}` otherwise (one home: `diagnostics::settings_for_export`). The
 /// status (rejected files, backups, degraded steps) is redacted for every peer, as Health and
 /// the diagnostics bundle redact it (ADR 0125 §7, R1-11; review R-E finding 4). The storage
-/// paths (GAP-E7, ADR 0137 §4) are the exception: a loopback peer reads them as they are, a
-/// LAN peer with the home directory reduced to `~`.
+/// paths (GAP-E7, ADR 0137 §7) are the exception: a loopback peer reads them as they are;
+/// a LAN peer always gets `null`, even when the data directory is outside home.
 pub fn snapshot_for_peer(
     snapshot: &super::SettingsSnapshot,
     loopback: bool,
     data: Option<&Path>,
 ) -> Value {
-    let mut v = serde_json::to_value(snapshot).unwrap_or(Value::Null);
-    if !loopback {
-        v["document"] = crate::diagnostics::settings_for_export(&snapshot.document);
-    }
-    v["status"] = crate::diagnostics::settings_status_for_export(&snapshot.status);
-    if let Some(data) = data {
-        let mut paths =
-            serde_json::to_value(crate::paths::storage_paths(data)).unwrap_or(Value::Null);
-        if !loopback {
-            let home = std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(PathBuf::from);
-            crate::diagnostics::redact_value(&mut paths, &[], home.as_deref());
-        }
-        v["status"]["paths"] = paths;
-    }
-    v
+    let document = if loopback {
+        serde_json::to_value(&snapshot.document).unwrap_or(Value::Null)
+    } else {
+        crate::diagnostics::settings_for_export(&snapshot.document)
+    };
+    let mut fields = crate::diagnostics::settings_status_for_export(&snapshot.status)
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    // Extract from the already redacted status; never reserialize the unfiltered text.
+    let degraded = fields.remove("degraded").unwrap_or_else(|| json!([]));
+    let paths = if loopback {
+        data.map(crate::paths::storage_paths)
+    } else {
+        None
+    };
+    serde_json::to_value(SettingsResponse {
+        document,
+        rev: snapshot.rev,
+        status: SettingsPeerStatus {
+            degraded,
+            paths,
+            fields,
+        },
+    })
+    .unwrap_or(Value::Null)
 }
 /// A PUT that sends `accessToken: {set: true}` (the shape a LAN peer read) keeps the stored
 /// token; `{set: false}` clears it. Strings and null pass through to validation unchanged.

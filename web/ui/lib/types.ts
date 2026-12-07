@@ -55,6 +55,8 @@ export interface Tally {
 
 /** One on-air instance as the On-air strip shows it. */
 export interface OnAirEntry {
+  /** Engine-assigned process-local committed take order, valid only in the current epoch. */
+  takeSeq: number;
   layer: number;
   instanceId: string;
   generation: number;
@@ -635,6 +637,8 @@ export interface Migrated {
 }
 
 export interface Degraded {
+  /** Structural resource identity; null for non-channel steps. Never parse step text. */
+  channelId: ChannelId | null;
   step: string;
   error: string;
   undoError: string;
@@ -674,7 +678,7 @@ export interface SettingsStatus {
   degraded: Degraded[];
   warnings: SettingsWarning[];
   runningNow?: RunningNow[]; // GAP-E9
-  paths?: StoragePaths; // GAP-E7
+  paths?: StoragePaths | null; // null for non-loopback peers (common-ui 17d)
 }
 
 /** `GET /api/v1/settings` body (`ETag: "<rev>"`). */
@@ -827,7 +831,7 @@ export interface DiagnosticsBundle {
 
 // ---- app shell (`noplayout-app`) -------------------------------------------------------------
 
-export type EngineMode = 'spawned' | 'attached' | 'none';
+export type EngineMode = 'starting' | 'spawned' | 'attached' | 'none';
 
 /** What the app shell reports (Tauri command `engine_status`). */
 export interface EngineStatus {

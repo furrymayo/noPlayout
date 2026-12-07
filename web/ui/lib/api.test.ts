@@ -176,7 +176,8 @@ describe('call', () => {
       json(200, { ok: true }),
     ]);
     configureApi({ origin: () => 'http://e', fetch: f.fetch, sleep: async (ms) => void slept.push(ms) });
-    const r = await call('rundownTake');
+    // D4: the retry contract remains for idempotent reads, not transport.
+    const r = await call('settingsGet');
     expect(r.body).toEqual({ ok: true });
     expect(slept).toEqual([1000]);
     expect(f.calls).toHaveLength(2);
@@ -187,7 +188,7 @@ describe('call', () => {
       problem(409, { title: 'held', kind: 'held' }),
     ]);
     configureApi({ fetch: g.fetch });
-    await expect(call('rundownTake')).rejects.toMatchObject({ kind: 'held' });
+    await expect(call('settingsGet')).rejects.toMatchObject({ kind: 'held' });
     expect(g.calls).toHaveLength(2);
   });
 

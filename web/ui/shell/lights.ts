@@ -32,14 +32,9 @@ export interface LightsInput {
   degraded: Degraded[];
 }
 
-/** A degraded step names its channel in `step` ("channel 2 …") when it is one (GAP-E9 refines). */
+/** GAP-E9 / D16: lights and badges share the engine's structural channel identity. */
 export function degradedChannels(degraded: Degraded[]): Set<string> {
-  const out = new Set<string>();
-  for (const d of degraded) {
-    const m = d.step.match(/\bchannel[\s:]*"?(\d+)"?/i);
-    if (m?.[1]) out.add(m[1]);
-  }
-  return out;
+  return new Set(degraded.flatMap(d => d.channelId ? [d.channelId] : []));
 }
 
 export function channelLights(input: LightsInput): Light[] {

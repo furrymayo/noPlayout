@@ -155,7 +155,7 @@ describe('first launch and finish', () => {
     expect(skipToast(defaultSettings(), true)).toBe('Main sends as NOPLAYOUT Main once the NDI® Runtime is installed. Change it any time in ⚙ → Output setup…');
   });
   it('names the on-air channels for the re-run note', () => {
-    const s = snapshot({ channels: { '1': { renderer: 'active', onAir: [] }, '2': { renderer: 'active', onAir: [{ layer: 1, instanceId: 'x', generation: 1, label: '15 Board', graphicName: 'Board', phase: 'loaded', step: 1, stepCount: 1, atEnd: false, journalLen: 2 }] } } });
+    const s = snapshot({ channels: { '1': { renderer: 'active', onAir: [] }, '2': { renderer: 'active', onAir: [{ takeSeq: 1, layer: 1, instanceId: 'x', generation: 1, label: '15 Board', graphicName: 'Board', phase: 'loaded', step: 1, stepCount: 1, atEnd: false, journalLen: 2 }] } } });
     expect(onAirChannelNames(s, (id) => (id === '2' ? 'Video Board' : 'Main'))).toEqual(['Video Board']);
     expect(joinNames(['Main', 'Video Board'])).toBe('Main and Video Board');
     expect(joinNames(['A', 'B', 'C'])).toBe('A, B and C');

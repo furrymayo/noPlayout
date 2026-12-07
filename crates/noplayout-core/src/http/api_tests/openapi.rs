@@ -125,6 +125,58 @@ async fn openapi_documents_every_route_and_the_router_serves_each_documented_one
     assert!(docs.raw.contains("noPlayout API"));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_schema_accepts_null_lan_paths_and_full_loopback_paths() {
+    let h = HttpRig::start().await;
+    let mut doc = h.get("/api/openapi.json").await.body;
+    assert_eq!(
+        doc["paths"]["/api/v1/settings"]["get"]["responses"]["200"]["content"]["application/json"]
+            ["schema"]["$ref"],
+        "#/components/schemas/SettingsResponse"
+    );
+    doc["$ref"] = json!("#/components/schemas/SettingsResponse");
+    let validator = jsonschema::validator_for(&doc).unwrap();
+    let data = std::path::Path::new("/outside-home/playout");
+    for loopback in [false, true] {
+        let body = crate::settings::snapshot_for_peer(&h.settings.snapshot(), loopback, Some(data));
+        assert!(validator.is_valid(&body));
+    }
+    let mut invalid = crate::settings::snapshot_for_peer(&h.settings.snapshot(), false, Some(data));
+    invalid["status"]["paths"] = json!(42);
+    assert!(
+        !validator.is_valid(&invalid),
+        "paths must be an object or null"
+    );
+}
+
+/// D7/D16: new client fields are documented as required structural wire fields.
+#[tokio::test(flavor = "multi_thread")]
+async fn ui_fix_order_and_degraded_channel_fields_are_in_the_live_openapi() {
+    let h = HttpRig::start().await;
+    let doc = h.get("/api/openapi.json").await.body;
+    let schemas = &doc["components"]["schemas"];
+    assert_eq!(
+        schemas["OnAirEntry"]["properties"]["takeSeq"]["format"],
+        "int64"
+    );
+    assert!(
+        schemas["OnAirEntry"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("takeSeq"))
+    );
+    assert!(
+        schemas["Degraded"]["required"]
+            .as_array()
+            .expect("structured degraded schema")
+            .contains(&json!("channelId"))
+    );
+    assert_eq!(
+        schemas["SettingsPeerStatus"]["properties"]["degraded"]["items"]["$ref"],
+        "#/components/schemas/Degraded"
+    );
+}
+
 /// Route/freshness guard only; field compatibility needs live response/schema tests too.
 /// The UI's route guard (`web/ui/lib/routes.test.ts`, ADR 0129) reads a committed copy of
 /// the document at `web/ui/lib/__fixtures__/openapi.json`, so a route the client spells

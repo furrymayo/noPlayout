@@ -150,9 +150,9 @@ fn lan_gate_accepts_private_loopback_link_local_not_public_or_unspecified() {
     }
     assert!(!Scope::Localhost.allows("10.0.0.1".parse().unwrap()));
 }
-/// R1-3 (P3): with a user access token set, the app and the monitor WebSocket present the
-/// per-launch token from loopback and get through the gate; the monitor route then applies
-/// its own launch-token check, so the access token alone still cannot open it.
+/// R1-3 plus ADR 0136: a launch token from loopback satisfies the gate for the app
+/// and monitor; a gate-validated user access credential may also open the monitor.
+/// Internal control routes retain their separate launch-token check.
 #[tokio::test]
 async fn launch_token_from_loopback_satisfies_the_access_token_gate_for_app_and_monitor_ws() {
     let (mut server, publisher) = crate::http::RebindableServer::with_token(

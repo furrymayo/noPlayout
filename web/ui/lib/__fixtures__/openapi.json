@@ -41,6 +41,31 @@
         "$ref": "#/components/schemas/ProblemBody",
         "description": "Boxed so a `Result<_, ApiProblem>` stays small on every handler path (clippy\n`result_large_err`); fields read through `Deref`."
       },
+      "AutosaveState": {
+        "enum": [
+          "saved",
+          "saving",
+          "failing"
+        ],
+        "type": "string"
+      },
+      "AutosaveStatus": {
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/AutosaveState"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "Bundle": {
         "description": "The \"Copy diagnostics\" bundle (`GET /api/v1/diagnostics`).",
         "properties": {
@@ -95,6 +120,34 @@
         "required": [
           "channel",
           "note"
+        ],
+        "type": "object"
+      },
+      "ChannelPlayout": {
+        "properties": {
+          "cued": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CuedEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onAir": {
+            "items": {
+              "$ref": "#/components/schemas/OnAirEntry"
+            },
+            "type": "array"
+          },
+          "renderer": {
+            "$ref": "#/components/schemas/RendererState"
+          }
+        },
+        "required": [
+          "renderer",
+          "onAir"
         ],
         "type": "object"
       },
@@ -180,6 +233,65 @@
           "channel",
           "layer",
           "preloaded"
+        ],
+        "type": "object"
+      },
+      "CuedEntry": {
+        "properties": {
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "takeId": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itemId",
+          "takeId",
+          "name",
+          "layer",
+          "phase"
+        ],
+        "type": "object"
+      },
+      "Degraded": {
+        "properties": {
+          "channelId": {
+            "description": "The affected channel slot; null for listener/RossTalk/storage resources (D16).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "undoError": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channelId",
+          "step",
+          "error",
+          "undoError"
         ],
         "type": "object"
       },
@@ -339,6 +451,184 @@
         ],
         "type": "object"
       },
+      "Occupancy": {
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel",
+          "layer"
+        ],
+        "type": "object"
+      },
+      "OnAirEntry": {
+        "description": "One on-air instance as the On-air strip shows it.",
+        "properties": {
+          "atEnd": {
+            "type": "boolean"
+          },
+          "generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "graphicName": {
+            "type": "string"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "journalLen": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "label": {
+            "description": "\"10 Scorebug\" or \"API: Basketball – Scorebug\" (PLAN §2.9.1).",
+            "type": "string"
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "step": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stepCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "takeId": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "takeSeq": {
+            "description": "Process-local monotonic committed TAKE/direct-load order (D7); never a client arrival time.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "takeSeq",
+          "layer",
+          "instanceId",
+          "generation",
+          "label",
+          "graphicName",
+          "phase",
+          "stepCount",
+          "atEnd",
+          "journalLen"
+        ],
+        "type": "object"
+      },
+      "Phase": {
+        "description": "Instance phase as committed from the authoritative page's results (seq order).",
+        "enum": [
+          "loading",
+          "loaded",
+          "load-failed"
+        ],
+        "type": "string"
+      },
+      "PlayoutSnapshot": {
+        "description": "The whole engine state at `rev`.",
+        "properties": {
+          "autosave": {
+            "$ref": "#/components/schemas/AutosaveStatus"
+          },
+          "channels": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ChannelPlayout"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "pending": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Changed keys not yet sent, per item with Live updates off (UI.md §2.5).",
+            "propertyNames": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "restoreOffer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RestoreOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rev": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "selected": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "show": {
+            "$ref": "#/components/schemas/ShowInfo"
+          },
+          "tally": {
+            "items": {
+              "$ref": "#/components/schemas/TallyItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rev",
+          "show",
+          "tally",
+          "channels",
+          "pending",
+          "autosave"
+        ],
+        "type": "object"
+      },
       "ProblemBody": {
         "allOf": [
           {
@@ -382,6 +672,13 @@
             "type": "object"
           }
         ]
+      },
+      "RendererState": {
+        "enum": [
+          "active",
+          "restarting"
+        ],
+        "type": "string"
       },
       "RenumberAssignment": {
         "properties": {
@@ -448,6 +745,99 @@
         ],
         "type": "object"
       },
+      "RestoreChannel": {
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "instances": {
+            "items": {
+              "$ref": "#/components/schemas/RestoreInstance"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "running": {
+            "description": "The channel runs now; a channel that does not is listed and skipped with `note`.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel",
+          "running",
+          "instances"
+        ],
+        "type": "object"
+      },
+      "RestoreInstance": {
+        "properties": {
+          "graphicName": {
+            "type": "string"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "\"10 Scorebug\" when the instance came from a rundown item, else \"API: <graphic name>\".",
+            "type": "string"
+          },
+          "layer": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "step": {
+            "description": "The last committed step (`None` after a stop or for a graphic that ended).",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "takeId": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "layer",
+          "instanceId",
+          "label",
+          "graphicName"
+        ],
+        "type": "object"
+      },
+      "RestoreOffer": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/RestoreChannel"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "type": "object"
+      },
       "RestoreResponse": {
         "description": "`POST /restore`'s answer: `restored` is `[channel, instances]` pairs; `failed` lists the\nchannels that could not be seeded (their records are offered again next start).",
         "properties": {
@@ -492,6 +882,106 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SettingsPeerStatus": {
+        "additionalProperties": {},
+        "properties": {
+          "degraded": {
+            "description": "Structured identity for output lights and tab badges, never parsed from step text.",
+            "items": {
+              "$ref": "#/components/schemas/Degraded"
+            },
+            "type": "array"
+          },
+          "paths": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoragePaths",
+                "description": "Full paths from loopback only; null for LAN peers or unavailable storage."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "degraded",
+          "paths"
+        ],
+        "type": "object"
+      },
+      "SettingsResponse": {
+        "description": "The peer-filtered settings response; document/status fields remain extensible.",
+        "properties": {
+          "document": {
+            "type": "object"
+          },
+          "rev": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SettingsPeerStatus"
+          }
+        },
+        "required": [
+          "document",
+          "rev",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ShowInfo": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "StoragePaths": {
+        "description": "The folders Settings → Storage shows and \"Open folder\" reveals (GAP-E7, ADR 0137 §4):\neverything lives under the data directory.",
+        "properties": {
+          "backups": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "library": {
+            "type": "string"
+          },
+          "logs": {
+            "type": "string"
+          },
+          "shows": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "shows",
+          "library",
+          "logs",
+          "backups"
+        ],
         "type": "object"
       },
       "TakeResponse": {
@@ -551,6 +1041,44 @@
           "layer",
           "fromPreload",
           "play"
+        ],
+        "type": "object"
+      },
+      "TallyItem": {
+        "description": "One rundown item's state for Companion buttons (UI.md §2.7: red on air, green cued).",
+        "properties": {
+          "cued": {
+            "description": "Channels whose cue slot preloads this item.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "onAir": {
+            "items": {
+              "$ref": "#/components/schemas/Occupancy"
+            },
+            "type": "array"
+          },
+          "takeId": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itemId",
+          "takeId",
+          "name",
+          "onAir",
+          "cued"
         ],
         "type": "object"
       },
@@ -943,7 +1471,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/PlayoutSnapshot"
                 }
               }
             }
@@ -1939,17 +2467,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/SettingsResponse"
                 }
               }
             },
-            "description": "`{document, rev, status}` with `ETag: \"<rev>\"`; `status.paths {data, shows, library, logs, backups}`, `status.runningNow[]`"
+            "description": "`{document, rev, status}` with `ETag: \"<rev>\"`; `status.paths {data, shows, library, logs, backups} | null`, `status.runningNow[]`"
           },
           "503": {
             "description": "settings not available yet"
           }
         },
-        "summary": "The settings document, its revision (also the `ETag`) and status. A LAN peer never sees\nthe access token in clear: it reads `accessToken: {set: true|false}` (R1-8, ADR 0115\namendment); a loopback peer (the app, for its Copy button) gets the document as saved.\n`status.paths` names the storage folders (GAP-E7): as they are for a loopback peer (Settings\n→ Storage shows the folder by design, UI.md §4), home reduced to `~` for a LAN peer.",
+        "summary": "The settings document, its revision (also the `ETag`) and status. A LAN peer never sees\nthe access token in clear: it reads `accessToken: {set: true|false}` (R1-8, ADR 0115\namendment); a loopback peer (the app, for its Copy button) gets the document as saved.\n`status.paths` names the storage folders (GAP-E7): as they are for a loopback peer (Settings\n→ Storage shows the folder by design, UI.md §4); `null` for a LAN peer.",
         "tags": [
           "settings"
         ]

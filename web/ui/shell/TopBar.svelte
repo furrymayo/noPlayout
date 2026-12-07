@@ -45,6 +45,7 @@
   /** The bar's engine line: starting, not answering, stopped, or another window owns it. */
   const engineLine = $derived.by(() => {
     const e = store.engine.state;
+    if (e === 'tokenRequired') return { tone: 'warn', text: W.ENGINE_TOKEN_REQUIRED, hover: '' };
     if (e === 'stopped') return { tone: 'error', text: W.ENGINE_STOPPED, hover: store.engine.error ?? '' };
     if (e === 'attachedNoToken') return { tone: 'warn', text: W.ENGINE_ATTACHED_NO_TOKEN, hover: '' };
     if (e === 'starting' || linkInfo.reason === 'starting') return { tone: 'off', text: W.ENGINE_STARTING, hover: '' };

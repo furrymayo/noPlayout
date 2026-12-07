@@ -289,6 +289,10 @@ async fn failed_undo_reports_degraded_following_put_plans_running_set_and_reappl
     assert_eq!(error.status, 503);
     assert!(error.extra["degraded"].is_array());
     assert_eq!(error.extra["outcome"], "degraded", "GAP-E9 row 8");
+    assert_eq!(
+        error.extra["degraded"][0]["channelId"], "1",
+        "D16: failed undo keeps structural channel identity"
+    );
     let snapshot = get(&h).await;
     assert_eq!(snapshot.document, old.document);
     assert_eq!(snapshot.rev, old.rev);
@@ -351,6 +355,26 @@ async fn failed_step_that_cannot_restore_itself_is_degraded_not_nothing_changed(
     h.close().await;
     next(&fs, &old.document).await;
 }
+#[tokio::test]
+async fn degraded_channel_id_survives_failed_apply_and_status_export() {
+    let fs = FaultFs::default();
+    let (h, f) = open(&fs).await;
+    let old = get(&h).await;
+    let mut doc = old.document.clone();
+    doc.channels[0].name = "Display".into();
+    doc.channels[0].format = crate::channelspec::FORMATS[1].1.into();
+    {
+        let mut state = f.0.lock().unwrap();
+        state.fail = Some("Display, restarting the renderer".into());
+        state.failed_internal_restore = true;
+    }
+    let error = h.put(old.rev, value(&doc), true).await.unwrap_err();
+    assert_eq!(error.extra["degraded"][0]["channelId"], "1");
+    let status = crate::diagnostics::settings_status_for_export(&get(&h).await.status);
+    assert_eq!(status["degraded"][0]["channelId"], "1");
+    h.close().await;
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn read_only_directory_refuses_pending_no_changes_then_next_start_loads_old() {

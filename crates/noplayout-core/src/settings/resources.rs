@@ -32,6 +32,17 @@ pub enum Step {
     RossTalk(RossTalk, Scope),
 }
 impl Step {
+    /// Structural resource identity. Human step labels may contain names or be localized.
+    pub fn channel_id(&self) -> Option<&str> {
+        match self {
+            Self::ChannelAdd(c) | Self::ChannelReconfigure(c) | Self::ChannelRestart(c) => {
+                Some(&c.id)
+            }
+            Self::ChannelRemove(id) => Some(id),
+            Self::Listener(_) | Self::RossTalk(..) => None,
+        }
+    }
+
     /// Resource + action, for UI.md §4.1. Never Debug-print this as a user message.
     pub fn label(&self) -> String {
         match self {

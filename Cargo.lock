@@ -2744,6 +2744,7 @@ dependencies = [
  "axum",
  "directories",
  "futures-util",
+ "getrandom 0.4.3",
  "interprocess",
  "jsonschema",
  "libc",

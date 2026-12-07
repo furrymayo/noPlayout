@@ -254,7 +254,10 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
             tracing::info!("launch token taken from {ENV_UI_TOKEN} (not persisted)");
             noplayout_core::token::LaunchToken::fixed(Some(t))
         }
-        None => noplayout_core::token::LaunchToken::persistent(&data)?,
+        None => noplayout_core::token::LaunchToken::persistent(&data).inspect_err(|e| {
+            // The logging guard belongs to run(); main logs only after that guard drops.
+            tracing::error!(error = %e, "engine startup failed");
+        })?,
     };
     if let Some(origin) = http::dev_origin() {
         // ADR 0136 §4: a development origin widens the gate and CORS; never set in the kit or

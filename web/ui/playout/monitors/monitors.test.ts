@@ -3,6 +3,7 @@ import type { ChannelHealthView, CuedEntry, OnAirEntry, PlayoutSnapshot, Show } 
 import { activeChannel, onAirByLayer, previewFooter, previewHeader, selectedChannel, tabsFor, whileVisible } from './monitors.ts';
 
 const entry = (layer: number, label: string, instanceId = `i${layer}`): OnAirEntry => ({
+  takeSeq: 1,
   layer,
   instanceId,
   generation: 1,
@@ -51,7 +52,7 @@ describe('tabsFor: red dot, amber ▲, ● !', () => {
       active: '1',
       playout,
       channels: health,
-      degraded: [{ step: 'channel 2 ndi', error: 'x', undoError: '' }],
+      degraded: [{ channelId: '2', step: 'Video Board, starting the NDI sender', error: 'x', undoError: '' }],
       now: new Date(),
     });
     expect(tabs).toEqual([

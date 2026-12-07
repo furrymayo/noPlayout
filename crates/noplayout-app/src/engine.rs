@@ -5,12 +5,19 @@ use noplayout_core::{client, health::Health, paths, token};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
+
+pub(super) type EngineState = Arc<Mutex<Engine>>;
 
 const ENV_ENGINE: &str = "NOPLAYOUT_ENGINE";
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Mode {
+    Starting,
     Spawned,
     Attached,
     None,
@@ -38,20 +45,29 @@ pub(super) struct Engine {
 impl Engine {
     pub fn status(&self, health: Option<Health>) -> EngineStatus {
         let token = token::read(&self.data).ok();
-        // The listener may have moved after Settings Apply; the engine updates its holder.
-        let port = if self.mode != Mode::None {
-            read_holder(&self.data).map_or(self.port, |h| h.port)
+        // Discovery is re-read even after a failed start. A holder is only a hint until
+        // Health identifies its PID; merely finding a file never claims an attachment.
+        let holder = read_holder(&self.data);
+        let port = holder.map_or(self.port, |h| h.port);
+        let recovered = self.mode == Mode::None
+            && health
+                .as_ref()
+                .is_some_and(|health| holder.is_some_and(|holder| holder.pid == health.engine.pid));
+        let health = if self.mode == Mode::Starting || (self.mode == Mode::None && !recovered) {
+            None
         } else {
-            self.port
+            health
         };
         EngineStatus {
-            mode: self.mode,
+            mode: if recovered { Mode::Attached } else { self.mode },
             port,
             health,
-            error: self
-                .error
-                .clone()
-                .or_else(|| token.is_none().then(|| wording::TOKEN_UNAVAILABLE.into())),
+            error: if self.mode == Mode::Starting {
+                None
+            } else {
+                (if recovered { None } else { self.error.clone() })
+                    .or_else(|| token.is_none().then(|| wording::TOKEN_UNAVAILABLE.into()))
+            },
             token,
             data_dir: self.data.clone(),
             token_path: self.data.join(token::TOKEN_FILE),
@@ -92,7 +108,7 @@ fn engine_exe() -> PathBuf {
         .join(format!("noplayout-engine{}", std::env::consts::EXE_SUFFIX))
 }
 
-pub(super) fn start_or_attach() -> Engine {
+pub(super) fn pending() -> Engine {
     let data = match paths::data_dir() {
         Ok(data) => data,
         Err(e) => {
@@ -106,10 +122,16 @@ pub(super) fn start_or_attach() -> Engine {
             };
         }
     };
-    start_at(&engine_exe(), data)
+    Engine {
+        mode: Mode::Starting,
+        port: 0,
+        child: None,
+        data,
+        error: None,
+    }
 }
 
-pub(super) fn start_at(exe: &Path, data: PathBuf) -> Engine {
+fn start_at(exe: &Path, data: PathBuf, cancel: &AtomicBool) -> Engine {
     let mut engine = Engine {
         mode: Mode::None,
         port: 0,
@@ -132,7 +154,7 @@ pub(super) fn start_at(exe: &Path, data: PathBuf) -> Engine {
     let mut attached = false;
     let pid = child.id();
     let deadline = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && !cancel.load(Ordering::Acquire) {
         if !attached {
             match child.try_wait() {
                 Ok(Some(status)) if status.code() == Some(3) => attached = true,
@@ -182,6 +204,62 @@ pub(super) fn start_at(exe: &Path, data: PathBuf) -> Engine {
     engine
 }
 
+/// Runs only after the main window exists. Startup never owns the IPC-state lock while
+/// spawning/polling; dropping the worker cancels and joins it before shell shutdown.
+pub(super) struct BackgroundStartup {
+    cancel: Arc<AtomicBool>,
+    task: Option<std::thread::JoinHandle<()>>,
+}
+impl BackgroundStartup {
+    pub fn start(state: EngineState) -> Option<Self> {
+        let data = {
+            let engine = state.lock().unwrap_or_else(|p| p.into_inner());
+            if engine.error.is_some() {
+                return None;
+            }
+            engine.data.clone()
+        };
+        Some(Self::start_with(state, move |cancel| {
+            start_at(&engine_exe(), data, &cancel)
+        }))
+    }
+
+    fn start_with(
+        state: EngineState,
+        start: impl FnOnce(Arc<AtomicBool>) -> Engine + Send + 'static,
+    ) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
+        // Publish before spawning: even a child answering immediately is still ours to classify.
+        state.lock().unwrap_or_else(|p| p.into_inner()).mode = Mode::Starting;
+        let worker_cancel = cancel.clone();
+        let task = std::thread::spawn(move || {
+            let mut started = start(worker_cancel.clone());
+            if let Some(error) = &started.error {
+                eprintln!("noplayout-app: {error}");
+            }
+            let mut state = state.lock().unwrap_or_else(|p| p.into_inner());
+            if worker_cancel.load(Ordering::Acquire) {
+                drop(state);
+                stop(&mut started);
+            } else {
+                *state = started;
+            }
+        });
+        Self {
+            cancel,
+            task: Some(task),
+        }
+    }
+}
+impl Drop for BackgroundStartup {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        if let Some(task) = self.task.take() {
+            let _ = task.join();
+        }
+    }
+}
+
 pub(super) fn stop(engine: &mut Engine) {
     let Some(mut child) = engine.child.take() else {
         return;
@@ -210,3 +288,7 @@ pub(super) fn stop(engine: &mut Engine) {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;

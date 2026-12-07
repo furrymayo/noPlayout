@@ -64,6 +64,28 @@ afterEach(async () => {
 });
 
 describe('Playout integration', () => {
+  it('D7 remote takeSeq changes OUT and NEXT STEP immediately and identical frames never flip them', async () => {
+    const older = { takeSeq: 1, layer: 1, instanceId: 'older', generation: 1, label: 'Older', graphicName: 'Graphic', itemId: 'old', phase: 'loaded' as const, step: 0, stepCount: 2, atEnd: false, journalLen: 0 };
+    const remote = { ...older, takeSeq: 2, layer: 3, instanceId: 'remote', label: 'Remote', itemId: undefined };
+    store.epoch = 'engine'; store.playout!.selected = 'new';
+    store.playout!.channels['1']!.onAir = [older];
+    const sent: unknown[] = [], normal = responder;
+    responder = async (url, init) => {
+      if (url.endsWith('/out') || url.endsWith('/next-step')) sent.push(JSON.parse(String(init?.body)));
+      return normal(url, init);
+    };
+    show(); await settle(); showChannel('1'); flushSync();
+    for (const rev of [2, 3]) {
+      const channels = snapshot().channels; channels['1']!.onAir = [older, remote];
+      applyFrame({ epoch: 'engine', rev, kind: 'channels', payload: { channels } }); flushSync();
+      for (const id of ['out', 'next-step']) {
+        const button = document.querySelector(`[data-testid="key-${id}"]`) as HTMLButtonElement;
+        expect(button.textContent).toContain('Remote'); button.click(); await settle();
+        expect(sent.at(-1)).toEqual({ selector: { by: 'layer', channel: '1', layer: 3 } });
+      }
+    }
+    expect(sent).toHaveLength(4);
+  });
   it('composes all panels, shares tab selection with the grid and dispatches Ctrl+Enter to the real data panel', async () => {
     show(true); await settle();
     expect(document.querySelector('[data-testid="monitors"]')).not.toBeNull();
@@ -141,12 +163,12 @@ describe('Playout integration', () => {
     store.epoch = 'engine';
     show(); await settle(); key('Digit1', '1');
     const next = snapshot().channels;
-    next['1']!.onAir = [{ layer: 3, instanceId: 'committed', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];
+    next['1']!.onAir = [{ takeSeq: 1, layer: 3, instanceId: 'committed', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];
     applyFrame({ epoch: 'engine', rev: 2, kind: 'channels', payload: { channels: next } }); flushSync();
     expect((document.querySelector('[data-testid="key-next-step"]') as HTMLButtonElement).disabled).toBe(false);
-    view.lastTaken = { channel: '1', instanceId: 'old-engine' };
+    showChannel('2');
     store.generation += 1; flushSync(); await settle();
-    expect(document.body.textContent).not.toContain('Typed 1'); expect(view.lastTaken).toBeNull();
+    expect(document.body.textContent).not.toContain('Typed 1'); expect(view.channelPinned).toBe(false);
   });
   it('Ctrl+D duplicates the selected item even when Take ID keys left focus on the page', async () => {
     const edits: unknown[] = [];
@@ -190,7 +212,7 @@ describe('Playout integration', () => {
     expect(requests.some((x) => x.endsWith('/out'))).toBe(false);
   });
   it('Escape closes a rundown menu without OUT; transport actions never ask for confirmation', async () => {
-    store.playout!.channels['1']!.onAir = [{ layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];
+    store.playout!.channels['1']!.onAir = [{ takeSeq: 1, layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }];
     show(); await settle();
     (document.querySelector('[data-testid="row-menu"]') as HTMLButtonElement).click(); flushSync();
     key('Escape', 'Escape'); await settle();

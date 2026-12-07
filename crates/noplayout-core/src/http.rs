@@ -199,6 +199,60 @@ async fn preview_page(
     )))
 }
 
+/// Credential accepted by the scope/token gate. No credential value crosses the upgrade.
+#[derive(Clone)]
+pub(crate) enum SocketCredential {
+    Launch(tokio::sync::watch::Receiver<()>),
+    User,
+    Scope,
+}
+
+impl SocketCredential {
+    fn revocation(self) -> Option<tokio::sync::watch::Receiver<()>> {
+        match self {
+            Self::Launch(rx) => Some(rx),
+            Self::User | Self::Scope => None,
+        }
+    }
+}
+
+pub(crate) async fn socket_revoked(rx: &mut Option<tokio::sync::watch::Receiver<()>>) {
+    match rx {
+        Some(rx) => {
+            let _ = rx.changed().await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+pub(crate) async fn close_rotated_socket(socket: &mut axum::extract::ws::WebSocket) {
+    use axum::extract::ws::{CloseFrame, Message};
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        socket.send(Message::Close(Some(CloseFrame {
+            code: 1008,
+            reason: "launch token changed; reconnect with the new token".into(),
+        }))),
+    )
+    .await;
+}
+
+pub(crate) async fn revocable_socket<F>(
+    mut socket: axum::extract::ws::WebSocket,
+    mut revocation: Option<tokio::sync::watch::Receiver<()>>,
+    serve: F,
+) where
+    F: for<'a> FnOnce(
+        &'a mut axum::extract::ws::WebSocket,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>,
+{
+    tokio::select! {
+        biased;
+        _ = socket_revoked(&mut revocation) => close_rotated_socket(&mut socket).await,
+        _ = serve(&mut socket) => {},
+    }
+}
+
 async fn monitor_ws(
     State(state): State<Arc<ApiState>>,
     axum::extract::Path((channel, source)): axum::extract::Path<(String, String)>,
@@ -211,7 +265,23 @@ async fn monitor_ws(
         .monitor
         .clone()
         .ok_or((StatusCode::NOT_FOUND, "no monitor relay\n".to_string()))?;
+    let (launch, generation) = state.token.admission();
+    // The public gate's user credential never widens this loopback + launch-only route.
     authorize_with(&state, peer, &headers, q.token.as_deref())?;
+    // Capture before authorization, then compare against that same admission generation.
+    if !launch.as_deref().is_some_and(|t| {
+        headers
+            .get(TOKEN_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .or(q.token.as_deref())
+            .is_some_and(|p| crate::hostbus::state::token_eq(p, t))
+    }) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "wrong or missing launch token\n".into(),
+        ));
+    }
+    let revocation = Some(generation);
     let source = crate::monitor::parse_source(&source).ok_or((
         StatusCode::NOT_FOUND,
         "monitor source must be program or preview\n".to_string(),
@@ -221,7 +291,11 @@ async fn monitor_ws(
     }
     Ok(ws
         .max_message_size(noplayout_proto::MAX_FRAME)
-        .on_upgrade(move |socket| hub.serve_ws(channel, source, socket)))
+        .on_upgrade(move |socket| {
+            revocable_socket(socket, revocation, move |socket| {
+                Box::pin(hub.serve_ws(channel, source, socket))
+            })
+        }))
 }
 
 /// How long `ndi/check` waits for the supervisor to hand the request to the output process.

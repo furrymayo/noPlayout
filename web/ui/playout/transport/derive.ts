@@ -52,10 +52,8 @@ export interface TransportInput {
   playout: PlayoutSnapshot | null;
   channelName: (id: ChannelId) => string;
   bindings: Readonly<Record<string, readonly string[]>>;
-  /** The instance this window saw taken last (UI.md §2.3 "most recently taken"), if known. */
-  lastTaken: { channel: ChannelId; instanceId: string } | null;
-  /** Arrival order of on-air instances as this window observed them (higher = newer). */
-  arrival: (instanceId: string) => number;
+  /** Current monitor/strip channel: fallback transport stays on this channel. */
+  channel: ChannelId | null;
   /** The item's graphic is missing from the library (TAKE disabled, UI.md §2.5). */
   missing: (graphicId: GraphicId) => boolean;
 }
@@ -77,29 +75,20 @@ export function selectedItemOf(doc: Show | null, playout: PlayoutSnapshot | null
 
 /** The selected item's on-air instance, else the most recently taken instance still on air. */
 export function actTargetOf(input: TransportInput): ActTarget | null {
-  const { playout, lastTaken, arrival } = input;
+  const { playout, channel } = input;
   if (!playout) return null;
-  const selected = playout.selected;
-  let best: ActTarget | null = null;
-  let bestStamp = -Infinity;
-  for (const [channel, c] of Object.entries(playout.channels)) {
-    for (const entry of c.onAir) {
-      if (selected && entry.itemId === selected) {
-        return { channel, layer: entry.layer, entry, selectedItem: true };
-      }
-      if (lastTaken && lastTaken.channel === channel && lastTaken.instanceId === entry.instanceId) {
-        best = { channel, layer: entry.layer, entry, selectedItem: false };
-        bestStamp = Infinity;
-        continue;
-      }
-      const stamp = arrival(entry.instanceId);
-      if (stamp > bestStamp) {
-        best = { channel, layer: entry.layer, entry, selectedItem: false };
-        bestStamp = stamp;
-      }
+  // An explicitly selected on-air item wins even when the operator pinned another tab.
+  if (playout.selected) {
+    for (const [id, c] of Object.entries(playout.channels)) {
+      const entry = c.onAir.find(e => e.itemId === playout.selected);
+      if (entry) return { channel: id, layer: entry.layer, entry, selectedItem: true };
     }
   }
-  return best;
+  let newest: OnAirEntry | null = null;
+  for (const entry of (channel ? playout.channels[channel]?.onAir : undefined) ?? []) {
+    if (!newest || entry.takeSeq > newest.takeSeq) newest = entry;
+  }
+  return channel && newest ? { channel, layer: newest.layer, entry: newest, selectedItem: false } : null;
 }
 
 /** True when every on-air instance declares one step (the "1-step graphics on air" sub-line). */

@@ -167,6 +167,19 @@ async fn cold_start_offers_the_live_instances_and_accept_brings_them_back_as_the
         (Some(1), Some("B"))
     );
     assert_eq!(rig.page("2").instance_on(5).unwrap().step, Some(0));
+    // D7: a restored engine assigns fresh process-local sequence numbers in restore order.
+    let restored = serde_json::to_value(rig.handle.snapshot().await.unwrap()).unwrap();
+    let mut sequences: Vec<u64> = restored["channels"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|c| c["onAir"].as_array().unwrap())
+        .map(|e| e["takeSeq"].as_u64().expect("restore carries takeSeq"))
+        .collect();
+    assert!(sequences.iter().all(|n| *n > 0));
+    sequences.sort_unstable();
+    sequences.dedup();
+    assert_eq!(sequences.len(), 3, "restore sequence numbers are unique");
     let on3 = rig.on_layer("1", 3).await.unwrap();
     assert_eq!(on3.current_step, Some(1));
     let snap = rig.handle.snapshot().await.unwrap();
@@ -208,6 +221,59 @@ async fn cold_start_offers_the_live_instances_and_accept_brings_them_back_as_the
     rig.settle().await;
     assert!(rig.wait_gone("1", 3).await);
     assert_eq!(rig.page("1").methods().last(), Some(&Method::Dispose));
+}
+
+// Adopted from review_take_seq_probe.rs: preload order differs from TAKE order.
+#[tokio::test(flavor = "multi_thread")]
+async fn cold_restore_keeps_take_order_when_a_preload_is_taken_after_a_direct_load() {
+    let dir = temp_dir("restore-take-order");
+    let rig = Rig::start(RigOptions {
+        dir: Some(dir.clone()),
+        ..RigOptions::default()
+    })
+    .await;
+    let a = rig.add("A", &hash('a'), "1", 1, json!({})).await;
+    rig.handle.cue(a).await.unwrap();
+    rig.settle().await;
+    rig.handle
+        .instance_load("1", 5, &hash('c'), None)
+        .await
+        .unwrap();
+    rig.settle().await;
+    rig.handle
+        .take(Selector::Item { item_id: a })
+        .await
+        .unwrap();
+    rig.settle().await;
+    let newest_layer = |snapshot: &PlayoutSnapshot| {
+        snapshot.channels["1"]
+            .on_air
+            .iter()
+            .max_by_key(|entry| entry.take_seq)
+            .unwrap()
+            .layer
+    };
+    assert_eq!(newest_layer(&rig.handle.snapshot().await.unwrap()), 1);
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    rig.handle.shutdown().await;
+    std::mem::forget(rig);
+    let rig = Rig::start(RigOptions {
+        dir: Some(dir),
+        ..RigOptions::default()
+    })
+    .await;
+    rig.handle.restore(true).await.unwrap();
+    rig.settle().await;
+    assert_eq!(
+        newest_layer(&rig.handle.snapshot().await.unwrap()),
+        1,
+        "restore keeps A as the most recently taken"
+    );
+    rig.handle.out(None).await.unwrap();
+    rig.settle().await;
+    assert!(rig.wait_gone("1", 1).await, "default OUT still targets A");
+    assert!(rig.on_layer("1", 5).await.is_some());
+    rig.handle.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

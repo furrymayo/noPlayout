@@ -105,7 +105,7 @@ pub enum CmdError {
 }
 
 /// Instance phase as committed from the authoritative page's results (seq order).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Phase {
     Loading,

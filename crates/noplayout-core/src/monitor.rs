@@ -406,7 +406,7 @@ impl Hub {
     /// connect and every change, and never `no_signal` (the state frames are the preview's only
     /// "no picture" reason; a cued item at rest paints once). Program clients see no state
     /// frames and keep the M2 `no_signal` contract unchanged.
-    pub async fn serve_ws(self, channel: String, source: MonitorSource, mut socket: WebSocket) {
+    pub async fn serve_ws(self, channel: String, source: MonitorSource, socket: &mut WebSocket) {
         let Some(mut rx) = self.subscribe(&channel, source) else {
             let _ = socket
                 .send(Message::Close(Some(CloseFrame {

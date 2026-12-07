@@ -1265,7 +1265,8 @@ export const channels = {
         "layer": 1,
         "phase": "loading",
         "step": null,
-        "stepCount": 1
+        "stepCount": 1,
+        "takeSeq": 1
       }
     ],
     "renderer": "active"

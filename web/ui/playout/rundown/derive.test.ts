@@ -48,6 +48,7 @@ const doc: Show = {
 };
 
 const onAir = (over: Partial<OnAirEntry>): OnAirEntry => ({
+  takeSeq: 1,
   layer: 1,
   instanceId: 'i',
   generation: 1,

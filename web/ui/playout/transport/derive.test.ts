@@ -27,6 +27,7 @@ const doc: Show = {
 };
 
 const onAir = (over: Partial<OnAirEntry>): OnAirEntry => ({
+  takeSeq: over.instanceId === 'i-t' ? 2 : 1,
   layer: 1,
   instanceId: 'i-sb',
   generation: 1,
@@ -58,16 +59,13 @@ function snapshot(over: Partial<PlayoutSnapshot> = {}, entries: OnAirEntry[] = [
   };
 }
 
-const arrivals: Record<string, number> = { 'i-sb': 1, 'i-t': 2, 'i-x': 3 };
-
 function input(over: Partial<TransportInput> = {}): TransportInput {
   return {
     doc,
     playout: snapshot(),
     channelName: (id) => (id === '1' ? 'Main' : 'Video Board'),
     bindings: DEFAULT_BINDINGS,
-    lastTaken: null,
-    arrival: (id) => arrivals[id] ?? 0,
+    channel: '1',
     missing: () => false,
     ...over,
   };
@@ -149,15 +147,16 @@ describe('enable / disable rows', () => {
   });
 });
 
-describe('actTargetOf: selected on air wins, then last taken, then newest arrival', () => {
+describe('actTargetOf: selected on air wins, then engine takeSeq on current channel', () => {
   const entries = [onAir({}), onAir({ layer: 5, instanceId: 'i-t', label: '14 Ticker', itemId: 't' })];
   it('selected item on air', () => {
     expect(actTargetOf(input({ playout: snapshot({ selected: 'sb' }, entries) }))).toMatchObject({ layer: 1, selectedItem: true });
   });
-  it('last taken by this window', () => {
-    expect(actTargetOf(input({ playout: snapshot({}, entries), lastTaken: { channel: '1', instanceId: 'i-sb' } }))).toMatchObject({ layer: 1 });
+  it('latest committed take wins independently of client history', () => {
+    const latest = [onAir({ takeSeq: 3 }), entries[1]!];
+    expect(actTargetOf(input({ playout: snapshot({}, latest) }))).toMatchObject({ layer: 1 });
   });
-  it('newest arrival (an API take this window only observed)', () => {
+  it('newest engine sequence (an API take this window only observed)', () => {
     expect(actTargetOf(input({ playout: snapshot({}, entries) }))).toMatchObject({ layer: 5 });
   });
   it('an API instance without an item is a layer target', () => {

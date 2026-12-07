@@ -4,6 +4,8 @@
   // remaining width, CLEAR LAYER / CLEAR ALL set apart at the right). Everything it says is
   // the `TransportModel`; every press is a callback. D-054: no key ever asks for confirmation.
   import { playout as W } from '../../wording/playout.ts';
+  import { store } from '../../lib/store.svelte.ts';
+  import { transportStatus } from '../../lib/transport-status.svelte.ts';
   import type { KeyModel, TransportModel } from './derive.ts';
   import type { ZoneView } from './takeid-entry.ts';
   import TakeIdZone from './TakeIdZone.svelte';
@@ -55,6 +57,9 @@
     <span class="label">{W.TARGET}</span>
     <span class="line1">{model.target.line1}</span>
     <span class="line2">{model.target.line2}</span>
+    {#if transportStatus.title && transportStatus.generation === store.generation}
+      <span role="status" data-testid="transport-status">{transportStatus.title}</span>
+    {/if}
     {#if typing}
       <span class="paused" data-testid="hotkeys-paused">⌨ {W.HOTKEYS_PAUSED}</span>
     {/if}

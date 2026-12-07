@@ -226,7 +226,7 @@
     try {
       await call('itemAction', { params: { itemId: item.id, actionId: a.id }, body: payload });
     } catch (e) {
-      if (e instanceof ApiError && !e.errors.length && e.kind !== 'busy') toast(e.title, { tone: 'error' });
+      if (e instanceof ApiError && !e.errors.length && e.kind !== 'busy' && e.kind !== 'held') toast(e.title, { tone: 'error' });
       throw e;
     }
   }

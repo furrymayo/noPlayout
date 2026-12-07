@@ -4,7 +4,8 @@
 // renderer-restarting badge, [■] = OUT by layer selector, and D-054: no key or click path
 // here ever opens a confirmation dialog (TAKE/OUT/CLEAR trust the operator).
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { transportStatus } from '../../lib/transport-status.svelte.ts';
 import { configureApi, resetApi } from '../../lib/api.ts';
 import { resetStore, store } from '../../lib/store.svelte.ts';
 import type { ChannelHealthView, OnAirEntry, Show } from '../../lib/types.ts';
@@ -18,6 +19,7 @@ let instance: ReturnType<typeof mount> | null = null;
 let requests: { url: string; method: string; body: unknown }[] = [];
 
 const entry = (over: Partial<OnAirEntry> = {}): OnAirEntry => ({
+  takeSeq: 1,
   layer: 1,
   instanceId: 'i-scorebug',
   generation: 1,
@@ -258,6 +260,18 @@ describe('OnAirStrip', () => {
     configureApi({ fetch: async () => new Response(JSON.stringify({ title: 'That graphic is no longer on air.', status: 409, kind: 'notOnAir' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }) });
     (strip.querySelector('[data-testid="pinned-startClock"]') as HTMLButtonElement).click();
     await tick(); expect(ui.toasts.map((t) => t.text)).toEqual(['That graphic is no longer on air.']);
+  });
+
+  it.each(['pinned-startClock', 'chip-out'])('held %s shows only the transport refusal and never retries', async button => {
+    seed(); const strip = show(); vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(async () => new Response(JSON.stringify({ title: 'Main is being changed.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
+      configureApi({ fetch });
+      (strip.querySelector(`[data-testid="${button}"]`) as HTMLButtonElement).click();
+      await vi.advanceTimersByTimeAsync(1500); flushSync();
+      expect(fetch).toHaveBeenCalledTimes(1); expect(transportStatus.title).toBe('Main is being changed.');
+      expect(transportStatus.channelId).toBe('1'); expect(ui.toasts).toHaveLength(0);
+    } finally { vi.useRealTimers(); }
   });
 
   it('with no recovery block there is no light and no note (engine before D2)', () => {

@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreInstance {
     pub layer: u32,
@@ -26,7 +26,7 @@ pub struct RestoreInstance {
     pub graphic_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreChannel {
     pub channel: String,
@@ -37,7 +37,7 @@ pub struct RestoreChannel {
     pub instances: Vec<RestoreInstance>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreOffer {
     pub channels: Vec<RestoreChannel>,

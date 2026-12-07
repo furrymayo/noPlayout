@@ -18,7 +18,7 @@ export interface SocketLike {
 }
 
 /** Why the link is in its state (the top bar's words follow this, not the state alone). */
-export type LinkReason = 'ok' | 'starting' | 'unreachable' | 'closed' | 'stale' | 'stopped' | 'noUrl';
+export type LinkReason = 'ok' | 'starting' | 'unreachable' | 'closed' | 'stale' | 'stopped' | 'noUrl' | 'tokenRequired';
 
 export interface EventsOptions {
   /** The socket URL for a given `since`; `null` while the engine's origin is unknown. */
@@ -27,6 +27,9 @@ export interface EventsOptions {
   onLink: (state: LinkState, reason: LinkReason) => void;
   /** `new WebSocket(url)` by default. */
   connect?: (url: string) => SocketLike;
+  /** After three opaque upgrade failures, a bounded authenticated read classifies 401.
+   * Repeat every third failure while tokenRequired. A GET never establishes readiness. */
+  probeAuth?: () => Promise<'tokenRequired' | 'unreachable' | 'unknown'>;
 }
 
 export class EventsClient {
@@ -34,6 +37,10 @@ export class EventsClient {
   private opened = false;
   private stopped = true;
   private everOpened = false;
+  private failedUpgrades = 0;
+  private tokenRequired = false;
+  private unreachable = false;
+  private credentialSent = false;
   private epoch: string | null = null;
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -64,8 +71,25 @@ export class EventsClient {
   /** Reconnect now (the engine's port or token changed). */
   reconnect(): void {
     if (this.stopped) return;
+    this.failedUpgrades = 0;
+    this.tokenRequired = false;
+    this.unreachable = false;
     this.teardown();
     this.open();
+  }
+
+  /** Keep opaque upgrade failures consistent with a current authenticated HTTP 401. */
+  noteTokenRequired(): void {
+    this.tokenRequired = true;
+    this.unreachable = false;
+  }
+
+  /** A current HTTP failure disproves a previously diagnosed credential-only failure. */
+  noteUnreachable(): void {
+    if (this.stopped) return;
+    this.tokenRequired = false;
+    this.unreachable = true;
+    this.opts.onLink('connecting', 'unreachable');
   }
 
   private open(): void {
@@ -76,9 +100,10 @@ export class EventsClient {
       this.scheduleRetry();
       return;
     }
+    this.credentialSent = !!new URL(url).searchParams.get('token');
     const generation = ++this.generation;
     this.opened = false;
-    this.opts.onLink('connecting', 'ok');
+    this.opts.onLink('connecting', this.tokenRequired ? 'tokenRequired' : this.unreachable ? 'unreachable' : 'ok');
     let socket: SocketLike;
     try {
       socket = (this.opts.connect ?? defaultConnect)(url);
@@ -91,6 +116,9 @@ export class EventsClient {
       if (generation !== this.generation) return;
       this.opened = true;
       this.everOpened = true;
+      this.failedUpgrades = 0;
+      this.tokenRequired = false;
+      this.unreachable = false;
       this.opts.onLink('live', 'ok');
       this.armStale();
     };
@@ -98,10 +126,16 @@ export class EventsClient {
       if (generation !== this.generation) return;
       const frame = parseFrame(ev.data);
       if (!frame) return;
+      this.tokenRequired = false;
+      this.unreachable = false;
       this.armStale();
       if (frame.epoch !== this.epoch) {
         this.epoch = frame.epoch;
         this.lastRev = null;
+      }
+      if (frame.kind === 'heartbeat') {
+        this.opts.onFrame(frame);
+        return;
       }
       if (this.lastRev !== null && frame.rev < this.lastRev) {
         this.dropped += 1;
@@ -127,11 +161,24 @@ export class EventsClient {
     };
   }
 
-  /** Browsers hide upgrade error status (including 503); retry, never infer from GET health. */
+  /** Browser upgrade status is opaque; authenticated GETs classify failures, never readiness. */
   private failed(): void {
     if (this.stopped) return;
-    this.opts.onLink('connecting', this.everOpened ? 'unreachable' : 'starting');
-    this.scheduleRetry();
+    this.failedUpgrades += 1;
+    this.opts.onLink('connecting', this.tokenRequired ? 'tokenRequired' : this.unreachable || this.everOpened ? 'unreachable' : 'starting');
+    if (this.credentialSent && this.opts.probeAuth &&
+        (this.failedUpgrades === 3 || (this.tokenRequired && this.failedUpgrades % 3 === 0))) {
+      const generation = this.generation;
+      void this.opts.probeAuth().catch(() => 'unknown' as const).then(reason => {
+        if (this.stopped || generation !== this.generation) return;
+        if (reason === 'tokenRequired') {
+          this.tokenRequired = true;
+          this.unreachable = false;
+          this.opts.onLink('connecting', 'tokenRequired');
+        } else if (reason === 'unreachable') this.noteUnreachable();
+        this.scheduleRetry();
+      });
+    } else this.scheduleRetry();
   }
 
   private armStale(): void {

@@ -81,7 +81,7 @@ describe('Banners', () => {
 
   it('degraded: red banner with the engine sentences; Reapply posts and toasts', async () => {
     const calls = fetchStub();
-    store.settings.status = { ...clean, degraded: [{ step: 'channel 2 ndi', error: "Changing Video Board's NDI mode failed. Main is running normally.", undoError: 'in use' }] };
+    store.settings.status = { ...clean, degraded: [{ channelId: '2', step: 'channel 2 ndi', error: "Changing Video Board's NDI mode failed. Main is running normally.", undoError: 'in use' }] };
     show();
     const b = document.querySelector('[data-testid="banner-degraded"]') as HTMLElement;
     expect(b.classList.contains('error')).toBe(true);

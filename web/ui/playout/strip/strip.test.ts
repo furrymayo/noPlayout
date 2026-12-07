@@ -3,6 +3,7 @@ import type { ChannelPlayout, OgrafManifest, OnAirEntry, RecoveryHealth, Show } 
 import { actionNameFor, chipsFor, hasPayload, pinnedFor } from './strip.ts';
 
 const entry = (over: Partial<OnAirEntry> = {}): OnAirEntry => ({
+  takeSeq: 1,
   layer: 1,
   instanceId: 'i-scorebug',
   generation: 1,

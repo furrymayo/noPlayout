@@ -138,6 +138,7 @@ exports[`wording > shell 1`] = `
   "ENGINE_NOT_ANSWERING_HOVER": "This window lost contact with noPlayout's playout engine. TAKE, OUT and the monitors don't work until it answers. Check what's on air on your switcher.",
   "ENGINE_STARTING": "noPlayout is starting…",
   "ENGINE_STOPPED": "noPlayout has stopped. Restart it to continue.",
+  "ENGINE_TOKEN_REQUIRED": "Access key changed. Open Settings › Remote to use the new key.",
   "GEAR_ABOUT": "About",
   "GEAR_COPY_DIAGNOSTICS": "Copy diagnostics",
   "GEAR_HEALTH": "Health",
