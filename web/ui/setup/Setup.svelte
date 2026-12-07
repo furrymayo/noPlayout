@@ -13,7 +13,7 @@
   import { openDialog, toast, ui } from '../lib/ui.svelte.ts';
   import { isFieldElement } from '../lib/hotkeys.ts';
   import { openExternal } from '../links.ts';
-  import { type Outcome, appliedToasts, outcomeFor, rebaseDraft } from '../settings/draft.ts';
+  import { type Outcome, appliedToasts, confirmSpec, countChanges, outcomeFor, rebaseDraft } from '../settings/draft.ts';
   import { errorAt } from '../settings/validate.ts';
   import { navigate } from '../shell/router.ts';
   import { setup as W } from '../wording/setup.ts';
@@ -109,11 +109,11 @@
         ifMatch: baseRev,
         query: confirmRestart ? { confirmRestart: 1 } : undefined,
       });
-      for (const t of appliedToasts(r.body.warnings ?? [])) toast(t.text, { tone: t.tone });
-      await fetchSettings();
       base = structuredClone($state.snapshot(doc));
       draft = structuredClone($state.snapshot(doc));
       baseRev = r.body.rev;
+      for (const t of appliedToasts(r.body.warnings ?? [])) toast(t.text, { tone: t.tone });
+      try { await fetchSettings(); } catch { /* A committed Apply is still committed. */ }
       return true;
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
@@ -125,14 +125,13 @@
         case 'confirm': {
           // UI.md §4 restart confirm (a format/mode change on an on-air channel). D-054: a
           // removal never asks; the engine no longer answers 428 for it.
-          const first = o.affected[0];
-          const label = first ? first.name || channelName(first.channel, store) : '';
+          const spec = confirmSpec(o.affected, doc.channels, (id) => channelName(id, store));
           const r = await openDialog({
-            title: WS.RESTART_TITLE(label),
-            body: [WS.RESTART_BODY(label, first?.onAir ?? 0)],
+            title: spec.title,
+            body: spec.body,
             buttons: [
               { id: 'cancel', label: WS.CANCEL, isDefault: true },
-              { id: 'apply', label: WS.RESTART_BUTTON(label) },
+              { id: 'apply', label: spec.button },
             ],
             cancelId: 'cancel',
           });
@@ -191,12 +190,22 @@
   // Remember each successful start independently: a later channel can fail. Stop attempts
   // every started channel, even when one stop fails; never leave a partial start untracked.
   const started = new Set<string>();
-  async function setPattern(on: boolean) {
-    if (busy) return;
+  let patternFlight: Promise<void> | null = null;
+  let disposed = false;
+  function setPattern(on: boolean): Promise<void> {
+    if (patternFlight) return patternFlight;
+    if (busy) return Promise.resolve();
+    const work = runPattern(on);
+    patternFlight = work;
+    void work.finally(() => { patternFlight = null; });
+    return work;
+  }
+  async function runPattern(on: boolean) {
     busy = true;
     patternError = null;
     const ids = on ? (draft?.channels ?? []).map((c) => c.id) : [...started];
     for (const channel of ids) {
+      if (on && disposed) break;
       try {
         await call('outputsTestPattern', { body: { on, channel } });
         if (on) started.add(channel);
@@ -210,6 +219,7 @@
   }
 
   async function stopPattern() {
+    await patternFlight;
     if (started.size) await setPattern(false);
   }
 
@@ -256,9 +266,8 @@
   }
 
   onMount(() => () => {
-    if (pattern) {
-      for (const ch of draft?.channels ?? []) void call('outputsTestPattern', { body: { on: false, channel: ch.id } });
-    }
+    disposed = true;
+    void stopPattern();
   });
 </script>
 
@@ -360,7 +369,7 @@
             <span class="light {outcome.kind === 'stale' ? 'warn' : 'error'}">{outcome.kind === 'stale' ? '' : '!'}</span>
             <p>{outcome.message}</p>
             {#if outcome.kind === 'stale'}
-              <button type="button" onclick={reloadAndKeep}>{WS.OUTCOME_RELOAD_KEEP(1)}</button>
+              <button type="button" onclick={reloadAndKeep}>{WS.OUTCOME_RELOAD_KEEP(countChanges(base, draft))}</button>
               <button type="button" onclick={discardMine}>{WS.OUTCOME_DISCARD_MINE}</button>
             {/if}
           </div>

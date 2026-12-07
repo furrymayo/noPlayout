@@ -184,10 +184,10 @@ export interface ConfirmSpec {
  * older engine still did, the channel is simply named as restarting, never as removed.
  */
 export function confirmSpec(affected: RestartAffected[], allChannels: Channel[], name: (id: string) => string): ConfirmSpec {
-  const first = affected[0];
-  const label = first ? first.name || name(first.channel) : '';
+  const labels = affected.map((a) => a.name || name(a.channel));
+  const label = labels.length <= 1 ? labels[0] ?? '' : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
   const others = allChannels.filter((c) => !affected.some((a) => a.channel === c.id)).map((c) => c.name);
-  const body = [W.RESTART_BODY(label, first?.onAir ?? 0)];
+  const body = affected.map((a, i) => W.RESTART_BODY(labels[i]!, a.onAir));
   if (others.length === 1) body.push(W.NOT_AFFECTED(others[0]!));
   else if (others.length > 1) body.push(W.NOT_AFFECTED_PLURAL(`${others.slice(0, -1).join(', ')} and ${others[others.length - 1]}`));
   return { title: W.RESTART_TITLE(label), body, button: W.RESTART_BUTTON(label) };

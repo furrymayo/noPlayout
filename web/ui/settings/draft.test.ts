@@ -99,6 +99,14 @@ describe('outcomes', () => {
       expect.stringContaining('Main has 1 graphic on air.'),
     ]);
   });
+  it('a multi-channel restart names every affected channel, not only the first', () => {
+    const spec = confirmSpec([{ channel: '1', name: 'Main', onAir: 2 }, { channel: '2', name: 'Video Board', onAir: 1 }], twoChannels().channels, (id) => id);
+    expect(spec.title).toBe('Apply and restart Main and Video Board?');
+    expect(spec.body).toHaveLength(2);
+    expect(spec.body[0]).toContain('Main has 2 graphics on air');
+    expect(spec.body[1]).toContain('Video Board has 1 graphic on air');
+    expect(spec.body.join(' ')).not.toContain('not affected');
+  });
   it('428 without restartNeeded (If-Match missing) is a plain failure', () => {
     expect(outcomeFor(problem(428, { detail: 'Read the settings before applying changes.' }))).toMatchObject({ kind: 'failed', row: 1 });
   });
