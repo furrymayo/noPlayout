@@ -30,8 +30,12 @@ keep working, and that rotation is an explicit user action.
    the engine's launch token in `<data>/engine.token`: created once (temp file + fsync + rename,
    mode 0600 on unix, the per-user data directory's default ACL on Windows), read and reused on
    every later start, never deleted on exit, never regenerated per launch. A missing, empty or
-   malformed file gets a fresh token (logged at warn, never the value); a unix mode wider than
-   0600 is tightened with a warning. The file holds the token only. `NOPLAYOUT_UI_TOKEN` stays a
+   malformed or non-regular file gets a fresh token (logged at warn, never the value); symlinks
+   are replaced, never read or chmodded through. Other read errors fail startup with a plain
+   message naming the file, without overwriting it. New credentials are 128 OS-random bits,
+   hex encoded through the already-locked `getrandom` 0.4.3; old UUID-shaped files remain valid.
+   A unix mode wider than 0600 is tightened on the opened regular file with a warning. The file
+   holds the token only. `NOPLAYOUT_UI_TOKEN` stays a
    harness / dev override: used as given, not persisted, not rotatable (409). `noplayout-engine
    ctl` falls back to the data directory's file when the variable is unset.
 3. **Rotation.** `POST /api/v1/token/rotate` (loopback peers presenting the current token in
