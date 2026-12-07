@@ -357,3 +357,58 @@ This section is additive; Decisions 1–3 and the round-2 amendment stand except
    nine already failed, and **`m2-timing-m2mini-20261203T023049Z` "S1b 2160p29.97 A" goes from PASS
    to FAIL**. That row was never a UHD measurement (D-050: no HD surrogate counts as UHD), so no
    current claim depends on it; it is recorded here rather than silently re-labelled.
+
+## Amendment (re-review round 4, 2026-12-06): every identity assertion the kit writes is reconciled offline
+
+Independent re-review t_f2eb1a1e of cf4064d found that round 3's offline rule was not yet
+"every identity observation agrees" (fixed by card t_646a5711). Every negative input below is a
+synthetic metadata mutation of the retained Dec 6 D-043 report and its real `frames.csv`, not an
+observation of a mini failure. This section is additive; Decisions 1–3 and the round-2/round-3
+amendments stand except where it says "supersedes". No threshold, fail line or cap changes; the
+receiver and dump paths are unchanged.
+
+1. **Defect.** `rejudge-d039.py::row_identity` ignored the row's `requestedSize` / `receivedSize`
+   (ADR 0111), read an unsupported raster token (`1440p`) as no geometry observation, and ignored
+   an explicitly labelled mode. Requested 3840 × 2160 vs received 1920 × 1080, `receivedSize`
+   3840 × 2160 vs the receiver's 1920 × 1080, a `1440p59.94` label, and a `1080p59.94 B` label on
+   a mode-A row each returned D-038 / cap 3 / no failures / PASS (partial) through the API and the
+   actual CLI.
+2. **Rule (supersedes round-3 R4 item 2's offline bullet where narrower).** Before the first-air
+   row is selected, `identity_evidence` reconciles every identity assertion present for the row:
+   - the receiver's geometry, `resolutionOk` / `frameRateOk` and observed rate (round 3), and its
+     alpha reference's `size` / `rate` (`receiver.alphaRoundTripReference`);
+   - the row's `requestedSize` and `receivedSize` (exact `<w>x<h>`, ADR 0111) and the kit's
+     `invalid` verdict;
+   - every label (the row's and the file's) in the kit's own grammar only: a format token
+     `<lines>p[<rate>]`, optionally followed by a mode token — one capital letter standing alone
+     after one ` `, `_` or `-` (`1080p59.94 B`, `S1b 1080p59.94 A tc-pacer+pin`,
+     `s1b-2160p50-A-qos`) — its raster, rate and mode, the mode against the row's `mode`.
+     Descriptive text (`reference run …`, variant names, file names) asserts nothing.
+   An unsupported or malformed raster or size (`1440p`, `3840X2160x`, `0x0`, an empty string) is an
+   **explicit unknown**, never "unlabelled": on its own it withholds the exception (strict, as
+   unknown geometry always was); beside any other geometry it is a contradiction. A mode token
+   other than A/B contradicts. Absent fields are not invented: pre-ADR 0111 rows have no sizes and
+   `receivedSize: null` is the kit's "nothing received"; old S1a labels still supply identity.
+   Any contradiction withholds the exception and fails `rowIdentity` on the strict path; a
+   received size (the receiver's or `receivedSize`) that is not `requestedSize` also fails
+   `resolution`, as the kit's own geometry-mismatch rule does (ADR 0111 §4). Positive agreed 1920 ×
+   1080 observations keep the exception.
+3. **Tests.** `scripts/tests/test_rejudge_d039.py` `IdentityAssertionsAreComplete` (10 tests: the
+   reviewer's four mutations, an unsupported raster and a malformed size alone, malformed / empty /
+   `0x0` sizes, a labelled and an unknown mode token, descriptive-text and absent-field controls,
+   the kit's `invalid` and the alpha reference, and the actual CLI over an `s1b` results file and
+   `--report`). RED on cf4064d's script: 7 of 10 fail (the three controls pass); GREEN: all 40 tests
+   under `scripts/tests`. The synthetic `with_geometry` fixture now moves the alpha reference size
+   with the receiver geometry so its UHD / hd-ish rows stay coherent; a lone mismatch is a tested
+   contradiction. The reviewer's `identity_round3.py` exits 0 (no safety failures; healthy HD still
+   PASS (partial)).
+4. **History (offline sweep, cf4064d vs this rule).** 78 retained rows: every committed kit results
+   file, the D-043 receiver reports exact from `frames.csv`, and the eight-format run's per-row
+   reports exact from `frames.csv`, both on the R5 `--report` path and with each row's own kit
+   metadata (label, mode, rate, `requestedSize`, `receivedSize`, `invalid`) read from the retained
+   `formats-results.raw-invalid-json.txt`. **No verdict, bar, failure list or judged geometry
+   changes.** D-043 Dec 5 run 3 PASS and Dec 6 PASS (partial, D-038) stay exact; the 1080p25 /
+   1080p29.97 A rows stay PASS (their carry-forward rationale is unchanged); the four 2160p rows
+   (requested 3840 × 2160, received `0x0`, `invalid: geometry mismatch`) already failed with
+   `resolution` and `rowIdentity`. Two rows remain not re-judgeable by either version (lag steps
+   truncated at 64: D-043 Dec 4 18:28 and the eight-format 1080p50 A), as before.
