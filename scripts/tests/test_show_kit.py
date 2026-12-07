@@ -29,7 +29,7 @@ kit = load("show_kit_test", "show-kit.py")
 def snapshot(expected):
     channels = {}
     tally = []
-    for n, _, _, ch, layer, _, _ in driver.ITEMS:
+    for n, (ch, layer) in driver.TARGETS.items():
         tally.append({"takeId": n, "onAir": [{"channel": ch, "layer": layer}]
                       if any(x[0] == n for x in expected.air[ch].values()) else [],
                       "cued": [ch] if expected.cued[ch] == n else []})
@@ -86,14 +86,16 @@ class Tests(unittest.TestCase):
         self.assertNotIn("matchup", measured["regions"])
         e.apply(("take", 2))
         measured = driver.channel_pixels(snapshot(e), "1", drawn, baseline)
-        self.assertEqual(len(measured["apiOnly"]), 4)
+        self.assertEqual(len(measured["apiOnly"]), 5)
         self.assertEqual(set(measured["regions"]), {"matchup"})
         self.assertTrue(all("covered by matchup" in x for x in measured["apiOnly"]))
 
     def test_hash_mismatch_refuses_before_show_mutations(self):
         template = json.loads((ROOT / "fixtures/test-shows/basketball.show.json").read_text())
         entries = []
-        for n, _, suffix, _, _, _, _ in driver.ITEMS:
+        for item in template["items"]:
+            n = item["takeId"]
+            suffix = driver.package_ids()[item["graphic"]["versionHash"]].removeprefix("bball-")
             if any(x["id"] == suffix for x in entries):
                 continue
             item = next(x for x in template["items"] if x["takeId"] == n)
@@ -137,10 +139,16 @@ class Tests(unittest.TestCase):
     def test_path_manifest_missing_and_escape_refused(self):
         with tempfile.TemporaryDirectory(prefix="kit-path-test-") as temp:
             root = Path(temp)
+            import shutil
             for name in kit.PATHS:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch()
+                if name.startswith("fixtures/basketball-ograf-package/"):
+                    shutil.copytree(ROOT / name, path)
+                elif name.startswith("fixtures/test-shows/"):
+                    shutil.copyfile(ROOT / name, path)
+                else:
+                    path.touch()
             kit.check_paths(root)
             (root / "VERSION").unlink()
             with self.assertRaisesRegex(RuntimeError, "VERSION"):
@@ -157,9 +165,9 @@ class Tests(unittest.TestCase):
 
     def test_refused_accessibility_is_plain_and_no_stderr_leak(self):
         import show_keys
-        result = type("Result", (), {"returncode": 1, "stderr": "private detail (-1002)", "stdout": ""})()
+        result = type("Result", (), {"returncode": 1, "stderr": "private detail (1002)", "stdout": ""})()
         with patch.object(show_keys.subprocess, "run", return_value=result):
-            with self.assertRaisesRegex(RuntimeError, "Allow Terminal once") as failure:
+            with self.assertRaisesRegex(RuntimeError, "not yet allowed") as failure:
                 show_keys.apple("ignored")
             self.assertNotIn("private detail", str(failure.exception))
 

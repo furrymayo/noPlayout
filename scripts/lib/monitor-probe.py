@@ -13,6 +13,10 @@ import tempfile
 import time
 
 # Measured constants are loaded from the committed calibration, not guessed rectangles.
+class Failure(RuntimeError):
+    """Only curated, non-private probe errors may be shown to an operator."""
+
+
 REGION_FILE = Path(__file__).resolve().parents[2] / "fixtures/test-shows/basketball-regions.json"
 
 
@@ -20,7 +24,7 @@ def regions():
     """Boxes only: assertion regions are calculated from actual air at each checkpoint."""
     document = json.loads(REGION_FILE.read_text())
     if document["monitorSize"] != [480, 270]:
-        raise RuntimeError("calibration must use 480x270 coordinates")
+        raise Failure("calibration must use 480x270 coordinates")
     return {name: tuple(value["changedBox"]) for name, value in document["graphics"].items()}
 
 
@@ -57,14 +61,14 @@ def largest_rectangle(mask):
             if not stack or stack[-1][1] < h:
                 stack.append((start, h))
     if not best or not area:
-        raise RuntimeError("calibration has no usable rectangle")
+        raise Failure("calibration has no usable rectangle")
     return best
 
 
 def bounding_box(image, baseline):
     points = [(x, y) for y in range(270) for x in range(480) if not close(image[y][x], baseline[y][x])]
     if not points:
-        raise RuntimeError("calibration graphic drew no changed pixels")
+        raise Failure("calibration graphic drew no changed pixels")
     return (min(x for x, _ in points), min(y for _, y in points),
             max(x for x, _ in points) + 1, max(y for _, y in points) + 1)
 
@@ -98,10 +102,10 @@ class WebSocket:
             self.sock.settimeout(max(.01, deadline - time.monotonic()))
             part = self.sock.recv(4096)
             if not part:
-                raise RuntimeError("monitor upgrade closed")
+                raise Failure("monitor upgrade closed")
             self.buf.extend(part)
             if len(self.buf) > 32768 or time.monotonic() >= deadline:
-                raise RuntimeError("monitor upgrade too large or late")
+                raise Failure("monitor upgrade too large or late")
         header, rest = bytes(self.buf).split(b"\r\n\r\n", 1)
         self.buf = bytearray(rest)
         expected = base64.b64encode(hashlib.sha1(
@@ -110,13 +114,13 @@ class WebSocket:
         fields = {k.lower(): v.strip() for k, v in fields.items()}
         if b" 101 " not in header.split(b"\r\n")[0] or fields.get("sec-websocket-accept") != expected:
             self.sock.close()
-            raise RuntimeError("monitor upgrade refused (check engine readiness/access key)")
+            raise Failure("monitor upgrade refused (check engine readiness/access key)")
 
     def read(self, n):
         while len(self.buf) < n:
             part = self.sock.recv(min(65536, n - len(self.buf)))
             if not part:
-                raise RuntimeError("monitor closed")
+                raise Failure("monitor closed")
             self.buf.extend(part)
         data = bytes(self.buf[:n])
         del self.buf[:n]
@@ -142,11 +146,11 @@ class WebSocket:
             elif n == 127:
                 n = struct.unpack("!Q", self.read(8))[0]
             if n > 8 * 1024 * 1024 or b & 128 or a & 0x70:
-                raise RuntimeError("invalid monitor frame")
+                raise Failure("invalid monitor frame")
             data = self.read(n)
             op = a & 15
             if op == 8:
-                raise RuntimeError("monitor closed")
+                raise Failure("monitor closed")
             if op == 9:
                 self.send(data, 10)
                 continue
@@ -154,16 +158,16 @@ class WebSocket:
                 continue
             if op in (1, 2):
                 if kind is not None:
-                    raise RuntimeError("invalid monitor fragmentation")
+                    raise Failure("invalid monitor fragmentation")
                 kind = op
             elif op != 0 or kind is None:
-                raise RuntimeError("invalid monitor opcode")
+                raise Failure("invalid monitor opcode")
             parts.extend(data)
             if len(parts) > 8 * 1024 * 1024:
-                raise RuntimeError("monitor message too large")
+                raise Failure("monitor message too large")
             if a & 128:
                 return kind, bytes(parts)
-        raise RuntimeError("monitor frame deadline")
+        raise Failure("monitor frame deadline")
 
     def close(self):
         self.sock.close()
@@ -178,7 +182,7 @@ def program_frames(port, token, channel, deadline):
             if kind != 2:
                 continue
             if not data.startswith(b"\xff\xd8"):
-                raise RuntimeError("monitor did not send JPEG")
+                raise Failure("monitor did not send JPEG")
             yield data
             ws.send("next")
     finally:
@@ -194,34 +198,43 @@ def capture(port, token, channel, path):
         frames.close()
 
 
-def bmp(path):
+def bmp(path, size=(480, 270)):
     data = Path(path).read_bytes()
     if data[:2] != b"BM":
-        raise RuntimeError("sips did not produce BMP")
+        raise Failure("sips did not produce BMP")
     offset = struct.unpack_from("<I", data, 10)[0]
     width, height = struct.unpack_from("<ii", data, 18)
     bits, compression = struct.unpack_from("<HI", data, 28)
-    if width != 480 or abs(height) != 270 or bits not in (24, 32) or compression != 0:
-        raise RuntimeError("unsupported monitor BMP (need 480x270 RGB)")
+    if (width, abs(height)) != tuple(size) or bits not in (24, 32) or compression != 0:
+        raise Failure("unsupported monitor/reference BMP dimensions or format")
     stride = ((width * bits + 31) // 32) * 4
     rows = []
     for y in range(abs(height)):
         sy = abs(height) - 1 - y if height > 0 else y
         row = data[offset + sy * stride:offset + (sy + 1) * stride]
         if len(row) != stride:
-            raise RuntimeError("truncated BMP")
+            raise Failure("truncated BMP")
         rows.append([tuple(reversed(row[x * (bits // 8):x * (bits // 8) + 3])) for x in range(width)])
     return rows
 
 
-def decode(path):
+def decode(path, size=(480, 270)):
     with tempfile.TemporaryDirectory(prefix="monitor-probe-") as tmp:
         out = Path(tmp) / "frame.bmp"
         result = subprocess.run(["sips", "-s", "format", "bmp", str(path), "--out", str(out)],
                                 capture_output=True, timeout=10)
         if result.returncode:
-            raise RuntimeError("sips JPEG conversion failed")
-        return bmp(out)
+            raise Failure("sips JPEG conversion failed")
+        return bmp(out, size)
+
+
+def area(rect):
+    return (rect[2] - rect[0]) * (rect[3] - rect[1])
+
+
+def changed_fraction(image, previous, rect):
+    before, after = pixels(previous, rect), pixels(image, rect)
+    return sum(not close(a, b, 20) for a, b in zip(before, after)) / len(after)
 
 
 def pixels(image, rect):
@@ -235,16 +248,16 @@ def judge(image, baseline, rules, boxes, previous=None):
         ratio = baseline_fraction(image, baseline, boxes[name])
         measurements[name] = round(ratio, 6)
         if rule == "transparent" and ratio < .95:
-            raise RuntimeError(f"{name} not transparent ({ratio:.1%} baseline match)")
+            raise Failure(f"{name} not transparent ({ratio:.1%} baseline match)")
         if rule == "drawn" and ratio >= .60:
-            raise RuntimeError(f"{name} not drawn ({ratio:.1%} baseline match)")
+            raise Failure(f"{name} not drawn ({ratio:.1%} baseline match)")
     if previous is not None:
         before = pixels(previous, boxes["lowerThird"])
         after = pixels(image, boxes["lowerThird"])
         fraction = sum(not close(a, b, 20) for a, b in zip(before, after)) / len(after)
         measurements["lowerThirdChanged"] = round(fraction, 6)
         if fraction <= .10:
-            raise RuntimeError("lower thirds did not change more than 10%")
+            raise Failure("lower thirds did not change more than 10%")
     return measurements
 
 

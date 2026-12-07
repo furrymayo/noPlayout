@@ -8,6 +8,71 @@
   "baselineTolerance": 12,
   "transparentMinimum": 0.95,
   "drawnMaximumExclusive": 0.6,
+  "exclusiveMinimumArea": 200,
+  "homeColorMinimumArea": 150,
+  "references": {
+    "minimumMatch": 0.95,
+    "tolerance": 20,
+    "crops": {
+      "C1-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "C2-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "C3-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "C3-ch1-scorebug-exclusive": [116, 231, 364, 260],
+      "C3-ch1-scorebug-home-score": [266, 231, 280, 260],
+      "C3-ch1-scorebug-clock": [305, 231, 364, 260],
+      "player11-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "player11-ch1-scorebug-exclusive": [116, 233, 364, 260],
+      "player11-ch1-lowerThird-exclusive": [20, 180, 204, 223],
+      "C4-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "C4-ch1-scorebug-exclusive": [116, 233, 364, 260],
+      "C4-ch1-lowerThird-exclusive": [20, 180, 204, 223],
+      "C5-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "C5-ch1-scorebug-exclusive": [116, 231, 364, 260],
+      "C5-ch1-scorebug-home-score": [266, 231, 280, 260],
+      "C5-ch1-scorebug-clock": [305, 231, 364, 260],
+      "step-18-ch1-matchup-exclusive": [4, 4, 380, 223],
+      "step-19-ch1-matchup-exclusive": [4, 4, 380, 223],
+      "C6-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "C6-ch1-scorebug-exclusive": [116, 231, 364, 260],
+      "C6-ch1-scorebug-home-score": [266, 231, 280, 260],
+      "C6-ch1-scorebug-clock": [305, 231, 364, 260],
+      "step-22-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "step-22-ch1-ticker-exclusive": [20, 243, 108, 265],
+      "step-22-ch1-ticker-item": [20, 243, 459, 265],
+      "step-23-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "step-23-ch1-ticker-exclusive": [20, 243, 108, 265],
+      "step-23-ch1-ticker-item": [20, 243, 459, 265],
+      "C7-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "C7-ch1-scorebug-exclusive": [116, 231, 364, 260],
+      "C7-ch1-scorebug-home-score": [266, 231, 280, 260],
+      "C7-ch1-scorebug-clock": [305, 231, 364, 260],
+      "step-26-ch1-sponsor-exclusive": [388, 12, 456, 44],
+      "step-26-ch1-scorebug-exclusive": [116, 231, 364, 260],
+      "step-26-ch1-scorebug-home-score": [266, 231, 280, 260],
+      "step-26-ch1-scorebug-clock": [305, 231, 364, 260],
+      "step-26-ch2-timeout-exclusive": [20, 180, 188, 225]
+    }
+  },
+  "actionChanges": {
+    "scorebug": {
+      "region": [116, 231, 364, 260],
+      "measuredFraction": 0.044911,
+      "minimumExclusive": 0.022,
+      "comparisonTolerance": 20,
+      "beforeSample": "calibrate-scorebug-before.jpg",
+      "afterSample": "calibrate-scorebug-after.jpg",
+      "thresholdMethod": "half measured effect rounded down to 0.1 percentage point"
+    },
+    "ticker": {
+      "region": [20, 243, 459, 265],
+      "measuredFraction": 0.00818,
+      "minimumExclusive": 0.004,
+      "comparisonTolerance": 20,
+      "beforeSample": "calibrate-14-step0.jpg",
+      "afterSample": "calibrate-ticker-after.jpg",
+      "thresholdMethod": "half measured effect rounded down to 0.1 percentage point"
+    }
+  },
   "graphics": {
     "sponsor": {
       "manifestId": "bball-sponsor-bug",
@@ -178,12 +243,12 @@
     "value": "#b3202a",
     "tolerance": 35,
     "region": [
-      220,
-      238,
-      223,
+      214,
+      241,
+      224,
       256
     ],
-    "calibrationFraction": 1.0
+    "calibrationFraction": 0.58
   },
   "method": "measured boxes only; runtime per-checkpoint occlusion exclusion with 4 px erosion"
 }
