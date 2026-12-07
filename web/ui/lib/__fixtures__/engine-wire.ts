@@ -3,7 +3,64 @@
 import type * as Wire from '../types.ts';
 
 export const starting = {
-  "channels": [],
+  "channels": [
+    {
+      "format": {
+        "height": 1080,
+        "label": "1080p59.94",
+        "rate_den": 1001,
+        "rate_num": 60000,
+        "width": 1920
+      },
+      "frames": {
+        "dropped": 0,
+        "duplicated": 0,
+        "last_drop_utc_ms": null,
+        "nominal_fps": 59.94,
+        "pair_partial": 0,
+        "rate_fps": 0.0,
+        "submit_blocked": 0
+      },
+      "id": "1",
+      "name": "Main",
+      "ndi": {
+        "enabled": true,
+        "fill_type": "unshaped",
+        "layout": "fill_alpha",
+        "senders": [
+          {
+            "detail": null,
+            "kind": "fill_alpha",
+            "name": "NOPLAYOUT Main",
+            "receivers": 0,
+            "state": "off"
+          }
+        ]
+      },
+      "output": {
+        "cef_version": null,
+        "chromium_version": null,
+        "detail": null,
+        "paints": null,
+        "pid": null,
+        "state": "starting",
+        "version": null
+      },
+      "renderer": {
+        "cef_version": null,
+        "chromium_version": null,
+        "detail": null,
+        "paints": null,
+        "pid": null,
+        "state": "starting",
+        "version": null
+      },
+      "supervisor": {
+        "fixture": true
+      },
+      "test_pattern": false
+    }
+  ],
   "engine": {
     "pid": 0,
     "state": "running",
@@ -60,11 +117,71 @@ export const starting = {
     "newerVersionHeld": false,
     "rejected": [],
     "warnings": []
+  },
+  "supervisor": {
+    "fixture": true
   }
 } satisfies Wire.HealthView;
 
 export const listening = {
-  "channels": [],
+  "channels": [
+    {
+      "format": {
+        "height": 1080,
+        "label": "1080p59.94",
+        "rate_den": 1001,
+        "rate_num": 60000,
+        "width": 1920
+      },
+      "frames": {
+        "dropped": 0,
+        "duplicated": 0,
+        "last_drop_utc_ms": null,
+        "nominal_fps": 59.94,
+        "pair_partial": 0,
+        "rate_fps": 0.0,
+        "submit_blocked": 0
+      },
+      "id": "1",
+      "name": "Main",
+      "ndi": {
+        "enabled": true,
+        "fill_type": "unshaped",
+        "layout": "fill_alpha",
+        "senders": [
+          {
+            "detail": null,
+            "kind": "fill_alpha",
+            "name": "NOPLAYOUT Main",
+            "receivers": 0,
+            "state": "off"
+          }
+        ]
+      },
+      "output": {
+        "cef_version": null,
+        "chromium_version": null,
+        "detail": null,
+        "paints": null,
+        "pid": null,
+        "state": "starting",
+        "version": null
+      },
+      "renderer": {
+        "cef_version": null,
+        "chromium_version": null,
+        "detail": null,
+        "paints": null,
+        "pid": null,
+        "state": "starting",
+        "version": null
+      },
+      "supervisor": {
+        "fixture": true
+      },
+      "test_pattern": false
+    }
+  ],
   "engine": {
     "pid": 0,
     "state": "running",
@@ -123,11 +240,71 @@ export const listening = {
     "newerVersionHeld": false,
     "rejected": [],
     "warnings": []
+  },
+  "supervisor": {
+    "fixture": true
   }
 } satisfies Wire.HealthView;
 
 export const failed = {
-  "channels": [],
+  "channels": [
+    {
+      "format": {
+        "height": 1080,
+        "label": "1080p59.94",
+        "rate_den": 1001,
+        "rate_num": 60000,
+        "width": 1920
+      },
+      "frames": {
+        "dropped": 0,
+        "duplicated": 0,
+        "last_drop_utc_ms": null,
+        "nominal_fps": 59.94,
+        "pair_partial": 0,
+        "rate_fps": 0.0,
+        "submit_blocked": 0
+      },
+      "id": "1",
+      "name": "Main",
+      "ndi": {
+        "enabled": true,
+        "fill_type": "unshaped",
+        "layout": "fill_alpha",
+        "senders": [
+          {
+            "detail": null,
+            "kind": "fill_alpha",
+            "name": "NOPLAYOUT Main",
+            "receivers": 0,
+            "state": "off"
+          }
+        ]
+      },
+      "output": {
+        "cef_version": null,
+        "chromium_version": null,
+        "detail": null,
+        "paints": null,
+        "pid": null,
+        "state": "starting",
+        "version": null
+      },
+      "renderer": {
+        "cef_version": null,
+        "chromium_version": null,
+        "detail": null,
+        "paints": null,
+        "pid": null,
+        "state": "starting",
+        "version": null
+      },
+      "supervisor": {
+        "fixture": true
+      },
+      "test_pattern": false
+    }
+  ],
   "engine": {
     "pid": 0,
     "state": "running",
@@ -188,6 +365,9 @@ export const failed = {
     "newerVersionHeld": false,
     "rejected": [],
     "warnings": []
+  },
+  "supervisor": {
+    "fixture": true
   }
 } satisfies Wire.HealthView;
 
@@ -844,6 +1024,31 @@ export const library = {
   ]
 } satisfies Wire.LibraryList;
 
+export const snapshot = {
+  "autosave": {
+    "state": "saved"
+  },
+  "channels": {
+    "1": {
+      "onAir": [],
+      "renderer": "active"
+    },
+    "2": {
+      "onAir": [],
+      "renderer": "active"
+    }
+  },
+  "pending": {},
+  "rev": 3,
+  "selected": null,
+  "show": {
+    "id": "00000000-0000-7000-8000-000000000001",
+    "name": "Untitled show",
+    "revision": 1
+  },
+  "tally": []
+} satisfies Wire.PlayoutSnapshot;
+
 export const rename = {
   "affectedItems": [],
   "insertedItems": [],
@@ -866,31 +1071,6 @@ export const document = {
   "schemaVersion": 1,
   "takeIdKeys": []
 } satisfies Wire.Show;
-
-export const snapshot = {
-  "autosave": {
-    "state": "saving"
-  },
-  "channels": {
-    "1": {
-      "onAir": [],
-      "renderer": "active"
-    },
-    "2": {
-      "onAir": [],
-      "renderer": "active"
-    }
-  },
-  "pending": {},
-  "rev": 5,
-  "selected": null,
-  "show": {
-    "id": "00000000-0000-7000-8000-000000000001",
-    "name": "Renamed",
-    "revision": 2
-  },
-  "tally": []
-} satisfies Wire.PlayoutSnapshot;
 
 export const settings = {
   "document": {
@@ -989,4 +1169,14 @@ export const shows = {
     }
   ]
 } satisfies Wire.ShowsList;
+
+export const clockedDispatch = {
+  "generation": 1,
+  "instanceId": "fixture",
+  "seq": 1,
+  "slot": {
+    "epoch": "fixture-output-clock",
+    "k": 5
+  }
+} satisfies Wire.ActionResponse['dispatched'];
 
