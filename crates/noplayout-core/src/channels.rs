@@ -964,7 +964,7 @@ mod tests {
             ("0", 60000, 1001),
             ("50/0", 60000, 1001),
             ("junk", 60000, 1001),
-            (" 50", 50, 1), // Main's shared parser trims the rate (ADR 0137).
+            (" 50", 50, 1), // Main's shared parser trims the rate (ADR 0138).
         ] {
             let s = specs_with_env(env(&[("NOPLAYOUT_RATE", value)])).unwrap();
             assert_eq!((s[0].format.rate_num, s[0].format.rate_den), (n, d));

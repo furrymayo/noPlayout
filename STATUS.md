@@ -182,7 +182,7 @@ write had landed; the actor now waits for that write before replying, and a gate
 holds the fsync so an early answer fails on every platform. Fake-child log reads in the
 channel tests wait on a bounded barrier (Linux preview-test flake).
 
-**M4-I2:** merged main through `f3d7a81` (including PR #13). ADR 0137 reconciles the
+**M4-I2:** merged main through `f3d7a81` (including PR #13). ADR 0138 reconciles the
 fallible harness format parser, SIZE harness detection, central child timing profile and
 spec-owned child rate/geometry. Timing policy, guard and lead remain exactly main's; settings
 format validation is unchanged. Local functional tests do not replace the mini acceptance runs.

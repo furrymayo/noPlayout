@@ -1,4 +1,4 @@
-# 0137. M4 reconciles harness format and the central child launch profile
+# 0138. M4 reconciles harness format and the central child launch profile
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-07
@@ -61,7 +61,12 @@ The single-channel engine startup from main is superseded, not a second startup 
   inheriting engine `50` / `1920x1080` against a UHD25 spec; GREEN after carrying both spec
   variables. It uses the settings adapter's spec seam, verifies output initial/respawn env
   and both renderer Configure messages, without widening persisted settings validation.
-- M2 STATUS sections and both ADR indexes are retained; 0137 follows 0127 because 0128–0136
+- Channel 1's output argv now always carries `--rate` (C0 had kept M2's exact argv when the
+  spec matched the ambient format). The value is the same rate the output's env parser would
+  read, so a harness launch's clock is unchanged; only the argv text differs from M2 kits'
+  logs. Self-test launches carry no spec format and so run the default 1080p59.94 output even
+  if `NOPLAYOUT_RATE`/`NOPLAYOUT_SIZE` are set in the shell (franky review, 2026-12-07).
+- M2 STATUS sections and both ADR indexes are retained; 0138 follows 0127 because 0128–0137
   are reserved for the UI round. serde_json stays pinned to main's `=1.0.157`.
 - Local process checks are functional only: NDI runtime and reference-mini Aqua acceptance
   remain unverified by this merge. No new timing or first-air evidence is claimed.

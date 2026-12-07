@@ -389,7 +389,7 @@ async fn launch_inner(
     for k in &spec.env_remove {
         command.env_remove(k);
     }
-    // A channel spec is authoritative over ambient harness format knobs (ADR 0137).
+    // A channel spec is authoritative over ambient harness format knobs (ADR 0138).
     command
         .env_remove(proto::Format::ENV_RATE)
         .env_remove(proto::Format::ENV_SIZE);
