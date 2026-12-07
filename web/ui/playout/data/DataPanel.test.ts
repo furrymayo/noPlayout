@@ -67,10 +67,10 @@ describe('DataPanel mount and request boundaries', () => {
       expect(!!document.querySelector('[data-testid="frozen-chip"]')).toBe(frozen);
       expect((document.querySelector('[data-testid="action-startClock"]') as HTMLButtonElement).disabled).toBe(!onAir);
     });
-  it('echoes immediately, debounces per field for 100 ms, holds only remote focused changes until blur', async () => {
+  it('echoes immediately, debounces per field for 150 ms, holds only remote focused changes until blur', async () => {
     seed(true); show(); type('name', 'Typed');
     expect(field('name').value).toBe('Typed');
-    await settle(99); expect(requests).toEqual([]);
+    await settle(149); expect(requests).toEqual([]);
     changeData({ name: 'Remote', score: 3 });
     expect(field('name').value).toBe('Typed'); expect(field('score').value).toBe('3');
     await settle(1); expect(requests[0]?.body).toEqual({ name: 'Typed' });
@@ -89,11 +89,15 @@ describe('DataPanel mount and request boundaries', () => {
     // The new engine's manifest must be read again, but the queued PATCH must never escape.
     expect(requests.map((r) => [r.method, r.url.split('/').at(-1)])).toEqual([['GET', 'g1']]);
   });
-  it('selection loss and unmount both cancel unsent edits', async () => {
-    seed(true); show(); type('name', 'Do not send');
-    store.playout!.selected = null; flushSync(); await settle(100); expect(requests).toEqual([]);
-    store.playout!.selected = 'item-10'; flushSync(); type('name', 'Nor this');
-    unmount(instance!); instance = null; await settle(100); expect(requests).toEqual([]);
+  it('selection loss and unmount both send captured edits to their original item (D9)', async () => {
+    seed(true); show(); type('name', 'Send on selection loss');
+    store.playout!.selected = null; flushSync(); await settle(150);
+    expect(requests.map((r) => r.body)).toEqual([{ name: 'Send on selection loss' }]);
+    store.playout!.selected = 'item-10'; flushSync(); type('name', 'Send on unmount');
+    unmount(instance!); instance = null; await settle(150);
+    expect(requests.map((r) => [r.url.split('/').at(-2), r.body])).toEqual([
+      ['item-10', { name: 'Send on selection loss' }], ['item-10', { name: 'Send on unmount' }],
+    ]);
   });
   it('a pending edit is not erased by an unrelated server field update after blur', async () => {
     seed(true); show(); type('name', 'Typed'); field('name').blur(); flushSync();

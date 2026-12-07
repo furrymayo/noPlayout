@@ -97,3 +97,23 @@ these fixes. `manifests.retry.test.ts` adopts W7 P3 (one request before, two aft
 The existing group-expansion test now requires visible rows AND zero edits while retaining
 its unchanged-document assertion; the old requirement to write an expansion is superseded
 by D12, not removed for convenience. No native/NDI acceptance is claimed.
+
+### D8/D9/S8 — data before TAKE and retained typing work
+
+This supersedes decision 3's 100 ms/cancel-on-selection rule: the debounce is 150 ms, matching
+UI.md. Every queued field captures its original item, value and engine generation. Blur,
+selection loss/change and unmount flush it to that item; only an engine-generation change
+may drop it. Late responses cannot update another process or another selected field.
+
+TAKE and TAKE & ADVANCE use `data/flush.ts`'s single visible-panel hook on both keyboard and
+click paths. It includes already in-flight PATCHes as well as queued fields, and waits at
+most 300 ms. A refusal, local validation error or timeout does not block transport: show
+the existing `N changes not sent` wording and keep field errors visible. This is distinct
+from Update/Ctrl+Enter, which still stops on a refused field. No confirmation is introduced.
+
+`Playout.data-regression.test.ts` adopts the B-owned U23 P1/P2/P3 probes and controls, adds
+blur/unmount, delayed acknowledgement, refused-field, hung-field, generation and seven
+no-dialog transport/strip click cases. Ten assertions were red before these fixes. The
+older cancellation and exact-debounce tests are retained with the new binding semantics
+and stronger item/body assertions; no tests are deleted or skipped. S1/S2 inline hotkey
+routing probes remain slice A's ownership; this slice does not change the shared listener.

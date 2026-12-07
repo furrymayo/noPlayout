@@ -16,6 +16,8 @@
   import type { ChannelId, GraphicEntry, ItemId, RenumberScope, RestoreOffer, RestoreResponse, RundownItem } from '../lib/types.ts';
   import { toast } from '../lib/ui.svelte.ts';
   import { playout as W } from '../wording/playout.ts';
+  import { data as DW } from '../wording/data.ts';
+  import { flushSelectedData } from './data/flush.ts';
   import * as act from './actions.ts';
   import { draftFor, ensureManifest, library, libraryIds, loadLibrary, resetLibrary, stepCountOf } from './library/library.svelte.ts';
   import { pickZip, runImport } from './library/import.ts';
@@ -237,7 +239,11 @@
     } else pendingCue = null;
   }
 
-  function performTake(action: 'take' | 'takeAndAdvance') {
+  async function performTake(action: 'take' | 'takeAndAdvance') {
+    const generation = store.generation;
+    const failed = await flushSelectedData(selectedId);
+    if (generation !== store.generation) return;
+    if (failed) toast(DW.PENDING(failed), { tone: 'warn' });
     return action === 'take' ? act.take() : act.takeAndAdvance();
   }
 
@@ -438,9 +444,9 @@
     {model}
     zone={zoneView}
     {typing}
-    ontake={() => void act.take()}
+    ontake={() => void performTake('take')}
     onnextstep={nextStepClick}
-    ontakeandadvance={() => void act.takeAndAdvance()}
+    ontakeandadvance={() => void performTake('takeAndAdvance')}
     onout={outClick}
     onclearlayer={clearLayer}
     onclearall={() => void act.clearAll()}
