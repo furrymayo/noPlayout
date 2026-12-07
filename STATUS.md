@@ -188,7 +188,10 @@ clock, banners for degraded / newer / rejected, migrated toast, dialog and toast
 wording files with a snapshot for Usopp's card. Tests: 239 vitest cases incl. happy-dom mounts of
 the top bar and the banners (happy-dom 21.0.4 is the round's one new devDependency). **Not here:**
 the screens (U1–U3 replace the route stubs; today's Health panel stays reachable), the engine
-and app gaps (U0-engine: ADRs 0136, 0137), the dev-origin browser loop until GAP-E10 merges.
+and app gaps (U0-engine: ADRs 0136, 0137; the persistent `engine.token` and `POST
+/api/v1/token/rotate` of D-054 are typed and pending here), the dev-origin browser loop until
+GAP-E10 merges. D-054 also reversed G9: no confirm on removing an on-air channel, and no key
+path (TAKE / OUT / CLEAR) opens a dialog (`web/ui/shell/keys.test.ts`).
 `TODO(M5)`: the ⋯ menu on the program monitor (background views, PNG still; GAP-M1/M2).
 
 Remaining: the UI round (Playout, Output Setup wizard, Settings, Health presentation) and the mini

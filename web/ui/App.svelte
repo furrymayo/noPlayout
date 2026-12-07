@@ -7,7 +7,7 @@
   import { DEFAULT_BINDINGS, install, isFieldElement } from './lib/hotkeys.ts';
   import { startSession } from './lib/session.svelte.ts';
   import { store } from './lib/store.svelte.ts';
-  import { cancelButton, closeDialog, ui } from './lib/ui.svelte.ts';
+  import { closeDialog, ui } from './lib/ui.svelte.ts';
   import Health from './health/Health.svelte';
   import Playout from './playout/Playout.svelte';
   import Settings from './settings/Settings.svelte';
@@ -16,6 +16,7 @@
   import Dialogs from './shell/Dialogs.svelte';
   import Toasts from './shell/Toasts.svelte';
   import TopBar from './shell/TopBar.svelte';
+  import { dispatchKey } from './shell/keys.ts';
   import { type Route, parseHash } from './shell/router.ts';
 
   let route = $state<Route>(parseHash(location.hash));
@@ -43,25 +44,13 @@
       get inEditMode() {
         return store.settings.document?.hotkeys.inEditMode ?? false;
       },
-      onKey: (resolved, event) => {
-        switch (resolved.kind) {
-          case 'dialogClose': {
-            const d = ui.dialogs[0];
-            const c = d ? cancelButton(d) : null;
-            if (d && c) closeDialog(d.id, { button: c.id });
-            return;
-          }
-          case 'fieldCommit':
-            (document.activeElement as HTMLElement | null)?.blur();
-            shellActions.focusRundown?.();
-            return;
-          case 'fieldBlur':
-            (document.activeElement as HTMLElement | null)?.blur();
-            return;
-          default:
-            shellActions.key?.(resolved, event);
-        }
-      },
+      onKey: (resolved, event) =>
+        dispatchKey(resolved, event, {
+          actions: shellActions,
+          topDialog: () => ui.dialogs[0] ?? null,
+          closeDialog: (id, button) => closeDialog(id, { button }),
+          blurActive: () => (document.activeElement as HTMLElement | null)?.blur(),
+        }),
     });
     return () => {
       window.removeEventListener('hashchange', onHash);

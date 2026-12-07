@@ -46,7 +46,14 @@ string, and no browser-automation tool in the pins. The repo had the design toke
    `shell/Toasts.svelte`. Shell actions other packages provide (`lib/actions.svelte.ts`:
    `renumber`, `key`, `focusRundown`) make their controls appear only once registered (UI.md
    §0.7: no dead controls). The `busy` → restore-prompt hook is `registerRestoreHook` in the
-   session; U1 registers the prompt.
+   session; U1 registers the prompt. A resolved key goes through `shell/keys.ts`: dialog Esc
+   closes the dialog, a field's Enter/Esc leave the field, everything else reaches U1's
+   handler directly. **D-054 (2026-12-07):** TAKE, OUT, CLEAR LAYER and CLEAR ALL never open a
+   confirmation, and removing a channel with graphics on air acts at once (G9 reversed, U3);
+   `shell/keys.test.ts` asserts no key path reaches the dialog queue. The one dialog on the
+   show menu is m4-wording's "Graphics are on air" question about *opening another show*
+   while on air (the engine refuses with CLEAR_BEFORE_OPEN); its [Clear all and open] is the
+   operator's answer, not a confirm on CLEAR ALL.
 
 ### Testing (ADR-H)
 

@@ -32,7 +32,10 @@ truth: a Take ID on screen is always the engine's.
    adding sit in `PENDING_ROUTES`; the guard asserts they are *not* yet served, so their
    arrival is a failing test that says "move it into `ROUTES`".
 3. **One `call()`** (`web/ui/lib/api.ts`): adds `x-noplayout-token` (the launch token from
-   `engine_status`; in attached mode the token file of GAP-E11; in browser dev a pasted token)
+   `engine_status`; the app reads the persistent `<data>/engine.token` when it attaches,
+   D-054 (a) / ADR 0136, so attached mode has the full UI; in browser dev a pasted token.
+   `POST /api/v1/token/rotate` waits in `PENDING_ROUTES` for U3's "Change access key…"; after
+   a rotation the session's next `engine_status` poll carries the new token)
    or `Authorization: Bearer <access token>` when there is no launch token; sends JSON unless
    the body is a `FormData`; sets `If-Match: "<rev>"` on request; parses
    `application/problem+json` into `ApiError {status, title, kind, detail, errors[], problem,
