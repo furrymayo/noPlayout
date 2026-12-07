@@ -11,7 +11,7 @@ import { dispatchKey } from '../shell/keys.ts';
 import { resetLibrary } from '../playout/library/library.svelte.ts';
 import PlayoutWorkspace from '../playout/PlayoutWorkspace.svelte';
 import { resetView } from '../playout/view.svelte.ts';
-import { out, take } from '../playout/actions.ts';
+import { resetTransport } from '../playout/actions.ts';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const requests: string[] = [];
 let instance: ReturnType<typeof mount>;
@@ -36,7 +36,7 @@ beforeEach(async () => {
   uninstall = install(window, { bindings: DEFAULT_BINDINGS, layout: 'standard', context: () => ({ screen: 'playout', dialogOpen: modalOpen(), fieldFocused: isFieldElement(document.activeElement) }), onKey: (r, e) => dispatchKey(r, e, { actions: shellActions, topDialog: () => ui.dialogs[0] ?? null, closeDialog: () => {}, blurActive: () => (document.activeElement as HTMLElement)?.blur() }) });
   await settle();
 });
-afterEach(async () => { uninstall(); await unmount(instance); resetApi(); resetUi(); });
+afterEach(async () => { resetTransport(); vi.useRealTimers(); uninstall(); await unmount(instance); resetApi(); resetUi(); });
 function inline() {
   const form = document.createElement('div'); form.dataset.inlineDialog = ''; form.tabIndex = -1;
   const input = document.createElement('input'); form.append(input); document.body.append(form); return { form, input };
@@ -87,7 +87,9 @@ it('PB2 Ctrl+Shift+Space in a plain field is NEXT STEP, not TAKE & ADVANCE', asy
   expect(requests.filter(u => u.endsWith('/rundown/next-step'))).toHaveLength(1);
   expect(requests.filter(u => u.endsWith('/rundown/take-and-advance'))).toHaveLength(0);
 });
-it('PB3 an older held TAKE arriving after a newer successful OUT still shows its refusal once', async () => {
+// Q1/Q2 adopted from the I5 review; both original probes failed at 0d19aa6.
+it('PB3/Q1 keyboard Space, Esc, then held TAKE keeps the refusal visible after OUT', async () => {
+  vi.useFakeTimers();
   let releaseFirst!: (r: Response) => void;
   configureApi({ fetch: vi.fn(async url => {
     const u = String(url); requests.push(u);
@@ -95,30 +97,36 @@ it('PB3 an older held TAKE arriving after a newer successful OUT still shows its
     return json({});
   }) });
   requests.length = 0;
-  // B serializes keyboard transport. Exercise genuinely out-of-order callers here
-  // so A's late-refusal regression still proves its original response ordering.
-  const pending = take(); await settle();
-  await out({ by: 'layer', channel: '1', layer: 1 }); await settle();
+  key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(0);
+  key(document.body, 'Escape'); await vi.advanceTimersByTimeAsync(25); flushSync();
+  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take', 'out']);
   expect(document.querySelector('[data-testid="transport-status"]')).toBeNull();
   releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
-  await pending; await settle();
+  await vi.advanceTimersByTimeAsync(0); flushSync();
   expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Main is being changed. Try again in a moment.');
-  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u))).toHaveLength(2);
   expect(ui.toasts).toHaveLength(0);
 });
-it('I5 keyboard OUT waits for a pending TAKE rather than overtaking its response', async () => {
-  let releaseFirst!: (r: Response) => void;
+it('Q2 hung keyboard TAKE does not block OUT or CLEAR ALL beyond 50 ms of either press', async () => {
+  vi.useFakeTimers();
+  const wire: { route: string; at: number }[] = [];
   configureApi({ fetch: vi.fn(async url => {
-    const u = String(url); requests.push(u);
-    if (u.endsWith('/rundown/take')) return new Promise<Response>(r => { releaseFirst = r; });
+    const route = String(url).split('/').at(-1)!;
+    wire.push({ route, at: Date.now() });
+    if (route === 'take') return new Promise<Response>(() => {});
     return json({});
   }) });
-  requests.length = 0;
-  key(document.body, 'Space'); await settle(); key(document.body, 'Escape'); await settle();
-  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take']);
-  releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
-  await settle(); await settle();
-  expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take', 'out']);
+  key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(0);
+  const outAt = Date.now(); key(document.body, 'Escape');
+  await vi.advanceTimersByTimeAsync(24);
+  expect(wire.map(r => r.route)).toEqual(['take']);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(wire.map(r => r.route)).toEqual(['take', 'out']);
+  const clearAt = Date.now();
+  (document.querySelector('[data-testid="key-clear-all"]') as HTMLButtonElement).click();
+  await vi.advanceTimersByTimeAsync(0); flushSync();
+  expect(wire.map(r => r.route)).toEqual(['take', 'out', 'clear-all']);
+  expect(wire[1]!.at - outAt).toBeLessThanOrEqual(50);
+  expect(wire[2]!.at - clearAt).toBeLessThanOrEqual(50);
   expect(ui.toasts).toHaveLength(0);
 });
 it('PB4 held title expires at five seconds without retrying the TAKE', async () => {
