@@ -2770,6 +2770,12 @@ dependencies = [
 [[package]]
 name = "noplayout-datasource"
 version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "utoipa",
+ "uuid",
+]
 
 [[package]]
 name = "noplayout-decoder-oes"
