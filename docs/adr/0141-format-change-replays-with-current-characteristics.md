@@ -40,6 +40,9 @@ highest occupied number was 0140. No reserved number was reused.
    `Dispose` must still reach a retained bus while stopped, so OUT fallback and cue deletion
    remove instances before restart can replay them. Commands already crossing the dispatch
    boundary remain journalled, and decisions 1–3 correct their loads during restart/rollback.
+   Cue-elsewhere and show-switch cleanup also dispatch Dispose during restart; CLEAR ALL
+   disposes retained non-running layers and reports a missing retained bus as failed instead
+   of silently skipping it.
 5. **Construct adds with the spec format.** `Manager::add` uses `add_channel_with_format`;
    launch's acknowledged setter still covers retained actors, restart and rollback.
 6. **Keep timing logs compatible.** The program's stats literal and arguments return exactly

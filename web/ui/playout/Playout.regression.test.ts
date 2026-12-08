@@ -120,6 +120,25 @@ describe('bounded transport chain review regressions', () => {
     await vi.advanceTimersByTimeAsync(1500);
     expect(posts('/take')).toHaveLength(1);
   });
+  it('a refused TAKE held title clears at the next press, before its data flush dispatches', async () => {
+    const normal = responder;
+    let takes = 0;
+    responder = async (url, init) => url.endsWith('/rundown/take') && takes++ === 0
+      ? json({ title: 'Channel 1 is held.', kind: 'held' }, 409) : normal(url, init);
+    show(); await settle(); await settle(); requests.length = 0;
+    vi.useFakeTimers();
+    key('Space', ' '); await vi.advanceTimersByTimeAsync(0); flushSync();
+    expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Channel 1 is held.');
+    let finish!: (failed: number) => void;
+    offFlush = registerDataFlush(() => new Promise((resolve) => { finish = resolve; }));
+    key('Space', ' ');
+    expect(document.querySelector('[data-testid="transport-status"]')).toBeNull();
+    expect(posts('/rundown/take')).toHaveLength(1);
+    finish(0); await vi.advanceTimersByTimeAsync(0); flushSync();
+    expect(posts('/rundown/take')).toHaveLength(2);
+    expect(document.querySelector('[data-testid="transport-status"]')).toBeNull();
+    expect(ui.toasts).toEqual([]);
+  });
   it('a cue answered after the 500 ms hold cannot send its queued TAKE after CLEAR ALL', async () => {
     let resolve!: (r: Response) => void; const normal = responder;
     responder = async (url, init) => url.includes('/takeid/12/cue') ? new Promise((r) => { resolve = r; }) : normal(url, init);

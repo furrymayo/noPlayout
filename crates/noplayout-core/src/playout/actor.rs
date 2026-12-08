@@ -1662,7 +1662,7 @@ impl Actor {
             .collect();
         for ch in elsewhere {
             self.cued.remove(&ch);
-            if self.cue_slot(&ch).is_some() && self.channel_checks(&ch).is_ok() {
+            if self.cue_slot(&ch).is_some() {
                 let _ = self
                     .dispatch(
                         &ch,
@@ -2040,7 +2040,12 @@ impl Actor {
         Ok(out)
     }
 
+    /// While processes are absent, Dispose alone removes retained replay state; Stop stays gated.
     async fn clear_channel(&mut self, channel: &str) -> Result<Vec<ActionOutcome>, PlayoutError> {
+        let running = self.gate.is_running(channel);
+        if running {
+            self.channel_checks(channel)?;
+        }
         let layers: Vec<u32> = self
             .view(channel)
             .map(|v| {
@@ -2053,7 +2058,21 @@ impl Actor {
             .unwrap_or_default();
         let mut out = vec![];
         for layer in layers {
-            out.extend(self.cut(channel, layer).await?);
+            if running {
+                out.extend(self.cut(channel, layer).await?);
+            } else {
+                out.push(
+                    self.dispatch(
+                        channel,
+                        Command::Dispose {
+                            target: BusTarget::Layer(layer),
+                        },
+                        None,
+                        Purpose::Plain,
+                    )
+                    .await?,
+                );
+            }
         }
         Ok(out)
     }
@@ -2070,7 +2089,12 @@ impl Actor {
         // (finding 8). Channels with nothing to clear are not attempts.
         let mut attempted = 0;
         for ch in channels {
-            if self.channel_checks(&ch).is_err() {
+            if self.bus.channel(&ch).is_none() {
+                attempted += 1;
+                out.failed.push((
+                    ch.clone(),
+                    wording::fill(wording::CHANNEL_NOT_RUNNING, &[("n", &ch)]),
+                ));
                 continue;
             }
             let has_layers = self.view(&ch).is_some_and(|v| {
@@ -2639,7 +2663,7 @@ impl Actor {
         self.flush().await;
         let channels: Vec<String> = self.cued.keys().cloned().collect();
         for ch in channels {
-            if self.cue_slot(&ch).is_some() && self.channel_checks(&ch).is_ok() {
+            if self.cue_slot(&ch).is_some() {
                 let _ = self
                     .dispatch(
                         &ch,
@@ -3061,6 +3085,54 @@ fn min_opt(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
         (a, None) => a,
         (None, b) => b,
     }
+}
+
+#[cfg(test)]
+#[tokio::test(flavor = "multi_thread")]
+async fn clear_all_reports_a_bus_removed_after_the_layers_mirror_was_read() {
+    use super::tests::rig::{MapGraphics, Rig, RigOptions, hash};
+    use crate::settings::fs::RealFs;
+
+    let rig = Rig::start(RigOptions::default()).await;
+    for channel in ["1", "2"] {
+        let item = rig.add("Scorebug", &hash('a'), channel, 1, json!({})).await;
+        rig.handle
+            .take(Selector::Item { item_id: item })
+            .await
+            .unwrap();
+    }
+    rig.settle().await;
+    let (tx, _rx) = mpsc::channel(1);
+    let (events, _events_rx) = broadcast::channel(8);
+    let mut actor = Actor::new(
+        Config {
+            data: rig.dir.clone(),
+            fs: Arc::new(RealFs),
+            bus: rig.bus.clone(),
+            gate: rig.gate.clone(),
+            graphics: Arc::new(MapGraphics::default()),
+            health: rig.health.clone(),
+            options: PlayoutOptions::default(),
+        },
+        tx,
+        events,
+    );
+    // Exercise the race without scheduling assumptions: the mirror still has channel 1,
+    // but lifecycle has removed its route before CLEAR ALL checks it.
+    assert!(actor.view("1").is_some());
+    assert!(rig.bus.remove_channel("1").await);
+    let out = actor.clear_all().await.unwrap();
+    assert_eq!(
+        out.failed,
+        vec![("1".into(), "Channel 1 isn't running.".into())]
+    );
+    assert_eq!(
+        out.actions.len(),
+        2,
+        "channel 2 still receives Stop and Dispose"
+    );
+    assert!(rig.page_caught_up("2").await);
+    assert!(rig.on_layer("2", 1).await.is_none());
 }
 
 fn graphic_error(e: GraphicError) -> PlayoutError {
