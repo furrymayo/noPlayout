@@ -96,9 +96,10 @@ impl HttpRig {
         ] {
             library.import_folder(&fixtures.join(g)).unwrap();
         }
+        let time = crate::time::TimeSource::new();
         let bus = crate::hostbus::HostBus::start_with_library(
             &["1", "2"],
-            crate::time::TimeSource::new(),
+            time.clone(),
             None,
             None,
             Some(library.clone()),
@@ -110,6 +111,7 @@ impl HttpRig {
         let gate = Arc::new(FakeGate::for_bus(bus.clone()));
         let health = crate::health::HealthState::new();
         let handle = Playout::start(Config {
+            time,
             data: dir.clone(),
             fs: Arc::new(crate::settings::fs::RealFs),
             bus: bus.clone(),

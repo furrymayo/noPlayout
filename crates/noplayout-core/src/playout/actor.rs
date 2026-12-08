@@ -5,6 +5,8 @@
 //! truth (§2.14). Show file I/O runs on blocking threads; the autosave write posts its outcome
 //! back as a message.
 
+#[path = "variables.rs"]
+pub(super) mod variables;
 use super::error::{ErrorKind, FieldError, PlayoutError, wording};
 use super::events::*;
 use super::files::{ShowFiles, ShowSummary};
@@ -140,6 +142,7 @@ pub(super) enum Purpose {
 }
 
 pub(super) enum Msg {
+    Variables(variables::Request),
     ListShows(Reply<Vec<ShowSummary>>),
     NewShow(String, Reply<ShowInfo>),
     OpenShow(Uuid, Reply<ShowInfo>),
@@ -312,6 +315,8 @@ pub(super) struct Actor {
     events: broadcast::Sender<PlayoutEvent>,
     rev: u64,
     show: Rundown,
+    time: crate::time::TimeSource,
+    variables: noplayout_datasource::VariableStore,
     show_id: Uuid,
     log: Option<OnAirLog>,
     /// The journal writer thread of the open show; joined by the engine at shutdown.
@@ -366,6 +371,8 @@ impl Actor {
             events,
             rev: 0,
             show: Rundown::new(show).expect("an empty show is valid"),
+            time: cfg.time,
+            variables: noplayout_datasource::VariableStore::default(),
             show_id,
             log: None,
             log_thread: None,
@@ -474,10 +481,11 @@ impl Actor {
         for (_, at) in self.live.values() {
             d = min_opt(d, Some(*at));
         }
-        d
+        min_opt(d, self.variable_deadline())
     }
 
     async fn tick(&mut self) {
+        self.variable_zero();
         #[cfg(test)]
         {
             self.ticks += 1;
@@ -815,8 +823,11 @@ impl Actor {
                 },
             );
         }
+        let server_now = self.time.now();
         PlayoutSnapshot {
             rev: self.rev,
+            variables: self.variable_views(&server_now),
+            server_now,
             show: self.show_info(),
             selected: self.selected,
             tally: self.tally().items,
@@ -835,6 +846,7 @@ impl Actor {
 
     async fn handle(&mut self, msg: Msg) {
         match msg {
+            Msg::Variables(request) => self.handle_variables(request),
             Msg::ListShows(reply) => {
                 let files = self.files.clone();
                 let r = tokio::task::spawn_blocking(move || files.list()).await;
@@ -2681,6 +2693,13 @@ impl Actor {
             tracing::warn!(show = %id, "show refused: {e}");
             PlayoutError::invalid(wording::SHOW_FILE_INVALID)
         })?;
+        let variables = noplayout_datasource::VariableStore::from_persisted(
+            rundown.document().variables.clone(),
+            variables::wall_ms(),
+            self.time.now().utc_us,
+        )?;
+        rundown.store_variables(variables.to_persisted())?;
+        self.variables = variables;
         let mut on_air = Map::new();
         on_air.insert("journal".into(), Value::String(ShowFiles::journal_name(id)));
         rundown.store_on_air(Some(on_air));
@@ -2746,6 +2765,7 @@ impl Actor {
         }
         let info = serde_json::to_value(self.show_info()).unwrap_or(Value::Null);
         self.emit(EventKind::Show, json!({"opened": info}));
+        self.emit_variables();
         self.publish_health();
         Ok(())
     }
@@ -3106,6 +3126,7 @@ async fn clear_all_reports_a_bus_removed_after_the_layers_mirror_was_read() {
     let (events, _events_rx) = broadcast::channel(8);
     let mut actor = Actor::new(
         Config {
+            time: crate::time::TimeSource::new(),
             data: rig.dir.clone(),
             fs: Arc::new(RealFs),
             bus: rig.bus.clone(),

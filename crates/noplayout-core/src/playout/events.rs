@@ -30,6 +30,9 @@ pub enum EventKind {
     Restore,
     /// Autosave state changed ([`AutosaveStatus`]).
     Autosave,
+    VariableChanged,
+    VariableDeleted,
+    Variables,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
@@ -150,6 +153,8 @@ pub struct ShowInfo {
 #[serde(rename_all = "camelCase")]
 pub struct PlayoutSnapshot {
     pub rev: u64,
+    pub server_now: crate::time::Ts,
+    pub variables: Vec<super::VariableView>,
     pub show: ShowInfo,
     pub selected: Option<Uuid>,
     pub tally: Vec<TallyItem>,
@@ -165,7 +170,7 @@ pub struct PlayoutSnapshot {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Delivery {
     Event(PlayoutEvent),
-    Snapshot(PlayoutSnapshot),
+    Snapshot(Box<PlayoutSnapshot>),
 }
 
 /// A subscription that never shows a gap: on `Lagged` it fetches a snapshot; events with a
@@ -209,7 +214,7 @@ impl EventStream {
                             Err(_) => break,
                         }
                     }
-                    return Some(Delivery::Snapshot(snapshot));
+                    return Some(Delivery::Snapshot(Box::new(snapshot)));
                 }
                 Err(broadcast::error::RecvError::Closed) => return None,
             }

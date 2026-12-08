@@ -150,6 +150,7 @@ impl ApiProblem {
                 StatusCode::CONFLICT
             }
             ErrorKind::Failed => StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorKind::NotImplemented => StatusCode::NOT_IMPLEMENTED,
         }
     }
 
@@ -232,6 +233,7 @@ mod tests {
             (ErrorKind::Held, 409),
             (ErrorKind::Busy, 409),
             (ErrorKind::Failed, 500),
+            (ErrorKind::NotImplemented, 501),
         ];
         for (kind, status) in table {
             let p = ApiProblem::from(PlayoutError::new(kind, "Plain words."));

@@ -13,3 +13,4 @@ mod shows;
 mod smoke;
 mod take_sequence;
 mod takeid;
+mod variables;

@@ -465,13 +465,9 @@ pub fn temp_dir(tag: &str) -> PathBuf {
 impl Rig {
     pub async fn start(opts: RigOptions) -> Self {
         let dir = opts.dir.unwrap_or_else(|| temp_dir("rig"));
-        let bus = HostBus::start_with_library(
-            &opts.channels,
-            TimeSource::new(),
-            None,
-            None,
-            opts.library,
-        );
+        let time = TimeSource::new();
+        let bus =
+            HostBus::start_with_library(&opts.channels, time.clone(), None, None, opts.library);
         let mut pages = BTreeMap::new();
         for ch in &opts.program_pages {
             pages.insert((*ch).to_owned(), Self::program_page(&bus, ch).await);
@@ -486,6 +482,7 @@ impl Rig {
         });
         let health = HealthState::new();
         let handle = Playout::start(Config {
+            time,
             data: dir.clone(),
             fs: opts.fs,
             bus: bus.clone(),
