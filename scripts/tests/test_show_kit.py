@@ -244,12 +244,13 @@ class Tests(unittest.TestCase):
     @contextlib.contextmanager
     def fake_oracle(self, tmp, frames, frozen=False):
         """bin/noplayout-oracle stand-in: writes a watch status until its stdin closes (`frozen`:
-        writes once, then stays alive without writing, like a hung watcher). Its `writtenMonoNs`
-        is on the real watcher's clock (`clock::mono_ns`: CLOCK_UPTIME_RAW on macOS)."""
+        once `<status>.freeze` exists it stops writing but stays alive, like a hung watcher). Its
+        `writtenMonoNs` is on the real watcher's clock (`clock::mono_ns`: CLOCK_UPTIME_RAW on
+        macOS)."""
         script = Path(tmp) / "noplayout-oracle"
         script.write_text(
             "#!" + sys.executable + "\n"
-            "import json, sys, threading, time\n"
+            "import json, os, sys, threading, time\n"
             "clock = time.CLOCK_UPTIME_RAW if sys.platform == 'darwin' else time.CLOCK_MONOTONIC\n"
             "a = sys.argv[1:]\n"
             "status = a[a.index('--status') + 1]\n"
@@ -258,16 +259,14 @@ class Tests(unittest.TestCase):
             f"frozen = {frozen!r}\n"
             "done = threading.Event()\n"
             "threading.Thread(target=lambda: (sys.stdin.read(), done.set()), daemon=True).start()\n"
-            "wrote = False\n"
             "while not done.is_set():\n"
-            "    if not (frozen and wrote):\n"
+            "    if not (frozen and os.path.exists(status + '.freeze')):\n"
             "        src = [dict(name=n, found=True, connected=n in frames, frames=frames.get(n, 0),\n"
             "                    recentFrames=0, ageMs=40 if n in frames else None, disconnects=0, error=None)\n"
             "               for n in names]\n"
             "        open(status + '.tmp', 'w').write(json.dumps({'kit': 'noplayout-show-ndi-watch',\n"
             "            'writtenMonoNs': time.clock_gettime_ns(clock), 'sources': src}))\n"
-            "        import os; os.replace(status + '.tmp', status)\n"
-            "        wrote = True\n"
+            "        os.replace(status + '.tmp', status)\n"
             "    time.sleep(0.05)\n"
             "open(status + '.stopped', 'w').write('stdin closed')\n")
         script.chmod(0o755)
@@ -380,7 +379,9 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.fake_oracle(tmp, {"Main": 30}, frozen=True), \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(driver.check_ndi(Api(), require=True, wait=5), "received on both channels")
-            time.sleep(1.2)
+            status = driver.NDI_WATCH[1]
+            Path(str(status) + ".freeze").touch()
+            time.sleep(1.4)
             with self.assertRaisesRegex(driver.Failure, "Main: our NDI receiver stopped reporting"):
                 driver.check_ndi(Api(), require=True, wait=0)
 
