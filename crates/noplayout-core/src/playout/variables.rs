@@ -1,6 +1,6 @@
 //! Show-variable actor seam (ADR 0171–0173). No link resolution or on-air sends in S1-store.
 use super::{Actor, Msg, Reply};
-use crate::playout::{ErrorKind, EventKind, PlayoutError, PlayoutHandle};
+use crate::playout::{EventKind, PlayoutError, PlayoutHandle};
 use crate::time::Ts;
 use noplayout_datasource::{
     ClockDirection, Variable, VariableData, VariableDraft, VariableError, VariablePatch,
@@ -285,20 +285,18 @@ impl Actor {
             }),
         );
     }
-    fn linked(&self, id: Uuid) -> bool {
-        self.show
-            .document()
-            .items
-            .iter()
-            .any(|i| i.links.values().any(|l| l.variable_id == id))
-    }
-    fn persist_variables(&mut self) -> Result<(), PlayoutError> {
+
+    pub(super) fn persist_variables(&mut self) -> Result<(), PlayoutError> {
         if self.show.store_variables(self.variables.to_persisted())? {
             self.mark_dirty();
         }
         Ok(())
     }
-    fn variable_changes(&mut self, ids: Vec<Uuid>, now: &Ts) -> Result<(), PlayoutError> {
+    pub(super) fn variable_changes(
+        &mut self,
+        ids: Vec<Uuid>,
+        now: &Ts,
+    ) -> Result<(), PlayoutError> {
         if ids.is_empty() {
             return Ok(());
         }
@@ -332,7 +330,7 @@ impl Actor {
             tracing::error!("variable zero could not be persisted: {e}");
         }
     }
-    pub(super) fn handle_variables(&mut self, request: Request) {
+    pub(super) async fn handle_variables(&mut self, request: Request) {
         let now = self.time.now();
         let wall = wall_ms();
         match request {
@@ -369,24 +367,7 @@ impl Actor {
                 let _ = reply.send(result);
             }
             Request::Delete(remote, reply) => {
-                let result = (|| {
-                    let id = self.variables.get(&remote)?.id;
-                    if self.linked(id) {
-                        return Err(PlayoutError::new(
-                            ErrorKind::NotImplemented,
-                            crate::playout::wording::LINKED_DELETE_PENDING,
-                        ));
-                    }
-                    let m = self.variables.delete(&remote)?;
-                    self.variable_changes(m.changed, &now)?;
-                    self.persist_variables()?;
-                    let result = VariableDeleted {
-                        id,
-                        unlinked: vec![],
-                    };
-                    self.emit(EventKind::VariableDeleted, json!(result));
-                    Ok(result)
-                })();
+                let result = self.delete_linked_variable(&remote).await;
                 let _ = reply.send(result);
             }
             Request::Add(remote, by, reply) => {

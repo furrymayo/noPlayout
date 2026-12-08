@@ -313,6 +313,148 @@ async fn frozen_running_clock_goes_pending_once_and_arms_no_tick_stream() {
     );
 }
 
+#[tokio::test]
+async fn typing_sets_variables_atomically_without_changing_linked_fallbacks() {
+    let (rig, id) = linked_rig().await;
+    let before = rig.handle.document().await.unwrap();
+    let changed = rig
+        .handle
+        .edit_data(id, "clock", Some(json!("7:43")))
+        .await
+        .unwrap();
+    assert!(changed.is_noop());
+    assert_eq!(rig.handle.document().await.unwrap().items, before.items);
+    assert_eq!(
+        rig.handle.variables().await.unwrap().variables[1].display,
+        "7:43"
+    );
+    let before = rig.handle.document().await.unwrap();
+    let error = rig
+        .handle
+        .edit_data_many(
+            id,
+            vec![
+                ("score".into(), Some(json!(12))),
+                ("unlinked".into(), Some(json!(true))),
+                ("clock".into(), Some(json!("abc"))),
+            ],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Invalid);
+    assert_eq!(error.message, "Type a time like 7:43 or 42.3.");
+    assert_eq!(error.fields[0].path, "/data/clock");
+    assert_eq!(rig.handle.document().await.unwrap(), before);
+    rig.handle
+        .edit(Edit::PatchData {
+            item_id: id,
+            field: "score".into(),
+            value: Some(json!(7)),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.handle.variables().await.unwrap().variables[0].display,
+        "7"
+    );
+    assert_eq!(
+        rig.handle.document().await.unwrap().items[0].data["score"],
+        -1
+    );
+}
+
+#[tokio::test]
+async fn unlink_and_delete_bake_values_without_push_and_undo_never_revives_missing_variable() {
+    let (rig, id) = linked_rig().await;
+    let score = rig.handle.variables().await.unwrap().variables[0].id;
+    rig.handle.variable_add("score", 7).await.unwrap();
+    rig.handle.item_link_delete(id, "score").await.unwrap();
+    rig.handle
+        .item_link_put(id, "score", score, None)
+        .await
+        .unwrap();
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    let seq = rig.last_seq("1").await;
+    let change = rig.handle.item_link_delete(id, "score").await.unwrap();
+    assert_eq!(change.kind, crate::show::ChangeKind::Edit);
+    assert_eq!(
+        rig.handle.document().await.unwrap().items[0].data["score"],
+        7
+    );
+    assert!(
+        rig.handle
+            .item_link_delete(id, "score")
+            .await
+            .unwrap()
+            .is_noop()
+    );
+    rig.handle.variable_delete("score").await.unwrap();
+    for _ in 0..2 {
+        rig.handle.undo().await.unwrap();
+        let doc = rig.handle.document().await.unwrap();
+        assert!(doc.validate().is_empty());
+        assert_eq!(doc.items[0].data["score"], 7);
+        assert!(doc.items[0].links.values().all(|l| l.variable_id != score));
+    }
+    tokio::time::sleep(LIVE_UPDATE_DEBOUNCE * 2).await;
+    assert_eq!(
+        rig.last_seq("1").await,
+        seq,
+        "unlink/deletion/undo changed no effective data"
+    );
+}
+
+#[tokio::test]
+async fn deleting_variable_converts_every_link_in_one_edit_and_event_matches_response() {
+    let (rig, id) = linked_rig().await;
+    rig.handle
+        .edit(Edit::Duplicate { item_id: id })
+        .await
+        .unwrap();
+    rig.handle.variable_add("score", 9).await.unwrap();
+    let before = rig.handle.document().await.unwrap();
+    let mut events = rig.handle.subscribe();
+    let _ = events.next().await;
+    let deleted = rig.handle.variable_delete("score").await.unwrap();
+    assert_eq!(deleted.unlinked.len(), 2);
+    for (field, item) in deleted.unlinked.iter().zip(&before.items) {
+        assert_eq!(
+            (field.item_id, field.field_key.as_str()),
+            (item.id, "score")
+        );
+    }
+    let doc = rig.handle.document().await.unwrap();
+    assert!(doc.validate().is_empty());
+    assert!(
+        doc.items
+            .iter()
+            .all(|i| !i.links.contains_key("score") && i.data["score"] == 9)
+    );
+    let mut show_events = 0;
+    loop {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(2), events.next())
+            .await
+            .unwrap()
+            .unwrap();
+        if let Delivery::Event(event) = event {
+            if event.kind == EventKind::Show {
+                show_events += 1;
+            }
+            if event.kind == EventKind::VariableDeleted {
+                assert_eq!(event.payload, serde_json::to_value(deleted).unwrap());
+                break;
+            }
+        }
+    }
+    assert_eq!(show_events, 1);
+    rig.handle.undo().await.unwrap();
+    assert!(rig.handle.document().await.unwrap().validate().is_empty());
+}
+
 /// Conservative source invariant: raw item data cannot enter a send path. Named exceptions
 /// are definition comparison and typed-document editing, never Load/Update builders.
 #[test]
@@ -322,6 +464,7 @@ fn no_other_item_data_builder() {
         ("effective", include_str!("../effective.rs")),
         ("variables", include_str!("../variables.rs")),
         ("link_runtime", include_str!("../link_runtime.rs")),
+        ("link_edits", include_str!("../link_edits.rs")),
         ("graphics", include_str!("../graphics.rs")),
         ("restore", include_str!("../restore.rs")),
         ("mod", include_str!("../mod.rs")),
@@ -338,8 +481,11 @@ fn no_other_item_data_builder() {
             if file == "effective" && name == "effective_data" {
                 continue;
             }
-            // edit_data_many/discard_pending: typed document mutation, not an OGraf send.
-            if file == "actor" && ["edit_data_many", "discard_pending"].contains(&name) {
+            // discard_pending: typed document revert, not an OGraf send.
+            // typed_fields/edit_input: atomic data-edit ingress, never OGraf builders.
+            if (file == "actor" && name == "discard_pending")
+                || (file == "link_edits" && ["typed_fields", "edit_input"].contains(&name))
+            {
                 assert!(!compact.contains("Command::Load") && !compact.contains("Command::Update"));
                 continue;
             }

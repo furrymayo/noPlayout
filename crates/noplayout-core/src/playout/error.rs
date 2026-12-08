@@ -120,8 +120,7 @@ impl From<crate::show::ShowError> for PlayoutError {
 /// User-facing words. UI.md rev 4 texts are quoted as written; the rest carry
 /// `// WORDING: Usopp to confirm`.
 pub mod wording {
-    pub const LINKED_DELETE_PENDING: &str =
-        "Deleting a linked variable arrives with linked fields."; // WORDING: S1 brief
+
     pub const NO_OPEN_SHOW: &str = "No show is open."; // WORDING: S1 brief
     /// UI.md §2.7 / §2.10, `{n}` is the Take ID.
     pub const NO_ITEM_IN_SHOW: &str = "No item {n} in this show";

@@ -5,6 +5,8 @@
 //! truth (§2.14). Show file I/O runs on blocking threads; the autosave write posts its outcome
 //! back as a message.
 
+#[path = "link_edits.rs"]
+mod link_edits;
 #[path = "link_runtime.rs"]
 mod link_runtime;
 #[path = "variables.rs"]
@@ -146,6 +148,7 @@ pub(super) enum Purpose {
 
 pub(super) enum Msg {
     Variables(variables::Request),
+    Links(link_edits::Request),
     ListShows(Reply<Vec<ShowSummary>>),
     NewShow(String, Reply<ShowInfo>),
     OpenShow(Uuid, Reply<ShowInfo>),
@@ -875,7 +878,8 @@ impl Actor {
 
     async fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Variables(request) => self.handle_variables(request),
+            Msg::Variables(request) => self.handle_variables(request).await,
+            Msg::Links(request) => self.handle_links(request).await,
             Msg::ListShows(reply) => {
                 let files = self.files.clone();
                 let r = tokio::task::spawn_blocking(move || files.list()).await;
@@ -906,7 +910,7 @@ impl Actor {
                 let _ = reply.send(self.show.preview_renumber(spec).map_err(Into::into));
             }
             Msg::Edit(edit, reply) => {
-                let _ = reply.send(self.edit(edit).await);
+                let _ = reply.send(self.edit_input(edit).await);
             }
             Msg::EditData(item, field, value, reply) => {
                 let _ = reply.send(self.edit_data(item, field, value).await);
@@ -2332,6 +2336,12 @@ impl Actor {
 
     /// A committed document change: schedule the autosave and act on what it changed.
     async fn after_change(&mut self, before: &Show, change: &Change) {
+        self.after_change_at(before, change, self.time.now().utc_us)
+            .await;
+    }
+
+    /// Unlink/delete bake and compare at one timestamp, even on a display boundary.
+    async fn after_change_at(&mut self, before: &Show, change: &Change, now: i64) {
         if change.is_noop() {
             return;
         }
@@ -2346,6 +2356,7 @@ impl Actor {
         for id in &change.removed_items {
             self.pending.remove(id);
             self.live.remove(id);
+            self.clear_link_keys(*id);
             if self.selected == Some(*id) {
                 self.selected = None;
             }
@@ -2384,7 +2395,6 @@ impl Actor {
                 // A change to an item's graphic or target re-cues it (decision 9).
                 let _ = self.cue(new.clone(), None).await;
             }
-            let now = self.time.now().utc_us;
             if let (Ok(old_graphic), Ok(new_graphic)) =
                 (self.graphic(&old.graphic), self.graphic(&new.graphic))
             {
@@ -2495,68 +2505,16 @@ impl Actor {
         field: String,
         value: Option<Value>,
     ) -> Result<Change, PlayoutError> {
-        self.capped(&Edit::PatchData {
-            item_id: item,
-            field: field.clone(),
-            value: value.clone(),
-        })?;
-        let before = self.show.document().clone();
-        let change = self
-            .show
-            .edit_data_field(item, field, value, self.started.elapsed())?;
-        self.after_change(&before, &change).await;
-        Ok(change)
+        self.typed_fields(item, vec![(field, value)]).await
     }
 
-    /// A merge patch of several fields as one edit (review R-E finding 2). Each field is
-    /// checked against the caps on its own (so the 422 names the field), then the merged
-    /// data as a whole; only then is the one `SetData` applied: one `Change`, one undo entry,
-    /// and `after_change` notes every changed key in one live-update tick.
+    /// Every data-edit entry point shares atomic linked-variable parsing and typed edits.
     async fn edit_data_many(
         &mut self,
         item: Uuid,
-        mut fields: Vec<(String, Option<Value>)>,
+        fields: Vec<(String, Option<Value>)>,
     ) -> Result<Change, PlayoutError> {
-        if fields.len() == 1 {
-            let (field, value) = fields.remove(0);
-            return self.edit_data(item, field, value).await;
-        }
-        let current = self.item(item)?;
-        let mut data = current.data.clone();
-        let mut errors = vec![];
-        for (field, value) in fields {
-            if let Err(e) = self.capped(&Edit::PatchData {
-                item_id: item,
-                field: field.clone(),
-                value: value.clone(),
-            }) {
-                errors.push(FieldError {
-                    path: format!("/data/{field}"),
-                    message: e.message,
-                });
-                continue;
-            }
-            match value {
-                Some(v) => {
-                    data.insert(field, v);
-                }
-                None => {
-                    data.remove(&field);
-                }
-            }
-        }
-        if let Some(first) = errors.first() {
-            return Err(PlayoutError::invalid(first.message.clone()).with_fields(errors));
-        }
-        let edit = Edit::SetData {
-            item_id: item,
-            data,
-        };
-        self.capped(&edit)?;
-        let before = self.show.document().clone();
-        let change = self.show.apply(edit)?;
-        self.after_change(&before, &change).await;
-        Ok(change)
+        self.typed_fields(item, fields).await
     }
 
     /// Undo/redo guard (decision 11): refuse a step that would remove an on-air or cued item, or

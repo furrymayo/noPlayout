@@ -68,6 +68,8 @@ fn op_name(edit: &Edit) -> &'static str {
         Edit::SetTarget { .. } => "setTarget",
         Edit::SetData { .. } => "setData",
         Edit::PatchData { .. } => "patchData",
+        Edit::SetLinkedFields { .. } => "setLinkedFields",
+        Edit::SetHiddenActions { .. } => "setHiddenActions",
         Edit::SetLiveUpdate { .. } => "setLiveUpdate",
         Edit::SetPinnedActions { .. } => "setPinnedActions",
         Edit::AddGroup { .. } => "addGroup",
