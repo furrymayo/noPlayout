@@ -55,6 +55,9 @@ impl ManagerChannelOps {
     }
 }
 impl ChannelOps for ManagerChannelOps {
+    fn set_preview_monitors(&mut self, value: Option<bool>) {
+        self.manager.set_preview_monitors(value);
+    }
     fn snapshot(&self) -> BTreeMap<String, ChannelSpec> {
         self.specs.clone()
     }

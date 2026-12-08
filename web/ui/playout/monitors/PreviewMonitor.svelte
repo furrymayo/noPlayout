@@ -29,6 +29,7 @@
 
   let canvas = $state<HTMLCanvasElement | null>(null);
   let previewState = $state<PreviewState | null>(null);
+  let previewOff = $state(false);
   let hasFrame = $state(false);
 
   const header = $derived(previewHeader(cued));
@@ -70,7 +71,8 @@
         token,
         onFrame: (jpeg) => draw(jpeg, () => active),
         onNoSignal: () => {},
-        onState: (s) => {
+        onState: (s, reason) => {
+          previewOff = reason === 'off';
           previewState = s;
           if (s === 'restarting') hasFrame = false;
         },
@@ -99,7 +101,7 @@
         <div class="note">{R.PREVIEW_RESTARTING_NOTE}</div>
       </div>
     {:else if overlay === 'unavailable'}
-      <div class="overlay"><div class="plain">{R.PREVIEW_UNAVAILABLE}</div></div>
+      <div class="overlay"><div class="plain">{previewOff ? R.PREVIEW_OFF : R.PREVIEW_UNAVAILABLE}</div></div>
     {:else if overlay === 'nothing'}
       <div class="overlay"><div class="plain">{W.NOTHING_CUED}</div></div>
     {/if}

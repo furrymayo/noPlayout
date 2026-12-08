@@ -395,20 +395,36 @@ fn take_response(r: TakeResponse) -> Response {
 /// Health, with the settings store's recovery status (never its document) and the public
 /// listener's state.
 #[utoipa::path(get, path = "/api/v1/health", tag = "health",
-    responses((status = 200, description = "The health document", body = Object)))]
+    responses((status = 200, description = "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056)", body = Object)))]
 pub async fn health(State(state): State<Arc<ApiState>>) -> Json<Value> {
-    let mut view = serde_json::to_value(state.health.snapshot()).unwrap_or(Value::Null);
+    let mut view = health_view(&state);
     view["settings"] = state
         .settings
         .get()
         .map(|h| crate::diagnostics::settings_status_for_export(&h.snapshot().status))
         .unwrap_or(Value::Null);
+    Json(view)
+}
+
+/// Shared by GET and health events so Settings never loses the policy on the next frame.
+pub(super) fn health_view(state: &ApiState) -> Value {
+    let mut view = serde_json::to_value(state.health.snapshot()).unwrap_or(Value::Null);
+    let policy = state
+        .channels
+        .as_ref()
+        .map(|c| c.preview_policy())
+        .unwrap_or(crate::preview_policy::PreviewPolicy {
+            effective: true,
+            automatic: true,
+        });
+    view["engine"]["previewMonitorsEffective"] = json!(policy.effective);
+    view["engine"]["previewMonitorsAutomatic"] = json!(policy.automatic);
     view["listener"] = state
         .listener
         .as_ref()
         .map(|l| serde_json::to_value(l.borrow().clone()).unwrap_or(Value::Null))
         .unwrap_or(Value::Null);
-    Json(view)
+    view
 }
 
 /// The "Copy diagnostics" bundle: versions, settings with secrets removed, the last 500 log

@@ -33,6 +33,39 @@ mod validation_tests;
 mod tests {
     use super::*;
     #[test]
+    fn preview_field_is_additive_nullable_boolean_and_never_changes_channel_specs() {
+        let doc = Settings::default();
+        let mut old = serde_json::to_value(&doc).unwrap();
+        old["ui"].as_object_mut().unwrap().remove("previewMonitors");
+        assert_eq!(parse_document(old).unwrap().ui.preview_monitors, None);
+        for value in [
+            serde_json::json!(true),
+            serde_json::json!(false),
+            serde_json::Value::Null,
+        ] {
+            let mut wire = serde_json::to_value(&doc).unwrap();
+            wire["ui"]["previewMonitors"] = value.clone();
+            let parsed = parse_document(wire).unwrap();
+            assert_eq!(
+                serde_json::to_value(&parsed).unwrap()["ui"]["previewMonitors"],
+                value
+            );
+            assert_eq!(to_channel_specs(&parsed), to_channel_specs(&doc));
+        }
+        for bad in [
+            serde_json::json!("true"),
+            serde_json::json!(1),
+            serde_json::json!({}),
+        ] {
+            let mut wire = serde_json::to_value(&doc).unwrap();
+            wire["ui"]["previewMonitors"] = bad;
+            assert_eq!(
+                parse_document(wire).unwrap_err()[0].path,
+                "/ui/previewMonitors"
+            );
+        }
+    }
+    #[test]
     fn clean_profile_document_maps_to_one_main_channel_and_round_trips_opaque_sources() {
         let mut doc = Settings::default();
         doc.source_connections.insert(

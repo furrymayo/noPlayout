@@ -132,6 +132,9 @@ pub enum KeyLayout {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Ui {
+    /// None is automatic (D-056). Additive in v1; older documents omit it.
+    #[serde(default)]
+    pub preview_monitors: Option<bool>,
     pub clock24h: bool,
     pub ui_scale: f64,
     pub open_last_show: bool,
@@ -182,6 +185,7 @@ impl Default for Settings {
                 in_edit_mode: false,
             },
             ui: Ui {
+                preview_monitors: None,
                 clock24h: true,
                 ui_scale: 1.0,
                 open_last_show: true,
@@ -240,6 +244,12 @@ pub fn parse_document(value: Value) -> Result<Settings, Vec<FieldError>> {
     }
 }
 fn check_shape(value: &Value, template: &Value, path: &str, errors: &mut Vec<FieldError>) {
+    if path == "/ui/previewMonitors" {
+        if !value.is_null() && !value.is_boolean() {
+            errors.push(field(path, "Check this setting."));
+        }
+        return;
+    }
     if path == "/sourceConnections" {
         if !value.is_object() {
             errors.push(field(path, "Check this setting."));

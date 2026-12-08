@@ -54,6 +54,7 @@ impl IntoResponse for Problem {
 /// The peer-filtered settings response; document/status fields remain extensible.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 struct SettingsResponse {
+    /// Settings v1: ui.previewMonitors is true | false | null (automatic, D-056); omission also means automatic.
     #[schema(value_type = Object)]
     document: Value,
     rev: u64,

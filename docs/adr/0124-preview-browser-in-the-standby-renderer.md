@@ -195,3 +195,18 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
   browser (the page's CSS is the one home of "black in role preview"). Rejected: engine-side filtering
   of actions for the preview page (a take would leave a promoted instance running there with no way to
   hide it; presentation stays the page's job, §2.5).
+
+## Amendment to §3 (2026-12-07, D-056)
+
+- `ui.previewMonitors: true | false | null` is additive to settings v1; omitted/null means
+  automatic (no version change/migration under ADR 0116).
+- Read RAM once at startup with sysinfo: ≤ 8 GiB defaults off; larger/unknown defaults on
+  (unknown logged once). `NOPLAYOUT_PREVIEW=0` remains a force-off measurement override.
+- After successful settings commit/startup, the adapter updates the manager's shared watch.
+  Previews stay closed until recovered settings apply. Preference-only PUT has no channel/output
+  steps; failed saves never change the running preference. No new timing-path lock.
+- Off closes only standby previews, clears retry/source ownership and sends
+  `{"state":"unavailable","reason":"off"}`; on reuses synced/due/asked. Rebuild/promotion respect off.
+- Health GET/events expose `engine.previewMonitorsEffective` / `previewMonitorsAutomatic`.
+  Settings → General uses the effective checkbox and approved hint; no new dialog.
+- Timing/thresholds and preview rate unchanged; visibility/rate optimisation stays deferred.

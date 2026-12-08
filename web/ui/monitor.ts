@@ -40,7 +40,7 @@ export interface MonitorOptions {
   onFrame: (jpeg: ArrayBuffer) => Promise<void> | void;
   onNoSignal: () => void;
   /** Preview only: the source's `restarting` / `ok` / `unavailable` text frames. */
-  onState?: (state: PreviewState) => void;
+  onState?: (state: PreviewState, reason?: 'off') => void;
   onConnected?: () => void;
   onDisconnected?: () => void;
   connect?: (url: string) => MonitorSocket;
@@ -109,7 +109,10 @@ export class MonitorClient {
         return;
       }
       const state = parseStateFrame(data);
-      if (state) this.o.onState?.(state);
+      if (state) {
+        const reason = state === 'unavailable' && (JSON.parse(data) as { reason?: unknown }).reason === 'off' ? 'off' : undefined;
+        this.o.onState?.(state, reason);
+      }
       return;
     }
     let bytes: ArrayBuffer;

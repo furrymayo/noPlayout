@@ -173,6 +173,8 @@ exports[`wording (U3) > settings 1`] = `
   "GENERAL_NEW_ITEMS_LIVE_HINT": "(off = frozen)",
   "GENERAL_NEW_ITEM_TAKE_ID": "New items get Take ID",
   "GENERAL_OPEN_LAST_SHOW": "Open the last show on start",
+  "GENERAL_PREVIEW_MONITORS": "Preview monitors",
+  "GENERAL_PREVIEW_MONITORS_HINT_AUTO_OFF": "Off by default on this computer (8 GB of memory or less) so the program outputs keep their headroom.",
   "GENERAL_UI_SIZE": "UI size",
   "GRAB_NOTE_LINUX": "Some Linux input methods (fcitx, ibus) take Ctrl+Space, so Ctrl+Space TAKE may never reach noPlayout. Turn that shortcut off in the input method's settings, or use Space for TAKE.",
   "GRAB_NOTE_MAC": "macOS uses Ctrl+Space to switch keyboard input sources, so Ctrl+Space TAKE may never reach noPlayout. Turn that shortcut off in System Settings → Keyboard → Keyboard Shortcuts → Input Sources, or use Space for TAKE.",

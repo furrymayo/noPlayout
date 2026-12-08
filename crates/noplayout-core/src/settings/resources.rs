@@ -142,12 +142,15 @@ pub trait SettingsResources: Send + 'static {
         applied: Self::Applied,
     ) -> impl Future<Output = Result<(), StepError>> + Send;
     fn commit(&mut self, applied: Self::Applied);
+    /// Infallible preferences, published only after a successful document commit/startup.
+    fn document_committed(&mut self, _doc: &Settings) {}
 }
 /// Package C0's adapter. Each operation preserves its prior configuration on Err. It must
 /// acquire new senders before releasing old where possible; `hold` pins old resources for
 /// the surrounding transaction, `release` drops them after commit or a successful rollback.
 /// Implemented by channels::ManagerChannelOps (ADR 0121).
 pub trait ChannelOps: Send + 'static {
+    fn set_preview_monitors(&mut self, _value: Option<bool>) {}
     fn snapshot(&self) -> BTreeMap<String, ChannelSpec>;
     fn onair_count(&self, channel: &str) -> usize;
     fn hold(&mut self, channel: &str);

@@ -618,6 +618,7 @@ impl<R: SettingsResources> Actor<R> {
             }
             outcome => {
                 // The rename happened. No path after this line rolls back resources.
+                self.resources.document_committed(&doc);
                 self.view.document = doc;
                 self.view.rev = candidate_rev;
                 self.view.status.degraded.clear();
@@ -990,6 +991,7 @@ impl<R: SettingsResources> Actor<R> {
             .await;
             return Err(anyhow::anyhow!(SAVE_FAILED));
         }
+        self.resources.document_committed(doc);
         self.view.document = doc.clone();
         self.view.status.degraded.clear();
         for (_, _, lease) in applied {

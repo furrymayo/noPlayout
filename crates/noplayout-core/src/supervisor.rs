@@ -51,13 +51,8 @@ use tokio::sync::mpsc;
 /// `NOPLAYOUT_STANDBY=0` turns the warm standby off (cold path only; tests and S7a).
 pub const ENV_STANDBY: &str = "NOPLAYOUT_STANDBY";
 /// `NOPLAYOUT_PREVIEW=0` keeps the standby but never opens its preview browser. A measurement
-/// knob for the 8 GB load question (mini run 2026-12-07); the default (previews on) is unchanged.
+/// override for measurements, even when Settings enables previews (D-056).
 pub const ENV_PREVIEW: &str = "NOPLAYOUT_PREVIEW";
-
-fn preview_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var(ENV_PREVIEW).map_or(true, |v| v != "0"))
-}
 /// The output's one-shot fault (`noplayout-output`'s `fault::ENV`); a respawn never inherits it.
 const ENV_FAULT_INJECT: &str = "NOPLAYOUT_FAULT_INJECT";
 const BEAT_DEADLINE: Duration = Duration::from_millis(500);
@@ -234,6 +229,7 @@ pub struct Env {
     /// The monitor relay, for the preview state (`restarting` / `unavailable`; `ok` comes from
     /// the frames themselves).
     pub hub: Option<crate::monitor::Hub>,
+    pub preview: tokio::sync::watch::Receiver<crate::preview_policy::PreviewPolicy>,
 }
 
 /// After `PreviewTerminated` the standby is asked for a new preview this much later.
@@ -286,6 +282,7 @@ pub struct Wake(Woke);
 // wake is built once per select-loop turn and consumed at once, so its size doesn't matter.
 #[allow(clippy::large_enum_variant)]
 enum Woke {
+    PreviewPolicy,
     Tick,
     ActiveExit,
     ActiveEvent(Option<Event>),
@@ -455,6 +452,7 @@ pub struct Supervisor {
     active: Option<Renderer>,
     standby: Option<Renderer>,
     standby_enabled: bool,
+    preview_on: bool,
     /// Failed standby launches since the last one that succeeded (Health `failed` with the
     /// count, sticky until a launch succeeds; R-D2 #7). 0: the last launch succeeded or none ran.
     standby_launch_failures: u32,
@@ -507,6 +505,7 @@ impl Supervisor {
             standby_enabled,
             ..View::default()
         }));
+        let preview_on = env.preview.borrow().effective;
         Self {
             config_ack: None,
             env,
@@ -523,6 +522,7 @@ impl Supervisor {
             active: None,
             standby: None,
             standby_enabled,
+            preview_on,
             standby_launch_failures: 0,
             pending: None,
             last_promotion: None,
@@ -560,11 +560,7 @@ impl Supervisor {
     async fn start_inner(&mut self) -> Result<(), RendererStartError> {
         self.configure_output().await;
         // ADR 0124 §3: no preview until a standby hosts one; none at all without a standby.
-        self.set_preview_state(if self.standby_enabled && preview_enabled() {
-            crate::monitor::PreviewState::Restarting
-        } else {
-            crate::monitor::PreviewState::Unavailable
-        });
+        self.preview_restarting();
         match launch(self.env.clone(), "a", true).await {
             Ok(r) => {
                 self.activate_output(&r).await;
@@ -712,7 +708,31 @@ impl Supervisor {
         if let Some(hub) = &self.env.hub {
             hub.set_preview_source(&self.env.channel, None);
         }
-        self.set_preview_state(crate::monitor::PreviewState::Restarting);
+        self.set_preview_state(if !self.standby_enabled {
+            crate::monitor::PreviewState::Unavailable
+        } else if !self.preview_on {
+            crate::monitor::PreviewState::UnavailableOff
+        } else {
+            crate::monitor::PreviewState::Restarting
+        });
+    }
+
+    /// Apply a preference without restarting any channel or touching the active/output.
+    pub async fn update_preview_policy(&mut self) {
+        let enabled = self.env.preview.borrow_and_update().effective;
+        if enabled == self.preview_on {
+            return;
+        }
+        self.preview_on = enabled;
+        self.preview_restarting();
+        if !enabled && let Some(s) = &mut self.standby {
+            if s.preview.asked.is_some()
+                && let Err(e) = s.handle.send(Down::ClosePreview).await
+            {
+                tracing::warn!(error = %e, "ClosePreview to the standby failed");
+            }
+            s.preview = PreviewLife::default();
+        }
     }
 
     /// `Down::ConfigureOutput` (M2-D2): after the output's `Hello` and after every respawn.
@@ -800,6 +820,11 @@ impl Supervisor {
         let cold_due = at(self.cold_due);
         let output_due = at(self.output_due);
         Wake(tokio::select! {
+            _ = async {
+                if self.env.preview.changed().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            } => Woke::PreviewPolicy,
             _ = tick => Woke::Tick,
             _ = active_exit => Woke::ActiveExit,
             _ = output_exit => Woke::OutputExit,
@@ -816,6 +841,7 @@ impl Supervisor {
     /// `select!` handler, never as a raced future).
     pub async fn handle(&mut self, Wake(woke): Wake) {
         match woke {
+            Woke::PreviewPolicy => self.update_preview_policy().await,
             Woke::ActiveExit => self.fail(Failure::K1).await,
             Woke::ActiveEvent(Some(Event::PageTerminated { status })) => {
                 tracing::error!("K2: the active page's render process ended ({status})");
@@ -1156,7 +1182,7 @@ impl Supervisor {
             } else if page(s.inc).is_some_and(|p| p.synced_seq.is_some()) {
                 let now = Instant::now();
                 if let Some(s) = &mut self.standby
-                    && preview_enabled()
+                    && self.preview_on
                     && s.preview.due(now)
                 {
                     // The standby holds the channel's state: open its preview now. The

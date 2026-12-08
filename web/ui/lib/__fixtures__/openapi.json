@@ -916,6 +916,7 @@
         "description": "The peer-filtered settings response; document/status fields remain extensible.",
         "properties": {
           "document": {
+            "description": "Settings v1: ui.previewMonitors is true | false | null (automatic, D-056); omission also means automatic.",
             "type": "object"
           },
           "rev": {
@@ -1163,7 +1164,7 @@
                 }
               }
             },
-            "description": "The health document"
+            "description": "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056)"
           }
         },
         "summary": "Health, with the settings store's recovery status (never its document) and the public\nlistener's state.",

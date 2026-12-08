@@ -60,7 +60,7 @@ export interface ChannelHealth {
 }
 
 export interface Health {
-  engine: { state: string; version: string; pid: number; uptime_ms: number };
+  engine: { state: string; version: string; pid: number; uptime_ms: number; previewMonitorsEffective?: boolean; previewMonitorsAutomatic?: boolean };
   renderer: ChildHealth;
   output: ChildHealth;
   ndi?: { runtime: RuntimeHealth };

@@ -146,6 +146,9 @@ export function validateSettings(doc: Settings): FieldError[] {
   if (typeof token === 'string' && !TOKEN_RE.test(token)) {
     errors.push(field('/server/accessToken', W.TOKEN_RULE));
   }
+  if (doc.ui.previewMonitors !== null && typeof doc.ui.previewMonitors !== 'boolean') {
+    errors.push(field('/ui/previewMonitors', 'Check this setting.'));
+  }
   if (!Number.isFinite(doc.ui.uiScale) || doc.ui.uiScale <= 0) {
     errors.push(field('/ui/uiScale', W.UI_SCALE_RULE));
   }

@@ -168,12 +168,7 @@ fn frame(rev: u64, kind: &str, payload: Value) -> Message {
 /// The frame plus the view it is compared by: `engine.uptime_ms` ticks every second and is
 /// not a change worth a frame.
 fn health_frame(state: &ApiState, rev: u64) -> (Value, Message) {
-    let mut view = serde_json::to_value(state.health.snapshot()).unwrap_or(Value::Null);
-    view["listener"] = state
-        .listener
-        .as_ref()
-        .map(|l| serde_json::to_value(l.borrow().clone()).unwrap_or(Value::Null))
-        .unwrap_or(Value::Null);
+    let mut view = super::api_v1::health_view(state);
     let msg = frame(rev, "health", view.clone());
     if let Some(engine) = view.get_mut("engine").and_then(Value::as_object_mut) {
         engine.remove("uptime_ms");
