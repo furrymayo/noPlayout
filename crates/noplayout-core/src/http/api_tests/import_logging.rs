@@ -132,6 +132,31 @@ async fn import_logs_bad_package_as_import_failure() {
     assert!(lines[1].contains("invalid zip archive"), "{lines:?}");
 }
 
+async fn wait_for_partial_upload(
+    root: &std::path::Path,
+    received: usize,
+) -> Result<(), tokio::time::error::Elapsed> {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            // DirEntry::metadata size is stale on Windows while the writer is open.
+            let wrote_chunk =
+                std::fs::read_dir(root)
+                    .unwrap()
+                    .filter_map(Result::ok)
+                    .any(|entry| {
+                        entry.file_name().to_string_lossy().starts_with(".upload-")
+                            && std::fs::metadata(entry.path())
+                                .is_ok_and(|metadata| metadata.len() == received as u64)
+                    });
+            if wrote_chunk {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+}
+
 #[tokio::test]
 async fn import_logs_disconnected_body_mid_field_as_upload_failure() {
     use futures_util::StreamExt;
@@ -150,23 +175,9 @@ async fn import_logs_disconnected_body_mid_field_as_upload_failure() {
     // and surface the error before yielding any data at all.
     let root = h.rig.dir.join("library");
     let failure = futures_util::stream::once(async move {
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                let wrote_chunk = std::fs::read_dir(&root)
-                    .unwrap()
-                    .filter_map(Result::ok)
-                    .any(|e| {
-                        e.file_name().to_string_lossy().starts_with(".upload-")
-                            && e.metadata().is_ok_and(|m| m.len() == received as u64)
-                    });
-                if wrote_chunk {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .expect("handler receives the partial file before the disconnect");
+        wait_for_partial_upload(&root, received)
+            .await
+            .expect("handler receives the partial file before the disconnect");
         Err(std::io::Error::new(
             std::io::ErrorKind::ConnectionReset,
             "client disconnected",
@@ -206,21 +217,7 @@ async fn import_logs_cancelled_handler_after_partial_upload() {
         api_v1::library_import(State(h.state.clone()), multipart).with_subscriber(log.dispatch()),
     );
     let root = h.rig.dir.join("library");
-    let written = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            if std::fs::read_dir(&root)
-                .unwrap()
-                .filter_map(Result::ok)
-                .any(|e| {
-                    e.file_name().to_string_lossy().starts_with(".upload-")
-                        && e.metadata().is_ok_and(|m| m.len() == received as u64)
-                })
-            {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-        }
-    });
+    let written = wait_for_partial_upload(&root, received);
     tokio::select! {
         result = &mut handler => panic!("pending upload unexpectedly answered: {result:?}"),
         result = written => result.expect("handler writes partial file before cancellation"),
