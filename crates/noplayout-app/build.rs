@@ -18,5 +18,13 @@ fn main() {
         )
         .expect("write placeholder index.html");
     }
+    println!("cargo::rerun-if-env-changed=CARGO_FEATURE_M5_ACCEPTANCE");
+    let acceptance = std::env::var_os("CARGO_FEATURE_M5_ACCEPTANCE").is_some();
+    let html = std::fs::read_to_string(&index).expect("read embedded UI");
+    assert_eq!(
+        html.contains("name=\"noplayout-m5-acceptance\""),
+        acceptance,
+        "UI/app feature mismatch: rebuild Vite with --mode m5-acceptance ONLY for the m5-acceptance app feature"
+    );
     tauri_build::build();
 }

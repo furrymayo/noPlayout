@@ -1,5 +1,7 @@
 //! Tauri shell: settings-driven startup or attachment, with restricted OS bridges (ADR 0136).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(feature = "m5-acceptance")]
+mod acceptance;
 mod engine;
 mod shell;
 #[cfg(test)]
@@ -82,6 +84,11 @@ async fn engine_status_for(state: &EngineState) -> Result<EngineStatus, String> 
 }
 
 fn main() {
+    #[cfg(feature = "m5-acceptance")]
+    if std::env::args().any(|arg| arg == "--m5-bootstrap") {
+        acceptance::bootstrap();
+        return;
+    }
     // Resolve discovery paths only; never wait for the engine before building a window.
     let engine = Arc::new(Mutex::new(pending()));
     let app = tauri::Builder::default()

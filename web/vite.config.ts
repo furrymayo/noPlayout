@@ -9,7 +9,13 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig(({ mode }) => ({
   root: 'ui',
   base: './',
-  plugins: [svelte()],
+  plugins: [svelte(), ...(mode === 'm5-acceptance' ? [{
+    name: 'noplayout-m5-acceptance',
+    transformIndexHtml: { order: 'pre' as const, handler: () => [
+      { tag: 'meta', attrs: { name: 'noplayout-m5-acceptance', content: '1' }, injectTo: 'head' as const },
+      { tag: 'script', attrs: { type: 'module', src: '/acceptance/entry.ts' }, injectTo: 'body' as const },
+    ] },
+  }] : [])],
   build: {
     outDir: '../dist/ui',
     emptyOutDir: true,
