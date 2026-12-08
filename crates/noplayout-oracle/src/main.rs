@@ -85,6 +85,9 @@ fn run() -> Result<Verdict, String> {
     if args.first().is_some_and(|a| a == "send-ref") {
         return send_reference(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "watch") {
+        return watch(&args[1..]);
+    }
     let usage = "usage: noplayout-oracle <dump-dir> --mode A|B [--rate n/d] [--warmup N] | \
                  noplayout-oracle receive --name NAME … | noplayout-oracle send-ref … (see \
                  the crate docs)";
@@ -189,6 +192,53 @@ fn parse_size(v: &str) -> Result<(u32, u32), String> {
     v.split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
         .ok_or(format!("bad size {v}"))
+}
+
+/// `watch --name A [--name B …] --status FILE [--interval S]`: hold a receiver on each source
+/// and rewrite FILE with what arrives until stdin closes (the show kit's NDI check).
+fn watch(args: &[String]) -> Result<Verdict, String> {
+    use noplayout_oracle::watch::{WatchOptions, missing_json, watch};
+    let mut names = Vec::new();
+    let mut status = None;
+    let mut interval = Duration::from_millis(250);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--name" => names.push(value()?),
+            "--status" => status = Some(PathBuf::from(value()?)),
+            "--interval" => interval = secs(&value()?, "interval")?,
+            _ => {
+                return Err(
+                    "usage: noplayout-oracle watch --name NAME [--name NAME …] --status FILE \
+                     [--interval S]"
+                        .into(),
+                );
+            }
+        }
+    }
+    let status = status.ok_or("watch needs --status FILE")?;
+    if names.is_empty() {
+        return Err("watch needs at least one --name".into());
+    }
+    let rt = match noplayout_ndi::Grafton::new().detect_runtime() {
+        Ok(rt) => rt,
+        Err(m) => {
+            std::fs::write(&status, missing_json(&m))
+                .map_err(|e| format!("{}: {e}", status.display()))?;
+            println!("{}", noplayout_ndi::skipped_line(&m));
+            return Ok(Verdict::Skipped);
+        }
+    };
+    watch(
+        &WatchOptions {
+            names,
+            status,
+            interval,
+        },
+        rt,
+    )?;
+    Ok(Verdict::Pass)
 }
 
 fn receive(args: &[String]) -> Result<Verdict, String> {

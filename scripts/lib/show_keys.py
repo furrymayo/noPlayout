@@ -136,6 +136,9 @@ def key(code=None, text=None, modifiers=()):
           'set frontPid to unix id of (first application process whose frontmost is true)\n'
           f'if frontPid is not {APP_PID} then error "focus lost"\n'
           + command + '\nend tell')
+    # Per keystroke, so a step that times out shows exactly what reached the app window
+    # (mini keys run 2026-12-07: the keys landed; the engine refused the app's request).
+    diagnose(f"key sent to pid {APP_PID}: {command}")
 
 
 def focused():

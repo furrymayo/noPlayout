@@ -234,26 +234,88 @@ class Tests(unittest.TestCase):
                 return {"ndi": {"runtime": {"state": "ok"}},
                         "channels": [{"ndi": {"senders": [{"name": "NOPLAYOUT Show Main", "state": "sending"}]}},
                                      {"ndi": {"senders": [{"name": "NOPLAYOUT Show Video Board", "state": "waiting"}]}}]}
-        with self.assertRaisesRegex(driver.Failure, "Video Board.*no NDI receiver.*New Window"):
-            driver.check_ndi(Api(), require=True, wait=0)
-        Api.call = lambda self, *a: {"ndi": {"runtime": {"state": "ok"}},
-                                     "channels": [{"ndi": {"senders": [{"name": "a", "state": "sending"}]}}] * 2}
-        self.assertEqual(driver.check_ndi(Api(), require=True), "sending on both channels")
+        # "waiting" (no receiver count) is not a failure any more: the kit's own receiver decides.
+        with tempfile.TemporaryDirectory() as tmp, self.fake_oracle(tmp, {"NOPLAYOUT Show Main": 12}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(driver.Failure, "own NDI receiver got no frames.*Video Board: found, no frames"):
+                driver.check_ndi(Api(), require=True, wait=2)
 
-    def test_ndi_waits_for_a_second_studio_monitor_window(self):
-        answers = iter(["waiting", "waiting", "sending"])
+    @contextlib.contextmanager
+    def fake_oracle(self, tmp, frames):
+        """bin/noplayout-oracle stand-in: writes a watch status until its stdin closes."""
+        script = Path(tmp) / "noplayout-oracle"
+        script.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, sys, threading, time\n"
+            "a = sys.argv[1:]\n"
+            "status = a[a.index('--status') + 1]\n"
+            "names = [a[i + 1] for i, x in enumerate(a) if x == '--name']\n"
+            f"frames = {frames!r}\n"
+            "done = threading.Event()\n"
+            "threading.Thread(target=lambda: (sys.stdin.read(), done.set()), daemon=True).start()\n"
+            "while not done.is_set():\n"
+            "    src = [dict(name=n, found=True, connected=n in frames, frames=frames.get(n, 0),\n"
+            "                recentFrames=0, ageMs=40 if n in frames else None, disconnects=0, error=None)\n"
+            "           for n in names]\n"
+            "    open(status + '.tmp', 'w').write(json.dumps({'kit': 'noplayout-show-ndi-watch', 'sources': src}))\n"
+            "    import os; os.replace(status + '.tmp', status)\n"
+            "    time.sleep(0.05)\n"
+            "open(status + '.stopped', 'w').write('stdin closed')\n")
+        script.chmod(0o755)
+        with patch.dict(driver.os.environ, {"NOPLAYOUT_BIN": tmp}), patch.object(driver, "RESULTS", Path(tmp)):
+            try:
+                yield
+            finally:
+                driver.stop_ndi_watch()
+        self.assertTrue((Path(tmp) / "ndi-watch.json.stopped").exists(), "watcher must stop when stdin closes")
 
+    def test_ndi_is_proven_by_frames_our_receiver_gets(self):
+        # Mini run 2026-12-07: both Studio Monitor windows open, yet the senders counted 0
+        # receivers at most checkpoints. The kit now holds its own receivers; "waiting" senders
+        # whose frames reach our receiver pass, the same bar proven by received frames.
         class Api:
             def call(self, *args):
-                state = next(answers)
                 return {"ndi": {"runtime": {"state": "ok"}},
-                        "channels": [{"ndi": {"senders": [{"name": "Main", "state": "sending"}]}},
-                                     {"ndi": {"senders": [{"name": "Video Board", "state": state}]}}]}
-        out = io.StringIO()
-        with patch.object(driver.time, "sleep"), contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(driver.check_ndi(Api(), require=True), "sending on both channels")
-        self.assertEqual(out.getvalue().count("WAIT Video Board has no NDI receiver"), 1)
+                        "channels": [{"ndi": {"senders": [{"name": "Main", "state": "waiting"}]}},
+                                     {"ndi": {"senders": [{"name": "Video Board", "state": "waiting"}]}}]}
+        errors = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, self.fake_oracle(tmp, {"Main": 300, "Video Board": 299}), \
+                contextlib.redirect_stderr(errors):
+            self.assertEqual(driver.check_ndi(Api(), require=True, wait=5), "received on both channels")
+            # Held for the whole run: a later checkpoint reuses the same receivers.
+            proc = driver.NDI_WATCH[0]
+            self.assertEqual(driver.check_ndi(Api(), require=True, wait=5), "received on both channels")
+            self.assertIs(driver.NDI_WATCH[0], proc)
+        self.assertIn("NDI receiving: {'Main': 300, 'Video Board': 299}", errors.getvalue())
+
+    def test_ndi_watch_gaps_name_each_reason(self):
+        now = {"kit": "noplayout-show-ndi-watch", "sources": [
+            {"name": "A", "found": True, "ageMs": 40, "frames": 9},
+            {"name": "B", "found": True, "ageMs": 4200, "frames": 9},
+            {"name": "C", "found": False, "ageMs": None, "frames": 0},
+            {"name": "D", "found": True, "ageMs": None, "frames": 0}]}
+        self.assertEqual(driver.ndi_watch_gaps(now, ["A", "B", "C", "D", "E"]),
+                         {"B": "no frames for 4.2 s", "C": "not found on the network",
+                          "D": "found, no frames yet", "E": "not watched"})
+        self.assertEqual(driver.ndi_watch_gaps(None, ["A"]), {"A": "our NDI receiver is not reporting"})
+        self.assertIn("no NDI runtime", driver.ndi_watch_gaps({"runtimeMissing": True}, ["A"])["A"])
+
+    def test_missing_oracle_is_a_clear_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(driver.os.environ, {"NOPLAYOUT_BIN": tmp}):
+            with self.assertRaisesRegex(driver.Failure, "bin/noplayout-oracle"):
+                driver.start_ndi_watch(["Main"], Path(tmp) / "s.json")
+
+    def test_failure_line_names_engine_refusals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "app.log"
+            log.write_text("2026-12-08T01:19:36Z  INFO noplayout_core::x: fine\n"
+                           "2026-12-08T01:19:37.750331Z  WARN noplayout_core::http::rebind: cross-origin "
+                           "state-changing request refused origin=tauri://localhost\n"
+                           "noplayout-output: pacer 1 Hz: WARN not core\n")
+            lines = driver.app_log_excerpt(log)
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(driver.refused_requests(lines), 1)
+        self.assertEqual(driver.app_log_excerpt(Path("/nonexistent/app.log")), [])
 
 
 if __name__ == "__main__":

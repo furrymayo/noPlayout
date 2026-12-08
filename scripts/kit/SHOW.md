@@ -1,13 +1,13 @@
 # M4 Basketball show checks
 
-On the reference 8 GB M2 mini, keep noComms running and open NDI Studio Monitor
-for `NOPLAYOUT Show Main` and `NOPLAYOUT Show Video Board`. Studio Monitor shows one
-source per window: use File → New Window so both sources have their own window. A
-source only counts as sending while a receiver watches it; if one has none at a
-checkpoint, the run prints `WAIT …` and gives you 90 seconds to open it.
+On the reference 8 GB M2 mini, keep noComms running. The kit checks both NDI
+sources (`NOPLAYOUT Show Main`, `NOPLAYOUT Show Video Board`) with its own
+receivers on this Mac, held for the whole run: a source counts as sending when
+those receivers get its frames. NDI Studio Monitor is optional, for your eyes only
+(it shows one source per window; File → New Window for the second).
 
-`RUN-SHOW-API-NO-PREVIEW.command` is a measurement row: the API show with the
-Playout preview monitors off. Run it only when Franky asks.
+On this 8 GB Mac the Playout preview monitors are off by default (D-056); the
+runs use that default.
 
 1. Double-click `RUN-SHOW-KEYS.command` in Finder. Leave the mouse and keyboard
    alone while it runs. In System Settings → Privacy & Security, Terminal needs

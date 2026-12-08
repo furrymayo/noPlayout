@@ -239,7 +239,76 @@ def log(message):
     print(time.strftime("%H:%M:%S ") + message, file=sys.stderr, flush=True)
 
 
-def check_ndi(api, require=False, wait=90):
+NDI_WATCH = None  # (Popen, status path) while the kit's own NDI receivers run.
+RESULTS = None  # The run's results folder (main()), where the watcher's status goes.
+
+
+def start_ndi_watch(names, status, bin_dir=None):
+    """The kit's own NDI receivers, one per source, held for the whole run.
+
+    Studio Monitor connection counts proved unreliable on the mini (0 at most checkpoints with
+    both windows open), so "sending" is proven by frames our receiver gets. Studio Monitor is
+    for the operator's eyes only."""
+    global NDI_WATCH
+    oracle = Path(bin_dir or os.environ.get("NOPLAYOUT_BIN", "")) / "noplayout-oracle"
+    if not oracle.is_file():
+        raise Failure("the kit's NDI receiver (bin/noplayout-oracle) is missing; re-copy the kit")
+    args = [str(oracle), "watch", "--status", str(status)]
+    for name in names:
+        args += ["--name", name]
+    # stdin stays open while the driver lives; the watcher stops when it closes. Its stderr is
+    # the driver's (logs/driver.log).
+    proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    NDI_WATCH = (proc, Path(status))
+    log(f"NDI watch started for {names}")
+
+
+def stop_ndi_watch():
+    global NDI_WATCH
+    if NDI_WATCH is None:
+        return
+    proc, _ = NDI_WATCH
+    NDI_WATCH = None
+    try:
+        if proc.stdin:
+            proc.stdin.close()
+        proc.wait(timeout=5)
+    except Exception:
+        proc.kill()
+
+
+def read_ndi_watch(status):
+    """The watcher's status (oracle `watch` JSON), or None while it is not written yet or stale."""
+    try:
+        if time.time() - status.stat().st_mtime > 3:
+            return None
+        return json.loads(status.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def ndi_watch_gaps(watch, names, max_age_ms=1000):
+    """Sources our receiver is not getting frames from, each with a reason, from a status."""
+    if watch is None:
+        return {n: "our NDI receiver is not reporting" for n in names}
+    if watch.get("runtimeMissing"):
+        return {n: "our NDI receiver found no NDI runtime on this Mac" for n in names}
+    seen = {s["name"]: s for s in watch.get("sources", [])}
+    gaps = {}
+    for n in names:
+        s = seen.get(n)
+        if s is None:
+            gaps[n] = "not watched"
+        elif not s["found"]:
+            gaps[n] = "not found on the network"
+        elif s["ageMs"] is None:
+            gaps[n] = "found, no frames yet"
+        elif s["ageMs"] > max_age_ms:
+            gaps[n] = f"no frames for {s['ageMs'] / 1000:.1f} s"
+    return gaps
+
+
+def check_ndi(api, require=False, wait=30):
     health = api.call("GET", "/api/v1/health")
     # The engine's wire value for a found runtime is "ok" (outputs.rs RuntimeState, snake_case).
     runtime = health["ndi"]["runtime"]["state"]
@@ -247,35 +316,36 @@ def check_ndi(api, require=False, wait=90):
         if require:
             raise Failure(f"NDI runtime is required for the mini acceptance run (engine reports {runtime!r})")
         return "no runtime (monitor-only functional run)"
-    # A sender reports "sending" only while a receiver is connected. Studio Monitor shows one
-    # source per window, so give the operator time to open the second one; the bar is unchanged.
-    end, told = time.monotonic() + wait, set()
+    names = []
+    for channel in health["channels"]:
+        senders = channel["ndi"]["senders"]
+        if not senders:
+            raise Failure("NDI sender is not sending on both channels (a channel has no sender)")
+        for s in senders:
+            if s["state"] not in ("waiting", "sending"):
+                raise Failure(f"NDI sender is not sending on both channels ({s.get('name', 'a sender')}: "
+                              f"{s['state']})")
+            names.append(s.get("name", ""))
+    if NDI_WATCH is None:
+        if not require:
+            return "senders up (no receiver check)"
+        start_ndi_watch(names, Path(RESULTS or tempfile.mkdtemp(prefix="ndi-watch-")) / "ndi-watch.json")
+    assert NDI_WATCH is not None
+    _, status = NDI_WATCH
+    # Proven by frames our own receivers get (the same bar: both sources sending).
+    end = time.monotonic() + wait
     while True:
-        waiting = []
-        for channel in health["channels"]:
-            senders = channel["ndi"]["senders"]
-            if not senders:
-                raise Failure("NDI sender is not sending on both channels (a channel has no sender)")
-            for s in senders:
-                if s["state"] == "waiting":
-                    waiting.append(s.get("name", "a sender"))
-                elif s["state"] != "sending":
-                    raise Failure(f"NDI sender is not sending on both channels ({s.get('name', 'a sender')}: "
-                                  f"{s['state']})")
-        if not waiting:
-            return "sending on both channels"
-        log(f"NDI senders without a receiver: {waiting}")
+        watch = read_ndi_watch(status)
+        gaps = ndi_watch_gaps(watch, names)
+        if watch is not None and not gaps:
+            frames = {s["name"]: s["frames"] for s in watch["sources"]}
+            log(f"NDI receiving: {frames}")
+            return "received on both channels"
+        log(f"NDI not received yet: {gaps}")
         if time.monotonic() >= end:
-            raise Failure(f"NDI sender is not sending: {', '.join(waiting)} has no NDI receiver. Studio Monitor "
-                          "shows one source per window: open a second window (File > New Window), pick that "
-                          "source, and run again")
-        for name in waiting:
-            if name not in told:
-                told.add(name)
-                print(f"WAIT {name} has no NDI receiver: in NDI Studio Monitor choose File > New Window and "
-                      f"pick {name} (waiting up to {wait} s)", flush=True)
+            detail = "; ".join(f"{n}: {why}" for n, why in gaps.items())
+            raise Failure(f"NDI sender is not sending: the kit's own NDI receiver got no frames ({detail})")
         time.sleep(1)
-        health = api.call("GET", "/api/v1/health")
 
 
 def pixel_plan(state, ch, asserted=None):
@@ -575,7 +645,7 @@ def final_line(no_pixels):
 
 
 def main():
-    global STAGE, RECALIBRATE_REFERENCES
+    global STAGE, RECALIBRATE_REFERENCES, RESULTS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, help="otherwise discover engine.holder in --data-dir")
     parser.add_argument("--token")
@@ -621,11 +691,19 @@ def main():
     out = a.results or Path(tempfile.mkdtemp(prefix="basketball-show-"))
     out.mkdir(parents=True, exist_ok=True)
     api = Api(a.port, token)
+    RESULTS = out
     STAGE = "show setup"
     document = setup(api, out)
     if a.setup_only:
         print("PASS show imported and created through API")
         return
+    if a.require_ndi:
+        # Connect the kit's own NDI receivers now and hold them for the whole run, so every
+        # checkpoint reads frames that have been flowing, not a connection made just then.
+        STAGE = "NDI receivers"
+        print("NDI: connecting the kit's own receivers to both sources (Studio Monitor is optional)",
+              flush=True)
+        check_ndi(api, require=True)
     import show_calibration
     STAGE = "baseline capture"
     baseline = {} if a.no_pixels else show_calibration.baselines(sys.modules[__name__], api, out)
@@ -686,6 +764,27 @@ def main():
     (out / "result.txt").write_text("\n".join(lines + [result]) + "\n")
 
 
+def app_log_excerpt(path=None, limit=40):
+    """WARN/ERROR lines the engine logged (app.log), for driver.log when a step fails.
+
+    What the app actually did with the keys: a refused request, a rejected cue. The raw log
+    stays in the private run folder; this copies the matching lines into driver.log, which is
+    redacted with the rest of the logs."""
+    path = path or os.environ.get("NOPLAYOUT_SHOW_APP_LOG")
+    if not path:
+        return []
+    try:
+        lines = Path(path).read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+    keep = [x for x in lines if (" WARN " in x or " ERROR " in x) and "noplayout_core::" in x]
+    return keep[-limit:]
+
+
+def refused_requests(lines):
+    return sum("request refused" in x for x in lines)
+
+
 def entrypoint():
     try:
         main()
@@ -696,10 +795,19 @@ def entrypoint():
         import traceback
         log(f"FAIL {STAGE}: {type(error).__name__}")
         traceback.print_exc(file=sys.stderr)
+        engine = app_log_excerpt()
+        for line in engine:
+            log(f"  app.log: {line}")
         import show_keys
         safe = isinstance(error, (Failure, probe.Failure, FixtureFailure, show_keys.OperatorFailure))
         detail = str(error) if safe else "acceptance could not complete (" + type(error).__name__ + ")"
+        refused = refused_requests(engine)
+        if refused:
+            detail += (f" (the engine refused {refused} request{'s' if refused > 1 else ''} from the app; "
+                       "see logs/driver.log)")
         print(f"FAIL {STAGE}: {detail}", flush=True)
+    finally:
+        stop_ndi_watch()
     return 1
 
 
