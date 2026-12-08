@@ -1,0 +1,42 @@
+import { expect, it, vi } from 'vitest';
+import { createVariablesStore } from './variables.svelte.ts';
+import { createClockTicker } from './clock-ticker.ts';
+import { clockDisplay, clockValueMs } from './variable-format.ts';
+import * as wire from './__fixtures__/engine-wire.ts';
+it('event-only slice preserves order, indexes, deletion and newer revisions', () => {
+  const s = createVariablesStore(() => 0);
+  s.frame({ epoch: 'test', rev: 1, kind: 'variables', payload: wire.variables });
+  expect(s.items).toEqual(wire.variables.variables);
+  s.frame({ epoch: 'test', rev: 3, kind: 'variableChanged', payload: { variable: wire.variableSet, serverNow: wire.variables.serverNow } });
+  s.frame({ epoch: 'test', rev: 2, kind: 'variableChanged', payload: { variable: wire.variableCreate } });
+  expect(s.byId.get(wire.variableSet.id)).toEqual(wire.variableSet);
+  expect(s.byRemoteName.get('score')).toEqual(wire.variableSet);
+  const deleted = vi.fn(); s.onDeleted(deleted);
+  s.frame({ epoch: 'test', rev: 4, kind: 'variableDeleted', payload: wire.variableDelete });
+  expect(deleted).toHaveBeenCalledExactlyOnceWith(wire.variableDelete, wire.variableSet);
+  expect(s.byId.has(wire.variableSet.id)).toBe(false);
+  s.reset(); expect(s.items).toEqual([]);
+});
+it('uses the least-delayed of exactly the last 16 time samples', () => {
+  let now = 1000000;
+  const s = createVariablesStore(() => now);
+  s.sample({ utcUs: 900000, mono: { run: 'test', us: 0 } });
+  s.sample({ utcUs: 990000, mono: { run: 'test', us: 0 } });
+  expect(s.serverNowUs()).toBe(990000);
+  for (let i = 0; i < 16; i++) s.sample({ utcUs: 800000, mono: { run: 'test', us: 0 } });
+  now += 1000; expect(s.serverNowUs()).toBe(801000);
+});
+it('one injectable ticker publishes only display boundaries, cancels on last unmount, never fetches', () => {
+  let now = 0, callback: FrameRequestCallback = () => {};
+  const fetch = vi.spyOn(globalThis, 'fetch');
+  const request = vi.fn((cb: FrameRequestCallback) => { callback = cb; return 1; });
+  const cancel = vi.fn(); const publish = vi.fn();
+  const ticker = createClockTicker(() => now, request, cancel);
+  const clock = { ...wire.variableStart, valueMs: 463200, tenthsUnderMinute: true };
+  const off = ticker.mount(t => clockDisplay(clockValueMs(clock, t), clock.direction, clock.tenthsUnderMinute), publish);
+  expect(publish).toHaveBeenLastCalledWith('7:44');
+  now = 100000; callback(0); expect(publish).toHaveBeenCalledTimes(1);
+  now = 200000; callback(0); expect(publish).toHaveBeenLastCalledWith('7:43');
+  now = 999999999; callback(0); expect(publish).toHaveBeenLastCalledWith('0.0');
+  off(); expect(cancel).toHaveBeenCalledWith(1); expect(fetch).not.toHaveBeenCalled(); fetch.mockRestore();
+});

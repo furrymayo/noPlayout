@@ -1,0 +1,5440 @@
+{
+  "clocks": [
+    {
+      "direction": "down",
+      "expected": "7:44",
+      "tenths": true,
+      "valueMs": 463200
+    },
+    {
+      "direction": "down",
+      "expected": "7:44",
+      "tenths": false,
+      "valueMs": 463200
+    },
+    {
+      "direction": "down",
+      "expected": "1:00",
+      "tenths": true,
+      "valueMs": 59950
+    },
+    {
+      "direction": "down",
+      "expected": "1:00",
+      "tenths": false,
+      "valueMs": 59950
+    },
+    {
+      "direction": "down",
+      "expected": "1:00",
+      "tenths": true,
+      "valueMs": 60000
+    },
+    {
+      "direction": "down",
+      "expected": "1:00",
+      "tenths": false,
+      "valueMs": 60000
+    },
+    {
+      "direction": "down",
+      "expected": "59.9",
+      "tenths": true,
+      "valueMs": 59900
+    },
+    {
+      "direction": "down",
+      "expected": "1:00",
+      "tenths": false,
+      "valueMs": 59900
+    },
+    {
+      "direction": "down",
+      "expected": "42.4",
+      "tenths": true,
+      "valueMs": 42310
+    },
+    {
+      "direction": "down",
+      "expected": "0:43",
+      "tenths": false,
+      "valueMs": 42310
+    },
+    {
+      "direction": "down",
+      "expected": "0.1",
+      "tenths": true,
+      "valueMs": 1
+    },
+    {
+      "direction": "down",
+      "expected": "0:01",
+      "tenths": false,
+      "valueMs": 1
+    },
+    {
+      "direction": "down",
+      "expected": "0.0",
+      "tenths": true,
+      "valueMs": 0
+    },
+    {
+      "direction": "down",
+      "expected": "0:00",
+      "tenths": false,
+      "valueMs": 0
+    },
+    {
+      "direction": "up",
+      "expected": "7:43",
+      "tenths": true,
+      "valueMs": 463200
+    },
+    {
+      "direction": "up",
+      "expected": "7:43",
+      "tenths": false,
+      "valueMs": 463200
+    },
+    {
+      "direction": "up",
+      "expected": "59.9",
+      "tenths": true,
+      "valueMs": 59950
+    },
+    {
+      "direction": "up",
+      "expected": "0:59",
+      "tenths": false,
+      "valueMs": 59950
+    },
+    {
+      "direction": "up",
+      "expected": "1:00",
+      "tenths": true,
+      "valueMs": 60000
+    },
+    {
+      "direction": "up",
+      "expected": "1:00",
+      "tenths": false,
+      "valueMs": 60000
+    },
+    {
+      "direction": "up",
+      "expected": "59.9",
+      "tenths": true,
+      "valueMs": 59900
+    },
+    {
+      "direction": "up",
+      "expected": "0:59",
+      "tenths": false,
+      "valueMs": 59900
+    },
+    {
+      "direction": "up",
+      "expected": "42.3",
+      "tenths": true,
+      "valueMs": 42310
+    },
+    {
+      "direction": "up",
+      "expected": "0:42",
+      "tenths": false,
+      "valueMs": 42310
+    },
+    {
+      "direction": "up",
+      "expected": "0.0",
+      "tenths": true,
+      "valueMs": 1
+    },
+    {
+      "direction": "up",
+      "expected": "0:00",
+      "tenths": false,
+      "valueMs": 1
+    },
+    {
+      "direction": "up",
+      "expected": "0.0",
+      "tenths": true,
+      "valueMs": 0
+    },
+    {
+      "direction": "up",
+      "expected": "0:00",
+      "tenths": false,
+      "valueMs": 0
+    }
+  ],
+  "pairs": [
+    {
+      "formats": [
+        "as-is",
+        "ordinal",
+        "upper-case"
+      ],
+      "kind": "text",
+      "reason": null,
+      "type": "number"
+    },
+    {
+      "formats": [
+        "identity"
+      ],
+      "kind": "integer",
+      "reason": null,
+      "type": "number"
+    },
+    {
+      "formats": [
+        "identity"
+      ],
+      "kind": "number",
+      "reason": null,
+      "type": "number"
+    },
+    {
+      "formats": [],
+      "kind": "boolean",
+      "reason": "A number can't feed a Yes/No field.",
+      "type": "number"
+    },
+    {
+      "formats": [],
+      "kind": "choice",
+      "reason": "A number can't feed a choice field.",
+      "type": "number"
+    },
+    {
+      "formats": [
+        "identity",
+        "upper-case"
+      ],
+      "kind": "text",
+      "reason": null,
+      "type": "text"
+    },
+    {
+      "formats": [],
+      "kind": "integer",
+      "reason": "Text can't feed a whole-number field.",
+      "type": "text"
+    },
+    {
+      "formats": [],
+      "kind": "number",
+      "reason": "Text can't feed a number field.",
+      "type": "text"
+    },
+    {
+      "formats": [],
+      "kind": "boolean",
+      "reason": "Text can't feed a Yes/No field.",
+      "type": "text"
+    },
+    {
+      "formats": [
+        "match-choice"
+      ],
+      "kind": "choice",
+      "reason": null,
+      "type": "text"
+    },
+    {
+      "formats": [],
+      "kind": "text",
+      "reason": "Yes/No can't feed a text field.",
+      "type": "yesNo"
+    },
+    {
+      "formats": [],
+      "kind": "integer",
+      "reason": "Yes/No can't feed a whole-number field.",
+      "type": "yesNo"
+    },
+    {
+      "formats": [],
+      "kind": "number",
+      "reason": "Yes/No can't feed a number field.",
+      "type": "yesNo"
+    },
+    {
+      "formats": [
+        "identity"
+      ],
+      "kind": "boolean",
+      "reason": null,
+      "type": "yesNo"
+    },
+    {
+      "formats": [],
+      "kind": "choice",
+      "reason": "Yes/No can't feed a choice field.",
+      "type": "yesNo"
+    },
+    {
+      "formats": [
+        "mss-tenths",
+        "mss",
+        "seconds",
+        "seconds-tenths"
+      ],
+      "kind": "text",
+      "reason": null,
+      "type": "clock"
+    },
+    {
+      "formats": [
+        "seconds"
+      ],
+      "kind": "integer",
+      "reason": null,
+      "type": "clock"
+    },
+    {
+      "formats": [
+        "seconds",
+        "tenths"
+      ],
+      "kind": "number",
+      "reason": null,
+      "type": "clock"
+    },
+    {
+      "formats": [],
+      "kind": "boolean",
+      "reason": "A clock can't feed a Yes/No field.",
+      "type": "clock"
+    },
+    {
+      "formats": [],
+      "kind": "choice",
+      "reason": "A clock can't feed a choice field.",
+      "type": "clock"
+    }
+  ],
+  "values": [
+    {
+      "expected": "0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "expected": "0th",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "expected": "0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "expected": "11",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 11
+      }
+    },
+    {
+      "expected": "11th",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 11
+      }
+    },
+    {
+      "expected": "11",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 11
+      }
+    },
+    {
+      "expected": 11,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 11
+      }
+    },
+    {
+      "expected": 11,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 11
+      }
+    },
+    {
+      "expected": "12",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 12
+      }
+    },
+    {
+      "expected": "12th",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 12
+      }
+    },
+    {
+      "expected": "12",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 12
+      }
+    },
+    {
+      "expected": 12,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 12
+      }
+    },
+    {
+      "expected": 12,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 12
+      }
+    },
+    {
+      "expected": "13",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 13
+      }
+    },
+    {
+      "expected": "13th",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 13
+      }
+    },
+    {
+      "expected": "13",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 13
+      }
+    },
+    {
+      "expected": 13,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 13
+      }
+    },
+    {
+      "expected": 13,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 13
+      }
+    },
+    {
+      "expected": "21",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 21
+      }
+    },
+    {
+      "expected": "21st",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 21
+      }
+    },
+    {
+      "expected": "21",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 21
+      }
+    },
+    {
+      "expected": 21,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 21
+      }
+    },
+    {
+      "expected": 21,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 21
+      }
+    },
+    {
+      "expected": "22",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 22
+      }
+    },
+    {
+      "expected": "22nd",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 22
+      }
+    },
+    {
+      "expected": "22",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 22
+      }
+    },
+    {
+      "expected": 22,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 22
+      }
+    },
+    {
+      "expected": 22,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 22
+      }
+    },
+    {
+      "expected": "101",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 101
+      }
+    },
+    {
+      "expected": "101st",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 101
+      }
+    },
+    {
+      "expected": "101",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 101
+      }
+    },
+    {
+      "expected": 99.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 101
+      }
+    },
+    {
+      "expected": 99.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": 101
+      }
+    },
+    {
+      "expected": "-21",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "as-is",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": -21
+      }
+    },
+    {
+      "expected": "-21st",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "ordinal",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": -21
+      }
+    },
+    {
+      "expected": "-21",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": -21
+      }
+    },
+    {
+      "expected": 0.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": -21
+      }
+    },
+    {
+      "expected": 0.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "max": null,
+        "min": null,
+        "name": "Example",
+        "remoteName": "example",
+        "start": 0,
+        "steps": [
+          -1,
+          1
+        ],
+        "subLabel": null,
+        "type": "number",
+        "value": -21
+      }
+    },
+    {
+      "expected": "Hello straße",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "Hello straße"
+      }
+    },
+    {
+      "expected": "HELLO STRASSE",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "Hello straße"
+      }
+    },
+    {
+      "expected": null,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "choice",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "match-choice",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "Hello straße"
+      }
+    },
+    {
+      "expected": "Double BONUS",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "Double BONUS"
+      }
+    },
+    {
+      "expected": "DOUBLE BONUS",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "Double BONUS"
+      }
+    },
+    {
+      "expected": "double",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "choice",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "match-choice",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "Double BONUS"
+      }
+    },
+    {
+      "expected": "DOUBLE",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "DOUBLE"
+      }
+    },
+    {
+      "expected": "DOUBLE",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "DOUBLE"
+      }
+    },
+    {
+      "expected": "double",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "choice",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "match-choice",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "DOUBLE"
+      }
+    },
+    {
+      "expected": "unknown",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "unknown"
+      }
+    },
+    {
+      "expected": "UNKNOWN",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "upper-case",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "unknown"
+      }
+    },
+    {
+      "expected": null,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "choice",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "match-choice",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "quickValues": [],
+        "remoteName": "example",
+        "start": "",
+        "subLabel": null,
+        "type": "text",
+        "value": "unknown"
+      }
+    },
+    {
+      "expected": true,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "boolean",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "identity",
+      "nowUs": 0,
+      "view": {
+        "display": "",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "start": false,
+        "subLabel": null,
+        "type": "yesNo",
+        "value": true
+      }
+    },
+    {
+      "expected": "7:44",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "7:44",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "464",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "463.2",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": 464,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": 464,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": 463.2,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "1:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "1:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "60",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "60.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": 60.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "1:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "1:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "60",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "60.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": 60.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "59.9",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "1:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "60",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "59.9",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": 59.9,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "42.4",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "0:43",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "43",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "42.4",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": 43,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": 43,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": 42.4,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "0.1",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "0:01",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "1",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "0.1",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": 1,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": 1,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": 0.1,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "0.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "0:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "0.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": 0.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "7:43",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "7:43",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "463",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "463.2",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": 463,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": 463,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": 463.2,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 463200
+      }
+    },
+    {
+      "expected": "59.9",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "0:59",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "59",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "59.9",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": 59,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": 59,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": 59.9,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59950
+      }
+    },
+    {
+      "expected": "1:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "1:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "60",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "60.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": 60,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": 60.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 60000
+      }
+    },
+    {
+      "expected": "59.9",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "0:59",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "59",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "59.9",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": 59,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": 59,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": 59.9,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 59900
+      }
+    },
+    {
+      "expected": "42.3",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "0:42",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "42",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "42.3",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": 42,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": 42,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": 42.3,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 42310
+      }
+    },
+    {
+      "expected": "0.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "0:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "0.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": 0.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 1
+      }
+    },
+    {
+      "expected": "0.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "0:00",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "mss",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "0.0",
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "text",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds-tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "integer",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": 0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "seconds",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": 0.0,
+      "field": {
+        "choices": [
+          {
+            "label": "Double bonus",
+            "value": "double"
+          }
+        ],
+        "kind": "number",
+        "max": 99.0,
+        "min": 0.0
+      },
+      "format": "tenths",
+      "nowUs": 0,
+      "view": {
+        "anchorServerUs": null,
+        "direction": "up",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": false,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 0
+      }
+    },
+    {
+      "expected": "7:44",
+      "field": {
+        "kind": "text"
+      },
+      "format": "mss-tenths",
+      "nowUs": 1800000,
+      "view": {
+        "anchorServerUs": 1000000,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": true,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 464000
+      }
+    },
+    {
+      "expected": "7:44",
+      "field": {
+        "kind": "text"
+      },
+      "format": "mss",
+      "nowUs": 1800000,
+      "view": {
+        "anchorServerUs": 1000000,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": true,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 464000
+      }
+    },
+    {
+      "expected": "464",
+      "field": {
+        "kind": "text"
+      },
+      "format": "seconds",
+      "nowUs": 1800000,
+      "view": {
+        "anchorServerUs": 1000000,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": true,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 464000
+      }
+    },
+    {
+      "expected": "463.2",
+      "field": {
+        "kind": "text"
+      },
+      "format": "seconds-tenths",
+      "nowUs": 1800000,
+      "view": {
+        "anchorServerUs": 1000000,
+        "direction": "down",
+        "display": "",
+        "follows": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "inPlayout": true,
+        "name": "Example",
+        "remoteName": "example",
+        "resetValuesMs": [
+          1200000
+        ],
+        "running": true,
+        "subLabel": null,
+        "tenthsUnderMinute": true,
+        "type": "clock",
+        "valueMs": 464000
+      }
+    }
+  ]
+}
