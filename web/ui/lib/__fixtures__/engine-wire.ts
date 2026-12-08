@@ -1744,7 +1744,7 @@ export const variableDelete = {
 export const variable404 = {
   "kind": "notFound",
   "status": 404,
-  "title": "No variable score in this show.",
+  "title": "No show variable “score” in the open show.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 
@@ -1836,6 +1836,6 @@ export const linkedVariableDelete = {
 export const linkNonScalar422 = {
   "kind": "invalid",
   "status": 422,
-  "title": "Only single-value fields can be linked for now.",
+  "title": "Lists and groups can't be linked yet.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;

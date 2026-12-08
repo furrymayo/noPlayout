@@ -68,14 +68,10 @@ pub fn incompatible_reason(variable: VariableType, field: FieldKind) -> Option<S
         return None;
     }
     let subject = match variable {
-        VariableType::Text => "Text".into(),
-        _ => format!("A {}", variable.display_word().to_lowercase()),
-    };
-    // Preserve the Yes/No display word, rather than lowercasing its label.
-    let subject = if variable == VariableType::YesNo {
-        "Yes/No".into()
-    } else {
-        subject
+        VariableType::Number => "A number",
+        VariableType::Text => "Text",
+        VariableType::Clock => "A clock",
+        VariableType::YesNo => "A Yes/No variable",
     };
     Some(format!("{subject} can't feed a {} field.", field.word()))
 }

@@ -360,7 +360,7 @@ impl VariableError {
 impl std::fmt::Display for VariableError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotFound(n) => write!(f, "No variable {n} in this show."),
+            Self::NotFound(n) => write!(f, "No show variable “{n}” in the open show."),
             Self::Conflict(m) | Self::Invalid { message: m, .. } => f.write_str(m),
         }
     }
@@ -472,7 +472,7 @@ pub fn validate_variables(vars: &[Variable]) -> Vec<VariableError> {
                 steps,
             } => {
                 if min.zip(*max).is_some_and(|(a, b)| a > b) {
-                    add(i, "min", "Lowest must not exceed highest.".into());
+                    add(i, "min", "Lowest can't be more than Highest.".into());
                 }
                 for (field, n) in [("start", start), ("value", value)] {
                     if let Some(min) = min
@@ -487,7 +487,7 @@ pub fn validate_variables(vars: &[Variable]) -> Vec<VariableError> {
                     }
                 }
                 if steps.len() > 8 || steps.contains(&0) {
-                    add(i, "steps", "Use at most 8 non-zero steps.".into());
+                    add(i, "steps", "Use at most 8 buttons, none of them 0.".into());
                 }
             }
             VariableData::Text {
@@ -497,7 +497,7 @@ pub fn validate_variables(vars: &[Variable]) -> Vec<VariableError> {
             } => {
                 for (field, s) in [("start", start), ("value", value)] {
                     if s.len() > 1024 {
-                        add(i, field, "Use at most 1024 bytes of text.".into());
+                        add(i, field, "That text is too long: 1024 bytes at most (fewer letters with accents or emoji).".into());
                     }
                 }
                 if quick_values.len() > 12 {
@@ -508,7 +508,7 @@ pub fn validate_variables(vars: &[Variable]) -> Vec<VariableError> {
                         add(
                             i,
                             &format!("quickValues[{j}]"),
-                            "Use at most 1024 bytes of text.".into(),
+                            "That text is too long: 1024 bytes at most (fewer letters with accents or emoji).".into(),
                         );
                     }
                 }
@@ -531,7 +531,7 @@ pub fn validate_variables(vars: &[Variable]) -> Vec<VariableError> {
                     add(
                         i,
                         "resetValuesMs",
-                        "Use 1 to 8 reset times from 0 to 99:59:59.".into(),
+                        "Use 1 to 8 reset values, each from 0:00 to 99:59:59.".into(),
                     );
                 }
                 if *direction == ClockDirection::Down && *value_ms < 0 {
@@ -541,7 +541,7 @@ pub fn validate_variables(vars: &[Variable]) -> Vec<VariableError> {
                     add(
                         i,
                         "anchorUtcMs",
-                        "A running clock needs its saved anchor; a stopped clock has none.".into(),
+                        "A running clock needs anchorUtcMs; a stopped clock has none.".into(),
                     );
                 }
                 if let Some(id) = follows {
@@ -551,7 +551,7 @@ pub fn validate_variables(vars: &[Variable]) -> Vec<VariableError> {
                         add(
                             i,
                             "follows",
-                            "A clock can follow only a clock that follows nothing.".into(),
+                            "Pick a clock that runs on its own. A clock that others start and stop with can't follow one itself.".into(),
                         );
                     }
                 }

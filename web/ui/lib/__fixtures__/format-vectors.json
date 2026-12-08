@@ -246,19 +246,19 @@
     {
       "formats": [],
       "kind": "text",
-      "reason": "Yes/No can't feed a text field.",
+      "reason": "A Yes/No variable can't feed a text field.",
       "type": "yesNo"
     },
     {
       "formats": [],
       "kind": "integer",
-      "reason": "Yes/No can't feed a whole-number field.",
+      "reason": "A Yes/No variable can't feed a whole-number field.",
       "type": "yesNo"
     },
     {
       "formats": [],
       "kind": "number",
-      "reason": "Yes/No can't feed a number field.",
+      "reason": "A Yes/No variable can't feed a number field.",
       "type": "yesNo"
     },
     {
@@ -272,7 +272,7 @@
     {
       "formats": [],
       "kind": "choice",
-      "reason": "Yes/No can't feed a choice field.",
+      "reason": "A Yes/No variable can't feed a choice field.",
       "type": "yesNo"
     },
     {

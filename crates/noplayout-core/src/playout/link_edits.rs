@@ -65,9 +65,10 @@ impl Actor {
             .fields
             .get(&key)
             .ok_or_else(|| PlayoutError::invalid(format!("This graphic has no field “{key}”.")))?;
-        let field = spec.field.as_ref().ok_or_else(|| {
-            PlayoutError::invalid("Only single-value fields can be linked for now.")
-        })?;
+        let field = spec
+            .field
+            .as_ref()
+            .ok_or_else(|| PlayoutError::invalid("Lists and groups can't be linked yet."))?;
         let variable = self
             .variables
             .by_id(variable_id)

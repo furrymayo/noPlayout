@@ -181,7 +181,7 @@ async fn link_checks_are_ordered_and_every_refusal_has_plain_wording() {
             )
             .await,
             422,
-            "Only single-value fields can be linked for now.",
+            "Lists and groups can't be linked yet.",
         );
     }
     assert_eq!(

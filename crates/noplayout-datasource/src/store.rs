@@ -159,7 +159,7 @@ impl VariableStore {
         if changed_type && linked(id) {
             return Err(VariableError::invalid(
                 "type",
-                "Make a new variable instead",
+                "Fields are linked to this variable, so its type can't change. Make a new variable instead.",
             ));
         }
         let v = &mut staged.variables[index];
@@ -238,7 +238,7 @@ impl VariableStore {
                 if min.zip(*max).is_some_and(|(a, b)| a > b) {
                     return Err(VariableError::invalid(
                         "min",
-                        "Lowest must not exceed highest.",
+                        "Lowest can't be more than Highest.",
                     ));
                 }
                 *value = clamp(*value, *min, *max);
@@ -318,7 +318,7 @@ impl VariableStore {
             if to >= staged.variables.len() {
                 return Err(VariableError::invalid(
                     "order",
-                    "Choose a position in the variable list.",
+                    format!("Use a position from 0 to {}.", staged.variables.len() - 1),
                 ));
             }
             order_changed = index != to;
@@ -488,9 +488,13 @@ impl VariableStore {
                 "Reset works on clocks only.",
             ));
         };
-        let ms = reset_values_ms
-            .get(to)
-            .ok_or_else(|| VariableError::invalid("to", "Choose a reset value from this clock."))?;
+        let ms = reset_values_ms.get(to).ok_or_else(|| {
+            let n = reset_values_ms.len();
+            VariableError::invalid(
+                "to",
+                format!("This clock has {n} reset values: use 0 to {}.", n - 1),
+            )
+        })?;
         self.set(remote, serde_json::json!({"ms": ms}), server_us, wall_ms)
     }
     pub fn reset_all(&mut self, server_us: i64, wall_ms: i64) {

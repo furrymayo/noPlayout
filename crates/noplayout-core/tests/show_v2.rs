@@ -75,7 +75,8 @@ fn v2_round_trip_v1_refuses_v2_and_v3_refused() {
         Show::from_json(&newer.to_string()).unwrap_err(),
         vec![ValidationError {
             path: "schemaVersion".into(),
-            message: "This show was saved by a newer noPlayout.".into()
+            message: "This show was saved by a newer noPlayout. Update noPlayout to open it."
+                .into()
         }]
     );
     for version in [json!(0), json!(null)] {

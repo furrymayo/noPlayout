@@ -70,7 +70,7 @@ fn all_ops_and_atomic_limits() {
         )
         .unwrap_err()
         .to_string(),
-        "Make a new variable instead"
+        "Fields are linked to this variable, so its type can't change. Make a new variable instead."
     );
     s.update(
         "home-score",
@@ -103,7 +103,7 @@ fn all_ops_and_atomic_limits() {
     s.delete("home-score").unwrap();
     assert_eq!(
         s.get("home-score").unwrap_err().to_string(),
-        "No variable home-score in this show."
+        "No show variable “home-score” in the open show."
     );
 }
 #[test]
@@ -153,7 +153,7 @@ fn follower_structure_refusals() {
         let p = serde_json::from_value(json!({"follows":target})).unwrap();
         assert_eq!(
             s.update(name, p, &|_| false, 0, 0).unwrap_err().to_string(),
-            "A clock can follow only a clock that follows nothing."
+            "Pick a clock that runs on its own. A clock that others start and stop with can't follow one itself."
         );
     }
     assert!(

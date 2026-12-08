@@ -206,7 +206,7 @@ async fn variables_every_route_round_trip_and_plain_refusals() {
     assert_eq!(reset.body["running"], true);
     h.post("/api/v1/variables/shot/reset", Some(json!({"to":2})))
         .await
-        .problem(422, "Choose a reset value from this clock.");
+        .problem(422, "This clock has 2 reset values: use 0 to 1.");
     for (input, ms) in [
         (json!("7:43"), 463000),
         (json!("42.3"), 42300),
@@ -253,7 +253,7 @@ async fn variables_every_route_round_trip_and_plain_refusals() {
     ] {
         h.req(method, &format!("/api/v1/variables/home-score{path}"), body)
             .await
-            .problem(404, "No variable home-score in this show.");
+            .problem(404, "No show variable “home-score” in the open show.");
     }
     let bad=exchange(h.addr(),"POST /api/v1/variables HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\n",&[b"{bad"]).await.unwrap();
     bad.problem(400, "The request body isn't valid JSON.");
@@ -300,7 +300,7 @@ async fn linked_variable_type_change_is_refused_and_delete_unlinks_it() {
         Some(json!({"type":"text","start":"x"})),
     )
     .await
-    .problem(422, "Make a new variable instead");
+    .problem(422, "Fields are linked to this variable, so its type can't change. Make a new variable instead.");
     let deleted = h.req("DELETE", "/api/v1/variables/score", None).await;
     assert_eq!(deleted.status, 200);
     assert_eq!(

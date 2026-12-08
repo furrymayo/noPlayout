@@ -6,7 +6,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub const SCHEMA_VERSION: u32 = 2;
-pub const NEWER_SHOW: &str = "This show was saved by a newer noPlayout.";
+pub const NEWER_SHOW: &str =
+    "This show was saved by a newer noPlayout. Update noPlayout to open it.";
 pub const MAX_TAKE_ID: u16 = 9999;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
