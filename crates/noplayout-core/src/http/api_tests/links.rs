@@ -202,6 +202,21 @@ async fn link_checks_are_ordered_and_every_refusal_has_plain_wording() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn internal_link_edits_are_not_a_generic_http_validation_bypass() {
+    let (h, id) = basketball().await;
+    let before = h.rig.handle.document().await.unwrap();
+    for edit in [
+        json!({"op":"setLinkedFields","fields":[{"itemId":id,"fieldKey":"noSuchField","link":{"variableId":Uuid::nil(),"format":"identity"},"value":null}]}),
+        json!({"op":"setHiddenActions","itemId":id,"actions":["noSuchAction"]}),
+    ] {
+        let response = h.post("/api/v1/rundown/edits", Some(edit)).await;
+        assert_eq!(response.status, 422);
+        assert!(response.is_problem());
+    }
+    assert_eq!(h.rig.handle.document().await.unwrap(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn typing_linked_time_and_mixed_bad_edits_are_atomic_with_field_errors() {
     let (h, id) = basketball().await;
     let path = format!("/api/v1/rundown/items/{id}/data");

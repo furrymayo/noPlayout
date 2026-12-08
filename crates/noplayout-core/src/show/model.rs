@@ -148,9 +148,13 @@ pub enum Edit {
         )]
         value: Option<Value>,
     },
+    /// Actor-internal transaction; HTTP uses the validated frozen link routes.
+    #[serde(skip)]
     SetLinkedFields {
         fields: Vec<LinkFieldEdit>,
     },
+    /// Actor-internal transaction; HTTP uses the validated frozen hidden-action route.
+    #[serde(skip)]
     SetHiddenActions {
         item_id: Uuid,
         actions: Vec<String>,
