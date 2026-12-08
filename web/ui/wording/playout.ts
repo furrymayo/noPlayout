@@ -90,6 +90,12 @@ export const playout = {
   IMPORTED: (name: string) => `Imported ${name}`,
   IMPORTED_ADDED: (name: string, takeId: number) => `Imported ${name} · added as ${takeId}`,
   IMPORT_FAILED_TITLE: "This package can't be used",
+  // t_f7999da5: proposed, pending Usopp review
+  IMPORTING: (name: string) => `Importing ${name}…`,
+  IMPORT_STOPPED_TITLE: "The import didn't finish",
+  IMPORT_UNREADABLE: (name: string) => `noPlayout couldn't read ${name}. Copy it to a folder you own, like Downloads, and import it from there.`,
+  IMPORT_ENGINE_SILENT: "The engine isn't answering, so the package wasn't imported. Try again.",
+  IMPORT_TIMED_OUT: (s: number) => `The import was stopped after ${s} seconds without an answer. The package wasn't imported.`,
 
   // Transport (UI.md §2.1, §2.2; tokens; m4-wording §2 Transport)
   TAKE: 'TAKE',
