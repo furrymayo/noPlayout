@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -241,24 +242,32 @@ class Tests(unittest.TestCase):
                 driver.check_ndi(Api(), require=True, wait=2)
 
     @contextlib.contextmanager
-    def fake_oracle(self, tmp, frames):
-        """bin/noplayout-oracle stand-in: writes a watch status until its stdin closes."""
+    def fake_oracle(self, tmp, frames, frozen=False):
+        """bin/noplayout-oracle stand-in: writes a watch status until its stdin closes (`frozen`:
+        writes once, then stays alive without writing, like a hung watcher). Its `writtenMonoNs`
+        is on the real watcher's clock (`clock::mono_ns`: CLOCK_UPTIME_RAW on macOS)."""
         script = Path(tmp) / "noplayout-oracle"
         script.write_text(
             "#!" + sys.executable + "\n"
             "import json, sys, threading, time\n"
+            "clock = time.CLOCK_UPTIME_RAW if sys.platform == 'darwin' else time.CLOCK_MONOTONIC\n"
             "a = sys.argv[1:]\n"
             "status = a[a.index('--status') + 1]\n"
             "names = [a[i + 1] for i, x in enumerate(a) if x == '--name']\n"
             f"frames = {frames!r}\n"
+            f"frozen = {frozen!r}\n"
             "done = threading.Event()\n"
             "threading.Thread(target=lambda: (sys.stdin.read(), done.set()), daemon=True).start()\n"
+            "wrote = False\n"
             "while not done.is_set():\n"
-            "    src = [dict(name=n, found=True, connected=n in frames, frames=frames.get(n, 0),\n"
-            "                recentFrames=0, ageMs=40 if n in frames else None, disconnects=0, error=None)\n"
-            "           for n in names]\n"
-            "    open(status + '.tmp', 'w').write(json.dumps({'kit': 'noplayout-show-ndi-watch', 'sources': src}))\n"
-            "    import os; os.replace(status + '.tmp', status)\n"
+            "    if not (frozen and wrote):\n"
+            "        src = [dict(name=n, found=True, connected=n in frames, frames=frames.get(n, 0),\n"
+            "                    recentFrames=0, ageMs=40 if n in frames else None, disconnects=0, error=None)\n"
+            "               for n in names]\n"
+            "        open(status + '.tmp', 'w').write(json.dumps({'kit': 'noplayout-show-ndi-watch',\n"
+            "            'writtenMonoNs': time.clock_gettime_ns(clock), 'sources': src}))\n"
+            "        import os; os.replace(status + '.tmp', status)\n"
+            "        wrote = True\n"
             "    time.sleep(0.05)\n"
             "open(status + '.stopped', 'w').write('stdin closed')\n")
         script.chmod(0o755)
@@ -289,7 +298,7 @@ class Tests(unittest.TestCase):
         self.assertIn("NDI receiving: {'Main': 300, 'Video Board': 299}", errors.getvalue())
 
     def test_ndi_watch_gaps_name_each_reason(self):
-        now = {"kit": "noplayout-show-ndi-watch", "sources": [
+        now = {"kit": "noplayout-show-ndi-watch", "elapsedMs": 0, "sources": [
             {"name": "A", "found": True, "ageMs": 40, "frames": 9},
             {"name": "B", "found": True, "ageMs": 4200, "frames": 9},
             {"name": "C", "found": False, "ageMs": None, "frames": 0},
@@ -299,6 +308,81 @@ class Tests(unittest.TestCase):
                           "D": "found, no frames yet", "E": "not watched"})
         self.assertEqual(driver.ndi_watch_gaps(None, ["A"]), {"A": "our NDI receiver is not reporting"})
         self.assertIn("no NDI runtime", driver.ndi_watch_gaps({"runtimeMissing": True}, ["A"])["A"])
+
+    def write_status(self, tmp, written_ns, sources):
+        status = Path(tmp) / "ndi-watch.json"
+        status.write_text(json.dumps({"kit": "noplayout-show-ndi-watch", "writtenMonoNs": written_ns,
+                                      "sources": sources}))
+        return status
+
+    def test_ndi_frame_age_counts_at_the_check_not_at_the_write(self):
+        # Review t_5862947a R3: a status written 2.5 s ago with ageMs 900 passed as "received",
+        # although the last frame was then at least 3.4 s old. The age at the check is the
+        # serialized age plus the time since the write, against the same 1 s bar.
+        ms = 1_000_000
+        src = lambda age: [{"name": n, "found": True, "ageMs": age, "frames": 10} for n in ("Main", "Board")]
+        names = ["Main", "Board"]
+        with tempfile.TemporaryDirectory() as tmp:
+            now = 50_000 * ms
+            gaps = lambda written, age: driver.ndi_watch_gaps(
+                driver.read_ndi_watch(self.write_status(tmp, written, src(age)), now_ns=now), names)
+            # The reviewer's stopped writer: refused on both channels.
+            self.assertEqual(gaps(now - 2500 * ms, 900),
+                             {n: "our NDI receiver stopped reporting 2.5 s ago" for n in names})
+            # Fresh, and the boundary on both sides of 1000 ms.
+            self.assertEqual(gaps(now - 100 * ms, 40), {})
+            self.assertEqual(gaps(now - 400 * ms, 600), {})
+            self.assertEqual(gaps(now - 401 * ms, 600), {n: "no frames for 1.0 s" for n in names})
+            self.assertEqual(gaps(now - 300 * ms, 900), {n: "no frames for 1.2 s" for n in names})
+            self.assertEqual(gaps(now, 1000), {})
+            self.assertEqual(gaps(now, 1001), {n: "no frames for 1.0 s" for n in names})
+            # A status from the future (another clock, another boot) proves nothing.
+            self.assertEqual(gaps(now + 5 * ms, 40),
+                             {n: "our NDI receiver's status is dated in the future" for n in names})
+            # No frame yet stays its own reason.
+            self.assertEqual(gaps(now - 100 * ms, None), {n: "found, no frames yet" for n in names})
+            # A bad frame age is refused, not compared.
+            for bad in (-5, "40", 4.5, True):
+                self.assertIn("bad frame age", gaps(now - 100 * ms, bad)["Main"])
+            # A status without a usable write time (an older watcher, a corrupt file) is refused.
+            for written in (None, -1, "50000000000", 1.5, True):
+                self.assertEqual(gaps(written, 40),
+                                 {n: "our NDI receiver's status has no write time" for n in names})
+            # Unreadable or not an object: not reporting.
+            status = Path(tmp) / "ndi-watch.json"
+            for text in ("{", "[]", ""):
+                status.write_text(text)
+                self.assertIsNone(driver.read_ndi_watch(status, now_ns=now))
+            self.assertIsNone(driver.read_ndi_watch(Path(tmp) / "absent.json", now_ns=now))
+            # The missing-runtime failure is unchanged.
+            status.write_text(json.dumps({"kit": "noplayout-show-ndi-watch", "runtimeMissing": True, "places": 2}))
+            self.assertIn("no NDI runtime", driver.ndi_watch_gaps(driver.read_ndi_watch(status, now_ns=now), names)["Main"])
+
+    def test_ndi_stale_writer_fails_the_required_check(self):
+        # The reviewer's probe end to end through check_ndi: wait=0, a 2.5 s-old status.
+        class Api:
+            def call(self, *args):
+                return {"ndi": {"runtime": {"state": "ok"}},
+                        "channels": [{"ndi": {"senders": [{"name": n, "state": "sending"}]}} for n in ("Main", "Board")]}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            status = self.write_status(tmp, driver.watch_clock_ns() - 2_500_000_000,
+                                       [{"name": n, "found": True, "ageMs": 900, "frames": 10} for n in ("Main", "Board")])
+            with patch.object(driver, "NDI_WATCH", (None, status)):
+                with self.assertRaisesRegex(driver.Failure, "stopped reporting"):
+                    driver.check_ndi(Api(), require=True, wait=0)
+
+    def test_ndi_frozen_watcher_fails_within_the_wait(self):
+        # A watcher process that is alive but no longer writes (hung) must not keep passing.
+        class Api:
+            def call(self, *args):
+                return {"ndi": {"runtime": {"state": "ok"}},
+                        "channels": [{"ndi": {"senders": [{"name": "Main", "state": "sending"}]}}]}
+        with tempfile.TemporaryDirectory() as tmp, self.fake_oracle(tmp, {"Main": 30}, frozen=True), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(driver.check_ndi(Api(), require=True, wait=5), "received on both channels")
+            time.sleep(1.2)
+            with self.assertRaisesRegex(driver.Failure, "Main: our NDI receiver stopped reporting"):
+                driver.check_ndi(Api(), require=True, wait=0)
 
     def test_missing_oracle_is_a_clear_failure(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(driver.os.environ, {"NOPLAYOUT_BIN": tmp}):

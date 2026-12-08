@@ -32,6 +32,17 @@ keyboard checkpoint PNGs and NDI pictures is still owed. The historical persiste
 mismatch remains unattributed. A pre-merge Codex delta review of the final head is run by
 Rayleigh before merge.
 
+**Pre-merge fixes (t_2df60827, after review t_5862947a; supersede m1-502 for the keyboard
+run):** (R1) a held key is one press: auto-repeats of keys the layer owns are consumed, so a
+held Space/Enter no longer also clicks the focused button natively, and Shift+Enter clicks
+once per press (ADR 0130 held-keys amendment; real Chromium + WebKit test
+`web/browser-tests/held-keys.mjs`, 12/26 failing before, 26/26 after). (R2) the gate's
+early cross-site exception admits only the exact packaged origin (`tauri://localhost` on
+macOS/Linux, `http://tauri.localhost` on Windows), no other port or alias; the dev origin
+is never admitted cross-site (ADR 0125 §8, 0136 §5). (R3) the kit's NDI check ages a frame
+at the check: `ageMs` + time since the watcher wrote, same 1 s bar; a stopped or hung
+watcher fails. RUN-SHOW-KEYS must be re-run on the new kit; see the kit card for API.
+
 Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
 controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:
 settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`), multi-channel engine

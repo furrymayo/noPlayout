@@ -33,8 +33,9 @@ pub struct WatchOptions {
 }
 
 /// One source as the driver sees it. Times are monotonic nanoseconds on this machine
-/// ([`clock::mono_ns`]); `ageMs` is computed when the file is written so the reader needs no
-/// clock of its own.
+/// ([`clock::mono_ns`]); `ageMs` is the age when the file is written. The driver adds the time
+/// since `writtenMonoNs`, read on the same clock, so a stopped or hung watcher ages out
+/// (scripts/lib/show-driver.py `ndi_watch_gaps`, review t_5862947a R3).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceStatus {

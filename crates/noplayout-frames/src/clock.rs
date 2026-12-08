@@ -447,6 +447,37 @@ pub fn wait_until(deadline_ns: u64) -> u64 {
 mod tests {
     use super::*;
 
+    /// The kit's NDI check (scripts/lib/show-driver.py `watch_clock_ns`) reads the watcher's
+    /// `writtenMonoNs` against CLOCK_UPTIME_RAW on macOS and CLOCK_MONOTONIC on Linux; this is
+    /// the same clock as `mono_ns` (review t_5862947a R3). A sandwich, 1 µs slack for the
+    /// tick-to-ns rounding.
+    #[cfg(unix)]
+    #[test]
+    fn mono_ns_is_the_clock_the_kit_reads() {
+        #[cfg(target_os = "macos")]
+        let id = libc::CLOCK_UPTIME_RAW;
+        #[cfg(not(target_os = "macos"))]
+        let id = libc::CLOCK_MONOTONIC;
+        let read = || {
+            let mut ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            // SAFETY: a valid timespec out-pointer.
+            assert_eq!(unsafe { libc::clock_gettime(id, &mut ts) }, 0);
+            ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
+        };
+        for _ in 0..100 {
+            let before = read();
+            let m = mono_ns();
+            let after = read();
+            assert!(
+                before <= m + 1_000 && m <= after + 1_000,
+                "{before} <= {m} <= {after}"
+            );
+        }
+    }
+
     /// ADR 0073: the engine and the output run above the renderers on Windows; elsewhere the
     /// call changes nothing and reports success.
     #[test]

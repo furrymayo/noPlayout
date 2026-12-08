@@ -277,34 +277,70 @@ def stop_ndi_watch():
         proc.kill()
 
 
-def read_ndi_watch(status):
-    """The watcher's status (oracle `watch` JSON), or None while it is not written yet or stale."""
+def watch_clock_ns():
+    """Now on the NDI watcher's own clock, `noplayout-frames` `clock::mono_ns` (the
+    `writtenMonoNs` of its status): `mach_absolute_time` on macOS, which is CLOCK_UPTIME_RAW,
+    and CLOCK_MONOTONIC on Linux. Same machine, same clock: a `cargo test` in noplayout-frames
+    proves the macOS identity. Elsewhere, Python's own monotonic clock (Windows: QPC, as the
+    Rust side)."""
+    if sys.platform == "darwin":
+        return time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)
+    if sys.platform.startswith("linux"):
+        return time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+    return time.monotonic_ns()
+
+
+def read_ndi_watch(status, now_ns=None):
+    """The watcher's status (oracle `watch` JSON) with `elapsedMs`, the time since the watcher
+    wrote it, measured now on the watcher's own clock (`None` when the status carries no usable
+    write time). None while the file is not written yet or unreadable."""
     try:
-        if time.time() - status.stat().st_mtime > 3:
-            return None
-        return json.loads(status.read_text())
+        watch = json.loads(status.read_text())
     except (OSError, ValueError):
         return None
+    if not isinstance(watch, dict):
+        return None
+    written = watch.get("writtenMonoNs")
+    if isinstance(written, int) and not isinstance(written, bool) and written >= 0:
+        now = watch_clock_ns() if now_ns is None else now_ns
+        watch["elapsedMs"] = (now - written) / 1e6
+    else:
+        watch["elapsedMs"] = None
+    return watch
 
 
 def ndi_watch_gaps(watch, names, max_age_ms=1000):
-    """Sources our receiver is not getting frames from, each with a reason, from a status."""
+    """Sources our receiver is not getting frames from, each with a reason, from a status.
+
+    A frame's age counts at the check, not when the watcher wrote the file: the `ageMs` it
+    serialized plus the time since it wrote (`elapsedMs`, read_ndi_watch). A stopped or frozen
+    watcher therefore ages out with the same one-second bar (review t_5862947a R3)."""
     if watch is None:
         return {n: "our NDI receiver is not reporting" for n in names}
     if watch.get("runtimeMissing"):
         return {n: "our NDI receiver found no NDI runtime on this Mac" for n in names}
-    seen = {s["name"]: s for s in watch.get("sources", [])}
+    elapsed = watch.get("elapsedMs")
+    if not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool) or elapsed != elapsed:
+        return {n: "our NDI receiver's status has no write time" for n in names}
+    if elapsed < 0:
+        return {n: "our NDI receiver's status is dated in the future" for n in names}
+    if elapsed > max_age_ms:
+        return {n: f"our NDI receiver stopped reporting {elapsed / 1000:.1f} s ago" for n in names}
+    seen = {s.get("name"): s for s in watch.get("sources", []) if isinstance(s, dict)}
     gaps = {}
     for n in names:
         s = seen.get(n)
+        age = s.get("ageMs") if s is not None else None
         if s is None:
             gaps[n] = "not watched"
-        elif not s["found"]:
+        elif not s.get("found"):
             gaps[n] = "not found on the network"
-        elif s["ageMs"] is None:
+        elif age is None:
             gaps[n] = "found, no frames yet"
-        elif s["ageMs"] > max_age_ms:
-            gaps[n] = f"no frames for {s['ageMs'] / 1000:.1f} s"
+        elif not isinstance(age, int) or isinstance(age, bool) or age < 0:
+            gaps[n] = f"bad frame age {age!r}"
+        elif age + elapsed > max_age_ms:
+            gaps[n] = f"no frames for {(age + elapsed) / 1000:.1f} s"
     return gaps
 
 
