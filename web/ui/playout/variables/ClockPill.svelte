@@ -1,13 +1,14 @@
 <script lang="ts">
   import { clockTicker } from '../../lib/clock-ticker.ts';
-  import { clockDisplay, clockValueMs } from '../../lib/variable-format.ts';
+  import { clockValueMs } from '../../lib/variable-format.ts';
+  import { displayClock } from '../../lib/variable-labels.ts';
   import { serverNowUs } from '../../lib/variables.svelte.ts';
   import type { VariableView } from '../../lib/types.ts';
   let { variable }: { variable: Extract<VariableView, { type: 'clock' }> } = $props();
   let text = $state('');
   $effect(() => {
     const v = variable;
-    const draw = (now: number) => clockDisplay(clockValueMs(v, now), v.direction, v.tenthsUnderMinute);
+    const draw = (now: number) => displayClock(v, clockValueMs(v, now));
     if (v.running) return clockTicker.mount(draw, value => text = value);
     text = draw(serverNowUs());
   });

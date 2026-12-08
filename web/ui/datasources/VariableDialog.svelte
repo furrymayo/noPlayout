@@ -23,7 +23,8 @@
   let direction = $state(initial?.type === 'clock' ? initial.direction : 'down');
   let resets = $state(initial?.type === 'clock' ? initial.resetValuesMs.map(ms => clockDisplay(ms, 'down', false)) : ['20:00']);
   let follows = $state(initial?.type === 'clock' ? initial.follows ?? '' : '');
-  let tenths = $state(initial?.type === 'clock' ? initial.tenthsUnderMinute : true);
+  let tenthsOverride = $state<boolean | null>(null);
+  const tenths = $derived(tenthsOverride ?? (initial?.type === 'clock' ? initial.tenthsUnderMinute : (parseTime(resets[0] ?? '') ?? 0) > 60000));
   let inPlayout = $state(initial?.inPlayout ?? true);
   let error = $state(''), busy = $state(false);
   const linked = $derived(!!variable && !!store.document?.items.some(i => Object.values(i.links).some(l => l.variableId === variable?.id)));
@@ -66,7 +67,7 @@
       <label>{W.RESET_VALUE}<input bind:value={resets[0]} /></label><div>{W.MORE_RESETS}</div>
       <div class="steps">{#each resets.slice(1) as _, j (j)}<input aria-label={W.MORE_RESETS} bind:value={resets[j + 1]} /><button aria-label={W.DELETE_BUTTON} onclick={() => resets = resets.filter((_, i) => i !== j + 1)}>✕</button>{/each}<button disabled={resets.length >= 8} onclick={() => resets = [...resets, '20']}>{W.ADD}</button></div>
       <label>{W.FOLLOWS}<select bind:value={follows}><option value="">{W.NONE}</option>{#each variables.items.filter(v => v.type === 'clock' && !v.follows && v.id !== variable?.id && !variables.items.some(f => f.type === 'clock' && f.follows === variable?.id)) as leader}<option value={leader.id}>{leader.name}</option>{/each}</select></label>
-      <label><input type="checkbox" bind:checked={tenths} />{W.TENTHS}</label><p>{W.CLOCK_HELP}</p>
+      <label><input type="checkbox" checked={tenths} onchange={(e) => tenthsOverride = e.currentTarget.checked} />{W.TENTHS}</label><p>{W.CLOCK_HELP}</p>
     {/if}
     <label><input type="checkbox" bind:checked={inPlayout} />{W.IN_PLAYOUT}</label>
     {#if error}<p class="error" role="alert">● {error}</p>{/if}

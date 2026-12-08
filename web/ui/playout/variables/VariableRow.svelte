@@ -59,7 +59,7 @@
     if (v.max !== null && v.value + step > v.max) return W.HIGHEST(v.name, v.max);
   }
 </script>
-<div class="row" data-variable-editor data-variable={v.remoteName} oncontextmenu={(e) => { if (leader) { e.preventDefault(); followerMenu = true; } }} role="group" aria-label={v.name}>
+<div class="row" class:two-line={!!v.subLabel || !!leader} data-variable-editor data-variable={v.remoteName} oncontextmenu={(e) => { if (leader) { e.preventDefault(); followerMenu = true; } }} role="group" aria-label={v.name}>
   <div class="name"><b>{v.name}</b>{#if v.subLabel}<small>{v.subLabel}</small>{/if}{#if leader}<small>{W.FOLLOWS(leader.name)}</small>{/if}</div>
   <div class="value">
     {#if v.type === 'yesNo'}
@@ -92,13 +92,14 @@
   {#if followerMenu}<div class="popover" data-popup-above use:popup={() => followerMenu = false} role="menu"><button onclick={() => { followerMenu = false; void run(() => api.startVariable(v.remoteName)); }}>{W.START}</button><button onclick={() => { followerMenu = false; void run(() => api.stopVariable(v.remoteName)); }}>{W.STOP}</button></div>{/if}
 </div>
 <style>
-  .row { display:flex; gap:12px; align-items:center; min-height:72px; padding:12px 0; border-bottom:1px solid var(--border); position:relative; }
-  .name { width:115px; flex-shrink:0; font-size:14px; } small { display:block; font-size:12px; color:var(--text-3); margin-top:4px; }
+  .row { display:flex; gap:12px; align-items:center; height:52px; min-height:52px; padding:9px 0 10px; border-bottom:1px solid var(--border); position:relative; }
+  .row.two-line { height:60px; min-height:60px; }
+  .name { width:115px; flex-shrink:0; font-size:14px; } small { display:block; white-space:nowrap; font-size:12px; color:var(--text-3); margin-top:4px; }
   .value { min-width:65px; } .value input { width:90px; } .value-button { border:0; padding:0; background:none; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
   .controls { display:flex; gap:5px; flex-wrap:wrap; margin-left:auto; } .controls button { padding:0 8px; font-size:13px; }
   .current { border-color:var(--text-2); background:var(--surface-3); }
   .step { position:relative; } .limit-tooltip { display:none; position:absolute; right:0; bottom:100%; width:max-content; padding:6px 8px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text-2); font-size:13px; z-index:21; } .step:hover .limit-tooltip { display:block; }
-  .popover { position:absolute; bottom:100%; right:0; width:370px; background:var(--surface-2); border:1px solid var(--border-strong); padding:16px; border-radius:8px; z-index:20; }
+  .popover { position:absolute; bottom:100%; right:0; width:370px; overflow:auto; background:var(--surface-2); border:1px solid var(--border-strong); padding:16px; border-radius:8px; z-index:20; }
   .popover p { font-size:13px; color:var(--text-2); } .error { color:var(--error)!important; font-size:13px; margin-top:4px; } .invalid { border-color:var(--error); }
   input[type=checkbox] { appearance:none; position:relative; width:38px; height:22px; padding:0; border:0; border-radius:11px; background:var(--border-strong); vertical-align:middle; }
   input[type=checkbox]::after { content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; background:#fff; border-radius:50%; }

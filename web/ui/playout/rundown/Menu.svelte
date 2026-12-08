@@ -2,6 +2,7 @@
   // A row's ⋯ / right-click menu (UI.md §2.2): a popup at a point, closed by a click outside
   // or Esc. Items are `{id, label, hint?}`; `separator: true` draws a rule.
   import { onMount } from 'svelte';
+  import { popup } from '../data/link/popup.ts';
   import { holdModal } from '../../lib/ui.svelte.ts';
 
   // A popup owns Escape, digits and transport keys until dismissed.
@@ -24,6 +25,7 @@
   }
   let { items, x, y, onpick, onclose }: Props = $props();
 
+  function place(node: HTMLElement) { return popup(node, onclose, () => ({ left:x, top:y, bottom:y })); }
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -34,8 +36,7 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
-<div class="scrim-clear" role="presentation" onclick={onclose} oncontextmenu={(e) => { e.preventDefault(); onclose(); }}></div>
-<div class="menu" role="menu" data-testid="menu" style:left="{x}px" style:top="{y}px">
+<div class="menu" use:place role="menu" data-testid="menu" style:left="{x}px" style:top="{y}px">
   {#each items as item (item.id)}
     {#if item.separator}
       <div class="sep"></div>
@@ -49,11 +50,6 @@
 </div>
 
 <style>
-  .scrim-clear {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-  }
   .menu {
     position: fixed;
     z-index: 31;

@@ -5,6 +5,14 @@ import { formatsFor, type FieldKind } from '../../../lib/variable-format.ts';
 import type { ItemLink, VariableDraft, VariableView } from '../../../lib/types.ts';
 import type { FieldModel } from '../schema-form/model.ts';
 import { variablesW as W } from '../../../wording/variables.ts';
+const nameKey = (name: string) => name.toLowerCase().replace(/[\s_]/g, '');
+export function rankVariables(items: VariableView[], label: string, kind: FieldKind, search = '') {
+  const filtered = items.filter(v => nameKey(v.name).includes(nameKey(search)));
+  const names = filtered.filter(v => nameKey(v.name) === nameKey(label));
+  const sameType = filtered.filter(v => v.type === (kind === 'integer' || kind === 'number' ? 'number' : kind === 'boolean' ? 'yesNo' : 'text'));
+  const suggested = (names.length ? names : sameType).slice(0, 3);
+  return { suggested, others: filtered.filter(v => !suggested.includes(v)) };
+}
 export function kindForField(f: FieldModel): FieldKind | null {
   return f.kind === 'select' ? 'choice' : ['text', 'multiline', 'color', 'path'].includes(f.kind) ? 'text' : f.kind === 'integer' || f.kind === 'number' || f.kind === 'boolean' ? f.kind : null;
 }

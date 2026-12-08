@@ -7,6 +7,7 @@
   // air) with inline payload forms and a pin toggle each; ⋯ → "Reset to the graphic's
   // defaults"; the missing-graphic state. Typing echoes at once, `PATCH …/data` goes 150 ms
   // after the last keystroke per field, and a remote change to a focused field waits for blur.
+  import { popup } from './link/popup.ts';
   import { onDestroy, untrack } from 'svelte';
   import { ApiError, call } from '../../lib/api.ts';
   import { registerShellAction, shellActions } from '../../lib/actions.svelte.ts';
@@ -303,7 +304,7 @@
   {:else}
     <header class="ph">
       <span class="label">{W.LABEL}</span>
-      <b class="title" data-testid="data-title"><span class="num">{model.title.takeId}</span> {model.title.name}</b>
+      <b class="title" title={`${model.title.takeId} ${model.title.name}`} data-testid="data-title"><span class="num">{model.title.takeId}</span> {model.title.name}</b>
       {#if model.title.chip === 'onAir'}
         <span class="chip pgm" data-testid="data-chip">{model.title.chipText}</span>
       {:else if model.title.chip === 'cued'}
@@ -313,17 +314,16 @@
       {#if model.title.sub}<span class="sub" data-testid="data-sub">{model.title.sub}</span>{/if}
       {#if Object.keys(model.item.links).length}<span class="sub">{VW.LINK_COUNT(Object.keys(model.item.links).length)}</span>{/if}
       <span class="spacer"></span>
-      <label class="live">
+      <label class="live" title={W.LIVE_UPDATES}>
         <span>{W.LIVE_UPDATES}</span>
-        <input type="checkbox" role="switch" class="switch" data-testid="live-updates" checked={model.item.liveUpdate} aria-checked={model.item.liveUpdate}
+        <input type="checkbox" role="switch" class="switch" data-testid="live-updates" aria-label={W.LIVE_UPDATES} checked={model.item.liveUpdate} aria-checked={model.item.liveUpdate}
           onchange={(e) => void setLive(model.item, (e.target as HTMLInputElement).checked)} />
       </label>
       {#if schema}
         <span class="menu-wrap">
           <button type="button" class="quiet more" aria-label={W.MENU_LABEL} aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>⋯</button>
           {#if menuOpen}
-            <div class="scrim-clear" role="presentation" onclick={() => (menuOpen = false)}></div>
-            <div class="menu" role="menu">
+            <div class="menu" use:popup={() => menuOpen = false} role="menu">
               <button type="button" role="menuitem" data-testid="reset-defaults" onclick={() => void reset()}>{W.MENU_RESET}</button>
             </div>
           {/if}
@@ -392,6 +392,8 @@
 
 <style>
   .panel {
+    min-width:0;
+    container-type:inline-size;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -400,6 +402,12 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
   }
+  @container (max-width: 800px) { .sub[data-testid=data-sub] { display:none; } }
+  @container (max-width: 680px) { .live span { display:none; } }
+  .chip { flex-shrink:0; }
+  .live { flex-shrink:0; }
+  .ph { flex-shrink:0; }
+  .title { min-width:0; }
   .empty {
     padding: var(--space-4);
     color: var(--text-3);
@@ -483,11 +491,6 @@
     padding: 0;
     color: var(--text-3);
     font-size: 18px;
-  }
-  .scrim-clear {
-    position: fixed;
-    inset: 0;
-    z-index: 9;
   }
   .menu {
     position: absolute;

@@ -1,6 +1,19 @@
 import type { VariableDraft, VariableView } from '../lib/types.ts';
 import { datasourcesW as W } from '../wording/datasources.ts';
 import { clockValueMs } from '../lib/variable-format.ts';
+import { displayClock } from '../lib/variable-labels.ts';
+
+export function resetTransitions(items: VariableView[], nowUs: number): string {
+  const changed = items.flatMap(v => {
+    if (v.type === 'clock') {
+      const value = clockValueMs(v, nowUs), reset = v.resetValuesMs[0]!;
+      return value === reset ? [] : [`${v.name} ${displayClock(v, value)} → ${displayClock(v, reset)}`];
+    }
+    const label = (value: number | string | boolean) => value === '' ? '(empty)' : typeof value === 'boolean' ? value ? 'Yes' : 'No' : String(value);
+    return v.value === v.start ? [] : [`${v.name} ${label(v.value)} → ${label(v.start)}`];
+  });
+  return `${changed.slice(0, 4).join(', ')}${changed.length > 4 ? ` and ${changed.length - 4} more` : ''}${changed.length ? '.' : ''}`;
+}
 /** Reserve the suffix first, including its counter, then trim the base to 60 characters. */
 export function copyName(name: string, names: string[]): string {
   const used = new Set(names.map(n => n.toLowerCase()));

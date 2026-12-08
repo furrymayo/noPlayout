@@ -23,7 +23,8 @@ export const datasourcesW = {
   DELETED_FIELDS: (name: string, fields: string[]) => `${name} deleted.${fields.length === 0 ? '' : fields.length === 1 ? ` ${fields[0]} is now typed.` : ` ${fields.length} fields are now typed: ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? `, +${fields.length - 3} more` : ''}.`}`,
   DELETE_BUTTON: 'Delete', DELETED: (name: string) => `${name} deleted.`,
   RESET_TITLE: 'Reset for a new game?', RESET_BODY: 'Every show variable goes back to its start value and clocks stop:',
-  RESET_FOLLOW: 'Linked fields follow at once, including those on air.', RESET_BUTTON: (n: number) => `Reset ${n} variables`,
+  RESET_FOLLOW: (items: string) => `Linked fields follow at once${items.length ? `, including ${items} on air` : ''}.`, RESET_BUTTON: (n: number) => `Reset ${n} variables`,
+  TABLE_FOOTER: (shown: number, total: number, below: string) => `Showing ${shown} of ${total}${below.length ? ` · ${below} below` : ''}`,
   SUB_LABEL_PLACEHOLDER: 'e.g. a team abbreviation',
   COPY_SUFFIX: (name: string, n = 1) => `${name} copy${n > 1 ? ` ${n}` : ''}`,
 };

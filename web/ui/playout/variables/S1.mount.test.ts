@@ -315,6 +315,36 @@ it('a variable-route 404 after +2 toasts the local name, not the slug', async ()
   configureApi({fetch:async()=>new Response(JSON.stringify(wire.variable404),{status:404,headers:{'content-type':'application/problem+json'}})});
   click('+2'); await settle(); expect(ui.toasts.at(-1)?.text).toBe('Home score was deleted.');
 });
+it('N3 empty Hide stays disabled for click and Enter', async () => {
+  seed(); link(); show(DataPanel); click('Choose…');
+  expect(button('Hide').disabled).toBe(true);key('Enter');await settle();expect(requests).toEqual([]);
+});
+it('N5 New short-clock tenths default tracks reset until the operator explicitly chooses', async () => {
+  seed();show(VariableDialog,{onclose:vi.fn()});document.querySelectorAll<HTMLButtonElement>('.types button')[3]!.click();flushSync();
+  expect(labelled('Tenths under a minute').checked).toBe(true);
+  type(labelled('Reset value (↺)'),'1:00');expect(labelled('Tenths under a minute').checked).toBe(false);
+  type(labelled('Reset value (↺)'),'30');expect(labelled('Tenths under a minute').checked).toBe(false);
+  labelled('Tenths under a minute').click();flushSync();type(labelled('Reset value (↺)'),'20');expect(labelled('Tenths under a minute').checked).toBe(true);
+  type(labelled('Name'),'Short');click('Create');await settle();expect(requests.at(-1)?.body.tenthsUnderMinute).toBe(true);
+});
+it('B2 first Suggested row keeps the initial keyboard highlight', async () => {
+  seed([clock,{...score,id:'away',name:'Away score'},score]);show(DataPanel);
+  document.querySelector<HTMLButtonElement>('[aria-label="Home score · ⇄ Link…"]')!.click();flushSync();await settle();
+  expect(document.querySelector('.picker .active b')?.textContent).toBe('Home score');key('Enter');await settle();expect(requests.at(-1)?.body.variableId).toBe(score.id);
+});
+it('N8 own clock switch warns only when linked, amber only while on', async () => {
+  seed();const props=manifest.schema!.properties as Record<string,unknown>;props.ownClock={type:'boolean',title:'Clock running'};item().data.ownClock=false;link('hidden',clock,'mss');show(DataPanel);
+  expect(document.querySelector('.clock-warning')?.textContent).toBe('Leave off: the Game clock variable runs it');expect(document.querySelector('.clock-warning.warn')).toBeNull();
+  item().data.ownClock=true;flushSync();expect(document.querySelector('.clock-warning.warn')).not.toBeNull();
+  delete props.ownClock;
+});
+it('N6 Remote has number and clock example requests, each with Copy', async () => {
+  seed();show(Remote,{doc:wire.settings.document,errors:[],onedit:vi.fn()});await settle();
+  const table=document.querySelector('[data-testid=remote-variables]')!;
+  expect(table.textContent).toContain('Request (example: Home score, Game clock)');
+  expect(table.querySelectorAll('tbody tr')).toHaveLength(5);expect(table.querySelectorAll('button')).toHaveLength(5);
+  expect(table.textContent).toContain('/game/start');expect(table.textContent).toContain('/game/stop');expect(table.textContent).toContain('/game/set');
+});
 it('Remote variable requests use first number remote name, absent without variables', async () => {
   seed(); show(Remote,{doc:wire.settings.document,errors:[],onedit:vi.fn()}); expect(document.querySelector('[data-testid=remote-variables]')?.textContent).toContain('/api/v1/variables/score/set');
   variables.frame({epoch:'test',rev:2,kind:'variables',payload:{variables:[]}}); flushSync(); expect(document.querySelector('[data-testid=remote-variables]')).toBeNull(); await settle();

@@ -12,7 +12,7 @@ export function deleteUndoToast(id: string, text: string, action: ToastAction) {
   const existing = ui.toasts.find(t => t.id === deletionToasts.get(id));
   const message = existing?.text ?? text;
   if (existing) dismissToast(existing.id);
-  deletionToasts.set(id, toast(message, { ms: 10000, action }));
+  deletionToasts.set(id, toast(message, { ms: 10000, headline: message.match(/^.*? deleted\./)?.[0], action }));
 }
 export function noticeSelection(id: string | null) {
   if (id !== selected) {
@@ -33,6 +33,6 @@ variables.onDeleted((event, old) => {
   });
   const existing = ui.toasts.find(t => t.id === deletionToasts.get(event.id));
   const message = D.DELETED_FIELDS(old.name, fields);
-  if (existing) existing.text = message;
-  else deletionToasts.set(event.id, toast(message, { ms: 10000 }));
+  if (existing) { existing.text = message; existing.headline = D.DELETED(old.name); }
+  else deletionToasts.set(event.id, toast(message, { ms: 10000, headline: D.DELETED(old.name) }));
 });

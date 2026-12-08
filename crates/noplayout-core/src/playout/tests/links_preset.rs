@@ -293,6 +293,9 @@ fn basketball_s1_preset_validates_against_real_manifest_and_loads_expected_effec
     let item = show.items.iter().find(|i| i.take_id == 10).unwrap();
     let manifest = manifest();
     let fields = fields_from_schema(&manifest["schema"]);
+    let settings = serde_json::to_value(&show.variables).unwrap();
+    assert_eq!(settings[0]["tenthsUnderMinute"], true);
+    assert_eq!(settings[1]["tenthsUnderMinute"], false);
     let store = VariableStore::from_persisted(show.variables.clone(), 0, 0).unwrap();
     for (key, link) in &item.links {
         let field = fields[key].field.as_ref().unwrap();
