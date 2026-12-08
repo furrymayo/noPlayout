@@ -7,6 +7,7 @@ import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { sourceManifest, verifyRuntimeBuild } from '../designed/build-manifest';
 import { designedBuildConfig } from '../designed/vite.config';
+import { document as runtimeDocument, load } from './designed/support';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -55,15 +56,20 @@ function withCopy(run: (root: string, output: string) => Promise<void>) {
 const compile = (root: string) => build({ ...designedBuildConfig(root), configFile: false, logLevel: 'silent' });
 
 describe('Designed runtime artifact integrity', () => {
-  it('builds actual sources, independently verifies every digest and refuses to call the stub playable', () => withCopy(async (root, output) => {
+  it('builds actual sources, independently verifies every digest and executes the runtime', () => withCopy(async (root, output) => {
     await compile(root);
     const manifest = independentlyCheck(root, output);
-    const result = verifyRuntimeBuild(root, output);
-    expect(result.manifest).toEqual(manifest); expect(result.playable).toBe(false);
-    expect(() => verifyRuntimeBuild(root, output, true)).toThrow(/stub|TODO/);
+    const result = verifyRuntimeBuild(root, output, true);
+    expect(result.manifest).toEqual(manifest); expect(result.playable).toBe(true);
     const module = await import(/* @vite-ignore */ pathToFileURL(join(output, 'runtime.mjs')).href);
     expect(Object.keys(module)).toEqual(['createDesignedRuntime']);
-    expect(() => module.createDesignedRuntime({}, { documentHash: 'e'.repeat(64) })).toThrow('TODO(M5-R):');
+    const runtime = module.createDesignedRuntime(runtimeDocument(), { documentHash: 'e'.repeat(64) });
+    expect(await runtime.load(load())).toEqual({ statusCode: 200 });
+    expect(await runtime.playAction({ skipAnimation: true })).toEqual({ statusCode: 200, currentStep: 0 });
+    const checkpoint = await runtime.customAction({ id: 'v_noplayout_checkpoint', payload: {} });
+    expect(checkpoint.result.documentHash).toBe('e'.repeat(64));
+    expect(checkpoint.result.currentSegment.segmentId).toBe('in');
+    await runtime.dispose({});
     // Syntax/export shape ONLY: this inert class is not E's generator or a playable graphic.
     const combined = `${readFileSync(join(output, 'runtime.mjs'), 'utf8')}\nexport default class ContractOnlyGraphic {}\n`;
     const wrapper = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(combined).toString('base64')}`);
