@@ -91,6 +91,7 @@ class Api:
         if result.returncode:
             raise Failure(f"{method} {path}: connection/timeout failure")
         text, code = result.stdout.rsplit("\n", 1)
+        self.last_status = int(code)
         if int(code) not in (200, 201, 202, 204):
             # No response bodies: settings/diagnostics may carry private paths.
             raise Failure(f"{method} {path}: HTTP {code}")
