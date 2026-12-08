@@ -112,6 +112,7 @@
   {/if}
 
   <span class="right">
+    {#if Object.keys(row.item.links).length}<span class="meta" data-testid="row-linked">⇄</span>{/if}
     {#if row.missing}
       <span class="bang" title={W.MISSING_HOVER} data-testid="row-missing">{W.MISSING_MARK}</span>
     {/if}

@@ -2,6 +2,8 @@
 // The snapshot (`__snapshots__/wording.test.ts.snap`) is the review artefact; a changed string
 // changes the snapshot on purpose (`vitest -u`).
 import { describe, expect, it } from 'vitest';
+import { variablesW } from './variables.ts';
+import { datasourcesW } from './datasources.ts';
 import { errors } from './errors.ts';
 import { playout } from './playout.ts';
 import { shell } from './shell.ts';
@@ -22,6 +24,14 @@ function render(table: Record<string, unknown>): Record<string, string> {
 }
 
 describe('wording', () => {
+  it('S1 variables and Data sources', () => {
+    expect(render(variablesW)).toMatchSnapshot();
+    expect(variablesW.TYPES).toMatchSnapshot();
+    expect(variablesW.SHORT_FORMATS).toMatchSnapshot();
+    expect(variablesW.FORMATS).toMatchSnapshot();
+    expect(render(datasourcesW)).toMatchSnapshot();
+    expect(datasourcesW.TYPE_HELP).toMatchSnapshot();
+  });
   it('shell', () => {
     expect(render(shell)).toMatchSnapshot();
   });
@@ -36,6 +46,8 @@ describe('wording', () => {
   });
   it('no developer artefacts: no JSON, paths or status codes in any string', () => {
     for (const text of [
+      ...Object.values(render(variablesW)),
+      ...Object.values(render(datasourcesW)),
       ...Object.values(render(shell)),
       ...Object.values(render(errors)),
       ...Object.values(render(playout)),

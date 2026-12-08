@@ -1,4 +1,5 @@
 // ADR 0175: presentation mirror of noplayout-datasource::{clock,format}.
+import { variablesW as W } from '../wording/variables.ts';
 import type { ClockDirection, LinkFormat, VariableType, VariableView } from './types.ts';
 export type FieldKind = 'text' | 'integer' | 'number' | 'boolean' | 'choice';
 export interface FormatField { kind: FieldKind; min?: number | null; max?: number | null; choices?: { value: string; label: string }[] }
@@ -16,9 +17,7 @@ export function formatsFor(type: VariableType, kind: FieldKind): LinkFormat[] {
 }
 export function incompatibleReason(type: VariableType, kind: FieldKind): string | null {
   if (formatsFor(type, kind).length) return null;
-  const subject = type === 'text' ? 'Text' : type === 'yesNo' ? 'Yes/No' : `A ${type}`;
-  const word = kind === 'integer' ? 'whole-number' : kind === 'boolean' ? 'Yes/No' : kind;
-  return `${subject} can't feed a ${word} field.`;
+  return W.INCOMPATIBLE(type, kind);
 }
 function units(ms: number, direction: ClockDirection, unitMs: number): number {
   return (direction === 'down' ? Math.ceil : Math.floor)(ms / unitMs);
@@ -38,7 +37,7 @@ export function clockValueMs(view: Extract<VariableView, { type: 'clock' }>, now
 }
 /** No matching choice returns undefined: the caller keeps the field's last value. */
 export function formatValue(view: VariableView, format: LinkFormat, nowUs: number, field?: FormatField): string | number | boolean | undefined {
-  if (field && !formatsFor(view.type, field.kind).includes(format)) throw new Error("That format doesn't fit this field.");
+  if (field && !formatsFor(view.type, field.kind).includes(format)) throw new Error(W.INVALID_FORMAT);
   if (view.type === 'clock') {
     const ms = clockValueMs(view, nowUs);
     if (format === 'mss-tenths' || format === 'mss') return clockDisplay(ms, view.direction, format === 'mss-tenths');

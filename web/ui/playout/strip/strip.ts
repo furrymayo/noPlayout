@@ -56,6 +56,7 @@ export function pinnedFor(entry: OnAirEntry, doc: Show | null, manifestFor: Chip
   const manifest = manifestFor(item.graphic.id);
   const actions = manifest?.customActions ?? [];
   return item.pinnedActions
+    .filter(id => !item.hiddenActions?.includes(id))
     .map((id) => actions.find((a) => a.id === id))
     .filter((a): a is OgrafAction => !!a)
     .map((a) => {

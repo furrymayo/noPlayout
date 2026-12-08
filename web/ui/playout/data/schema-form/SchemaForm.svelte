@@ -3,6 +3,7 @@
   // grouped one level deep, arrays through the editor. `values` is bound; `onChange(key,
   // value)` fires per field for the panel's debounced PATCH. Serves the data panel and the
   // custom-action payload forms (strip and panel).
+  import type { Snippet } from 'svelte';
   import ArrayEditor from './ArrayEditor.svelte';
   import Field from './Field.svelte';
   import type { FieldModel } from './model.ts';
@@ -16,12 +17,14 @@
     onChange,
     onFocusKey,
     onBlurKey,
+    scalarField,
   }: {
     fields: FieldModel[];
     values: Record<string, unknown>;
     errors?: Record<string, string>;
     placeholder?: string;
     compact?: boolean;
+    scalarField?: Snippet<[FieldModel, (value: unknown) => void]>;
     onChange?: (key: string, value: unknown) => void;
     onFocusKey?: (key: string) => void;
     onBlurKey?: (key: string) => void;
@@ -57,8 +60,10 @@
       </fieldset>
     {:else}
       <div class:wide={f.kind === 'multiline'}>
+        {#if scalarField}{@render scalarField(f, (value) => set(f.key, value))}{:else}
         <Field field={f} value={values[f.key]} error={errors[f.key] ?? null} {placeholder} {compact}
           onInput={(v) => set(f.key, v)} onFocus={() => onFocusKey?.(f.key)} onBlur={() => onBlurKey?.(f.key)} />
+        {/if}
       </div>
     {/if}
   {/each}

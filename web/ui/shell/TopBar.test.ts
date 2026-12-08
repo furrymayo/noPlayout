@@ -55,7 +55,9 @@ describe('TopBar', () => {
     (bar.querySelector('.gear-button') as HTMLButtonElement).click();
     flushSync();
     const items = [...bar.querySelectorAll('[data-testid="gear-menu"] [role="menuitem"]')].map((b) => b.textContent);
-    expect(items).toEqual(['Settings', 'Health', 'Output setup…', 'Copy diagnostics', 'About']);
+    expect(items).toEqual(['Settings', 'Data sources', 'Health', 'Output setup…', 'Copy diagnostics', 'About']);
+    (bar.querySelectorAll('[data-testid="gear-menu"] [role="menuitem"]')[1] as HTMLButtonElement).click();
+    expect(location.hash).toBe('#/datasources');
   });
 
   it('12 h clock from settings', () => {
