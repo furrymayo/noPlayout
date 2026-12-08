@@ -600,6 +600,7 @@ export interface UiSettings {
   openLastShow: boolean;
   afterTakeSelectNext: boolean;
   newItemsLiveUpdates: boolean;
+  previewMonitors: boolean | null;
   newItemTakeId: AssignmentRule;
 }
 

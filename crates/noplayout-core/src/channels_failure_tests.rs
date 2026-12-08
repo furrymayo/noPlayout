@@ -291,6 +291,7 @@ async fn legacy_supervisor_start_keeps_cold_retry_after_initial_renderer_failure
             renderer_exe: r.root.join("missing-renderer"),
             monitor: None,
             hub: None,
+            preview: crate::preview_policy::Policy::default().subscribe(),
         },
         r.health.clone(),
         None,

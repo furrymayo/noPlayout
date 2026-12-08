@@ -89,6 +89,7 @@ exports[`wording (U2) > recovery 1`] = `
   "NOTE_UNDECLARED": "▲ may differ (own timing)",
   "NOTE_UNDECLARED_BODY": "noPlayout doesn't know what this graphic times by itself. It was rebuilt {b} after it was taken.",
   "NOTE_UNDECLARED_BODY_NO_AGE": "noPlayout doesn't know what this graphic times by itself.",
+  "PREVIEW_OFF": "Preview is off. Turn it on in Settings → General.",
   "PREVIEW_RESTARTING": "⟳ Preview restarting…",
   "PREVIEW_RESTARTING_NOTE": "Usually a few seconds. Air is not affected; TAKE still works.",
   "PREVIEW_UNAVAILABLE": "Preview unavailable",

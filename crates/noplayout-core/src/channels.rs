@@ -196,9 +196,13 @@ pub struct ChannelManager {
     held: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
     counts: tokio::sync::watch::Receiver<BTreeMap<String, usize>>,
     senders: Senders,
+    preview: crate::preview_policy::Policy,
 }
 impl ChannelManager {
     pub fn start(context: Context) -> Self {
+        Self::start_with_preview(context, crate::preview_policy::Policy::default())
+    }
+    pub fn start_with_preview(context: Context, preview: crate::preview_policy::Policy) -> Self {
         let counts = context.bus.onair_watch();
         let held = std::sync::Arc::new(std::sync::Mutex::new(BTreeSet::new()));
         let senders = Senders::default();
@@ -208,6 +212,7 @@ impl ChannelManager {
                 held: held.clone(),
                 senders: senders.clone(),
                 context,
+                preview: preview.clone(),
                 running: BTreeMap::new(),
                 owned: BTreeSet::new(),
             }
@@ -218,7 +223,14 @@ impl ChannelManager {
             counts,
             held,
             senders,
+            preview,
         }
+    }
+    pub fn set_preview_monitors(&self, value: Option<bool>) {
+        self.preview.set(value);
+    }
+    pub fn preview_policy(&self) -> crate::preview_policy::PreviewPolicy {
+        self.preview.current()
     }
     /// The running supervisor of `id`, if any; bypasses the lifecycle actor.
     fn supervisor(&self, id: &str) -> Option<(String, mpsc::Sender<RunCmd>)> {
@@ -390,6 +402,7 @@ async fn run_supervisor(mut sup: Supervisor, mut rx: mpsc::Receiver<RunCmd>) {
 }
 struct Manager {
     context: Context,
+    preview: crate::preview_policy::Policy,
     held: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>,
     senders: Senders,
     running: BTreeMap<String, Running>,
@@ -620,6 +633,7 @@ impl Manager {
                 // source, and the supervisor sets the preview state on the relay.
                 monitor: Some(tap),
                 hub: Some(c.monitor.clone()),
+                preview: self.preview.subscribe(),
             },
             health,
             Some(output),

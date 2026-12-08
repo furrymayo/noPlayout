@@ -54,17 +54,22 @@ pub enum PreviewState {
     Ok,
     /// The standby is off (`NOPLAYOUT_STANDBY=0`): there is no preview on this channel.
     Unavailable,
+    /// Same unavailable wire state, with the additive D-056 reason.
+    UnavailableOff,
 }
 
 impl PreviewState {
     /// The text frame a preview client gets: `{"state":"restarting"}` and so on.
     pub fn frame(self) -> String {
+        if self == Self::UnavailableOff {
+            return r#"{"state":"unavailable","reason":"off"}"#.into();
+        }
         format!(
             r#"{{"state":"{}"}}"#,
             match self {
                 PreviewState::Restarting => "restarting",
                 PreviewState::Ok => "ok",
-                PreviewState::Unavailable => "unavailable",
+                PreviewState::Unavailable | PreviewState::UnavailableOff => "unavailable",
             }
         )
     }
@@ -276,7 +281,10 @@ impl Hub {
                 );
                 return false;
             }
-            if *cells.preview_state.borrow() == PreviewState::Unavailable {
+            if matches!(
+                *cells.preview_state.borrow(),
+                PreviewState::Unavailable | PreviewState::UnavailableOff
+            ) {
                 tracing::debug!(channel, "preview frame while the standby is off: dropped");
                 return false;
             }

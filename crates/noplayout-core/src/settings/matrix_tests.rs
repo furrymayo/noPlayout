@@ -1,6 +1,56 @@
 //! PLAN §7 M4 task 1 / E-054. Each case checks the HTTP view, actual running set,
 //! persisted bytes and a NEW actor using the same filesystem, not just an error code.
 use super::api_tests::get;
+
+#[tokio::test]
+async fn preview_setting_put_persists_and_reloads_true_false_and_null() {
+    use super::api_tests::request;
+    let dir = std::env::temp_dir().join(format!("preview-settings-{}", crate::new_token()));
+    let disk = std::sync::Arc::new(super::fs::RealFs);
+    std::fs::create_dir_all(&dir).unwrap();
+    for setting in [
+        serde_json::json!(true),
+        serde_json::json!(false),
+        serde_json::Value::Null,
+    ] {
+        let f = Fake::default();
+        let (h, _) = SettingsStore::open(dir.clone(), disk.clone(), f.clone())
+            .await
+            .unwrap();
+        let old = h.snapshot();
+        let mut doc = value(&old.document);
+        doc["ui"]["previewMonitors"] = setting.clone();
+        let before = f.0.lock().unwrap().applied.len();
+        let (status, _, _) = request(
+            routes(h.clone()),
+            "PUT",
+            "/api/v1/settings",
+            &format!("If-Match: \"{}\"\r\n", old.rev),
+            &doc.to_string(),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            f.0.lock().unwrap().applied.len(),
+            before,
+            "preview preference never plans a channel/output step"
+        );
+        let bytes = std::fs::read(dir.join("settings.json")).unwrap();
+        let persisted: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(persisted["ui"]["previewMonitors"], setting);
+        h.close().await;
+        let (reloaded, _) = SettingsStore::open(dir.clone(), disk.clone(), Fake::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            value(&reloaded.snapshot().document)["ui"]["previewMonitors"],
+            setting
+        );
+        reloaded.close().await;
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(unix)]
 use super::fs::RealFs;
 use super::fs::{FaultFs, Op, SettingsFs};

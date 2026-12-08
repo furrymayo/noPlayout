@@ -39,6 +39,9 @@ pub enum ChannelOperation {
 }
 impl<C: ChannelOps, T: RossTalkOps> SettingsResources for EngineResources<C, T> {
     type Applied = EngineApplied<T::Lease>;
+    fn document_committed(&mut self, doc: &Settings) {
+        self.channels.set_preview_monitors(doc.ui.preview_monitors);
+    }
     fn running(&self) -> RunningResources {
         RunningResources {
             listener: self.http.config(),

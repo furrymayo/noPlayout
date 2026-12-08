@@ -63,6 +63,8 @@ export const starting = {
   ],
   "engine": {
     "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": true,
     "state": "running",
     "uptime_ms": 0,
     "version": "0.0.1"
@@ -204,6 +206,8 @@ export const listening = {
   ],
   "engine": {
     "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": true,
     "state": "running",
     "uptime_ms": 0,
     "version": "0.0.1"
@@ -347,6 +351,8 @@ export const failed = {
   ],
   "engine": {
     "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": true,
     "state": "running",
     "uptime_ms": 0,
     "version": "0.0.1"
@@ -1206,6 +1212,7 @@ export const settings = {
       "newItemTakeId": "nextFreeAfterAbove",
       "newItemsLiveUpdates": true,
       "openLastShow": true,
+      "previewMonitors": null,
       "uiScale": 1.0
     }
   },

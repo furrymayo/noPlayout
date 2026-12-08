@@ -21,6 +21,7 @@ pub mod monitor;
 pub mod outputs;
 pub mod paths;
 pub mod playout;
+pub mod preview_policy;
 pub mod program;
 pub mod recovery;
 pub mod rosstalk;

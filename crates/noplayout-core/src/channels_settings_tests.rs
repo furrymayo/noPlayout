@@ -23,6 +23,65 @@ impl crate::settings::RossTalkOps for Ross {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn committed_preview_preference_reaches_manager_and_failed_save_does_not() {
+    use crate::settings::fs::{FaultFs, Op};
+    use crate::settings::{EngineResources, SettingsMode, SettingsStore};
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    let fs = FaultFs::default();
+    let (http, _router) = crate::http::RebindableServer::new();
+    let ops = ManagerChannelOps::new(r.manager.clone()).await.unwrap();
+    let (handle, _) = SettingsStore::open_in_mode(
+        r.root.clone(),
+        std::sync::Arc::new(fs.clone()),
+        EngineResources::new(http, ops, Ross::default()),
+        SettingsMode::Harness,
+    )
+    .await
+    .unwrap();
+    let state = std::sync::Arc::new(crate::http::ApiState {
+        channels: Some(r.manager.clone()),
+        ..crate::http::ApiState::default()
+    });
+    for value in [Some(false), Some(true), None] {
+        let snapshot = handle.snapshot();
+        let mut doc = snapshot.document.clone();
+        doc.ui.preview_monitors = value;
+        handle
+            .put(snapshot.rev, serde_json::to_value(&doc).unwrap(), false)
+            .await
+            .unwrap();
+        let policy = r.manager.preview_policy();
+        assert_eq!(policy.effective, value.unwrap_or(true));
+        assert_eq!(policy.automatic, value.is_none());
+        let axum::Json(health) =
+            crate::http::api_v1::health(axum::extract::State(state.clone())).await;
+        assert_eq!(
+            health["engine"]["previewMonitorsEffective"],
+            policy.effective
+        );
+        assert_eq!(
+            health["engine"]["previewMonitorsAutomatic"],
+            policy.automatic
+        );
+    }
+    let snapshot = handle.snapshot();
+    let mut doc = snapshot.document.clone();
+    doc.ui.preview_monitors = Some(false);
+    fs.fail(Op::Rename, "settings.json");
+    assert!(
+        handle
+            .put(snapshot.rev, serde_json::to_value(&doc).unwrap(), false)
+            .await
+            .is_err()
+    );
+    assert!(r.manager.preview_policy().effective);
+    assert!(r.manager.preview_policy().automatic);
+    handle.close().await;
+    r.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn settings_actor_adds_channel_and_requires_real_onair_restart_confirmation() {
     use crate::settings::{self, EngineResources, SettingsStore};
     let _fork = crate::FORK_GUARD.read().await;

@@ -34,6 +34,7 @@ export function defaultSettings(): Settings {
       inEditMode: false,
     },
     ui: {
+      previewMonitors: null,
       clock24h: true,
       uiScale: 1,
       openLastShow: true,

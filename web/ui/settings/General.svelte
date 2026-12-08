@@ -1,14 +1,20 @@
 <script lang="ts">
   import type { Settings } from '../lib/types.ts';
   import { settings as W } from '../wording/settings.ts';
+  import { store } from '../lib/store.svelte.ts';
   import Disclosure from './Disclosure.svelte';
   import { UI_SCALES } from './hotkeys-edit.ts';
   let { doc, onedit }: { doc: Settings; onedit: (doc: Settings) => void } = $props();
+  const previews = $derived(doc.ui.previewMonitors === store.settings.document?.ui.previewMonitors
+    ? store.health?.engine.previewMonitorsEffective ?? doc.ui.previewMonitors ?? true
+    : doc.ui.previewMonitors ?? store.health?.engine.previewMonitorsEffective ?? true);
   function ui(patch: Partial<Settings['ui']>) { onedit({ ...doc, ui: { ...doc.ui, ...patch } }); }
 </script>
 <div class="general fields">
   <label><input type="checkbox" checked={doc.ui.openLastShow} onchange={(e) => ui({ openLastShow: e.currentTarget.checked })} />{W.GENERAL_OPEN_LAST_SHOW}</label>
   <label><input type="checkbox" checked={doc.ui.clock24h} onchange={(e) => ui({ clock24h: e.currentTarget.checked })} />{W.GENERAL_CLOCK_24H}</label>
+  <label><input type="checkbox" data-testid="preview-monitors" checked={previews} onchange={(e) => ui({ previewMonitors: e.currentTarget.checked })} />{W.GENERAL_PREVIEW_MONITORS}</label>
+  {#if doc.ui.previewMonitors === null && store.health?.engine.previewMonitorsAutomatic && !store.health.engine.previewMonitorsEffective}<p class="hint">{W.GENERAL_PREVIEW_MONITORS_HINT_AUTO_OFF}</p>{/if}
   <Disclosure label={W.ADVANCED}>
     <div class="fields">
       <label><input type="checkbox" checked={doc.ui.afterTakeSelectNext} onchange={(e) => ui({ afterTakeSelectNext: e.currentTarget.checked })} />{W.GENERAL_AFTER_TAKE}</label>

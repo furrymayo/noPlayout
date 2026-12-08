@@ -139,6 +139,7 @@ export const recovery = {
   // ---- Preview monitor ----------------------------------------------------------------------
   PREVIEW_RESTARTING: '⟳ Preview restarting…',
   PREVIEW_RESTARTING_NOTE: 'Usually a few seconds. Air is not affected; TAKE still works.',
+  PREVIEW_OFF: 'Preview is off. Turn it on in Settings → General.',
   PREVIEW_UNAVAILABLE: 'Preview unavailable',
 
   // ---- Renderer restarting badge (m4-wording: a 202 answer) --------------------------------

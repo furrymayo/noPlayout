@@ -20,6 +20,72 @@ async fn until(secs: u64, mut ok: impl FnMut() -> bool) -> bool {
     ok()
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_switch_closes_and_reopens_only_the_standby_without_restarting_children() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    fs::write(r.root.join("fake-pages"), "").unwrap();
+    r.manager.set_preview_monitors(Some(false));
+    r.manager.add(r.spec("1")).await.unwrap();
+    assert!(
+        until(15, || recovery(&r)
+            .is_some_and(|h| h.standby.state == StandbyState::Ready))
+        .await
+    );
+    assert_eq!(
+        r.monitor.preview_state("1"),
+        Some(PreviewState::UnavailableOff)
+    );
+    assert!(!r.log().iter().any(|v| v["openPreview"] == true));
+    let pids = r
+        .log()
+        .iter()
+        .filter(|v| v.get("role").is_some())
+        .filter_map(|v| v["pid"].as_u64())
+        .collect::<std::collections::BTreeSet<_>>();
+    r.manager.set_preview_monitors(Some(true));
+    assert!(until(10, || r.log().iter().any(|v| v["openPreview"] == true)).await);
+    assert!(
+        until(10, || r.monitor.preview_state("1")
+            == Some(PreviewState::Ok))
+        .await
+    );
+    // Switching from explicit-on to automatic-on must not drop source ownership.
+    r.manager.set_preview_monitors(None);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(r.monitor.preview_state("1"), Some(PreviewState::Ok));
+    r.manager.set_preview_monitors(Some(false));
+    assert!(until(10, || r.log().iter().any(|v| v["closePreview"] == true)).await);
+    assert_eq!(
+        r.monitor.preview_state("1"),
+        Some(PreviewState::UnavailableOff)
+    );
+    assert_eq!(
+        PreviewState::UnavailableOff.frame(),
+        r#"{"state":"unavailable","reason":"off"}"#
+    );
+    let log = r.log();
+    assert!(
+        !renderer_records(&log, "a")
+            .iter()
+            .any(|v| v["openPreview"] == true || v["closePreview"] == true)
+    );
+    assert_eq!(
+        log.iter()
+            .filter(|v| v.get("role").is_some())
+            .filter_map(|v| v["pid"].as_u64())
+            .collect::<std::collections::BTreeSet<_>>(),
+        pids
+    );
+    r.manager.set_preview_monitors(Some(true));
+    assert!(
+        until(10, || r.monitor.preview_state("1")
+            == Some(PreviewState::Ok))
+        .await
+    );
+    r.stop().await;
+}
+
 fn renderer_records<'a>(log: &'a [Value], slot: &str) -> Vec<&'a Value> {
     let pids: Vec<u64> = log
         .iter()
@@ -369,6 +435,7 @@ async fn a_failed_standby_launch_is_reported_failed_until_one_succeeds() {
             renderer_exe: r.root.join("renderer"),
             monitor: None,
             hub: Some(r.monitor.clone()),
+            preview: crate::preview_policy::Policy::default().subscribe(),
         },
         health,
         None,
@@ -432,6 +499,7 @@ async fn no_standby_means_the_preview_is_unavailable_and_health_says_off() {
             renderer_exe: r.root.join("renderer"),
             monitor: None,
             hub: Some(r.monitor.clone()),
+            preview: crate::preview_policy::Policy::default().subscribe(),
         },
         health,
         None,

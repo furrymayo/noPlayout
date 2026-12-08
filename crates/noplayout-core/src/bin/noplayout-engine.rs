@@ -264,18 +264,25 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         // the app, so say so loudly.
         tracing::warn!(%origin, "development origin admitted to the control API ({})", http::ENV_DEV_ORIGIN);
     }
-    let manager = ChannelManager::start(channels::Context {
-        bus: bus.clone(),
-        health: health.clone(),
-        monitor: monitor.clone(),
-        data: data.clone(),
-        run: run_id,
-        port: bound.port(),
-        rings: rings.clone(),
-        mode: noplayout_core::program::drive_mode_from_env(),
-        output_exe: children::default_exe(Kind::Output),
-        renderer_exe: children::default_exe(Kind::Renderer),
-    });
+    // Hold previews closed until recovered settings are successfully applied; this also
+    // prevents a saved explicit-off preference briefly opening previews during channel boot.
+    let preview = noplayout_core::preview_policy::Policy::detect();
+    preview.set(Some(false));
+    let manager = ChannelManager::start_with_preview(
+        channels::Context {
+            bus: bus.clone(),
+            health: health.clone(),
+            monitor: monitor.clone(),
+            data: data.clone(),
+            run: run_id,
+            port: bound.port(),
+            rings: rings.clone(),
+            mode: noplayout_core::program::drive_mode_from_env(),
+            output_exe: children::default_exe(Kind::Output),
+            renderer_exe: children::default_exe(Kind::Renderer),
+        },
+        preview,
+    );
     // The gate lets the app and monitor WebSocket present the launch token from loopback in
     // place of the document's access token (ADR 0115). Health follows the listener's status
     // (ADR 0125 §8).

@@ -37,6 +37,28 @@ beforeEach(() => {
   }) });
 });
 afterEach(() => { if (instance) unmount(instance); resetStore(); resetApi(); resetUi(); });
+it.each([false, true])('General previews follow engine effective=%s and persist a boolean override', async (effective) => {
+  store.health = { engine: { state: 'running', previewMonitorsEffective: effective, previewMonitorsAutomatic: true } } as never;
+  start('general');
+  const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
+  expect(input.checked).toBe(effective);
+  expect(input.closest('details')).toBeNull();
+  expect(document.body.textContent?.includes('Off by default on this computer (8 GB of memory or less) so the program outputs keep their headroom.')).toBe(!effective);
+  input.click(); flushSync();
+  expect(input.checked).toBe(!effective);
+  expect(document.body.textContent).not.toContain('Off by default on this computer');
+  await click('Apply');
+  expect(saved.ui.previewMonitors).toBe(!effective);
+  expect(ui.dialogs).toHaveLength(0);
+  expect(requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
+});
+it('General shows the effective off state even when a saved override says on', () => {
+  saved.ui.previewMonitors = true;
+  store.health = { engine: { state: 'running', previewMonitorsEffective: false, previewMonitorsAutomatic: false } } as never;
+  start('general');
+  expect(document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!.checked).toBe(false);
+  expect(document.body.textContent).not.toContain('Off by default on this computer');
+});
 it('channel format and layers stay editable in Advanced with NDI turned off', async () => {
   start('outputs');
   const card = document.querySelector('[data-testid=outputs-card-1]')!;
