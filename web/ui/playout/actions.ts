@@ -58,8 +58,15 @@ let transportGeneration = -1;
 let transportShow: string | undefined;
 let transportReset = 0;
 const transportEntries = new Set<{ gate: Promise<void>; sent: boolean; release: () => void }>();
+const transportResetListeners = new Set<() => void>();
+/** Retire screen-owned cue/TAKE slots synchronously with every chain reset. */
+export function onTransportReset(listener: () => void): () => void {
+  transportResetListeners.add(listener);
+  return () => { transportResetListeners.delete(listener); };
+}
 export function resetTransport(mode: 'all' | 'preempt' = 'all'): void {
   transportReset++;
+  for (const listener of transportResetListeners) listener();
   transportTail = null;
   for (const entry of transportEntries) {
     // Emergency preemption drops unsent work, but preserves an active dispatch gap.

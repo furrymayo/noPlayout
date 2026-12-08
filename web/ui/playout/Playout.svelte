@@ -48,6 +48,7 @@
 
   // ---- derived state ----
   const doc = $derived(store.document);
+  const showId = $derived(doc?.id);
   const playout = $derived(store.playout);
   const ids = $derived(channelIds(store));
   const name = (id: string) => channelName(id, store);
@@ -131,6 +132,10 @@
       resetLibrary();
       void loadLibrary().catch(() => {});
     });
+  });
+  $effect(() => {
+    void showId;
+    untrack(retireCue);
   });
   const selectionChannel = $derived(selectedId && doc ? doc.items.find((i) => i.id === selectedId)?.target.channelId ?? null : null);
   let followedSelection: ItemId | null | undefined;
@@ -282,9 +287,12 @@
     toast(E.TAKE_NOT_SENT, { tone: 'warn' });
   }
 
-  function clearAllNow() {
+  function retireCue() {
     cancelPendingCue();
     zone = entry.initial();
+  }
+
+  function clearAllNow() {
     // CLEAR ALL supersedes every unsent press, including preparation already in flight.
     // Invalidate their current() guards, keeping any already-dispatched entry's gap.
     act.resetTransport('preempt');
@@ -462,6 +470,7 @@
   }
 
   onMount(() => {
+    const offReset = act.onTransportReset(retireCue);
     const offKey = registerShellAction('key', (resolved) => onKey(resolved));
     const offFocus = registerShellAction('focusRundown', () => rundown?.focus());
     const offRenumber = registerShellAction('renumber', () => (renumber = 'show'));
@@ -472,6 +481,7 @@
     document.addEventListener('focusout', onBlur);
     if (store.engine.origin && !store.playout?.restoreOffer) void fetchOffer();
     return () => {
+      offReset();
       offKey();
       offFocus();
       offRenumber();

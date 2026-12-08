@@ -45,6 +45,8 @@ engine ordering via sequence numbers is deferred. Expired unsent TAKEs need a to
    requests are not cancelled. Deliberately superseded TAKEs do not show a timeout toast.
    The show menu's clear-before-open/new uses the same chain and the same preempt mode; it
    still waits for the actual CLEAR ALL answer and preserves its existing error handling.
+   Playout retires its pending cue, submitted display and queued TAKE slot synchronously on
+   every transport reset, and also when the show id changes; late cue answers cannot revive them.
 
 ## Verification
 

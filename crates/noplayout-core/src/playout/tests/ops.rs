@@ -419,6 +419,74 @@ async fn clear_layer_and_clear_all_cut_at_once_and_leave_the_test_pattern() {
     assert!(rig.handle.clear_all().await.unwrap().actions.is_empty());
 }
 
+// Adopted from review-r3/i6-probes/review_i6_sibling_probe.rs.
+#[tokio::test(flavor = "multi_thread")]
+async fn new_show_during_restart_disposes_the_old_show_preload() {
+    let rig = Rig::start(RigOptions::default()).await;
+    let item = rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    rig.handle.cue(item).await.unwrap();
+    rig.settle().await;
+    assert!(rig.cued("1").await.is_some());
+    rig.gate.stop("1");
+    rig.handle.new_show("Other").await.unwrap();
+    rig.settle().await;
+    assert!(rig.cued("1").await.is_none());
+    rig.gate.stopped.lock().unwrap().remove("1");
+    assert!(rig.cued("1").await.is_none());
+    assert!(
+        rig.handle.snapshot().await.unwrap().channels["1"]
+            .cued
+            .is_none()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clear_all_during_restart_disposes_retained_layers() {
+    let rig = Rig::start(RigOptions::default()).await;
+    let item = rig.add("Matchup", &hash('b'), "1", 2, json!({})).await;
+    rig.handle.cue(item).await.unwrap();
+    rig.handle.take(Selector::Selected).await.unwrap();
+    rig.test_pattern_on("1").await;
+    rig.settle().await;
+    assert!(rig.on_layer("1", 2).await.is_some());
+    let before = rig.page("1").methods().len();
+    rig.gate.stop("1");
+    let out = rig.handle.clear_all().await.unwrap();
+    assert!(out.failed.is_empty());
+    assert_eq!(out.actions.len(), 1, "Dispose only; Stop stays gated");
+    rig.settle().await;
+    assert!(rig.on_layer("1", 2).await.is_none());
+    assert!(rig.layers("1").await.iter().any(|i| i.layer == 999));
+    assert_eq!(&rig.page("1").methods()[before..], &[Method::Dispose]);
+    rig.gate.stopped.lock().unwrap().remove("1");
+    assert!(rig.on_layer("1", 2).await.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cue_elsewhere_during_restart_disposes_the_retained_old_preload() {
+    let rig = Rig::start(RigOptions::default()).await;
+    let item = rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
+    rig.handle.cue(item).await.unwrap();
+    rig.settle().await;
+    assert!(rig.cued("1").await.is_some());
+    rig.gate.stop("1");
+    rig.handle
+        .takeid_cue(
+            rig.take_id(item).await,
+            Some(Target {
+                channel_id: "2".into(),
+                layer: 1,
+            }),
+        )
+        .await
+        .unwrap();
+    rig.settle().await;
+    assert!(rig.cued("1").await.is_none());
+    assert!(rig.cued("2").await.is_some());
+    rig.gate.stopped.lock().unwrap().remove("1");
+    assert!(rig.cued("1").await.is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_reserved_layer_is_refused_for_items_overrides_and_instances() {
     let rig = Rig::start(RigOptions::default()).await;
