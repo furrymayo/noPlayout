@@ -37,12 +37,12 @@ impl FieldKind {
         }
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Choice {
     pub value: String,
     pub label: String,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub kind: FieldKind,
     pub choices: Vec<Choice>,

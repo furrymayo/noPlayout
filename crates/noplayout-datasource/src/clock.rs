@@ -114,6 +114,57 @@ impl Clock {
     }
 }
 
+/// Earliest representable server instant strictly after `now_server_us` when a clock's
+/// linked display changes. No sampling loop: align to the anchor and rounding boundary.
+/// `None` means stopped, expired, saturated, non-clock format, or beyond server i64 time.
+pub fn next_change_server_us(
+    clock: &Clock,
+    direction: ClockDirection,
+    format: crate::format::LinkFormat,
+    now_server_us: i64,
+) -> Option<i64> {
+    use crate::format::LinkFormat;
+    if !clock.running {
+        return None;
+    }
+    let now = now_server_us.max(clock.anchor_server_us);
+    let value = clock.value_us(now);
+    if direction == ClockDirection::Down && value == 0 {
+        return None;
+    }
+    if direction == ClockDirection::Up && value == MAX_US {
+        return None;
+    }
+    let unit = match format {
+        LinkFormat::Mss | LinkFormat::Seconds => 1_000_000,
+        LinkFormat::SecondsTenths | LinkFormat::Tenths => 100_000,
+        LinkFormat::MssTenths => match direction {
+            ClockDirection::Down if value <= 59_900_000 => 100_000,
+            ClockDirection::Up if value < 60_000_000 => 100_000,
+            _ => 1_000_000,
+        },
+        _ => return None,
+    };
+    let delta = match direction {
+        ClockDirection::Down => {
+            let next_value = (value - 1).div_euclid(unit) * unit;
+            let mut delta = value - next_value;
+            if format == LinkFormat::MssTenths && value > 59_900_000 {
+                delta = delta.min(value - 59_900_000);
+            }
+            delta
+        }
+        ClockDirection::Up => {
+            let next_value = (value.div_euclid(unit) + 1) * unit;
+            if next_value > MAX_US {
+                return None;
+            }
+            next_value - value
+        }
+    };
+    i64::try_from(i128::from(now) + delta).ok()
+}
+
 pub fn rounded_units(value_us: i128, direction: ClockDirection, unit_us: i128) -> i128 {
     match direction {
         ClockDirection::Down => -(-value_us).div_euclid(unit_us),
@@ -140,3 +191,7 @@ pub fn decimal_tenths(tenths: i128) -> String {
     let n = tenths.abs();
     format!("{sign}{}.{:01}", n / 10, n % 10)
 }
+
+#[cfg(test)]
+#[path = "clock_boundary_tests.rs"]
+mod boundary_tests;

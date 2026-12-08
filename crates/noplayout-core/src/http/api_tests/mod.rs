@@ -4,6 +4,7 @@
 
 mod events;
 mod gate;
+mod links;
 mod monitor_access;
 mod ograf;
 mod openapi;

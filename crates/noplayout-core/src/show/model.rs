@@ -61,6 +61,16 @@ impl ItemDraft {
     }
 }
 
+/// One field's binding edit, optionally baking its resolved value into typed data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkFieldEdit {
+    pub item_id: Uuid,
+    pub field_key: String,
+    pub link: Option<ItemLink>,
+    pub value: Option<Value>,
+}
+
 /// Wire shape: one object per edit, tagged by `op` (camelCase variant name) with camelCase
 /// fields, e.g. `{"op":"renameItem","itemId":"…","name":"Scorebug"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -137,6 +147,17 @@ pub enum Edit {
             deserialize_with = "present_value"
         )]
         value: Option<Value>,
+    },
+    /// Actor-internal transaction; HTTP uses the validated frozen link routes.
+    #[serde(skip)]
+    SetLinkedFields {
+        fields: Vec<LinkFieldEdit>,
+    },
+    /// Actor-internal transaction; HTTP uses the validated frozen hidden-action route.
+    #[serde(skip)]
+    SetHiddenActions {
+        item_id: Uuid,
+        actions: Vec<String>,
     },
     SetLiveUpdate {
         item_id: Uuid,
@@ -422,7 +443,28 @@ impl Rundown {
         take_id_remap: Vec<(u16, u16)>,
         kind: ChangeKind,
     ) -> Change {
-        let diff = diff_items(&self.document, snapshot);
+        let missing: HashSet<_> = snapshot
+            .items
+            .iter()
+            .filter(|item| {
+                item.links.values().any(|link| {
+                    !self
+                        .document
+                        .variables
+                        .iter()
+                        .any(|v| v.id == link.variable_id)
+                })
+            })
+            .map(|item| item.id)
+            .collect();
+        let snapshot = self.restored_snapshot(snapshot);
+        let mut diff = diff_items(&self.document, &snapshot);
+        diff.affected = snapshot
+            .items
+            .iter()
+            .filter(|item| missing.contains(&item.id) || diff.affected.contains(&item.id))
+            .map(|item| item.id)
+            .collect();
         Change {
             revision: self.revision + 1,
             kind,
@@ -440,13 +482,45 @@ impl Rundown {
         kind: ChangeKind,
     ) -> Change {
         let change = self.restore_change(&snapshot, take_id_remap, kind);
-        let mut snapshot = std::sync::Arc::unwrap_or_clone(snapshot);
-        snapshot.on_air = self.document.on_air.take();
-        snapshot.variables = std::mem::take(&mut self.document.variables);
-        self.document = snapshot;
+        self.document = self.restored_snapshot(&snapshot);
         self.revision = change.revision;
         self.reindex();
         change
+    }
+    /// Variables aren't historical. A snapshot may name a variable deleted since it was
+    /// recorded; restore its field as today's typed value instead of an invalid binding.
+    fn restored_snapshot(&self, snapshot: &Show) -> Show {
+        let mut restored = snapshot.clone();
+        restored.variables = self.document.variables.clone();
+        restored.on_air = self.document.on_air.clone();
+        let ids: HashSet<_> = restored.variables.iter().map(|v| v.id).collect();
+        for saved in &mut restored.items {
+            let missing: Vec<_> = saved
+                .links
+                .iter()
+                .filter(|(_, link)| !ids.contains(&link.variable_id))
+                .map(|(key, _)| key.clone())
+                .collect();
+            if missing.is_empty() {
+                continue;
+            }
+            let current = self.document.items.iter().find(|i| i.id == saved.id);
+            let saved = Arc::make_mut(saved);
+            for key in missing {
+                saved.links.remove(&key);
+                if let Some(current) = current {
+                    match current.data.get(&key) {
+                        Some(value) => {
+                            saved.data.insert(key, value.clone());
+                        }
+                        None => {
+                            saved.data.remove(&key);
+                        }
+                    }
+                }
+            }
+        }
+        restored
     }
     /// Store an opaque file field supplied by the playout service, without executing or
     /// journalling anything. Subsequent undo/redo must not resurrect stale on-air data.
@@ -511,7 +585,7 @@ impl Rundown {
             }
             Edit::Duplicate { item_id } => {
                 let i = item_index(&candidate, item_id)?;
-                // TODO(S1-links): verify link/hidden-action copy semantics here (STATUS.md).
+                // Duplicate retains bindings and presentation settings unchanged (ADR 0174).
                 let mut item = (*candidate.items[i]).clone();
                 item.id = Uuid::now_v7();
                 item.take_id = Allocator::new(&candidate.items)
@@ -521,7 +595,16 @@ impl Rundown {
                 candidate.items.insert(i + 1, Arc::new(item));
             }
             Edit::Paste { items, position } | Edit::Import { items, position } => {
-                // TODO(S1-links): define cross-show link copies and preserve hidden actions (STATUS.md).
+                // Paste/import preserve hidden actions, but only destination-show bindings.
+                let variables: HashSet<_> = candidate.variables.iter().map(|v| v.id).collect();
+                let items: Vec<_> = items
+                    .into_iter()
+                    .map(|mut item| {
+                        item.links
+                            .retain(|_, link| variables.contains(&link.variable_id));
+                        item
+                    })
+                    .collect();
                 let index = insertion_index(&candidate, position)?;
                 let mut allocator = Allocator::new(&candidate.items);
                 let mut keep = Vec::with_capacity(items.len());
@@ -663,6 +746,27 @@ impl Rundown {
                         item.data.remove(&field);
                     }
                 }
+            }
+            Edit::SetLinkedFields { fields } => {
+                for field in fields {
+                    let index = item_index(&candidate, field.item_id)?;
+                    let item = edit_item(&mut candidate, index);
+                    if let Some(value) = field.value {
+                        item.data.insert(field.field_key.clone(), value);
+                    }
+                    match field.link {
+                        Some(link) => {
+                            item.links.insert(field.field_key, link);
+                        }
+                        None => {
+                            item.links.remove(&field.field_key);
+                        }
+                    }
+                }
+            }
+            Edit::SetHiddenActions { item_id, actions } => {
+                let index = item_index(&candidate, item_id)?;
+                edit_item(&mut candidate, index).hidden_actions = actions;
             }
             Edit::SetLiveUpdate {
                 item_id,

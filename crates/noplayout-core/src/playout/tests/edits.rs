@@ -317,11 +317,11 @@ async fn undo_is_refused_when_it_would_remove_or_retarget_an_on_air_item() {
     tokio::time::sleep(LIVE_UPDATE_DEBOUNCE * 3).await;
     rig.settle().await;
     let actions = rig.page("1").state().actions.clone();
-    let update = actions
-        .iter()
-        .rfind(|a| a.method == Method::UpdateAction)
-        .unwrap();
-    assert_eq!(update.params["data"], json!({"homeScore": 0}));
+    assert!(
+        actions.iter().all(|a| a.method != Method::UpdateAction),
+        "S1 gate drops the edit/undo burst: the on-air value is already 0"
+    );
+    assert_eq!(rig.page("1").instance_on(1).unwrap().data["homeScore"], 0);
     // Redo the data edit, undo it again, and the next undo is the retarget: refused again.
     rig.handle.redo().await.unwrap();
     rig.handle.undo().await.unwrap();

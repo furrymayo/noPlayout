@@ -259,7 +259,7 @@ async fn variables_every_route_round_trip_and_plain_refusals() {
     bad.problem(400, "The request body isn't valid JSON.");
 }
 #[tokio::test(flavor = "multi_thread")]
-async fn linked_delete_and_frozen_item_routes_are_501_without_changing_document() {
+async fn linked_variable_type_change_is_refused_and_delete_unlinks_it() {
     let h = HttpRig::start().await;
     let v = h
         .post(
@@ -294,12 +294,6 @@ async fn linked_delete_and_frozen_item_routes_are_501_without_changing_document(
         .join(format!("{}{}", show.id, crate::playout::SHOW_SUFFIX));
     std::fs::write(path, serde_json::to_vec(&show).unwrap()).unwrap();
     h.rig.handle.open_show(show.id).await.unwrap();
-    h.req("DELETE", "/api/v1/variables/score", None)
-        .await
-        .problem(
-            501,
-            "Deleting a linked variable arrives with linked fields.",
-        );
     h.req(
         "PATCH",
         "/api/v1/variables/score",
@@ -307,29 +301,17 @@ async fn linked_delete_and_frozen_item_routes_are_501_without_changing_document(
     )
     .await
     .problem(422, "Make a new variable instead");
-    let before = h.rig.handle.document().await.unwrap();
-    for (method, suffix, body) in [
-        (
-            "PUT",
-            "links/score",
-            Some(json!({"variableId":v.body["id"]})),
-        ),
-        ("DELETE", "links/score", None),
-        (
-            "PUT",
-            "hidden-actions",
-            Some(json!({"actionIds":["addPoints"]})),
-        ),
-    ] {
-        h.req(
-            method,
-            &format!("/api/v1/rundown/items/{item}/{suffix}"),
-            body,
-        )
-        .await
-        .problem(501, "Not implemented until linked fields (S1-links)");
-    }
-    assert_eq!(h.rig.handle.document().await.unwrap(), before);
+    let deleted = h.req("DELETE", "/api/v1/variables/score", None).await;
+    assert_eq!(deleted.status, 200);
+    assert_eq!(
+        deleted.body,
+        json!({"id":v.body["id"],"unlinked":[{"itemId":item,"fieldKey":"score"}]})
+    );
+    assert!(
+        h.rig.handle.document().await.unwrap().items[0]
+            .links
+            .is_empty()
+    );
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn variable_responses_validate_against_their_openapi_schema() {

@@ -388,32 +388,7 @@ async fn variable_samples() -> Vec<(&'static str, &'static str, Value)> {
         assert_eq!(r.status, status, "{name}");
         samples.push((name, ty, r.body));
     }
-    let item = "00000000-0000-7000-8000-000000000001";
-    for (name, method, suffix, body) in [
-        (
-            "link501",
-            "PUT",
-            "links/score",
-            Some(json!({"variableId":leader})),
-        ),
-        ("unlink501", "DELETE", "links/score", None),
-        (
-            "hiddenActions501",
-            "PUT",
-            "hidden-actions",
-            Some(json!({"actionIds":["add"]})),
-        ),
-    ] {
-        let r = h
-            .req(
-                method,
-                &format!("/api/v1/rundown/items/{item}/{suffix}"),
-                body,
-            )
-            .await;
-        assert_eq!(r.status, 501);
-        samples.push((name, "ApiProblem", r.body));
-    }
+    samples.extend(super::links::samples().await);
     // No 409 fixture: an actor always has an open (at least Untitled) show; there is no close.
     samples
 }

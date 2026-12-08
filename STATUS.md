@@ -7,10 +7,21 @@
 **S1-store (t_a3361889, `s1/store`, D-060 order exception):** variable model/clock/formats,
 show schema v2 migration, actor ownership/zero scheduling/autosave, HTTP/events and frozen
 Rust/OpenAPI/TypeScript contracts are implemented for review (ADRs 0171–0173). Variable changes
-do not change the rundown revision/history. `TODO(S1-links)` link resolution, linked-variable
-delete conversion and hidden-action behavior remain deferred; the item routes explicitly return
-501. `TODO(S1-ui)` rev 5 screens remain deferred. Final-head gate evidence is in the worker
-handoff, not a claim of integration or live broadcast acceptance.
+do not change the rundown revision/history. `TODO(S1-ui)` rev 5 screens remain deferred.
+
+**S1-links (t_3c01c394, `s1/links`, ADR 0174, implemented for review):** pure effective-data resolution,
+cached scalar schema facts, exact display-boundary arithmetic, cue/TAKE/live-send resolution,
+Health warnings, one shared per-item 50 ms gate, variable/reset-all/clock pushes and frozen
+pending/discard behavior are implemented. Cue sameness compares definitions, not clock samples;
+S1 previews get no live pushes. Atomic typing sets linked variables; binding/unlink/hidden-action
+edits are undoable, and linked-variable deletion converts bindings in one edit, with safe
+missing-variable history and cross-show copy rules. K-path/cold restore enqueue current linked
+data without changing the on-air journal,
+checkpoints or recovery thresholds. The item routes and linked deletion replace the frozen 501s;
+request/response shapes stay unchanged. The Basketball S1 preset, real manifest checks, structural
+RED→GREEN, HTTP refusal/latency/coalescer and real-actor recovery/OUT/TAKE tests are included.
+`TODO(S1-ui)` screens, independent review, integration and real CEF/NDI mini acceptance remain
+separate; local gate evidence is in the card handoff, not a claim of broadcast acceptance.
 
 **M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
 are integrated with main's timing/harness resolutions retained. The shared keyboard/click

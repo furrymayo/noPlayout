@@ -3096,7 +3096,6 @@
     },
     "/api/v1/rundown/items/{itemId}/hidden-actions": {
       "put": {
-        "description": "Not implemented until linked fields (S1-links)",
         "operationId": "item_hidden_actions",
         "parameters": [
           {
@@ -3129,7 +3128,34 @@
               }
             }
           },
-          "501": {
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3146,7 +3172,7 @@
     },
     "/api/v1/rundown/items/{itemId}/links/{fieldKey}": {
       "delete": {
-        "description": "Not implemented until linked fields (S1-links). fieldKey is a percent-encoded top-level schema key, decoded exactly once as UTF-8; encode slash as %2F and percent as %25. No dotted or JSON-pointer traversal. Unlink keeps the resolved value typed.",
+        "description": "fieldKey is a percent-encoded top-level schema key, decoded exactly once as UTF-8; encode slash as %2F and percent as %25. No dotted or JSON-pointer traversal. Unlink keeps the resolved value typed.",
         "operationId": "item_link_delete",
         "parameters": [
           {
@@ -3177,7 +3203,16 @@
               }
             }
           },
-          "501": {
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3192,7 +3227,7 @@
         ]
       },
       "put": {
-        "description": "Not implemented until linked fields (S1-links). fieldKey is a percent-encoded top-level schema key; decode exactly once as UTF-8. Encode reserved characters, including slash and percent, as %2F and %25. No dotted or JSON-pointer traversal.",
+        "description": "fieldKey is a percent-encoded top-level schema key; decode exactly once as UTF-8. Encode reserved characters, including slash and percent, as %2F and %25. No dotted or JSON-pointer traversal.",
         "operationId": "item_link_put",
         "parameters": [
           {
@@ -3233,7 +3268,34 @@
               }
             }
           },
-          "501": {
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4667,16 +4729,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiProblem"
-                }
-              }
-            },
-            "description": "Deleting a linked variable arrives with linked fields."
           }
         },
         "tags": [

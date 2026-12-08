@@ -11,6 +11,7 @@
 //! snapshot), `restore` (the cold-start offer), `actor` (the state machine).
 
 mod actor;
+mod effective;
 mod error;
 mod events;
 mod files;

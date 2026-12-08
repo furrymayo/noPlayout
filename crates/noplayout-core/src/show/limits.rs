@@ -98,6 +98,19 @@ pub fn check_edit(show: &Show, edit: &Edit) -> Result<(), LimitError> {
                 });
             }
         }
+        Edit::SetLinkedFields { fields } => {
+            let mut candidate = show.clone();
+            for field in fields {
+                if let Some(item) = candidate.items.iter_mut().find(|i| i.id == field.item_id)
+                    && let Some(value) = &field.value
+                {
+                    std::sync::Arc::make_mut(item)
+                        .data
+                        .insert(field.field_key.clone(), value.clone());
+                }
+            }
+            check(&candidate)?;
+        }
         Edit::PatchData {
             item_id,
             field,
