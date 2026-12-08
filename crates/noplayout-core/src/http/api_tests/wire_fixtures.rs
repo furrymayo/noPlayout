@@ -20,7 +20,14 @@ fn normalize(value: &mut Value, ids: &mut BTreeMap<String, String>) {
                     *v = json!("00000000000000000000000000000000");
                 } else if matches!(
                     key.as_str(),
-                    "pid" | "uptime_ms" | "importedAtUtcMs" | "modifiedUtcMs"
+                    "pid"
+                        | "uptime_ms"
+                        | "importedAtUtcMs"
+                        | "modifiedUtcMs"
+                        | "utcUs"
+                        | "anchorServerUs"
+                        | "anchorUtcMs"
+                        | "us"
                 ) && v.is_number()
                 {
                     *v = json!(0);
@@ -235,6 +242,9 @@ async fn openapi_wire_fixtures_match_real_handlers() {
         })
         .unwrap(),
     );
+    for (name, ty, body) in variable_samples().await {
+        add(name, ty, body);
+    }
     let literals = format!("{}\n", literals.trim_end());
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../web/ui/lib/__fixtures__/engine-wire.ts");
@@ -252,4 +262,158 @@ async fn openapi_wire_fixtures_match_real_handlers() {
             "wire fixture stale at {first_difference:?}: NOPLAYOUT_WRITE_WIRE=1 cargo test -p noplayout-core openapi_wire_fixtures"
         );
     }
+}
+
+/// A separate quiet show, with no renderer activity. Sample stop after set-to-zero so
+/// frozen values are deterministic, not a measurement of this machine's request latency.
+async fn variable_samples() -> Vec<(&'static str, &'static str, Value)> {
+    let h = HttpRig::start().await;
+    saved(&h).await;
+    let mut samples = Vec::new();
+    for (name, draft) in [
+        (
+            "variableCreate",
+            json!({"name":"Score","type":"number","start":0,"max":999}),
+        ),
+        (
+            "variableText",
+            json!({"name":"Period","type":"text","start":"1ST"}),
+        ),
+        (
+            "variableYesNo",
+            json!({"name":"Visible","type":"yesNo","start":true}),
+        ),
+        (
+            "variableClock",
+            json!({"name":"Game","type":"clock","direction":"down","resetValuesMs":[300000],"tenthsUnderMinute":false}),
+        ),
+    ] {
+        let r = h.post("/api/v1/variables", Some(draft)).await;
+        assert_eq!(r.status, 201);
+        samples.push((name, "VariableView", r.body));
+    }
+    let leader = samples[3].2["id"].clone();
+    let follower=h.post("/api/v1/variables",Some(json!({"name":"Shot","type":"clock","direction":"down","resetValuesMs":[120000],"tenthsUnderMinute":false,"follows":leader}))).await;
+    assert_eq!(follower.status, 201);
+    samples.push(("variableFollower", "VariableView", follower.body));
+    let r = h.post("/api/v1/variables/game/start", None).await;
+    assert_eq!(r.status, 200);
+    samples.push(("variableStart", "VariableView", r.body));
+    let r = h.get("/api/v1/variables").await;
+    assert_eq!(r.status, 200);
+    samples.push(("variables", "VariablesResponse", r.body));
+    for (name, ty, method, path, body, status) in [
+        (
+            "variablePatch",
+            "VariableView",
+            "PATCH",
+            "/api/v1/variables/score",
+            Some(json!({"name":"Home score"})),
+            200,
+        ),
+        (
+            "variableSet",
+            "VariableView",
+            "POST",
+            "/api/v1/variables/score/set",
+            Some(json!({"value":998})),
+            200,
+        ),
+        (
+            "variableAdd",
+            "VariableAdded",
+            "POST",
+            "/api/v1/variables/score/add",
+            Some(json!({"by":3})),
+            200,
+        ),
+        (
+            "variableClockSet",
+            "VariableView",
+            "POST",
+            "/api/v1/variables/game/set",
+            Some(json!({"value":{"ms":0}})),
+            200,
+        ),
+        (
+            "variableStop",
+            "VariableView",
+            "POST",
+            "/api/v1/variables/game/stop",
+            None,
+            200,
+        ),
+        (
+            "variableReset",
+            "VariableView",
+            "POST",
+            "/api/v1/variables/game/reset",
+            Some(json!({"to":0})),
+            200,
+        ),
+        (
+            "variablesResetAll",
+            "VariablesResponse",
+            "POST",
+            "/api/v1/variables/reset-all",
+            None,
+            200,
+        ),
+        (
+            "variable422",
+            "ApiProblem",
+            "POST",
+            "/api/v1/variables/score/set",
+            Some(json!({"value":1000})),
+            422,
+        ),
+        (
+            "variableDelete",
+            "VariableDeleted",
+            "DELETE",
+            "/api/v1/variables/score",
+            None,
+            200,
+        ),
+        (
+            "variable404",
+            "ApiProblem",
+            "POST",
+            "/api/v1/variables/score/add",
+            Some(json!({"by":1})),
+            404,
+        ),
+    ] {
+        let r = h.req(method, path, body).await;
+        assert_eq!(r.status, status, "{name}");
+        samples.push((name, ty, r.body));
+    }
+    let item = "00000000-0000-7000-8000-000000000001";
+    for (name, method, suffix, body) in [
+        (
+            "link501",
+            "PUT",
+            "links/score",
+            Some(json!({"variableId":leader})),
+        ),
+        ("unlink501", "DELETE", "links/score", None),
+        (
+            "hiddenActions501",
+            "PUT",
+            "hidden-actions",
+            Some(json!({"actionIds":["add"]})),
+        ),
+    ] {
+        let r = h
+            .req(
+                method,
+                &format!("/api/v1/rundown/items/{item}/{suffix}"),
+                body,
+            )
+            .await;
+        assert_eq!(r.status, 501);
+        samples.push((name, "ApiProblem", r.body));
+    }
+    // No 409 fixture: an actor always has an open (at least Untitled) show; there is no close.
+    samples
 }

@@ -14,7 +14,7 @@ import { forget, manifests } from './manifests.svelte.ts';
 const item = (over: Partial<RundownItem> = {}): RundownItem => ({
   id: 'item-10', takeId: 10, name: 'Scorebug', groupId: null,
   graphic: { id: 'g1', versionHash: 'h' }, data: { score: 0, name: 'Home' },
-  target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: [], ...over,
+  target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [], ...over,
 });
 const manifest: OgrafManifest = {
   id: 'scorebug', name: 'Scorebug',
@@ -25,9 +25,9 @@ let instance: ReturnType<typeof mount> | null = null;
 let requests: { url: string; body: unknown; method: string }[] = [];
 function seed(onAir = false, frozen = false) {
   store.settings.document = { channels: [{ id: '1', name: 'Main' }] } as never;
-  store.document = { schemaVersion: 1, id: 'show', name: 'Show', groups: [], items: [item({ liveUpdate: !frozen })], dataSources: [], takeIdKeys: [] };
+  store.document = { schemaVersion: 2, variables: [], id: 'show', name: 'Show', groups: [], items: [item({ liveUpdate: !frozen })], dataSources: [], takeIdKeys: [] };
   store.playout = {
-    rev: 1, show: { id: 'show', name: 'Show', revision: 1 }, selected: 'item-10',
+    rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 'show', name: 'Show', revision: 1 }, selected: 'item-10',
     tally: [{ itemId: 'item-10', takeId: 10, name: 'Scorebug', onAir: onAir ? [{ channel: '1', layer: 1 }] : [], cued: ['1'] }],
     channels: { '1': { renderer: 'active', onAir: [] } }, pending: frozen ? { 'item-10': ['score', 'name'] } : {}, autosave: { state: 'saved' },
   };

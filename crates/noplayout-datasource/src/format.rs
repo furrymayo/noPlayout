@@ -189,7 +189,7 @@ pub fn parse_clock(input: &Value) -> Result<i64, ParseError> {
     }
     if let Some(n) = input.as_number() {
         // Parsing the decimal representation avoids binary floating-point drift at .001.
-        return parse_seconds(&n.to_string(), 3);
+        return numeric_seconds_ms(&n.to_string());
     }
     let s = input.as_str().ok_or(TIME)?.trim();
     if let Some((minutes, seconds)) = s.split_once(':') {
@@ -216,6 +216,35 @@ pub fn parse_clock(input: &Value) -> Result<i64, ParseError> {
     } else {
         parse_seconds(s, 1)
     }
+}
+// JSON numbers may use exponents or finer-than-ms precision. Convert the decimal spelling
+// exactly, truncating toward zero to the whole-ms wire unit without an f64 multiply.
+fn numeric_seconds_ms(s: &str) -> Result<i64, ParseError> {
+    let (negative, s) = s.strip_prefix('-').map_or((false, s), |s| (true, s));
+    let (mantissa, exponent) = s
+        .split_once(['e', 'E'])
+        .map_or((s, Ok(0)), |(m, e)| (m, e.parse::<i32>()));
+    let exponent = exponent.map_err(|_| TIME)?;
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let digits = digits.trim_start_matches('0');
+    if digits.is_empty() {
+        return Ok(0);
+    }
+    let scale = exponent - i32::try_from(fraction.len()).map_err(|_| TIME)? + 3;
+    let ms = if scale >= 0 {
+        if digits.len() + scale as usize > 19 {
+            return Err(TIME);
+        }
+        format!("{digits}{}", "0".repeat(scale as usize))
+    } else {
+        digits[..digits.len().saturating_sub((-scale) as usize)].to_owned()
+    };
+    if ms.is_empty() {
+        return Ok(0);
+    }
+    let n = ms.parse::<i128>().map_err(|_| TIME)?;
+    i64::try_from(if negative { -n } else { n }).map_err(|_| TIME)
 }
 fn parse_seconds(s: &str, fractional_digits: usize) -> Result<i64, ParseError> {
     let (negative, s) = s.strip_prefix('-').map_or((false, s), |s| (true, s));

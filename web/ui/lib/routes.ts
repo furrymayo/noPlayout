@@ -14,6 +14,19 @@ const r = (method: Method, path: string): RouteTemplate => ({ method, path });
 
 /** Routes E serves today (`/api/v1`, settings, output controls, `/ws/events`). */
 export const ROUTES = {
+  variablesGet: r('GET', '/api/v1/variables'),
+  variablesCreate: r('POST', '/api/v1/variables'),
+  variablesUpdate: r('PATCH', '/api/v1/variables/{remoteName}'),
+  variablesDelete: r('DELETE', '/api/v1/variables/{remoteName}'),
+  variablesSet: r('POST', '/api/v1/variables/{remoteName}/set'),
+  variablesAdd: r('POST', '/api/v1/variables/{remoteName}/add'),
+  variablesStart: r('POST', '/api/v1/variables/{remoteName}/start'),
+  variablesStop: r('POST', '/api/v1/variables/{remoteName}/stop'),
+  variablesReset: r('POST', '/api/v1/variables/{remoteName}/reset'),
+  variablesResetAll: r('POST', '/api/v1/variables/reset-all'),
+  itemLinkPut: r('PUT', '/api/v1/rundown/items/{itemId}/links/{fieldKey}'),
+  itemLinkDelete: r('DELETE', '/api/v1/rundown/items/{itemId}/links/{fieldKey}'),
+  itemHiddenActions: r('PUT', '/api/v1/rundown/items/{itemId}/hidden-actions'),
   health: r('GET', '/api/v1/health'),
   diagnostics: r('GET', '/api/v1/diagnostics'),
   playout: r('GET', '/api/v1/playout'),

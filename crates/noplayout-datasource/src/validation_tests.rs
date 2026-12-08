@@ -15,6 +15,20 @@ fn make(input: Value) -> Variable {
 }
 #[test]
 fn every_limit_and_boundary() {
+    for (seconds, ms) in [
+        (json!(1.001), 1001),
+        (json!(42.34567), 42345),
+        (json!(-42.34567), -42345),
+        (json!(1e-7), 0),
+        (json!(1e6), 1_000_000_000),
+    ] {
+        assert_eq!(parse_clock(&seconds).unwrap(), ms);
+    }
+    assert!(parse_clock(&json!(1e30)).is_err());
+    assert!(
+        parse_clock(&json!("42.34")).is_err(),
+        "strings still allow only one fractional digit"
+    );
     let n = make(json!({"name":"N","type":"number","start":0}));
     let t = make(json!({"name":"T","type":"text","start":""}));
     let c = make(json!({"name":"C","type":"clock","direction":"down","resetValuesMs":[0]}));

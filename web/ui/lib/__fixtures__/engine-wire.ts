@@ -1105,14 +1105,22 @@ export const snapshot = {
     }
   },
   "pending": {},
-  "rev": 4,
+  "rev": 5,
   "selected": null,
+  "serverNow": {
+    "mono": {
+      "run": "00000000-0000-7000-8000-000000000006",
+      "us": 0
+    },
+    "utcUs": 0
+  },
   "show": {
     "id": "00000000-0000-7000-8000-000000000001",
     "name": "Untitled show",
     "revision": 1
   },
-  "tally": []
+  "tally": [],
+  "variables": []
 } satisfies Wire.PlayoutSnapshot;
 
 export const rename = {
@@ -1134,8 +1142,9 @@ export const document = {
   "onAir": {
     "journal": "fixture.onair.jsonl"
   },
-  "schemaVersion": 1,
-  "takeIdKeys": []
+  "schemaVersion": 2,
+  "takeIdKeys": [],
+  "variables": []
 } satisfies Wire.Show;
 
 export const settings = {
@@ -1266,7 +1275,7 @@ export const channels = {
         "atEnd": false,
         "generation": 1,
         "graphicName": "Basketball – Scorebug",
-        "instanceId": "00000000-0000-7000-8000-000000000006",
+        "instanceId": "00000000-0000-7000-8000-000000000007",
         "journalLen": 0,
         "label": "API: Basketball – Scorebug",
         "layer": 1,
@@ -1288,7 +1297,7 @@ export const renumberPreview = {
   "assignments": [
     {
       "from": 1,
-      "itemId": "00000000-0000-7000-8000-000000000007",
+      "itemId": "00000000-0000-7000-8000-000000000008",
       "to": 10
     }
   ],
@@ -1308,3 +1317,451 @@ export const clockedDispatch = {
     "k": 5
   }
 } satisfies Wire.ActionResponse['dispatched'];
+
+export const variableCreate = {
+  "display": "0",
+  "id": "00000000-0000-7000-8000-000000000009",
+  "inPlayout": true,
+  "max": 999,
+  "min": null,
+  "name": "Score",
+  "remoteName": "score",
+  "start": 0,
+  "steps": [
+    -1,
+    1,
+    2,
+    3
+  ],
+  "subLabel": null,
+  "type": "number",
+  "value": 0
+} satisfies Wire.VariableView;
+
+export const variableText = {
+  "display": "1ST",
+  "id": "00000000-0000-7000-8000-00000000000a",
+  "inPlayout": true,
+  "name": "Period",
+  "quickValues": [],
+  "remoteName": "period",
+  "start": "1ST",
+  "subLabel": null,
+  "type": "text",
+  "value": "1ST"
+} satisfies Wire.VariableView;
+
+export const variableYesNo = {
+  "display": "Yes",
+  "id": "00000000-0000-7000-8000-00000000000b",
+  "inPlayout": true,
+  "name": "Visible",
+  "remoteName": "visible",
+  "start": true,
+  "subLabel": null,
+  "type": "yesNo",
+  "value": true
+} satisfies Wire.VariableView;
+
+export const variableClock = {
+  "anchorServerUs": null,
+  "direction": "down",
+  "display": "5:00",
+  "follows": null,
+  "id": "00000000-0000-7000-8000-00000000000c",
+  "inPlayout": true,
+  "name": "Game",
+  "remoteName": "game",
+  "resetValuesMs": [
+    300000
+  ],
+  "running": false,
+  "subLabel": null,
+  "tenthsUnderMinute": false,
+  "type": "clock",
+  "valueMs": 300000
+} satisfies Wire.VariableView;
+
+export const variableFollower = {
+  "anchorServerUs": null,
+  "direction": "down",
+  "display": "2:00",
+  "follows": "00000000-0000-7000-8000-00000000000c",
+  "id": "00000000-0000-7000-8000-00000000000d",
+  "inPlayout": true,
+  "name": "Shot",
+  "remoteName": "shot",
+  "resetValuesMs": [
+    120000
+  ],
+  "running": false,
+  "subLabel": null,
+  "tenthsUnderMinute": false,
+  "type": "clock",
+  "valueMs": 120000
+} satisfies Wire.VariableView;
+
+export const variableStart = {
+  "anchorServerUs": 0,
+  "direction": "down",
+  "display": "5:00",
+  "follows": null,
+  "id": "00000000-0000-7000-8000-00000000000c",
+  "inPlayout": true,
+  "name": "Game",
+  "remoteName": "game",
+  "resetValuesMs": [
+    300000
+  ],
+  "running": true,
+  "subLabel": null,
+  "tenthsUnderMinute": false,
+  "type": "clock",
+  "valueMs": 300000
+} satisfies Wire.VariableView;
+
+export const variables = {
+  "rev": 18,
+  "serverNow": {
+    "mono": {
+      "run": "00000000-0000-7000-8000-00000000000e",
+      "us": 0
+    },
+    "utcUs": 0
+  },
+  "variables": [
+    {
+      "display": "0",
+      "id": "00000000-0000-7000-8000-000000000009",
+      "inPlayout": true,
+      "max": 999,
+      "min": null,
+      "name": "Score",
+      "remoteName": "score",
+      "start": 0,
+      "steps": [
+        -1,
+        1,
+        2,
+        3
+      ],
+      "subLabel": null,
+      "type": "number",
+      "value": 0
+    },
+    {
+      "display": "1ST",
+      "id": "00000000-0000-7000-8000-00000000000a",
+      "inPlayout": true,
+      "name": "Period",
+      "quickValues": [],
+      "remoteName": "period",
+      "start": "1ST",
+      "subLabel": null,
+      "type": "text",
+      "value": "1ST"
+    },
+    {
+      "display": "Yes",
+      "id": "00000000-0000-7000-8000-00000000000b",
+      "inPlayout": true,
+      "name": "Visible",
+      "remoteName": "visible",
+      "start": true,
+      "subLabel": null,
+      "type": "yesNo",
+      "value": true
+    },
+    {
+      "anchorServerUs": 0,
+      "direction": "down",
+      "display": "5:00",
+      "follows": null,
+      "id": "00000000-0000-7000-8000-00000000000c",
+      "inPlayout": true,
+      "name": "Game",
+      "remoteName": "game",
+      "resetValuesMs": [
+        300000
+      ],
+      "running": true,
+      "subLabel": null,
+      "tenthsUnderMinute": false,
+      "type": "clock",
+      "valueMs": 300000
+    },
+    {
+      "anchorServerUs": 0,
+      "direction": "down",
+      "display": "2:00",
+      "follows": "00000000-0000-7000-8000-00000000000c",
+      "id": "00000000-0000-7000-8000-00000000000d",
+      "inPlayout": true,
+      "name": "Shot",
+      "remoteName": "shot",
+      "resetValuesMs": [
+        120000
+      ],
+      "running": true,
+      "subLabel": null,
+      "tenthsUnderMinute": false,
+      "type": "clock",
+      "valueMs": 120000
+    }
+  ]
+} satisfies Wire.VariablesResponse;
+
+export const variablePatch = {
+  "display": "0",
+  "id": "00000000-0000-7000-8000-000000000009",
+  "inPlayout": true,
+  "max": 999,
+  "min": null,
+  "name": "Home score",
+  "remoteName": "score",
+  "start": 0,
+  "steps": [
+    -1,
+    1,
+    2,
+    3
+  ],
+  "subLabel": null,
+  "type": "number",
+  "value": 0
+} satisfies Wire.VariableView;
+
+export const variableSet = {
+  "display": "998",
+  "id": "00000000-0000-7000-8000-000000000009",
+  "inPlayout": true,
+  "max": 999,
+  "min": null,
+  "name": "Home score",
+  "remoteName": "score",
+  "start": 0,
+  "steps": [
+    -1,
+    1,
+    2,
+    3
+  ],
+  "subLabel": null,
+  "type": "number",
+  "value": 998
+} satisfies Wire.VariableView;
+
+export const variableAdd = {
+  "clamped": true,
+  "value": 999,
+  "variable": {
+    "display": "999",
+    "id": "00000000-0000-7000-8000-000000000009",
+    "inPlayout": true,
+    "max": 999,
+    "min": null,
+    "name": "Home score",
+    "remoteName": "score",
+    "start": 0,
+    "steps": [
+      -1,
+      1,
+      2,
+      3
+    ],
+    "subLabel": null,
+    "type": "number",
+    "value": 999
+  }
+} satisfies Wire.VariableAdded;
+
+export const variableClockSet = {
+  "anchorServerUs": null,
+  "direction": "down",
+  "display": "0:00",
+  "follows": null,
+  "id": "00000000-0000-7000-8000-00000000000c",
+  "inPlayout": true,
+  "name": "Game",
+  "remoteName": "game",
+  "resetValuesMs": [
+    300000
+  ],
+  "running": false,
+  "subLabel": null,
+  "tenthsUnderMinute": false,
+  "type": "clock",
+  "valueMs": 0
+} satisfies Wire.VariableView;
+
+export const variableStop = {
+  "anchorServerUs": null,
+  "direction": "down",
+  "display": "0:00",
+  "follows": null,
+  "id": "00000000-0000-7000-8000-00000000000c",
+  "inPlayout": true,
+  "name": "Game",
+  "remoteName": "game",
+  "resetValuesMs": [
+    300000
+  ],
+  "running": false,
+  "subLabel": null,
+  "tenthsUnderMinute": false,
+  "type": "clock",
+  "valueMs": 0
+} satisfies Wire.VariableView;
+
+export const variableReset = {
+  "anchorServerUs": null,
+  "direction": "down",
+  "display": "5:00",
+  "follows": null,
+  "id": "00000000-0000-7000-8000-00000000000c",
+  "inPlayout": true,
+  "name": "Game",
+  "remoteName": "game",
+  "resetValuesMs": [
+    300000
+  ],
+  "running": false,
+  "subLabel": null,
+  "tenthsUnderMinute": false,
+  "type": "clock",
+  "valueMs": 300000
+} satisfies Wire.VariableView;
+
+export const variablesResetAll = {
+  "rev": 32,
+  "serverNow": {
+    "mono": {
+      "run": "00000000-0000-7000-8000-00000000000e",
+      "us": 0
+    },
+    "utcUs": 0
+  },
+  "variables": [
+    {
+      "display": "0",
+      "id": "00000000-0000-7000-8000-000000000009",
+      "inPlayout": true,
+      "max": 999,
+      "min": null,
+      "name": "Home score",
+      "remoteName": "score",
+      "start": 0,
+      "steps": [
+        -1,
+        1,
+        2,
+        3
+      ],
+      "subLabel": null,
+      "type": "number",
+      "value": 0
+    },
+    {
+      "display": "1ST",
+      "id": "00000000-0000-7000-8000-00000000000a",
+      "inPlayout": true,
+      "name": "Period",
+      "quickValues": [],
+      "remoteName": "period",
+      "start": "1ST",
+      "subLabel": null,
+      "type": "text",
+      "value": "1ST"
+    },
+    {
+      "display": "Yes",
+      "id": "00000000-0000-7000-8000-00000000000b",
+      "inPlayout": true,
+      "name": "Visible",
+      "remoteName": "visible",
+      "start": true,
+      "subLabel": null,
+      "type": "yesNo",
+      "value": true
+    },
+    {
+      "anchorServerUs": null,
+      "direction": "down",
+      "display": "5:00",
+      "follows": null,
+      "id": "00000000-0000-7000-8000-00000000000c",
+      "inPlayout": true,
+      "name": "Game",
+      "remoteName": "game",
+      "resetValuesMs": [
+        300000
+      ],
+      "running": false,
+      "subLabel": null,
+      "tenthsUnderMinute": false,
+      "type": "clock",
+      "valueMs": 300000
+    },
+    {
+      "anchorServerUs": null,
+      "direction": "down",
+      "display": "2:00",
+      "follows": "00000000-0000-7000-8000-00000000000c",
+      "id": "00000000-0000-7000-8000-00000000000d",
+      "inPlayout": true,
+      "name": "Shot",
+      "remoteName": "shot",
+      "resetValuesMs": [
+        120000
+      ],
+      "running": false,
+      "subLabel": null,
+      "tenthsUnderMinute": false,
+      "type": "clock",
+      "valueMs": 120000
+    }
+  ]
+} satisfies Wire.VariablesResponse;
+
+export const variable422 = {
+  "errors": [
+    {
+      "message": "Highest is 999",
+      "path": "variables[0].value"
+    }
+  ],
+  "kind": "invalid",
+  "status": 422,
+  "title": "Highest is 999",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const variableDelete = {
+  "id": "00000000-0000-7000-8000-000000000009",
+  "unlinked": []
+} satisfies Wire.VariableDeleted;
+
+export const variable404 = {
+  "kind": "notFound",
+  "status": 404,
+  "title": "No variable score in this show.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const link501 = {
+  "status": 501,
+  "title": "Not implemented until linked fields (S1-links)",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const unlink501 = {
+  "status": 501,
+  "title": "Not implemented until linked fields (S1-links)",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const hiddenActions501 = {
+  "status": 501,
+  "title": "Not implemented until linked fields (S1-links)",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;

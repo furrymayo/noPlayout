@@ -19,7 +19,9 @@ pub enum VariableViewData {
     Number {
         start: i64,
         value: i64,
+        #[schema(required = true)]
         min: Option<i64>,
+        #[schema(required = true)]
         max: Option<i64>,
         steps: Vec<i64>,
     },
@@ -39,11 +41,13 @@ pub enum VariableViewData {
         reset_values_ms: Vec<i64>,
         #[serde(rename = "tenthsUnderMinute")]
         tenths_under_minute: bool,
+        #[schema(required = true)]
         follows: Option<Uuid>,
         running: bool,
         #[serde(rename = "valueMs")]
         value_ms: i64,
         #[serde(rename = "anchorServerUs")]
+        #[schema(required = true)]
         anchor_server_us: Option<i64>,
     },
 }
@@ -52,6 +56,7 @@ pub enum VariableViewData {
 pub struct VariableView {
     pub id: Uuid,
     pub name: String,
+    #[schema(required = true)]
     pub sub_label: Option<String>,
     pub remote_name: String,
     pub in_playout: bool,

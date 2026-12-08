@@ -10,8 +10,8 @@ import { resetTransport } from '../actions.ts';
 import Rundown from './Rundown.svelte';
 
 let instance: ReturnType<typeof mount> | null = null;
-const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [], dataSources: [], takeIdKeys: [], items: [
-  { id: 'i', takeId: 12, name: 'Player', groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [] },
+const doc: Show = { schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [], dataSources: [], takeIdKeys: [], items: [
+  { id: 'i', takeId: 12, name: 'Player', groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [] },
 ] };
 const settle = async () => { await new Promise((r) => setTimeout(r, 5)); flushSync(); };
 function show(fetch: typeof globalThis.fetch) {

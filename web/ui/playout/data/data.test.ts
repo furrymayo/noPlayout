@@ -13,11 +13,13 @@ const item = (over: Partial<RundownItem> = {}): RundownItem => ({
   liveUpdate: true,
   mappings: [],
   pinnedActions: [],
+  links: {}, hiddenActions: [],
   ...over,
 });
-const doc = (i: RundownItem): Show => ({ schemaVersion: 1, id: 's', name: 'Show', groups: [], items: [i], dataSources: [], takeIdKeys: [] });
+const doc = (i: RundownItem): Show => ({ schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [], items: [i], dataSources: [], takeIdKeys: [] });
 const snap = (over: Partial<PlayoutSnapshot> = {}): PlayoutSnapshot => ({
   rev: 1,
+  serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [],
   show: { id: 's', name: 'Show', revision: 1 },
   selected: 'a',
   tally: [{ itemId: 'a', takeId: 12, name: 'L3 · #11 Carter', onAir: [], cued: ['1'] }],

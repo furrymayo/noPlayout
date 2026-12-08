@@ -511,6 +511,7 @@ impl Rundown {
             }
             Edit::Duplicate { item_id } => {
                 let i = item_index(&candidate, item_id)?;
+                // TODO(S1-links): verify link/hidden-action copy semantics here (STATUS.md).
                 let mut item = (*candidate.items[i]).clone();
                 item.id = Uuid::now_v7();
                 item.take_id = Allocator::new(&candidate.items)
@@ -520,6 +521,7 @@ impl Rundown {
                 candidate.items.insert(i + 1, Arc::new(item));
             }
             Edit::Paste { items, position } | Edit::Import { items, position } => {
+                // TODO(S1-links): define cross-show link copies and preserve hidden actions (STATUS.md).
                 let index = insertion_index(&candidate, position)?;
                 let mut allocator = Allocator::new(&candidate.items);
                 let mut keep = Vec::with_capacity(items.len());

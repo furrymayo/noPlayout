@@ -21,6 +21,7 @@ function seed() {
   store.settings.document = { channels: [{ id: '1', name: 'Main' }] } as never;
   store.playout = {
     rev: 1,
+    serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [],
     show: { id: 's', name: 'Show', revision: 1 },
     selected: 'item-10',
     tally: [],
@@ -34,8 +35,8 @@ function seed() {
     autosave: { state: 'saved' },
   } as never;
   store.document = {
-    schemaVersion: 1, id: 's', name: 'Show', groups: [], dataSources: [], takeIdKeys: [],
-    items: [{ id: 'item-10', takeId: 10, name: 'Scorebug', groupId: null, graphic: { id: 'g1', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: ['startClock'] }],
+    schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [], dataSources: [], takeIdKeys: [],
+    items: [{ id: 'item-10', takeId: 10, name: 'Scorebug', groupId: null, graphic: { id: 'g1', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: ['startClock'], links: {}, hiddenActions: [] }],
   } as Show;
   manifests.g1 = { state: 'ready', manifest: { id: 'sb', name: 'Scorebug', customActions: [{ id: 'startClock', name: 'Start clock' }] } };
 }

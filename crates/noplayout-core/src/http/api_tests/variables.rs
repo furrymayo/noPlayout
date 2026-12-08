@@ -1,6 +1,77 @@
 //! S1 route round trips, including refusal paths and the frozen S1-links contracts.
 use super::rig::*;
 use serde_json::json;
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+async fn frame(socket: &mut Socket, kind: &str) -> serde_json::Value {
+    use futures_util::StreamExt;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Some(Ok(tokio_tungstenite::tungstenite::Message::Text(text))) =
+            socket.next().await
+        {
+            let frame: serde_json::Value = serde_json::from_str(&text).unwrap();
+            if frame["kind"] == kind {
+                return frame;
+            }
+        }
+        panic!("event socket closed before {kind}");
+    })
+    .await
+    .expect("bounded S1 event")
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn variable_events_snapshot_followers_delete_reset_and_show_switch_use_frozen_shapes() {
+    let h = HttpRig::start().await;
+    let leader = h
+        .post(
+            "/api/v1/variables",
+            Some(
+                json!({"name":"Game","type":"clock","direction":"down","resetValuesMs":[1200000]}),
+            ),
+        )
+        .await;
+    h.post("/api/v1/variables",Some(json!({"name":"Shot","type":"clock","direction":"down","resetValuesMs":[30000],"follows":leader.body["id"]}))).await;
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{}/ws/events", h.addr()))
+        .await
+        .unwrap();
+    let snap = frame(&mut socket, "snapshot").await;
+    assert_eq!(snap["payload"]["variables"].as_array().unwrap().len(), 2);
+    assert!(snap["payload"]["serverNow"]["utcUs"].is_i64());
+    h.post("/api/v1/variables/game/start", None).await;
+    let a = frame(&mut socket, "variableChanged").await;
+    let b = frame(&mut socket, "variableChanged").await;
+    assert_eq!(a["payload"]["id"], leader.body["id"]);
+    assert!(b["rev"].as_u64().unwrap() > a["rev"].as_u64().unwrap());
+    assert_eq!(a["payload"]["serverNow"], b["payload"]["serverNow"]);
+    assert_eq!(
+        a["payload"]["variable"]["anchorServerUs"],
+        b["payload"]["variable"]["anchorServerUs"]
+    );
+    assert_eq!(b["payload"]["variable"]["running"], true);
+    assert!(b["payload"]["variable"].get("anchorUtcMs").is_none());
+    h.post("/api/v1/variables/game/stop", None).await;
+    for _ in 0..2 {
+        let stopped = frame(&mut socket, "variableChanged").await;
+        assert_eq!(stopped["payload"]["variable"]["running"], false);
+    }
+    h.req("DELETE", "/api/v1/variables/game", None).await;
+    let cleared = frame(&mut socket, "variableChanged").await;
+    assert_eq!(
+        cleared["payload"]["variable"]["follows"],
+        serde_json::Value::Null
+    );
+    let deleted = frame(&mut socket, "variableDeleted").await;
+    assert_eq!(
+        deleted["payload"],
+        json!({"id":leader.body["id"],"unlinked":[]})
+    );
+    h.post("/api/v1/variables/reset-all", None).await;
+    let reset = frame(&mut socket, "variables").await;
+    assert_eq!(reset["payload"]["variables"].as_array().unwrap().len(), 1);
+    h.rig.handle.new_show("Next").await.unwrap();
+    let opened = frame(&mut socket, "variables").await;
+    assert_eq!(opened["payload"]["variables"], json!([]));
+}
 impl Reply {
     fn problem(&self, status: u16, title: &str) {
         assert_eq!(self.status, status, "{self:?}");

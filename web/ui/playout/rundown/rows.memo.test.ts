@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import { rundownRows, type Row, type RowsInput } from './derive.ts';
 import type { OnAirEntry } from '../../lib/types.ts';
 const input = (): RowsInput => ({
-  doc: { schemaVersion: 1, id: 'show', name: 'Show', groups: [], items: Array.from({ length: 300 }, (_, i) => ({
-    id: `i${i}`, takeId: i + 1, name: `Item ${i}`, groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: [],
+  doc: { schemaVersion: 2, variables: [], id: 'show', name: 'Show', groups: [], items: Array.from({ length: 300 }, (_, i) => ({
+    id: `i${i}`, takeId: i + 1, name: `Item ${i}`, groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [],
   })), dataSources: [], takeIdKeys: [] },
   tally: [], selected: 'i150', channels: { '1': { renderer: 'active', onAir: [] } }, channelIds: ['1'], channelName: () => 'Main', libraryIds: new Set(['g']), stepCount: () => 2,
 });

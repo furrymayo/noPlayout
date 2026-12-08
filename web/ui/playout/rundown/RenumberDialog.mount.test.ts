@@ -5,8 +5,8 @@ import { configureApi, resetApi } from '../../lib/api.ts';
 import type { Show } from '../../lib/types.ts';
 import { resetUi } from '../../lib/ui.svelte.ts';
 import RenumberDialog from './RenumberDialog.svelte';
-const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [], dataSources: [], takeIdKeys: [], items: [
-  { id: 'i', takeId: 12, name: 'Player', groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [] },
+const doc: Show = { schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [], dataSources: [], takeIdKeys: [], items: [
+  { id: 'i', takeId: 12, name: 'Player', groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [] },
 ] };
 let instance: ReturnType<typeof mount> | null;
 const settle = async () => { await new Promise((r) => setTimeout(r, 0)); flushSync(); };

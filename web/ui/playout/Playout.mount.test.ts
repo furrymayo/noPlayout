@@ -16,11 +16,11 @@ import { keyHooks, resetView, showChannel, view } from './view.svelte.ts';
 
 const item = (id: string, takeId: number, channelId = '1') => ({
   id, takeId, name: id, groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {},
-  target: { channelId, layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [],
+  target: { channelId, layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [],
 });
-const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [],
+const doc: Show = { schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [],
   items: [item('old', 1), item('new', 12, '2')], dataSources: [], takeIdKeys: [] };
-const snapshot = (): PlayoutSnapshot => ({ rev: 1, show: { id: 's', name: 'Show', revision: 1 },
+const snapshot = (): PlayoutSnapshot => ({ rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'Show', revision: 1 },
   selected: 'old', tally: [], channels: { '1': { renderer: 'active', onAir: [] }, '2': { renderer: 'active', onAir: [] } },
   pending: {}, autosave: { state: 'saved' } });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

@@ -8,6 +8,19 @@ use serde_json::json;
 /// PLAN §2.9.2 for M4 (data sources are M4.5) plus the D-032 (b) route and this package's
 /// item/show/restore routes.
 const EXPECTED: &[(&str, &str)] = &[
+    ("get", "/api/v1/variables"),
+    ("post", "/api/v1/variables"),
+    ("patch", "/api/v1/variables/{remoteName}"),
+    ("delete", "/api/v1/variables/{remoteName}"),
+    ("post", "/api/v1/variables/{remoteName}/set"),
+    ("post", "/api/v1/variables/{remoteName}/add"),
+    ("post", "/api/v1/variables/{remoteName}/start"),
+    ("post", "/api/v1/variables/{remoteName}/stop"),
+    ("post", "/api/v1/variables/{remoteName}/reset"),
+    ("post", "/api/v1/variables/reset-all"),
+    ("put", "/api/v1/rundown/items/{itemId}/links/{fieldKey}"),
+    ("delete", "/api/v1/rundown/items/{itemId}/links/{fieldKey}"),
+    ("put", "/api/v1/rundown/items/{itemId}/hidden-actions"),
     ("post", "/api/v1/rundown/take"),
     ("post", "/api/v1/rundown/next-step"),
     ("post", "/api/v1/rundown/take-and-advance"),
