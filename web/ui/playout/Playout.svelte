@@ -22,7 +22,7 @@
   import { flushSelectedData } from './data/flush.ts';
   import * as act from './actions.ts';
   import { draftFor, ensureManifest, library, libraryIds, loadLibrary, resetLibrary, stepCountOf } from './library/library.svelte.ts';
-  import { pickZip, runImport } from './library/import.ts';
+  import { importInProgress, pickZip, runImport } from './library/import.ts';
   import LibraryPicker from './library/LibraryPicker.svelte';
   import RestorePrompt from './RestorePrompt.svelte';
   import { neighbour, positionAfter, rundownRows, takeIdIndex, type Row } from './rundown/derive.ts';
@@ -471,6 +471,7 @@
 
   /** Import from the empty state adds the graphic to the rundown; from the picker it only imports. */
   async function importPackage(addToRundown: boolean) {
+    if (importInProgress()) return;
     const file = await pickZip();
     if (!file) return;
     await runImport(file, {
