@@ -76,11 +76,14 @@ class DriverExcerptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "app.log"
             log.write_text("2026-12-08T01:19:36Z  INFO noplayout_core::x: fine\n"
+                           "\x1b[2m2026-12-08T02:30:49Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mnoplayout_core::supervisor\x1b[0m"
+                           "\x1b[2m:\x1b[0m warm promotion\n"
                            "noplayout-ui: 120 ms key Space: action take (screen playout, target BODY)\n"
                            "noplayout-ui: 121 ms take: not sent (the key is disabled: Nothing cued)\n")
             lines = driver.app_log_excerpt(log)
-        self.assertEqual(len(lines), 2)
-        self.assertIn("the key is disabled", lines[1])
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0], "2026-12-08T02:30:49Z  WARN noplayout_core::supervisor: warm promotion")
+        self.assertIn("the key is disabled", lines[2])
 
 
 class ClockReferenceTests(unittest.TestCase):

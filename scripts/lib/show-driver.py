@@ -774,7 +774,9 @@ def app_log_excerpt(path=None, limit=40):
     if not path:
         return []
     try:
-        lines = Path(path).read_text(errors="replace").splitlines()
+        # The engine's tracing output carries ANSI colour codes (" \x1b[33m WARN\x1b[0m").
+        lines = [re.sub(r"\x1b\[[0-9;]*m", "", x)
+                 for x in Path(path).read_text(errors="replace").splitlines()]
     except OSError:
         return []
     keep = [x for x in lines if ((" WARN " in x or " ERROR " in x) and "noplayout_core::" in x)
