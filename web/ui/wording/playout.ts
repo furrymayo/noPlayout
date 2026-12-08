@@ -87,6 +87,7 @@ export const playout = {
   PICKER_EMPTY: 'No graphics in the library yet.',
   PICKER_IMPORT: 'Import OGraf package',
   PICKER_ADD: 'Add to rundown',
+  ADD_FAILED: (name: string) => `Couldn't add ${name} to the rundown`, // WORDING: Usopp to confirm
   IMPORTED: (name: string) => `Imported ${name}`,
   IMPORTED_ADDED: (name: string, takeId: number) => `Imported ${name} · added as ${takeId}`,
   IMPORT_FAILED_TITLE: "This package can't be used",

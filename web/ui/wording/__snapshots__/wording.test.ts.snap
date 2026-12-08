@@ -15,6 +15,7 @@ exports[`wording > errors 1`] = `
 exports[`wording > playout (U1) 1`] = `
 {
   "ADD": "+ Add",
+  "ADD_FAILED": "Couldn't add {a} to the rundown",
   "CLEAR_ALL": "CLEAR ALL",
   "CLEAR_ALL_SUB": "all layers · cut",
   "CLEAR_LAYER": "CLEAR LAYER",

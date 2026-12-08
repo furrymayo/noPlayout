@@ -437,29 +437,34 @@
 
   /** "Add to rundown": the draft below the selection, cued once the engine answers. */
   async function addGraphic(g: GraphicEntry): Promise<number | null> {
-    await ensureManifest(g.id);
-    const settings = store.settings.document;
-    const channelId = view.channel ?? ids[0] ?? '1';
-    // DECISION(franky): OGraf has no default layer. Use the lowest unused rundown
-    // layer on this channel (1..20), or L1 when all are used; wording inventory notes Usopp.
-    const used = new Set(doc?.items.filter((i) => i.target.channelId === channelId).map((i) => i.target.layer));
-    for (const pending of addingLayers) if (pending.channelId === channelId) used.add(pending.layer);
-    const layer = Array.from({ length: 20 }, (_, i) => i + 1).find((n) => !used.has(n)) ?? 1;
-    const draft = draftFor(g, library.manifests[g.id], {
-      channelId,
-      layer,
-      liveUpdate: settings?.ui.newItemsLiveUpdates ?? true,
-    });
-    const reservation = { channelId, layer };
-    addingLayers.add(reservation);
+    let reservation: { channelId: ChannelId; layer: number } | undefined;
     try {
+      await ensureManifest(g.id);
+      const settings = store.settings.document;
+      const channelId = view.channel ?? ids[0] ?? '1';
+      // DECISION(franky): OGraf has no default layer. Use the lowest unused rundown
+      // layer on this channel (1..20), or L1 when all are used; wording inventory notes Usopp.
+      const used = new Set(doc?.items.filter((i) => i.target.channelId === channelId).map((i) => i.target.layer));
+      for (const pending of addingLayers) if (pending.channelId === channelId) used.add(pending.layer);
+      const layer = Array.from({ length: 20 }, (_, i) => i + 1).find((n) => !used.has(n)) ?? 1;
+      const draft = draftFor(g, library.manifests[g.id], {
+        channelId,
+        layer,
+        liveUpdate: settings?.ui.newItemsLiveUpdates ?? true,
+      });
+      reservation = { channelId, layer };
+      addingLayers.add(reservation);
       const change = await act.edit({ op: 'add', items: [draft], position: addPosition(), rule: settings?.ui.newItemTakeId ?? 'nextFreeAfterAbove' });
       const id = change?.insertedItems[0];
       if (!id) return null;
       void act.sendTransport((dispatched) => act.cueItem(id, dispatched));
       return store.document?.items.find((i) => i.id === id)?.takeId ?? null;
+    } catch (e) {
+      if (e instanceof ApiError) act.report(e);
+      else toast(W.ADD_FAILED(g.name), { tone: 'error', lines: [e instanceof Error ? e.message : String(e)] });
+      return null;
     } finally {
-      addingLayers.delete(reservation);
+      if (reservation) addingLayers.delete(reservation);
     }
   }
 

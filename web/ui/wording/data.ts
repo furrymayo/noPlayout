@@ -39,6 +39,7 @@ export const data = {
     `${name} is on air on ${channel}. The default values go to air at once, and this can't be undone.`,
   RESET_CANCEL: 'Cancel',
   RESET_CONFIRM: 'Reset and send to air',
+  RESET_FAILED: (name: string) => `Couldn't reset ${name} to the graphic's defaults`, // WORDING: Usopp to confirm
 
   // ---- Missing graphic (UI.md §2.5; rev 3 p.11) -------------------------------------------
   MISSING: 'This graphic is no longer in the library.',
