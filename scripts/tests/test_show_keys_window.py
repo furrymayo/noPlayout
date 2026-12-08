@@ -75,12 +75,24 @@ class DiagnosticsTests(unittest.TestCase):
         for enabled in (False, True):
             errors = io.StringIO()
             with self.subTest(enabled=enabled), patch.object(keys, "DIAG_STDERR", enabled), \
-                    patch.object(keys.subprocess, "run", return_value=err("private detail (-1728)")), \
+                    patch.object(keys.subprocess, "run", return_value=err("36:109: execution error: odd (-1700)")), \
                     contextlib.redirect_stderr(errors):
                 with self.assertRaises(keys.OperatorFailure) as failure:
                     keys.apple("ignored")
-            self.assertNotIn("private detail", str(failure.exception))
-            self.assertEqual("private detail (-1728)" in errors.getvalue(), enabled)
+            # The FAIL line carries macOS's own error text, without the script offsets.
+            self.assertIn("(macOS said: odd (-1700))", str(failure.exception))
+            self.assertNotIn("36:109", str(failure.exception))
+            self.assertEqual("36:109: execution error: odd (-1700)" in errors.getvalue(), enabled)
+
+    def test_key_reads_the_frontmost_pid_in_parentheses(self):
+        # Mini keys run 2026-12-07: `whose frontmost is true is not PID` parsed as
+        # `frontmost is (true is not PID)` and failed with -1700 at step 1.
+        sources = []
+        with patch.object(keys, "APP_PID", 4242), patch.object(keys, "apple", side_effect=sources.append):
+            keys.key(text="1")
+        self.assertIn("set frontPid to unix id of (first application process whose frontmost is true)", sources[0])
+        self.assertIn("if frontPid is not 4242 then", sources[0])
+        self.assertNotIn("is true is not", sources[0])
 
     def test_driver_waits_for_the_window_before_step_one(self):
         source = (ROOT / "scripts/lib/show-driver.py").read_text()

@@ -50,6 +50,14 @@ use tokio::sync::mpsc;
 
 /// `NOPLAYOUT_STANDBY=0` turns the warm standby off (cold path only; tests and S7a).
 pub const ENV_STANDBY: &str = "NOPLAYOUT_STANDBY";
+/// `NOPLAYOUT_PREVIEW=0` keeps the standby but never opens its preview browser. A measurement
+/// knob for the 8 GB load question (mini run 2026-12-07); the default (previews on) is unchanged.
+pub const ENV_PREVIEW: &str = "NOPLAYOUT_PREVIEW";
+
+fn preview_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var(ENV_PREVIEW).map_or(true, |v| v != "0"))
+}
 /// The output's one-shot fault (`noplayout-output`'s `fault::ENV`); a respawn never inherits it.
 const ENV_FAULT_INJECT: &str = "NOPLAYOUT_FAULT_INJECT";
 const BEAT_DEADLINE: Duration = Duration::from_millis(500);
@@ -552,7 +560,7 @@ impl Supervisor {
     async fn start_inner(&mut self) -> Result<(), RendererStartError> {
         self.configure_output().await;
         // ADR 0124 §3: no preview until a standby hosts one; none at all without a standby.
-        self.set_preview_state(if self.standby_enabled {
+        self.set_preview_state(if self.standby_enabled && preview_enabled() {
             crate::monitor::PreviewState::Restarting
         } else {
             crate::monitor::PreviewState::Unavailable
@@ -1148,6 +1156,7 @@ impl Supervisor {
             } else if page(s.inc).is_some_and(|p| p.synced_seq.is_some()) {
                 let now = Instant::now();
                 if let Some(s) = &mut self.standby
+                    && preview_enabled()
                     && s.preview.due(now)
                 {
                     // The standby holds the channel's state: open its preview now. The

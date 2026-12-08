@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Stdlib regression tests for the acceptance driver; no engine or keyboard access."""
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 from pathlib import Path
 import sys
@@ -232,11 +234,26 @@ class Tests(unittest.TestCase):
                 return {"ndi": {"runtime": {"state": "ok"}},
                         "channels": [{"ndi": {"senders": [{"name": "NOPLAYOUT Show Main", "state": "sending"}]}},
                                      {"ndi": {"senders": [{"name": "NOPLAYOUT Show Video Board", "state": "waiting"}]}}]}
-        with self.assertRaisesRegex(driver.Failure, "Video Board.*no NDI receiver"):
-            driver.check_ndi(Api(), require=True)
+        with self.assertRaisesRegex(driver.Failure, "Video Board.*no NDI receiver.*New Window"):
+            driver.check_ndi(Api(), require=True, wait=0)
         Api.call = lambda self, *a: {"ndi": {"runtime": {"state": "ok"}},
                                      "channels": [{"ndi": {"senders": [{"name": "a", "state": "sending"}]}}] * 2}
         self.assertEqual(driver.check_ndi(Api(), require=True), "sending on both channels")
+
+    def test_ndi_waits_for_a_second_studio_monitor_window(self):
+        answers = iter(["waiting", "waiting", "sending"])
+
+        class Api:
+            def call(self, *args):
+                state = next(answers)
+                return {"ndi": {"runtime": {"state": "ok"}},
+                        "channels": [{"ndi": {"senders": [{"name": "Main", "state": "sending"}]}},
+                                     {"ndi": {"senders": [{"name": "Video Board", "state": state}]}}]}
+        out = io.StringIO()
+        with patch.object(driver.time, "sleep"), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(driver.check_ndi(Api(), require=True), "sending on both channels")
+        self.assertEqual(out.getvalue().count("WAIT Video Board has no NDI receiver"), 1)
 
 
 if __name__ == "__main__":

@@ -239,7 +239,7 @@ def log(message):
     print(time.strftime("%H:%M:%S ") + message, file=sys.stderr, flush=True)
 
 
-def check_ndi(api, require=False):
+def check_ndi(api, require=False, wait=90):
     health = api.call("GET", "/api/v1/health")
     # The engine's wire value for a found runtime is "ok" (outputs.rs RuntimeState, snake_case).
     runtime = health["ndi"]["runtime"]["state"]
@@ -247,18 +247,35 @@ def check_ndi(api, require=False):
         if require:
             raise Failure(f"NDI runtime is required for the mini acceptance run (engine reports {runtime!r})")
         return "no runtime (monitor-only functional run)"
-    for channel in health["channels"]:
-        senders = channel["ndi"]["senders"]
-        if not senders:
-            raise Failure("NDI sender is not sending on both channels (a channel has no sender)")
-        for s in senders:
-            if s["state"] == "waiting":
-                raise Failure(f"NDI sender is not sending: {s.get('name', 'a sender')} has no NDI receiver; "
-                              "open it in NDI Studio Monitor and run again")
-            if s["state"] != "sending":
-                raise Failure(f"NDI sender is not sending on both channels ({s.get('name', 'a sender')}: "
-                              f"{s['state']})")
-    return "sending on both channels"
+    # A sender reports "sending" only while a receiver is connected. Studio Monitor shows one
+    # source per window, so give the operator time to open the second one; the bar is unchanged.
+    end, told = time.monotonic() + wait, set()
+    while True:
+        waiting = []
+        for channel in health["channels"]:
+            senders = channel["ndi"]["senders"]
+            if not senders:
+                raise Failure("NDI sender is not sending on both channels (a channel has no sender)")
+            for s in senders:
+                if s["state"] == "waiting":
+                    waiting.append(s.get("name", "a sender"))
+                elif s["state"] != "sending":
+                    raise Failure(f"NDI sender is not sending on both channels ({s.get('name', 'a sender')}: "
+                                  f"{s['state']})")
+        if not waiting:
+            return "sending on both channels"
+        log(f"NDI senders without a receiver: {waiting}")
+        if time.monotonic() >= end:
+            raise Failure(f"NDI sender is not sending: {', '.join(waiting)} has no NDI receiver. Studio Monitor "
+                          "shows one source per window: open a second window (File > New Window), pick that "
+                          "source, and run again")
+        for name in waiting:
+            if name not in told:
+                told.add(name)
+                print(f"WAIT {name} has no NDI receiver: in NDI Studio Monitor choose File > New Window and "
+                      f"pick {name} (waiting up to {wait} s)", flush=True)
+        time.sleep(1)
+        health = api.call("GET", "/api/v1/health")
 
 
 def pixel_plan(state, ch, asserted=None):

@@ -64,8 +64,16 @@ def apple(source):
             raise OperatorFailure(ACCESSIBILITY)
         if "focus lost" in p.stderr:
             raise OperatorFailure(LOST_FOCUS)
-        raise OperatorFailure("System Events could not reach the noPlayout window; keep it in front and run again.")
+        raise OperatorFailure("System Events could not reach the noPlayout window; keep it in front and run again. "
+                              f"(macOS said: {macos_error(p.stderr)})")
     return p.stdout.strip()
+
+
+def macos_error(stderr):
+    """The AppleScript error text without the script offsets, for the FAIL line (no paths or keys in it)."""
+    text = stderr.strip().splitlines()[-1] if stderr.strip() else "no error text"
+    text = text.split("execution error:", 1)[-1].strip()
+    return text[:200]
 
 
 def diagnose(line):
@@ -122,8 +130,11 @@ def key(code=None, text=None, modifiers=()):
     if modifiers:
         command += " using {" + ", ".join(m + " down" for m in modifiers) + "}"
     SENT.append(command)
+    # Parenthesised: without them AppleScript reads `whose frontmost is (true is not PID)`
+    # and fails with -1700 (mini keys run 2026-12-07).
     apple('tell application "System Events"\n'
-          f'if unix id of first application process whose frontmost is true is not {APP_PID} then error "focus lost"\n'
+          'set frontPid to unix id of (first application process whose frontmost is true)\n'
+          f'if frontPid is not {APP_PID} then error "focus lost"\n'
           + command + '\nend tell')
 
 

@@ -23,7 +23,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 # Every static kit dependency lives in this manifest. xtask and --check-paths validate it.
 PATHS = [
-    "RUN-SHOW-KEYS.command", "RUN-SHOW-API.command", "SHOW.md", "VERSION",
+    "RUN-SHOW-KEYS.command", "RUN-SHOW-API.command", "RUN-SHOW-API-NO-PREVIEW.command", "SHOW.md", "VERSION",
     "bin/noPlayout.app/Contents/MacOS/noplayout-app", "bin/noplayout-engine", "bin/noplayout-output",
     "bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer", "bin/host/ograf-host.js",
     "scripts/show-api.sh", "scripts/evidence-scan.py", "scripts/lib/show-driver.py",
@@ -54,6 +54,11 @@ class KitFailure(RuntimeError):
 
 def keep_logs_default():
     return os.environ.get("S7A_KEEP_LOGS", "1") == "1"
+
+
+def preview_on():
+    # SHOW_PREVIEW=0 only from RUN-SHOW-API-NO-PREVIEW.command (measurement row; default on).
+    return os.environ.get("SHOW_PREVIEW", "1") != "0"
 
 
 def check_paths(root):
@@ -299,11 +304,14 @@ def main():
     out = ROOT / "results" / f"host-{stamp}-show-{mode}"
     out.mkdir(parents=True, exist_ok=False)
     metadata = {"kit": (ROOT / "VERSION").read_text().strip(), "session": session, "mode": mode,
-                "recalibration": a.recalibrate_references,
+                "recalibration": a.recalibrate_references, "preview": preview_on(),
                 "keepLogs": a.keep_logs, "ndiHumanReview": "pending; record Studio Monitor observations separately"}
     (out / "session.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print("Show results: " + str(out), flush=True)
-    print("Leave noComms running. Watch both NDI sources in Studio Monitor; keep hands off during the keyboard run.", flush=True)
+    if not preview_on():
+        print("Measurement row: the Playout preview monitors are off for this run (default is on).", flush=True)
+    print("Leave noComms running. Watch both NDI sources in Studio Monitor, one window per source "
+          "(File > New Window); keep hands off during the keyboard run.", flush=True)
     with contextlib.ExitStack() as cleanup:
         raw = Path(tempfile.mkdtemp(prefix="noplayout-show-"))
         cleanup.callback(cleanup_profile, raw)
@@ -316,6 +324,9 @@ def main():
         env = {k: v for k, v in os.environ.items() if not k.startswith("NOPLAYOUT_")}
         env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(ROOT / "bin/noplayout-engine"),
                    NOPLAYOUT_BIN=str(ROOT / "bin"), NOPLAYOUT_HOST_DIR=str(ROOT / "bin/host"))
+        if not preview_on():
+            # Measurement row only (RUN-SHOW-API-NO-PREVIEW.command): standby kept, preview browser off.
+            env["NOPLAYOUT_PREVIEW"] = "0"
         api = None
         engine_pid = None
         app = None
