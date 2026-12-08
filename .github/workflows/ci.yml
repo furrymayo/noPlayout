@@ -36,33 +36,38 @@ jobs:
     name: ${{ matrix.lane }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    # PROBE ONLY (t_02fe66b6, never merged): PR #12 head e28fba6 on Windows, preview browser
+    # forced off (NOPLAYOUT_PREVIEW=0, D-056 measurement override) vs default, two of each.
+    env:
+      NOPLAYOUT_PREVIEW: ${{ matrix.preview }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - lane: linux
-            runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            fmt: true
-            self_test: required
-            conformance: required
-          - lane: windows
+          - lane: windows-p0-1
             runner: windows-latest
             target: x86_64-pc-windows-msvc
-            # PLAN §8.1: CEF tests on Windows once S4/R13 prove them; run it, but don't gate on it.
             self_test: informational
             conformance: informational
-          - lane: macos-arm64
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            self_test: required
-            # D-027: starvation on the 3-vCPU runner; the macOS gate is the M2-mini S7a run.
+            preview: "0"
+          - lane: windows-ctl-1
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            self_test: informational
             conformance: informational
-          - lane: macos-x64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-            self_test: required
+            preview: ""
+          - lane: windows-p0-2
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            self_test: informational
             conformance: informational
+            preview: "0"
+          - lane: windows-ctl-2
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            self_test: informational
+            conformance: informational
+            preview: ""
     defaults:
       run:
         shell: bash
