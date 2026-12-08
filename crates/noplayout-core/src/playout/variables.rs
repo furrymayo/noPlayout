@@ -303,6 +303,7 @@ impl Actor {
             return Ok(());
         }
         self.persist_variables()?;
+        self.linked_variable_changes(&ids);
         for id in ids {
             self.emit(
                 EventKind::VariableChanged,
@@ -450,6 +451,13 @@ impl Actor {
             Request::ResetAll(reply) => {
                 self.variables.reset_all(now.utc_us, wall);
                 let result = self.persist_variables().map(|()| {
+                    let ids = self
+                        .variables
+                        .variables()
+                        .iter()
+                        .map(|v| v.id)
+                        .collect::<Vec<_>>();
+                    self.linked_variable_changes(&ids);
                     self.emit_variables();
                     self.variables_response(now)
                 });

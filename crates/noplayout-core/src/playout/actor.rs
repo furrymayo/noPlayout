@@ -5,6 +5,8 @@
 //! truth (§2.14). Show file I/O runs on blocking threads; the autosave write posts its outcome
 //! back as a message.
 
+#[path = "link_runtime.rs"]
+mod link_runtime;
 #[path = "variables.rs"]
 pub(super) mod variables;
 use super::effective::effective_data;
@@ -320,6 +322,7 @@ pub(super) struct Actor {
     show: Rundown,
     time: crate::time::TimeSource,
     variables: noplayout_datasource::VariableStore,
+    links: link_runtime::Runtime,
     show_id: Uuid,
     log: Option<OnAirLog>,
     /// The journal writer thread of the open show; joined by the engine at shutdown.
@@ -376,6 +379,7 @@ impl Actor {
             show: Rundown::new(show).expect("an empty show is valid"),
             time: cfg.time,
             variables: noplayout_datasource::VariableStore::default(),
+            links: link_runtime::Runtime::default(),
             show_id,
             log: None,
             log_thread: None,
@@ -484,7 +488,7 @@ impl Actor {
         for (_, at) in self.live.values() {
             d = min_opt(d, Some(*at));
         }
-        min_opt(d, self.variable_deadline())
+        min_opt(min_opt(d, self.variable_deadline()), self.link_deadline())
     }
 
     async fn tick(&mut self) {
@@ -506,10 +510,13 @@ impl Actor {
             .map(|(id, _)| *id)
             .collect();
         for item in due {
-            if let Some((keys, _)) = self.live.remove(&item) {
-                let _ = self.send_keys(item, &keys).await;
+            if let Some((keys, _)) = self.live.remove(&item)
+                && let Ok(item) = self.item(item)
+            {
+                self.enqueue_keys(&item, keys);
             }
         }
+        self.link_tick().await;
     }
 
     // ---- the mirror (ADR 0123 §13) ----
@@ -526,6 +533,7 @@ impl Actor {
 
     fn sync_layers(&mut self) {
         self.refresh();
+        self.sync_clock_links();
         let layers_changed = std::mem::take(&mut self.layers_changed);
         let present: std::collections::HashSet<(String, String)> = self
             .layers
@@ -1894,6 +1902,7 @@ impl Actor {
                 );
             }
             self.live.remove(&item.id);
+            self.clear_link_keys(item.id);
         }
         self.emit(
             EventKind::Playout,
@@ -2451,6 +2460,8 @@ impl Actor {
                     self.update_on(&ch, inst.layer, Value::Object(data), false)
                         .await?,
                 );
+                // Record each successful dispatch even if a later channel refuses.
+                self.note_link_send(item);
             }
         }
         if !out.is_empty() {
@@ -2638,6 +2649,9 @@ impl Actor {
             .unwrap_or_default();
         let mut data = current.data.clone();
         for k in &keys {
+            if current.links.contains_key(k) {
+                continue;
+            }
             match on_air.get(k) {
                 Some(v) => {
                     data.insert(k.clone(), v.clone());

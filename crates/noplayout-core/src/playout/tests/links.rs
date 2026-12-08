@@ -147,6 +147,172 @@ async fn match_choice_warning_is_in_health_and_keeps_typed_value() {
     assert!(health.to_string().contains("no choice matches"), "{health}");
 }
 
+#[tokio::test]
+async fn variable_push_is_prompt_freeze_is_pending_and_update_now_sends_effective_data() {
+    let (rig, id) = linked_rig().await;
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    rig.handle.variable_add("score", 2).await.unwrap();
+    let returned = std::time::Instant::now();
+    loop {
+        if rig.page("1").instance_on(1).unwrap().data["score"] == 2 {
+            break;
+        }
+        assert!(
+            returned.elapsed() <= std::time::Duration::from_millis(117),
+            "score missed 117 ms"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    rig.handle
+        .edit(Edit::SetLiveUpdate {
+            item_id: id,
+            live_update: false,
+        })
+        .await
+        .unwrap();
+    rig.handle.variable_add("score", 2).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(rig.page("1").instance_on(1).unwrap().data["score"], 2);
+    assert!(rig.handle.snapshot().await.unwrap().pending[&id].contains(&"score".into()));
+    rig.handle.update_now(id).await.unwrap();
+    rig.settle().await;
+    assert_eq!(rig.page("1").instance_on(1).unwrap().data["score"], 4);
+    rig.handle.variable_add("score", 2).await.unwrap();
+    let typed = rig.handle.document().await.unwrap().items[0].data.clone();
+    rig.handle.discard_pending(id).await.unwrap();
+    assert_eq!(rig.handle.document().await.unwrap().items[0].data, typed);
+    assert_eq!(rig.page("1").instance_on(1).unwrap().data["score"], 4);
+    assert!(
+        !rig.handle
+            .snapshot()
+            .await
+            .unwrap()
+            .pending
+            .contains_key(&id)
+    );
+}
+
+#[tokio::test]
+async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
+    use crate::playout::VariableViewData;
+    use noplayout_datasource::clock::{ClockDirection, display};
+    let (rig, id) = linked_rig().await;
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    let clock = rig.handle.variable_start("clock").await.unwrap();
+    let VariableViewData::Clock {
+        value_ms,
+        anchor_server_us: Some(anchor),
+        ..
+    } = clock.data
+    else {
+        panic!("clock anchor")
+    };
+    let began = std::time::Instant::now();
+    while began.elapsed() < std::time::Duration::from_millis(5_200) {
+        rig.handle.variable_add("score", 1).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    rig.settle().await;
+    let actions = rig.page("1").state().actions.clone();
+    let updates: Vec<_> = actions
+        .iter()
+        .filter(|a| a.method == Method::UpdateAction)
+        .collect();
+    // ts comes from the host bus's shared TimeSource at dispatch (UTC-at-start + monotonic
+    // elapsed µs, ADR 0047), not from the fake page's receive time or a synthetic test clock.
+    let gaps: Vec<_> = updates
+        .windows(2)
+        .map(|a| a[1].ts.utc_us - a[0].ts.utc_us)
+        .collect();
+    assert!(
+        gaps.iter().all(|gap| *gap >= 49_000),
+        "min gap: {:?} us",
+        gaps.iter().min()
+    );
+    let clocks: Vec<_> = updates
+        .iter()
+        .filter(|a| a.params["data"].get("clock").is_some())
+        .collect();
+    let span_us = clocks.last().unwrap().ts.utc_us - anchor;
+    let ideal = span_us / 100_000;
+    assert!(
+        (ideal * 8 / 10..=ideal * 12 / 10 + 1).contains(&(clocks.len() as i64)),
+        "{} clock keys vs {ideal} ideal",
+        clocks.len()
+    );
+    for action in &clocks {
+        let value = i128::from(value_ms) * 1000 - i128::from(action.ts.utc_us - anchor);
+        assert!(
+            [-100_000, 0, 100_000]
+                .into_iter()
+                .any(|delta| action.params["data"]["clock"]
+                    == display((value + delta).max(0), ClockDirection::Down, true)),
+            "{} at {}",
+            action.params["data"],
+            action.ts.utc_us
+        );
+    }
+    println!(
+        "gate: {} Updates, {} clock keys / {ideal} ideal, minimum gap {} us",
+        updates.len(),
+        clocks.len(),
+        gaps.iter().min().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn frozen_running_clock_goes_pending_once_and_arms_no_tick_stream() {
+    let (rig, id) = linked_rig().await;
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.handle.variable_start("clock").await.unwrap();
+    let mut events = rig.handle.subscribe();
+    let _ = events.next().await;
+    rig.handle
+        .edit(Edit::SetLiveUpdate {
+            item_id: id,
+            live_update: false,
+        })
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1_200)).await;
+    let mut pending_events = 0;
+    while let Ok(Some(event)) =
+        tokio::time::timeout(std::time::Duration::from_millis(20), events.next()).await
+    {
+        if let Delivery::Event(event) = event
+            && event.kind == EventKind::Playout
+            && event.payload["op"] == "pending"
+            && event.payload["keys"]
+                .as_array()
+                .is_some_and(|keys| keys.contains(&json!("clock")))
+        {
+            pending_events += 1;
+        }
+    }
+    assert_eq!(pending_events, 1);
+    assert!(rig.handle.snapshot().await.unwrap().pending[&id].contains(&"clock".into()));
+    rig.handle.discard_pending(id).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(
+        !rig.handle
+            .snapshot()
+            .await
+            .unwrap()
+            .pending
+            .contains_key(&id)
+    );
+}
+
 /// Conservative source invariant: raw item data cannot enter a send path. Named exceptions
 /// are definition comparison and typed-document editing, never Load/Update builders.
 #[test]
@@ -155,6 +321,7 @@ fn no_other_item_data_builder() {
         ("actor", include_str!("../actor.rs")),
         ("effective", include_str!("../effective.rs")),
         ("variables", include_str!("../variables.rs")),
+        ("link_runtime", include_str!("../link_runtime.rs")),
         ("graphics", include_str!("../graphics.rs")),
         ("restore", include_str!("../restore.rs")),
         ("mod", include_str!("../mod.rs")),
