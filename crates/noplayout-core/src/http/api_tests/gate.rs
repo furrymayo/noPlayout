@@ -2,6 +2,7 @@
 //! is refused, with it admitted; the launch token admits from loopback only; `/ws/events` too.
 
 use super::rig::*;
+use crate::http::rebind::PACKAGED_APP_ORIGIN;
 use axum::body::Body;
 use axum::extract::Request;
 use std::net::{IpAddr, Ipv4Addr};
@@ -261,7 +262,7 @@ async fn cross_origin_posts_are_refused_on_both_listeners_and_the_app_relay_work
         addr,
         "POST",
         "/api/v1/rundown/take",
-        &[bearer, ("origin", "tauri://localhost")],
+        &[bearer, ("origin", PACKAGED_APP_ORIGIN)],
         None,
     )
     .await;
@@ -364,7 +365,7 @@ async fn cors_answers_app_origins_only_and_preflights_before_the_token_check() {
     let addr = listener.local_addr().unwrap();
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
     tokio::spawn(crate::http::serve_router(listener, app, stop.clone()));
-    let tauri = ("origin", "tauri://localhost");
+    let tauri = ("origin", PACKAGED_APP_ORIGIN);
     // Preflight: no token, 204, the allow lists, the origin echoed.
     let r = request(
         addr,
@@ -381,7 +382,7 @@ async fn cors_answers_app_origins_only_and_preflights_before_the_token_check() {
     assert_eq!(r.status, 204, "{r:?}");
     assert_eq!(
         r.header("access-control-allow-origin").as_deref(),
-        Some("tauri://localhost")
+        Some(PACKAGED_APP_ORIGIN)
     );
     assert_eq!(
         r.header("access-control-allow-methods").as_deref(),
@@ -397,7 +398,7 @@ async fn cors_answers_app_origins_only_and_preflights_before_the_token_check() {
     assert_eq!(r.status, 401, "{r:?}");
     assert_eq!(
         r.header("access-control-allow-origin").as_deref(),
-        Some("tauri://localhost")
+        Some(PACKAGED_APP_ORIGIN)
     );
     let r = request(
         addr,
@@ -410,13 +411,24 @@ async fn cors_answers_app_origins_only_and_preflights_before_the_token_check() {
     assert_eq!((r.status, r.raw.as_str()), (200, "posted"), "{r:?}");
     assert_eq!(
         r.header("access-control-allow-origin").as_deref(),
-        Some("tauri://localhost")
+        Some(PACKAGED_APP_ORIGIN)
     );
     assert_eq!(
         r.header("access-control-expose-headers").as_deref(),
         Some("etag, retry-after")
     );
-    for o in ["http://tauri.localhost", "https://tauri.localhost"] {
+    for o in [
+        "tauri://localhost",
+        "tauri://localhost:9999",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+        "http://tauri.localhost:43210",
+    ]
+    .into_iter()
+    .filter(|o| *o != PACKAGED_APP_ORIGIN)
+    {
+        // Only the packaged origin itself (review t_5862947a R2): its other ports, scheme
+        // aliases and the other platform's form get no CORS answer and no preflight.
         let r = request(
             addr,
             "GET",
@@ -425,7 +437,16 @@ async fn cors_answers_app_origins_only_and_preflights_before_the_token_check() {
             None,
         )
         .await;
-        assert_eq!(r.header("access-control-allow-origin").as_deref(), Some(o));
+        assert!(
+            r.header("access-control-allow-origin").is_none(),
+            "{o} {r:?}"
+        );
+        let r = request(addr, "OPTIONS", "/api/v1/x", &[("origin", o)], None).await;
+        assert_ne!(r.status, 204, "{o} {r:?}");
+        assert!(
+            r.header("access-control-allow-origin").is_none(),
+            "{o} {r:?}"
+        );
     }
     // A foreign origin: no CORS header on the answer and no preflight (the gate's own 401).
     let evil = ("origin", "https://evil.example");

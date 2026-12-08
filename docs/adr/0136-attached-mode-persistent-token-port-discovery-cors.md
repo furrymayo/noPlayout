@@ -69,9 +69,13 @@ keep working, and that rotation is an explicit user action.
    The token stays in the app's own webview IPC; never in logs, HTTP Health or diagnostics.
 5. **CORS and the development origin (GAP-E10, common-ui §2–3).** The gate's cross-origin rule
    (ADR 0125 §8) and the CORS answers share one allow-list, `http/rebind.rs::app_origin`: the
-   Tauri webview (`tauri://localhost`, `http(s)://tauri.localhost`) plus `NOPLAYOUT_DEV_ORIGIN`
+   packaged Tauri webview's exact origin (`PACKAGED_APP_ORIGIN`: `tauri://localhost` on macOS
+   and Linux, `http://tauri.localhost` on Windows; no other port or scheme alias, review
+   t_5862947a R2) plus `NOPLAYOUT_DEV_ORIGIN`
    when set (one exact origin, read once at start, logged at warn, never set by the kit or the
-   app). For those origins: `OPTIONS` answers 204 with `Allow-Methods: GET, POST, PUT, PATCH,
+   app). Only the packaged origin is admitted ahead of the cross-site rule; the development
+   origin is opt-in and admitted only for requests that are not `Sec-Fetch-Site: cross-site`
+   (the vite dev page at `http://localhost:5173` is same-site with the engine). For those origins: `OPTIONS` answers 204 with `Allow-Methods: GET, POST, PUT, PATCH,
    DELETE`, `Allow-Headers: content-type, x-noplayout-token, if-match, authorization` and a
    10-minute max-age, before the scope/token check (a preflight carries no credentials); every
    other answer echoes the origin with `Expose-Headers: etag, retry-after` and `Vary: Origin`.

@@ -448,16 +448,33 @@ pub fn dev_origin() -> Option<&'static str> {
         .as_deref()
 }
 
-/// The app origins (ADR 0125 §8, common-ui §2): the Tauri webview (`tauri://localhost`,
-/// `http(s)://tauri.localhost`) and the development origin when set. The ONE allow-list the
-/// gate's cross-origin rule and the CORS answers share (there are not two lists).
-fn app_origin(o: &Origin, dev: Option<&str>) -> bool {
-    matches!(
-        (o.scheme.as_str(), o.host.as_str()),
-        ("tauri", "localhost") | ("http" | "https", "tauri.localhost")
-    ) || dev
-        .and_then(parse_origin)
-        .is_some_and(|d| d.scheme == o.scheme && d.host == o.host && d.port == o.port)
+/// The packaged app's webview origin, exactly as Tauri v2 serializes it on this platform:
+/// `tauri://localhost` on macOS and Linux, `http://tauri.localhost` on Windows (Tauri's
+/// default without `useHttpsScheme`, which this app does not set). ONE origin, compared whole:
+/// no other port (`tauri://localhost:9999`), scheme alias (`https://tauri.localhost`) or the
+/// other platform's form (review t_5862947a R2: a real page served by a local server at
+/// `http://tauri.localhost:<port>` sends that origin itself).
+#[cfg(not(windows))]
+pub(crate) const PACKAGED_APP_ORIGIN: &str = "tauri://localhost";
+#[cfg(windows)]
+pub(crate) const PACKAGED_APP_ORIGIN: &str = "http://tauri.localhost";
+
+/// `origin` (an `Origin` header value) is the packaged app's own webview
+/// ([`PACKAGED_APP_ORIGIN`]; ASCII case-insensitive, as the dev origin is).
+fn packaged_app_origin(origin: &str) -> bool {
+    origin.trim().eq_ignore_ascii_case(PACKAGED_APP_ORIGIN)
+}
+
+/// The app origins (ADR 0125 §8, ADR 0136 §5, common-ui §2): the packaged webview
+/// ([`PACKAGED_APP_ORIGIN`], exactly) and the development origin when set (exact scheme, host
+/// and port). The ONE allow-list the gate's cross-origin rule and the CORS answers share
+/// (there are not two lists). Only the packaged origin is also admitted ahead of the
+/// cross-site rule (`refuse_origin`); the development origin is not.
+fn app_origin(origin: &str, dev: Option<&str>) -> bool {
+    packaged_app_origin(origin)
+        || parse_origin(origin)
+            .zip(dev.and_then(parse_origin))
+            .is_some_and(|(o, d)| d.scheme == o.scheme && d.host == o.host && d.port == o.port)
 }
 
 /// The request's `Origin` when it is an app origin: the value CORS echoes (GAP-E10). Any other
@@ -469,8 +486,7 @@ pub(crate) fn cors_origin(request: &Request, dev: Option<&str>) -> Option<String
         .to_str()
         .ok()?
         .trim();
-    let o = parse_origin(origin)?;
-    app_origin(&o, dev).then(|| origin.to_owned())
+    app_origin(origin, dev).then(|| origin.to_owned())
 }
 
 const CORS_ALLOW_METHODS: &str = "GET, POST, PUT, PATCH, DELETE";
@@ -694,8 +710,10 @@ fn state_changing(method: &axum::http::Method) -> bool {
 /// Every request: `Host` (or the URI's authority) must be an IP literal, `localhost`, the OS
 /// host name or `<hostname>.local`, any port; anything else is a DNS-rebinding read and is
 /// refused. State-changing methods: no `Origin` is fine (curl, Companion, RossTalk bridges);
-/// `Sec-Fetch-Site: cross-site` is refused; the app's origins (`app_origin`, plus the
-/// development origin `dev`) and the engine's own public origins (`http`, a loopback name or
+/// `Sec-Fetch-Site: cross-site` is refused except from the packaged app's exact origin
+/// ([`PACKAGED_APP_ORIGIN`], admitted first); the app origins (`app_origin`: that origin plus
+/// the development origin `dev`, which is NOT admitted cross-site) and the engine's own public
+/// origins (`http`, a loopback name or
 /// the address the request reached, the public port) are admitted; the private renderer origin is admitted only with the launch token from loopback
 /// (the app relay has it, graphics running in CEF do not); anything else is refused. The
 /// refused origin is returned for the throttled log.
@@ -724,14 +742,12 @@ pub(crate) fn refuse_origin(
             .and_then(|v| v.to_str().ok())
             .map(str::trim)
     };
-    // The app's own webview first: WKWebView sends `Sec-Fetch-Site: cross-site` for every
-    // request from `tauri://localhost` to the engine (another scheme is another site), so the
-    // cross-site rule below would refuse the app itself (mini keys run 2026-12-07). A browser
-    // page cannot claim an app origin, so this admits nothing the allow-list did not.
-    if header("origin")
-        .and_then(parse_origin)
-        .is_some_and(|o| app_origin(&o, dev))
-    {
+    // The packaged app's own webview first: WKWebView sends `Sec-Fetch-Site: cross-site` for
+    // every request from `tauri://localhost` to the engine (another scheme is another site),
+    // so the cross-site rule below would refuse the app itself (mini keys run 2026-12-07).
+    // Exactly `PACKAGED_APP_ORIGIN`: not another port or scheme alias, and not the development
+    // origin (that one is admitted below only when the request is not cross-site).
+    if header("origin").is_some_and(packaged_app_origin) {
         return None;
     }
     if header("sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site")) {
@@ -745,7 +761,7 @@ pub(crate) fn refuse_origin(
     let Some(o) = parse_origin(origin) else {
         return refused(gate_wording::ORIGIN_REFUSED, logged);
     };
-    if app_origin(&o, dev) {
+    if app_origin(origin, dev) {
         return None;
     }
     let loopback_name = matches!(o.host.as_str(), "127.0.0.1" | "localhost" | "[::1]");
@@ -1211,13 +1227,10 @@ mod tests {
             public("PATCH", &[host, ("origin", "https://evil.example")]),
             Some(403)
         );
-        // The app's origins.
-        for o in [
-            "tauri://localhost",
-            "http://tauri.localhost",
-            "https://tauri.localhost",
-            "TAURI://LOCALHOST",
-        ] {
+        // The packaged app's origin, exactly (`PACKAGED_APP_ORIGIN`: `tauri://localhost` here,
+        // `http://tauri.localhost` on Windows).
+        let upper = PACKAGED_APP_ORIGIN.to_ascii_uppercase();
+        for o in [PACKAGED_APP_ORIGIN, upper.as_str()] {
             assert_eq!(public("POST", &[host, ("origin", o)]), None, "{o}");
             // WKWebView marks every app request cross-site (mini keys run 2026-12-07).
             assert_eq!(
@@ -1229,12 +1242,49 @@ mod tests {
                 "{o} cross-site"
             );
         }
-        // Cross-site from anything else is still refused, whatever Origin it claims.
+        // Review t_5862947a R2: no other port, scheme alias or the other platform's form of
+        // the packaged origin, cross-site or not. A real page served by a local server at
+        // `http://tauri.localhost:<port>` sends exactly such an origin.
+        for o in [
+            "tauri://localhost",
+            "tauri://localhost:9999",
+            "tauri://localhost:80",
+            "tauri://localhost:443",
+            "tauri://localhost/",
+            "tauri://localhost.evil",
+            "tauri://tauri.localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "http://tauri.localhost:80",
+            "http://tauri.localhost:43210",
+            "https://tauri.localhost:43210",
+            "http://tauri.localhost.evil",
+            "http://localhost",
+            "tauri://127.0.0.1",
+        ]
+        .into_iter()
+        .filter(|o| *o != PACKAGED_APP_ORIGIN)
+        {
+            assert_eq!(public("POST", &[host, ("origin", o)]), Some(403), "{o}");
+            assert_eq!(
+                public(
+                    "POST",
+                    &[host, ("origin", o), ("sec-fetch-site", "cross-site")]
+                ),
+                Some(403),
+                "{o} cross-site"
+            );
+        }
+        // Cross-site from anything else is still refused, whatever Origin it claims,
+        // including the engine's own public and private origins.
         for o in [
             "https://evil.example",
             "null",
             "tauri://evil",
             "http://localhost:1",
+            "http://localhost:8686",
+            "http://[::1]:8686",
+            "http://127.0.0.1:51234",
         ] {
             assert_eq!(
                 public(
@@ -1477,15 +1527,61 @@ mod tests {
             Some(403),
             "another host"
         );
+        // The development origin never joins the packaged origin's early admission: a
+        // cross-site request from it is refused like any other (review t_5862947a R2), even
+        // when the configured dev origin looks like a Tauri origin.
+        let cross = |origin: &str, dev: Option<&str>| {
+            refuse_origin(
+                &c,
+                None,
+                None,
+                LAN,
+                &req(
+                    "POST",
+                    "/api/v1/rundown/take",
+                    &[
+                        ("host", "127.0.0.1:8686"),
+                        ("origin", origin),
+                        ("sec-fetch-site", "cross-site"),
+                    ],
+                ),
+                dev,
+            )
+            .map(|(p, _)| p.status)
+        };
+        assert_eq!(cross("http://localhost:5173", dev), Some(403));
+        for d in [
+            "http://tauri.localhost:43210",
+            "tauri://localhost:9999",
+            "https://tauri.localhost",
+        ] {
+            assert_eq!(post(d, Some(d)), None, "{d}: exact dev origin, same-site");
+            assert_eq!(cross(d, Some(d)), Some(403), "{d}: dev origin cross-site");
+        }
+        assert_eq!(
+            cross(PACKAGED_APP_ORIGIN, dev),
+            None,
+            "packaged origin unchanged"
+        );
         let cors = |headers: &[(&str, &str)], dev: Option<&str>| {
             cors_origin(&req("GET", "/api/v1/health", headers), dev)
         };
+        assert_eq!(
+            cors(&[("origin", PACKAGED_APP_ORIGIN)], None).as_deref(),
+            Some(PACKAGED_APP_ORIGIN)
+        );
         for o in [
             "tauri://localhost",
+            "tauri://localhost:9999",
             "http://tauri.localhost",
             "https://tauri.localhost",
-        ] {
-            assert_eq!(cors(&[("origin", o)], None).as_deref(), Some(o), "{o}");
+            "http://tauri.localhost:43210",
+        ]
+        .into_iter()
+        .filter(|o| *o != PACKAGED_APP_ORIGIN)
+        {
+            assert_eq!(cors(&[("origin", o)], None), None, "{o}");
+            assert_eq!(cors(&[("origin", o)], dev), None, "{o} with dev set");
         }
         assert_eq!(
             cors(&[("origin", "http://localhost:5173")], dev).as_deref(),
