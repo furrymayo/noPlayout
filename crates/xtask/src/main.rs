@@ -207,10 +207,14 @@ fn kit() -> Result<()> {
     let fault_exe = build_fault_output(true)?;
     let tests = build_test_executables()?;
     let root = root();
-    if !root.join("web/dist/host/ograf-host.js").exists()
-        || !root.join("web/dist/ui/index.html").exists()
-    {
-        web()?;
+    // Always rebuild: the app embeds web/dist/ui at compile time, so a dist left from an
+    // earlier build ships an old UI under a new VERSION (kits m1-495 and m1-499 carried
+    // the UI of 19:06, without M4-FU1, D-056 or the UI trace).
+    web()?;
+    for built in ["web/dist/host/ograf-host.js", "web/dist/ui/index.html"] {
+        if !root.join(built).exists() {
+            bail!("the web build did not produce {built}");
+        }
     }
     // The desktop app (ADR 0112 §4): the release `noplayout-app` embeds `web/dist/ui` at build
     // time (`custom-protocol`), so it is built after the web step, and it launches the engine
