@@ -2407,7 +2407,11 @@ impl Actor {
                     .filter(|k| before.get(*k) != after.get(*k))
                     .cloned()
                     .collect();
-                self.note_data_change(&new, keys);
+                if old.links != new.links {
+                    self.enqueue_keys(&new, keys);
+                } else {
+                    self.note_data_change(&new, keys);
+                }
             }
         }
     }

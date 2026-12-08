@@ -206,14 +206,19 @@ async fn typing_linked_time_and_mixed_bad_edits_are_atomic_with_field_errors() {
     let (h, id) = basketball().await;
     let path = format!("/api/v1/rundown/items/{id}/data");
     let original = h.rig.handle.document().await.unwrap().items[2].data.clone();
+    assert_eq!(
+        h.post("/api/v1/variables/game-clock/start", None)
+            .await
+            .status,
+        200
+    );
     let r = h
         .req("PATCH", &path, Some(json!({"gameClock":"7:43"})))
         .await;
     assert_eq!(r.status, 200, "{r:?}");
-    assert_eq!(
-        h.get("/api/v1/variables").await.body["variables"][0]["display"],
-        "7:43"
-    );
+    let variable = h.get("/api/v1/variables").await.body["variables"][0].clone();
+    assert_eq!(variable["display"], "7:43");
+    assert_eq!(variable["running"], true);
     assert_eq!(
         h.rig.handle.document().await.unwrap().items[2].data,
         original
@@ -286,6 +291,229 @@ async fn hidden_actions_deduplicate_and_still_run_through_item_and_take_id_route
         h.rig.handle.document().await.unwrap().items[2].hidden_actions,
         preset::document().items[2].hidden_actions
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn basketball_api_off_air_take_live_latency_and_frozen_pending() {
+    use crate::playout::{Delivery, EventKind, Selector};
+    use crate::show::Edit;
+    use std::time::{Duration, Instant};
+    let (h, id) = basketball().await;
+    assert_eq!(
+        h.post("/api/v1/variables/home-score/add", Some(json!({"by":2})))
+            .await
+            .status,
+        200
+    );
+    h.rig
+        .handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["homeScore"], 2);
+    assert!(
+        h.rig
+            .page("1")
+            .state()
+            .actions
+            .iter()
+            .any(|a| a.method == crate::hostbus::wire::Method::Load
+                && a.params["data"]["homeScore"] == 2)
+    );
+    assert_eq!(
+        h.post("/api/v1/variables/home-score/add", Some(json!({"by":2})))
+            .await
+            .status,
+        200
+    );
+    let returned = Instant::now();
+    assert!(
+        h.rig
+            .wait_until(|| async { h.rig.page("1").instance_on(1).unwrap().data["homeScore"] == 4 })
+            .await
+    );
+    let elapsed = returned.elapsed();
+    assert!(
+        elapsed <= Duration::from_millis(117),
+        "score arrived after {elapsed:?}"
+    );
+    println!("preset HTTP score latency after response: {elapsed:?}");
+    h.rig
+        .handle
+        .edit(Edit::SetLiveUpdate {
+            item_id: id,
+            live_update: false,
+        })
+        .await
+        .unwrap();
+    let mut events = h.rig.handle.subscribe();
+    let _ = events.next().await;
+    h.post("/api/v1/variables/home-score/add", Some(json!({"by":2})))
+        .await;
+    let pending = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(Delivery::Event(event)) = events.next().await
+                && event.kind == EventKind::Playout
+                && event.payload["op"] == "pending"
+            {
+                break event.payload;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(pending["keys"], json!(["homeScore"]));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["homeScore"], 4);
+    h.rig.handle.update_now(id).await.unwrap();
+    h.rig.settle().await;
+    assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["homeScore"], 6);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() {
+    use crate::hostbus::wire::Method;
+    use noplayout_datasource::clock::{ClockDirection, display};
+    use std::time::{Duration, Instant};
+    let (h, id) = basketball().await;
+    assert_eq!(
+        h.post(
+            "/api/v1/variables/game-clock/set",
+            Some(json!({"value":{"ms":30000}}))
+        )
+        .await
+        .status,
+        200
+    );
+    h.rig
+        .handle
+        .take(crate::playout::Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    let clock = h.post("/api/v1/variables/game-clock/start", None).await;
+    assert_eq!(clock.status, 200);
+    let anchor = clock.body["anchorServerUs"].as_i64().unwrap();
+    let value_ms = clock.body["valueMs"].as_i64().unwrap();
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_millis(5200) {
+        assert_eq!(
+            h.post("/api/v1/variables/home-score/add", Some(json!({"by":1})))
+                .await
+                .status,
+            200
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    h.rig.settle().await;
+    let actions = h.rig.page("1").state().actions.clone();
+    let updates: Vec<_> = actions
+        .iter()
+        .filter(|a| a.method == Method::UpdateAction)
+        .collect();
+    // Action.ts is sampled by the real host bus's shared TimeSource at dispatch: UTC at
+    // process start plus monotonic elapsed microseconds (ADR 0047), not page receipt time.
+    let gaps: Vec<_> = updates
+        .windows(2)
+        .map(|a| a[1].ts.utc_us - a[0].ts.utc_us)
+        .collect();
+    assert!(
+        gaps.iter().all(|gap| *gap >= 49_000),
+        "minimum gap {:?} us",
+        gaps.iter().min()
+    );
+    let clocks: Vec<_> = updates
+        .iter()
+        .filter(|a| a.params["data"].get("gameClock").is_some())
+        .collect();
+    let ideal = (clocks.last().unwrap().ts.utc_us - anchor) / 100_000;
+    assert!(
+        (ideal * 8 / 10..=ideal * 12 / 10 + 1).contains(&(clocks.len() as i64)),
+        "{} clock keys / {ideal} ideal",
+        clocks.len()
+    );
+    for action in &clocks {
+        let value = i128::from(value_ms) * 1000 - i128::from(action.ts.utc_us - anchor);
+        assert!(
+            [-100_000, 0, 100_000]
+                .into_iter()
+                .any(|delta| action.params["data"]["gameClock"]
+                    == display((value + delta).max(0), ClockDirection::Down, true)),
+            "{} at {}",
+            action.params["data"],
+            action.ts.utc_us
+        );
+    }
+    println!(
+        "preset HTTP gate: {} Updates, {} clock keys / {ideal} ideal, minimum gap {} us",
+        updates.len(),
+        clocks.len(),
+        gaps.iter().min().unwrap()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn on_air_link_put_is_prompt_and_frozen_relink_goes_pending() {
+    use std::time::{Duration, Instant};
+    let (h, id) = basketball().await;
+    h.rig
+        .handle
+        .item_link_delete(id, "homeScore")
+        .await
+        .unwrap();
+    h.rig
+        .handle
+        .take(crate::playout::Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    let vars = h.get("/api/v1/variables").await.body;
+    h.post("/api/v1/variables/home-score/add", Some(json!({"by":2})))
+        .await;
+    let path = format!("/api/v1/rundown/items/{id}/links/homeScore");
+    assert_eq!(
+        h.req(
+            "PUT",
+            &path,
+            Some(json!({"variableId":vars["variables"][2]["id"]}))
+        )
+        .await
+        .status,
+        200
+    );
+    let returned = Instant::now();
+    assert!(
+        h.rig
+            .wait_until(|| async { h.rig.page("1").instance_on(1).unwrap().data["homeScore"] == 2 })
+            .await
+    );
+    assert!(
+        returned.elapsed() <= Duration::from_millis(117),
+        "link change missed 117 ms: {:?}",
+        returned.elapsed()
+    );
+    h.rig
+        .handle
+        .edit(crate::show::Edit::SetLiveUpdate {
+            item_id: id,
+            live_update: false,
+        })
+        .await
+        .unwrap();
+    h.post("/api/v1/variables/away-score/add", Some(json!({"by":3})))
+        .await;
+    assert_eq!(
+        h.req(
+            "PUT",
+            &path,
+            Some(json!({"variableId":vars["variables"][3]["id"]}))
+        )
+        .await
+        .status,
+        200
+    );
+    assert!(h.rig.handle.snapshot().await.unwrap().pending[&id].contains(&"homeScore".into()));
+    assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["homeScore"], 2);
 }
 
 pub(super) async fn samples() -> Vec<(&'static str, &'static str, Value)> {

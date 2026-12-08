@@ -148,12 +148,115 @@ async fn cold_restore_reopens_persisted_scores_and_refreshes_running_clock() {
         rig.page("1").instance_on(1).unwrap().data["homeScore"],
         json!(12)
     );
+    assert_ne!(
+        rig.page("1").instance_on(1).unwrap().data["gameClock"],
+        "20:00"
+    );
+    assert_eq!(
+        rig.page("1")
+            .state()
+            .actions
+            .iter()
+            .filter(|a| a.method == crate::hostbus::wire::Method::UpdateAction)
+            .count(),
+        1,
+        "one initial recovery refresh before the next display boundary"
+    );
     let variables = rig.handle.variables().await.unwrap();
     assert!(matches!(
         variables.variables[0].data,
         VariableViewData::Clock { running: true, .. }
     ));
     current_clock_matches(&rig, rig.page("1")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn out_take_keeps_scores_period_fouls_and_clock_runs_while_off_air() {
+    let (rig, id) = start(None, true).await;
+    rig.handle.variable_add("home-score", 2).await.unwrap();
+    rig.handle
+        .variable_set("period", json!("2ND"))
+        .await
+        .unwrap();
+    rig.handle.variable_add("home-fouls", 3).await.unwrap();
+    rig.handle.variable_start("game-clock").await.unwrap();
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    let initial = rig.page("1").instance_on(1).unwrap().data["gameClock"].clone();
+    rig.handle
+        .out(Some(Selector::Item { item_id: id }))
+        .await
+        .unwrap();
+    assert!(rig.wait_gone("1", 1).await);
+    let seq = rig.last_seq("1").await;
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    assert_eq!(rig.last_seq("1").await, seq, "no off-air tick stream");
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    let data = rig.page("1").instance_on(1).unwrap().data;
+    assert_eq!(data["homeScore"], 2);
+    assert_eq!(data["period"], "2ND");
+    assert_eq!(data["homeFouls"], 3);
+    assert!(
+        format::parse_clock(&data["gameClock"]).unwrap() < format::parse_clock(&initial).unwrap()
+    );
+    current_clock_matches(&rig, rig.page("1")).await;
+}
+
+#[tokio::test]
+async fn frozen_recovery_only_marks_differing_linked_keys_pending() {
+    let (rig, id) = start(None, true).await;
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    rig.handle
+        .edit(Edit::SetLiveUpdate {
+            item_id: id,
+            live_update: false,
+        })
+        .await
+        .unwrap();
+    rig.handle.variable_add("home-score", 2).await.unwrap();
+    rig.handle.discard_pending(id).await.unwrap();
+    assert!(
+        !rig.handle
+            .snapshot()
+            .await
+            .unwrap()
+            .pending
+            .contains_key(&id)
+    );
+    let seq = rig.last_seq("1").await;
+    let channel = rig.bus.channel("1").unwrap();
+    let inc = channel
+        .new_incarnation("frozen-recovery".into())
+        .await
+        .unwrap();
+    channel.promote(inc).await;
+    assert!(
+        rig.wait_until(|| async {
+            rig.handle
+                .snapshot()
+                .await
+                .unwrap()
+                .pending
+                .contains_key(&id)
+        })
+        .await
+    );
+    assert_eq!(
+        rig.handle.snapshot().await.unwrap().pending[&id],
+        ["homeScore"]
+    );
+    assert_eq!(rig.last_seq("1").await, seq);
 }
 
 #[test]

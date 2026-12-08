@@ -439,8 +439,28 @@ impl Rundown {
         take_id_remap: Vec<(u16, u16)>,
         kind: ChangeKind,
     ) -> Change {
+        let missing: HashSet<_> = snapshot
+            .items
+            .iter()
+            .filter(|item| {
+                item.links.values().any(|link| {
+                    !self
+                        .document
+                        .variables
+                        .iter()
+                        .any(|v| v.id == link.variable_id)
+                })
+            })
+            .map(|item| item.id)
+            .collect();
         let snapshot = self.restored_snapshot(snapshot);
-        let diff = diff_items(&self.document, &snapshot);
+        let mut diff = diff_items(&self.document, &snapshot);
+        diff.affected = snapshot
+            .items
+            .iter()
+            .filter(|item| missing.contains(&item.id) || diff.affected.contains(&item.id))
+            .map(|item| item.id)
+            .collect();
         Change {
             revision: self.revision + 1,
             kind,
