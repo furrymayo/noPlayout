@@ -1,5 +1,6 @@
 // S1 review evidence against the built UI, with every engine HTTP/socket endpoint faked.
 // Usage: node web/browser-tests/s1-screens.mjs. No engine, native output or external server.
+import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -9,7 +10,16 @@ import { chromium } from 'playwright';
 import { fieldKind, formatsFor } from '../ui/lib/variable-format.ts';
 import ts from 'typescript';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const out = process.env.NOPLAYOUT_S1_SCREENS ?? path.join(os.homedir(), 'OrgWork/engineering/t_aad45744/screens');
+const out = process.env.NOPLAYOUT_S1_SCREENS ?? path.join(os.homedir(), 'OrgWork/engineering/t_4df387d1/screens-fix1');
+const only = process.env.NOPLAYOUT_S1_STATES?.split(',');
+const review = {
+  playout:'B1, N1, N9', 'quick-values':'B1', 'panel-bottom':'B1; evidence 1', 'panel-menu':'evidence 1',
+  picker:'B2, B3', 'clock-format':'B3, N4', 'tag-menu':'B3', 'set-clock':'B3', 'reset-game':'B4, W',
+  'deleted-notice':'B5, N10', 'deleted-panel':'B5, N10 (expanded panel)', 'typed-focus':'evidence 2',
+  'picker-incompatible':'evidence 3', 'hidden-expanded':'evidence 4', 'delete-undo':'evidence 5', rename:'evidence 5',
+  'copy-request':'evidence 6', 'follower-menu':'evidence 7', 'clock-warning':'N8', 'new-short-clock':'N5',
+  'remote-control':'N6, W', 'table-menu':'N7, N12', 'settings-nav':'N11', 'choose-actions':'N3', 'delete-home-score':'N2',
+};
 const pkg = path.join(root, 'fixtures/basketball-ograf-package');
 const source = await fs.readFile(path.join(root, 'web/ui/lib/__fixtures__/engine-wire.ts'), 'utf8');
 const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
@@ -43,7 +53,7 @@ function variables() {
   const common = (name, subLabel = null) => ({ id:`00000000-0000-7000-8000-${String(++id).padStart(12,'0')}`, name, subLabel, remoteName:name.toLowerCase().replaceAll(' ','-'),inPlayout:true });
   const number = (name,value,max=999,start=0,subLabel=null) => ({...common(name,subLabel),type:'number',start,value,min:0,max,steps:max === 999 ? [-1,1,2,3] : [-1,1],display:String(value)});
   const text = (name,value,quickValues,start=value) => ({...common(name),type:'text',start,value,quickValues,display:value});
-  const clock = (name,valueMs,resetValuesMs,follows=null) => ({...common(name),type:'clock',direction:'down',running:true,valueMs,resetValuesMs,follows,tenthsUnderMinute:true,anchorServerUs:nowUs,display:name === 'Game clock' ? '7:43' : '18.0'});
+  const clock = (name,valueMs,resetValuesMs,follows=null) => ({...common(name),type:'clock',direction:'down',running:true,valueMs,resetValuesMs,follows,tenthsUnderMinute:name === 'Game clock',anchorServerUs:nowUs,display:name === 'Game clock' ? '7:43' : '18'});
   const game = clock('Game clock',463000,[1200000]);
   return [game,clock('Shot clock',18000,[30000,20000],game.id),number('Home score',44,999,0,'CSU'),number('Away score',38,999,0,'RIV'),text('Period','2ND',['1ST','2ND','3RD','4TH','OT'],'1ST'),number('Home fouls',4,50),number('Away fouls',6,50),number('Home timeouts left',3,8,4),number('Away timeouts left',4,8,4),text('Possession','Home',['None','Away','Home'],'None'),{...common('Show fouls'),type:'yesNo',start:false,value:true,display:'Yes'}, {...text('Sponsor line','PRESENTED BY ACME',[],''),inPlayout:false},{...common('Home bonus'),type:'yesNo',start:false,value:false,display:'No'}];
 }
@@ -81,20 +91,25 @@ const states = [
   ['p06','table-menu'],['p07','new-number'],['p07','edit-shot-clock'],['p07','delete-home-score'],['p07','reset-game'],
   ['p08','more-fields-rail'],['p09','picker'],['p09','clock-format'],['p10','typed'],['p10','linked'],['p10','typing-linked'],['p10','linked-format'],['p10','deleted-notice'],['p10','tag-menu'],
   ['p11','first-link-info'],['p11','choose-actions'],['p11','hidden-list'],['p11','strip-after-hiding'],['p06','remote-control'],['p06','settings-nav'],
+  ['p05','panel-bottom'],['p05','panel-menu'],['p10','typed-focus'],['p09','picker-incompatible'],['p11','hidden-expanded'],['p07','delete-undo'],['p07','rename'],['p06','copy-request'],['p05','follower-menu'],['p08','clock-warning'],['p07','new-short-clock'],['p10','deleted-panel'],
 ];
 try {
   await fs.mkdir(out,{recursive:true});browser=await chromium.launch({headless:true});
   const base=fixture();
   const programFrame=await graphicFrame('bball-scorebug',base.bug.data), carterFrame=await graphicFrame('bball-lower-third',base.carter.data);
-  for (const width of [1920,1440]) for (const [mock,state] of states) {
+  for (const width of [1920,1440]) for (const [mock,state] of states.filter(([,state]) => !only || only.includes(state))) {
     const context=await browser.newContext({viewport:{width,height:width===1920?1080:900}}),page=await context.newPage();
     page.on('pageerror',e => errors.push(`${state}: ${e.message}`));
     const f=fixture();let rev=10, documentRevision=1,eventSocket;
+    const transportRequests=[];
+    const panelStates=['playout','limit','out-of-range','quick-values','yes-no','clock-running','clock-stopped','set-clock','panel-bottom','panel-menu','follower-menu','deleted-panel'];
     const serverNow={utcUs:nowUs,mono:{run:'review',us:0}};
-    const selected = ['playout','limit','out-of-range','quick-values','yes-no','clock-running','clock-stopped','set-clock'].includes(state) ? f.carter : f.bug;
+    const selected = panelStates.includes(state) && state !== 'deleted-panel' ? f.carter : f.bug;
     if (state==='limit') Object.assign(f.byRemote['away-score'],{value:0,display:'0'});
     if (state==='clock-stopped') { f.byRemote['game-clock'].running=false;f.byRemote['shot-clock'].running=false; }
-    if (['picker','typed'].includes(state)) delete f.bug.links.homeScore;
+    if (['picker','typed','typed-focus'].includes(state)) delete f.bug.links.homeScore;
+    if (state==='picker-incompatible') delete f.bug.links.showFouls;
+    if (state==='clock-warning') f.bug.data.clockRunning=true;
     if (['first-link-info','choose-actions'].includes(state)) f.bug.hiddenActions=[];
     let snapshot;
     const emit=(kind,payload) => {eventSocket?.send(JSON.stringify({epoch:'a'.repeat(32),rev:++rev,kind,payload}));};
@@ -114,7 +129,7 @@ try {
       localStorage.setItem('noplayout.s1.variables-collapsed',JSON.stringify(collapsed));
       localStorage.setItem(`noplayout.s1.more-fields.${bugId}`,JSON.stringify(more));
       if (!prompt) localStorage.setItem(`noplayout.s1.first-link.${bugId}`,'true');
-    },{nowUs,collapsed:!['playout','limit','out-of-range','quick-values','yes-no','clock-running','clock-stopped','set-clock'].includes(state),more:['more-fields-rail','clock-format','linked-format'].includes(state),prompt:['first-link-info','choose-actions'].includes(state),bugId:f.bug.id});
+    },{nowUs,collapsed:!panelStates.includes(state),more:['more-fields-rail','clock-format','linked-format','picker-incompatible','clock-warning'].includes(state),prompt:['first-link-info','choose-actions'].includes(state),bugId:f.bug.id});
     await page.routeWebSocket('**/ws/**',ws => {
       if (new URL(ws.url()).pathname==='/ws/events') {eventSocket=ws;ws.send(JSON.stringify({epoch:'a'.repeat(32),rev,kind:'snapshot',payload:snapshot}));}
       else if (ws.url().includes('/ws/monitor/')) {ws.send(ws.url().includes('/preview') && selected===f.carter ? carterFrame : programFrame);}
@@ -130,6 +145,7 @@ try {
       else if (p==='/api/v1/library') reply={graphics};
       else if (p.startsWith('/api/v1/library/')) {const id=p.split('/').at(-1);reply={...graphics.find(g=>g.id===id),manifest:manifests[id]};}
       else if (p==='/api/v1/restore') reply={offer:null};
+      else if (method==='POST' && /\/(take|next-step|out|clear|clear-all)$/.test(p)) {transportRequests.push(p);reply={};}
       else if (p==='/api/v1/variables' && method==='GET') reply={rev,serverNow,variables:f.vars};
       else if (p==='/api/v1/variables' && method==='POST') {
         const v={...body,id:body.id??'00000000-0000-7000-8000-999999999999',remoteName:body.remoteName??body.name.toLowerCase().replaceAll(' ','-'),subLabel:body.subLabel??null,inPlayout:body.inPlayout??true,value:body.value??body.start,display:String(body.value??body.start)};
@@ -155,17 +171,56 @@ try {
       } else {status=501;reply={title:'Not implemented until linked fields (S1-links)',status};}
       await route.fulfill({status,json:reply,headers:{'access-control-allow-origin':'*','etag':'"1"'}});
     });
-    const route = ['table-menu','new-number','edit-shot-clock','delete-home-score','reset-game'].includes(state)?'datasources':state==='remote-control'?'settings/remote':state==='settings-nav'?'settings/general':'playout';
+    const route = ['table-menu','new-number','edit-shot-clock','delete-home-score','reset-game','delete-undo','rename','copy-request','new-short-clock'].includes(state)?'datasources':state==='remote-control'?'settings/remote':state==='settings-nav'?'settings/general':'playout';
     await page.goto(`${origin}/?token=review-fixture#/`+route);
     await page.getByTestId(route==='playout'?'data-panel':'page').waitFor();
     if(route==='playout') await page.locator('[data-testid="field-firstName"], [data-testid="field-homeScore"]').first().waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const row=remote=>page.locator(`[data-variable="${remote}"]`),field=key=>page.getByTestId(`field-${key}`);
-    if(state==='out-of-range'){await row('home-score').getByRole('button',{name:'44',exact:true}).click();await row('home-score').getByRole('textbox').fill('1044');await page.keyboard.press('Enter');}
-    if(state==='limit')await row('away-score').getByText('−1',{exact:true}).hover();
-    if(state==='yes-no')await row('show-fouls').scrollIntoViewIfNeeded();
-    if(state==='quick-values')await row('period').scrollIntoViewIfNeeded();
+    async function reveal(remote) {
+      const panel=page.getByTestId('variables-panel');
+      for(let tries=0;tries<13;tries++) {
+        if(await row(remote).count())return;
+        await panel.locator('.below:not(.absent)').click();
+      }
+      throw new Error(`Cannot reveal ${remote}`);
+    }
+    if(state==='typed-focus')await page.getByRole('button',{name:'Home score · ⇄ Link…',exact:true}).focus();
+    if(state==='picker-incompatible') {
+      await page.getByRole('button',{name:'Show team fouls · ⇄ Link…',exact:true}).click();
+      const disabled=page.locator('.picker .list button:disabled').filter({hasText:'Game clock'});
+      await disabled.hover();
+      const reason=await disabled.getAttribute('title');assert.equal(reason,"A clock can't feed a Yes/No field.");
+      await page.getByRole('tooltip').filter({hasText:reason}).waitFor();
+    }
+    if(state==='clock-warning')await page.getByText('Leave off: the Game clock variable runs it').scrollIntoViewIfNeeded();
+    if(['panel-bottom','panel-menu'].includes(state)) {
+      for(let tries=0;tries<13 && await page.locator('[data-testid=variables-panel] .below:not(.absent)').count();tries++)await page.locator('[data-testid=variables-panel] .below').click();
+      if(state==='panel-menu')await page.getByRole('button',{name:'Manage show variables…',exact:true}).click();
+    }
+    if(state==='follower-menu')await row('shot-clock').click({button:'right'});
+    if(state==='out-of-range'){await reveal('home-score');await row('home-score').getByRole('button',{name:'44',exact:true}).click();await row('home-score').getByRole('textbox').fill('1044');await page.keyboard.press('Enter');}
+    if(state==='limit'){await reveal('away-score');await row('away-score').getByText('−1',{exact:true}).hover();}
+    if(state==='yes-no')await reveal('show-fouls');
+    if(state==='quick-values') {
+      await reveal('period');
+      for(let tries=0;tries<13 && await page.locator('[data-testid=variables-panel] .rows > .row').first().getAttribute('data-variable')!=='period';tries++) {
+        await page.getByTestId('variables-panel').locator('.rows').dispatchEvent('wheel',{deltaY:52});
+      }
+      assert.ok(await row('period').count(),'Quick values must show Period, not only its name in the above cue');
+    }
     if(state==='set-clock')await row('game-clock').getByRole('button',{name:'Set…',exact:true}).click();
-    if(['table-menu','edit-shot-clock','delete-home-score'].includes(state))await page.getByRole('button',{name:`${state==='edit-shot-clock'?'Shot clock':'Home score'} ⋯`,exact:true}).click();
+    if(['table-menu','edit-shot-clock','delete-home-score','delete-undo','rename','copy-request'].includes(state))await page.getByRole('button',{name:`${state==='edit-shot-clock'?'Shot clock':'Home score'} ⋯`,exact:true}).click();
+    if(state==='rename') {await page.getByRole('button',{name:'Rename',exact:true}).click();await page.getByRole('textbox',{name:'Rename',exact:true}).fill('Home points');}
+    if(state==='copy-request')await page.getByRole('button',{name:'Copy Companion request ▸',exact:true}).click();
+    if(state==='delete-undo') {await page.getByRole('button',{name:'Delete…',exact:true}).click();await page.getByTestId('dialog-button-delete').click();await page.getByRole('button',{name:'Undo',exact:true}).waitFor();}
+    if(state==='new-short-clock') {
+      await page.getByRole('button',{name:'＋ New variable',exact:true}).click();
+      await page.locator('.types button').filter({hasText:'game clock, shot clock'}).click();
+      await page.getByLabel('Name',{exact:true}).fill('Shot clock 2');
+      await page.getByLabel('Reset value (↺)',{exact:true}).fill('30');
+      assert.equal(await page.getByLabel('Tenths under a minute',{exact:true}).isChecked(),false);
+    }
     if(state==='new-number')await page.getByRole('button',{name:'＋ New variable',exact:true}).click();
     if(state==='edit-shot-clock')await page.getByRole('button',{name:'Edit…',exact:true}).click();
     if(state==='delete-home-score')await page.getByRole('button',{name:'Delete…',exact:true}).click();
@@ -174,11 +229,12 @@ try {
     if(state==='clock-format'){await field('gameClock').locator('..').getByRole('button',{name:/⇄ Game clock/}).click();await page.getByRole('button',{name:'Format ▸',exact:true}).click();}
     if(state==='typing-linked')await field('homeScore').getByRole('textbox').fill('46');
     if(state==='tag-menu')await field('homeScore').locator('..').getByRole('button',{name:'⇄ Home score ▾',exact:true}).click();
-    if(state==='deleted-notice') {
+    if(['deleted-notice','deleted-panel'].includes(state)) {
       delete f.bug.links.homeScore;change(f.bug);f.vars=f.vars.filter(v=>v.remoteName!=='home-score');emit('variableDeleted',{id:f.byRemote['home-score'].id,unlinked:[{itemId:f.bug.id,fieldKey:'homeScore'}]});
       await page.getByText(/Was linked to Home score/).waitFor();
     }
     if(state==='choose-actions')await page.getByRole('button',{name:'Choose…',exact:true}).click();
+    if(state==='hidden-expanded') {const toggle=page.getByRole('button',{name:/▸ 5 hidden actions/});await toggle.click();await page.locator('.hidden').scrollIntoViewIfNeeded();}
     if(state==='hidden-list')await page.getByRole('button',{name:/▸ 5 hidden actions/}).scrollIntoViewIfNeeded();
     // Scroll the real panel, not a restyled copy: the evidence must actually show its named state.
     if(state==='more-fields-rail')await page.getByRole('button',{name:/▾ More fields/}).evaluate(el=>el.scrollIntoView({block:'start'}));
@@ -197,7 +253,47 @@ try {
     }
     await page.evaluate(()=>document.fonts.ready);
     const filename=`${mock}-${state}-${width}.png`;
-    await page.screenshot({path:path.join(out,filename),animations:'disabled'});manifestLines.push(`${filename} → ${mock} · ${state}`);
+    // Assert real rendered bounds, not CSS declarations; the 1440 bar wraps and is taller.
+    for(const pop of await page.locator('[data-playout-popup]').all()) {
+      const box=await pop.boundingBox(), bar=(await page.getByTestId('transport').count()) ? await page.getByTestId('transport').boundingBox() : null;
+      if(bar)assert.ok(box.y>=16 && box.y+box.height<=bar.y-15,`${state}-${width}: popup covers transport`);
+    }
+    if(state==='picker') {
+      const rows=await page.locator('.picker .list button b').allTextContents();assert.equal(new Set(rows).size,rows.length);
+      assert.equal(await page.locator('.picker .active b').textContent(),'Home score');
+      assert.equal(Math.round((await page.locator('.picker').boundingBox()).width),540);
+      if(width===1920) {
+        const list=await page.locator('.picker .list').boundingBox();
+        const boxes=await page.locator('.picker .picker-row').evaluateAll(rows=>rows.slice(1).map(r=>{const b=r.getBoundingClientRect();return {top:b.top,bottom:b.bottom};}));
+        assert.ok(boxes.filter(b=>b.top>=list.y && b.bottom<=list.y+list.height).length>=5,'At least five Show-variable rows must be visible');
+      }
+    }
+    if(state==='table-menu' && width===1920)assert.match(await page.locator('.table-footer').textContent(),/^Showing 11 of 13 · /);
+    if(state==='playout' && width===1920)assert.ok(await page.locator('[data-testid=variables-panel] .rows > .row').count()>=5);
+    if(panelStates.includes(state)) {
+      const overflow=await page.locator('[data-testid=variables-panel] .rows > .row').evaluateAll(rows=>rows.flatMap(row=>{
+        const r=row.getBoundingClientRect();return [...row.querySelectorAll('.controls button')].filter(b=>{const c=b.getBoundingClientRect();return c.top<r.top || c.bottom>r.bottom || c.right>r.right;}).map(b=>({button:b.textContent,rowWidth:r.width,rowHeight:r.height,buttonHeight:b.getBoundingClientRect().height,controls:row.querySelector('.controls').getBoundingClientRect().toJSON(),nameWidth:row.querySelector('.name').getBoundingClientRect().width,valueWidth:row.querySelector('.value').getBoundingClientRect().width}));
+      }));assert.deepEqual(overflow,[],`${state}-${width}: controls must fit inside their row`);
+      const viewport=await page.locator('[data-testid=variables-panel] .rows').boundingBox();
+      for(const box of await page.locator('[data-testid=variables-panel] .rows > .row').evaluateAll(rows=>rows.map(r=>{const b=r.getBoundingClientRect();return {top:b.top,bottom:b.bottom,height:b.height};}))) {
+        assert.ok([52,60].includes(box.height),`${state}: incorrect row height ${box.height}`);
+        assert.ok(box.top>=viewport.y && box.bottom<=viewport.y+viewport.height+1,`${state}: cut row`);
+      }
+    }
+    if(['deleted-notice','deleted-panel'].includes(state)) {
+      const toast=page.getByTestId('toast');await toast.waitFor();
+      assert.equal(await toast.locator('b').textContent(),'Home score deleted.');
+      assert.equal(await toast.getByRole('button',{name:'Undo',exact:true}).count(),0);
+      const t=await toast.boundingBox(), v=await page.locator('[data-testid=variables-panel], [data-testid=variables-rail]').boundingBox(),bar=await page.getByTestId('transport').boundingBox();
+      assert.ok(t.x+t.width<=v.x-15 && t.y+t.height<=bar.y-15,'Toast must clear variables and transport');
+    }
+    await page.screenshot({path:path.join(out,filename),animations:'disabled'});manifestLines.push(`${filename} → ${review[state] ?? mock} → ${state}; fake-engine UI state`);
+    if(['picker','clock-format','tag-menu','set-clock','follower-menu','picker-incompatible'].includes(state)) {
+      const sent=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/take'));
+      await page.getByTestId('key-take').click();await sent;
+      await page.locator('[data-playout-popup]').waitFor({state:'detached'});
+      assert.equal(transportRequests.length,1,'Transport click must run exactly once, not only dismiss');
+    }
     await context.close();
   }
   await fs.writeFile(path.join(out,'MANIFEST.md'),manifestLines.join('\n')+'\n');
