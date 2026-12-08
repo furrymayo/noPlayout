@@ -8,6 +8,7 @@
   import { startSession } from './lib/session.svelte.ts';
   import { store } from './lib/store.svelte.ts';
   import { uiTrace } from './lib/ui-trace.ts';
+  import { installTabOrder } from './lib/tab-order.ts';
   import { closeDialog, modalOpen, ui } from './lib/ui.svelte.ts';
   import Health from './health/Health.svelte';
   import Playout from './playout/PlayoutWorkspace.svelte';
@@ -28,6 +29,7 @@
     window.addEventListener('hashchange', onHash);
     const stopSession = startSession();
     uiTrace(`window ready (screen ${route.screen})`);
+    const untab = installTabOrder(window, uiTrace);
     const uninstall = install(window, {
       trace: uiTrace,
       context: () => ({
@@ -58,6 +60,7 @@
     return () => {
       window.removeEventListener('hashchange', onHash);
       stopSession();
+      untab();
       uninstall();
     };
   });

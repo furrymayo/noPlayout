@@ -1,8 +1,9 @@
 """Real System Events keyboard adapter. No API mutations and no AXPress/clicks.
 
-AX is read-only: it identifies the focused control and window bounds. Option+Tab
-visits controls; Shift+Enter activates a focused native button without colliding
-with Playout's reserved Enter (Take ID cue) or Space (TAKE). Mini proof is pending.
+AX is read-only: it identifies the focused control and window bounds. Tab visits
+controls (the app's own order, web/ui/lib/tab-order.ts); Shift+Enter presses the
+focused button (also the app's), without colliding with Playout's reserved Enter
+(Take ID cue) or Space (TAKE).
 """
 import json
 import os
@@ -213,16 +214,21 @@ def focused():
 
 
 def focus(label, role, limit=100):
+    """Tab through the window's controls until `label` (role `role`) has focus.
+
+    Plain Tab, as an operator presses it: the app cycles every control itself
+    (web/ui/lib/tab-order.ts), whatever the macOS Keyboard navigation setting. Mini keys
+    run m1-501: Option+Tab under WebKit's own order cycled BODY, DIV and inputs only.
+    """
     if DRY:
-        key(48, modifiers=("option",))
+        key(48)
         return
     for _ in range(limit):
         value = focused()
         parts = value.split("|")
         if parts[0] == role and any(part.strip().casefold().startswith(label.casefold()) for part in parts[1:]):
             return
-        # Option+Tab includes buttons even when macOS Keyboard navigation is off.
-        key(48, modifiers=("option",))
+        key(48)
     raise OperatorFailure(f"Keyboard traversal could not find {label}; no API substitute was used")
 
 
