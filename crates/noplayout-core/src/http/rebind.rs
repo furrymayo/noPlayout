@@ -724,6 +724,16 @@ pub(crate) fn refuse_origin(
             .and_then(|v| v.to_str().ok())
             .map(str::trim)
     };
+    // The app's own webview first: WKWebView sends `Sec-Fetch-Site: cross-site` for every
+    // request from `tauri://localhost` to the engine (another scheme is another site), so the
+    // cross-site rule below would refuse the app itself (mini keys run 2026-12-07). A browser
+    // page cannot claim an app origin, so this admits nothing the allow-list did not.
+    if header("origin")
+        .and_then(parse_origin)
+        .is_some_and(|o| app_origin(&o, dev))
+    {
+        return None;
+    }
     if header("sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site")) {
         return refused(
             gate_wording::ORIGIN_REFUSED,
@@ -1209,6 +1219,31 @@ mod tests {
             "TAURI://LOCALHOST",
         ] {
             assert_eq!(public("POST", &[host, ("origin", o)]), None, "{o}");
+            // WKWebView marks every app request cross-site (mini keys run 2026-12-07).
+            assert_eq!(
+                public(
+                    "POST",
+                    &[host, ("origin", o), ("sec-fetch-site", "cross-site")]
+                ),
+                None,
+                "{o} cross-site"
+            );
+        }
+        // Cross-site from anything else is still refused, whatever Origin it claims.
+        for o in [
+            "https://evil.example",
+            "null",
+            "tauri://evil",
+            "http://localhost:1",
+        ] {
+            assert_eq!(
+                public(
+                    "POST",
+                    &[host, ("origin", o), ("sec-fetch-site", "cross-site")]
+                ),
+                Some(403),
+                "{o} cross-site"
+            );
         }
         // The engine's own public origins: http, a loopback name or the address the request
         // reached, the public port.

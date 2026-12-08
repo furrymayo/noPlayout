@@ -107,9 +107,12 @@ redact (R1-11).
    scope/token rule on both the public listener and the private origin). Every request's `Host`
    must be an IP literal, `localhost`, the OS host name or `<hostname>.local` (any port); anything
    else is a DNS-rebinding read and answers 403. For every method other than GET/HEAD/OPTIONS:
-   a request without `Origin` is unchanged (curl, Companion, RossTalk bridges); `Sec-Fetch-Site:
-   cross-site` is 403; an `Origin` that is the app's (`tauri://localhost`, `http://tauri.localhost`,
-   `https://tauri.localhost`) or one of the engine's own public origins (scheme `http`, host
+   a request without `Origin` is unchanged (curl, Companion, RossTalk bridges); an `Origin` that is
+   the app's (`tauri://localhost`, `http://tauri.localhost`, `https://tauri.localhost`) is
+   admitted first, whatever its `Sec-Fetch-Site` (amended 2026-12-07: WKWebView marks every
+   request from `tauri://localhost` to the engine `cross-site`, so the old order refused the app's
+   own TAKE on the mini; no browser page can claim an app origin); otherwise `Sec-Fetch-Site:
+   cross-site` is 403; one of the engine's own public origins (scheme `http`, host
    `127.0.0.1` / `localhost` / `[::1]` / the address the request reached, port = the public port)
    is admitted; the private renderer origin (`http://127.0.0.1:<private port>`) is admitted only
    with the launch token from loopback, which the app relay (ADR 0093) carries and an OGraf
