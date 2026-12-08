@@ -754,10 +754,10 @@ impl Actor {
                         )
                         .warnings
                         .into_iter()
-                        .map(|w| w.message),
+                        .map(|w| w.message(origin.data.get(&w.field_key), &origin.graphic.fields)),
                     );
                 }
-                let warning = (!warnings.is_empty()).then(|| warnings.join("; "));
+                let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
                 instances.push(PlayoutInstanceHealth {
                     channel: ch.clone(),
                     layer: i.layer,
@@ -2400,11 +2400,12 @@ impl Actor {
                 (self.graphic(&old.graphic), self.graphic(&new.graphic))
             {
                 let before = effective_data(old, &self.variables, now, &old_graphic.fields).data;
-                let after = effective_data(&new, &self.variables, now, &new_graphic.fields).data;
+                let after = effective_data(&new, &self.variables, now, &new_graphic.fields);
                 let keys = before
                     .keys()
-                    .chain(after.keys())
-                    .filter(|k| before.get(*k) != after.get(*k))
+                    .chain(after.data.keys())
+                    .filter(|k| !after.refuses(k))
+                    .filter(|k| before.get(*k) != after.data.get(*k))
                     .cloned()
                     .collect();
                 if old.links != new.links {
@@ -2464,6 +2465,7 @@ impl Actor {
             let held = self.origin(&ch, &inst.instance_id);
             let data: Map<String, Value> = keys
                 .iter()
+                .filter(|key| !effective.refuses(key))
                 .filter_map(|key| {
                     let value = effective.data.get(key).cloned().unwrap_or(Value::Null);
                     (held.and_then(|o| o.data.get(key)).unwrap_or(&Value::Null) != &value)

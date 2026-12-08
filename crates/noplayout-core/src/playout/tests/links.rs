@@ -10,18 +10,24 @@ use uuid::Uuid;
 
 #[path = "links_preset.rs"]
 pub(crate) mod preset;
+#[path = "links_refused.rs"]
+mod refused;
 
-async fn linked_rig() -> (Rig, Uuid) {
+fn linked_graphics() -> Arc<MapGraphics> {
     let graphics = Arc::new(MapGraphics::default());
     graphics.add(
         &hash('a'),
         json!({"id": "scorebug", "schema": {"properties": {
             "score": {"type": "integer"}, "clock": {"type": "string"},
-            "possession": {"type": "string", "label": "Possession", "enum": ["home", "away"]}
+            "possession": {"type": "string", "label": "Possession", "enum": ["home", "away"], "gddOptions": {"labels": {"home": "HOME", "away": "AWAY"}}}
         }}}),
     );
+    graphics
+}
+
+async fn linked_rig() -> (Rig, Uuid) {
     let rig = Rig::start(RigOptions {
-        graphics: Some(graphics),
+        graphics: Some(linked_graphics()),
         ..RigOptions::default()
     })
     .await;

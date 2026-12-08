@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldSpec {
     pub label: String,
+    pub label_is_key: bool,
     pub field: Option<Field>,
 }
 pub type FieldMap = BTreeMap<String, FieldSpec>;
@@ -38,6 +39,7 @@ pub fn fields_from_schema(schema: &Value) -> FieldMap {
                 key.clone(),
                 FieldSpec {
                     label: spec["label"].as_str().unwrap_or(key).into(),
+                    label_is_key: spec["label"].as_str().is_none(),
                     field: kind.map(|kind| Field {
                         kind,
                         choices: spec["enum"]
@@ -62,15 +64,83 @@ pub fn fields_from_schema(schema: &Value) -> FieldMap {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkWarningKind {
+    MissingVariable,
+    UnlinkableField,
+    Incompatible,
+    UnmatchedChoice,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkWarning {
     pub field_key: String,
-    pub message: String,
+    pub kind: LinkWarningKind,
+    pub label: String,
+    pub label_is_key: bool,
+    pub variable_name: Option<String>,
+    pub refused_value: Option<Value>,
+    pub typed_value: Option<Value>,
+}
+
+impl LinkWarning {
+    /// Health knows the held instance value; the pure builder does not.
+    pub fn message(&self, held: Option<&Value>, fields: &FieldMap) -> String {
+        let label = if self.label_is_key {
+            format!("“{}”", self.label)
+        } else {
+            self.label.clone()
+        };
+        let subject = match self.kind {
+            LinkWarningKind::MissingVariable => format!("{label}: its variable is gone."),
+            LinkWarningKind::UnlinkableField => {
+                format!("{label}: this graphic can't link it anymore.")
+            }
+            LinkWarningKind::Incompatible => format!(
+                "{label}: {} can't feed it anymore.",
+                self.variable_name.as_deref().unwrap_or_default()
+            ),
+            LinkWarningKind::UnmatchedChoice => format!(
+                "{label}: no choice matches “{}”.",
+                display_value(self.refused_value.as_ref(), None)
+            ),
+        };
+        let field = fields.get(&self.field_key).and_then(|s| s.field.as_ref());
+        let typed = display_value(self.typed_value.as_ref(), field);
+        let consequence = if held.is_none()
+            || held == self.typed_value.as_ref()
+            || (held == Some(&Value::Null) && self.typed_value.is_none())
+        {
+            format!(" It shows its typed value, {typed}.")
+        } else {
+            let last = display_value(held, field);
+            format!(" On air it keeps {last}. The next TAKE shows its typed value, {typed}.")
+        };
+        subject + &consequence
+    }
+}
+
+fn display_value(value: Option<&Value>, field: Option<&Field>) -> String {
+    match value {
+        None | Some(Value::Null) => "(empty)".into(),
+        Some(Value::Bool(true)) => "Yes".into(),
+        Some(Value::Bool(false)) => "No".into(),
+        Some(Value::String(value)) => field
+            .and_then(|f| f.choices.iter().find(|c| c.value == *value))
+            .map_or_else(|| value.clone(), |c| c.label.clone()),
+        Some(Value::Number(value)) => value.to_string(),
+        Some(value) => value.to_string(),
+    }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Effective {
     pub data: Map<String, Value>,
     pub warnings: Vec<LinkWarning>,
+}
+impl Effective {
+    pub fn refuses(&self, key: &str) -> bool {
+        self.warnings.iter().any(|w| w.field_key == key)
+    }
 }
 
 pub fn effective_data(
@@ -84,17 +154,15 @@ pub fn effective_data(
         warnings: vec![],
     };
     for (key, link) in &item.links {
-        let label = fields.get(key).map_or(key.as_str(), |s| s.label.as_str());
+        let spec = fields.get(key);
+        let variable = store.by_id(link.variable_id);
         let resolved = (|| {
-            let variable = store.by_id(link.variable_id).ok_or_else(|| {
-                format!("{label}: its variable is missing, so it keeps its value.")
-            })?;
-            let field = fields
-                .get(key)
+            let variable = variable.ok_or(LinkWarningKind::MissingVariable)?;
+            let field = spec
                 .and_then(|s| s.field.as_ref())
-                .ok_or_else(|| format!("{label} can't be linked in this graphic any more."))?;
+                .ok_or(LinkWarningKind::UnlinkableField)?;
             if !format::formats(variable.data.variable_type(), field.kind).contains(&link.format) {
-                return Err(format!("{} can't feed {label} any more.", variable.name));
+                return Err(LinkWarningKind::Incompatible);
             }
             match format::format_value(
                 variable,
@@ -103,25 +171,31 @@ pub fn effective_data(
                 field,
             ) {
                 Ok(FormattedValue::Value(value)) => Ok(value),
-                Ok(FormattedValue::NoValue) => {
-                    let value = match &variable.data {
-                        VariableData::Text { value, .. } => value.as_str(),
-                        _ => "",
-                    };
-                    Err(format!(
-                        "{label}: no choice matches “{value}”, so it keeps its value."
-                    ))
-                }
-                Err(_) => Err(format!("{} can't feed {label} any more.", variable.name)),
+                Ok(FormattedValue::NoValue) => Err(LinkWarningKind::UnmatchedChoice),
+                Err(_) => Err(LinkWarningKind::Incompatible),
             }
         })();
         match resolved {
             Ok(value) => {
                 result.data.insert(key.clone(), value);
             }
-            Err(message) => result.warnings.push(LinkWarning {
+            Err(kind) => result.warnings.push(LinkWarning {
                 field_key: key.clone(),
-                message,
+                kind,
+                label: spec.map_or_else(|| key.clone(), |s| s.label.clone()),
+                label_is_key: spec.is_none_or(|s| s.label_is_key),
+                variable_name: variable.map(|v| v.name.clone()),
+                refused_value: variable.map(|v| match &v.data {
+                    VariableData::Text { value, .. } => Value::String(value.clone()),
+                    VariableData::Number { value, .. } => Value::from(*value),
+                    VariableData::YesNo { value, .. } => Value::Bool(*value),
+                    VariableData::Clock { value_ms, .. } => Value::from(
+                        store
+                            .clock(v.id)
+                            .map_or(*value_ms, |c| c.value_ms(server_us)),
+                    ),
+                }),
+                typed_value: item.data.get(key).cloned(),
             }),
         }
     }
@@ -157,6 +231,73 @@ mod tests {
         );
         for key in ["object", "array", "missing"] {
             assert!(fields[key].field.is_none());
+        }
+    }
+
+    #[test]
+    fn warnings_render_subjects_values_and_instance_consequences() {
+        let fields = fields_from_schema(&json!({"properties": {
+            "choice": {"type": "string", "enum": ["home", "away"], "gddOptions": {"labels": {"home": "HOME", "away": "AWAY"}}}
+        }}));
+        let mut warning = LinkWarning {
+            field_key: "choice".into(),
+            kind: LinkWarningKind::MissingVariable,
+            label: "Possession".into(),
+            label_is_key: false,
+            variable_name: Some("Period".into()),
+            refused_value: Some(json!("5TH")),
+            typed_value: Some(json!("away")),
+        };
+        for (kind, subject) in [
+            (
+                LinkWarningKind::MissingVariable,
+                "Possession: its variable is gone.",
+            ),
+            (
+                LinkWarningKind::UnlinkableField,
+                "Possession: this graphic can't link it anymore.",
+            ),
+            (
+                LinkWarningKind::Incompatible,
+                "Possession: Period can't feed it anymore.",
+            ),
+            (
+                LinkWarningKind::UnmatchedChoice,
+                "Possession: no choice matches “5TH”.",
+            ),
+        ] {
+            warning.kind = kind;
+            assert_eq!(
+                warning.message(None, &fields),
+                format!("{subject} It shows its typed value, AWAY.")
+            );
+            assert_eq!(
+                warning.message(Some(&json!("away")), &fields),
+                format!("{subject} It shows its typed value, AWAY.")
+            );
+            assert_eq!(
+                warning.message(Some(&json!("home")), &fields),
+                format!(
+                    "{subject} On air it keeps HOME. The next TAKE shows its typed value, AWAY."
+                )
+            );
+        }
+        warning.kind = LinkWarningKind::UnlinkableField;
+        warning.label = "homeScore".into();
+        warning.label_is_key = true;
+        warning.typed_value = None;
+        assert_eq!(
+            warning.message(None, &fields),
+            "“homeScore”: this graphic can't link it anymore. It shows its typed value, (empty)."
+        );
+        for (value, expected) in [
+            (json!(true), "Yes"),
+            (json!(false), "No"),
+            (json!(44), "44"),
+            (json!("raw text"), "raw text"),
+            (Value::Null, "(empty)"),
+        ] {
+            assert_eq!(display_value(Some(&value), None), expected);
         }
     }
 
@@ -232,8 +373,8 @@ mod tests {
                 .iter()
                 .find(|w| w.field_key == "possession")
                 .unwrap()
-                .message,
-            "Possession: no choice matches “5TH”, so it keeps its value."
+                .message(None, &fields),
+            "Possession: no choice matches “5TH”. It shows its typed value, away."
         );
         assert_eq!(item.data["time"], "old");
     }

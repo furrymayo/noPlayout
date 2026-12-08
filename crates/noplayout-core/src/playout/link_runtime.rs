@@ -53,17 +53,22 @@ impl Actor {
             let Ok(item) = self.item(id) else {
                 continue;
             };
-            let mut keys: BTreeSet<_> = item.links.keys().cloned().collect();
+            let Ok(graphic) = self.graphic(&item.graphic) else {
+                continue;
+            };
+            let effective = effective_data(
+                &item,
+                &self.variables,
+                self.time.now().utc_us,
+                &graphic.fields,
+            );
+            let mut keys: BTreeSet<_> = item
+                .links
+                .keys()
+                .filter(|key| !effective.refuses(key))
+                .cloned()
+                .collect();
             if !item.live_update {
-                let Ok(graphic) = self.graphic(&item.graphic) else {
-                    continue;
-                };
-                let effective = effective_data(
-                    &item,
-                    &self.variables,
-                    self.time.now().utc_us,
-                    &graphic.fields,
-                );
                 keys.retain(|key| {
                     self.on_air_of(id).iter().any(|(ch, i)| {
                         self.origin(ch, &i.instance_id)
