@@ -156,3 +156,6 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0148](0148-m5-real-window-acceptance.md) | Real-Tauri-window authoring, lossless editor/NDI pixels, recovery, third-party smoke and M5 kit | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0149](0149-host-checkpoint-completion.md) | Complete checkpoint lifecycle, settled-frontier validation, automatic fallback and real CEF host evidence | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0150](0150-m5-contract-freeze-and-integration.md) | M5 contract freeze, exclusive ownership, shared UI seam and truthful source-digested artifact gates | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0163](0163-editor-timeline-authoring-commands.md) | Editor timeline authoring commands and separate scrub state (model checkpoint; panels pending) | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0164](0164-editor-typed-fields-and-actions.md) | Typed data-field authoring, bindings and custom-action input guards (panels pending) | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0165](0165-editor-library-and-transfer-boundaries.md) | Bounded library operations and structured transfer-checklist input guards (dialogs pending) | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
