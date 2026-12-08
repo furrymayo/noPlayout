@@ -1,0 +1,63 @@
+{
+  "baselineMatch": {
+    "lowerThird": 1.0,
+    "scorebug": 0.149333,
+    "sponsor": 0.209559,
+    "ticker": 1.0,
+    "timeout": 1.0
+  },
+  "regions": {
+    "lowerThird": [
+      20,
+      180,
+      204,
+      223
+    ],
+    "scorebug": [
+      116,
+      231,
+      364,
+      260
+    ],
+    "sponsor": [
+      388,
+      12,
+      456,
+      44
+    ],
+    "ticker": [
+      20,
+      243,
+      108,
+      265
+    ],
+    "timeout": [
+      20,
+      180,
+      188,
+      223
+    ]
+  },
+  "apiOnly": [],
+  "changeRegions": {},
+  "referenceMatch": {
+    "C7-ch1-sponsor-exclusive": 1.0,
+    "C7-ch1-scorebug-exclusive": 0.984844,
+    "C7-ch1-scorebug-home-score": 1.0,
+    "C7-ch1-scorebug-clock": 0.992901
+  },
+  "settleMatch": {
+    "lowerThird": 1.0,
+    "scorebug": 1.0,
+    "sponsor": 1.0,
+    "ticker": 1.0,
+    "timeout": 1.0,
+    "reference-C7-ch1-sponsor-exclusive": 1.0,
+    "reference-C7-ch1-scorebug-exclusive": 1.0,
+    "reference-C7-ch1-scorebug-home-score": 1.0,
+    "reference-C7-ch1-scorebug-clock": 1.0
+  },
+  "settleIntervalMinimumSeconds": 0.5,
+  "freshMatchingFrames": 2,
+  "result": "PASS"
+}

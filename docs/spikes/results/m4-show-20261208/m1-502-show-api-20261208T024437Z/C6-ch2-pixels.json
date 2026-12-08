@@ -1,0 +1,54 @@
+{
+  "baselineMatch": {
+    "lowerThird": 1.0,
+    "scorebug": 1.0,
+    "sponsor": 1.0,
+    "ticker": 1.0,
+    "timeout": 1.0
+  },
+  "regions": {
+    "lowerThird": [
+      20,
+      180,
+      204,
+      225
+    ],
+    "scorebug": [
+      116,
+      231,
+      364,
+      260
+    ],
+    "sponsor": [
+      388,
+      12,
+      456,
+      44
+    ],
+    "ticker": [
+      20,
+      243,
+      459,
+      265
+    ],
+    "timeout": [
+      20,
+      180,
+      188,
+      225
+    ]
+  },
+  "apiOnly": [],
+  "changeRegions": {},
+  "referenceMatch": {},
+  "settleMatch": {
+    "lowerThird": 1.0,
+    "scorebug": 1.0,
+    "sponsor": 1.0,
+    "ticker": 1.0,
+    "timeout": 1.0
+  },
+  "settleIntervalMinimumSeconds": 0.5,
+  "freshMatchingFrames": 2,
+  "result": "PASS"
+}

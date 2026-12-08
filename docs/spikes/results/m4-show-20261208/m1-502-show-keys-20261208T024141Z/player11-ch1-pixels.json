@@ -1,0 +1,31 @@
+{
+  "baselineMatch": {
+    "lowerThird": 0.051314
+  },
+  "regions": {
+    "lowerThird": [
+      20,
+      180,
+      204,
+      223
+    ]
+  },
+  "apiOnly": [
+    "timeout covered by lowerThird, scorebug, sponsor"
+  ],
+  "changeRegions": {},
+  "referenceMatch": {
+    "player11-ch1-sponsor-exclusive": 1.0,
+    "player11-ch1-scorebug-exclusive": 0.989994,
+    "player11-ch1-lowerThird-exclusive": 1.0
+  },
+  "settleMatch": {
+    "lowerThird": 1.0,
+    "reference-player11-ch1-sponsor-exclusive": 1.0,
+    "reference-player11-ch1-scorebug-exclusive": 1.0,
+    "reference-player11-ch1-lowerThird-exclusive": 1.0
+  },
+  "settleIntervalMinimumSeconds": 0.5,
+  "freshMatchingFrames": 2,
+  "result": "PASS"
+}

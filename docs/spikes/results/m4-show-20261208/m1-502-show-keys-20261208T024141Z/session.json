@@ -1,0 +1,8 @@
+{
+  "kit": "m1-502-g74dd4a9 aarch64-apple-darwin",
+  "session": "Aqua",
+  "mode": "keys",
+  "recalibration": false,
+  "keepLogs": true,
+  "ndiHumanReview": "pending; record Studio Monitor observations separately"
+}

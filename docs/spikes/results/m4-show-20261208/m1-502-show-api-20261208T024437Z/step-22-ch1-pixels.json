@@ -1,0 +1,37 @@
+{
+  "baselineMatch": {
+    "ticker": 0.166322,
+    "timeout": 1.0
+  },
+  "regions": {
+    "ticker": [
+      20,
+      243,
+      108,
+      265
+    ],
+    "timeout": [
+      20,
+      180,
+      188,
+      223
+    ]
+  },
+  "apiOnly": [],
+  "changeRegions": {},
+  "referenceMatch": {
+    "step-22-ch1-sponsor-exclusive": 1.0,
+    "step-22-ch1-ticker-exclusive": 1.0,
+    "step-22-ch1-ticker-item": 1.0
+  },
+  "settleMatch": {
+    "ticker": 1.0,
+    "timeout": 1.0,
+    "reference-step-22-ch1-sponsor-exclusive": 1.0,
+    "reference-step-22-ch1-ticker-exclusive": 1.0,
+    "reference-step-22-ch1-ticker-item": 1.0
+  },
+  "settleIntervalMinimumSeconds": 0.5,
+  "freshMatchingFrames": 2,
+  "result": "PASS"
+}

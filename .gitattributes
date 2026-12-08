@@ -9,3 +9,5 @@ fixtures/** -text
 third_party/ograf/** -text
 # Bundled font licences are byte-identical copies (OFL 1.1); whitespace checks do not apply.
 web/ui/fonts/*.txt -whitespace
+# Raw kit logs in mini evidence keep their exact bytes (only ADR 0112 redaction rewrites them).
+docs/spikes/results/m4-show-*/**/*.log -whitespace

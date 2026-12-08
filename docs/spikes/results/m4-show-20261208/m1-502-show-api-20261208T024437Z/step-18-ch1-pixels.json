@@ -1,0 +1,27 @@
+{
+  "baselineMatch": {
+    "matchup": 0.000546
+  },
+  "regions": {
+    "matchup": [
+      4,
+      4,
+      380,
+      223
+    ]
+  },
+  "apiOnly": [
+    "timeout covered by matchup, scorebug, sponsor"
+  ],
+  "changeRegions": {},
+  "referenceMatch": {
+    "step-18-ch1-matchup-exclusive": 1.0
+  },
+  "settleMatch": {
+    "matchup": 1.0,
+    "reference-step-18-ch1-matchup-exclusive": 1.0
+  },
+  "settleIntervalMinimumSeconds": 0.5,
+  "freshMatchingFrames": 2,
+  "result": "PASS"
+}

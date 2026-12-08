@@ -1,0 +1,53 @@
+{
+  "autosave": {
+    "state": "saved"
+  },
+  "channels": {
+    "1": {
+      "onAir": [
+        {
+          "atEnd": false,
+          "generation": 1,
+          "graphicName": "Basketball \u2013 Sponsor Bug",
+          "instanceId": "01a2538a-0076-73e8-9fe7-2c28ca03bb6a",
+          "itemId": "019b0000-0000-7000-8000-000000000001",
+          "journalLen": 1,
+          "label": "1 Sponsor",
+          "layer": 2,
+          "phase": "loaded",
+          "step": 0,
+          "stepCount": 1,
+          "takeId": 1,
+          "takeSeq": 1
+        }
+      ],
+      "renderer": "active"
+    },
+    "2": {
+      "onAir": [],
+      "renderer": "active"
+    }
+  },
+  "pending": {},
+  "rev": 33,
+  "selected": "019b0000-0000-7000-8000-000000000002",
+  "show": {
+    "id": "01a25389-f5e5-77fd-b57b-6407fa377142",
+    "name": "Basketball acceptance",
+    "revision": 2
+  },
+  "tally": [
+    {
+      "cued": [],
+      "itemId": "019b0000-0000-7000-8000-000000000001",
+      "name": "Sponsor",
+      "onAir": [
+        {
+          "channel": "1",
+          "layer": 2
+        }
+      ],
+      "takeId": 1
+    }
+  ]
+}

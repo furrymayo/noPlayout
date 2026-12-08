@@ -1,0 +1,175 @@
+{
+  "processes": [
+    {
+      "pid": 96823,
+      "parent": 96812,
+      "rssKiB": 106368,
+      "cpuPercent": 1.6
+    },
+    {
+      "pid": 96828,
+      "parent": 96823,
+      "rssKiB": 17632,
+      "cpuPercent": 0.9
+    },
+    {
+      "pid": 96830,
+      "parent": 96828,
+      "rssKiB": 241744,
+      "cpuPercent": 50.8
+    },
+    {
+      "pid": 96831,
+      "parent": 96828,
+      "rssKiB": 125872,
+      "cpuPercent": 2.6
+    },
+    {
+      "pid": 96834,
+      "parent": 96831,
+      "rssKiB": 125808,
+      "cpuPercent": 0.9
+    },
+    {
+      "pid": 96836,
+      "parent": 96831,
+      "rssKiB": 69552,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96838,
+      "parent": 96831,
+      "rssKiB": 55088,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96839,
+      "parent": 96828,
+      "rssKiB": 140960,
+      "cpuPercent": 2.6
+    },
+    {
+      "pid": 96841,
+      "parent": 96831,
+      "rssKiB": 68192,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96842,
+      "parent": 96831,
+      "rssKiB": 127920,
+      "cpuPercent": 1.3
+    },
+    {
+      "pid": 96844,
+      "parent": 96839,
+      "rssKiB": 130064,
+      "cpuPercent": 0.1
+    },
+    {
+      "pid": 96845,
+      "parent": 96839,
+      "rssKiB": 69776,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96846,
+      "parent": 96839,
+      "rssKiB": 55168,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96848,
+      "parent": 96828,
+      "rssKiB": 120208,
+      "cpuPercent": 50.9
+    },
+    {
+      "pid": 96849,
+      "parent": 96828,
+      "rssKiB": 115328,
+      "cpuPercent": 2.0
+    },
+    {
+      "pid": 96850,
+      "parent": 96839,
+      "rssKiB": 66176,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96851,
+      "parent": 96839,
+      "rssKiB": 122288,
+      "cpuPercent": 0.3
+    },
+    {
+      "pid": 96853,
+      "parent": 96849,
+      "rssKiB": 83888,
+      "cpuPercent": 0.9
+    },
+    {
+      "pid": 96854,
+      "parent": 96849,
+      "rssKiB": 69312,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96855,
+      "parent": 96849,
+      "rssKiB": 55216,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96857,
+      "parent": 96828,
+      "rssKiB": 139216,
+      "cpuPercent": 1.6
+    },
+    {
+      "pid": 96858,
+      "parent": 96849,
+      "rssKiB": 67040,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96859,
+      "parent": 96849,
+      "rssKiB": 96032,
+      "cpuPercent": 1.1
+    },
+    {
+      "pid": 96861,
+      "parent": 96857,
+      "rssKiB": 83952,
+      "cpuPercent": 0.1
+    },
+    {
+      "pid": 96862,
+      "parent": 96857,
+      "rssKiB": 69344,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96863,
+      "parent": 96857,
+      "rssKiB": 55152,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96865,
+      "parent": 96857,
+      "rssKiB": 66832,
+      "cpuPercent": 0.0
+    },
+    {
+      "pid": 96866,
+      "parent": 96857,
+      "rssKiB": 94432,
+      "cpuPercent": 0.2
+    }
+  ],
+  "rssKiB": 2638560,
+  "cpuPercent": 117.89999999999998,
+  "cpuMeaning": "ps lifetime average, not a per-frame timing measurement"
+}

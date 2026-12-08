@@ -1,0 +1,63 @@
+{
+  "baselineMatch": {
+    "lowerThird": 0.047523,
+    "scorebug": 0.090651,
+    "sponsor": 0.209559,
+    "ticker": 1.0,
+    "lowerThirdChanged": 0.454626
+  },
+  "regions": {
+    "lowerThird": [
+      20,
+      180,
+      204,
+      223
+    ],
+    "scorebug": [
+      116,
+      233,
+      364,
+      260
+    ],
+    "sponsor": [
+      388,
+      12,
+      456,
+      44
+    ],
+    "ticker": [
+      20,
+      243,
+      108,
+      265
+    ]
+  },
+  "apiOnly": [
+    "timeout covered by lowerThird, scorebug, sponsor"
+  ],
+  "changeRegions": {
+    "lowerThird": [
+      20,
+      180,
+      204,
+      223
+    ]
+  },
+  "referenceMatch": {
+    "C4-ch1-sponsor-exclusive": 1.0,
+    "C4-ch1-scorebug-exclusive": 0.989994,
+    "C4-ch1-lowerThird-exclusive": 1.0
+  },
+  "settleMatch": {
+    "lowerThird": 1.0,
+    "scorebug": 1.0,
+    "sponsor": 1.0,
+    "ticker": 1.0,
+    "reference-C4-ch1-sponsor-exclusive": 1.0,
+    "reference-C4-ch1-scorebug-exclusive": 1.0,
+    "reference-C4-ch1-lowerThird-exclusive": 1.0
+  },
+  "settleIntervalMinimumSeconds": 0.5,
+  "freshMatchingFrames": 2,
+  "result": "PASS"
+}

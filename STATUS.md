@@ -16,15 +16,21 @@ is **0140**; **0132** remains main's pump ADR. Test rigs own port-0 sockets thro
 handoff, retain actual suggestion probes, and await SaveDone before sampling revisions.
 Final-head gates and loaded-core repetition evidence are reported separately, not assumed.
 
-Open limits (`TODO(M4)`): freeze-on-OUT diagnosis awaits a later decision. Downgrading
+Open limits (`TODO(M4)`): freeze-on-OUT diagnosis awaits a later decision. **First-load
+renderer stall (D-057, known issue at merge):** on the 8 GB M2 a graphic's first load into
+the on-air renderer can block painting for > 250 ms; K2g recovery restores the picture
+(Lineups on Main 2/2 with previews on; the Timeout cue on Video Board once with previews off;
+0 in the final m1-502 pair). Output pacing was unaffected. Next: diagnostics-only follow-up
+t_68d562d2 (per-load timing, renderer tasks > 50 ms), 3 API repeats, then Caleb chooses B/C/D;
+no threshold change. Downgrading
 below **6bb4918** after a format change drops crash-restore; keep the journal. Known
 free-port flake sources remain in sibling RossTalk listener/settings tests and the
 `settings/listener_tests.rs` / `channels_settings_tests.rs` helpers (I5 review finding 4).
-Mini acceptance still needs the two-channel NDI API and keyboard shows with noComms
-running, native focus/screenshots and Caleb/Usopp picture/privacy review, plus applicable
-reference timing/recovery checks. The historical persistent api-5 C1 mismatch remains
-unattributed; local monitor-only runs do not close it or M4. Independent Claude review
-of this final integration head is still owed.
+Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
+**PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the
+keyboard checkpoint PNGs and NDI pictures is still owed. The historical persistent api-5 C1
+mismatch remains unattributed. A pre-merge Codex delta review of the final head is run by
+Rayleigh before merge.
 
 Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
 controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:
@@ -389,8 +395,8 @@ The stdlib R3 regressions are beside `test_show_kit.py`; no new dependencies or 
 
 | M4 reference-mini evidence | Status | Required record |
 |---|---|---|
-| 30-step keyboard show, 2 × 1080p59.94, NDI, noComms running | TODO(M4): not run | `RUN-SHOW-KEYS.command`: eight checkpoint states/pixels, window PNGs, RSS/CPU, kept redacted logs; native control flow and Studio Monitor observations |
-| Same 30-step API show, 2 × 1080p59.94, NDI, noComms running | TODO(M4): not run | `RUN-SHOW-API.command`: eight checkpoint states/pixels, sender `sending`, kept redacted logs; Studio Monitor observations |
+| 30-step keyboard show, 2 × 1080p59.94, NDI, noComms running | **PASS** (kit m1-502 = 74dd4a9, 2026-12-08 02:41Z): 30/30, C1–C8, NDI on both channels, 0 K2g | `docs/spikes/results/m4-show-20261208/m1-502-show-keys-20261208T024141Z/`: eight checkpoint states/pixels, window PNGs, RSS/CPU, redacted logs with the app UI key trace; `evidence.md` |
+| Same 30-step API show, 2 × 1080p59.94, NDI, noComms running | **PASS** (kit m1-502 = 74dd4a9, 2026-12-08 02:44Z): 30/30, C1–C8, NDI on both channels, 0 K2g | `docs/spikes/results/m4-show-20261208/m1-502-show-api-20261208T024437Z/`: eight checkpoint states/pixels, kit NDI watch status, redacted logs |
 | Human UI and picture/privacy review | TODO(M4): not reviewed | Caleb/Usopp review the keyboard checkpoint PNGs and both NDI channels; engine tally does not certify DOM rendering |
 
 Operator sheet: `docs/test-shows/basketball-show.md`; short Finder instructions: kit `SHOW.md`.
