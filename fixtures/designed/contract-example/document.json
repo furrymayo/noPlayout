@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "id": "contract-example",
+  "name": "Contract example",
+  "raster": { "width": 1920, "height": 1080, "frameRate": { "numerator": 60000, "denominator": 1001 } },
+  "elements": [
+    { "kind": "group", "id": "root", "name": "Root", "transform": { "x": 0, "y": 0, "width": 1920, "height": 1080, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": {}, "properties": { "mask": "rectangle" } },
+    { "kind": "rectangle", "id": "bar", "name": "Bar", "parentId": "root", "transform": { "x": 0, "y": 800, "width": 1200, "height": 200, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": { "x": { "fieldId": "elapsed" } }, "properties": { "fill": { "kind": "linear", "angle": 90, "stops": [{ "offset": 0, "colour": "#123abc" }, { "offset": 1, "colour": "#000000" }] }, "border": { "colour": "#ffffff", "width": 2 }, "radius": 12 } },
+    { "kind": "text", "id": "title", "name": "Title", "parentId": "root", "transform": { "x": 100, "y": 820, "width": 900, "height": 80, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": { "text": { "fieldId": "headline" }, "colour": { "fieldId": "accent" }, "align": { "fieldId": "alignment" } }, "properties": { "text": "Home", "style": { "font": { "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289", "family": "Barlow" }, "fontSize": 48, "fontWeight": 700, "tracking": 0, "align": "left", "shrinkToFit": true, "overflow": "clip", "colour": "#ffffff" } } },
+    { "kind": "image", "id": "logo", "name": "Logo", "parentId": "root", "transform": { "x": 1400, "y": 800, "width": 200, "height": 200, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": { "assetHash": { "fieldId": "picture" } }, "properties": { "assetHash": "9f2d716007711a324942a2702010d33b6c986b3c6614deb09963b99476e8e7e3", "fit": "contain" } },
+    { "kind": "clock", "id": "timer", "name": "Clock", "parentId": "root", "transform": { "x": 100, "y": 100, "width": 300, "height": 80, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": {}, "properties": { "style": { "font": { "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289", "family": "Barlow" }, "fontSize": 48, "fontWeight": 700, "tracking": 0, "align": "right", "shrinkToFit": false, "overflow": "clip", "colour": "#ffffff" }, "direction": "down", "display": "m:ss", "source": "data", "initialMs": 65000, "running": false, "valueField": "elapsed", "runningField": "enabled" } },
+    { "kind": "text", "id": "list-title", "name": "List title", "parentId": "root", "transform": { "x": 100, "y": 920, "width": 900, "height": 80, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": { "text": { "fieldId": "names", "index": 0 } }, "properties": { "text": "Home", "style": { "font": { "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289", "family": "Barlow" }, "fontSize": 32, "fontWeight": 400, "tracking": 1, "align": "center", "shrinkToFit": false, "overflow": "wrap", "colour": "#ffffff" } } }
+  ],
+  "fields": [
+    { "kind": "text", "id": "headline", "label": "Headline", "required": true, "default": "Home", "multiline": false },
+    { "kind": "number", "id": "elapsed", "label": "Elapsed milliseconds", "required": true, "default": 65000, "min": 0, "max": 120000 },
+    { "kind": "boolean", "id": "enabled", "label": "Running", "required": false, "default": false },
+    { "kind": "colour", "id": "accent", "label": "Accent", "required": false, "default": "#123abc" },
+    { "kind": "image", "id": "picture", "label": "Picture", "required": false, "default": "9f2d716007711a324942a2702010d33b6c986b3c6614deb09963b99476e8e7e3" },
+    { "kind": "choice", "id": "alignment", "label": "Alignment", "required": false, "default": "left", "choices": [{ "value": "left", "label": "Left" }, { "value": "center", "label": "Center" }, { "value": "right", "label": "Right" }] },
+    { "kind": "list", "id": "names", "label": "Names", "required": false, "items": { "kind": "text", "multiline": false }, "default": ["Home", "Away"] }
+  ],
+  "segments": [
+    { "kind": "in", "id": "in", "durationMs": 500, "tracks": [
+      { "elementId": "root", "property": "opacity", "keyframes": [{ "timeMs": 0, "value": 0, "easing": { "kind": "linear" } }, { "timeMs": 500, "value": 1, "easing": { "kind": "linear" } }] },
+      { "elementId": "bar", "property": "x", "keyframes": [{ "timeMs": 0, "value": -1200, "easing": { "kind": "ease-out" } }, { "timeMs": 500, "value": 0, "easing": { "kind": "linear" } }] }
+    ] },
+    { "kind": "step", "id": "step-1", "durationMs": 500, "tracks": [
+      { "elementId": "bar", "property": "x", "keyframes": [{ "timeMs": 0, "value": 0, "easing": { "kind": "cubic-bezier", "controlPoints": [0.2, 0, 0.8, 1] } }, { "timeMs": 500, "value": 100, "easing": { "kind": "linear" } }] },
+      { "elementId": "title", "property": "text", "keyframes": [{ "timeMs": 0, "value": "Away", "easing": { "kind": "snap" } }] }
+    ] },
+    { "kind": "out", "id": "out", "durationMs": 500, "tracks": [{ "elementId": "root", "property": "opacity", "keyframes": [{ "timeMs": 0, "value": 1, "easing": { "kind": "ease-in-out" } }, { "timeMs": 500, "value": 0, "easing": { "kind": "linear" } }] }] }
+  ],
+  "updateTransitions": [{ "fieldId": "headline", "segmentId": "step-1", "durationMs": 200, "tracks": [{ "elementId": "root", "property": "opacity", "keyframes": [{ "timeMs": 0, "value": 0.5, "easing": { "kind": "linear" } }, { "timeMs": 200, "value": 1, "easing": { "kind": "linear" } }] }] }],
+  "actions": [{ "kind": "jumpToSegment", "id": "show-step", "name": "Show step", "segmentId": "step-1" }, { "kind": "setField", "id": "set-headline", "name": "Set headline", "fieldId": "headline", "value": "Away" }],
+  "assets": { "9f2d716007711a324942a2702010d33b6c986b3c6614deb09963b99476e8e7e3": { "mediaType": "image/png", "extension": "png" } },
+  "fonts": [{ "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289", "family": "Barlow", "style": "normal", "weight": 700, "mediaType": "font/woff2", "extension": "woff2", "licenceHash": "4877e0c1b66f0b16cc3ebc4801c4def24c06252f618b9229428b20c7387aa0c0", "embedding": { "verdict": "allowed", "fsType": 0, "source": "reviewed", "licence": "verified", "reason": "Reviewed Barlow WOFF2 hash and OFL notice" } }],
+  "editor": { "elements": { "title": { "hidden": true, "locked": false }, "root": { "hidden": false, "locked": true } }, "referenceImage": { "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "mediaType": "image/png", "extension": "png", "opacity": 0.5 } }
+}

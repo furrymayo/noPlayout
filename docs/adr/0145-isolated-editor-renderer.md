@@ -15,7 +15,9 @@ has8GB and runs noComms beside two playout channels. A fifth renderer costs more
 ## Decision
 
 1. E adds an explicit `--role editor` dispatch BEFORE entering the existing program renderer
-   setup. Its implementation lives in a new renderer `editor/` module. No program ring,
+   setup, but AFTER main's unchanged `cef_host::is_subprocess`/`run_subprocess` early return.
+   CEF helpers must never recursively enter the editor browser-parent path. Its implementation
+   lives in a new renderer `editor/` module. No program ring,
    external begin-frame thread, output process, standby slot or paint-probe is created by that
    role. It cannot receive Activate/Role promotion or access channel timing state. CEF helper
    processes remain part of that renderer executable and inherit its lower scheduling policy.
@@ -67,7 +69,15 @@ has8GB and runs noComms beside two playout channels. A fifth renderer costs more
    JPEGs carry accompanying frame identity (lease,sourceKind,document revision,draftHash,
    editSequence,request id,frame seq,raster,segment/time). Reference image/handles/guides are Svelte overlays. A stale frame never moves
    handles back to another document revision. No JPEG backlog or full-resolution encode on a
-   real-time thread. Engine/UI replace old object URLs and release image buffers.
+   real-time thread. The frame WebSocket is JSON-only: one text serialized MonitorFrame per
+   picture; frameUrl is a data:image/jpeg;base64 payload, NEVER a host fetch URL or browser
+   object URL. Cap decoded JPEG4MiB and whole text message6MiB. Client sends exact text `next`
+   initially and only after presenting/dropping the prior frame; at most one in flight and one
+   newest relay cell, no queue. Existing /ws/events carries lifecycle; no no_signal message
+   on static idle. U1's AsyncIterator requests the next credit after its consumer completes.
+   E/U1 validate prefix/media/length before decoding and retire stale identities. Display's
+   base64/JSON overhead is bounded and measured in co-load, not claimed free. Release old
+   image/data URL strings and buffers. PNG capture stays a separate binary download.
 9. A PNG capture is a separate serialized editor request: freeze/seek to the requested canonical
    segment/time, wait for assets/fonts and a new repaint after that request, copy the FULL BGRA
    paint once and encode lossless PNG on the low-priority worker. Return its full identity and
