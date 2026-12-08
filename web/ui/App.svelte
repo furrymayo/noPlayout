@@ -10,6 +10,7 @@
   import { uiTrace } from './lib/ui-trace.ts';
   import { installTabOrder } from './lib/tab-order.ts';
   import { closeDialog, modalOpen, ui } from './lib/ui.svelte.ts';
+  import Edit from './edit/Edit.svelte';
   import Health from './health/Health.svelte';
   import Playout from './playout/PlayoutWorkspace.svelte';
   import Settings from './settings/Settings.svelte';
@@ -47,7 +48,7 @@
         return store.document?.takeIdKeys ?? [];
       },
       get inEditMode() {
-        return store.settings.document?.hotkeys.inEditMode ?? false;
+        return false; // M5 never dispatches playout transport from Edit, even with old settings.
       },
       onKey: (resolved, event) =>
         dispatchKey(resolved, event, {
@@ -68,12 +69,14 @@
 
 <div class="app" class:window={healthWindow}>
   {#if !healthWindow}
-    <TopBar />
+    <TopBar screen={route.screen} />
     <Banners />
   {/if}
   <main>
     {#if route.screen === 'playout'}
       <Playout />
+    {:else if route.screen === 'edit'}
+      <Edit />
     {:else if route.screen === 'setup'}
       <Setup />
     {:else if route.screen === 'settings'}

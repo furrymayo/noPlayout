@@ -21,8 +21,10 @@
   interface Props {
     /** Injected clock for tests. */
     now?: () => Date;
+    screen?: string;
   }
-  let { now = () => new Date() }: Props = $props();
+  let { now = () => new Date(), screen = 'playout' }: Props = $props();
+  const onAir = $derived(Object.values(store.playout?.channels ?? {}).reduce((n, ch) => n + ch.onAir.length, 0));
 
   let time = $state(new Date(0));
   onMount(() => {
@@ -76,7 +78,7 @@
 <header class="topbar" data-testid="topbar">
   <div class="modes" role="group" aria-label={W.MODE_LABEL}>
     {#each MODES as mode (mode)}
-      <span class="mode on">{mode === 'playout' ? W.MODE_PLAYOUT : W.MODE_EDIT}</span>
+      <button type="button" class="mode" class:on={screen === mode} data-testid="mode-{mode}" aria-pressed={screen === mode} onclick={() => navigate({ screen: mode })}>{mode === 'playout' ? W.MODE_PLAYOUT : W.MODE_EDIT}</button>
     {/each}
   </div>
 
@@ -117,6 +119,7 @@
     {/if}
   </div>
 
+  {#if screen === 'edit' && onAir > 0}<span class="on-air" data-testid="edit-on-air">{onAir} ON AIR</span>{/if}
   <div class="spacer"></div>
 
   {#if engineLine}
@@ -165,7 +168,11 @@
     border-radius: var(--radius-control);
     padding: 2px;
   }
+  .on-air { background: var(--tally-program); color: white; border-radius: var(--radius-chip); padding: 4px 8px; font-size: var(--size-label); font-weight: 700; white-space: nowrap; }
   .mode {
+    background: transparent;
+    border: 0;
+    height: 28px;
     padding: 2px 10px;
     border-radius: var(--radius-chip);
     font-size: var(--size-label);

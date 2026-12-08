@@ -1,0 +1,93 @@
+<script lang="ts">
+  import { onMount, untrack, type Component } from 'svelte';
+  import type { DataFieldsPaneProps, TimelinePaneProps, LibraryPaneProps, CodedPaneProps, ImportExportDialogsProps, EditorSelection } from '../../shared/editor-ui';
+  import type { ExportState } from '../../shared/editor-api';
+  import type { Element } from '../../shared/designed';
+  import { subscribeEditorEvents } from '../lib/events';
+  import { store } from '../lib/store.svelte';
+  import { workspace, type EditorWorkspace } from './store.svelte';
+  import { addElement, changeProperty } from './model/draft';
+  import { validateFontFile, referenceMetadata } from './model/media';
+  import type { Zoom } from './canvas/geometry';
+  import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
+  import Canvas from './Canvas.svelte';
+  import Elements from './Elements.svelte';
+  import Properties from './Properties.svelte';
+  import Toolbar from './Toolbar.svelte';
+  type Panels = { LibraryPane: Component<LibraryPaneProps>; DataFieldsPane: Component<DataFieldsPaneProps>; TimelinePane: Component<TimelinePaneProps>; CodedPane: Component<CodedPaneProps>; ImportExportDialogs: Component<ImportExportDialogsProps> };
+  // TODO(M5-U2): real panel module is loaded when integrated; no successful production mock.
+  const modules = import.meta.glob<Panels>('./panels/index.ts');
+  let { editor = workspace }: { editor?: EditorWorkspace } = $props();
+  let panels = $state.raw<Panels>(), safe = $state(true), grid = $state(false), reference = $state(true), zoom = $state<Zoom>('fit');
+  let referenceUrl = $state<string>(), exportState = $state.raw<ExportState>();
+  let epoch = store.generation;
+  function error(title:string){editor.problem={type:'about:blank',status:0,title};}
+  $effect(()=>{const next=store.generation;if(next!==epoch){epoch=next;untrack(()=>{editor.retireEpoch();void editor.refresh();});}});
+  onMount(()=>{
+    let closed=false;const load=modules['./panels/index.ts'];if(load)void load().then(value=>{if(!closed)panels=value;}).catch(()=>error(N.requestFailed));
+    const unsubscribe=subscribeEditorEvents(event=>editor.event(event));
+    void editor.refresh();
+    const visible=()=>editor.setVisible(document.visibilityState!=='hidden');visible();
+    const hide=()=>editor.setVisible(false);document.addEventListener('visibilitychange',visible);window.addEventListener('pagehide',hide);
+    return()=>{closed=true;unsubscribe();editor.setVisible(false);document.removeEventListener('visibilitychange',visible);window.removeEventListener('pagehide',hide);if(referenceUrl)URL.revokeObjectURL(referenceUrl);};
+  });
+  function select(selection:EditorSelection){void editor.select(selection);}
+  async function add(kind:Element['kind']){
+    let doc=editor.draft?.document;if(!doc)return;
+    if((kind==='text'||kind==='clock')&&!doc.fonts.length){if(!editor.fonts.length){error(N.fontRequired);return;}doc={...doc,fonts:[editor.fonts[0]]};}
+    try{const id=crypto.randomUUID(),next=addElement(doc,kind,id);editor.change(next,{transactionId:id});editor.selection={...editor.selection,elementIds:[id]};}catch{error(N.invalidValue);}
+  }
+  async function image(file:File,id:string){
+    const target=editor.draft?.document.id,epoch=store.generation;if(!target)return;
+    const result=await editor.service.assetUpload({body:{file}});if(epoch!==store.generation||target!==editor.draft?.document.id)return;
+    if(!result.ok){editor.problem=result.error;return;}
+    try{const doc={...editor.draft.document,assets:{...editor.draft.document.assets,[result.value.hash]:result.value.asset}};editor.change(changeProperty(doc,id,'assetHash',result.value.hash),{transactionId:crypto.randomUUID()});}catch{error(N.invalidValue);}
+  }
+  async function font(file:File){
+    try{validateFontFile(file,true);}catch{error(N.unsupportedFont);return;}
+    const epoch=store.generation,documentId=editor.draft?.document.id;
+    const result=await editor.service.fontUpload({body:{file}});if(epoch!==store.generation||documentId!==editor.draft?.document.id)return;
+    if(!result.ok){editor.problem=result.error;return;}editor.fonts=[...editor.fonts.filter(f=>f.hash!==result.value.hash),result.value];
+  }
+  async function ref(blob:Blob,width:number,height:number){
+    const id=editor.draft?.document.id,epoch=store.generation;if(!id)return;
+    const result=await editor.service.assetUpload({body:{file:blob}});if(epoch!==store.generation||id!==editor.draft?.document.id)return;
+    if(!result.ok){editor.problem=result.error;return;}
+    const doc=structuredClone(editor.draft.document);doc.editor??={elements:{}};doc.editor.referenceImage=referenceMetadata(result.value.hash,width,height);
+    editor.change(doc,{transactionId:crypto.randomUUID()});if(referenceUrl)URL.revokeObjectURL(referenceUrl);referenceUrl=URL.createObjectURL(blob);reference=true;
+  }
+  async function exportGraphic(){
+    const draft=editor.draft,coded=editor.coded,epoch=store.generation;
+    if(draft?.dirty||coded?.dirty||draft?.documentRevision===0){error(N.unsavedSelection);return;}
+    const requestId=crypto.randomUUID();
+    const result=draft?await editor.service.exportPrepare({params:{id:draft.document.id},headers:{'If-Match':`"${draft.documentRevision}"`},body:{documentRevision:draft.documentRevision,requestId,allowFontFallback:false}}):coded?await editor.service.codedExportPrepare({params:{id:coded.row.id},headers:{'If-Match':`"${coded.row.revision}"`},body:{graphicRevision:coded.row.revision,requestId,allowFontFallback:false}}):undefined;
+    if(epoch!==store.generation||!result)return;if(result.ok)exportState=result.value;else editor.problem=result.error;
+  }
+</script>
+<div class="edit" data-testid="edit-workspace">
+  <aside class="left">
+    {#if panels}{@const Library=panels.LibraryPane}<Library rows={editor.rows} service={editor.service} selection={editor.selection} onSelectionChange={select} />
+    {:else}<section class="library"><h2>{W.LIBRARY}</h2>{#each editor.rows as row (row.id)}<button data-testid="library-{row.id}" onclick={()=>select({libraryGraphicId:row.id,...(row.kind==='designed'?{documentId:row.documentId}:{}),elementIds:[]})}>{row.name} · {row.kind==='designed'?W.DESIGNED:'Coded'}</button>{/each}</section>{/if}
+    {#if editor.draft}<Elements document={editor.draft.document} selectedIds={editor.selection.elementIds} onSelect={ids=>editor.selection={...editor.selection,elementIds:ids}} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} />{/if}
+  </aside>
+  <section class="center">
+    <header class="graphic-header"><select aria-label="Graphic" data-testid="editor-graphic" value={editor.selection.libraryGraphicId??''} onchange={ev=>{const row=editor.rows.find(r=>r.id===ev.currentTarget.value);if(row)select({libraryGraphicId:row.id,...(row.kind==='designed'?{documentId:row.documentId}:{}),elementIds:[]});}}><option value="">{editor.draft?.document.name??editor.coded?.metadata.name??N.selectGraphic}</option>{#each editor.rows as row}<option value={row.id}>{row.name} · {row.kind==='designed'?W.DESIGNED:'Coded'}</option>{/each}</select><span class="spacer"></span><button data-testid="edit-save" disabled={editor.saving||(!editor.draft&&!editor.coded)} onclick={()=>editor.save()}>{W.SAVE}</button>{#if panels}<button data-testid="edit-export" disabled={!editor.draft&&!editor.coded} onclick={exportGraphic}>{W.EXPORT}</button>{/if}</header>
+    {#if editor.problem}<p class="problem" role="alert" data-testid="editor-error">{editor.problem.status===409?N.conflict:N.requestFailed}</p>{/if}
+    {#if editor.draft}
+      <Toolbar {safe} {grid} {reference} {zoom} canUndo={editor.canUndo} canRedo={editor.canRedo} onAdd={add} onSafe={value=>safe=value} onGrid={value=>grid=value} onZoom={value=>zoom=value} onReferenceToggle={value=>reference=value} onReference={ref} onUndo={()=>editor.undo()} onRedo={()=>editor.redo()} onError={error} />
+      <Canvas document={editor.draft.document} selectedIds={editor.selection.elementIds} frame={editor.frame} preview={editor.preview} {safe} {grid} {zoom} referenceUrl={reference?referenceUrl:undefined} onSelect={ids=>editor.selection={...editor.selection,elementIds:ids}} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onRetry={()=>editor.startPreview()} />
+    {:else if editor.coded}<p class="coded-banner">{W.CODED}</p><div class="coded-frame">{#if editor.frame}<img src={editor.frame.frameUrl} alt="Preview renderer" />{:else}<p>{editor.preview?.state==='failed'?W.FAILED:W.STARTING}</p>{/if}</div>
+    {:else}<div class="empty">{N.selectGraphic}</div>{/if}
+  </section>
+  <aside class="right">
+    {#if editor.draft}<Properties document={editor.draft.document} elementId={editor.selection.elementIds[0]} fonts={editor.fonts} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onImageFile={image} onFontFile={font} />
+      {#if panels}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
+    {:else if editor.coded&&panels}{@const Coded=panels.CodedPane}<Coded graphic={editor.coded.row} metadata={editor.coded.metadata} detail={editor.coded.detail} service={editor.service} preview={editor.preview?.sourceKind==='coded'?editor.preview as CodedPaneProps['preview']:undefined} selection={editor.selection} onSelectionChange={select} onCodedMetadataChange={metadata=>editor.changeCoded(metadata)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
+  </aside>
+  {#if editor.draft&&panels}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}
+  {#if panels}{@const Dialogs=panels.ImportExportDialogs}<Dialogs service={editor.service} selection={editor.selection} onSelectionChange={select} {exportState} issues={editor.problem?.issues??[]} onLibraryChange={rows=>{editor.rows=rows;void editor.refresh();}} />{/if}
+</div>
+<style>
+  .edit {height:100%;min-height:0;display:grid;grid-template-columns:220px minmax(0,1fr) 280px;grid-template-rows:minmax(0,1fr) auto;background:var(--bg);} .left,.right {background:var(--surface-1);min-height:0;overflow:auto;} .left {border-right:1px solid var(--border);} .right {border-left:1px solid var(--border);} .center {display:flex;flex-direction:column;min-height:0;min-width:0;} .graphic-header {display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--border);} .graphic-header select {min-width:0;max-width:55%;} .spacer {flex:1;} .timeline {grid-column:1/-1;border-top:1px solid var(--border);max-height:230px;overflow:auto;} h2 {font-size:var(--size-label);letter-spacing:var(--tracking-label);} .library {padding:16px;} .library button {display:block;text-align:left;width:100%;height:auto;min-height:38px;margin-bottom:4px;overflow-wrap:anywhere;} .empty {display:grid;place-items:center;flex:1;color:var(--text-2);} .problem {margin:0;padding:8px 16px;color:var(--error);font-size:var(--size-small);} .coded-banner {margin:0;padding:12px 16px;background:var(--surface-3);color:var(--text-2);font-size:var(--size-small);} .coded-frame {margin:16px;background:#000;aspect-ratio:16/9;display:grid;place-items:center;color:var(--text-2);} .coded-frame img {width:100%;height:100%;object-fit:contain;}
+  @media(max-width:1300px){.edit {grid-template-columns:200px minmax(0,1fr) 260px;} .graphic-header {padding:8px;}}
+</style>

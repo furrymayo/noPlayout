@@ -3,7 +3,7 @@
 // 202 as success with `accepted`, safe reads/guarded field edits retried once on `held`, `busy` handed to the
 // restore-prompt hook. Nothing here matches message text: behaviour follows `kind` and status.
 
-import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
+import { routeTemplate, type PathParams, type Query, type ApiRouteKey as CallableRouteKey, routeUrl } from './routes.ts';
 import type { ErrorKind, FieldError } from './types.ts';
 import { errors as W } from '../wording/errors.ts';
 import { clearHeldStatus, showHeldStatus } from './transport-status.svelte.ts';
@@ -341,7 +341,9 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
     if (credentialCurrent()) config.onUnreachable();
     throw new ApiError({ route: key, status: 0, title: W.ENGINE_NOT_ANSWERING, kind: 'unreachable' });
   }
-  const parsed = await parseBody(res);
+  // Editor binary contracts only; existing JSON/error/retry handling stays shared.
+  const binary = key === 'editor:artifactDownload' || key === 'editor:captureDownload';
+  const parsed = binary && res.ok ? await res.blob() : await parseBody(res);
   ensureCurrent();
   if (res.ok) {
     return {

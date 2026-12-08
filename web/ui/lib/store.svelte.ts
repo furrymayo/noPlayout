@@ -3,6 +3,7 @@
 // `/ws/events` client feeds. The engine is the only authority (PLAN §2.14): nothing here is
 // derived from the UI's own requests; a frame older than the last applied one is dropped.
 
+import { notifyEditorEvent } from './events';
 import { channelLabel } from '../wording/errors.ts';
 import { clearHeldStatus, heldStatusFrame } from './transport-status.svelte.ts';
 import type {
@@ -141,6 +142,11 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
     return true;
   };
   switch (frame.kind) {
+    case 'editorDocument':
+    case 'editorLibrary':
+    case 'editorPreview':
+      notifyEditorEvent(frame);
+      break;
     case 'snapshot': {
       replacePlayout(frame.payload as PlayoutSnapshot, s);
       if (!s.document || s.document.id !== s.playout?.show.id || s.documentRevision !== s.playout?.show.revision)

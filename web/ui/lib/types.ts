@@ -140,6 +140,9 @@ export type EventKind =
   | 'health'
   | 'settings'
   | 'channels'
+  | 'editorDocument'
+  | 'editorLibrary'
+  | 'editorPreview'
   | 'heartbeat';
 
 /** One frame on `/ws/events`. */

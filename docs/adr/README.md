@@ -156,3 +156,6 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0148](0148-m5-real-window-acceptance.md) | Real-Tauri-window authoring, lossless editor/NDI pixels, recovery, third-party smoke and M5 kit | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0149](0149-host-checkpoint-completion.md) | Complete checkpoint lifecycle, settled-frontier validation, automatic fallback and real CEF host evidence | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0150](0150-m5-contract-freeze-and-integration.md) | M5 contract freeze, exclusive ownership, shared UI seam and truthful source-digested artifact gates | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0160](0160-editor-draft-undo-transactions.md) | Local draft history, coalesced undo and explicit publication boundary | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0161](0161-editor-canvas-transforms.md) | Renderer-only pictures, parent-local geometry, snapping and evaluated-handle blocker | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0162](0162-editor-shell-frame-lifecycle.md) | Edit shell lifecycle, additive API/events and bounded identity-checked picture presentation; paused checkpoint limits | proposed (accepted when Caleb approves the PR) | 2026-12-08 |

@@ -1,0 +1,52 @@
+# 0162. Edit shell lifecycle and bounded frame presentation
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-08
+- **Deciders:** franky (card t_832ef315, package U1)
+- **Related:** PLAN §7 M5 task 6; ADRs 0145, 0146, 0150, 0160, 0161
+
+## Context
+
+The Edit shell must not issue playout transport, publish gestures, or keep an extra renderer
+running after leaving Edit. Display pictures and command responses can arrive after selection,
+draft or engine identity changes. U2 and E are separate, not-yet-integrated packages.
+
+## Decision
+
+Use the existing HTTP client with additive frozen editor route descriptors, quoted revisions,
+multipart uploads and binary download handling. Existing authentication policy is unchanged.
+Editor events reuse the shell connection through a narrow subscriber registration; they never
+replace playout slices. U2 panels mount through the frozen editor-ui.ts props when its module is
+present. There is no successful production fake service. Missing E routes remain failures.
+
+A visible workspace acquires a private preview lease, renews every two seconds, and requests
+stop on hide/pagehide/unmount. A late start is explicitly stopped after its view has left.
+Draft loads coalesce for 100 ms and retain only the newest pending document. Save remains an
+explicit action, separate from preview. The shell disables playout keyboard transport in Edit
+regardless of legacy inEditMode settings; the on-air badge reads engine channel occupancies.
+
+The picture iterator grants one exact text next credit only when its consumer asks for the next
+picture. It rejects unsolicited frames instead of queueing them. Validate bounded inline JPEG
+and JSON sizes before decoding; gate presentation by lease, source kind, revision, draft hash,
+edit sequence, request id, frame sequence, raster and engine generation. Abort detaches callbacks.
+Health has a separate editor row and does not print raw failure text.
+
+## Verification and pause limits
+
+preview-client.test.ts covers bounds, identity and credit/abort behavior. workspace.test.ts
+covers visibility, renewal, gesture coalescing, late-start cleanup and epoch-crossing replies.
+api.test.ts and events.test.ts cover additive client/event seams. health.test.ts covers the
+separate metrics row and raw-failure suppression. Shell and mounted-control tests cover routing,
+property transactions and no substitute graphic pixels.
+
+This is a compiling checkpoint, paused for D-060, not M5 completion. E/R/U2 integration, complete
+command ordering/recovery cases, native minimize behavior, reference rehydration, eye filtering,
+evaluated handle geometry and actual CEF/NDI/M2 evidence remain open. Full acceptance and Usopp
+visual review are not claimed. See STATUS.md for milestone state; resume details are handed to
+the parent outside the repository. No timing/recovery thresholds or renderer behavior changed.
+
+## Alternatives considered
+
+Borrowing a program/standby preview, optimistic publication, unbounded JPEG queues or a separate
+authenticated API dialect would weaken the existing boundaries. Rejected. Rollback is to stop
+integrating the additive U1 branch commits; no live deployment or data migration occurred.

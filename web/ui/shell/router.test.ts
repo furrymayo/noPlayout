@@ -8,6 +8,7 @@ describe('parseHash', () => {
     ['#', { screen: 'playout' }],
     ['#/', { screen: 'playout' }],
     ['#/playout', { screen: 'playout' }],
+    ['#/edit', { screen: 'edit' }],
     ['#/nope', { screen: 'playout' }],
     ['#/setup', { screen: 'setup' }],
     ['#/settings', { screen: 'settings', section: 'general' }],

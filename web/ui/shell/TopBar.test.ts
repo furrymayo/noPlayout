@@ -48,7 +48,9 @@ describe('TopBar', () => {
     show();
     const bar = document.querySelector('[data-testid="topbar"]') as HTMLElement;
     expect(bar.textContent).toContain('PLAYOUT');
-    expect(bar.textContent).not.toContain('EDIT');
+    expect(bar.querySelector('[data-testid="mode-edit"]')?.textContent).toBe('EDIT');
+    (bar.querySelector('[data-testid="mode-edit"]') as HTMLButtonElement).click();
+    expect(location.hash).toBe('#/edit');
     expect(bar.querySelector('[data-testid="show-menu-button"]')?.textContent).toContain('Home vs Away');
     expect(bar.querySelector('[data-testid="clock"]')?.textContent).toBe('14:32:07');
     expect(bar.querySelector('[data-testid="engine-line"]')).toBeNull();

@@ -1,0 +1,189 @@
+import type { Data, Document, FontRecord } from '../../shared/designed';
+import type { CodedMetadata, DocumentResource, EditorEvent, EditorProblem, LibraryRow, MonitorFrame, PreviewCommand, PreviewIdentity, PreviewStatus } from '../../shared/editor-api';
+import type { DocumentChange, DraftContext, EditorSelection, EditorService } from '../../shared/editor-ui';
+import type { LibraryGraphic } from '../lib/types';
+import { call } from '../lib/api';
+import { store } from '../lib/store.svelte';
+import { createEditorService } from './api';
+import { FrameGuard } from './preview-client';
+import { DraftHistory } from './model/draft';
+import { wordingNeeded as N } from '../wording/edit-canvas';
+
+/** Shared Health presentation survives leaving Edit, but never controls playout. */
+export const editorHealth = $state<{ status?: PreviewStatus }>({});
+export class EditorWorkspace {
+  draft = $state.raw<DraftContext>();
+  selection = $state.raw<EditorSelection>({ elementIds: [] });
+  rows = $state.raw<LibraryRow[]>([]);
+  fonts = $state.raw<FontRecord[]>([]);
+  data = $state.raw<Data>({});
+  preview = $state.raw<PreviewStatus>();
+  frame = $state.raw<MonitorFrame>();
+  problem = $state.raw<EditorProblem>();
+  coded = $state.raw<{ row: Extract<LibraryRow,{kind:'coded'}>; metadata: CodedMetadata; detail: LibraryGraphic; editSequence: number; dirty: boolean }>();
+  saving = $state(false);
+  canUndo = $state(false); canRedo = $state(false);
+  private history?: DraftHistory;
+  private visible = false; private version = 0; private selectionVersion = 0;
+  private lease?: PreviewStatus;
+  private frameAbort?: AbortController;
+  private loadTimer?: ReturnType<typeof setTimeout>; private renewTimer?: ReturnType<typeof setInterval>;
+  private loading = false; private loadWanted = false; private frameGuard = new FrameGuard();
+  private floors = new Map<string, number>();
+  constructor(readonly service: EditorService, private readonly epoch: () => number, private readonly decode: (f: MonitorFrame, signal: AbortSignal) => Promise<void> = async () => {}) {}
+  private sync() { if (this.history) { this.draft = { document: this.history.document, documentRevision: this.history.revision, editSequence: this.history.editSequence, dirty: this.history.dirty }; this.canUndo = this.history.canUndo; this.canRedo = this.history.canRedo; } }
+  async refresh(): Promise<void> {
+    const epoch = this.epoch(), [rows, fonts] = await Promise.all([this.service.libraryList({}), this.service.fontsList({})]);
+    if (epoch !== this.epoch()) return;
+    if (rows.ok) this.rows = rows.value; else this.problem = rows.error;
+    if (fonts.ok) this.fonts = fonts.value;
+  }
+  async select(selection: EditorSelection): Promise<void> {
+    if (selection.documentId === this.selection.documentId && selection.libraryGraphicId === this.selection.libraryGraphicId) { this.selection = selection; return; }
+    if (this.draft?.dirty || this.coded?.dirty) { this.problem = {type:'about:blank',status:409,title:N.unsavedSelection}; return; }
+    const version = ++this.selectionVersion, epoch = this.epoch();
+    this.stopPreview(); this.selection = selection; this.problem = undefined; this.draft = undefined; this.coded = undefined; this.history = undefined; this.canUndo = this.canRedo = false;
+    if (selection.documentId) {
+      const result = await this.service.documentGet({params:{id:selection.documentId}});
+      if (epoch !== this.epoch() || version !== this.selectionVersion) return;
+      if (!result.ok) { this.problem = result.error; return; }
+      this.openDocument(result.value); if (this.visible) void this.startPreview();
+    } else if (selection.libraryGraphicId) {
+      const row = this.rows.find(r => r.id === selection.libraryGraphicId);
+      if (row?.kind !== 'coded') return;
+      try {
+        const { body:detail } = await call<LibraryGraphic>('libraryGraphic',{params:{graphicId:row.id}});
+        if (epoch !== this.epoch() || version !== this.selectionVersion) return;
+        this.coded = {row,detail,metadata:{name:row.name,defaults:detail.manifest.schema ? Object.fromEntries(Object.entries((detail.manifest.schema.properties ?? {}) as Record<string,{default?:unknown}>).filter(([,p]) => p.default !== undefined).map(([k,p])=>[k,p.default])) : {}},editSequence:0,dirty:false};
+        if (this.visible) void this.startPreview();
+      } catch { this.problem = {type:'about:blank',status:0,title:N.requestFailed}; }
+    }
+  }
+  private openDocument(resource: DocumentResource) {
+    this.history = new DraftHistory(resource.document,resource.revision); this.sync();
+    this.data = Object.fromEntries(resource.document.fields.map(f=>[f.id,structuredClone(f.default)]));
+  }
+  change(next: Document, transaction: DocumentChange): void {
+    if (!this.history) return;
+    try { this.history.change(next,transaction); this.sync(); this.scheduleLoad(); }
+    catch { this.problem = {type:'about:blank',status:422,title:N.invalidValue}; }
+  }
+  undo(): void { if (this.history?.undo()) { this.sync(); this.scheduleLoad(); } }
+  redo(): void { if (this.history?.redo()) { this.sync(); this.scheduleLoad(); } }
+  changeCoded(metadata: CodedMetadata): void { if (this.coded) { this.coded = {...this.coded,metadata,dirty:true,editSequence:this.coded.editSequence+1}; this.scheduleLoad(); } }
+  async save(): Promise<void> {
+    if (this.saving) return;
+    const draft = this.draft, coded = this.coded, history = this.history, epoch = this.epoch(), selection = this.selectionVersion;
+    this.saving = true; this.problem = undefined;
+    try {
+      if (draft) {
+        const result = await this.service.documentSave({params:{id:draft.document.id},headers:{'If-Match':`"${draft.documentRevision}"`},body:draft.document});
+        if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history) return;
+        if (!result.ok) { this.problem=result.error; return; }
+        history!.markSaved(draft.document,result.value.revision); this.sync();
+      } else if (coded) {
+        const result=await this.service.codedMetadataSave({params:{id:coded.row.id},headers:{'If-Match':`"${coded.row.revision}"`},body:coded.metadata});
+        if (epoch !== this.epoch() || selection !== this.selectionVersion) return;
+        if (!result.ok) {this.problem=result.error;return;}
+        if (this.coded) this.coded={...this.coded,row:result.value as typeof coded.row,dirty:this.coded.editSequence !== coded.editSequence};
+      }
+      this.stopPreview(); if(this.visible) void this.startPreview(); await this.refresh();
+    } finally { this.saving=false; }
+  }
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return; this.visible=visible;
+    if (visible) void this.startPreview(); else this.stopPreview();
+  }
+  retireEpoch(): void { this.stopPreview(); this.selectionVersion++; this.floors.clear(); this.problem = {type:'about:blank',status:409,title:N.conflict}; }
+  private snapshot() { return this.draft ? {revision:this.draft.documentRevision,sequence:this.draft.editSequence,raster:this.draft.document.raster} : this.coded ? {revision:this.coded.row.revision,sequence:this.coded.editSequence,raster:{width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}}} : undefined; }
+  private identity(): PreviewIdentity | undefined {
+    const s=this.snapshot(); return this.lease && s ? {leaseId:this.lease.leaseId,documentRevision:s.revision,editSequence:s.sequence,requestId:crypto.randomUUID()} : undefined;
+  }
+  async startPreview(): Promise<void> {
+    const snapshot=this.snapshot(); if (!this.visible || !snapshot || this.lease || this.loading) return;
+    const version=++this.version, epoch=this.epoch(); this.loading=true;
+    try {
+      const base={documentRevision:snapshot.revision,editSequence:snapshot.sequence,requestId:crypto.randomUUID(),raster:snapshot.raster};
+      const body=this.draft ? {...base,sourceKind:'designed' as const,documentId:this.draft.document.id} : {...base,sourceKind:'coded' as const,graphicId:this.coded!.row.id,graphicVersion:this.coded!.detail.current};
+      const result=await this.service.previewStart({body});
+      if (version!==this.version || epoch!==this.epoch() || !this.visible) { if(result.ok) await this.release(result.value); return; }
+      if(!result.ok) { this.fail(result.error); return; }
+      this.lease=result.value; this.preview=result.value; editorHealth.status=result.value;
+      this.frameAbort=new AbortController(); void this.consume(result.value.leaseId,this.frameAbort,version,epoch);
+      this.renewTimer=setInterval(()=>void this.renew(),2000); this.loadWanted=true;
+    } finally { this.loading=false; if(this.loadWanted && this.visible && this.lease) void this.load(); }
+  }
+  private scheduleLoad(): void {
+    this.frame=undefined; this.preview=undefined; this.frameGuard.clear(); this.loadWanted=true;
+    if(this.loadTimer) clearTimeout(this.loadTimer);
+    if(this.visible) this.loadTimer=setTimeout(()=>{this.loadTimer=undefined;void this.load();},100);
+  }
+  private async load(): Promise<void> {
+    if(!this.visible || this.loading || !this.loadWanted) return;
+    if(!this.lease) {await this.startPreview();return;}
+    const identity=this.identity(); if(!identity) return;
+    const version=this.version, epoch=this.epoch(); this.loadWanted=false;this.loading=true;
+    const draft=this.draft,coded=this.coded;
+    try {
+      const result=draft ? await this.service.previewLoad({params:{leaseId:identity.leaseId},body:{...identity,kind:'load',document:draft.document}}) : await this.service.previewLoadCoded({params:{leaseId:identity.leaseId},body:{...identity,kind:'loadCoded',graphicId:coded!.row.id,graphicVersion:coded!.detail.current,metadata:coded!.metadata}});
+      if(version!==this.version || epoch!==this.epoch() || this.snapshot()?.sequence!==identity.editSequence) return;
+      if(!result.ok) this.fail(result.error); else this.acceptStatus(result.value);
+    } finally { this.loading=false; if(this.loadWanted && this.visible && this.lease) void this.load(); }
+  }
+  private acceptStatus(status: PreviewStatus): void {
+    this.lease=status;this.preview=status;editorHealth.status=status;
+    const s=this.snapshot(); if(status.state==='running' && s) this.frameGuard.expect({...status,raster:s.raster,frameSeq:0,segmentId:status.segmentId??'in',timeMs:status.timeMs},this.epoch());
+  }
+  private fail(problem: EditorProblem): void {
+    this.problem=problem; const lease=this.lease; this.stopPreview();
+    if(lease) {this.preview={...lease,state:'failed',issues:problem.issues??[]};editorHealth.status=this.preview;}
+  }
+  private async consume(leaseId:string,abort:AbortController,version:number,epoch:number): Promise<void> {
+    const result=await this.service.previewFrames({params:{leaseId},signal:abort.signal});
+    if(!result.ok) {if(!abort.signal.aborted) this.fail(result.error);return;}
+    try {
+      for await(const frame of result.value) {
+        if(abort.signal.aborted || version!==this.version || epoch!==this.epoch()) break;
+        if(!this.frameGuard.accept(frame,epoch)) continue;
+        await this.decode(frame,abort.signal);
+        if(!abort.signal.aborted && version===this.version && this.frameGuard.matches(frame,this.epoch())) this.frame=frame;
+      }
+    } catch {if(!abort.signal.aborted) this.fail({type:'about:blank',status:0,title:N.requestFailed});}
+  }
+  private async renew() {
+    if(!this.visible || !this.lease) return;
+    const lease=this.lease,version=this.version; const result=await this.service.previewRenew({params:{leaseId:lease.leaseId},body:{...lease,kind:'renew',requestId:crypto.randomUUID()}});
+    if(version===this.version && !result.ok) this.fail(result.error);
+  }
+  private async release(status:PreviewStatus) {await this.service.previewStop({params:{leaseId:status.leaseId},body:{...status,kind:'stop',requestId:crypto.randomUUID()}});}
+  stopPreview(): void {
+    this.version++; this.frameAbort?.abort();this.frameAbort=undefined;
+    if(this.loadTimer) clearTimeout(this.loadTimer); if(this.renewTimer) clearInterval(this.renewTimer); this.loadTimer=this.renewTimer=undefined;
+    const lease=this.lease;this.lease=undefined;this.preview=undefined;this.frame=undefined;this.frameGuard.clear();this.loadWanted=false;
+    if(lease) {editorHealth.status={...lease,state:'stopped'};void this.release(lease);}
+  }
+  async command(command:PreviewCommand):Promise<void> {
+    const s=this.snapshot(), lease=this.lease,epoch=this.epoch(),version=this.version;
+    if(!s || !lease || command.leaseId!==lease.leaseId || command.documentRevision!==s.revision || command.editSequence!==s.sequence || ('draftHash' in command && command.draftHash!==lease.draftHash)) return;
+    const params={leaseId:lease.leaseId}; this.frame=undefined;
+    const result=await (command.kind==='seek'?this.service.previewSeek({params,body:command}):command.kind==='play'?this.service.previewPlay({params,body:command}):command.kind==='pause'?this.service.previewPause({params,body:command}):command.kind==='loop'?this.service.previewLoop({params,body:command}):command.kind==='setData'?this.service.previewSetData({params,body:command}):command.kind==='playCoded'?this.service.previewPlayCoded({params,body:command}):Promise.resolve(undefined));
+    if(!result || epoch!==this.epoch() || version!==this.version || s.sequence!==this.snapshot()?.sequence) return;
+    if(result.ok) this.acceptStatus(result.value);else this.problem=result.error;
+  }
+  previewData(next:Data):void {this.data=structuredClone(next);if(this.preview?.state==='running') void this.command({...this.preview,requestId:crypto.randomUUID(),kind:'setData',data:next});}
+  event(event:EditorEvent):void {
+    const key=event.kind, floor=this.floors.get(key)??-1;if(event.rev<=floor)return;this.floors.set(key,event.rev);
+    if(event.kind==='editorLibrary')this.rows=event.payload.rows;
+    if(event.kind==='editorDocument' && event.payload.id===this.draft?.document.id && event.payload.revision>this.draft.documentRevision) this.problem={type:'about:blank',status:409,title:N.conflict};
+    if(event.kind==='editorPreview' && event.payload.leaseId===this.lease?.leaseId && event.payload.requestId===this.preview?.requestId && event.payload.editSequence===this.snapshot()?.sequence) this.acceptStatus(event.payload);
+  }
+}
+export const workspace = new EditorWorkspace(createEditorService(),()=>store.generation,async(frame,signal)=>{
+  const image=new Image(); image.src=frame.frameUrl;
+  await new Promise<void>((resolve,reject)=>{
+    const cleanup=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort);image.onload=image.onerror=null;image.src='';};
+    const done=(ok:boolean)=>{cleanup();if(ok)resolve();else reject(new Error('Editor picture decode failed'));};
+    const abort=()=>done(false),timer=setTimeout(()=>done(false),3000);
+    image.onload=()=>done(true);image.onerror=()=>done(false);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
+  });
+});
