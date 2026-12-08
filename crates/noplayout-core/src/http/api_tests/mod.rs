@@ -5,6 +5,7 @@
 mod events;
 mod gate;
 mod import_logging;
+mod library_add;
 mod monitor_access;
 mod ograf;
 mod openapi;

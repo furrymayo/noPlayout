@@ -4,6 +4,7 @@
 // (picker open, after an import, Playout mount), never polled.
 
 import { ApiError, call } from '../../lib/api.ts';
+import { copyJson } from '../../lib/clone.ts';
 import { reloadManifests } from '../data/manifests.svelte.ts';
 import type {
   AssignmentRule,
@@ -103,7 +104,7 @@ export function schemaDefaults(manifest: OgrafManifest | undefined): Record<stri
   if (!props || typeof props !== 'object') return out;
   for (const [key, def] of Object.entries(props as Record<string, unknown>)) {
     const d = (def as { default?: unknown })?.default;
-    if (d !== undefined) out[key] = structuredClone(d);
+    if (d !== undefined) out[key] = copyJson(d);
   }
   return out;
 }
