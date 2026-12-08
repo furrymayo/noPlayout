@@ -2748,6 +2748,7 @@ dependencies = [
  "interprocess",
  "jsonschema",
  "libc",
+ "noplayout-datasource",
  "noplayout-frames",
  "noplayout-proto",
  "serde",

@@ -55,6 +55,8 @@ impl ItemDraft {
             live_update: self.live_update,
             mappings: self.mappings,
             pinned_actions: self.pinned_actions,
+            links: Default::default(),
+            hidden_actions: vec![],
         }
     }
 }
@@ -440,6 +442,7 @@ impl Rundown {
         let change = self.restore_change(&snapshot, take_id_remap, kind);
         let mut snapshot = std::sync::Arc::unwrap_or_clone(snapshot);
         snapshot.on_air = self.document.on_air.take();
+        snapshot.variables = std::mem::take(&mut self.document.variables);
         self.document = snapshot;
         self.revision = change.revision;
         self.reindex();
@@ -464,6 +467,22 @@ impl Rundown {
             order_changed: false,
             take_id_remap: vec![],
         }
+    }
+
+    /// Persist variable state outside rundown history and revision (ADR 0171).
+    /// The actor marks autosave dirty when this returns true.
+    pub fn store_variables(
+        &mut self,
+        variables: Vec<noplayout_datasource::Variable>,
+    ) -> Result<bool, ShowError> {
+        let mut candidate = self.document.clone();
+        candidate.variables = variables;
+        validate(&candidate)?;
+        if candidate.variables == self.document.variables {
+            return Ok(false);
+        }
+        self.document.variables = candidate.variables;
+        Ok(true)
     }
 
     fn apply_inner(

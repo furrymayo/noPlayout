@@ -32,6 +32,8 @@ fn item(n: u16) -> RundownItem {
         live_update: true,
         mappings: vec![json!({"future": true})],
         pinned_actions: vec!["startClock".into()],
+        links: Default::default(),
+        hidden_actions: vec![],
     }
 }
 fn draft() -> ItemDraft {

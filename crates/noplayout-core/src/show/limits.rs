@@ -168,6 +168,8 @@ mod tests {
             live_update: true,
             mappings: vec![],
             pinned_actions: vec![],
+            links: Default::default(),
+            hidden_actions: vec![],
         }
     }
 

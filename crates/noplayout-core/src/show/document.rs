@@ -1,9 +1,12 @@
+use noplayout_datasource::{LinkFormat, Variable, validate_variables};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
+pub const NEWER_SHOW: &str = "This show was saved by a newer noPlayout.";
 pub const MAX_TAKE_ID: u16 = 9999;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -20,6 +23,7 @@ pub struct Show {
     /// Opaque until M4.5 (STATUS.md); preserve without interpretation.
     pub data_sources: Vec<Value>,
     pub take_id_keys: Vec<TakeIdKey>,
+    pub variables: Vec<Variable>,
     /// Opaque restore data owned by the playout service, not the edit journal.
     pub on_air: Option<Map<String, Value>>,
 }
@@ -59,6 +63,15 @@ pub struct RundownItem {
     /// Opaque M4.5 mapping entries (STATUS.md).
     pub mappings: Vec<Value>,
     pub pinned_actions: Vec<String>,
+    pub links: BTreeMap<String, ItemLink>,
+    pub hidden_actions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ItemLink {
+    pub variable_id: Uuid,
+    pub format: LinkFormat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,17 +120,49 @@ impl Show {
             items: vec![],
             data_sources: vec![],
             take_id_keys: vec![],
+            variables: vec![],
             on_air: None,
         }
     }
 
     pub fn from_json(json: &str) -> Result<Self, Vec<ValidationError>> {
-        let root: Value = serde_json::from_str(json).map_err(|e| {
+        let mut root: Value = serde_json::from_str(json).map_err(|e| {
             vec![ValidationError {
                 path: "$".into(),
                 message: e.to_string(),
             }]
         })?;
+        if root
+            .get("schemaVersion")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n > u64::from(SCHEMA_VERSION))
+        {
+            return Err(vec![ValidationError {
+                path: "schemaVersion".into(),
+                message: NEWER_SHOW.into(),
+            }]);
+        }
+        if root.get("schemaVersion").and_then(Value::as_u64) == Some(1) {
+            // Add only v2 fields. Malformed v1 fields and unknown fields still fail preflight.
+            root["schemaVersion"] = Value::from(SCHEMA_VERSION);
+            if let Some(object) = root.as_object_mut() {
+                object
+                    .entry("variables")
+                    .or_insert_with(|| Value::Array(vec![]));
+            }
+            if let Some(items) = root.get_mut("items").and_then(Value::as_array_mut) {
+                for item in items {
+                    if let Some(object) = item.as_object_mut() {
+                        object
+                            .entry("links")
+                            .or_insert_with(|| Value::Object(Map::new()));
+                        object
+                            .entry("hiddenActions")
+                            .or_insert_with(|| Value::Array(vec![]));
+                    }
+                }
+            }
+        }
         let mut errors = vec![];
         check_shape(&root, "", Shape::Show, &mut errors);
         if !errors.is_empty() {
@@ -149,7 +194,14 @@ impl Show {
             })
         };
         if self.schema_version != SCHEMA_VERSION {
-            error("schemaVersion".into(), "Unsupported show version.");
+            error(
+                "schemaVersion".into(),
+                if self.schema_version > SCHEMA_VERSION {
+                    NEWER_SHOW
+                } else {
+                    "Unsupported show version."
+                },
+            );
         }
         if !is_v7(self.id) {
             error("id".into(), "Expected a UUIDv7.");
@@ -226,6 +278,33 @@ impl Show {
                 );
             }
         }
+        for (i, item) in self.items.iter().enumerate() {
+            for (key, link) in &item.links {
+                if key.is_empty() {
+                    error(
+                        format!("items[{i}].links"),
+                        "A linked field key must not be empty.",
+                    );
+                }
+                if !self.variables.iter().any(|v| v.id == link.variable_id) {
+                    error(
+                        format!("items[{i}].links.{key}.variableId"),
+                        "Linked variable not found.",
+                    );
+                }
+            }
+            let mut hidden = HashSet::new();
+            if item
+                .hidden_actions
+                .iter()
+                .any(|id| id.is_empty() || !hidden.insert(id))
+            {
+                error(
+                    format!("items[{i}].hiddenActions"),
+                    "Hidden actions must be nonempty and unique.",
+                );
+            }
+        }
         let mut keys = HashSet::new();
         for (i, key) in self.take_id_keys.iter().enumerate() {
             if key.key.trim().is_empty() || !keys.insert(&key.key) {
@@ -239,6 +318,14 @@ impl Show {
                     format!("takeIdKeys[{i}].takeId"),
                     "Use a whole number from 1 to 9999.",
                 );
+            }
+        }
+        for e in validate_variables(&self.variables) {
+            if let noplayout_datasource::VariableError::Invalid { field, message } = e {
+                errors.push(ValidationError {
+                    path: field,
+                    message,
+                });
             }
         }
         errors
@@ -268,6 +355,8 @@ enum Shape {
     OpaqueArray,
     NullableObject,
     NullableId,
+    Variables,
+    Links,
 }
 
 /// Structural preflight supplies field paths without a new dependency. The opaque fields
@@ -283,6 +372,7 @@ fn check_shape(value: &Value, path: &str, shape: Shape, errors: &mut Vec<Validat
             ("items", Item),
             ("dataSources", OpaqueArray),
             ("takeIdKeys", Key),
+            ("variables", Variables),
             ("onAir", NullableObject),
         ],
         Group => &[("id", UuidString), ("name", String), ("collapsed", Bool)],
@@ -297,6 +387,8 @@ fn check_shape(value: &Value, path: &str, shape: Shape, errors: &mut Vec<Validat
             ("liveUpdate", Bool),
             ("mappings", OpaqueArray),
             ("pinnedActions", StringArray),
+            ("links", Links),
+            ("hiddenActions", StringArray),
         ],
         Graphic => &[("id", UuidString), ("versionHash", String)],
         Target => &[("channelId", String), ("layer", U32)],
@@ -352,6 +444,36 @@ fn check_shape(value: &Value, path: &str, shape: Shape, errors: &mut Vec<Validat
                 if let Some(array) = value.as_array() {
                     for (i, entry) in array.iter().enumerate() {
                         check_shape(entry, &format!("{path}[{i}]"), String, errors);
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            Variables => {
+                if let Some(array) = value.as_array() {
+                    for (i, entry) in array.iter().enumerate() {
+                        if let Err(e) = serde_json::from_value::<Variable>(entry.clone()) {
+                            errors.push(ValidationError {
+                                path: format!("{path}[{i}]"),
+                                message: format!("Invalid variable structure: {e}"),
+                            });
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            Links => {
+                if let Some(object) = value.as_object() {
+                    for (key, entry) in object {
+                        if serde_json::from_value::<ItemLink>(entry.clone()).is_err() {
+                            errors.push(ValidationError {
+                                path: join(path, key),
+                                message: "Use a variable id and a known link format.".into(),
+                            });
+                        }
                     }
                     true
                 } else {
