@@ -1,0 +1,190 @@
+{
+  "dataSources": [],
+  "groups": [],
+  "id": "01a25387-4ec9-74be-9a70-6d47cd9f828f",
+  "items": [
+    {
+      "data": {
+        "logo": "",
+        "sponsorName": "ACCEPTANCE"
+      },
+      "graphic": {
+        "id": "01a25387-4d8d-72c2-998b-00f27d595384",
+        "versionHash": "82b53ff39aa94119f32923c6375cb43efadafd131e8a109e8a5544cb1d2813a2"
+      },
+      "groupId": null,
+      "id": "019b0000-0000-7000-8000-000000000001",
+      "liveUpdate": true,
+      "mappings": [],
+      "name": "Sponsor",
+      "pinnedActions": [],
+      "takeId": 1,
+      "target": {
+        "channelId": "1",
+        "layer": 2
+      }
+    },
+    {
+      "data": {
+        "awayName": "AWAY",
+        "eventSubtitle": "ACCEPTANCE SHOW",
+        "eventTitle": "BASKETBALL",
+        "homeName": "HOME"
+      },
+      "graphic": {
+        "id": "01a25387-4cdf-72f8-ac46-cd95d3234c2f",
+        "versionHash": "855ef25000385310a2842ca0856da5618f48d60c4a60b50d953fcdfc56fa6111"
+      },
+      "groupId": null,
+      "id": "019b0000-0000-7000-8000-000000000002",
+      "liveUpdate": true,
+      "mappings": [],
+      "name": "Matchup",
+      "pinnedActions": [],
+      "takeId": 2,
+      "target": {
+        "channelId": "1",
+        "layer": 4
+      }
+    },
+    {
+      "data": {
+        "awayAbbr": "AWAY",
+        "clockRunning": false,
+        "gameClock": "20:00",
+        "homeAbbr": "HOME",
+        "homeColor": "#b3202a"
+      },
+      "graphic": {
+        "id": "01a25387-4d2f-756a-b67d-0861be207fcd",
+        "versionHash": "c837bf38e92a3396f8eedafd3de0b7cb1c4da30eee56c8ef8a1714f1ab1caff3"
+      },
+      "groupId": null,
+      "id": "019b0000-0000-7000-8000-00000000000a",
+      "liveUpdate": true,
+      "mappings": [],
+      "name": "Scorebug",
+      "pinnedActions": [
+        "startClock",
+        "addPoints",
+        "stopClock",
+        "setClock"
+      ],
+      "takeId": 10,
+      "target": {
+        "channelId": "1",
+        "layer": 1
+      }
+    },
+    {
+      "data": {
+        "detail": "GUARD",
+        "firstName": "JORDAN",
+        "lastName": "MITCHELL",
+        "number": "23",
+        "teamColor": "#b3202a"
+      },
+      "graphic": {
+        "id": "01a25387-4c9a-77ac-852e-1023a0e1f61d",
+        "versionHash": "9ab741a2ad152c34f3767fa66c3a783a49f21c0ea0388be78b6e2426f92b541c"
+      },
+      "groupId": null,
+      "id": "019b0000-0000-7000-8000-00000000000b",
+      "liveUpdate": true,
+      "mappings": [],
+      "name": "#23 Mitchell",
+      "pinnedActions": [],
+      "takeId": 11,
+      "target": {
+        "channelId": "1",
+        "layer": 3
+      }
+    },
+    {
+      "data": {
+        "detail": "FORWARD",
+        "firstName": "ALEX",
+        "lastName": "CARTER",
+        "number": "11",
+        "teamColor": "#1f4fa3"
+      },
+      "graphic": {
+        "id": "01a25387-4c9a-77ac-852e-1023a0e1f61d",
+        "versionHash": "9ab741a2ad152c34f3767fa66c3a783a49f21c0ea0388be78b6e2426f92b541c"
+      },
+      "groupId": null,
+      "id": "019b0000-0000-7000-8000-00000000000c",
+      "liveUpdate": true,
+      "mappings": [],
+      "name": "#11 Carter",
+      "pinnedActions": [],
+      "takeId": 12,
+      "target": {
+        "channelId": "1",
+        "layer": 3
+      }
+    },
+    {
+      "data": {
+        "items": [
+          {
+            "text": "ACCEPTANCE ONE"
+          },
+          {
+            "text": "ACCEPTANCE TWO"
+          }
+        ],
+        "label": "SCORES",
+        "paused": true
+      },
+      "graphic": {
+        "id": "01a25387-4e6b-729d-9192-0191f8b65015",
+        "versionHash": "1c331a8b5f20f683a559461aaa249b7a45bd1b8c8cf9bcf4853dcce5a5210602"
+      },
+      "groupId": null,
+      "id": "019b0000-0000-7000-8000-00000000000e",
+      "liveUpdate": true,
+      "mappings": [],
+      "name": "Ticker",
+      "pinnedActions": [
+        "nextItem"
+      ],
+      "takeId": 14,
+      "target": {
+        "channelId": "1",
+        "layer": 5
+      }
+    },
+    {
+      "data": {
+        "firstName": "TIMEOUT",
+        "lastName": "HOME",
+        "note": "ACCEPTANCE",
+        "number": "",
+        "stats": [],
+        "title": "VIDEO BOARD"
+      },
+      "graphic": {
+        "id": "01a25387-4df2-7707-bd9d-4b4a66c37cbc",
+        "versionHash": "a6b20032dde3b34b0b53af4aa0b731bbcba81f4723b8f92b08282378362d9233"
+      },
+      "groupId": null,
+      "id": "019b0000-0000-7000-8000-00000000000f",
+      "liveUpdate": true,
+      "mappings": [],
+      "name": "Timeout",
+      "pinnedActions": [],
+      "takeId": 15,
+      "target": {
+        "channelId": "2",
+        "layer": 1
+      }
+    }
+  ],
+  "name": "Basketball acceptance",
+  "onAir": {
+    "journal": "01a25387-4ec9-74be-9a70-6d47cd9f828f.onair.jsonl"
+  },
+  "schemaVersion": 1,
+  "takeIdKeys": []
+}

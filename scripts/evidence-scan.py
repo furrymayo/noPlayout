@@ -175,6 +175,7 @@ def findings(data: bytes, deny: list[bytes]) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     for m in TOKEN_RE.finditer(data):
         out.append((line_of(data, m.start(2)), "token"))
+    # Known private literals are checked once below, regardless of token encoding.
     for m in HOST_RE.finditer(data):
         out.append((line_of(data, m.start()), "host"))
     for m in USER_RE.finditer(data):

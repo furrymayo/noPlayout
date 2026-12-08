@@ -368,13 +368,14 @@ fn run() -> Result<ExitCode, String> {
                 Down::HangPage { .. }
                 | Down::HangUi { .. }
                 | Down::Configure(_)
-                | Down::Role { .. },
+                | Down::Role { .. }
+                | Down::OpenPreview
+                | Down::ClosePreview,
             ) => {
                 eprintln!("noplayout-output: renderer-only message ignored");
             }
             Ok(Down::ConfigureOutput(cfg)) => {
-                pacer.tap.configure(cfg.monitor);
-                for ev in ndi.configure(cfg.ndi) {
+                for ev in configure_output(&mut ndi, &pacer.tap, cfg) {
                     let _ = ev_tx.send(ev);
                 }
             }
@@ -404,6 +405,25 @@ fn run() -> Result<ExitCode, String> {
     // Let the sender threads close their sinks.
     std::thread::sleep(Duration::from_millis(100));
     Ok(code)
+}
+
+/// Apply and acknowledge only on the configure path; the per-frame path is unchanged.
+fn configure_output(
+    ndi: &mut ndi_sink::NdiState,
+    tap: &tap::TapSlot,
+    cfg: proto::OutputConfig,
+) -> Vec<Event> {
+    let mut events = ndi.configure(cfg.ndi.clone());
+    let why = ndi.configuration_error();
+    if why.is_none() {
+        tap.configure(cfg.monitor);
+    }
+    events.push(Event::OutputConfigured {
+        config: cfg,
+        ok: why.is_none(),
+        why,
+    });
+    events
 }
 
 #[cfg(test)]

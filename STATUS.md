@@ -1,6 +1,428 @@
 # noPlayout status
 
-**Milestone:** M1 (in progress). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
+**Milestone:** M4 (in progress, card t_d0d66944, branch `m4/playout`). M1 and M2 are merged (PR #2, #7). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
+
+## M4 (in progress)
+
+**M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
+are integrated with main's timing/harness resolutions retained. The shared keyboard/click
+transport chain releases on answer, 25 ms after dispatch, or 500 ms; CLEAR ALL preempts
+unsent work, and queued TAKE expiry has provisional feedback (ADR 0142). Slice A's
+held-status handling remains. Removal-only Dispose reaches retained buses during a
+restart, preventing OUT/deleted cues from replaying (ADR 0141); superseded held data
+edits complete silently. Settings-driven multi-channel playout, RossTalk/control APIs,
+the composed operator UI and both 30-step kit launchers are built. The UI schema ADR
+is **0140**; **0132** remains main's pump ADR. Test rigs own port-0 sockets through
+handoff, retain actual suggestion probes, and await SaveDone before sampling revisions.
+Final-head gates and loaded-core repetition evidence are reported separately, not assumed.
+
+Open limits (`TODO(M4)`): freeze-on-OUT diagnosis awaits a later decision. **First-load
+renderer stall (D-057, known issue at merge):** on the 8 GB M2 a graphic's first load into
+the on-air renderer can block painting for > 250 ms; K2g recovery restores the picture
+(Lineups on Main 2/2 with previews on; the Timeout cue on Video Board once with previews off;
+0 in the final m1-502 pair). Output pacing was unaffected. Next: diagnostics-only follow-up
+t_68d562d2 (per-load timing, renderer tasks > 50 ms), 3 API repeats, then Caleb chooses B/C/D;
+no threshold change. Downgrading
+below **6bb4918** after a format change drops crash-restore; keep the journal. Known
+free-port flake sources remain in sibling RossTalk listener/settings tests and the
+`settings/listener_tests.rs` / `channels_settings_tests.rs` helpers (I5 review finding 4).
+Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
+**PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the
+keyboard checkpoint PNGs and NDI pictures is still owed. The historical persistent api-5 C1
+mismatch remains unattributed. A pre-merge Codex delta review of the final head is run by
+Rayleigh before merge.
+
+**Pre-merge fixes (t_2df60827, after review t_5862947a; supersede m1-502 for the keyboard
+run):** (R1) a held key is one press: auto-repeats of keys the layer owns are consumed, so a
+held Space/Enter no longer also clicks the focused button natively, and Shift+Enter clicks
+once per press (ADR 0130 held-keys amendment; real Chromium + WebKit test
+`web/browser-tests/held-keys.mjs`, 12/26 failing before, 26/26 after). (R2) the gate's
+early cross-site exception admits only the exact packaged origin (`tauri://localhost` on
+macOS/Linux, `http://tauri.localhost` on Windows), no other port or alias; the dev origin
+is never admitted cross-site (ADR 0125 §8, 0136 §5). (R3) the kit's NDI check ages a frame
+at the check: `ageMs` + time since the watcher wrote, same 1 s bar; a stopped or hung
+watcher fails. RUN-SHOW-KEYS must be re-run on the new kit; see the kit card for API.
+
+**Preview monitors off by default on every computer (D-058, extends D-056):** automatic
+(`ui.previewMonitors: null`) now resolves to off whatever the RAM; Settings → General still
+turns previews on, and that choice persists. Reason: the standby's preview browser starves the
+on-air renderer on 16 GB / 4-core machines too (Windows CI, same code: 0 FAIL with previews off
+vs 8 and 11 at the old default; t_02fe66b6). RAM is still read at startup, and
+`preview_policy::preview_default` is the one place to restore D-056's > 8 GB rule.
+`TODO(M4)` follow-up: D-056 option A (pause the preview renderer while hidden, cap it near
+10 fps when shown) is what restores previews by default. The 8 GB show Mac is unchanged (it was
+already off); no timing or threshold change.
+
+Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
+controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:
+settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`), multi-channel engine
+(`m4/c0-channels`), then playout, APIs, RossTalk, UI, show script and the mini acceptance runs. Shared ids and
+types: ADR 0108 (`channelspec::ChannelSpec`, channel ids `"1"`–`"4"`). Build tier: Codex gpt-6.1-sol for the
+work packages (Anthropic week ≥ 80 %, Caleb's 2026-11-11 rule), frontier design and review.
+
+**I1 integration (t_613c05f1, `m4/integrate-1`; pending parent frontier review):** A `2e7182a`, B `70d9fe1`,
+C0 `1bebe53`, and main through `4059148` are merge-committed, in that order. All foreground
+gates passed after each merge. M4 ADRs renumbered to **0115–0120**; every old-number reference
+in docs/crates/STATUS/PLAN removed. PR #13 is deliberately not merged.
+
+`ManagerChannelOps` (ADR 0121) supplies the snapshot mirror, actual-set refresh after failed
+operations, synchronous on-air watch, and idempotent transaction holds. A held remove keeps
+graphics for undo/cold replay; release retires a removed channel's journal. The real settings
+actor/EngineResources test adds channel 2 and refuses an unconfirmed on-air restart with 428.
+The exact M2 harness environment-name list and parser-read coverage test are present.
+
+Ordinary engine launches now open the settings store in the data directory, including defaults,
+last-good/rejected recovery and newer-version hold. Channels and the public listener come from
+that document; `--port` is a harness-only override. A stable process-lifetime loopback-only
+internal listener serves renderer URLs/host routes, independent of public listener rebinds.
+The settings API is mounted; health adds live settings recovery/status, without the document.
+
+Any listed parser input selects harness mode (even if empty): the original CLI-port listener,
+environment channel specs and child launch profile stay in place. Settings recovery still
+opens for other sections; channel/server edits return 409 before persistence/resources change,
+and Reapply cannot replace environment channels. Status includes `harnessMode`. A disabled-only
+RossTalk placeholder refuses enabling it with "RossTalk is not available in this build".
+
+The real-process settings test was run: two channels/six healthy children from the saved file,
+public rebind with old port closed, unchanged child PIDs, then successful pattern load/play and
+two channel-2 monitor JPEGs. The inherited real harness smoke also passed, including Reapply
+preserving all six child PIDs. These are local functional checks, not timing/mini acceptance.
+
+**F1 fixes (round-1 review, settings/HTTP/channels):** a failed output restore no longer retires
+a live channel: a reconfigure during an output back-off is refused as "restarting" and a live
+output that nacks the restore (no NDI runtime) keeps the channel on its old spec; typed
+configure outcomes replace message matching (ADR 0120 §5–6). A committed held removal journals
+its disposes. Faults, superseded-incarnation kills and `NdiCheckAgain` go straight to the
+channel's supervisor instead of queuing behind lifecycle steps (ADR 0119 §1). `ChannelOpError`
+carries a `kind`; refusals log at info; not-running errors say `Channel {id}`; a rename-only
+reconfigure keeps NDI stats. Settings startup never moves or overwrites the operator's file for
+a resource failure and keeps going when `rejected/` cannot be written (ADR 0116); Reapply with
+nothing to do keeps the revision; a slot swap plans adds before removes; removing an on-air
+channel needs the 428 confirmation (wording pending Usopp); `--port` alone selects harness mode
+(ADR 0121 §6/§8); the public gate accepts the launch token from loopback so the app and monitor
+WebSocket work with an access token set (ADR 0115); "This computer only" survives a host without
+IPv6. Left for later: R3-3 (PR #13 reconciliation), R3-4 (mini S7a), R3-8/9, R1-8, R1-11.
+
+**F1 fixes (show model, R2):** `Change` compares items by id and reports `removed_items` and
+`order_changed`. Undo snapshots are structurally shared (`Show.items` holds `Arc<RundownItem>`,
+JSON unchanged): an edit copies only the items it touches, and the journal charges each snapshot
+what it newly owns against a 16 MiB budget beside depth 200 (ADR 0118 §2). On a realistic
+300-item show, 200 single-field edits cost ≈ 3 MB resident (was ≈ 1.3 GB); whole-show renumbers
+keep about 27 entries. `peek_undo/redo` and `preview_undo/redo` let playout refuse an undo that
+would remove an on-air item. Model input/output types carry camelCase serde (ADR 0117 §9; `Edit`
+tagged by `op`); `ShowError` serializes with kind, UI.md message and options. Batch edits report
+the caller's `items[i]` path. Settings store `show::AssignmentRule` (same wire names).
+
+**D1 (show service + playout engine, `m4/d1-playout`; ADRs 0122, 0123):** one `Playout` actor
+owns the open show, its files and the per-channel playout state; `PlayoutHandle` is the only
+API for show edits and playout ops, every method answering `PlayoutError { kind, message }`
+in UI.md words. Shows live in `shows/<uuid>.show.json` (atomic write through the settings fs
+layer; autosave 1 s after the last edit, retried every 5 s on failure with Health `playout.autosave`
+failing; flushed on switch and shutdown; caps 16 MiB / 5,000 items / 200 groups / 256 KiB per
+item's data) with `app-state.json` naming the last show; a refused file opens "Untitled show"
+and is reported, never touched. The on-air journal moved from `shows/dev.onair.jsonl` to
+`shows/<show-uuid>.onair.jsonl` (`HostBus::set_onair_log`); each load records its rundown item,
+so the cold-start restore offer names "10 Scorebug" and its step; accept seeds the channel
+actors and every registered page rebuilds from a fresh `Snapshot`, decline appends disposes.
+Cue preloads (one per channel), TAKE (Update before Play when data changed, cut replace), TAKE &
+ADVANCE, NEXT STEP (refused at the last step), OUT (dispose on the stop's result or after 5 s),
+CLEAR LAYER / ALL (999 left alone), the Take ID routes incl. D-032 (b) actions with schema
+validation (refusals not journalled), live update debounced 150 ms, pending changes with
+update/discard, the undo guard, OGraf Server API instance ops, a `LayersView` watch from the
+bus (per committed change) feeding tally and a `rev`-ordered event stream whose lagging
+subscribers get a snapshot. Tests: real bus actors with a fake page, real files with
+`FaultFs` faults, a 10-step smoke on the Basketball fixture. Round-2 review (17 findings) fixed
+on the branch with one test each (ADR 0122/0123 amendments): caps at the edit boundary,
+pending ends with the instance, Health follows the mirror, one preload per item, no autosave
+spin, write tokens and a waiting flush, restore / CLEAR ALL attempt every channel, journal
+writer joined at exit, size checked before read, stale journal records ended on a later open,
+`expect` on instance ops. **Not here:** HTTP/RossTalk/UI
+on top of `PlayoutHandle` (`TODO(M4-E)` in the engine binary), the channel's configured layer
+count as an item-target bound (E), the measured replay rate behind the 50,000-entry Health
+warning (`TODO(M6)`), and anything on the mini.
+
+**D2 (preview browser, §2.14 CEF-page tests, Health recovery data; ADR 0124):** the standby
+renderer hosts the channel's preview browser (`/out/<ch>/preview`, a token-less mirror page that
+draws the cue slot alone over black, D-007) at 30 fps on CEF's own timer; its paints become
+480×270 JPEGs on the monitor socket under credits, at most one per 66 ms. The engine opens it once
+the standby's program page is `Synced`, sends `ClosePreview` before `Role{active}` at a promotion,
+and the preview monitor client gets state frames (`restarting` / `ok` / `unavailable`) for UI.md
+§2.9 "Preview restarting…". In role `preview` the page plays the cued item locally with
+`skipAnimation` so the monitor shows it as it will look on air, reporting none of that copy's
+results. Protocol 6 (a mixed install fails at `Hello`). Health
+`channels[].recovery` carries the standby state and eligibility, each instance's journal length
+and the lag of the three CEF pages. `cef_authority_*` (five `#[ignore]` tests, real CEF) pass on
+the dev Mac after `cargo xtask web` (the engine serves the pages from `web/dist/host`, which
+`cargo xtask bundle` does not rebuild; the harness refuses a dist older than `web/host`, since a
+page `Register` carries no protocol number and a stale host runs silently); budget numbers (release: +120 MB RSS, ≈ +4.5 % of a core with an animating cued
+graphic) are in ADR 0124 §7, to be judged on the mini (R14/R20). The timing path
+is untouched (no hunk in `noplayout-frames`, `cef_host.rs` or the output's per-frame code).
+
+**R (RossTalk-compatible listener, `m4/r-rosstalk`; ADR 0127):** `noplayout_core::rosstalk`
+replaces the disabled-only placeholder of ADR 0121 §10. Framing per connection (CRLF/LF/CR, CRLF
+one terminator even split across segments, 4 KiB line cap reported once and resynced, nothing
+executed without a terminator, ASCII only); case-sensitive uppercase verbs, `NOOP`/`noop` silent,
+`CRLA` accepted as `CLRA` (Companion 3.0–3.3) and logged once per connection; base-10 numbers with
+padding and negative layers; framebuffer n → channel n+1 in one function (Carbonite's base still
+needs a capture). Command map onto D1's `PlayoutHandle`: `CUE`/`TAKE` with the channel:layer
+override (D1 gained `takeid_cue_at`/`takeid_take_at` with a partial override, `cue_selected`,
+`select_adjacent` for `UP`/`DOWN`, `out_layer`), `SEQI`, `SEQO`, `READ`, `NEXT`, `FOCUS`/`UPNEXT`,
+`CLFB`, `LAYEROFF` ranges, `CLRA`; `GPI n` = TAKE n (`:0` ignored; one function for a future table);
+`UNCUE*` logged as not supported; everything else unknown, logged rate-limited (first 5, then one
+summary a minute per connection), never fatal, nothing ever written back. TCP and UDP on one port,
+bound where the HTTP access scope binds (127.0.0.1 and ::1 for "This computer only", all IPv4
+interfaces otherwise, LAN peers checked per connection/datagram), 16 TCP clients (the 17th accepted and
+closed), reconnect and cap-refusal churn logged once a minute per peer IP (table capped at 1024 peers);
+the acceptor owns its connections, so disable, port change, scope tightening and shutdown close every
+client; a command that ran from a non-loopback peer is logged at info (§2.12). `RossTalkOps` with the settings transaction's
+acquire/hold/undo/commit shape: the new port is bound before the old one closes, a port in use fails
+the apply with "Port N is in use by another program." and the old listener keeps running;
+`Step::RossTalk` now carries the scope so a scope-only change re-applies an enabled listener; a
+failed runtime enable leaves Health on the still-running configuration (`failed` is the startup
+fallback's and the double-failure's), and a same-port family switch that loses both binds reports the
+listener disabled so the next apply re-plans. Review R-R (round 2) findings 1, 2, 4–8 fixed.
+Health gains `rosstalk {enabled, port, state off|listening|failed, reason?, tcpClients,
+lastCommandAt?, unknownCount}`. Tests: the fixture table from Robin's file (A/B/D hard, C
+provisional, E behaviour), framing edge cases, the command map and a byte-exact Companion
+transcript over real sockets against D1's rig, UDP, the client cap, settings enable / port change /
+port in use / failed-commit undo / scope change over `FaultFs`. Smoke on the Studio shell: the real
+engine (this tree's output process and renderer bundle, no NDI runtime) enabled RossTalk on 7788 through
+`PUT /api/v1/settings`, `printf 'TAKE 12:0:2\r\n' | nc 127.0.0.1 7788` returned nothing and the log
+read "RossTalk TAKE refused: No item 12 in this show" with Health `rosstalk.lastCommandAt` set. **Not here:** Carbonite bytes
+(section C stays provisional), `UNCUE`, a configurable GPI table, the UI's Remote control switch
+and Health presentation (later packages), and anything on the mini.
+
+**E (control APIs, `m4/e-api`; ADRs 0125, 0126, ADR 0115 amendment):** `/api/v1` over
+`PlayoutHandle` with one RFC 7807 problem model and one `kind` → status table (Held + `Retry-After:
+1`, 202 while a renderer restarts): rundown ops, one `Edit` route, undo/redo, the Take ID routes
+incl. `POST /takeid/{n}/action/{actionId}` (D-032 b, UI.md §2.10 texts), library (stable graphic-id
+`index.json`, import streamed to a temp file, delete 409 while in use), shows (open/save/save-as/
+rename/new/list), restore, health (`settings` status + `listener`), diagnostics (one redaction
+function; R1-11). `/ograf/v1` per ADR 0026 with a conformance test over the committed
+`server-api.json` (YAML hash guard, router walk, live-response schema validation against the
+vendored schemas). `/ws/events` with `?since` snapshot, tally by Take ID, health and settings
+frames. OpenAPI by construction (`/api/docs`, `/api/openapi.json`) with a completeness test. R1-8:
+a LAN peer reads `accessToken: {set}`. A public port held at startup no longer stops the engine:
+Health says `listener: failed` with a suggested free port and the app reaches Settings through the
+private origin, which now serves the user routes behind the access token. Merged D1's review
+round (`m4/integrate-1`): the OGraf instance ops and `clear` pass the `graphicInstanceId` +
+generation the route saw as the expected occupancy (a re-take in between is 404, nothing sent);
+`POST /rundown/clear-all` and `POST /restore` answer `failed: [{channel, note}]`; discard on an
+off-air item is 409. Review R-E (13 findings) fixed on the branch, one test each: cross-origin
+POSTs and foreign `Host`s refused at the gate (app origins, own origins and the launch-token
+app relay admitted; graphics in CEF cannot reach the user routes; ADR 0125 §8), `PATCH …/data`
+atomic (one Change, one undo entry, one live update), uploads staged under the library root with
+an RAII guard, `GET /settings` status redacted, the library index in memory with the graphic id
+persisted beside each version (`.graphic-id`; manifest id is the identity, ADR 0126 §5), late
+request bodies drained (no resets), `/ws/events` floor/400/32-socket cap, clear-layer bounded,
+`::1` probed by the port suggestion, private policy starting with a random token. **Not here:**
+the UI, the Take ID conflict options across `PlayoutError` (UI round),
+anything on the mini or with real CEF pages; the Tauri webview's exact `Origin` values are to be
+confirmed by package F before the UI round. Merged with R on `m4/integrate-1`: the RossTalk
+listener shares the API's playout slot (one `OnceLock<PlayoutHandle>` in the engine binary).
+
+**PR #12 CI fixes (`m4/fix-ci-1`):** `conformance/weather` failed only in the preview page: an
+on-air slot there was `display: none`, so lottie's SVG text measured a 0×0 box and set a NaN
+transform (a console error, a misrender). The preview now hides on-air instances with
+`visibility: hidden; opacity: 0` (layout kept, nothing painted; ADR 0124 amendment); vitest
+asserts it and the weather case passes on this Mac. The Windows unit flake (`list_shows()`
+without a just-saved show) was a real race: "new show" / "save as" answered before the file
+write had landed; the actor now waits for that write before replying, and a gated-fs test
+holds the fsync so an early answer fails on every platform. Fake-child log reads in the
+channel tests wait on a bounded barrier (Linux preview-test flake).
+
+**M4-I2:** merged main through `f3d7a81` (including PR #13). ADR 0138 reconciles the
+fallible harness format parser, SIZE harness detection, central child timing profile and
+spec-owned child rate/geometry. Timing policy, guard and lead remain exactly main's; settings
+format validation is unchanged. Local functional tests do not replace the mini acceptance runs.
+
+**U0-engine (UI round, Rust half; `m4/u0-engine`; ADRs 0136, 0137; D-054):** the engine gaps the UI
+needs (ui-plan §1.9). API: a Take ID conflict's `{number, holderItemId, holderName, nextFree?,
+options[]}` ride in the 409 body through `PlayoutError.extra`; `{"by":"layer"}` for OUT / NEXT STEP on
+any occupant (API instances too); the `show` event carries the edited items, the order and groups when
+the shape changed, the Take ID keys when they changed, and the show; `POST /rundown/renumber/preview`;
+G7 (ADR 0117 §5 amended): past 9999 a new Take ID wraps to the lowest free number; `message` after a
+paste/import remap; `GET /settings` `status.paths` (loopback as is, LAN `~`), `status.runningNow[]`
+and `outcome` on every settings 503; `ShowSummary.modifiedUtcMs`. Health: `recovery` counters,
+`lastFailover` / `lastRecovered`, `restoring`, `cantDraw`, structured `copyOnAir` / `copyInStandby`,
+`standby.inexact[]`, `output.lastRestart`, `memoryMb` per child (`sysinfo`, once a second), `remote`
+counters and a 50-line `events` ring; tested from the fake-renderer rig (warm, then cold through the
+loop guard). Gate: CORS for the app origins and `NOPLAYOUT_DEV_ORIGIN` next to the origin rule, one
+allow-list. **Launch token is persistent (D-054 a):** `<data>/engine.token`, created once (0600), reused
+on every start, rotated only by `POST /api/v1/token/rotate`; `NOPLAYOUT_UI_TOKEN` stays a harness
+override. **Removing an on-air channel no longer asks (D-054 b);** a format/mode restart still returns
+428. App: the engine is spawned without `--port` and found through `engine.holder`; exit code 3
+attaches; `engine_status` keeps
+`token` in webview IPC and adds `dataDir` / `tokenPath` (common-ui item 4 correction);
+`lan_addresses`, `open_external`, `reveal_path`, `copy_text`, `open_window`; CSP `http://127.0.0.1:*`.
+Deliberate limits: `TODO(M6)` Backups list/restore (Storage shows the last-good time only, GAP-E8);
+`TODO(M6)` Health render time (`Pong` carries no paint timing) and `recovery.instances[].checkpoint`
+(the host bus keeps no discard/overdue state); `TODO(M5)` the program monitor's ⋯ menu (background
+views, PNG still; GAP-M1/M2). The existing M2 UI's monitor tile keeps reading `engine_status.token`.
+`cargo deny check` reports RUSTSEC-2026-0649/0650 (serde_json 1.0.154, a pinned dependency; the bump is a
+separate PR). Events v2 adds a process `epoch` on Health and every event frame, full revisioned
+`channels` updates (the snapshot's channel-ID-keyed object, not an array; ADR 0137 contract note),
+and a heartbeat after five seconds without an outbound frame. Live socket and fake-page tests
+cover renderer Result commits, OUT disposal, OGraf loads, cue cleanup, restore and channel life.
+Native check: `cargo xtask run` on a clean profile used settings (not harness mode); killing only
+the app left the engine running; relaunch kept its PID, show, on-air/cued state and token, and the
+monitor upgraded with 101. This was an empty-show shell/attachment probe, not a visual or timing
+acceptance: the first probe saw renderer readiness change during headless K3a recovery; the repeat
+passed the attachment assertions. Real UI pixels, OS bridge interactions and live-show reattach
+still need human acceptance. The optional app Windows cross-check could not run its resource
+build (`llvm-rc` missing on the Mac); the required core Windows clippy check passes.
+
+**U0-web (UI foundation, `m4/u0-web`; ADRs 0128–0131):** the front-end contracts the three screen
+packages build on: `web/ui/lib/types.ts` (every wire shape from E's code, the §1.9 gap fields as
+optionals the UI shows nothing for until U0-engine ships them), `routes.ts` (the only place paths
+are spelled, guarded by a committed copy of `/api/openapi.json` that a Rust test keeps fresh and a
+vitest test checks; GAP-E4's route waits in `PENDING_ROUTES`), `api.ts` (one `call()`: launch /
+access token, `If-Match`, 202 as `accepted`, problems → `ApiError` by `kind`: held retried once,
+busy → the restore-prompt hook, Take ID 404, field paths), `store.svelte.ts` (Svelte 5 slices,
+frames applied in revision order, older revs dropped, coalesced refetches until GAP-E3),
+`events.ts` (events-v2 reconnecting `/ws/events` client: server heartbeat, 15 s silence, `?since`,
+upgrade readiness rather than GET-health probes),
+`hotkeys.ts` (chords in ADR 0115 order, the `KeyContext` gate, fixed Take ID rows, G1 (a) numpad
+table off by default), `tokens.css` from the locked tokens with bundled Inter and JetBrains Mono
+(OFL, NOTICE), the shell (hash routes, top bar with show menu / lights / engine states / ⚙ /
+clock, banners for degraded / newer / rejected, migrated toast, dialog and toast queues) and
+wording files with a snapshot for Usopp's card. Tests: vitest cases incl. happy-dom mounts of
+the top bar and the banners (happy-dom 21.0.4 is the round's one new devDependency). **Not here:**
+the screens (U1–U3 replace the route stubs; today's Health panel stays reachable), the engine
+and app gaps (U0-engine: ADRs 0136, 0137; the persistent `engine.token` and `POST
+/api/v1/token/rotate` of D-054 are typed and pending here), the dev-origin browser loop until
+GAP-E10 merges. D-054 also reversed G9: no confirm on removing an on-air channel, and no key
+path (TAKE / OUT / CLEAR) opens a dialog (`web/ui/shell/keys.test.ts`).
+`TODO(M5)`: the ⋯ menu on the program monitor (background views, PNG still; GAP-M1/M2).
+
+**U2 (monitors, strip and data panel, `m4/u2-monitors-strip-data`; ADRs 0133, 0140):**
+channel-following tabs, a visible Preview/Program pair with recovery overlays and hidden-socket
+cleanup, per-layer chips/OUT, pinned actions and payload forms, standby hover/per-timer notes,
+failover/recovered toasts and the 60 s output-restart line. The schema data panel supplies
+cued/on-air/frozen titles, Live updates, pending Update/Discard, actions/pins, defaults reset
+and missing-graphic state. Takeover tests found and fixed a focused-field update loop, stale
+queued edits, action-form target changes, pending-send ordering and monitor retirement races.
+Vitest model and mount tests cover those boundaries; isolated browser fixtures exercise the
+Basketball manifest and recovery states. U0's events-v2/epoch changes are merged; local editor
+and monitor lifetimes follow its generation. **Not verified live:** U1 still owns the enclosing
+Playout grid (the route here is its stub); U0-engine's layer selector/Health additions and dev
+CORS are not merged here. Real cue/take/live score/pinned action/renderer-kill, Tauri focus,
+NDI receiver and Usopp's image-by-image visual acceptance remain integration checks. Desktop
+capture failed without a display; fixture screenshots are not live-engine evidence.
+`TODO(M6)`: form constructs outside the documented one-level GDD subset remain read-only.
+
+**U0-web cross-vendor fixes (2026-12-07):** real-handler wire literals now type-check beside
+route/OpenAPI freshness guards (sample coverage, not a full schema proof). Dev credentials stay
+in memory and query tokens/legacy storage are scrubbed. Events-v2 epoch resets, independent
+slice revisions, fetched-document revisions and persistent refetch retries cover reconnect and
+HTTP/event races; channels frames carry eventual renderer state, heartbeat silence is 15 s,
+and readiness comes from the event upgrade/state, not GET health. Dialog focus is acquired,
+trapped and restored; consumed Esc does one action; Ctrl+Enter sends pending changes while
+text is focused in Playout but is blocked by dialogs. Reapply/replace-newer preserve committed
+save warnings; rejected banners distinguish defaults; shell count/aria words are centralized;
+output hover rows have individual state lights. Engine-v2 integration, native focus/layout,
+CEF/NDI and supported-Node validation remain separate evidence; no timing-path changes.
+
+**U1 (Playout rundown/transport, `m4/u1-rundown-transport`; ADRs 0129–0131, U1 addenda):**
+the Playout grid exposes U2 snippets; rundown groups/rows, tags, steps, channel/missing marks,
+menus, server-confirmed reorder/duplicate/delete/rename/Take ID edits, conflict alternatives,
+Target/Renumber dialogs, library search/import, empty show, transport and Take ID zone, show
+shortcut resolution and retryable restore prompt are built. Table and mounted tests cover
+entry rules, enablement, duplicate-ID alternatives, multipart import refusal, collapsed-group
+following, channels-event rendering, process resets, stale work, modal focus and one-action
+Esc/Ctrl+Enter. No TAKE/OUT/CLEAR confirmations. Browser fixture PNGs and geometry are retained
+outside the repo for parent review (not CEF/NDI evidence); 1920px anatomy matches token sizes,
+1280px wraps readout/cuts without horizontal overflow. Native `cargo xtask run` launched from
+an isolated data directory but internal-request refusals prevented live UI acceptance.
+Renumber preview, GAP-E1 conflict options, GAP-E2 layer selectors and GAP-E3/E6 event/remap
+content are integrated and exercised by wire/mount tests (M4-I3), not pending UI routes.
+UI fix slice B retains channel pins across document replacement; cue acknowledgement queues
+TAKE, with a two-second tally upgrade bound; cue-driven group expansion is view-only and
+unrelated frames do not scroll the rundown. Data edits flush to their original item on
+selection loss/blur/unmount; TAKE waits up to 300 ms, then trusts the operator with an unsent
+warning. Row objects are memoized per item and row-relevant tally/on-air facts. Remaining:
+real Basketball/EBU UI import, the 30-step native keyboard and crash/restore runs, native
+appearance, NDI output and Usopp's visual review. U1 does not close M4. No dependencies or
+timing-path changes.
+
+**U3 (Output Setup, Settings, Health; `m4/u3-setup-settings-health`; ADR 0134):** the four-step
+NDI-only wizard, seven Settings sections with one immutable draft/If-Match Apply, inline errors,
+all apply outcome rows, stale reload/keep and on-air restart confirmation are built. D-054
+removal has no dialog; access-key rotation confirms and shows its result once, never in logs,
+toasts or browser storage. Health has NDI status/Off rows, optional metrics, recovery copies,
+CEF page lag, Remote/RossTalk, newest-first last-50 events and local counter baselines.
+U0-web's events v2, epoch/slice floors and focus/Esc fixes are merged; old-process drafts and
+counter baselines are invalidated. Mounted tests cover the apply bar/outcomes, cards/runtime,
+no-confirm removal, rotation, stale edits, hotkeys, epoch changes and test-pattern races.
+The app builds/launches but this headless session cannot capture a display; screenshots use
+explicit development fixtures, not engine or NDI evidence. U0-engine/app gaps (rotation live,
+CORS, persistent-token refresh, port discovery, paths/window/link commands, optional Health
+fields), Basketball import through the real UI, native keyboard behaviour and Usopp's visual
+approval remain unverified. `TODO(M6)`: calibrated cold-replay time is not on the wire; Health
+shows journal counts, not an invented measured time. Backups/Restore remains deferred to M6.
+
+Remaining: the UI integration and the mini acceptance runs. I1 does not complete M4.
+
+**M4-I3 (`m4/integrate-2`; ADR 0139):** merged U0-engine, U0-web, U1, U2, U3 and F
+in that order, retaining every package's work. The app composes the real panels;
+tabs/grid share channel state and Ctrl+Enter uses the data panel's shell hook.
+Cold manifest reads are pure and loads reject obsolete engine/request identities.
+Renumber preview and token rotation are served routes, not pending; real-handler
+wire literals include a non-empty channels frame and populated renumber preview.
+Wire freshness waits for real save completion instead of racing startup/rename,
+without normalizing away revisions or autosave. The show probe waits for successive
+fresh frames matching the expected state and keeps frame traces, not an added sleep
+or relaxed threshold. Forty C1 repetitions did not reproduce the historical api-5
+persistent mismatch; short state-before-picture races were observed and converged.
+The historical failure remains unattributed, not a demonstrated product fix. Final
+integrated-head gate results accompany the handoff; native UI/keyboard, mini NDI,
+reference timing and Usopp visual acceptance are still owed. No timing-path,
+harness parser/environment-list, launch-profile or dependency changes.
+
+**F (Basketball acceptance kit, `m4/f-acceptance-kit`; ADR 0135):** strict-v1 API-exported
+30-step show with fixed Take IDs, six unchanged Basketball fixture packages, diagnostic measured
+calibration and hash refusal, baseline-relative program-pixel oracle with checkpoint-specific
+occlusion exclusion, C3 homeColor negative control/restore and C4 lower-third change. Both Finder
+launchers carry kept/redacted logs, use an isolated settings-driven app/profile and discover the
+persistent engine key and holder port (parallel ADR 0136, not merged here). Keyboard operations
+are one System Events key per call, read-only focus traversal, no API transport fallback; they
+add cropped checkpoint PNGs and app/engine process-tree RSS/CPU. `xtask kit` packages the
+scripts/fixtures/operator sheet and refuses missing/escaping static dependency paths. Standard
+numpad mode stays off; no confirmation is introduced for TAKE or clears. Keep noComms running.
+
+Local real-engine program-monitor runs before the R3 tightening passed C1–C8 twice consecutively with pixels enabled:
+both repeat-empty baselines 1.0, C3 original/negative/restored 1.0/0.0/1.0; no covered-region
+exceptions at the scheduled checkpoints (absent matchup is deliberately API-only). These are
+development functional checks without NDI, not the M4 acceptance gate. One earlier unchanged-code
+attempt had C1 API state remove the matchup while the monitor stayed full-frame; that FAIL and
+redacted engine log are retained for integration review (root cause unestablished), followed by
+two green real runs without threshold or engine changes. Native button traversal
+(Option+Tab/Shift+Enter), screenshots and both mini NDI runs are unverified; integrate the sibling
+UI and ADR 0136 first. C3's temporary color PATCH/restore is oracle instrumentation in both modes,
+not one of the keyboard operator's 30 steps (the unchanged schema hides homeColor).
+
+R3 review tightening (2026-12-07): token files are never retained, even on failed discovery;
+both channels check wrong-channel leakage, including Main at step 26. Matchup samples at
+steps 18/19 prove drawn/changed. Two captures ≥0.5 s apart must agree ≥95% before judging;
+failed pixel deadlines keep FAIL plus a +5 s `recoveredAfter5s` diagnostic. Recalibration keeps
+the graphic boxes, grows homeColor to 150 px² (positive/negative/restored in the updated
+functional development run: 0.58/0.0867/0.58), and pins measured action thresholds >2.2%
+scorebug and >0.4% ticker. Exclusive regions <200 px² explicitly become n/a. Six package
+hashes are now checked before launch; hidden Finder metadata never enters import ZIPs.
+Progress is streamed/flushed with a 1200 s budget, permission errors distinguish Automation,
+Accessibility and lost focus, and owned sessions clean up on Ctrl-C. Window evidence checks
+Screen Recording preflight, owned ID/bounds and PNG size; native capture is still unverified.
+The stdlib R3 regressions are beside `test_show_kit.py`; no new dependencies or engine changes.
+
+| M4 reference-mini evidence | Status | Required record |
+|---|---|---|
+| 30-step keyboard show, 2 × 1080p59.94, NDI, noComms running | **PASS** (kit m1-502 = 74dd4a9, 2026-12-08 02:41Z): 30/30, C1–C8, NDI on both channels, 0 K2g | `docs/spikes/results/m4-show-20261208/m1-502-show-keys-20261208T024141Z/`: eight checkpoint states/pixels, window PNGs, RSS/CPU, redacted logs with the app UI key trace; `evidence.md` |
+| Same 30-step API show, 2 × 1080p59.94, NDI, noComms running | **PASS** (kit m1-502 = 74dd4a9, 2026-12-08 02:44Z): 30/30, C1–C8, NDI on both channels, 0 K2g | `docs/spikes/results/m4-show-20261208/m1-502-show-api-20261208T024437Z/`: eight checkpoint states/pixels, kit NDI watch status, redacted logs |
+| Human UI and picture/privacy review | TODO(M4): not reviewed | Caleb/Usopp review the keyboard checkpoint PNGs and both NDI channels; engine tally does not certify DOM rendering |
+
+Operator sheet: `docs/test-shows/basketball-show.md`; short Finder instructions: kit `SHOW.md`.
+The keyboard wrapper was syntax-checked and its non-keystroke dry-run exercised only; no real
+keyboard automation was run on the development Mac. No engine product/timing code was changed.
 
 ## M2 (merged 2026-12-05 as 829162c; post-merge fix-up in progress)
 
@@ -882,7 +1304,7 @@ token route. Every action's `ts.slot` is `{k, epoch}` from the output process's 
 first slot whose deadline is after issue); when no output process is up (it failed to start)
 actions carry no `ts.slot`. Gaps:
 `hang` busy-loops the program page (K3a) and `hang-ui` blocks the CEF UI thread (K4); the
-dev show path stands in for M4's show files (`TODO(M4)`).
+dev show path stood in for M4's show files until M4-D1 moved the journal per show.
 
 Deliberate task-1 boundaries: engine-owned storage must not be edited externally; no global
 concurrent-request memory cap, package GC, crash-left staging cleanup or power-loss durability

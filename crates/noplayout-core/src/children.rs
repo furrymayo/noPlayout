@@ -68,6 +68,9 @@ pub struct Launch {
     pub kind: Kind,
     pub exe: PathBuf,
     pub args: Vec<OsString>,
+    /// Output clock and geometry from the channel spec, never the engine's ambient format.
+    /// Renderers receive their format in Configure; `None` removes both inherited knobs.
+    pub output_format: Option<proto::Format>,
     /// Inherited environment variables the child must not see (a respawned output process
     /// drops the one-shot `NOPLAYOUT_FAULT_INJECT`).
     pub env_remove: Vec<&'static str>,
@@ -105,6 +108,61 @@ pub enum LaunchError {
     },
     #[error("the {kind} broke the control protocol: {detail}")]
     Protocol { kind: &'static str, detail: String },
+}
+
+impl LaunchError {
+    /// Settings copy only; Display and the existing launch logs retain diagnostic detail.
+    pub(crate) fn plain_reason(&self) -> String {
+        match self {
+            Self::Missing { kind, .. } => format!("the {kind} was not found"),
+            Self::Spawn { kind, source } => format!(
+                "the {kind} could not be started: {}",
+                plain_io_reason(source.kind())
+            ),
+            Self::Socket { kind, source } => format!(
+                "the connection to the {kind} could not be opened: {}",
+                plain_io_reason(source.kind())
+            ),
+            Self::EarlyExit { kind, .. } => format!("the {kind} exited before it connected"),
+            Self::Timeout { kind, secs } => {
+                format!("the {kind} did not connect within {secs} seconds")
+            }
+            Self::Refused { kind, source } => match source {
+                HelloError::ProtoMismatch { .. } => {
+                    format!("the {kind} is a different version of noPlayout")
+                }
+                _ => format!("the {kind} could not be verified"),
+            },
+            Self::Protocol { kind, .. } => {
+                format!("the {kind} sent an unreadable startup message")
+            }
+        }
+    }
+}
+
+/// Never display an OS error's arbitrary text (which may include paths or numeric codes).
+/// Callers supply the resource and operation; this supplies a useful, typed cause.
+pub(crate) fn plain_io_reason(kind: std::io::ErrorKind) -> &'static str {
+    use std::io::ErrorKind;
+    match kind {
+        ErrorKind::NotFound => "a required file or folder was not found",
+        ErrorKind::PermissionDenied => "permission was denied",
+        ErrorKind::AlreadyExists | ErrorKind::AddrInUse => "it is already in use",
+        ErrorKind::StorageFull => "the disk is full",
+        ErrorKind::ReadOnlyFilesystem => "the folder is read-only",
+        ErrorKind::NotADirectory => "a required folder is not a folder",
+        ErrorKind::IsADirectory => "a file was expected but a folder was found",
+        ErrorKind::InvalidInput | ErrorKind::InvalidData => {
+            "the supplied settings could not be used"
+        }
+        ErrorKind::TimedOut => "the operation took too long",
+        ErrorKind::OutOfMemory => "there is not enough memory",
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => {
+            "the connection was closed"
+        }
+        ErrorKind::ConnectionRefused => "the connection was refused",
+        _ => "the system could not complete the operation",
+    }
 }
 
 enum Cmd {
@@ -330,6 +388,20 @@ async fn launch_inner(
     let mut command = tokio::process::Command::new(&spec.exe);
     for k in &spec.env_remove {
         command.env_remove(k);
+    }
+    // A channel spec is authoritative over ambient harness format knobs (ADR 0138).
+    command
+        .env_remove(proto::Format::ENV_RATE)
+        .env_remove(proto::Format::ENV_SIZE);
+    if let Some(format) = spec.output_format {
+        command.env(
+            proto::Format::ENV_RATE,
+            format!("{}/{}", format.rate_num, format.rate_den),
+        );
+        command.env(
+            proto::Format::ENV_SIZE,
+            format!("{}x{}", format.width, format.height),
+        );
     }
     // ADR 0109: the first-air timing profile, decided in one place for every launch (initial,
     // respawn, standby, replacement). A knob removed for this child counts as absent.
@@ -669,6 +741,7 @@ mod tests {
                 kind: Kind::Renderer,
                 exe: PathBuf::from("/definitely/not/here/noplayout-renderer"),
                 args: vec![],
+                output_format: None,
                 env_remove: vec![],
                 monitor: None,
             },

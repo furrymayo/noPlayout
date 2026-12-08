@@ -62,6 +62,143 @@ fn ctl(port: u16, req: Ctl) -> tokio::task::JoinHandle<Value> {
     })
 }
 
+/// ADR 0124 §2: `/out/<ch>/preview` is the host runtime in role `preview` (a redirect to the
+/// built page); an unknown channel is 404. The page then registers token-less as a mirror.
+#[tokio::test(flavor = "multi_thread")]
+async fn out_preview_route_serves_the_host_runtime_in_role_preview() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let bus = HostBus::start(&["1"], TimeSource::new(), None, None);
+    let listener = http::bind(0).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stop = Arc::new(Notify::new());
+    let state = Arc::new(ApiState {
+        health: HealthState::new(),
+        library: None,
+        token: noplayout_core::token::LaunchToken::fixed(None),
+        shutdown: stop.clone(),
+        hostbus: Some(bus.clone()),
+        host_dir: None,
+        faults: None,
+        monitor: None,
+        outputs: None,
+        ..ApiState::default()
+    });
+    let server = tokio::spawn(http::serve(listener, state, stop.clone()));
+    let get = |path: &'static str| async move {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        s.write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
+        let mut out = Vec::new();
+        s.read_to_end(&mut out).await.unwrap();
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    let ok = get("/out/1/preview").await;
+    assert!(ok.starts_with("HTTP/1.1 307"), "{ok}");
+    assert!(
+        ok.to_ascii_lowercase()
+            .contains("location: /host/renderer.html?channel=1&role=preview"),
+        "{ok}"
+    );
+    assert!(get("/out/2/preview").await.starts_with("HTTP/1.1 404"));
+    assert!(
+        get("/out/1/program").await.starts_with("HTTP/1.1 404"),
+        "M3's route"
+    );
+    // The page the redirect lands on registers as a mirror: no token, never authoritative.
+    let mut page = open(
+        port,
+        json!({"type":"Register","channel":"1","role":"preview","hostVersion":"0.0.1"}),
+    )
+    .await;
+    assert_eq!(next_json(&mut page).await["type"], "Snapshot");
+    let view = bus.channel("1").unwrap().inspect().await.unwrap();
+    assert_eq!(view.pages.len(), 1);
+    assert_eq!(
+        view.pages[0].role,
+        noplayout_core::hostbus::wire::Role::Preview
+    );
+    assert_eq!(view.pages[0].inc, None);
+    stop.notify_one();
+    let _ = server.await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dynamic_channels_remove_routes_and_stop_retained_handles_without_touching_others() {
+    let bus = HostBus::start(&["1"], TimeSource::new(), None, None);
+    let original = bus.channel("1").unwrap();
+    original
+        .command(Command::Load {
+            layer: 1,
+            graphic_url: "/g.ograf.json".into(),
+            data: None,
+            cued: false,
+        })
+        .await
+        .unwrap();
+    let clone = bus.clone();
+    assert!(bus.add_channel("2"));
+    assert!(!bus.add_channel("1"));
+    let removed = clone.channel("2").unwrap();
+    let listener = http::bind(0).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stop = Arc::new(Notify::new());
+    let state = Arc::new(ApiState {
+        health: HealthState::new(),
+        library: None,
+        token: noplayout_core::token::LaunchToken::fixed(None),
+        shutdown: stop.clone(),
+        hostbus: Some(clone),
+        host_dir: None,
+        faults: None,
+        monitor: None,
+        outputs: None,
+        ..ApiState::default()
+    });
+    let server = tokio::spawn(http::serve(listener, state, stop.clone()));
+    let (mut page, _) =
+        tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws/host/2"))
+            .await
+            .unwrap();
+    page.send(Message::Text(
+        json!({"type":"Register","channel":"2","role":"web-fill","hostVersion":"0.0.1"})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(next_json(&mut page).await["type"], "Snapshot");
+    assert!(bus.remove_channel("2").await);
+    assert!(!bus.remove_channel("2").await);
+    assert!(bus.channel("2").is_none());
+    assert!(removed.inspect().await.is_err());
+    // An existing page closes, and a fresh connection is refused at the route.
+    loop {
+        match next(&mut page).await {
+            Message::Close(_) => break,
+            Message::Text(_) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    let r = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws/host/2")).await;
+    assert!(matches!(r, Err(tokio_tungstenite::tungstenite::Error::Http(r)) if r.status() == 404));
+    let view = original.inspect().await.unwrap();
+    assert_eq!(view.instances.len(), 1);
+    assert_eq!(view.last_seq, 1);
+    assert!(bus.add_channel("2"));
+    assert_eq!(
+        bus.channel("2").unwrap().inspect().await.unwrap().last_seq,
+        0
+    );
+    stop.notify_one();
+    server.await.unwrap().unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn registration_snapshot_live_actions_and_ctl_results() {
     let bus = HostBus::start(&["1"], TimeSource::new(), None, None);
@@ -71,13 +208,14 @@ async fn registration_snapshot_live_actions_and_ctl_results() {
     let state = Arc::new(ApiState {
         health: HealthState::new(),
         library: None,
-        ui_token: Some("ui-token".into()),
+        token: noplayout_core::token::LaunchToken::fixed(Some("ui-token".into())),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: None,
         faults: None,
         monitor: None,
         outputs: None,
+        ..ApiState::default()
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     let ch = bus.channel("1").unwrap();
@@ -290,13 +428,14 @@ async fn commands_before_the_program_page_registers_get_results() {
     let state = Arc::new(ApiState {
         health: HealthState::new(),
         library: None,
-        ui_token: Some("ui-token".into()),
+        token: noplayout_core::token::LaunchToken::fixed(Some("ui-token".into())),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: None,
         faults: None,
         monitor: None,
         outputs: None,
+        ..ApiState::default()
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     let ch = bus.channel("1").unwrap();

@@ -1,0 +1,544 @@
+21:41:45 driver start: keys=True pixels=True require_ndi=True recalibrate=False
+21:41:46 NDI watch started for ['NOPLAYOUT Show Main', 'NOPLAYOUT Show Video Board']
+21:41:46 NDI not received yet: {'NOPLAYOUT Show Main': 'our NDI receiver is not reporting', 'NOPLAYOUT Show Video Board': 'our NDI receiver is not reporting'}
+noplayout-oracle watch: receiving "NOPLAYOUT Show Video Board"
+noplayout-oracle watch: receiving "NOPLAYOUT Show Main"
+21:41:47 NDI receiving: {'NOPLAYOUT Show Main': 43, 'NOPLAYOUT Show Video Board': 43}
+21:41:49 step 1 (Sponsor on)
+21:41:49   operation cue [1]
+show_keys: app UI: 99 ms TAKE disabled: Nothing cued
+show_keys: app UI: 100 ms window ready (screen playout)
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 7537 ms key Numpad1: digit 1 (screen playout, target BODY)
+show_keys: app UI: 7665 ms key Enter: enter (screen playout, target BODY)
+show_keys: app UI: 7686 ms TAKE enabled: Cued · 1 Sponsor
+show_keys: app UI: 7686 ms cue 1: ok after 20 ms
+show_keys: app UI shows cue 1 ready after 55 ms
+21:41:49   operation take [1]
+show_keys: key sent to pid 96823: key code 49
+21:41:51 step 2 (Matchup on)
+21:41:51   operation cue [2]
+show_keys: app UI: 8058 ms key Space: action take (screen playout, target BODY)
+show_keys: app UI: 8059 ms take: sending
+show_keys: app UI: 8073 ms take: answered
+show_keys: key sent to pid 96823: keystroke "2"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 9597 ms key Numpad2: digit 2 (screen playout, target BODY)
+show_keys: app UI: 9745 ms key Enter: enter (screen playout, target BODY)
+show_keys: app UI: 9756 ms cue 2: ok after 11 ms
+show_keys: app UI: 9759 ms TAKE enabled: Cued · 2 Matchup
+show_keys: app UI shows cue 2 ready after 54 ms
+21:41:51   operation take [2]
+show_keys: key sent to pid 96823: key code 49
+21:41:53 step 3 (Lineups then matchup off)
+21:41:53   operation next-step [2]
+show_keys: key sent to pid 96823: key code 124
+21:41:55   operation out [2]
+show_keys: key sent to pid 96823: key code 53
+21:41:57 NDI receiving: {'NOPLAYOUT Show Main': 634, 'NOPLAYOUT Show Video Board': 634}
+21:42:00 C1 PASS state + program pixels; NDI received on both channels
+21:42:00 step 4 (Scorebug on)
+21:42:00   operation cue [10]
+show_keys: app UI: 10121 ms key Space: action take (screen playout, target BODY)
+show_keys: app UI: 10122 ms take: sending
+show_keys: app UI: 10128 ms take: answered
+show_keys: app UI: 12023 ms key ArrowRight: action nextStep (screen playout, target BODY)
+show_keys: app UI: 13945 ms key Escape: action out (screen playout, target BODY)
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "0"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 18901 ms key Numpad1: digit 1 (screen playout, target BODY)
+show_keys: app UI: 19055 ms key Numpad0: digit 0 (screen playout, target BODY)
+show_keys: app UI: 19198 ms key Enter: enter (screen playout, target BODY)
+show_keys: app UI: 19213 ms TAKE enabled: Cued · 10 Scorebug
+show_keys: app UI: 19213 ms cue 10: ok after 15 ms
+show_keys: app UI shows cue 10 ready after 53 ms
+21:42:01   operation take [10]
+show_keys: key sent to pid 96823: key code 49
+21:42:02 step 5 (Start clock)
+21:42:02   operation action [10, 'startClock', {}]
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+21:42:11 NDI receiving: {'NOPLAYOUT Show Main': 1530, 'NOPLAYOUT Show Video Board': 1529}
+21:42:15 C2 PASS state + program pixels; NDI received on both channels
+21:42:15 step 6 (Home +2)
+21:42:15   operation action [10, 'addPoints', {'team': 'home', 'points': 2}]
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+show_keys: key sent to pid 96823: keystroke "h"
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: keystroke "a" using {command down}
+show_keys: key sent to pid 96823: keystroke "2"
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+21:42:18 step 7 (Stop clock)
+21:42:18   operation action [10, 'stopClock', {}]
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+21:42:26 step 8 (Set game clock 7:43)
+21:42:26   operation action [10, 'setClock', {'gameClock': '7:43'}]
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+show_keys: key sent to pid 96823: keystroke "a" using {command down}
+show_keys: key sent to pid 96823: keystroke "7"
+show_keys: key sent to pid 96823: keystroke ":"
+show_keys: key sent to pid 96823: keystroke "4"
+show_keys: key sent to pid 96823: keystroke "3"
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+21:42:30 NDI receiving: {'NOPLAYOUT Show Main': 2620, 'NOPLAYOUT Show Video Board': 2620}
+21:42:38 C3 PASS state + program pixels; NDI received on both channels
+21:42:38 step 9 (Cue player 11)
+21:42:38   operation cue [11]
+show_keys: app UI: 19558 ms key Space: action take (screen playout, target BODY)
+show_keys: app UI: 19559 ms take: sending
+show_keys: app UI: 19567 ms take: answered
+show_keys: app UI: 21264 ms key Tab: no transport key (screen playout, target BODY)
+show_keys: app UI: 21268 ms focus BUTTON Show Basketball acceptance ▾
+show_keys: app UI: 21616 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 21617 ms focus BUTTON Main
+show_keys: app UI: 21961 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 21962 ms focus BUTTON Video Board
+show_keys: app UI: 22315 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 22316 ms focus BUTTON Menu
+show_keys: app UI: 22679 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 22680 ms focus BUTTON + Add
+show_keys: app UI: 23067 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 23068 ms focus DIV RUNDOWN
+show_keys: app UI: 23430 ms key Tab: no transport key (screen playout, target DIV)
+show_keys: app UI: 23431 ms focus BUTTON 1
+show_keys: app UI: 23797 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 23798 ms focus BUTTON More
+show_keys: app UI: 24177 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 24178 ms focus BUTTON 2
+show_keys: app UI: 24555 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 24555 ms focus BUTTON More
+show_keys: app UI: 24921 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 24922 ms focus BUTTON 10
+show_keys: app UI: 25289 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 25289 ms focus BUTTON More
+show_keys: app UI: 25648 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 25648 ms focus BUTTON 11
+show_keys: app UI: 26026 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 26026 ms focus BUTTON More
+show_keys: app UI: 26405 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 26405 ms focus BUTTON 12
+show_keys: app UI: 26765 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 26766 ms focus BUTTON More
+show_keys: app UI: 27138 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 27139 ms focus BUTTON 14
+show_keys: app UI: 27498 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 27499 ms focus BUTTON More
+show_keys: app UI: 27878 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 27879 ms focus BUTTON 15
+show_keys: app UI: 28233 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 28233 ms focus BUTTON More
+show_keys: app UI: 28583 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 28584 ms focus BUTTON Main
+show_keys: app UI: 28949 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 28949 ms focus BUTTON Video Board
+show_keys: app UI: 29317 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 29318 ms focus BUTTON Start clock
+show_keys: app UI: 29705 ms key Shift+Enter: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 29705 ms press BUTTON Start clock
+show_keys: app UI: 33845 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 33846 ms focus BUTTON Add points…
+show_keys: app UI: 34238 ms key Shift+Enter: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 34238 ms press BUTTON Add points…
+show_keys: app UI: 34615 ms key KeyH: inline dialog key
+show_keys: app UI: 34766 ms key Tab: inline dialog key
+show_keys: app UI: 34768 ms focus INPUT 
+show_keys: app UI: 35178 ms key KeyA: inline dialog key
+show_keys: app UI: 35328 ms key Numpad2: inline dialog key
+show_keys: app UI: 35738 ms key Tab: inline dialog key
+show_keys: app UI: 35740 ms focus BUTTON Cancel Esc
+show_keys: app UI: 36138 ms key Tab: inline dialog key
+show_keys: app UI: 36139 ms focus BUTTON Add Enter
+show_keys: app UI: 36521 ms key Enter: inline dialog key
+show_keys: app UI: 36522 ms press BUTTON Add Enter
+show_keys: app UI: 37168 ms key Tab: no transport key (screen playout, target DIV)
+show_keys: app UI: 37169 ms focus BUTTON 1
+show_keys: app UI: 37568 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 37569 ms focus BUTTON More
+show_keys: app UI: 37978 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 37979 ms focus BUTTON 2
+show_keys: app UI: 38348 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 38349 ms focus BUTTON More
+show_keys: app UI: 38715 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 38716 ms focus BUTTON 10
+show_keys: app UI: 39085 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 39086 ms focus BUTTON More
+show_keys: app UI: 39452 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 39453 ms focus BUTTON 11
+show_keys: app UI: 39821 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 39822 ms focus BUTTON More
+show_keys: app UI: 40188 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 40189 ms focus BUTTON 12
+show_keys: app UI: 40563 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 40563 ms focus BUTTON More
+show_keys: app UI: 40914 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 40914 ms focus BUTTON 14
+show_keys: app UI: 41295 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 41296 ms focus BUTTON More
+show_keys: app UI: 41665 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 41666 ms focus BUTTON 15
+show_keys: app UI: 42042 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 42043 ms focus BUTTON More
+show_keys: app UI: 42401 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 42402 ms focus BUTTON Main
+show_keys: app UI: 42766 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 42767 ms focus BUTTON Video Board
+show_keys: app UI: 43132 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 43133 ms focus BUTTON Start clock
+show_keys: app UI: 43505 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 43506 ms focus BUTTON Add points…
+show_keys: app UI: 43888 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 43889 ms focus BUTTON Stop clock
+show_keys: app UI: 44271 ms key Shift+Enter: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 44272 ms press BUTTON Stop clock
+show_keys: app UI: 44869 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 44870 ms focus BUTTON Set clock…
+show_keys: app UI: 45255 ms key Shift+Enter: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 45255 ms press BUTTON Set clock…
+show_keys: app UI: 45655 ms key KeyA: inline dialog key
+show_keys: app UI: 45782 ms key Numpad7: inline dialog key
+show_keys: app UI: 45938 ms key Semicolon: inline dialog key
+show_keys: app UI: 46096 ms key Numpad4: inline dialog key
+show_keys: app UI: 46251 ms key Numpad3: inline dialog key
+show_keys: app UI: 46647 ms key Tab: inline dialog key
+show_keys: app UI: 46648 ms focus INPUT 
+show_keys: app UI: 47029 ms key Tab: inline dialog key
+show_keys: app UI: 47030 ms focus BUTTON Cancel Esc
+show_keys: app UI: 47421 ms key Tab: inline dialog key
+show_keys: app UI: 47422 ms focus BUTTON Set Enter
+show_keys: app UI: 47805 ms key Enter: inline dialog key
+show_keys: app UI: 47805 ms press BUTTON Set Enter
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 56588 ms key Numpad1: digit 1 (screen playout, target DIV)
+show_keys: app UI: 56746 ms key Numpad1: digit 1 (screen playout, target DIV)
+show_keys: app UI: 56896 ms key Enter: enter (screen playout, target DIV)
+show_keys: app UI: 56909 ms TAKE enabled: Cued · 11 #23 Mitchell
+show_keys: app UI: 56910 ms cue 11: ok after 14 ms
+show_keys: app UI shows cue 11 ready after 53 ms
+21:42:39 step 10 (Take player 11)
+21:42:39   operation take [11]
+show_keys: key sent to pid 96823: key code 49
+21:42:43 step 11 (Cue player 12; 11 stays on air)
+21:42:43   operation cue [12]
+show_keys: app UI: 57264 ms key Space: action take (screen playout, target DIV)
+show_keys: app UI: 57265 ms take: sending
+show_keys: app UI: 57275 ms take: answered
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "2"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 61382 ms key Numpad1: digit 1 (screen playout, target DIV)
+show_keys: app UI: 61534 ms key Numpad2: digit 2 (screen playout, target DIV)
+show_keys: app UI: 61682 ms key Enter: enter (screen playout, target DIV)
+show_keys: app UI: 61695 ms TAKE enabled: Cued · 12 #11 Carter
+show_keys: app UI: 61696 ms cue 12: ok after 14 ms
+show_keys: app UI shows cue 12 ready after 51 ms
+21:42:43 step 12 (Replace player 11 with 12)
+21:42:43   operation take [12]
+show_keys: key sent to pid 96823: key code 49
+21:42:46 NDI receiving: {'NOPLAYOUT Show Main': 3606, 'NOPLAYOUT Show Video Board': 3606}
+21:42:50 C4 PASS state + program pixels; NDI received on both channels; pixels: n/a (timeout covered by lowerThird, scorebug, sponsor)
+21:42:50 step 13 (Cue player 11 again)
+21:42:50   operation cue [11]
+show_keys: app UI: 62046 ms key Space: action take (screen playout, target DIV)
+show_keys: app UI: 62046 ms take: sending
+show_keys: app UI: 62053 ms take: answered
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 68648 ms key Numpad1: digit 1 (screen playout, target DIV)
+show_keys: app UI: 68805 ms key Numpad1: digit 1 (screen playout, target DIV)
+show_keys: app UI: 68951 ms key Enter: enter (screen playout, target DIV)
+show_keys: app UI: 68959 ms TAKE enabled: Cued · 11 #23 Mitchell
+show_keys: app UI: 68959 ms cue 11: ok after 8 ms
+show_keys: app UI shows cue 11 ready after 53 ms
+21:42:51 step 14 (Replace player 12 with 11)
+21:42:51   operation take [11]
+show_keys: key sent to pid 96823: key code 49
+21:42:52 step 15 (Player off)
+21:42:52   operation out [11]
+show_keys: key sent to pid 96823: key code 53
+21:42:53 step 16 (Cue player 12 without taking)
+21:42:53   operation cue [12]
+show_keys: app UI: 69315 ms key Space: action take (screen playout, target DIV)
+show_keys: app UI: 69316 ms take: sending
+show_keys: app UI: 69325 ms take: answered
+show_keys: app UI: 70817 ms key Escape: action out (screen playout, target DIV)
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "2"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 71934 ms key Numpad1: digit 1 (screen playout, target DIV)
+show_keys: app UI: 72094 ms key Numpad2: digit 2 (screen playout, target DIV)
+show_keys: app UI: 72255 ms key Enter: enter (screen playout, target DIV)
+show_keys: app UI: 72261 ms cue 12: ok after 6 ms
+show_keys: app UI: 72263 ms TAKE enabled: Cued · 12 #11 Carter
+show_keys: app UI shows cue 12 ready after 54 ms
+21:42:54 NDI receiving: {'NOPLAYOUT Show Main': 4075, 'NOPLAYOUT Show Video Board': 4075}
+21:42:58 C5 PASS state + program pixels; NDI received on both channels
+21:42:58 step 17 (Cue second-half matchup)
+21:42:58   operation cue [2]
+show_keys: key sent to pid 96823: keystroke "2"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 76455 ms key Numpad2: digit 2 (screen playout, target DIV)
+show_keys: app UI: 76599 ms key Enter: enter (screen playout, target DIV)
+show_keys: app UI: 76609 ms TAKE enabled: Cued · 2 Matchup
+show_keys: app UI: 76609 ms cue 2: ok after 10 ms
+show_keys: app UI shows cue 2 ready after 51 ms
+21:42:58 step 18 (Second-half matchup on)
+21:42:58   operation take [2]
+show_keys: key sent to pid 96823: key code 49
+21:43:03 step 19 (Second-half lineups)
+21:43:03   operation next-step [2]
+show_keys: key sent to pid 96823: key code 124
+21:43:08 step 20 (Matchup off)
+21:43:08   operation out [2]
+show_keys: key sent to pid 96823: key code 53
+21:43:10 NDI receiving: {'NOPLAYOUT Show Main': 5014, 'NOPLAYOUT Show Video Board': 5014}
+21:43:13 C6 PASS state + program pixels; NDI received on both channels
+21:43:13 step 21 (Cue ticker)
+21:43:13   operation cue [14]
+show_keys: app UI: 76965 ms key Space: action take (screen playout, target DIV)
+show_keys: app UI: 76965 ms take: sending
+show_keys: app UI: 76975 ms take: answered
+show_keys: app UI: 81831 ms key ArrowRight: action nextStep (screen playout, target DIV)
+show_keys: app UI: 86995 ms key Escape: action out (screen playout, target DIV)
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "4"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 91938 ms key Numpad1: digit 1 (screen playout, target DIV)
+show_keys: app UI: 92088 ms key Numpad4: digit 4 (screen playout, target DIV)
+show_keys: app UI: 92247 ms key Enter: enter (screen playout, target DIV)
+show_keys: app UI: 92260 ms TAKE enabled: Cued · 14 Ticker
+show_keys: app UI: 92261 ms cue 14: ok after 14 ms
+show_keys: app UI shows cue 14 ready after 51 ms
+21:43:14 step 22 (Ticker on)
+21:43:14   operation take [14]
+show_keys: key sent to pid 96823: key code 49
+21:43:17 step 23 (Ticker next item)
+21:43:17   operation action [14, 'nextItem', {}]
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+21:43:28 step 24 (Ticker off)
+21:43:28   operation out [14]
+show_keys: key sent to pid 96823: key code 53
+21:43:29 NDI receiving: {'NOPLAYOUT Show Main': 6151, 'NOPLAYOUT Show Video Board': 6151}
+21:43:32 C7 PASS state + program pixels; NDI received on both channels
+21:43:32 step 25 (Cue Video Board timeout)
+21:43:32   operation cue [15]
+show_keys: app UI: 92621 ms key Space: action take (screen playout, target DIV)
+show_keys: app UI: 92622 ms take: sending
+show_keys: app UI: 92629 ms take: answered
+show_keys: app UI: 95384 ms key Tab: no transport key (screen playout, target DIV)
+show_keys: app UI: 95385 ms focus BUTTON 1
+show_keys: app UI: 95760 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 95761 ms focus BUTTON More
+show_keys: app UI: 96122 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 96122 ms focus BUTTON 2
+show_keys: app UI: 96485 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 96485 ms focus BUTTON More
+show_keys: app UI: 96849 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 96850 ms focus BUTTON 10
+show_keys: app UI: 97210 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 97211 ms focus BUTTON More
+show_keys: app UI: 97578 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 97579 ms focus BUTTON 11
+show_keys: app UI: 97938 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 97939 ms focus BUTTON More
+show_keys: app UI: 98297 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 98298 ms focus BUTTON 12
+show_keys: app UI: 98671 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 98672 ms focus BUTTON More
+show_keys: app UI: 99044 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 99045 ms focus BUTTON 14
+show_keys: app UI: 99404 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 99405 ms focus BUTTON More
+show_keys: app UI: 99765 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 99765 ms focus BUTTON 15
+show_keys: app UI: 100138 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 100139 ms focus BUTTON More
+show_keys: app UI: 100497 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 100498 ms focus BUTTON Main
+show_keys: app UI: 100871 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 100872 ms focus BUTTON Video Board
+show_keys: app UI: 101238 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 101239 ms focus BUTTON Start clock
+show_keys: app UI: 101612 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 101613 ms focus BUTTON Add points…
+show_keys: app UI: 101985 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 101986 ms focus BUTTON Stop clock
+show_keys: app UI: 102352 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 102353 ms focus BUTTON Set clock…
+show_keys: app UI: 102721 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 102722 ms focus BUTTON Take 10 Scorebug off air (OUT)
+show_keys: app UI: 103095 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 103096 ms focus BUTTON Take 1 Sponsor off air (OUT)
+show_keys: app UI: 103459 ms key Tab: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 103460 ms focus BUTTON Next item
+show_keys: app UI: 103838 ms key Shift+Enter: no transport key (screen playout, target BUTTON)
+show_keys: app UI: 103838 ms press BUTTON Next item
+show_keys: app UI: 106193 ms key Escape: action out (screen playout, target BUTTON)
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "5"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 110931 ms key Numpad1: digit 1 (screen playout, target BODY)
+show_keys: app UI: 111088 ms key Numpad5: digit 5 (screen playout, target BODY)
+show_keys: app UI: 111227 ms key Enter: enter (screen playout, target BODY)
+show_keys: app UI: 111246 ms TAKE enabled: Cued · 15 Timeout
+show_keys: app UI: 111247 ms cue 15: ok after 20 ms
+show_keys: app UI shows cue 15 ready after 51 ms
+21:43:33 step 26 (Video Board timeout on)
+21:43:33   operation take [15]
+show_keys: key sent to pid 96823: key code 49
+21:43:38 step 27 (Video Board timeout off)
+21:43:38   operation out [15]
+show_keys: key sent to pid 96823: key code 53
+21:43:39 step 28 (Clear Main layer 1)
+21:43:39   operation cue [10]
+show_keys: app UI: 111616 ms key Space: action take (screen playout, target BODY)
+show_keys: app UI: 111617 ms take: sending
+show_keys: app UI: 111624 ms take: answered
+show_keys: app UI: 116431 ms key Escape: action out (screen playout, target BODY)
+show_keys: key sent to pid 96823: keystroke "1"
+show_keys: key sent to pid 96823: keystroke "0"
+show_keys: key sent to pid 96823: key code 36
+show_keys: app UI: 117645 ms key Numpad1: digit 1 (screen playout, target BODY)
+show_keys: app UI: 117805 ms key Numpad0: digit 0 (screen playout, target BODY)
+show_keys: app UI: 117940 ms key Enter: enter (screen playout, target BODY)
+show_keys: app UI: 117952 ms TAKE enabled: Cued · 10 Scorebug
+show_keys: app UI: 117953 ms cue 10: ok after 12 ms
+show_keys: app UI shows cue 10 ready after 51 ms
+21:43:40   operation clear-layer ['1', 1]
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 48
+show_keys: key sent to pid 96823: key code 36 using {shift down}
+21:44:00 step 29 (Clear all channels)
+21:44:00   operation clear-all []
+show_keys: key sent to pid 96823: key code 53 using {shift down}
+21:44:00 step 30 (Verify final empty air)
+21:44:00 NDI receiving: {'NOPLAYOUT Show Main': 8047, 'NOPLAYOUT Show Video Board': 8047}
+21:44:04 C8 PASS state + program pixels; NDI received on both channels
+noplayout-oracle watch: stdin closed; stopping

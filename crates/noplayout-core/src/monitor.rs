@@ -8,16 +8,26 @@
 //! in a `watch` cell, never queued.
 //!
 //! The listener outlives the output process: a respawned output (K5/K6) connects to the same
-//! socket with its new launch token, which `children::launch` records on the [`Tap`].
-//
-// TODO(M3): the preview source has a route and a cell but no publisher; the preview browser
-// does not exist yet (STATUS.md, "M2 (in progress)").
+//! socket with its new launch token, which `children::launch` records on the [`Tap`]. The
+//! channel's two renderers connect to the same socket for the preview source (M4, ADR 0124),
+//! so the tap keeps every live child's token, not just the latest.
+//!
+//! Preview state (ADR 0124 §3): the preview source also carries a state the supervisor sets,
+//! sent to `/ws/monitor/<ch>/preview` clients as a text frame: `{"state":"restarting"}` while
+//! no standby hosts a preview (start, rebuild after a promotion), `{"state":"ok"}` once frames
+//! flow again (set by the first published preview frame), `{"state":"unavailable"}` when the
+//! standby is off (`NOPLAYOUT_STANDBY=0`). The app shows UI.md §2.9 "Preview restarting…". The
+//! state frames are the preview's only "no picture" reason: the preview route never sends
+//! `no_signal` (a cued item at rest paints once, by design). The supervisor also names the
+//! preview's source (the standby's launch token, [`Hub::set_preview_source`]); preview frames
+//! from any other child are dropped, credit returned, so a promoted renderer's last paint can
+//! never turn `restarting` back into `ok`.
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use interprocess::local_socket::ListenerOptions;
 use interprocess::local_socket::tokio::{Stream, prelude::*};
 use noplayout_proto::{self as proto, MonitorDown, MonitorFrame, MonitorSource, MonitorUp};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -29,6 +39,41 @@ pub const NO_SIGNAL_AFTER: Duration = Duration::from_secs(1);
 pub const NEXT: &str = "next";
 /// The no-signal message, verbatim.
 pub const NO_SIGNAL: &str = r#"{"state":"no_signal"}"#;
+/// Launch tokens a [`Tap`] remembers: the output plus two renderers, with room for the
+/// replacements a recovery launches before the old children's sockets are gone.
+const TAP_TOKENS: usize = 8;
+
+/// The preview source's state (ADR 0124 §3), serialized as the monitor's text frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewState {
+    /// No standby hosts a preview yet (start-up, or the rebuild after a promotion).
+    #[default]
+    Restarting,
+    /// Preview frames are flowing.
+    Ok,
+    /// The standby is off (`NOPLAYOUT_STANDBY=0`): there is no preview on this channel.
+    Unavailable,
+    /// Same unavailable wire state, with the additive D-056 reason.
+    UnavailableOff,
+}
+
+impl PreviewState {
+    /// The text frame a preview client gets: `{"state":"restarting"}` and so on.
+    pub fn frame(self) -> String {
+        if self == Self::UnavailableOff {
+            return r#"{"state":"unavailable","reason":"off"}"#.into();
+        }
+        format!(
+            r#"{{"state":"{}"}}"#,
+            match self {
+                PreviewState::Restarting => "restarting",
+                PreviewState::Ok => "ok",
+                PreviewState::Unavailable | PreviewState::UnavailableOff => "unavailable",
+            }
+        )
+    }
+}
 
 /// The newest frame of one source.
 #[derive(Debug)]
@@ -46,6 +91,12 @@ type Cell = watch::Sender<Option<Arc<Latest>>>;
 struct Cells {
     program: Cell,
     preview: Cell,
+    /// The preview source's state (ADR 0124 §3).
+    preview_state: watch::Sender<PreviewState>,
+    /// The launch token of the child whose preview frames count (the standby the supervisor
+    /// asked to open a preview); `None`: no preview source, every preview frame is dropped.
+    preview_source: RwLock<Option<String>>,
+    listener: Option<tokio::task::AbortHandle>,
 }
 
 impl Cells {
@@ -53,6 +104,9 @@ impl Cells {
         Cells {
             program: watch::channel(None).0,
             preview: watch::channel(None).0,
+            preview_state: watch::channel(PreviewState::default()).0,
+            preview_source: RwLock::new(None),
+            listener: None,
         }
     }
 
@@ -60,6 +114,14 @@ impl Cells {
         match source {
             MonitorSource::Program => &self.program,
             MonitorSource::Preview => &self.preview,
+        }
+    }
+}
+
+impl Drop for Cells {
+    fn drop(&mut self) {
+        if let Some(task) = self.listener.take() {
+            task.abort();
         }
     }
 }
@@ -80,24 +142,29 @@ pub struct Hub {
 pub struct Tap {
     /// Local-socket name (`NOPLAYOUT_MONITOR_NAME`).
     pub socket: String,
-    token: Arc<RwLock<Option<String>>>,
+    /// The launch tokens of the channel's live children (output, two renderers), newest last;
+    /// at most [`TAP_TOKENS`], the oldest forgotten first.
+    tokens: Arc<RwLock<VecDeque<String>>>,
 }
 
 impl Tap {
-    /// Record the launch token the next monitor `Hello` must carry.
+    /// Record a launch token a monitor `Hello` may carry (every child of the channel connects
+    /// to the same socket: the output for the program source, each renderer for the preview).
     pub fn expect_token(&self, token: String) {
-        match self.token.write() {
-            Ok(mut t) => *t = Some(token),
-            Err(p) => *p.into_inner() = Some(token),
+        let mut tokens = self.tokens.write().unwrap_or_else(|p| p.into_inner());
+        tokens.retain(|t| *t != token);
+        if tokens.len() >= TAP_TOKENS {
+            tokens.pop_front();
         }
+        tokens.push_back(token);
     }
 
     fn accepts(&self, token: &str) -> bool {
-        let expected = match self.token.read() {
-            Ok(t) => t.clone(),
-            Err(p) => p.into_inner().clone(),
-        };
-        expected.is_some_and(|e| crate::hostbus::state::token_eq(token, &e))
+        self.tokens
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .any(|e| crate::hostbus::state::token_eq(token, e))
     }
 }
 
@@ -122,6 +189,15 @@ impl Hub {
         cells.entry(channel.to_owned()).or_insert_with(Cells::new);
     }
 
+    /// Drop the cells, listener, and connected child readers for this channel.
+    pub fn remove_channel(&self, channel: &str) {
+        self.inner
+            .cells
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(channel);
+    }
+
     /// Open the channel's monitor socket and start accepting its child. The returned [`Tap`]
     /// goes into the output process's `Launch`.
     pub fn listen(&self, channel: &str) -> std::io::Result<Tap> {
@@ -135,37 +211,90 @@ impl Hub {
         let listener = ListenerOptions::new().name(name).create_tokio()?;
         let tap = Tap {
             socket,
-            token: Arc::new(RwLock::new(None)),
+            tokens: Arc::new(RwLock::new(VecDeque::new())),
         };
         let hub = self.clone();
-        let channel = channel.to_owned();
+        let accept_channel = channel.to_owned();
         let accept_tap = tap.clone();
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
+            let channel = accept_channel;
+            // Aborting the listener drops this set and closes its connected child sockets.
+            let mut children = tokio::task::JoinSet::new();
             loop {
-                match listener.accept().await {
-                    Ok(stream) => {
-                        tokio::spawn(hub.clone().serve_child(
-                            channel.clone(),
-                            stream,
-                            accept_tap.clone(),
-                        ));
-                    }
-                    Err(e) => {
-                        tracing::warn!(channel, "monitor socket accept failed: {e}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
+                tokio::select! {
+                    result = listener.accept() => match result {
+                        Ok(stream) => { children.spawn(hub.clone().serve_child(
+                            channel.clone(), stream, accept_tap.clone(),
+                        )); }
+                        Err(e) => {
+                            tracing::warn!(channel, "monitor socket accept failed: {e}");
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                    },
+                    _ = children.join_next(), if !children.is_empty() => {}
                 }
             }
         });
+        let mut cells = self.inner.cells.write().unwrap_or_else(|p| p.into_inner());
+        if let Some(c) = cells.get_mut(channel) {
+            if let Some(old) = c.listener.replace(task.abort_handle()) {
+                old.abort();
+            }
+        } else {
+            task.abort();
+        }
         Ok(tap)
     }
 
-    /// Store a frame as the newest of its source (tests and the child reader).
-    pub fn publish(&self, channel: &str, source: MonitorSource, frame: MonitorFrame) -> bool {
+    /// Store a frame as the newest of its source (the child reader and tests). `token` is the
+    /// sending child's launch token. A preview frame counts only from the preview source the
+    /// supervisor named ([`Hub::set_preview_source`]) and while the standby is not off; it then
+    /// also turns the preview state to `ok` ("frames flow again", ADR 0124 §3). Any other
+    /// preview frame (a promoted renderer's last paint, a retired standby's) is dropped: it is
+    /// not stored and cannot change the state. The caller still returns the credit.
+    pub fn publish(
+        &self,
+        channel: &str,
+        source: MonitorSource,
+        token: Option<&str>,
+        frame: MonitorFrame,
+    ) -> bool {
         let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
-        let Some(cell) = cells.get(channel).map(|c| c.get(source)) else {
+        let Some(cells) = cells.get(channel) else {
             return false;
         };
+        if source == MonitorSource::Preview {
+            let from_source = {
+                let src = cells
+                    .preview_source
+                    .read()
+                    .unwrap_or_else(|p| p.into_inner());
+                match (src.as_deref(), token) {
+                    (Some(s), Some(t)) => crate::hostbus::state::token_eq(s, t),
+                    _ => false,
+                }
+            };
+            if !from_source {
+                tracing::debug!(
+                    channel,
+                    "preview frame from a child that is not the preview source: dropped"
+                );
+                return false;
+            }
+            if matches!(
+                *cells.preview_state.borrow(),
+                PreviewState::Unavailable | PreviewState::UnavailableOff
+            ) {
+                tracing::debug!(channel, "preview frame while the standby is off: dropped");
+                return false;
+            }
+            cells.preview_state.send_if_modified(|s| {
+                let changed = *s != PreviewState::Ok;
+                *s = PreviewState::Ok;
+                changed
+            });
+        }
+        let cell = cells.get(source);
         let seq = cell.borrow().as_ref().map_or(0, |l| l.seq) + 1;
         cell.send_replace(Some(Arc::new(Latest {
             frame,
@@ -173,6 +302,48 @@ impl Hub {
             seq,
         })));
         true
+    }
+
+    /// The supervisor's word on the preview (ADR 0124 §3): `Restarting` when the standby that
+    /// hosted it is promoted or rebuilt, `Unavailable` when there is no standby. `Ok` is set by
+    /// the frames themselves ([`Hub::publish`]); the supervisor never claims frames flow.
+    pub fn set_preview_state(&self, channel: &str, state: PreviewState) -> bool {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        let Some(cells) = cells.get(channel) else {
+            return false;
+        };
+        cells.preview_state.send_if_modified(|s| {
+            let changed = *s != state;
+            *s = state;
+            changed
+        });
+        true
+    }
+
+    /// Name the child whose frames are the channel's preview (ADR 0124 §3): the standby's
+    /// launch token when the supervisor sends it `OpenPreview`; `None` when that standby is
+    /// promoted, rebuilt or retired, so a frame still in flight from it is dropped.
+    pub fn set_preview_source(&self, channel: &str, token: Option<String>) -> bool {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        let Some(cells) = cells.get(channel) else {
+            return false;
+        };
+        *cells
+            .preview_source
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = token;
+        true
+    }
+
+    /// The preview state as last set or observed; `None` for an unknown channel.
+    pub fn preview_state(&self, channel: &str) -> Option<PreviewState> {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        cells.get(channel).map(|c| *c.preview_state.borrow())
+    }
+
+    fn subscribe_preview_state(&self, channel: &str) -> Option<watch::Receiver<PreviewState>> {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        cells.get(channel).map(|c| c.preview_state.subscribe())
     }
 
     /// Follow a source's newest frame; `None` for an unknown channel.
@@ -188,7 +359,7 @@ impl Hub {
     /// One child connection on the monitor socket: `Hello`, then frames, each answered with
     /// one credit as soon as it is stored.
     async fn serve_child(self, channel: String, stream: Stream, tap: Tap) {
-        let source = match read_monitor(&stream).await {
+        let (source, token) = match read_monitor(&stream).await {
             Ok(MonitorUp::Hello {
                 proto: version,
                 token,
@@ -207,7 +378,7 @@ impl Hub {
                     tracing::warn!(channel, "monitor connection refused: wrong launch token");
                     return;
                 }
-                source
+                (source, token)
             }
             Ok(other) => {
                 tracing::warn!(channel, ?other, "monitor connection refused: not a Hello");
@@ -222,7 +393,7 @@ impl Hub {
         loop {
             match read_monitor(&stream).await {
                 Ok(MonitorUp::Frame(f)) => {
-                    self.publish(&channel, source, f);
+                    self.publish(&channel, source, Some(&token), f);
                     if let Err(e) = write_monitor(&stream, &MonitorDown::Credit { n: 1 }).await {
                         tracing::debug!(channel, "monitor credit not sent: {e}");
                         return;
@@ -238,7 +409,12 @@ impl Hub {
     }
 
     /// Serve one `/ws/monitor/<channel>/<source>` client (already authorised).
-    pub async fn serve_ws(self, channel: String, source: MonitorSource, mut socket: WebSocket) {
+    ///
+    /// Preview clients (ADR 0124 §3) also get the state as a text frame: the current one on
+    /// connect and every change, and never `no_signal` (the state frames are the preview's only
+    /// "no picture" reason; a cued item at rest paints once). Program clients see no state
+    /// frames and keep the M2 `no_signal` contract unchanged.
+    pub async fn serve_ws(self, channel: String, source: MonitorSource, socket: &mut WebSocket) {
         let Some(mut rx) = self.subscribe(&channel, source) else {
             let _ = socket
                 .send(Message::Close(Some(CloseFrame {
@@ -248,10 +424,41 @@ impl Hub {
                 .await;
             return;
         };
+        // The preview's state cell; a program client follows a cell that never changes (its
+        // sender lives as long as this task, so `changed()` below never resolves for it).
+        let (_program_state, program_rx) = watch::channel(PreviewState::Ok);
+        let mut state_rx = match source {
+            MonitorSource::Preview => self.subscribe_preview_state(&channel),
+            MonitorSource::Program => None,
+        }
+        .unwrap_or(program_rx);
+        let mut state = *state_rx.borrow_and_update();
+        if source == MonitorSource::Preview
+            && socket
+                .send(Message::Text(state.frame().into()))
+                .await
+                .is_err()
+        {
+            return;
+        }
         let connected = Instant::now();
         let mut sent_seq = 0u64;
         let mut no_signal_sent = false;
+        // `watch::Receiver::changed()` marks the value seen, so a state change that woke a
+        // `select!` below is remembered here until the frame is sent.
+        let mut state_dirty = false;
         loop {
+            if state_dirty || state_rx.has_changed().unwrap_or(false) {
+                state_dirty = false;
+                state = *state_rx.borrow_and_update();
+                if socket
+                    .send(Message::Text(state.frame().into()))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
             let newest = rx.borrow_and_update().clone();
             if let Some(l) = newest.as_ref().filter(|l| l.seq != sent_seq) {
                 if socket
@@ -263,20 +470,34 @@ impl Hub {
                 }
                 sent_seq = l.seq;
                 no_signal_sent = false;
-                // One frame in flight: wait for the client's "next".
+                // One frame in flight: wait for the client's "next". A state change meanwhile is
+                // sent at the top of the loop, after the client asked.
                 loop {
-                    match socket.recv().await {
-                        Some(Ok(Message::Text(t))) if t.trim() == NEXT => break,
-                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
-                        Some(Ok(_)) => {}
+                    tokio::select! {
+                        changed = rx.changed() => if changed.is_err() {
+                            let _ = socket.send(Message::Close(None)).await;
+                            return;
+                        },
+                        msg = socket.recv() => match msg {
+                            Some(Ok(Message::Text(t))) if t.trim() == NEXT => break,
+                            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                            Some(Ok(_)) => {}
+                        },
                     }
                 }
                 continue;
             }
-            // Nothing new to send: no-signal after 1 s without a frame, else wait for one.
+            // Nothing new to send: the program route says no-signal after 1 s without a frame,
+            // else waits for one. The preview route only ever says its state.
             let since = newest.as_ref().map_or(connected, |l| l.received);
             let silent = since.elapsed();
-            if silent >= NO_SIGNAL_AFTER {
+            if source == MonitorSource::Preview {
+                tokio::select! {
+                    r = rx.changed() => if r.is_err() { return },
+                    r = state_rx.changed() => if r.is_err() { return } else { state_dirty = true },
+                    m = socket.recv() => if closed(m) { return },
+                }
+            } else if silent >= NO_SIGNAL_AFTER {
                 if !no_signal_sent {
                     if socket.send(Message::Text(NO_SIGNAL.into())).await.is_err() {
                         return;
@@ -285,11 +506,13 @@ impl Hub {
                 }
                 tokio::select! {
                     r = rx.changed() => if r.is_err() { return },
+                    r = state_rx.changed() => if r.is_err() { return } else { state_dirty = true },
                     m = socket.recv() => if closed(m) { return },
                 }
             } else {
                 tokio::select! {
                     r = rx.changed() => if r.is_err() { return },
+                    r = state_rx.changed() => if r.is_err() { return } else { state_dirty = true },
                     _ = tokio::time::sleep(NO_SIGNAL_AFTER - silent) => {},
                     m = socket.recv() => if closed(m) { return },
                 }
@@ -325,17 +548,32 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn removed_monitor_closes_subscriptions_and_socket_without_affecting_other_channels() {
+        let hub = Hub::new();
+        let tap = hub.listen("1").unwrap();
+        hub.add_channel("2");
+        let mut rx = hub.subscribe("1", MonitorSource::Program).unwrap();
+        hub.remove_channel("1");
+        assert!(hub.subscribe("1", MonitorSource::Program).is_none());
+        assert!(rx.changed().await.is_err());
+        assert!(hub.subscribe("2", MonitorSource::Program).is_some());
+        tokio::task::yield_now().await;
+        let connect = Stream::connect(proto::socket_name(&tap.socket).unwrap()).await;
+        assert!(connect.is_err());
+    }
+
+    #[tokio::test]
     async fn newest_frame_wins_and_sequence_counts() {
         let hub = Hub::new();
         hub.add_channel("1");
         assert!(hub.subscribe("1", MonitorSource::Program).is_some());
         assert!(hub.subscribe("1", MonitorSource::Preview).is_some());
         assert!(hub.subscribe("2", MonitorSource::Program).is_none());
-        assert!(!hub.publish("2", MonitorSource::Program, frame(1)));
+        assert!(!hub.publish("2", MonitorSource::Program, None, frame(1)));
         let rx = hub.subscribe("1", MonitorSource::Program).unwrap();
         assert!(rx.borrow().is_none());
         for k in 1..=5 {
-            assert!(hub.publish("1", MonitorSource::Program, frame(k)));
+            assert!(hub.publish("1", MonitorSource::Program, None, frame(k)));
         }
         let l = rx.borrow().clone().unwrap();
         assert_eq!((l.frame.k, l.seq), (5, 5));
@@ -364,14 +602,92 @@ mod tests {
         assert_eq!(parse_source("key"), None);
         let tap = Tap {
             socket: "x".into(),
-            token: Arc::new(RwLock::new(None)),
+            tokens: Arc::new(RwLock::new(VecDeque::new())),
         };
         assert!(!tap.accepts("t"), "no token recorded yet: refuse");
         tap.expect_token("t".into());
         assert!(tap.accepts("t"));
         assert!(!tap.accepts("u"));
+        // ADR 0124: the output and both renderers share the socket, so every live child's
+        // token is accepted, not only the latest launch's.
         tap.expect_token("v".into());
-        assert!(!tap.accepts("t"), "a respawn's token replaces the old one");
-        assert!(tap.accepts("v"));
+        assert!(tap.accepts("t") && tap.accepts("v"));
+        for i in 0..TAP_TOKENS {
+            tap.expect_token(format!("r{i}"));
+        }
+        assert!(!tap.accepts("t"), "the oldest tokens are forgotten");
+        assert!(!tap.accepts("v"));
+        assert!(tap.accepts("r0") && tap.accepts(&format!("r{}", TAP_TOKENS - 1)));
+        tap.expect_token("r0".into());
+        assert!(tap.accepts("r0"), "re-recording a token keeps one copy");
+    }
+
+    /// ADR 0124 §3: the preview state starts as `restarting`; the supervisor sets `restarting`
+    /// and `unavailable`; only a published preview frame from the named preview source makes it
+    /// `ok`; frames from any other child, or while the standby is off, are dropped. The program
+    /// source has no state and no source check.
+    #[test]
+    fn preview_state_follows_the_supervisor_and_the_source_frames() {
+        let hub = Hub::new();
+        assert_eq!(hub.preview_state("1"), None);
+        assert!(!hub.set_preview_state("1", PreviewState::Ok));
+        assert!(!hub.set_preview_source("1", Some("sb".into())));
+        hub.add_channel("1");
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+        // No source named yet: a preview frame is a stray.
+        assert!(!hub.publish("1", MonitorSource::Preview, Some("sb"), frame(1)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+        assert!(hub.set_preview_source("1", Some("sb".into())));
+        assert!(
+            !hub.publish("1", MonitorSource::Preview, Some("old"), frame(1)),
+            "another child's preview frame is dropped"
+        );
+        assert!(!hub.publish("1", MonitorSource::Preview, None, frame(1)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+        assert!(hub.publish("1", MonitorSource::Preview, Some("sb"), frame(1)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Ok));
+        // Promotion: the supervisor says restarting and forgets the source; the promoted
+        // renderer's last paint lands after that and changes nothing.
+        assert!(hub.set_preview_state("1", PreviewState::Restarting));
+        assert!(hub.set_preview_source("1", None));
+        assert!(!hub.publish("1", MonitorSource::Preview, Some("sb"), frame(2)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Restarting));
+        assert!(
+            hub.set_preview_state("1", PreviewState::Restarting),
+            "the channel is known (an unchanged state is no error)"
+        );
+        assert!(hub.publish("1", MonitorSource::Program, Some("out"), frame(2)));
+        assert_eq!(
+            hub.preview_state("1"),
+            Some(PreviewState::Restarting),
+            "program frames say nothing about the preview"
+        );
+        // The replacement standby is named: its frame makes the preview ok again.
+        hub.set_preview_source("1", Some("sb2".into()));
+        assert!(hub.publish("1", MonitorSource::Preview, Some("sb2"), frame(3)));
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Ok));
+        assert!(hub.set_preview_state("1", PreviewState::Unavailable));
+        assert!(
+            !hub.publish("1", MonitorSource::Preview, Some("sb2"), frame(4)),
+            "a stray preview frame with the standby off is dropped"
+        );
+        assert_eq!(hub.preview_state("1"), Some(PreviewState::Unavailable));
+        assert_eq!(
+            hub.subscribe("1", MonitorSource::Preview)
+                .unwrap()
+                .borrow()
+                .as_ref()
+                .map(|l| l.frame.k),
+            Some(3)
+        );
+        assert_eq!(
+            PreviewState::Restarting.frame(),
+            r#"{"state":"restarting"}"#
+        );
+        assert_eq!(PreviewState::Ok.frame(), r#"{"state":"ok"}"#);
+        assert_eq!(
+            PreviewState::Unavailable.frame(),
+            r#"{"state":"unavailable"}"#
+        );
     }
 }

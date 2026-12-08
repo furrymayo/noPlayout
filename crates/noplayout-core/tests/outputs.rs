@@ -44,13 +44,14 @@ async fn engine() -> Engine {
     let state = Arc::new(ApiState {
         health: health.clone(),
         library: None,
-        ui_token: Some(TOKEN.into()),
+        token: noplayout_core::token::LaunchToken::fixed(Some(TOKEN.into())),
         shutdown: stop.clone(),
         hostbus: Some(bus.clone()),
         host_dir: None,
         faults: None,
         monitor: None,
         outputs: Some(outputs),
+        ..ApiState::default()
     });
     tokio::spawn(http::serve(listener, state, stop.clone()));
     Engine {

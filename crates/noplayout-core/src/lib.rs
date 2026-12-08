@@ -5,9 +5,12 @@
 //! launching one output process plus one renderer over the control protocol to prove the process
 //! model end to end. Shows, playout, settings and the OGraf APIs arrive in later milestones.
 
+pub mod channels;
+pub mod channelspec;
 pub mod children;
 pub mod client;
 pub mod ctl;
+pub mod diagnostics;
 pub mod health;
 pub mod hostbus;
 pub mod http;
@@ -17,13 +20,19 @@ pub mod logging;
 pub mod monitor;
 pub mod outputs;
 pub mod paths;
+pub mod playout;
+pub mod preview_policy;
 pub mod program;
 pub mod recovery;
+pub mod rosstalk;
 pub mod selftest;
+pub mod settings;
+pub mod show;
 pub mod supervisor;
 pub mod testpattern;
 pub mod time;
 pub mod timing_profile;
+pub mod token;
 
 /// Default HTTP port (IDEA §4.2: web output port, default 8686).
 pub const DEFAULT_PORT: u16 = 8686;

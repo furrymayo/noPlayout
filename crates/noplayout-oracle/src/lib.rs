@@ -25,6 +25,7 @@ pub mod dump;
 pub mod layout;
 pub mod receiver;
 pub mod send_ref;
+pub mod watch;
 pub mod watchdog;
 
 #[cfg(test)]

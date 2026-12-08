@@ -1,0 +1,274 @@
+//! Size caps for whole-show input (R2-7 of the round-1 review; ADR 0122 §2): the file read at
+//! open, and any document handed to the engine as a whole. Refusals are plain words, never
+//! serde text. The caps are generous for a real show (a 300-item show is ≈ 600 KB) and stop
+//! a hand-edited or hostile file from eating the 8 GB reference mini's memory.
+
+use super::{Edit, Show};
+
+/// Largest `.show.json` the engine opens.
+pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_ITEMS: usize = 5_000;
+pub const MAX_GROUPS: usize = 200;
+/// Largest serialized `data` object of one item.
+pub const MAX_ITEM_DATA_BYTES: usize = 256 * 1024;
+
+// WORDING: Usopp to confirm (UI.md has no words for a refused show file).
+pub const FILE_TOO_LARGE: &str = "This show file is too large to open.";
+// WORDING: Usopp to confirm.
+pub const TOO_MANY_ITEMS: &str = "This show has too many items (the limit is 5,000).";
+// WORDING: Usopp to confirm.
+pub const TOO_MANY_GROUPS: &str = "This show has too many groups (the limit is 200).";
+// WORDING: Usopp to confirm. `{item}` is "12 Scorebug".
+pub const ITEM_DATA_TOO_LARGE: &str = "{item} has too much data.";
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LimitError {
+    #[error("{FILE_TOO_LARGE}")]
+    FileTooLarge,
+    #[error("{TOO_MANY_ITEMS}")]
+    TooManyItems,
+    #[error("{TOO_MANY_GROUPS}")]
+    TooManyGroups,
+    #[error("{}", ITEM_DATA_TOO_LARGE.replace("{item}", item))]
+    ItemDataTooLarge { item: String },
+}
+
+/// The byte cap, checked before parsing.
+pub fn check_bytes(len: usize) -> Result<(), LimitError> {
+    if len > MAX_FILE_BYTES {
+        return Err(LimitError::FileTooLarge);
+    }
+    Ok(())
+}
+
+fn data_len(data: &serde_json::Map<String, serde_json::Value>) -> usize {
+    serde_json::to_vec(data).map_or(usize::MAX, |v| v.len())
+}
+
+fn item_data(item: &super::RundownItem) -> Result<(), LimitError> {
+    if data_len(&item.data) > MAX_ITEM_DATA_BYTES {
+        return Err(LimitError::ItemDataTooLarge {
+            item: format!("{} {}", item.take_id, item.name),
+        });
+    }
+    Ok(())
+}
+
+/// The caps an edit must respect before it is committed (the edit boundary is a trust
+/// boundary once HTTP drives it): the engine never writes a show it would refuse to load.
+pub fn check_edit(show: &Show, edit: &Edit) -> Result<(), LimitError> {
+    let items_after = |added: usize| {
+        if show.items.len() + added > MAX_ITEMS {
+            Err(LimitError::TooManyItems)
+        } else {
+            Ok(())
+        }
+    };
+    match edit {
+        Edit::Add { items, .. } => {
+            items_after(items.len())?;
+            for draft in items {
+                if data_len(&draft.data) > MAX_ITEM_DATA_BYTES {
+                    return Err(LimitError::ItemDataTooLarge {
+                        item: draft.name.clone(),
+                    });
+                }
+            }
+        }
+        Edit::Insert { items, .. } | Edit::Paste { items, .. } | Edit::Import { items, .. } => {
+            items_after(items.len())?;
+            for item in items {
+                item_data(item)?;
+            }
+        }
+        Edit::Duplicate { .. } => items_after(1)?,
+        Edit::AddGroup { .. } => {
+            if show.groups.len() + 1 > MAX_GROUPS {
+                return Err(LimitError::TooManyGroups);
+            }
+        }
+        Edit::SetData { item_id, data } => {
+            if data_len(data) > MAX_ITEM_DATA_BYTES {
+                let item = show.items.iter().find(|i| i.id == *item_id);
+                return Err(LimitError::ItemDataTooLarge {
+                    item: item.map_or_else(
+                        || "This item".into(),
+                        |i| format!("{} {}", i.take_id, i.name),
+                    ),
+                });
+            }
+        }
+        Edit::PatchData {
+            item_id,
+            field,
+            value,
+        } => {
+            if let Some(item) = show.items.iter().find(|i| i.id == *item_id) {
+                let mut data = item.data.clone();
+                match value {
+                    Some(v) => {
+                        data.insert(field.clone(), v.clone());
+                    }
+                    None => {
+                        data.remove(field);
+                    }
+                }
+                if data_len(&data) > MAX_ITEM_DATA_BYTES {
+                    return Err(LimitError::ItemDataTooLarge {
+                        item: format!("{} {}", item.take_id, item.name),
+                    });
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The structural caps on a parsed document.
+pub fn check(show: &Show) -> Result<(), LimitError> {
+    if show.items.len() > MAX_ITEMS {
+        return Err(LimitError::TooManyItems);
+    }
+    if show.groups.len() > MAX_GROUPS {
+        return Err(LimitError::TooManyGroups);
+    }
+    for item in &show.items {
+        let len = serde_json::to_vec(&item.data).map_or(usize::MAX, |v| v.len());
+        if len > MAX_ITEM_DATA_BYTES {
+            return Err(LimitError::ItemDataTooLarge {
+                item: format!("{} {}", item.take_id, item.name),
+            });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::show::{GraphicRef, Group, RundownItem, Target};
+    use std::sync::Arc;
+
+    fn item(n: u16) -> RundownItem {
+        RundownItem {
+            id: uuid::Uuid::now_v7(),
+            take_id: n,
+            name: format!("Item {n}"),
+            group_id: None,
+            graphic: GraphicRef {
+                id: uuid::Uuid::now_v7(),
+                version_hash: "abc".into(),
+            },
+            data: serde_json::Map::new(),
+            target: Target {
+                channel_id: "1".into(),
+                layer: 1,
+            },
+            live_update: true,
+            mappings: vec![],
+            pinned_actions: vec![],
+        }
+    }
+
+    #[test]
+    fn caps_refuse_with_plain_words_and_pass_a_realistic_show() {
+        assert_eq!(check_bytes(MAX_FILE_BYTES), Ok(()));
+        assert_eq!(
+            check_bytes(MAX_FILE_BYTES + 1),
+            Err(LimitError::FileTooLarge)
+        );
+        assert_eq!(LimitError::FileTooLarge.to_string(), FILE_TOO_LARGE);
+        let mut show = Show::new("Demo");
+        show.items = (1..=300).map(item).map(Arc::new).collect();
+        assert_eq!(check(&show), Ok(()));
+        show.items = (1..=MAX_ITEMS as u16 + 1).map(item).map(Arc::new).collect();
+        assert_eq!(check(&show), Err(LimitError::TooManyItems));
+        let mut show = Show::new("Demo");
+        show.groups = (0..=MAX_GROUPS)
+            .map(|i| Group {
+                id: uuid::Uuid::now_v7(),
+                name: format!("G{i}"),
+                collapsed: false,
+            })
+            .collect();
+        assert_eq!(check(&show), Err(LimitError::TooManyGroups));
+        let mut show = Show::new("Demo");
+        let mut big = item(12);
+        big.name = "Scorebug".into();
+        big.data.insert(
+            "blob".into(),
+            serde_json::Value::String("x".repeat(MAX_ITEM_DATA_BYTES)),
+        );
+        show.items = vec![Arc::new(big)];
+        let err = check(&show).unwrap_err();
+        assert_eq!(err.to_string(), "12 Scorebug has too much data.");
+        assert!(!err.to_string().contains("serde"));
+    }
+
+    /// Finding 2: the batch edits are capped before they are applied.
+    #[test]
+    fn edits_that_grow_the_show_are_checked_against_the_caps() {
+        use crate::show::{Edit, Position};
+        let mut show = Show::new("Demo");
+        show.items = (1..=MAX_ITEMS as u16 - 1).map(item).map(Arc::new).collect();
+        let one = vec![item(9000)];
+        let two = vec![item(9001), item(9002)];
+        for (edit, ok) in [
+            (
+                Edit::Insert {
+                    items: one.clone(),
+                    position: Position::end(None),
+                },
+                true,
+            ),
+            (
+                Edit::Insert {
+                    items: two.clone(),
+                    position: Position::end(None),
+                },
+                false,
+            ),
+            (
+                Edit::Paste {
+                    items: two.clone(),
+                    position: Position::end(None),
+                },
+                false,
+            ),
+            (
+                Edit::Import {
+                    items: two,
+                    position: Position::end(None),
+                },
+                false,
+            ),
+            (
+                Edit::Duplicate {
+                    item_id: show.items[0].id,
+                },
+                true,
+            ),
+        ] {
+            assert_eq!(check_edit(&show, &edit).is_ok(), ok, "{edit:?}");
+        }
+        let mut big = item(9003);
+        big.data.insert(
+            "blob".into(),
+            serde_json::Value::String("x".repeat(MAX_ITEM_DATA_BYTES)),
+        );
+        assert_eq!(
+            check_edit(
+                &show,
+                &Edit::Insert {
+                    items: vec![big],
+                    position: Position::end(None)
+                }
+            ),
+            Err(LimitError::ItemDataTooLarge {
+                item: "9003 Item 9003".into()
+            })
+        );
+        assert!(check_edit(&show, &Edit::RenameShow { name: "x".into() }).is_ok());
+    }
+}

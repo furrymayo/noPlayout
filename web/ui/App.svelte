@@ -1,150 +1,100 @@
 <script lang="ts">
-  import { invoke } from '@tauri-apps/api/core';
+  // The app shell (ADR 0131 / ADR-E): hash routes, the top bar, the banner slot, the dialog and
+  // toast layers, the one keyboard listener (ADR-D) and the engine session (store + events).
+  // Settings and Health are full-page views; the store and the events socket stay mounted.
   import { onMount } from 'svelte';
-  import HealthPanel from './HealthPanel.svelte';
-  import ProgramMonitor from './ProgramMonitor.svelte';
-  import { ABOUT_NDI, NDI_SITE, type EngineStatus, channels, statusLine } from './health.ts';
-  import { openExternal } from './links.ts';
+  import { shellActions } from './lib/actions.svelte.ts';
+  import { DEFAULT_BINDINGS, install, isFieldElement } from './lib/hotkeys.ts';
+  import { startSession } from './lib/session.svelte.ts';
+  import { store } from './lib/store.svelte.ts';
+  import { uiTrace } from './lib/ui-trace.ts';
+  import { installTabOrder } from './lib/tab-order.ts';
+  import { closeDialog, modalOpen, ui } from './lib/ui.svelte.ts';
+  import Health from './health/Health.svelte';
+  import Playout from './playout/PlayoutWorkspace.svelte';
+  import Settings from './settings/Settings.svelte';
+  import Setup from './setup/Setup.svelte';
+  import Banners from './shell/banners/Banners.svelte';
+  import Dialogs from './shell/Dialogs.svelte';
+  import Toasts from './shell/Toasts.svelte';
+  import TopBar from './shell/TopBar.svelte';
+  import { dispatchKey } from './shell/keys.ts';
+  import { type Route, parseHash } from './shell/router.ts';
 
-  // M0 status line from GET /api/v1/health, polled once a second, plus the M2 surfaces
-  // (UI.md rev 4.1, M2-D8): the Program monitor tile, the Health channel block with the NDI
-  // runtime box, and the About wording. The Playout screen, menus and settings are M4.
-  let status = $state<EngineStatus | null>(null);
-  let failure = $state<string | null>(null);
-
-  async function poll() {
-    try {
-      status = await invoke<EngineStatus>('engine_status');
-      failure = null;
-    } catch (e) {
-      failure = String(e);
-    }
-  }
+  let route = $state<Route>(parseHash(location.hash));
+  const healthWindow = $derived(route.screen === 'health' && route.window);
 
   onMount(() => {
-    poll();
-    const timer = setInterval(poll, 1000);
-    return () => clearInterval(timer);
+    const onHash = () => (route = parseHash(location.hash));
+    window.addEventListener('hashchange', onHash);
+    const stopSession = startSession();
+    uiTrace(`window ready (screen ${route.screen})`);
+    const untab = installTabOrder(window, uiTrace);
+    const uninstall = install(window, {
+      trace: uiTrace,
+      context: () => ({
+        screen: route.screen,
+        dialogOpen: modalOpen(),
+        fieldFocused: isFieldElement(document.activeElement),
+      }),
+      get bindings() {
+        return store.settings.document?.hotkeys.bindings ?? DEFAULT_BINDINGS;
+      },
+      get layout() {
+        return store.settings.document?.hotkeys.layout ?? 'standard';
+      },
+      get takeIdKeys() {
+        return store.document?.takeIdKeys ?? [];
+      },
+      get inEditMode() {
+        return store.settings.document?.hotkeys.inEditMode ?? false;
+      },
+      onKey: (resolved, event) =>
+        dispatchKey(resolved, event, {
+          actions: shellActions,
+          topDialog: () => ui.dialogs[0] ?? null,
+          closeDialog: (id, button) => closeDialog(id, { button }),
+          blurActive: () => (document.activeElement as HTMLElement | null)?.blur(),
+        }),
+    });
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      stopSession();
+      untab();
+      uninstall();
+    };
   });
-
-  const detail = $derived(
-    failure ?? status?.error ?? status?.health?.renderer.detail ?? null,
-  );
-  const health = $derived(status?.health ?? null);
-  const first = $derived(channels(health)[0] ?? null);
-  const origin = $derived(status ? `ws://127.0.0.1:${status.port}` : null);
-  const token = $derived(status?.token ?? null);
-
-  async function checkAgain() {
-    await invoke('ndi_check_again');
-    await poll();
-  }
-
-  function showHealth() {
-    document.getElementById('health')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
 </script>
 
-<main>
-  <h1>noPlayout</h1>
-  <p class="status" data-testid="status">
-    {status ? statusLine(status) : 'Engine: connecting…'}
-  </p>
-  {#if detail}
-    <p class="detail">{detail}</p>
+<div class="app" class:window={healthWindow}>
+  {#if !healthWindow}
+    <TopBar />
+    <Banners />
   {/if}
-  {#if status?.health}
-    <p class="meta">
-      Engine {status.health.engine.version} on port {status.port}
-      ({status.mode === 'attached' ? 'already running' : 'started by this app'})
-      {#if status.health.renderer.chromium_version}
-        · Chromium {status.health.renderer.chromium_version}
-      {/if}
-    </p>
-  {/if}
-
-  {#if first && origin}
-    {#key `${first.id}:${token ?? ''}`}
-      <ProgramMonitor
-        channelId={first.id}
-        channelName={first.name}
-        {origin}
-        {token}
-        showHealth={health ? showHealth : null}
-      />
-    {/key}
-  {/if}
-
-  {#if health}
-    <HealthPanel {health} {checkAgain} />
-  {/if}
-
-  <footer class="about">
-    {ABOUT_NDI}
-    <button type="button" class="link" onclick={() => openExternal(NDI_SITE)}>ndi.video ↗</button>
-  </footer>
-</main>
+  <main>
+    {#if route.screen === 'playout'}
+      <Playout />
+    {:else if route.screen === 'setup'}
+      <Setup />
+    {:else if route.screen === 'settings'}
+      <Settings section={route.section} />
+    {:else}
+      <Health />
+    {/if}
+  </main>
+  <Dialogs />
+  <Toasts />
+</div>
 
 <style>
-  /* Locked visual tokens (design/visual/design-tokens.md), the subset the M2 surfaces use. */
-  :global(:root) {
-    --bg: #0b0d10;
-    --surface-1: #12151a;
-    --surface-2: #181c22;
-    --border: #262b33;
-    --border-strong: #343a44;
-    --text: #e6e9ed;
-    --text-2: #a3acb7;
-    --text-3: #8e97a3;
-    --tally-program: #e5332a;
-    --ok: #b8c2cc;
-    --warn: #f0a33a;
-    --error: #f0443a;
-    --error-tint: #2a1312;
-    --off: #7a838f;
-  }
-  :global(html, body) {
-    margin: 0;
-    height: 100%;
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
   }
   main {
-    padding: 24px 32px 32px;
-  }
-  h1 {
-    margin: 0 0 16px;
-    font-size: 22px;
-    font-weight: 600;
-  }
-  .status {
-    font-size: 18px;
-    margin: 0 0 8px;
-  }
-  .detail {
-    color: var(--error);
-    margin: 0 0 8px;
-  }
-  .meta {
-    color: var(--text-3);
-    font-size: 13px;
-    margin: 0 0 20px;
-  }
-  .about {
-    margin-top: 32px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border);
-    color: var(--text-3);
-    font-size: 12px;
-  }
-  button.link {
-    background: none;
-    border: none;
-    padding: 0 0 0 6px;
-    color: var(--text-3);
-    text-decoration: underline;
-    font: inherit;
-    cursor: pointer;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
   }
 </style>

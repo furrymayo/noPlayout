@@ -1,6 +1,7 @@
 // The engine's health document (noplayout-core health.rs, outputs.rs) and the words the app
 // shows for it: the M0 status line, and the M2 Health channel block (UI.md rev 4.1 §6, §0.5,
 // §1.5). Everything on screen is built here so it can be unit-tested without a DOM.
+import { healthWording } from './wording/health.ts';
 
 export type ChildState = 'starting' | 'ok' | 'missing' | 'failed' | 'exited';
 
@@ -59,7 +60,7 @@ export interface ChannelHealth {
 }
 
 export interface Health {
-  engine: { state: string; version: string; pid: number; uptime_ms: number };
+  engine: { state: string; version: string; pid: number; uptime_ms: number; previewMonitorsEffective?: boolean; previewMonitorsAutomatic?: boolean };
   renderer: ChildHealth;
   output: ChildHealth;
   ndi?: { runtime: RuntimeHealth };
@@ -68,8 +69,8 @@ export interface Health {
 
 /** What the app shell reports (noplayout-app `engine_status`). */
 export interface EngineStatus {
-  /** `spawned`: this app started the engine; `attached`: it was already running. */
-  mode: 'spawned' | 'attached' | 'none';
+  /** `starting`: startup has not published ownership; `attached`: it was already running. */
+  mode: 'starting' | 'spawned' | 'attached' | 'none';
   port: number;
   health: Health | null;
   error: string | null;
@@ -96,6 +97,7 @@ export function rendererLine(r: ChildHealth): string {
 
 /** The M0 status line: "Engine: running · Renderer: CEF 156.0.31 OK". */
 export function statusLine(s: EngineStatus): string {
+  if (s.mode === 'starting') return healthWording.ENGINE_STARTING;
   if (!s.health) {
     return s.mode === 'none' ? 'Engine: not running' : 'Engine: starting';
   }

@@ -55,6 +55,7 @@ fn spec(env_remove: Vec<&'static str>) -> Launch {
             "--exact".into(),
             "--test-threads=1".into(),
         ],
+        output_format: None,
         env_remove,
         monitor: None,
     }

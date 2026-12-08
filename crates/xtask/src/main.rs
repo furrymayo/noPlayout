@@ -207,10 +207,14 @@ fn kit() -> Result<()> {
     let fault_exe = build_fault_output(true)?;
     let tests = build_test_executables()?;
     let root = root();
-    if !root.join("web/dist/host/ograf-host.js").exists()
-        || !root.join("web/dist/ui/index.html").exists()
-    {
-        web()?;
+    // Always rebuild: the app embeds web/dist/ui at compile time, so a dist left from an
+    // earlier build ships an old UI under a new VERSION (kits m1-495 and m1-499 carried
+    // the UI of 19:06, without M4-FU1, D-056 or the UI trace).
+    web()?;
+    for built in ["web/dist/host/ograf-host.js", "web/dist/ui/index.html"] {
+        if !root.join(built).exists() {
+            bail!("the web build did not produce {built}");
+        }
     }
     // The desktop app (ADR 0112 §4): the release `noplayout-app` embeds `web/dist/ui` at build
     // time (`custom-protocol`), so it is built after the web step, and it launches the engine
@@ -265,8 +269,33 @@ fn kit() -> Result<()> {
         &profile.join("noplayout-renderer.app"),
         &bin.join("noplayout-renderer.app"),
     )?;
+    // M4-F: a small native app wrapper, using the same release app executable (no new product
+    // code or launch profile). Its engine is selected by the isolated show launcher's env.
+    let show_app = bin.join("noPlayout.app/Contents");
+    ditto(
+        &profile.join("noplayout-app"),
+        &show_app.join("MacOS/noplayout-app"),
+    )?;
+    std::fs::write(
+        show_app.join("Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>noplayout-app</string>
+<key>CFBundleIdentifier</key><string>org.noplayout.show-kit</string>
+<key>CFBundleName</key><string>noPlayout</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+"#,
+    )?;
     ditto(&root.join("web/dist/host"), &bin.join("host"))?;
-    for f in ["frame-oracle", "recovery-probe", "basketball-ograf-package"] {
+    for f in [
+        "frame-oracle",
+        "recovery-probe",
+        "basketball-ograf-package",
+        "test-shows",
+    ] {
         ditto(
             &root.join("fixtures").join(f),
             &dest.join("fixtures").join(f),
@@ -310,6 +339,21 @@ fn kit() -> Result<()> {
         &root.join("scripts/evidence-scan.py"),
         &dest.join("scripts/evidence-scan.py"),
     )?;
+    for f in [
+        "show-api.sh",
+        "lib/monitor-probe.py",
+        "lib/show-driver.py",
+        "lib/show_calibration.py",
+        "lib/show_keys.py",
+        "lib/show-kit.py",
+        "lib/show_fixtures.py",
+    ] {
+        ditto(&root.join("scripts").join(f), &dest.join("scripts").join(f))?;
+    }
+    ditto(
+        &root.join("docs/test-shows/basketball-show.md"),
+        &dest.join("docs/test-shows/basketball-show.md"),
+    )?;
     for entry in std::fs::read_dir(root.join("scripts/kit"))? {
         let entry = entry?;
         ditto(&entry.path(), &dest.join(entry.file_name()))?;
@@ -327,6 +371,10 @@ fn kit() -> Result<()> {
         target
     );
     std::fs::write(dest.join("VERSION"), version)?;
+    let mut paths = Command::new("python3");
+    paths.arg(dest.join("scripts/lib/show-kit.py"));
+    paths.arg("--check-paths").arg(&dest);
+    status(paths)?;
     let mut tar = Command::new("tar");
     tar.arg("-czf")
         .arg(base.join(format!("{name}.tar.gz")))

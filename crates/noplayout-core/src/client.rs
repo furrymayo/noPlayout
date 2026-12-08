@@ -23,7 +23,17 @@ pub enum ClientError {
 
 /// `GET /api/v1/health`.
 pub fn get_health(port: u16, timeout: Duration) -> Result<Health, ClientError> {
-    let body = request(port, "GET", "/api/v1/health", &[], timeout)?;
+    get_health_with_token(port, None, timeout)
+}
+
+/// App health discovery also works when the saved API has an access-token requirement.
+pub fn get_health_with_token(
+    port: u16,
+    token: Option<&str>,
+    timeout: Duration,
+) -> Result<Health, ClientError> {
+    let headers = token.map(|t| vec![(TOKEN_HEADER, t)]).unwrap_or_default();
+    let body = request(port, "GET", "/api/v1/health", &headers, timeout)?;
     serde_json::from_str(&body).map_err(|e| ClientError::Malformed(e.to_string()))
 }
 
@@ -189,6 +199,35 @@ mod tests {
             parse_response(b"garbage"),
             Err(ClientError::Malformed(_))
         ));
+    }
+
+    #[test]
+    fn health_client_sends_the_key_as_a_header_not_a_url() {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            connection
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut raw = [0; 2048];
+            let n = connection.read(&mut raw).unwrap();
+            let request = std::str::from_utf8(&raw[..n]).unwrap();
+            assert!(request.starts_with("GET /api/v1/health HTTP/1.1\r\n"));
+            assert!(request.contains("x-noplayout-token: synthetic-test-key\r\n"));
+            let body =
+                serde_json::to_string(&crate::health::HealthState::new().snapshot()).unwrap();
+            write!(
+                connection,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        assert!(
+            get_health_with_token(port, Some("synthetic-test-key"), Duration::from_secs(2)).is_ok()
+        );
+        server.join().unwrap();
     }
 
     #[test]

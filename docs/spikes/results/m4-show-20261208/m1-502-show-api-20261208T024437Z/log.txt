@@ -1,0 +1,43 @@
+NDI: connecting the kit's own receivers to both sources (Studio Monitor is optional)
+STEP 1/30 Sponsor on
+STEP 2/30 Matchup on
+STEP 3/30 Lineups then matchup off
+C1 PASS state + program pixels; NDI received on both channels
+STEP 4/30 Scorebug on
+STEP 5/30 Start clock
+C2 PASS state + program pixels; NDI received on both channels
+STEP 6/30 Home +2
+STEP 7/30 Stop clock
+STEP 8/30 Set game clock 7:43
+C3 PASS state + program pixels; NDI received on both channels
+STEP 9/30 Cue player 11
+STEP 10/30 Take player 11
+STEP 10 ch1 pixels: n/a (timeout covered by lowerThird, scorebug, sponsor)
+STEP 11/30 Cue player 12; 11 stays on air
+STEP 12/30 Replace player 11 with 12
+C4 PASS state + program pixels; NDI received on both channels; pixels: n/a (timeout covered by lowerThird, scorebug, sponsor)
+STEP 13/30 Cue player 11 again
+STEP 14/30 Replace player 12 with 11
+STEP 15/30 Player off
+STEP 16/30 Cue player 12 without taking
+C5 PASS state + program pixels; NDI received on both channels
+STEP 17/30 Cue second-half matchup
+STEP 18/30 Second-half matchup on
+STEP 18 ch1 pixels: n/a (timeout covered by matchup, scorebug, sponsor)
+STEP 19/30 Second-half lineups
+STEP 19 ch1 pixels: n/a (timeout covered by matchup, scorebug, sponsor)
+STEP 20/30 Matchup off
+C6 PASS state + program pixels; NDI received on both channels
+STEP 21/30 Cue ticker
+STEP 22/30 Ticker on
+STEP 23/30 Ticker next item
+STEP 24/30 Ticker off
+C7 PASS state + program pixels; NDI received on both channels
+STEP 25/30 Cue Video Board timeout
+STEP 26/30 Video Board timeout on
+STEP 27/30 Video Board timeout off
+STEP 28/30 Clear Main layer 1
+STEP 29/30 Clear all channels
+STEP 30/30 Verify final empty air
+C8 PASS state + program pixels; NDI received on both channels
+PASS

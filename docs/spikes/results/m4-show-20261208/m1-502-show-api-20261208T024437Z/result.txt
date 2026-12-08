@@ -1,0 +1,9 @@
+C1 PASS state + program pixels; NDI received on both channels
+C2 PASS state + program pixels; NDI received on both channels
+C3 PASS state + program pixels; NDI received on both channels
+C4 PASS state + program pixels; NDI received on both channels; pixels: n/a (timeout covered by lowerThird, scorebug, sponsor)
+C5 PASS state + program pixels; NDI received on both channels
+C6 PASS state + program pixels; NDI received on both channels
+C7 PASS state + program pixels; NDI received on both channels
+C8 PASS state + program pixels; NDI received on both channels
+PASS

@@ -2,6 +2,22 @@
 //! loopback-only internal routes (E-034: they need the per-launch token), and the M2 output
 //! routes: the monitor WebSocket, NDI "Check again", the test pattern and its embedded package.
 
+#[cfg(test)]
+mod api_tests;
+pub mod api_v1;
+pub mod events;
+pub mod ograf;
+pub mod openapi;
+pub mod problem;
+mod rebind;
+pub use problem::ApiProblem;
+#[cfg(test)]
+pub(crate) use rebind::refuse;
+pub use rebind::{
+    ENV_DEV_ORIGIN, ListenerApplied, ListenerStatus, RebindableServer, RouterPublisher, dev_origin,
+    gated, suggest_port,
+};
+
 use crate::TOKEN_HEADER;
 use crate::health::{Health, HealthState};
 use axum::extract::{ConnectInfo, Query, State};
@@ -13,13 +29,13 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 
 /// State shared by the handlers.
-#[derive(Debug)]
 pub struct ApiState {
     pub health: HealthState,
     /// Validated package snapshots; `None` is used by health-only test servers.
     pub library: Option<crate::library::Library>,
-    /// Token a supervising app must present to the internal routes; `None` disables them.
-    pub ui_token: Option<String>,
+    /// The launch token the internal routes, the monitor sockets and the gate check (ADR 0136
+    /// §2, persistent and rotatable); a fixed `None` disables the internal routes.
+    pub token: Arc<crate::token::LaunchToken>,
     /// Notified when an authorised shutdown request arrives.
     pub shutdown: Arc<Notify>,
     /// The host protocol (`/ws/host/<channel>`) and dev control; `None` in health-only servers.
@@ -32,13 +48,117 @@ pub struct ApiState {
     pub monitor: Option<crate::monitor::Hub>,
     /// Requests for the output process (`NdiCheckAgain`), carried out by the supervisor.
     pub outputs: Option<tokio::sync::mpsc::UnboundedSender<crate::outputs::Request>>,
+    /// The playout service (M4-E, ADR 0125): set once it has started; routes answer 503
+    /// "still starting" before that.
+    pub playout: Arc<std::sync::OnceLock<crate::playout::PlayoutHandle>>,
+    /// The channel manager: names, layer counts and formats for `/ograf/v1` renderers.
+    pub channels: Option<crate::channels::ChannelManager>,
+    /// The settings store, once published (shared with the settings routes).
+    pub settings: Arc<std::sync::OnceLock<crate::settings::SettingsHandle>>,
+    /// The public listener's state for Health (`listener`, ADR 0125 §8).
+    pub listener: Option<tokio::sync::watch::Receiver<ListenerStatus>>,
+    /// The engine's data directory (`logs/` for the diagnostics bundle).
+    pub data: Option<std::path::PathBuf>,
+    /// Open `/ws/events` sockets, capped at `events::MAX_EVENT_SOCKETS` (ADR 0125 §4).
+    pub event_sockets: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Default for ApiState {
+    /// A health-only state: every optional service absent, no launch token.
+    fn default() -> Self {
+        Self {
+            health: HealthState::new(),
+            library: None,
+            token: crate::token::LaunchToken::fixed(None),
+            shutdown: Arc::new(Notify::new()),
+            hostbus: None,
+            host_dir: None,
+            faults: None,
+            monitor: None,
+            outputs: None,
+            playout: Arc::new(std::sync::OnceLock::new()),
+            channels: None,
+            settings: Arc::new(std::sync::OnceLock::new()),
+            listener: None,
+            data: None,
+            event_sockets: Arc::default(),
+        }
+    }
+}
+
+impl std::fmt::Debug for ApiState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApiState")
+            .field("library", &self.library)
+            .field("token", &self.token)
+            .field("hostbus", &self.hostbus.is_some())
+            .field("host_dir", &self.host_dir)
+            .field("monitor", &self.monitor.is_some())
+            .field("playout", &self.playout.get().is_some())
+            .field("channels", &self.channels.is_some())
+            .field("settings", &self.settings.get().is_some())
+            .field("data", &self.data)
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn router(state: Arc<ApiState>) -> Router {
+    base_router(state.clone()).route("/api/v1/health", get(health).with_state(state))
+}
+
+/// Full control surface (M4-E, ADR 0125): the base routes plus `/api/v1`, `/ograf/v1`,
+/// `/ws/events`, the OpenAPI document and the settings routes. The settings handle slot in
+/// `state.settings` is published once after settings startup, so harness host traffic can
+/// start before recovery without exposing a partial document (ADR 0121 §9); the playout slot
+/// likewise answers 503 "still starting" until the service is up.
+pub fn router_with_settings(state: Arc<ApiState>) -> Router {
+    base_router(state.clone()).merge(user_router(state))
+}
+
+/// The user routes alone (everything the scope/token gate covers), with their OpenAPI document.
+pub fn user_router(state: Arc<ApiState>) -> Router {
+    let (routed, doc) = api_v1::router(state.clone())
+        .merge(events::router(state.clone()))
+        .split_for_parts();
+    let doc = openapi::document(doc);
+    routed
+        .merge(ograf::router(state.clone()))
+        .merge(openapi::router(doc))
+        .merge(
+            // Settings routes read their body as `Json` or not at all; the same drain applies.
+            crate::settings::pending_routes(state.settings.clone(), state.data.clone())
+                .layer(axum::middleware::from_fn(api_v1::buffer_body)),
+        )
+}
+
+/// The private loopback origin's router (ADR 0121 §7, ADR 0125 §8): renderer assets, host
+/// protocol and internal routes ungated as before, and the user routes behind the document's
+/// access token (`policy` follows the settings document; every peer here is loopback, so the
+/// launch token admits the app). This is how the app reaches Settings → Remote control when
+/// the public port could not be bound. `private_port` is this origin's port: a state-changing
+/// request whose `Origin` is this origin comes from a page the renderer loaded and needs the
+/// launch token (graphics running in CEF have none; R-E finding 6).
+pub fn private_router(
+    state: Arc<ApiState>,
+    policy: Arc<std::sync::RwLock<crate::settings::Server>>,
+    private_port: u16,
+) -> Router {
+    let remote = state.health.remote();
+    let token = state.token.clone();
+    base_router(state.clone()).merge(gated(
+        user_router(state),
+        policy,
+        token,
+        private_port,
+        Some(remote),
+    ))
+}
+
+fn base_router(state: Arc<ApiState>) -> Router {
     Router::new()
-        .route("/api/v1/health", get(health))
         .route("/library/{hash}/{*asset}", get(library_asset))
         .route("/host/{*asset}", get(host_asset))
+        .route("/out/{channel}/preview", get(preview_page))
         .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
         .route("/ws/host/{channel}", get(host_ws))
         .route("/ws/monitor/{channel}/{source}", get(monitor_ws))
@@ -55,6 +175,84 @@ struct TokenQuery {
     token: Option<String>,
 }
 
+/// `/out/<channel>/preview` (PLAN §2.10.2 role page; ADR 0124 §2): the host runtime in role
+/// `preview`, which the standby renderer's preview browser loads. Served as a redirect to the
+/// built `renderer.html` so its relative assets resolve under `/host/`; a page that lands here
+/// registers token-less as a mirror (§2.14), never with authority. The other `/out/` roles are
+/// M3's (D-031). An unknown channel is 404.
+// TODO(M4-E): this route sits on the base router with no scope check, which is right on the
+// private renderer origin; package E's public bind (ADR 0121) decides whether `/out/` is public
+// and under the §2.12 access scope (STATUS.md).
+async fn preview_page(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(channel): axum::extract::Path<String>,
+) -> Result<axum::response::Redirect, StatusCode> {
+    let known = state
+        .hostbus
+        .as_ref()
+        .is_some_and(|bus| bus.channel(&channel).is_some());
+    if !known || !channel.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(axum::response::Redirect::temporary(&format!(
+        "/host/renderer.html?channel={channel}&role=preview"
+    )))
+}
+
+/// Credential accepted by the scope/token gate. No credential value crosses the upgrade.
+#[derive(Clone)]
+pub(crate) enum SocketCredential {
+    Launch(tokio::sync::watch::Receiver<()>),
+    User,
+    Scope,
+}
+
+impl SocketCredential {
+    fn revocation(self) -> Option<tokio::sync::watch::Receiver<()>> {
+        match self {
+            Self::Launch(rx) => Some(rx),
+            Self::User | Self::Scope => None,
+        }
+    }
+}
+
+pub(crate) async fn socket_revoked(rx: &mut Option<tokio::sync::watch::Receiver<()>>) {
+    match rx {
+        Some(rx) => {
+            let _ = rx.changed().await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+pub(crate) async fn close_rotated_socket(socket: &mut axum::extract::ws::WebSocket) {
+    use axum::extract::ws::{CloseFrame, Message};
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        socket.send(Message::Close(Some(CloseFrame {
+            code: 1008,
+            reason: "launch token changed; reconnect with the new token".into(),
+        }))),
+    )
+    .await;
+}
+
+pub(crate) async fn revocable_socket<F>(
+    mut socket: axum::extract::ws::WebSocket,
+    mut revocation: Option<tokio::sync::watch::Receiver<()>>,
+    serve: F,
+) where
+    F: for<'a> FnOnce(
+        &'a mut axum::extract::ws::WebSocket,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>,
+{
+    tokio::select! {
+        biased;
+        _ = socket_revoked(&mut revocation) => close_rotated_socket(&mut socket).await,
+        _ = serve(&mut socket) => {},
+    }
+}
+
 async fn monitor_ws(
     State(state): State<Arc<ApiState>>,
     axum::extract::Path((channel, source)): axum::extract::Path<(String, String)>,
@@ -67,7 +265,23 @@ async fn monitor_ws(
         .monitor
         .clone()
         .ok_or((StatusCode::NOT_FOUND, "no monitor relay\n".to_string()))?;
+    let (launch, generation) = state.token.admission();
+    // The public gate's user credential never widens this loopback + launch-only route.
     authorize_with(&state, peer, &headers, q.token.as_deref())?;
+    // Capture before authorization, then compare against that same admission generation.
+    if !launch.as_deref().is_some_and(|t| {
+        headers
+            .get(TOKEN_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .or(q.token.as_deref())
+            .is_some_and(|p| crate::hostbus::state::token_eq(p, t))
+    }) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "wrong or missing launch token\n".into(),
+        ));
+    }
+    let revocation = Some(generation);
     let source = crate::monitor::parse_source(&source).ok_or((
         StatusCode::NOT_FOUND,
         "monitor source must be program or preview\n".to_string(),
@@ -77,7 +291,11 @@ async fn monitor_ws(
     }
     Ok(ws
         .max_message_size(noplayout_proto::MAX_FRAME)
-        .on_upgrade(move |socket| hub.serve_ws(channel, source, socket)))
+        .on_upgrade(move |socket| {
+            revocable_socket(socket, revocation, move |socket| {
+                Box::pin(hub.serve_ws(channel, source, socket))
+            })
+        }))
 }
 
 /// How long `ndi/check` waits for the supervisor to hand the request to the output process.
@@ -93,6 +311,11 @@ struct ChannelBody {
 }
 
 /// `POST /api/v1/outputs/ndi/check` → `Down::NdiCheckAgain` (M2-D4; UI "Check again").
+/// Loopback + launch token only (the M2 contract, ADR 0115 "existing legacy output-control
+/// handlers retain their stricter launch-token checks").
+#[utoipa::path(post, path = "/api/v1/outputs/ndi/check", tag = "outputs",
+    request_body(content = Option<Object>, description = "`{channel?}`"),
+    responses((status = 202, description = "`{accepted, channel}`", body = Object), (status = 403, description = "loopback + launch token only"), (status = 503, description = "no supervisor")))]
 async fn ndi_check(
     State(state): State<Arc<ApiState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -145,7 +368,10 @@ struct TestPatternBody {
     channel: Option<String>,
 }
 
-/// `POST /api/v1/outputs/test-pattern {"on": bool}` (M2-D7).
+/// `POST /api/v1/outputs/test-pattern {"on": bool}` (M2-D7). Loopback + launch token only.
+#[utoipa::path(post, path = "/api/v1/outputs/test-pattern", tag = "outputs",
+    request_body(content = Object, description = "`{on: bool, channel?}`"),
+    responses((status = 200, description = "`{on, channel}`", body = Object), (status = 403, description = "loopback + launch token only"), (status = 404, description = "no such channel")))]
 async fn test_pattern(
     State(state): State<Arc<ApiState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -203,6 +429,7 @@ async fn host_ws(
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> Result<axum::response::Response, StatusCode> {
     let bus = state.hostbus.clone().ok_or(StatusCode::NOT_FOUND)?;
+    bus.channel(&channel).ok_or(StatusCode::NOT_FOUND)?;
     Ok(ws
         .max_message_size(noplayout_proto::MAX_FRAME)
         .on_upgrade(move |socket| bus.serve_socket(channel, peer, socket)))
@@ -236,8 +463,9 @@ async fn host_asset(
         .into_response())
 }
 
-/// Loopback + per-launch token gate for internal routes (E-034).
-fn authorize(
+/// Loopback + launch token gate for internal routes (E-034); the token is the current one
+/// (ADR 0136 §2: rotation switches it at once).
+pub(crate) fn authorize(
     state: &ApiState,
     peer: SocketAddr,
     headers: &HeaderMap,
@@ -260,17 +488,17 @@ fn authorize_with(
             "internal routes answer loopback only\n".into(),
         ));
     }
-    let Some(expected) = state.ui_token.as_deref() else {
+    if state.token.current().is_none() {
         return Err((
             StatusCode::FORBIDDEN,
             "this engine was started without a launch token (set NOPLAYOUT_UI_TOKEN)\n".into(),
         ));
-    };
+    }
     let presented = headers
         .get(TOKEN_HEADER)
         .and_then(|v| v.to_str().ok())
         .or(query_token);
-    if !presented.is_some_and(|p| crate::hostbus::state::token_eq(p, expected)) {
+    if !presented.is_some_and(|p| state.token.matches(p)) {
         tracing::warn!(%peer, "refused an internal request with a missing or wrong token");
         return Err((
             StatusCode::FORBIDDEN,
@@ -286,6 +514,11 @@ fn authorize_with(
 /// registered are delivered to it live at registration.
 const CTL_RESULT_WAIT: std::time::Duration = std::time::Duration::from_secs(14);
 
+/// Dev control (`noplayout-engine ctl …`): import, command, inspect, faults. Loopback + launch
+/// token only.
+#[utoipa::path(post, path = "/api/v1/internal/ctl", tag = "internal",
+    request_body(content = Object, description = "A `Ctl` request"),
+    responses((status = 200, body = Object), (status = 403, description = "loopback + launch token only")))]
 async fn ctl(
     State(state): State<Arc<ApiState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -445,6 +678,9 @@ async fn health(State(state): State<Arc<ApiState>>) -> Json<Health> {
     Json(state.health.snapshot())
 }
 
+/// Stop the engine. Loopback + launch token only.
+#[utoipa::path(post, path = "/api/v1/internal/shutdown", tag = "internal",
+    responses((status = 202, description = "shutting down"), (status = 403, description = "loopback + launch token only")))]
 async fn shutdown(
     State(state): State<Arc<ApiState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -479,7 +715,15 @@ pub async fn serve(
     state: Arc<ApiState>,
     stop: Arc<Notify>,
 ) -> std::io::Result<()> {
-    let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
+    serve_router(listener, router(state), stop).await
+}
+
+pub async fn serve_router(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    stop: Arc<Notify>,
+) -> std::io::Result<()> {
+    let app = router.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move { stop.notified().await })
         .await
@@ -497,13 +741,14 @@ mod tests {
         let state = Arc::new(ApiState {
             health: HealthState::new(),
             library: None,
-            ui_token: ui_token.map(str::to_owned),
+            token: crate::token::LaunchToken::fixed(ui_token.map(str::to_owned)),
             shutdown: Arc::new(Notify::new()),
             hostbus: None,
             host_dir: None,
             faults: None,
             monitor: None,
             outputs: None,
+            ..ApiState::default()
         });
         let stop = Arc::new(Notify::new());
         tokio::spawn(serve(listener, state.clone(), stop.clone()));

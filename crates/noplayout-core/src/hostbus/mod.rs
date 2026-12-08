@@ -11,13 +11,16 @@ mod tests;
 
 use crate::time::TimeSource;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use state::{ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, Out};
-use std::collections::HashMap;
+use state::{
+    ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, LayersView,
+    LoadOrigin, Out,
+};
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use wire::{HostDown, HostUp, PageResult, Register, close};
 
 /// Per-page outbound queue depth. A page this far behind is closed and resyncs by snapshot.
@@ -45,6 +48,7 @@ enum Msg {
     Command(
         Command,
         crate::recovery::ResolvedDeclaration,
+        Option<LoadOrigin>,
         oneshot::Sender<Result<(Dispatched, oneshot::Receiver<PageResult>), CmdError>>,
     ),
     Register {
@@ -62,7 +66,20 @@ enum Msg {
     Checkpoint(String),
     Quarantine(u64, oneshot::Sender<Option<state::Quarantined>>),
     SlotClock(Option<crate::time::SlotClock>),
+    Format(noplayout_proto::Format, oneshot::Sender<()>),
     Inspect(oneshot::Sender<ChannelView>),
+    TrackOnAir(oneshot::Sender<()>),
+    /// The journal file follows the open show (ADR 0122 §4).
+    SetOnAirLog(Option<onair::OnAirLog>, oneshot::Sender<()>),
+    /// Cold-start restore accepted (ADR 0122 §5): rebuild from the journal's live instances.
+    Seed(
+        Vec<(
+            onair::RestoredInstance,
+            crate::recovery::ResolvedDeclaration,
+        )>,
+        oneshot::Sender<usize>,
+    ),
+    Stop(oneshot::Sender<()>),
 }
 
 /// Health/test view of a channel.
@@ -111,6 +128,15 @@ impl ChannelHandle {
         &self,
         cmd: Command,
     ) -> Result<(Dispatched, oneshot::Receiver<PageResult>), BusError> {
+        self.command_from(cmd, None).await
+    }
+
+    /// [`Self::command`] with the rundown item a `Load` came from, journalled with it.
+    pub async fn command_from(
+        &self,
+        cmd: Command,
+        origin: Option<LoadOrigin>,
+    ) -> Result<(Dispatched, oneshot::Receiver<PageResult>), BusError> {
         let declaration =
             if let (Command::Load { graphic_url, .. }, Some(library)) = (&cmd, &self.library) {
                 let library = library.clone();
@@ -122,7 +148,9 @@ impl ChannelHandle {
             } else {
                 Default::default()
             };
-        Ok(self.ask(|r| Msg::Command(cmd, declaration, r)).await??)
+        Ok(self
+            .ask(|r| Msg::Command(cmd, declaration, origin, r))
+            .await??)
     }
 
     pub async fn new_incarnation(&self, token: String) -> Result<u64, BusError> {
@@ -146,16 +174,52 @@ impl ChannelHandle {
     pub async fn set_slot_clock(&self, clock: Option<crate::time::SlotClock>) {
         let _ = self.tx.send(Msg::SlotClock(clock)).await;
     }
+    /// Rebind future and retained loads before channel children start (ADR 0141).
+    pub(crate) async fn set_format(&self, format: noplayout_proto::Format) -> Result<(), BusError> {
+        self.ask(|r| Msg::Format(format, r)).await
+    }
     pub async fn inspect(&self) -> Result<ChannelView, BusError> {
         self.ask(Msg::Inspect).await
+    }
+    pub(crate) async fn track_onair(&self) -> Result<(), BusError> {
+        self.ask(Msg::TrackOnAir).await
+    }
+
+    /// Seed the channel from its journal's live instances (cold-start restore accepted, ADR
+    /// 0122 §5). Recovery metadata comes from the engine's Library, as for a `Load`. Returns how
+    /// many instances the channel now holds from the seed.
+    pub async fn seed(&self, instances: Vec<onair::RestoredInstance>) -> Result<usize, BusError> {
+        let mut seeded = Vec::with_capacity(instances.len());
+        for i in instances {
+            let declaration = if let Some(library) = &self.library {
+                let library = library.clone();
+                let url = i.graphic_url.clone();
+                tokio::task::spawn_blocking(move || library.resolve_recovery(&url))
+                    .await
+                    .map_err(|e| CmdError::Recovery(e.to_string()))?
+                    .map_err(|e| CmdError::Recovery(e.to_string()))?
+            } else {
+                Default::default()
+            };
+            seeded.push((i, declaration));
+        }
+        self.ask(|r| Msg::Seed(seeded, r)).await
     }
 }
 
 /// All channels of the engine.
 #[derive(Clone, Debug)]
 pub struct HostBus {
-    channels: Arc<HashMap<String, ChannelHandle>>,
+    counts: watch::Sender<BTreeMap<String, usize>>,
+    /// Every channel's [`LayersView`], republished by its actor on each committed change.
+    layers: watch::Sender<BTreeMap<String, LayersView>>,
+    channels: Arc<RwLock<HashMap<String, ChannelHandle>>>,
     next_conn: Arc<AtomicU64>,
+    time: TimeSource,
+    /// The current journal; a channel added later starts with it (ADR 0122 §4).
+    onair: Arc<RwLock<Option<onair::OnAirLog>>>,
+    events: Option<mpsc::UnboundedSender<BusEvent>>,
+    library: Option<crate::library::Library>,
 }
 
 impl HostBus {
@@ -196,33 +260,121 @@ impl HostBus {
         library: Option<crate::library::Library>,
         format: noplayout_proto::Format,
     ) -> Self {
-        let mut map = HashMap::new();
+        let bus = Self {
+            counts: watch::channel(BTreeMap::new()).0,
+            layers: watch::channel(BTreeMap::new()).0,
+            channels: Arc::new(RwLock::new(HashMap::new())),
+            next_conn: Arc::new(AtomicU64::new(1)),
+            time,
+            onair: Arc::new(RwLock::new(onair)),
+            events,
+            library,
+        };
         for ch in channels {
-            let (tx, rx) = mpsc::channel(1024);
-            let actor = Actor {
-                state: ChannelState::with_format(*ch, time.clone(), &format),
+            bus.add_channel_with_format(ch, format);
+        }
+        bus
+    }
+
+    /// Add one channel actor. Existing state is never replaced.
+    pub fn add_channel(&self, id: &str) -> bool {
+        self.add_channel_with_format(id, noplayout_proto::Format::HD1080P5994)
+    }
+
+    /// Add an actor with the channel's resolved format (ADR 0111 / 0138).
+    pub fn add_channel_with_format(&self, id: &str, format: noplayout_proto::Format) -> bool {
+        let mut map = self.channels.write().unwrap_or_else(|p| p.into_inner());
+        if map.contains_key(id) {
+            return false;
+        }
+        let (tx, rx) = mpsc::channel(1024);
+        self.track_onair(id, Some(0));
+        let onair = self.onair.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let state = ChannelState::with_format(id, self.time.clone(), &format);
+        self.layers.send_modify(|m| {
+            m.insert(id.to_owned(), state.layers_view());
+        });
+        tokio::spawn(
+            Actor {
+                counts: self.counts.clone(),
+                layers: self.layers.clone(),
+                state,
                 pages: HashMap::new(),
                 waiters: HashMap::new(),
-                onair: onair.clone(),
-                events: events.clone(),
-            };
-            tokio::spawn(actor.run(rx));
-            map.insert(
-                (*ch).to_string(),
-                ChannelHandle {
-                    tx,
-                    library: library.clone(),
-                },
-            );
-        }
-        Self {
-            channels: Arc::new(map),
-            next_conn: Arc::new(AtomicU64::new(1)),
+                onair,
+                events: self.events.clone(),
+            }
+            .run(rx),
+        );
+        map.insert(
+            id.to_owned(),
+            ChannelHandle {
+                tx,
+                library: self.library.clone(),
+            },
+        );
+        true
+    }
+
+    /// Unpublish the route and stop the actor, even if callers retained handles.
+    pub async fn remove_channel(&self, id: &str) -> bool {
+        self.track_onair(id, None);
+        let handle = self
+            .channels
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(id);
+        let Some(handle) = handle else {
+            return false;
+        };
+        let _ = handle.ask(Msg::Stop).await;
+        true
+    }
+
+    pub(crate) fn onair_watch(&self) -> watch::Receiver<BTreeMap<String, usize>> {
+        self.counts.subscribe()
+    }
+
+    /// Every channel's [`LayersView`] (ADR 0123 §13): republished on each committed change,
+    /// per page message or command, never per frame. A removed channel leaves the map.
+    pub fn layers_watch(&self) -> watch::Receiver<BTreeMap<String, LayersView>> {
+        self.layers.subscribe()
+    }
+
+    /// Point every channel actor (and every channel added later) at `log`, the open show's
+    /// journal (ADR 0122 §4). Applied through each actor's mailbox, so records already queued
+    /// land in the file they belong to. The caller guarantees empty air across a swap.
+    pub async fn set_onair_log(&self, log: Option<onair::OnAirLog>) {
+        *self.onair.write().unwrap_or_else(|p| p.into_inner()) = log.clone();
+        let handles: Vec<ChannelHandle> = self
+            .channels
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        for h in handles {
+            let _ = h.ask(|r| Msg::SetOnAirLog(log.clone(), r)).await;
         }
     }
 
+    /// Removed-but-held actors keep their journal, not a running-channel count.
+    pub(crate) fn track_onair(&self, id: &str, count: Option<usize>) {
+        self.counts.send_modify(|counts| {
+            if let Some(count) = count {
+                counts.insert(id.into(), count);
+            } else {
+                counts.remove(id);
+            }
+        });
+    }
+
     pub fn channel(&self, ch: &str) -> Option<ChannelHandle> {
-        self.channels.get(ch).cloned()
+        self.channels
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(ch)
+            .cloned()
     }
 
     /// Serve one page socket: `Register` first, then up messages until it closes.
@@ -279,6 +431,68 @@ impl HostBus {
     }
 }
 
+#[cfg(test)]
+impl HostBus {
+    /// Register an in-process page on `channel`, as `serve_socket` would from a WebSocket:
+    /// tests drive a fake graphic page without a socket. `Err(code)` is the refusal's close code.
+    pub(crate) async fn attach_page(
+        &self,
+        channel: &str,
+        loopback: bool,
+        reg: Register,
+    ) -> Result<PageLink, u16> {
+        let handle = self.channel(channel).ok_or(close::NO_CHANNEL)?;
+        let conn = self.next_conn.fetch_add(1, Ordering::Relaxed);
+        let (tx, mut rx) = mpsc::channel(PAGE_QUEUE);
+        let (reply, accepted) = oneshot::channel();
+        let msg = Msg::Register {
+            conn,
+            loopback,
+            reg,
+            tx,
+            reply,
+        };
+        if handle.tx.send(msg).await.is_err() {
+            return Err(close::NO_CHANNEL);
+        }
+        if !accepted.await.unwrap_or(false) {
+            return Err(match rx.recv().await {
+                Some(Outbound::Close(code, _)) => code,
+                _ => close::NO_CHANNEL,
+            });
+        }
+        Ok(PageLink { conn, rx, handle })
+    }
+}
+
+/// A test page's end of the host protocol (see [`HostBus::attach_page`]).
+#[cfg(test)]
+pub(crate) struct PageLink {
+    conn: ConnId,
+    rx: mpsc::Receiver<Outbound>,
+    handle: ChannelHandle,
+}
+
+#[cfg(test)]
+impl PageLink {
+    /// The next engine → page message; `Err(code)` when the actor closed the page; `None`
+    /// when the actor is gone.
+    pub(crate) async fn recv(&mut self) -> Option<Result<HostDown, u16>> {
+        match self.rx.recv().await? {
+            Outbound::Down(text) => {
+                Some(serde_json::from_str::<HostDown>(&text).map_err(|_| close::BAD_REGISTER))
+            }
+            Outbound::Close(code, _) => Some(Err(code)),
+        }
+    }
+    pub(crate) async fn send(&self, msg: HostUp) {
+        let _ = self.handle.tx.send(Msg::Up(self.conn, msg)).await;
+    }
+    pub(crate) async fn gone(self) {
+        let _ = self.handle.tx.send(Msg::Gone(self.conn)).await;
+    }
+}
+
 async fn close_socket(mut socket: WebSocket, code: u16, reason: &str) {
     let _ = socket
         .send(Message::Close(Some(CloseFrame {
@@ -289,6 +503,8 @@ async fn close_socket(mut socket: WebSocket, code: u16, reason: &str) {
 }
 
 struct Actor {
+    counts: watch::Sender<BTreeMap<String, usize>>,
+    layers: watch::Sender<BTreeMap<String, LayersView>>,
     state: ChannelState,
     pages: HashMap<ConnId, mpsc::Sender<Outbound>>,
     waiters: HashMap<u64, oneshot::Sender<PageResult>>,
@@ -305,6 +521,17 @@ impl Actor {
         loop {
             tokio::select! {
                 msg = rx.recv() => match msg {
+                    Some(Msg::Stop(reply)) => {
+                        for (_, page) in self.pages.drain() {
+                            let _ = page.try_send(Outbound::Close(close::NO_CHANNEL, "unknown channel".into()));
+                        }
+                        let channel = self.state.channel().to_owned();
+                        self.layers.send_modify(|m| {
+                            m.remove(&channel);
+                        });
+                        let _ = reply.send(());
+                        break;
+                    }
                     Some(m) => self.handle(m),
                     None => break,
                 },
@@ -319,8 +546,8 @@ impl Actor {
 
     fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Command(cmd, declaration, reply) => {
-                match self.state.dispatch_with_recovery(cmd, declaration) {
+            Msg::Command(cmd, declaration, origin, reply) => {
+                match self.state.dispatch_from(cmd, declaration, origin) {
                     Ok((d, out)) => {
                         let (tx, rx) = oneshot::channel();
                         self.waiters.insert(d.seq, tx);
@@ -390,7 +617,32 @@ impl Actor {
                 self.apply(out);
                 let _ = reply.send(q);
             }
+            Msg::Stop(_) => unreachable!("handled by actor loop"),
+            Msg::TrackOnAir(reply) => {
+                self.counts.send_modify(|counts| {
+                    counts.insert(self.state.channel().into(), self.state.onair_count());
+                });
+                let view = self.state.layers_view();
+                self.layers.send_modify(|m| {
+                    m.insert(self.state.channel().into(), view);
+                });
+                let _ = reply.send(());
+            }
             Msg::SlotClock(c) => self.state.set_slot_clock(c),
+            Msg::Format(format, reply) => {
+                let out = self.state.set_format(&format);
+                self.apply(out);
+                let _ = reply.send(());
+            }
+            Msg::SetOnAirLog(log, reply) => {
+                self.onair = log;
+                let _ = reply.send(());
+            }
+            Msg::Seed(instances, reply) => {
+                let out = self.state.seed(instances);
+                self.apply(out);
+                let _ = reply.send(self.state.instances().len());
+            }
             Msg::Inspect(reply) => {
                 let now = std::time::Instant::now();
                 let _ = reply.send(ChannelView {
@@ -428,6 +680,32 @@ impl Actor {
     }
 
     fn apply(&mut self, out: Out) {
+        // Publish before command/result replies, without polling or runtime re-entry.
+        let count = self.state.onair_count();
+        self.counts.send_if_modified(|counts| {
+            if let Some(old) = counts.get_mut(self.state.channel())
+                && *old != count
+            {
+                *old = count;
+                true
+            } else {
+                false
+            }
+        });
+        // The playout mirror (ADR 0123 §13): same point, same cadence, only when it changed.
+        let view = self.state.layers_view();
+        self.layers
+            .send_if_modified(|m| match m.get_mut(self.state.channel()) {
+                Some(old) if *old == view => false,
+                Some(old) => {
+                    *old = view;
+                    true
+                }
+                None => {
+                    m.insert(self.state.channel().to_owned(), view);
+                    true
+                }
+            });
         if let Some(log) = &self.onair {
             for r in out.log {
                 log.append(r);

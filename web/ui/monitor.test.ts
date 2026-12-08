@@ -6,7 +6,9 @@ import {
   NO_SIGNAL,
   type Picture,
   PictureState,
+  type PreviewState,
   monitorUrl,
+  parseStateFrame,
 } from './monitor.ts';
 
 class FakeSocket implements MonitorSocket {
@@ -96,6 +98,45 @@ describe('MonitorClient', () => {
     expect(s.sent).toEqual([]);
   });
 
+  it('reports the preview state frames (ADR 0124 §3) through onState, never as no_signal', async () => {
+    const sockets: FakeSocket[] = [];
+    const states: PreviewState[] = [];
+    const noSignal: number[] = [];
+    new MonitorClient({
+      origin: 'ws://127.0.0.1:8686',
+      channel: '1',
+      source: 'preview',
+      token: 't',
+      onFrame: () => {},
+      onNoSignal: () => noSignal.push(1),
+      onState: (s) => states.push(s),
+      connect: (url) => {
+        const s = new FakeSocket(url);
+        sockets.push(s);
+        return s;
+      },
+    });
+    const s = sockets[0];
+    expect(s.url).toContain('/ws/monitor/1/preview?token=t');
+    s.onmessage?.({ data: '{"state":"restarting"}' });
+    s.onmessage?.({ data: ' {"state":"ok"} ' });
+    s.onmessage?.({ data: '{"state":"unavailable"}' });
+    s.onmessage?.({ data: '{"state":"no_signal"}' });
+    s.onmessage?.({ data: 'not json' });
+    await tick();
+    expect(states).toEqual(['restarting', 'ok', 'unavailable']);
+    expect(noSignal).toEqual([1]);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('parseStateFrame accepts only the three known states', () => {
+    expect(parseStateFrame('{"state":"ok"}')).toBe('ok');
+    expect(parseStateFrame('{"state":"no_signal"}')).toBeNull();
+    expect(parseStateFrame('{"state":1}')).toBeNull();
+    expect(parseStateFrame('[]')).toBeNull();
+    expect(parseStateFrame('{')).toBeNull();
+  });
+
   it('reconnects after close and stops after close()', async () => {
     const { client, sockets, timers } = start();
     sockets[0].onclose?.();
@@ -107,6 +148,18 @@ describe('MonitorClient', () => {
     sockets[1].onclose?.();
     timers.forEach((t) => t());
     expect(sockets).toHaveLength(2);
+  });
+
+  it('ignores late state, close and binary messages from a retired socket', async () => {
+    const seen: number[] = [];
+    const { client, sockets, timers, noSignal } = start(() => { seen.push(1); });
+    const retired = sockets[0]!;
+    retired.onclose?.(); timers[0]!();
+    retired.onmessage?.({ data: NO_SIGNAL });
+    retired.onmessage?.({ data: new ArrayBuffer(1) });
+    retired.onclose?.();
+    await tick(); expect(seen).toEqual([]); expect(noSignal).toEqual([]); expect(timers).toHaveLength(1);
+    client.close(); sockets[1]!.onmessage?.({ data: new ArrayBuffer(1) }); await tick(); expect(seen).toEqual([]);
   });
 
   it('still answers "next" when drawing fails, so the stream never stalls', async () => {

@@ -18,22 +18,34 @@ noplayout-frames.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 directories.workspace = true
+getrandom.workspace = true
 interprocess = { workspace = true, features = ["tokio"] }
 jsonschema.workspace = true
 sha2.workspace = true
 zip.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Per-child memory for Health (GAP-H6, ADR 0137 §6); the pin is the workspace's.
+sysinfo = { workspace = true, default-features = false, features = ["system"] }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
+utoipa = { workspace = true, features = ["uuid"] }
+utoipa-axum.workspace = true
+utoipa-scalar.workspace = true
 uuid.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The OS host name for the Host guard (ADR 0125 §8); the pin is the workspace's.
+libc.workspace = true
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
+# Paused-time tests for the playout timers (OUT fallback, autosave, live-update debounce).
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

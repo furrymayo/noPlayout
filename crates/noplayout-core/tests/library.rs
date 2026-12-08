@@ -42,7 +42,7 @@ async fn actual_http_routes_serve_manifest_modules_and_assets_but_not_escapes() 
     let stop = Arc::new(Notify::new());
     let state = Arc::new(ApiState {
         health: HealthState::new(),
-        ui_token: None,
+        token: noplayout_core::token::LaunchToken::fixed(None),
         shutdown: stop.clone(),
         library: Some(library),
         hostbus: None,
@@ -50,6 +50,7 @@ async fn actual_http_routes_serve_manifest_modules_and_assets_but_not_escapes() 
         faults: None,
         monitor: None,
         outputs: None,
+        ..ApiState::default()
     });
     let server = tokio::spawn(http::serve(listener, state, stop.clone()));
     for (path, mime) in [
@@ -189,9 +190,20 @@ fn zip_import_is_immutable_and_rejects_escape_links_and_bombs_without_publicatio
             .to_string()
             .contains("ratio")
     );
+    // Exactly the one published version and the library's index (M4-E, ADR 0125 §6): a failed
+    // import leaves no staging or published files behind.
+    let mut entries: Vec<String> = std::fs::read_dir(root.join("library"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    let mut expected = vec![
+        folder.content_hash.clone(),
+        noplayout_core::library::INDEX_FILE.to_string(),
+    ];
+    expected.sort();
     assert_eq!(
-        std::fs::read_dir(root.join("library")).unwrap().count(),
-        1,
+        entries, expected,
         "failed imports leaked staging/published files"
     );
     assert!(!root.join("escape").exists());

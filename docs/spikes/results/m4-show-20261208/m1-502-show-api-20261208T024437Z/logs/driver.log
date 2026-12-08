@@ -1,0 +1,87 @@
+21:44:39 driver start: keys=False pixels=True require_ndi=True recalibrate=False
+21:44:40 NDI watch started for ['NOPLAYOUT Show Main', 'NOPLAYOUT Show Video Board']
+21:44:40 NDI not received yet: {'NOPLAYOUT Show Main': 'our NDI receiver is not reporting', 'NOPLAYOUT Show Video Board': 'our NDI receiver is not reporting'}
+noplayout-oracle watch: receiving "NOPLAYOUT Show Video Board"
+noplayout-oracle watch: receiving "NOPLAYOUT Show Main"
+21:44:41 NDI receiving: {'NOPLAYOUT Show Main': 44, 'NOPLAYOUT Show Video Board': 45}
+21:44:42 step 1 (Sponsor on)
+21:44:42   operation cue [1]
+21:44:42   operation take [1]
+21:44:43 step 2 (Matchup on)
+21:44:43   operation cue [2]
+21:44:43   operation take [2]
+21:44:45 step 3 (Lineups then matchup off)
+21:44:45   operation next-step [2]
+21:44:46   operation out [2]
+21:44:47 NDI receiving: {'NOPLAYOUT Show Main': 452, 'NOPLAYOUT Show Video Board': 453}
+21:44:50 C1 PASS state + program pixels; NDI received on both channels
+21:44:50 step 4 (Scorebug on)
+21:44:50   operation cue [10]
+21:44:50   operation take [10]
+21:44:52 step 5 (Start clock)
+21:44:52   operation action [10, 'startClock', {}]
+21:44:52 NDI receiving: {'NOPLAYOUT Show Main': 711, 'NOPLAYOUT Show Video Board': 712}
+21:44:55 C2 PASS state + program pixels; NDI received on both channels
+21:44:55 step 6 (Home +2)
+21:44:55   operation action [10, 'addPoints', {'team': 'home', 'points': 2}]
+21:44:55 step 7 (Stop clock)
+21:44:55   operation action [10, 'stopClock', {}]
+21:44:55 step 8 (Set game clock 7:43)
+21:44:55   operation action [10, 'setClock', {'gameClock': '7:43'}]
+21:44:55 NDI receiving: {'NOPLAYOUT Show Main': 908, 'NOPLAYOUT Show Video Board': 908}
+21:45:04 C3 PASS state + program pixels; NDI received on both channels
+21:45:04 step 9 (Cue player 11)
+21:45:04   operation cue [11]
+21:45:04 step 10 (Take player 11)
+21:45:04   operation take [11]
+21:45:08 step 11 (Cue player 12; 11 stays on air)
+21:45:08   operation cue [12]
+21:45:08 step 12 (Replace player 11 with 12)
+21:45:08   operation take [12]
+21:45:10 NDI receiving: {'NOPLAYOUT Show Main': 1816, 'NOPLAYOUT Show Video Board': 1816}
+21:45:13 C4 PASS state + program pixels; NDI received on both channels; pixels: n/a (timeout covered by lowerThird, scorebug, sponsor)
+21:45:13 step 13 (Cue player 11 again)
+21:45:13   operation cue [11]
+21:45:13 step 14 (Replace player 12 with 11)
+21:45:13   operation take [11]
+21:45:14 step 15 (Player off)
+21:45:14   operation out [11]
+21:45:15 step 16 (Cue player 12 without taking)
+21:45:15   operation cue [12]
+21:45:15 NDI receiving: {'NOPLAYOUT Show Main': 2119, 'NOPLAYOUT Show Video Board': 2119}
+21:45:18 C5 PASS state + program pixels; NDI received on both channels
+21:45:18 step 17 (Cue second-half matchup)
+21:45:18   operation cue [2]
+21:45:18 step 18 (Second-half matchup on)
+21:45:18   operation take [2]
+21:45:23 step 19 (Second-half lineups)
+21:45:23   operation next-step [2]
+21:45:28 step 20 (Matchup off)
+21:45:28   operation out [2]
+21:45:28 NDI receiving: {'NOPLAYOUT Show Main': 2920, 'NOPLAYOUT Show Video Board': 2921}
+21:45:32 C6 PASS state + program pixels; NDI received on both channels
+21:45:32 step 21 (Cue ticker)
+21:45:32   operation cue [14]
+21:45:32 step 22 (Ticker on)
+21:45:32   operation take [14]
+21:45:34 step 23 (Ticker next item)
+21:45:34   operation action [14, 'nextItem', {}]
+21:45:36 step 24 (Ticker off)
+21:45:36   operation out [14]
+21:45:37 NDI receiving: {'NOPLAYOUT Show Main': 3405, 'NOPLAYOUT Show Video Board': 3406}
+21:45:40 C7 PASS state + program pixels; NDI received on both channels
+21:45:40 step 25 (Cue Video Board timeout)
+21:45:40   operation cue [15]
+21:45:40 step 26 (Video Board timeout on)
+21:45:40   operation take [15]
+21:45:44 step 27 (Video Board timeout off)
+21:45:44   operation out [15]
+21:45:45 step 28 (Clear Main layer 1)
+21:45:45   operation cue [10]
+21:45:45   operation clear-layer ['1', 1]
+21:45:45 step 29 (Clear all channels)
+21:45:45   operation clear-all []
+21:45:45 step 30 (Verify final empty air)
+21:45:45 NDI receiving: {'NOPLAYOUT Show Main': 3920, 'NOPLAYOUT Show Video Board': 3920}
+21:45:48 C8 PASS state + program pixels; NDI received on both channels
+noplayout-oracle watch: stdin closed; stopping
