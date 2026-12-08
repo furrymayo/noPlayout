@@ -86,7 +86,8 @@ fn v2_round_trip_v1_refuses_v2_and_v3_refused() {
 #[test]
 fn required_keys_and_structure_only_link_checks() {
     let value = serde_json::to_value(v2()).unwrap();
-    for key in ["variables"] {
+    {
+        let key = "variables";
         let mut v = value.clone();
         v.as_object_mut().unwrap().remove(key);
         assert!(

@@ -26,6 +26,7 @@ pub enum VariableViewData {
     Text {
         start: String,
         value: String,
+        #[serde(rename = "quickValues")]
         quick_values: Vec<String>,
     },
     YesNo {
@@ -34,11 +35,15 @@ pub enum VariableViewData {
     },
     Clock {
         direction: ClockDirection,
+        #[serde(rename = "resetValuesMs")]
         reset_values_ms: Vec<i64>,
+        #[serde(rename = "tenthsUnderMinute")]
         tenths_under_minute: bool,
         follows: Option<Uuid>,
         running: bool,
+        #[serde(rename = "valueMs")]
         value_ms: i64,
+        #[serde(rename = "anchorServerUs")]
         anchor_server_us: Option<i64>,
     },
 }

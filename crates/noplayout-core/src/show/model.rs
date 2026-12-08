@@ -262,7 +262,7 @@ impl Serialize for ShowError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ChangeKind {
     Edit,
@@ -275,7 +275,7 @@ pub enum ChangeKind {
 /// One committed transaction. Remaps are simultaneous old→new mappings, not sequential edits.
 /// Item sets compare by item id, never by rundown position: an insert near the top shifts
 /// every later item without affecting it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
     pub revision: u64,

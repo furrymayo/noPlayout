@@ -15,6 +15,7 @@ pub const HELD_RETRY_AFTER_SECONDS: u32 = 1;
 
 /// Words UI.md rev 4 has none for.
 pub mod wording {
+    pub const LINKS_PENDING: &str = "Not implemented until linked fields (S1-links)"; // WORDING: S1 brief
     pub const BODY_NOT_JSON: &str = "The request body isn't valid JSON."; // WORDING: Usopp to confirm
     pub const BODY_TOO_LARGE: &str = "The request is too large."; // WORDING: Usopp to confirm
     pub const BODY_MISSING_FIELDS: &str = "The request is missing required fields."; // WORDING: Usopp to confirm

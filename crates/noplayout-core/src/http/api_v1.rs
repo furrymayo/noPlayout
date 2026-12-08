@@ -4,6 +4,8 @@
 //! from the router. Bodies are capped at 1 MiB except the library import (512 MiB, streamed to
 //! a temp file). Errors are [`ApiProblem`]s; nothing above the handle matches strings.
 
+#[path = "variable_routes.rs"]
+mod variable_routes;
 use super::problem::wording;
 use super::{ApiProblem, ApiState};
 use crate::library::GraphicEntry;
@@ -25,6 +27,9 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
+pub use variable_routes::{
+    HiddenActionsBody, ItemLinkBody, VariableAddBody, VariableResetBody, VariableSetBody,
+};
 
 /// Request bodies above this are refused (413); the library import has its own cap.
 pub const BODY_LIMIT: usize = 1024 * 1024;
@@ -73,6 +78,25 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(shows_rename))
         .routes(routes!(restore_get, restore_post))
         .routes(routes!(token_rotate))
+        .routes(routes!(
+            variable_routes::variables_get,
+            variable_routes::variables_create
+        ))
+        .routes(routes!(
+            variable_routes::variables_update,
+            variable_routes::variables_delete
+        ))
+        .routes(routes!(variable_routes::variables_set))
+        .routes(routes!(variable_routes::variables_add))
+        .routes(routes!(variable_routes::variables_start))
+        .routes(routes!(variable_routes::variables_stop))
+        .routes(routes!(variable_routes::variables_reset))
+        .routes(routes!(variable_routes::variables_reset_all))
+        .routes(routes!(
+            variable_routes::item_link_put,
+            variable_routes::item_link_delete
+        ))
+        .routes(routes!(variable_routes::item_hidden_actions))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer_body));
     rest.merge(import).with_state(state)

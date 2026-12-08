@@ -41,6 +41,7 @@ pub enum VariableData {
     Text {
         start: String,
         value: String,
+        #[serde(rename = "quickValues")]
         quick_values: Vec<String>,
     },
     YesNo {
@@ -49,11 +50,15 @@ pub enum VariableData {
     },
     Clock {
         direction: ClockDirection,
+        #[serde(rename = "resetValuesMs")]
         reset_values_ms: Vec<i64>,
+        #[serde(rename = "tenthsUnderMinute")]
         tenths_under_minute: bool,
         follows: Option<Uuid>,
         running: bool,
+        #[serde(rename = "valueMs")]
         value_ms: i64,
+        #[serde(rename = "anchorUtcMs")]
         anchor_utc_ms: Option<i64>,
     },
 }
@@ -154,7 +159,7 @@ pub enum VariableSettings {
     },
     Text {
         start: String,
-        #[serde(default)]
+        #[serde(default, rename = "quickValues")]
         quick_values: Vec<String>,
     },
     YesNo {
@@ -162,8 +167,9 @@ pub enum VariableSettings {
     },
     Clock {
         direction: ClockDirection,
+        #[serde(rename = "resetValuesMs")]
         reset_values_ms: Vec<i64>,
-        #[serde(default = "yes")]
+        #[serde(default = "yes", rename = "tenthsUnderMinute")]
         tenths_under_minute: bool,
         #[serde(default)]
         follows: Option<Uuid>,
@@ -227,6 +233,7 @@ pub struct VariableDraft {
     pub name: String,
     pub sub_label: Option<String>,
     pub remote_name: Option<String>,
+    #[schema(default = true, required = false)]
     pub in_playout: bool,
     pub value: Option<Value>,
     #[serde(flatten)]
