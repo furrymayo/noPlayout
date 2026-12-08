@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { toastVariableError } from '../lib/variable-errors.ts';
   import { ApiError, createVariable, updateVariable } from '../lib/api.ts';
   import type { VariableDraft, VariableType, VariableView } from '../lib/types.ts';
   import { variables } from '../lib/variables.svelte.ts';
@@ -40,18 +41,17 @@
     }
     busy = true; error = '';
     try { if (variable) await updateVariable(variable.remoteName, body); else await createVariable(body); onclose(); }
-    catch (e) { if (e instanceof ApiError) error = e.errors[0]?.message ?? e.title; }
+    catch (e) { if (toastVariableError(e, variable?.name ?? name)) return; if (e instanceof ApiError) error = e.errors[0]?.message ?? e.title; }
     finally { busy = false; }
   }
 </script>
 <Modal title={variable ? W.EDIT_TITLE(variable.name) : W.NEW_TITLE} {onclose} onenter={save} width={720} testid="variable-dialog">
   <div class="form">
     <label>{W.NAME}<input bind:value={name} maxlength="60" /></label>
-    <details><summary>{S.ADVANCED}</summary><label>{W.SUB_LABEL}<input bind:value={subLabel} maxlength="60" /></label></details>
-    {#if linked}<div>{W.TYPE}: {V.TYPES[type]}</div>{:else}
+    <details><summary>{S.ADVANCED}</summary><label>{W.SUB_LABEL}<input bind:value={subLabel} maxlength="60" placeholder={W.SUB_LABEL_PLACEHOLDER} /></label></details>
     <div>{W.TYPE}</div><div class="types">
-      {#each ['number', 'text', 'yesNo', 'clock'] as t}<button type="button" class:chosen={type === t} disabled={linked && type !== t} title={linked ? W.TYPE_LOCKED : undefined} onclick={() => { type = t as VariableType; start = t === 'yesNo' ? 'false' : t === 'text' ? '' : '0'; }}><b>{V.TYPES[t as VariableType]}</b><small>{W.TYPE_HELP[t as VariableType]}</small></button>{/each}
-    </div>{/if}
+      {#each ['number', 'text', 'yesNo', 'clock'] as t}<button type="button" class:chosen={type === t} disabled={linked} title={linked ? W.TYPE_LOCKED : undefined} onclick={() => { type = t as VariableType; start = t === 'yesNo' ? 'false' : t === 'text' ? '' : '0'; }}><b>{V.TYPES[t as VariableType]}</b><small>{W.TYPE_HELP[t as VariableType]}</small></button>{/each}
+    </div>
     {#if linked}<small>{W.TYPE_LOCKED}</small>{/if}
     {#if type === 'number'}
       <div class="columns"><label>{W.START}<input bind:value={start} inputmode="numeric" /></label><label>{W.LOWEST}<input bind:value={min} placeholder={W.NO_LIMIT} inputmode="numeric" /></label><label>{W.HIGHEST}<input bind:value={max} placeholder={W.NO_LIMIT} inputmode="numeric" /></label></div>
@@ -65,7 +65,7 @@
       <div class="columns"><label><input type="radio" bind:group={direction} value="down" />{W.DOWN}</label><label><input type="radio" bind:group={direction} value="up" />{W.UP}</label></div>
       <label>{W.RESET_VALUE}<input bind:value={resets[0]} /></label><div>{W.MORE_RESETS}</div>
       <div class="steps">{#each resets.slice(1) as _, j (j)}<input aria-label={W.MORE_RESETS} bind:value={resets[j + 1]} /><button aria-label={W.DELETE_BUTTON} onclick={() => resets = resets.filter((_, i) => i !== j + 1)}>✕</button>{/each}<button disabled={resets.length >= 8} onclick={() => resets = [...resets, '20']}>{W.ADD}</button></div>
-      <label>{W.FOLLOWS}<select bind:value={follows}><option value="">{W.NONE}</option>{#each variables.items.filter(v => v.type === 'clock' && !v.follows && v.id !== variable?.id) as leader}<option value={leader.id}>{leader.name}</option>{/each}</select></label>
+      <label>{W.FOLLOWS}<select bind:value={follows}><option value="">{W.NONE}</option>{#each variables.items.filter(v => v.type === 'clock' && !v.follows && v.id !== variable?.id && !variables.items.some(f => f.type === 'clock' && f.follows === variable?.id)) as leader}<option value={leader.id}>{leader.name}</option>{/each}</select></label>
       <label><input type="checkbox" bind:checked={tenths} />{W.TENTHS}</label><p>{W.CLOCK_HELP}</p>
     {/if}
     <label><input type="checkbox" bind:checked={inPlayout} />{W.IN_PLAYOUT}</label>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { toastVariableError } from '../lib/variable-errors.ts';
   import * as api from '../lib/api.ts';
   import { FIELD_CANCEL, FIELD_COMMIT } from '../lib/field-keys.ts';
   import { copyText, lanAddresses } from '../lib/app.ts';
@@ -24,7 +25,7 @@
   const address = $derived(apiAddress(lan, store.settings.document?.server.port ?? store.engine.port ?? 8686));
   import { deleteUndoToast } from '../playout/data/link/notices.svelte.ts';
   import VariableDialog from './VariableDialog.svelte';
-  import { draftOf } from './model.ts';
+  import { draftOf, copyName } from './model.ts';
   let dialog = $state<VariableView | 'new' | null>(null), menu = $state<string | null>(null), rename = $state<string | null>(null), name = $state('');
   let linksOnly = $state<string | null>(null), copying = $state(false);
   $effect(() => { if (menu) return untrack(() => holdModal(() => menu = null)); });
@@ -40,11 +41,11 @@
       return { item, key, link, label: V.FIELD_LABEL(item.takeId, item.name, labelOf(key, props?.[key] ?? {})) };
     }));
   }
-  function report(e: unknown) { if (e instanceof api.ApiError && e.kind !== 'busy' && e.kind !== 'stale') toast(e.title, { tone: 'error' }); }
+  function report(e: unknown, name?: string) { if (name && toastVariableError(e, name)) return; if (e instanceof api.ApiError && e.kind !== 'busy' && e.kind !== 'stale') toast(e.title, { tone: 'error' }); }
   async function renameSave(v: VariableView) {
     if (rename !== v.id) return;
     const next = name; rename = null;
-    try { await api.updateVariable(v.remoteName, { name: next }); } catch (e) { report(e); }
+    try { await api.updateVariable(v.remoteName, { name: next }); } catch (e) { report(e, v.name); }
   }
   function renameKeys(node: HTMLInputElement, v: VariableView) {
     const commit = () => void renameSave(v), cancel = () => rename = null;
@@ -55,8 +56,8 @@
   async function duplicate(v: VariableView) {
     menu = null;
     const draft = draftOf(v, serverNowUs()); delete draft.id; delete draft.remoteName;
-    draft.name = W.COPY_SUFFIX(v.name);
-    try { await api.createVariable(draft); } catch (e) { report(e); }
+    draft.name = copyName(v.name, variables.items.map(v => v.name));
+    try { await api.createVariable(draft); } catch (e) { report(e, draft.name); }
   }
   async function remove(v: VariableView) {
     menu = null; const linked = fields(v);
@@ -65,12 +66,12 @@
     const draft = draftOf(v, serverNowUs()), generation = store.generation, show = store.document?.id;
     try {
       await api.deleteVariable(v.remoteName);
-      deleteUndoToast(v.id, W.DELETED(v.name), { label: V.UNDO, run: () => void (async () => {
+      deleteUndoToast(v.id, W.DELETED_FIELDS(v.name, linked.map(f => f.label)), { label: V.UNDO, run: () => void (async () => {
         if (generation !== store.generation || show !== store.document?.id) return;
         try { await api.createVariable(draft); for (const f of linked) applyChange((await api.putItemLink(f.item.id, f.key, f.link)).body); }
-        catch (e) { report(e); }
+        catch (e) { report(e, v.name); }
       })() });
-    } catch (e) { report(e); }
+    } catch (e) { report(e, v.name); }
   }
   async function reset() {
     const transitions = variables.items.map(v => `${v.name} ${v.display} → ${v.type === 'clock' ? clockDisplay(v.resetValuesMs[0]!, v.direction, v.tenthsUnderMinute) : v.start}`).join(', ');
@@ -78,7 +79,7 @@
     if (result.button === 'reset') try { await api.resetAllVariables(); } catch (e) { report(e); }
   }
   function settings(v: VariableView) {
-    if (v.type === 'number') return W.NUMBER_SETTINGS(String(v.min ?? W.NO_LIMIT), String(v.max ?? W.NO_LIMIT), String(v.start));
+    if (v.type === 'number') return W.NUMBER_SETTINGS(v.min, v.max, String(v.start));
     if (v.type === 'text') return W.QUICK_SETTINGS(v.quickValues.length, v.start);
     if (v.type === 'yesNo') return W.START_SETTINGS(v.start ? V.YES : V.NO);
     return `${v.direction === 'up' ? W.UP : W.CLOCK_SETTINGS(resetLabel(v.resetValuesMs[0]!))}${v.follows ? ` · ${W.FOLLOWS.toLowerCase()} ${variables.byId.get(v.follows)?.name ?? ''}` : ''}`;
@@ -86,7 +87,7 @@
   function inPlayout(v: VariableView, e: Event) {
     const target = e.currentTarget as HTMLInputElement, next = target.checked;
     target.checked = v.inPlayout;
-    void api.updateVariable(v.remoteName, { inPlayout: next }).catch(report);
+    void api.updateVariable(v.remoteName, { inPlayout: next }).catch(e => report(e, v.name));
   }
   async function copy(text: string) { if (!(await copyText(text))) toast(S.COPY_FAILED, { tone: 'error' }); }
 </script>

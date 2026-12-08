@@ -1,6 +1,7 @@
 import { variables } from '../../../lib/variables.svelte.ts';
 import { store } from '../../../lib/store.svelte.ts';
 import { dismissToast, toast, ui, type ToastAction } from '../../../lib/ui.svelte.ts';
+import { datasourcesW as D } from '../../../wording/datasources.ts';
 import { variablesW as W } from '../../../wording/variables.ts';
 import { labelOf } from '../schema-form/model.ts';
 import { manifestState } from '../manifests.svelte.ts';
@@ -21,7 +22,7 @@ export function noticeSelection(id: string | null) {
   selected = id;
 }
 variables.onDeleted((event, old) => {
-  if (!old || !event.unlinked.length) return;
+  if (!old) return;
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   const fields = event.unlinked.map(({ itemId, fieldKey }) => {
     const item = store.document?.items.find(i => i.id === itemId);
@@ -31,6 +32,7 @@ variables.onDeleted((event, old) => {
     return W.FIELD_LABEL(item?.takeId ?? '', item?.name ?? '', labelOf(fieldKey, props?.[fieldKey] ?? {}));
   });
   const existing = ui.toasts.find(t => t.id === deletionToasts.get(event.id));
-  if (existing) existing.text = fields.join(', ');
-  else deletionToasts.set(event.id, toast(fields.join(', '), { ms: 10000 }));
+  const message = D.DELETED_FIELDS(old.name, fields);
+  if (existing) existing.text = message;
+  else deletionToasts.set(event.id, toast(message, { ms: 10000 }));
 });

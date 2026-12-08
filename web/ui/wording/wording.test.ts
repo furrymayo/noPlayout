@@ -14,7 +14,7 @@ function render(table: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(table)) {
     if (typeof value === 'function') {
-      const args: unknown[] = key === 'ON_AIR_COUNT' ? [2, ['{channel}', '{channel}']] : ['{a}', '{b}', '{c}'].slice(0, value.length);
+      const args: unknown[] = key === 'DELETED_FIELDS' ? ['{name}', ['{field}', '{field}']] : key === 'ON_AIR_COUNT' ? [2, ['{channel}', '{channel}']] : ['{a}', '{b}', '{c}', '{d}'].slice(0, value.length);
       out[key] = String((value as (...a: unknown[]) => string)(...args));
     } else {
       out[key] = String(value);
@@ -32,8 +32,8 @@ describe('wording', () => {
     expect(render(datasourcesW)).toMatchSnapshot();
     expect(datasourcesW.TYPE_HELP).toMatchSnapshot();
     expect(variablesW.FIELD_RANGE(0,999)).toBe('0 to 999, ');
-    expect(variablesW.FIELD_RANGE(undefined,999)).toBe('no limit to 999, ');
-    expect(variablesW.FIELD_RANGE(0,undefined)).toBe('0 to no limit, ');
+    expect(variablesW.FIELD_RANGE(undefined,999)).toBe('up to 999, ');
+    expect(variablesW.FIELD_RANGE(0,undefined)).toBe('0 or more, ');
     expect(variablesW.FIELD_RANGE()).toBe('');
   });
   it('shell', () => {

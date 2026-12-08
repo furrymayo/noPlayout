@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { isFieldElement } from '../../../lib/hotkeys.ts';
+  import { toastVariableError } from '../../../lib/variable-errors.ts';
   import { ApiError } from '../../../lib/api.ts';
   import { FIELD_CANCEL, FIELD_COMMIT } from '../../../lib/field-keys.ts';
   import { clockTicker } from '../../../lib/clock-ticker.ts';
@@ -38,8 +39,9 @@
   async function commit() {
     if (!dirty || !variable || !link) return;
     dirty = false;
+    const name = variable.name;
     try { await setLinked(variable, link, draft); error = ''; }
-    catch (e) { error = e instanceof ApiError ? e.errors[0]?.message ?? e.title : e instanceof Error ? e.message : ''; }
+    catch (e) { if (toastVariableError(e, name)) return; error = e instanceof ApiError ? e.errors[0]?.message ?? e.title : e instanceof Error ? e.message : ''; }
   }
   function blur() { if (variable) void commit(); focused = false; onBlur?.(); }
   function change(value: unknown) {

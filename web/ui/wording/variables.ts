@@ -15,7 +15,7 @@ export const variablesW = {
   LINK_HELP: "The field shows the variable's value, on air or not, and keeps it across OUT and TAKE.",
   SEARCH: 'Search variables', SUGGESTED: 'Suggested', NEW_FROM: (label: string) => `＋ New show variable “${label}”`,
   FROM_FIELD: 'from the field', FORMAT: 'Format', LINK_BUTTON: 'Link', BACK: 'Back',
-  FIELD_RANGE: (min?: number, max?: number) => min !== undefined || max !== undefined ? `${min ?? 'no limit'} to ${max ?? 'no limit'}, ` : '',
+  FIELD_RANGE: (min?: number, max?: number) => min !== undefined && max !== undefined ? `${min} to ${max}, ` : min !== undefined ? `${min} or more, ` : max !== undefined ? `up to ${max}, ` : '',
   NOW: (value: string) => `Now: field gets “${value}”`,
   CLOCK_NOTE: "noPlayout sends it as the clock changes. If the graphic has its own clock switch (Scorebug: Clock running), leave it off.",
   FORMATS: { 'mss-tenths': 'M:SS, tenths under a minute', mss: 'M:SS always', seconds: 'whole seconds', 'seconds-tenths': 'seconds with tenths', tenths: 'tenths', 'as-is': 'as is', ordinal: '1st, 2nd…', 'upper-case': 'upper case', identity: 'as is', 'match-choice': "matches a choice's label or value, ignoring case" },
@@ -30,11 +30,13 @@ export const variablesW = {
   OWN_HELP: 'They change only the copy on air, so a linked field puts its value back at the next update. Hide the ones your variables now do?',
   CHOOSE: 'Choose…', NOT_NOW: 'Not now', HIDE_TITLE: (name: string) => `Hide actions for ${name}`,
   HIDE: (n: number) => `Hide ${n}`, HIDDEN: (n: number, names: string) => `${n} hidden actions · ${names} · click to show or unhide`,
-  FIELD_LABEL: (takeId: number | string, item: string, field: string) => `${takeId} ${item} · ${field}`,
+  FIELD_LABEL: (takeId: number | string, item: string, field: string) => `${takeId === '' ? '' : `${takeId} `}${item} · ${field}`,
+  WAS_DELETED: (name: string) => `${name} was deleted.`,
+  NAME_USED: (name: string) => `Show variables already has ${name}.`,
   UNHIDE: 'Unhide', UNDO: 'Undo',
   INVALID_FORMAT: "That format doesn't fit this field.",
   INCOMPATIBLE: (type: string, kind: string) => {
-    const subject = type === 'text' ? 'Text' : type === 'yesNo' ? 'Yes/No' : `A ${type}`;
+    const subject = type === 'text' ? 'Text' : type === 'yesNo' ? 'A Yes/No variable' : `A ${type}`;
     const word = kind === 'integer' ? 'whole-number' : kind === 'boolean' ? 'Yes/No' : kind;
     return `${subject} can't feed a ${word} field.`;
   },

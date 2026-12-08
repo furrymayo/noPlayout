@@ -1,5 +1,16 @@
 import type { VariableDraft, VariableView } from '../lib/types.ts';
+import { datasourcesW as W } from '../wording/datasources.ts';
 import { clockValueMs } from '../lib/variable-format.ts';
+/** Reserve the suffix first, including its counter, then trim the base to 60 characters. */
+export function copyName(name: string, names: string[]): string {
+  const used = new Set(names.map(n => n.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const suffix = W.COPY_SUFFIX('', n);
+    const base = [...name].slice(0, 60 - [...suffix].length).join('').trimEnd();
+    const candidate = W.COPY_SUFFIX(base, n);
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
 /** Preserve identity, settings and sampled current value for delete undo; no runtime-only keys. */
 export function draftOf(v: VariableView, nowUs: number): VariableDraft {
   const common = { id: v.id, name: v.name, subLabel: v.subLabel, remoteName: v.remoteName, inPlayout: v.inPlayout };

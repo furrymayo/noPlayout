@@ -252,7 +252,7 @@ it.each([['text','Text',{name:'Text',type:'text',start:'typed',quickValues:[]}],
 it('picker search and incompatible rows, recommended format re-PUT, a 422 refusal follows the existing error toast', async () => {
   seed([score,clock,wire.variables.variables[2]!]); show(DataPanel); document.querySelector<HTMLButtonElement>('[aria-label="Text · ⇄ Link…"]')!.click(); flushSync(); await settle();
   const incompatible=document.querySelector<HTMLButtonElement>('.picker .list button:disabled')!;
-  expect(incompatible.title).toBe("Yes/No can't feed a text field.");
+  expect(incompatible.title).toBe("A Yes/No variable can't feed a text field.");
   const search=document.querySelector<HTMLInputElement>('input[aria-label="Search variables"]')!; search.focus(); key('Space'); expect(requests.some(r=>r.path==='TAKE')).toBe(false);
   const clockButton=[...document.querySelectorAll<HTMLButtonElement>('.picker .list button')].find(b=>b.textContent?.includes('Game clock'))!; clockButton.click(); flushSync();
   expect(document.querySelector<HTMLInputElement>('.picker input[type=radio]:checked')?.value).toBe('mss-tenths');
@@ -283,6 +283,37 @@ it('local preferences tolerate absent, corrupt and denied storage', () => {
   expect(readPreference('variables-collapsed')).toBeUndefined(); localStorage.setItem('noplayout.s1.variables-collapsed','broken'); expect(readPreference('variables-collapsed')).toBeUndefined();
   const read=vi.spyOn(Storage.prototype,'getItem').mockImplementation(()=>{throw new Error('denied');}); const write=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('denied');});
   expect(readPreference('variables-collapsed')).toBeUndefined(); expect(()=>writePreference('variables-collapsed',true)).not.toThrow(); read.mockRestore(); write.mockRestore();
+});
+it.each([0,1,3,5])('remote deletion with %s fields keeps the headline and has no Undo', n => {
+  seed(); show(DataSources);
+  const keys = ['score','text','hidden','choice','yes'].slice(0,n);
+  variables.frame({epoch:'test',rev:2,kind:'variableDeleted',payload:{id:score.id,unlinked:keys.map(fieldKey=>({itemId:'item',fieldKey}))}}); flushSync();
+  expect(ui.toasts).toHaveLength(1); const t=ui.toasts[0]!;
+  expect(t.text.startsWith('Home score deleted.')).toBe(true); expect(t.action).toBeUndefined();
+  if (n===0) expect(t.text).toBe('Home score deleted.');
+  if (n===1) expect(t.text).toBe('Home score deleted. 10 Scorebug · Home score is now typed.');
+  if (n===3) expect(t.text).toBe('Home score deleted. 3 fields are now typed: 10 Scorebug · Home score, 10 Scorebug · Text, 10 Scorebug · Game clock.');
+  if (n===5) { expect(t.text).toContain('5 fields are now typed:'); expect(t.text).toContain('+2 more.'); expect(t.text).not.toContain('Possession'); }
+});
+it('a delayed delete event preserves this window Undo and the full headline', async () => {
+  seed(); link(); show(DataSources); click('⋯'); click('Delete…');
+  expect(ui.dialogs[0]?.body?.[0]).toContain('1 field is linked to it. It becomes a typed field and keeps 44:');
+  closeDialog(ui.dialogs[0]!.id,{button:'delete'}); await settle();
+  variables.frame({epoch:'test',rev:2,kind:'variableDeleted',payload:{id:score.id,unlinked:[{itemId:'item',fieldKey:'score'}]}}); flushSync();
+  expect(ui.toasts).toHaveLength(1); expect(ui.toasts[0]?.action?.label).toBe('Undo');
+  expect(ui.toasts[0]?.text).toBe('Home score deleted. 10 Scorebug · Home score is now typed.');
+});
+it('linked type cards and help share the complete type-lock sentence', () => {
+  seed(); link(); show(VariableDialog,{variable:score,onclose:vi.fn()});
+  const message="Fields are linked to this variable, so its type can't change. Make a new variable instead.";
+  expect(document.body.textContent).toContain(message);
+  const cards=[...document.querySelectorAll<HTMLButtonElement>('.types button')]; expect(cards).toHaveLength(4);
+  expect(cards.every(c=>c.disabled && c.title===message)).toBe(true);
+});
+it('a variable-route 404 after +2 toasts the local name, not the slug', async () => {
+  seed(); show(VariablesPanel);
+  configureApi({fetch:async()=>new Response(JSON.stringify(wire.variable404),{status:404,headers:{'content-type':'application/problem+json'}})});
+  click('+2'); await settle(); expect(ui.toasts.at(-1)?.text).toBe('Home score was deleted.');
 });
 it('Remote variable requests use first number remote name, absent without variables', async () => {
   seed(); show(Remote,{doc:wire.settings.document,errors:[],onedit:vi.fn()}); expect(document.querySelector('[data-testid=remote-variables]')?.textContent).toContain('/api/v1/variables/score/set');

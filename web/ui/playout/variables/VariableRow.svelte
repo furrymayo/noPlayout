@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { toastVariableError } from '../../lib/variable-errors.ts';
   import * as api from '../../lib/api.ts';
   import { FIELD_CANCEL, FIELD_COMMIT } from '../../lib/field-keys.ts';
   import { holdModal, toast } from '../../lib/ui.svelte.ts';
@@ -25,7 +26,7 @@
     await tick(); input?.focus(); input?.select();
   }
   async function run(work: () => Promise<unknown>) {
-    try { await work(); } catch (e) { if (e instanceof api.ApiError && e.kind !== 'busy' && e.kind !== 'stale') toast(e.title, { tone: 'error' }); }
+    try { await work(); } catch (e) { if (toastVariableError(e, v.name)) return; if (e instanceof api.ApiError && e.kind !== 'busy' && e.kind !== 'stale') toast(e.title, { tone: 'error' }); }
   }
   function setYesNo(e: Event) {
     if (v.type !== 'yesNo') return;
@@ -43,7 +44,10 @@
       if (v.min !== null && value < v.min) { error = W.LOW_ERROR(v.min); return; }
     }
     try { await api.setVariable(v.remoteName, value); editing = false; setting = false; error = ''; }
-    catch (e) { if (e instanceof api.ApiError) error = e.errors[0]?.message ?? e.title; }
+    catch (e) {
+      if (toastVariableError(e, v.name)) { editing = false; setting = false; error = ''; return; }
+      if (e instanceof api.ApiError) error = e.errors[0]?.message ?? e.title;
+    }
   }
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') { e.preventDefault(); editing = false; setting = false; error = ''; }
