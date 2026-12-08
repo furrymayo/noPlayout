@@ -5,6 +5,7 @@
 
 import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
 import type { ErrorKind, FieldError } from './types.ts';
+import { variables } from './variables.svelte.ts';
 import { errors as W } from '../wording/errors.ts';
 import { clearHeldStatus, showHeldStatus } from './transport-status.svelte.ts';
 import { store } from './store.svelte.ts';
@@ -361,6 +362,8 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   const parsed = await parseBody(res);
   ensureCurrent();
   if (res.ok) {
+    const timed = parsed as { serverNow?: import('./types.ts').Ts } | null;
+    if (timed?.serverNow) variables.sample(timed.serverNow);
     return {
       status: res.status,
       body: parsed as T,

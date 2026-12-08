@@ -10,6 +10,10 @@
   import { settings as W } from '../wording/settings.ts';
   import { errors as WE } from '../wording/errors.ts';
   import Disclosure from './Disclosure.svelte';
+  import { variables } from '../lib/variables.svelte.ts';
+  import { variablesW as V } from '../wording/variables.ts';
+  import { variableRequests } from './variable-requests.ts';
+  const example = $derived(variables.items.find(v => v.type === 'number') ?? variables.items[0]);
   import { apiAddress, fireRows, parseTakeId, portInUse, SCOPES, scopeLabel, tokenStateLine, generateToken, rossTalkLine, tryResult } from './remote.ts';
   import { errorAt } from './validate.ts';
   let { doc, errors, onedit }: { doc: Settings; errors: FieldError[]; onedit: (doc: Settings) => void } = $props();
@@ -50,9 +54,11 @@
   {#if store.health?.remote}<p>{W.CONTROLLERS(store.health.remote.eventClients)}{#if store.health.remote.lastCommand} · {W.LAST_COMMAND(new Date(store.health.remote.lastCommand.atUtcMs).toLocaleTimeString(), store.health.remote.lastCommand.text)}{/if}</p>{/if}
   {#if failure}<p class="error">● ! {failure.reason}</p>{/if}
   <p class="hint">{W.COMPANION_HINT}</p>
+  <div class="request-tables"><section>
   <h3>{W.FIRE_TITLE}</h3><p class="hint">{W.FIRE_HELP}</p>
   <table><thead><tr><th>{W.FIRE_BUTTON_DOES}</th><th>{W.FIRE_REQUEST(12)}</th><th></th></tr></thead><tbody>{#each fireRows(address) as row}<tr><td>{row.does}</td><td><code>{row.request}</code></td><td><button type="button" onclick={() => copy(row.copy)}>{W.COPY}</button></td></tr>{/each}</tbody></table>
   <label>{W.TRY_LABEL}<input value={number} inputmode="numeric" oninput={(e) => { number = e.currentTarget.value; result = null; }} /><button type="button" onclick={lookup}>{W.TRY_BUTTON}</button></label><p class="hint">{W.TRY_NOTE}</p>{#if result}<p role="status">{result}</p>{/if}
+  </section>{#if example}<section><h3>{V.SOURCE}</h3><table data-testid="remote-variables"><thead><tr><th>{W.FIRE_BUTTON_DOES}</th><th>{example.name}</th><th></th></tr></thead><tbody>{#each variableRequests(address, example) as row}<tr><td>{row.does}</td><td><code>{row.request}</code></td><td><button type="button" onclick={() => copy(row.copy)}>{W.COPY}</button></td></tr>{/each}</tbody></table></section>{/if}</div>
   <Disclosure label={W.ADVANCED} bind:open={advanced}>
     <div class="fields">
       <label>{W.PORT}<input data-testid="api-port" type="number" min="1024" max="65535" value={doc.server.port} oninput={(e) => server({ port: Number(e.currentTarget.value) })} /></label>
@@ -73,3 +79,7 @@
     {#if key}<div role="status" class="fields"><p>{W.ROTATE_RESULT(key)}</p><div class="actions"><button type="button" onclick={() => key && copy(key)}>{W.ROTATE_COPY}</button><button type="button" onclick={() => key = null}>{W.ROTATE_DONE}</button></div></div>{/if}
   </div>
 </div>
+<style>
+  .request-tables { display:flex; gap:24px; align-items:flex-start; flex-wrap:wrap; }
+  .request-tables section { flex:1 1 440px; min-width:0; overflow:auto; }
+</style>

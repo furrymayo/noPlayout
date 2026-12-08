@@ -20,7 +20,11 @@
   import { forget, load, manifestCache, manifestState } from './manifests.svelte.ts';
   import { registerDataFlush } from './flush.ts';
   import { type GddProperty, defaultsOf, fieldForPointer, fieldsOf, validate } from './schema-form/model.ts';
-  import SchemaForm from './schema-form/SchemaForm.svelte';
+  import LinkedSchemaForm from './link/LinkedSchemaForm.svelte';
+  import HiddenActions from './link/HiddenActions.svelte';
+  import { variablesW as VW } from '../../wording/variables.ts';
+  import { noticeSelection } from './link/notices.svelte.ts';
+  $effect(() => noticeSelection(store.playout?.selected ?? null));
 
   /** ADR-B: the PATCH goes this long after the last keystroke per field. */
   export const PATCH_DEBOUNCE_MS = 150;
@@ -36,7 +40,7 @@
   });
   const manifest = $derived(model ? manifestState(model.item.graphic.id) : null);
   const schema = $derived(manifest?.state === 'ready' ? ((manifest.manifest.schema ?? null) as GddProperty | null) : null);
-  const fields = $derived(fieldsOf(schema));
+  const fields = $derived(fieldsOf({ ...(schema ?? {}), properties: Object.fromEntries(Object.entries(schema?.properties ?? {}).map(([key, p]) => [key, { ...p, hidden: false }])) }));
   const actions = $derived(manifest?.state === 'ready' ? (manifest.manifest.customActions ?? []) : []);
 
   // The local echo: `values` mirrors the item's data; a field with focus keeps its typed
@@ -160,6 +164,8 @@
   $effect(() => registerDataFlush(flushForTake));
 
   async function patch(id: string, key: string, value: unknown, engineGeneration = store.generation): Promise<boolean> {
+    // A remote link may land during the typed edit's debounce. Never replay that edit into a newly linked field.
+    if (store.document?.items.find(i => i.id === id)?.links[key]) { if (itemId === id) staged.delete(key); return true; }
     try {
       const r = await call<Change>('itemPatchData', { params: { itemId: id }, body: { [key]: value === undefined ? null : value } });
       if (engineGeneration !== store.generation) return false;
@@ -305,6 +311,7 @@
       {/if}
       {#if model.title.frozen}<span class="chip frozen" data-testid="frozen-chip">{W.FROZEN_CHIP}</span>{/if}
       {#if model.title.sub}<span class="sub" data-testid="data-sub">{model.title.sub}</span>{/if}
+      {#if Object.keys(model.item.links).length}<span class="sub">{VW.LINK_COUNT(Object.keys(model.item.links).length)}</span>{/if}
       <span class="spacer"></span>
       <label class="live">
         <span>{W.LIVE_UPDATES}</span>
@@ -341,13 +348,14 @@
       {:else if manifest?.state === 'failed'}
         <div class="missing-note">{manifest.title}</div>
       {:else if manifest?.state === 'ready'}
-        {#if schema}<SchemaForm {fields} bind:values {errors} {onChange} {onFocusKey} {onBlurKey} />{/if}
+        {#if schema}<LinkedSchemaForm item={model.item} {schema} bind:values {errors} {onChange} {onFocusKey} {onBlurKey} />{/if}
         {#if actions.length}
           <div class="actions" data-testid="actions">
             <div class="label">{W.ACTIONS}</div>
+            <HiddenActions item={model.item} {actions} enabled={model.actionsEnabled} onshow={clickAction} />
             {#if model.actionsHint}<div class="hint" data-testid="actions-hint">{model.actionsHint}</div>{/if}
             <div class="action-row">
-              {#each actions as a (a.id)}
+              {#each actions.filter(a => !model.item.hiddenActions.includes(a.id)) as a (a.id)}
                 <div class="action">
                   <button type="button" disabled={!model.actionsEnabled} data-testid="action-{a.id}" onclick={() => clickAction(a)}
                     >{hasPayload(a) ? `${actionName(a)}…` : actionName(a)}</button
