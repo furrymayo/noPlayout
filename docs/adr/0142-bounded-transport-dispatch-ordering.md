@@ -40,10 +40,11 @@ engine ordering via sequence numbers is deferred. Expired unsent TAKEs need a to
    display retires that display, not a preceding transport press.
 6. CLEAR ALL is the emergency exception to press ordering: both keyboard and click paths
    invalidate every unsent entry (including an in-flight data flush), clear the queued Take
-   ID slot and submitted cue display, and dispatch CLEAR ALL immediately. Already dispatched
+   ID slot and submitted cue display. Unsent work drops at once; CLEAR ALL stays behind an
+   already-dispatched entry until its answer or at most its 25 ms gap. Already dispatched
    requests are not cancelled. Deliberately superseded TAKEs do not show a timeout toast.
-   The show menu's clear-before-open/new uses the same chain and preemption; it still
-   waits for the actual CLEAR ALL answer and preserves its existing error handling.
+   The show menu's clear-before-open/new uses the same chain and the same preempt mode; it
+   still waits for the actual CLEAR ALL answer and preserves its existing error handling.
 
 ## Verification
 

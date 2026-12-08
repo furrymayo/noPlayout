@@ -51,7 +51,7 @@
       cancelId: 'cancel',
     });
     if (r.button !== 'clear') return;
-    resetTransport();
+    resetTransport('preempt');
     // Use the same emergency chain as keys/clicks, but preserve this caller's
     // error dialog and do not open a show before CLEAR ALL actually answers.
     const cleared = await sendTransport(async (onDispatched) => {

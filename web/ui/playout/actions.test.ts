@@ -75,6 +75,57 @@ describe('transport dispatch gate', () => {
     finish(); await old; await queued;
     expect(stale).not.toHaveBeenCalled();
   });
+  it('preemption preserves the dispatched gate across repeated clears and drops unsent successors', async () => {
+    vi.useFakeTimers();
+    const stale = vi.fn(async () => {});
+    const firstClear = vi.fn(async () => {});
+    const latestClear = vi.fn(async () => {});
+    void sendTransport(async (dispatched) => { dispatched(); await new Promise<void>(() => {}); });
+    void sendTransport(stale);
+    await vi.advanceTimersByTimeAsync(1);
+    resetTransport('preempt');
+    void sendTransport(firstClear);
+    await vi.advanceTimersByTimeAsync(1);
+    resetTransport('preempt');
+    void sendTransport(latestClear);
+    await vi.advanceTimersByTimeAsync(22);
+    expect(stale).not.toHaveBeenCalled();
+    expect(firstClear).not.toHaveBeenCalled();
+    expect(latestClear).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(latestClear).toHaveBeenCalledTimes(1);
+  });
+  it('preemption releases on the dispatched answer before the 25 ms gap ends', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    void sendTransport(async (dispatched) => { dispatched(); await new Promise<void>((r) => { finish = r; }); });
+    await vi.advanceTimersByTimeAsync(1);
+    resetTransport('preempt');
+    const clear = vi.fn(async () => {});
+    void sendTransport(clear);
+    await settle();
+    expect(clear).not.toHaveBeenCalled();
+    finish(); await settle();
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+  it('preemption releases unsent preparation immediately and invalidates its dispatch guard', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const expired = vi.fn();
+    const stale = vi.fn();
+    const held = sendTransport(async (_dispatched, current) => {
+      await new Promise<void>((r) => { finish = r; });
+      if (current()) stale();
+    }, expired);
+    resetTransport('preempt');
+    const clear = vi.fn(async () => {});
+    await sendTransport(clear);
+    expect(clear).toHaveBeenCalledTimes(1);
+    finish(); await held;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(stale).not.toHaveBeenCalled();
+    expect(expired).not.toHaveBeenCalled();
+  });
   it('reset isolates the next test even when an earlier entry never answers', async () => {
     void sendTransport(() => new Promise<void>(() => {}));
     const stale = vi.fn(async () => {});
