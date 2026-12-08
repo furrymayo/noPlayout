@@ -47,7 +47,7 @@
   {:else}
     <h3>{W.LINK_TITLE(field.label)}</h3><p>{W.LINK_HELP}</p><input aria-label={W.SEARCH} placeholder={W.SEARCH} bind:this={input} bind:value={search} oninput={() => index = 0} />
     <div class="list">{#each [{ name: W.SUGGESTED, items: suggested }, { name: W.SOURCE, items: others }] as group}<div class="label">{group.name}</div>{#each group.items as v (v.id)}<button class:active={rows[index]?.id === v.id} disabled={!!incompatibleReason(v.type, kind)} title={incompatibleReason(v.type, kind) ?? undefined} onclick={() => pick(v)}><b>{v.name}</b><span>{W.TYPES[v.type]}</span><span>{v.display}</span></button>{/each}{/each}</div>
-    {#if error}<p class="error">● {error}</p>{/if}<footer><div><button onclick={create}>{W.NEW_FROM(field.label)}</button><small>{kind === 'boolean' ? W.TYPES.yesNo : kind === 'integer' || kind === 'number' ? W.TYPES.number : W.TYPES.text} · {field.min ?? ''}{field.max !== undefined ? ` to ${field.max}, ` : ''}{W.FROM_FIELD}</small></div><button onclick={onclose}>{W.CANCEL}</button></footer>
+    {#if error}<p class="error">● {error}</p>{/if}<footer><div><button onclick={create}>{W.NEW_FROM(field.label)}</button><small>{kind === 'boolean' ? W.TYPES.yesNo : kind === 'integer' || kind === 'number' ? W.TYPES.number : W.TYPES.text} · {W.FIELD_RANGE(field.min, field.max)}{W.FROM_FIELD}</small></div><button onclick={onclose}>{W.CANCEL}</button></footer>
   {/if}
 </div>
 <style>

@@ -31,6 +31,10 @@ describe('wording', () => {
     expect(variablesW.FORMATS).toMatchSnapshot();
     expect(render(datasourcesW)).toMatchSnapshot();
     expect(datasourcesW.TYPE_HELP).toMatchSnapshot();
+    expect(variablesW.FIELD_RANGE(0,999)).toBe('0 to 999, ');
+    expect(variablesW.FIELD_RANGE(undefined,999)).toBe('no limit to 999, ');
+    expect(variablesW.FIELD_RANGE(0,undefined)).toBe('0 to no limit, ');
+    expect(variablesW.FIELD_RANGE()).toBe('');
   });
   it('shell', () => {
     expect(render(shell)).toMatchSnapshot();

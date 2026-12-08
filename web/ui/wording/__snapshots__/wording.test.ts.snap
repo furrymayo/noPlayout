@@ -12,6 +12,7 @@ exports[`wording > S1 variables and Data sources 1`] = `
   "COLLAPSE": "Collapse",
   "DELETED_NOTICE": "Was linked to {a} (deleted at {b}). Now typed.",
   "FIELD_LABEL": "{a} {b} · {c}",
+  "FIELD_RANGE": "{a} to {b}, ",
   "FOLLOWS": "runs with {a}",
   "FORMAT": "Format",
   "FORMATS": "[object Object]",

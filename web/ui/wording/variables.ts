@@ -15,6 +15,7 @@ export const variablesW = {
   LINK_HELP: "The field shows the variable's value, on air or not, and keeps it across OUT and TAKE.",
   SEARCH: 'Search variables', SUGGESTED: 'Suggested', NEW_FROM: (label: string) => `＋ New show variable “${label}”`,
   FROM_FIELD: 'from the field', FORMAT: 'Format', LINK_BUTTON: 'Link', BACK: 'Back',
+  FIELD_RANGE: (min?: number, max?: number) => min !== undefined || max !== undefined ? `${min ?? 'no limit'} to ${max ?? 'no limit'}, ` : '',
   NOW: (value: string) => `Now: field gets “${value}”`,
   CLOCK_NOTE: "noPlayout sends it as the clock changes. If the graphic has its own clock switch (Scorebug: Clock running), leave it off.",
   FORMATS: { 'mss-tenths': 'M:SS, tenths under a minute', mss: 'M:SS always', seconds: 'whole seconds', 'seconds-tenths': 'seconds with tenths', tenths: 'tenths', 'as-is': 'as is', ordinal: '1st, 2nd…', 'upper-case': 'upper case', identity: 'as is', 'match-choice': "matches a choice's label or value, ignoring case" },
