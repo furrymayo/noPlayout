@@ -46,6 +46,9 @@ export function installTabOrder(target: Window, trace?: (line: string) => void):
       // Take ID cue and TAKE wherever focus is. Handled here, once, not by WebKit's keypress.
       if (!(active instanceof HTMLButtonElement) || active.disabled) return;
       e.preventDefault();
+      // One press per physical press (ADR 0130 "Held keys"): the auto-repeat of a held
+      // Shift+Enter is consumed, never a second click.
+      if (e.repeat) return;
       trace?.(`press BUTTON ${label(active)}`);
       active.click();
       return;

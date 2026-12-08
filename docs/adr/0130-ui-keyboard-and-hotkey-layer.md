@@ -92,6 +92,34 @@ Only text-entry inputs, textarea, select and contenteditable pause keys. Checkbo
 radio, range, button, file and color controls do not; resolved Space prevents their
 native default. Real-workspace regressions live in `lib/ui-fix-keys.mount.test.ts`.
 
+## Held keys amendment (2026-12-07, pre-merge review t_5862947a R1)
+
+A held key is one physical press. Real Chromium and WebKit showed that "ignores
+auto-repeat" in §1 was not enough: the layer returned on `event.repeat` without cancelling
+the browser default, so a held Space or Enter with a button focused also pressed that button
+natively (TAKE then CLEAR ALL; a cue then CLEAR ALL), and the Tab layer's Shift+Enter
+(ADR 0135, `lib/tab-order.ts`) clicked the focused button again on every repeat.
+
+1. **Repeats of a key this layer owns are consumed, never fired.** For an auto-repeat
+   keydown, `install()` resolves the chord in the current context exactly as for the first
+   press; when it resolves (a transport key, a Take ID entry key, a field's Enter/Escape, an
+   alternate, a dialog's Esc) the repeat is `preventDefault`ed and stopped, and `onKey` is not
+   called. A repeat that does not resolve (typing, held Backspace or arrows in a field, keys
+   inside an inline form, a modal's own Enter/Tab) is left to the browser, so field editing
+   and dialogs keep their native repeat.
+2. **Shift+Enter presses the focused button once per physical press.** The repeat is
+   `preventDefault`ed and does not click. Two separate presses still press twice.
+3. **Verification in real engines.** `web/browser-tests/held-keys.mjs` (`npm run
+   test:browser`) loads the production `hotkeys.ts` and `tab-order.ts`, installs them as
+   App.svelte does, and drives Playwright's real key down → auto-repeat → key up in Chromium
+   and WebKit with focused TAKE and CLEAR ALL buttons, a text field and a modal button: one
+   transport action and no native button press for held Space/Enter, exactly one press for
+   held Shift+Enter, field typing/Backspace repeat unchanged, Ctrl+Space once in a field, a
+   modal's Enter untouched. Against the previous modules 12 of 26 cases fail; all pass with
+   this amendment. CI runs it on the Linux lane. This adds one dev dependency, `playwright`
+   1.64.0 (Apache-2.0, exact pin in `web/package.json`), test-only: nothing ships in the app.
+   happy-dom cannot replace it because it runs no native keyboard defaults.
+
 ## Alternatives considered
 
 - Per-component `onkeydown`: rejected (focus-dependent, untestable globally).

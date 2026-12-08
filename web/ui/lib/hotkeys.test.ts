@@ -145,7 +145,7 @@ describe('reserved chords and display', () => {
 });
 
 describe('install', () => {
-  it('listens once, capturing, ignores auto-repeat and prevents the default of a resolved key', () => {
+  it('listens once, capturing, never fires on auto-repeat and consumes the repeat of a resolved key', () => {
     const listeners: { type: string; fn: EventListener; opts: unknown }[] = [];
     const target = {
       addEventListener: (type: string, fn: EventListener, opts: unknown) => listeners.push({ type, fn, opts }),
@@ -165,7 +165,13 @@ describe('install', () => {
       return prevented;
     };
     expect(fire('Space')).toBe(true);
-    expect(fire('Space', { repeat: true })).toBe(false);
+    // A held Space: no second TAKE, but the repeat is consumed so the browser cannot turn it
+    // into a native press of the focused button (review t_5862947a R1; real-browser proof in
+    // browser-tests/held-keys.mjs).
+    expect(fire('Space', { repeat: true })).toBe(true);
+    expect(fire('Enter', { repeat: true })).toBe(true);
+    // A key the layer does not own keeps its native repeat.
+    expect(fire('KeyQ', { repeat: true })).toBe(false);
     expect(fire('KeyQ')).toBe(false);
     expect(seen).toEqual([{ kind: 'action', action: 'take', source: 'binding' }]);
     uninstall();

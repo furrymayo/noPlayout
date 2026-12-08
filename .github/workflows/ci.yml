@@ -121,6 +121,15 @@ jobs:
           npm test
           npm run build
 
+      # Held keys in real Chromium and WebKit (ADR 0130 "Held keys"): happy-dom runs no native
+      # keyboard defaults, so the auto-repeat → native button press path needs real engines.
+      - name: Web UI held keys (Playwright Chromium + WebKit)
+        if: matrix.fmt
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium webkit
+          npm run test:browser
+
       - name: rustfmt
         if: matrix.fmt
         run: cargo fmt --all --check

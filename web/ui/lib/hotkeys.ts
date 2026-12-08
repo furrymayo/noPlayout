@@ -205,15 +205,33 @@ export function inlineDialogKey(event: KeyboardEvent, context: KeyContext): bool
   return true;
 }
 
+/** A key a form inside an inline dialog owns (`inlineDialogKey`), without acting on it. */
+function inlineDialogOwns(event: KeyboardEvent, context: KeyContext): boolean {
+  const el = event.target;
+  return typeof Element !== 'undefined' && el instanceof Element
+    && el.closest('[data-inline-dialog]') !== null
+    && !context.dialogOpen && !(chordOf(event)! in ALTERNATES);
+}
+
 /**
  * Install the one capturing `keydown` listener on `target`. Resolved keys are
- * `preventDefault`ed; auto-repeat never fires a transport action. Returns the uninstaller.
+ * `preventDefault`ed. Auto-repeat never fires a transport action, and a repeat of a key this
+ * layer owns is consumed too (ADR 0130 "Held keys"): otherwise the browser turns the held
+ * Space or Enter into a native press of whatever button has focus (a second TAKE, or CLEAR
+ * ALL). Keys the layer does not own (typing, held Backspace in a field, a dialog's own keys)
+ * keep their native repeat. Returns the uninstaller.
  */
 export function install(target: Window | Document, opts: InstallOptions): () => void {
   const listener = (ev: Event) => {
     const e = ev as KeyboardEvent;
-    if (e.repeat || e.defaultPrevented) return;
+    if (e.defaultPrevented) return;
     const context = opts.context();
+    if (e.repeat) {
+      if (inlineDialogOwns(e, context) || !resolve(chordOf(e), context, opts)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (inlineDialogKey(e, context)) {
       opts.trace?.(`key ${e.code}: inline dialog key`);
       return;
