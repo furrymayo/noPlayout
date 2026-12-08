@@ -1,0 +1,175 @@
+//! Editor document routes. Mount once with the engine's shared EditorHandle INSIDE the existing
+//! user gate. No independent listener, capability or token policy. Only implemented operations
+//! are advertised; save/export/preview are withheld until their real backends exist.
+use super::ApiProblem;
+use crate::designed::{
+    MAX_DOCUMENT_BYTES,
+    api::{Deleted, DocumentCreate, DocumentResource, NameRequest},
+};
+use crate::editor::{EditorError, EditorHandle};
+use axum::{
+    Json,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+pub const BODY_LIMIT: usize = MAX_DOCUMENT_BYTES + 1024;
+/// WORDING: placeholders pending Usopp; never raw schema/OS errors in user titles.
+pub mod wording {
+    pub const INVALID: &str = "This graphic has invalid settings.";
+    pub const MISSING: &str = "This graphic couldn't be found.";
+    pub const CONFLICT: &str = "This graphic changed in another window.";
+    pub const PRECONDITION: &str = "Reload this graphic before changing it.";
+    pub const STORAGE: &str = "This graphic couldn't be saved.";
+    pub const BUSY: &str = "The editor is busy. Try again.";
+    pub const DURABILITY: &str =
+        "The change was saved, but storage hasn't confirmed it. Reload this graphic.";
+    pub const UNAVAILABLE: &str = "The editor isn't available. Try again.";
+}
+fn problem(error: EditorError) -> ApiProblem {
+    match error {
+        EditorError::NotFound => {
+            ApiProblem::not_found(wording::MISSING).with_extra("kind", json!("notFound"))
+        }
+        EditorError::Conflict { current_revision } => ApiProblem::conflict(wording::CONFLICT)
+            .with_extra("kind", json!("conflict"))
+            .with_extra("currentRevision", json!(current_revision)),
+        EditorError::Invalid => {
+            ApiProblem::invalid(wording::INVALID).with_extra("kind", json!("invalid"))
+        }
+        EditorError::Busy => {
+            ApiProblem::unavailable(wording::BUSY).with_extra("kind", json!("busy"))
+        }
+        EditorError::Unavailable | EditorError::PublicationUnavailable => {
+            ApiProblem::unavailable(wording::UNAVAILABLE).with_extra("kind", json!("unavailable"))
+        }
+        EditorError::Storage => {
+            ApiProblem::new(StatusCode::INTERNAL_SERVER_ERROR, wording::STORAGE)
+                .with_extra("kind", json!("storage"))
+        }
+        EditorError::Durability { current_revision } => {
+            ApiProblem::new(StatusCode::INTERNAL_SERVER_ERROR, wording::DURABILITY)
+                .with_extra("kind", json!("durability"))
+                .with_extra("committed", json!(true))
+                .with_extra("currentRevision", json!(current_revision))
+        }
+    }
+}
+fn revision(headers: &HeaderMap) -> Result<u64, ApiProblem> {
+    let mut values = headers.get_all(header::IF_MATCH).iter();
+    let value = values
+        .next()
+        .ok_or_else(|| ApiProblem::new(StatusCode::PRECONDITION_REQUIRED, wording::PRECONDITION))?;
+    if values.next().is_some() {
+        return Err(problem(EditorError::Invalid));
+    }
+    let value = value.to_str().map_err(|_| problem(EditorError::Invalid))?;
+    let decimal = value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .ok_or_else(|| problem(EditorError::Invalid))?;
+    if decimal.is_empty() || !decimal.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(problem(EditorError::Invalid));
+    }
+    decimal.parse().map_err(|_| problem(EditorError::Invalid))
+}
+async fn parse<T: DeserializeOwned + Send + 'static>(bytes: Bytes) -> Result<T, ApiProblem> {
+    tokio::task::spawn_blocking(move || {
+        serde_json::from_slice(&bytes).map_err(|_| problem(EditorError::Invalid))
+    })
+    .await
+    .map_err(|_| problem(EditorError::Unavailable))?
+}
+fn resource(status: StatusCode, resource: DocumentResource) -> Response {
+    (
+        status,
+        [(header::ETAG, format!("\"{}\"", resource.revision))],
+        Json(resource),
+    )
+        .into_response()
+}
+pub fn router(handle: EditorHandle) -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(list, create))
+        .routes(routes!(get, delete))
+        .routes(routes!(duplicate))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(axum::middleware::from_fn(buffer))
+        .with_state(handle)
+}
+async fn buffer(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let (parts, body) = request.into_parts();
+    match axum::body::to_bytes(body, BODY_LIMIT).await {
+        Ok(bytes) => {
+            next.run(axum::extract::Request::from_parts(
+                parts,
+                axum::body::Body::from(bytes),
+            ))
+            .await
+        }
+        Err(_) => {
+            tracing::info!(operation = "editor request body", "editor body refused");
+            ApiProblem::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                super::problem::wording::BODY_TOO_LARGE,
+            )
+            .into_response()
+        }
+    }
+}
+#[utoipa::path(get, path = "/api/v1/editor/documents", tag = "editor", responses((status = 200, description = "Private and published authoring documents (DocumentRow[])", body = Vec<Object>), (status = 503, body = ApiProblem)))]
+async fn list(State(handle): State<EditorHandle>) -> Result<impl IntoResponse, ApiProblem> {
+    Ok(Json(handle.list().await.map_err(problem)?))
+}
+#[utoipa::path(post, path = "/api/v1/editor/documents", tag = "editor", request_body = Object, responses((status = 201, description = "Private revision zero DocumentResource, ETag header", body = Object), (status = 422, body = ApiProblem), (status = 409, body = ApiProblem)))]
+async fn create(State(handle): State<EditorHandle>, bytes: Bytes) -> Result<Response, ApiProblem> {
+    let candidate: DocumentCreate = parse(bytes).await?;
+    Ok(resource(
+        StatusCode::CREATED,
+        handle.create(candidate.document).await.map_err(problem)?,
+    ))
+}
+#[utoipa::path(get, path = "/api/v1/editor/documents/{id}", tag = "editor", params(("id" = String, Path, description = "Portable document id")), responses((status = 200, description = "DocumentResource, ETag header", body = Object), (status = 404, body = ApiProblem)))]
+async fn get(
+    State(handle): State<EditorHandle>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiProblem> {
+    Ok(resource(
+        StatusCode::OK,
+        handle.get(id).await.map_err(problem)?,
+    ))
+}
+#[utoipa::path(post, path = "/api/v1/editor/documents/{id}/duplicate", tag = "editor", params(("id" = String, Path), ("If-Match" = String, Header, description = "Quoted decimal base revision")), request_body = Object, responses((status = 201, description = "New private DocumentResource, ETag header", body = Object), (status = 428, body = ApiProblem), (status = 409, body = ApiProblem), (status = 422, body = ApiProblem)))]
+async fn duplicate(
+    State(handle): State<EditorHandle>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, ApiProblem> {
+    let revision = revision(&headers)?;
+    let name: NameRequest = parse(bytes).await?;
+    Ok(resource(
+        StatusCode::CREATED,
+        handle
+            .duplicate(id, revision, name.name)
+            .await
+            .map_err(problem)?,
+    ))
+}
+#[utoipa::path(delete, path = "/api/v1/editor/documents/{id}", tag = "editor", params(("id" = String, Path), ("If-Match" = String, Header, description = "Quoted decimal base revision")), responses((status = 200, description = "Deleted document id", body = Object), (status = 428, body = ApiProblem), (status = 409, body = ApiProblem)))]
+async fn delete(
+    State(handle): State<EditorHandle>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiProblem> {
+    handle
+        .delete(id.clone(), revision(&headers)?)
+        .await
+        .map_err(problem)?;
+    Ok(Json(Deleted { id }))
+}

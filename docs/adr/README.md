@@ -156,3 +156,4 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0148](0148-m5-real-window-acceptance.md) | Real-Tauri-window authoring, lossless editor/NDI pixels, recovery, third-party smoke and M5 kit | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0149](0149-host-checkpoint-completion.md) | Complete checkpoint lifecycle, settled-frontier validation, automatic fallback and real CEF host evidence | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0150](0150-m5-contract-freeze-and-integration.md) | M5 contract freeze, exclusive ownership, shared UI seam and truthful source-digested artifact gates | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0155](0155-private-document-actor.md) | Bounded private document actor, atomic records, revision-zero persistence and implemented document route factory | proposed (accepted when Caleb approves the PR) | 2026-12-08 |

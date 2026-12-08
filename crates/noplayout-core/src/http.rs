@@ -5,6 +5,7 @@
 #[cfg(test)]
 mod api_tests;
 pub mod api_v1;
+pub mod editor;
 pub mod events;
 pub mod ograf;
 pub mod openapi;
