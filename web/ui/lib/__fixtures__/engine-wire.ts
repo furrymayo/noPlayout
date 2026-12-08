@@ -1748,20 +1748,94 @@ export const variable404 = {
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 
-export const link501 = {
-  "status": 501,
-  "title": "Not implemented until linked fields (S1-links)",
+export const itemLink = {
+  "affectedItems": [
+    "00000000-0000-7000-8000-00000000000f"
+  ],
+  "insertedItems": [],
+  "kind": "edit",
+  "orderChanged": false,
+  "removedItems": [],
+  "revision": 2,
+  "takeIdRemap": []
+} satisfies Wire.Change;
+
+export const itemLinkExplicit = {
+  "affectedItems": [
+    "00000000-0000-7000-8000-00000000000f"
+  ],
+  "insertedItems": [],
+  "kind": "edit",
+  "orderChanged": false,
+  "removedItems": [],
+  "revision": 3,
+  "takeIdRemap": []
+} satisfies Wire.Change;
+
+export const itemUnlink = {
+  "affectedItems": [
+    "00000000-0000-7000-8000-00000000000f"
+  ],
+  "insertedItems": [],
+  "kind": "edit",
+  "orderChanged": false,
+  "removedItems": [],
+  "revision": 4,
+  "takeIdRemap": []
+} satisfies Wire.Change;
+
+export const itemHiddenActions = {
+  "affectedItems": [
+    "00000000-0000-7000-8000-00000000000f"
+  ],
+  "insertedItems": [],
+  "kind": "edit",
+  "orderChanged": false,
+  "removedItems": [],
+  "revision": 5,
+  "takeIdRemap": []
+} satisfies Wire.Change;
+
+export const linkIncompatible422 = {
+  "kind": "invalid",
+  "status": 422,
+  "title": "A clock can't feed a Yes/No field.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 
-export const unlink501 = {
-  "status": 501,
-  "title": "Not implemented until linked fields (S1-links)",
+export const linkUnknownField422 = {
+  "kind": "invalid",
+  "status": 422,
+  "title": "This graphic has no field “gone”.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 
-export const hiddenActions501 = {
-  "status": 501,
-  "title": "Not implemented until linked fields (S1-links)",
+export const linkedTyping422 = {
+  "errors": [
+    {
+      "message": "Type a time like 7:43 or 42.3.",
+      "path": "/data/gameClock"
+    }
+  ],
+  "kind": "invalid",
+  "status": 422,
+  "title": "Type a time like 7:43 or 42.3.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const linkedVariableDelete = {
+  "id": "00000000-0000-7000-8000-000000000010",
+  "unlinked": [
+    {
+      "fieldKey": "homeScore",
+      "itemId": "00000000-0000-7000-8000-00000000000f"
+    }
+  ]
+} satisfies Wire.VariableDeleted;
+
+export const linkNonScalar422 = {
+  "kind": "invalid",
+  "status": 422,
+  "title": "Only single-value fields can be linked for now.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;

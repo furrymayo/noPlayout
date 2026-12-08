@@ -87,7 +87,7 @@ pub(super) async fn variables_update(
     let patch = parse(&body(b)?)?;
     Ok(Json(playout(&s)?.variable_update(&remote, patch).await?))
 }
-#[utoipa::path(delete,path="/api/v1/variables/{remoteName}",tag="variables",params(("remoteName"=String,Path)),responses((status=200,body=VariableDeleted),(status=404,body=ApiProblem),(status=409,body=ApiProblem),(status=501,description="Deleting a linked variable arrives with linked fields.",body=ApiProblem)))]
+#[utoipa::path(delete,path="/api/v1/variables/{remoteName}",tag="variables",params(("remoteName"=String,Path)),responses((status=200,body=VariableDeleted),(status=404,body=ApiProblem),(status=409,body=ApiProblem)))]
 pub(super) async fn variables_delete(
     State(s): State<Arc<ApiState>>,
     Path(remote): Path<String>,
@@ -146,30 +146,34 @@ pub(super) async fn variables_reset_all(
     Ok(Json(playout(&s)?.variables_reset_all().await?))
 }
 
-#[utoipa::path(put,path="/api/v1/rundown/items/{itemId}/links/{fieldKey}",tag="variables",description="Not implemented until linked fields (S1-links). fieldKey is a percent-encoded top-level schema key; decode exactly once as UTF-8. Encode reserved characters, including slash and percent, as %2F and %25. No dotted or JSON-pointer traversal.",params(("itemId"=Uuid,Path),("fieldKey"=String,Path)),request_body=ItemLinkBody,responses((status=200,body=crate::show::Change),(status=501,body=ApiProblem)))]
+#[utoipa::path(put,path="/api/v1/rundown/items/{itemId}/links/{fieldKey}",tag="variables",description="fieldKey is a percent-encoded top-level schema key; decode exactly once as UTF-8. Encode reserved characters, including slash and percent, as %2F and %25. No dotted or JSON-pointer traversal.",params(("itemId"=Uuid,Path),("fieldKey"=String,Path)),request_body=ItemLinkBody,responses((status=200,body=crate::show::Change),(status=400,body=ApiProblem),(status=404,body=ApiProblem),(status=409,body=ApiProblem),(status=422,body=ApiProblem)))]
 pub(super) async fn item_link_put(
+    State(s): State<Arc<ApiState>>,
+    Path((item, key)): Path<(Uuid, String)>,
     b: Result<Bytes, BytesRejection>,
 ) -> ApiResult<Json<crate::show::Change>> {
-    let _: ItemLinkBody = parse(&body(b)?)?;
-    Err(ApiProblem::new(
-        StatusCode::NOT_IMPLEMENTED,
-        wording::LINKS_PENDING,
+    let p: ItemLinkBody = parse(&body(b)?)?;
+    Ok(Json(
+        playout(&s)?
+            .item_link_put(item, &key, p.variable_id, p.format)
+            .await?,
     ))
 }
-#[utoipa::path(delete,path="/api/v1/rundown/items/{itemId}/links/{fieldKey}",tag="variables",description="Not implemented until linked fields (S1-links). fieldKey is a percent-encoded top-level schema key, decoded exactly once as UTF-8; encode slash as %2F and percent as %25. No dotted or JSON-pointer traversal. Unlink keeps the resolved value typed.",params(("itemId"=Uuid,Path),("fieldKey"=String,Path)),responses((status=200,body=crate::show::Change),(status=501,body=ApiProblem)))]
-pub(super) async fn item_link_delete() -> ApiResult<Json<crate::show::Change>> {
-    Err(ApiProblem::new(
-        StatusCode::NOT_IMPLEMENTED,
-        wording::LINKS_PENDING,
-    ))
+#[utoipa::path(delete,path="/api/v1/rundown/items/{itemId}/links/{fieldKey}",tag="variables",description="fieldKey is a percent-encoded top-level schema key, decoded exactly once as UTF-8; encode slash as %2F and percent as %25. No dotted or JSON-pointer traversal. Unlink keeps the resolved value typed.",params(("itemId"=Uuid,Path),("fieldKey"=String,Path)),responses((status=200,body=crate::show::Change),(status=404,body=ApiProblem),(status=409,body=ApiProblem)))]
+pub(super) async fn item_link_delete(
+    State(s): State<Arc<ApiState>>,
+    Path((item, key)): Path<(Uuid, String)>,
+) -> ApiResult<Json<crate::show::Change>> {
+    Ok(Json(playout(&s)?.item_link_delete(item, &key).await?))
 }
-#[utoipa::path(put,path="/api/v1/rundown/items/{itemId}/hidden-actions",tag="variables",description="Not implemented until linked fields (S1-links)",params(("itemId"=Uuid,Path)),request_body=HiddenActionsBody,responses((status=200,body=crate::show::Change),(status=501,body=ApiProblem)))]
+#[utoipa::path(put,path="/api/v1/rundown/items/{itemId}/hidden-actions",tag="variables",params(("itemId"=Uuid,Path)),request_body=HiddenActionsBody,responses((status=200,body=crate::show::Change),(status=400,body=ApiProblem),(status=404,body=ApiProblem),(status=409,body=ApiProblem),(status=422,body=ApiProblem)))]
 pub(super) async fn item_hidden_actions(
+    State(s): State<Arc<ApiState>>,
+    Path(item): Path<Uuid>,
     b: Result<Bytes, BytesRejection>,
 ) -> ApiResult<Json<crate::show::Change>> {
-    let _: HiddenActionsBody = parse(&body(b)?)?;
-    Err(ApiProblem::new(
-        StatusCode::NOT_IMPLEMENTED,
-        wording::LINKS_PENDING,
+    let p: HiddenActionsBody = parse(&body(b)?)?;
+    Ok(Json(
+        playout(&s)?.item_hidden_actions(item, p.action_ids).await?,
     ))
 }
