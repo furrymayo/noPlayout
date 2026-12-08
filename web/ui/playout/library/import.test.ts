@@ -152,22 +152,39 @@ describe('OGraf import', () => {
     expect(addedAs).not.toHaveBeenCalled(); expect(ui.toasts).toEqual([]);
   });
 
-  it('also bounds a stalled library refresh after the upload answers', async () => {
-    vi.useFakeTimers(); configureImport({ uploadBaseMs: 10 });
-    let signal: AbortSignal | null | undefined;
+  it.each([undefined, 25])('keeps a successful import successful when the library refresh never answers (bound %s)', async (overrideMs) => {
+    vi.useFakeTimers(); configureImport({ uploadBaseMs: 10, refreshTimeoutMs: overrideMs });
+    const ms = overrideMs ?? 10_000;
+    let uploadSignal: AbortSignal | null | undefined;
+    let listSignal: AbortSignal | null | undefined;
+    // Ignore abort too: the refresh must bound the UI even if fetch never settles.
     const fetch = vi.fn((url: string | URL | Request, opts?: RequestInit) => {
-      if (String(url).endsWith('/import')) return Promise.resolve(json(importedBody));
-      signal = opts?.signal;
-      return new Promise<Response>((_, reject) => {
-        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
-      });
+      if (String(url).endsWith('/import')) {
+        uploadSignal = opts?.signal;
+        return Promise.resolve(json(importedBody));
+      }
+      listSignal = opts?.signal;
+      return new Promise<Response>(() => {});
     });
     configureApi({ origin: () => 'http://localhost', fetch });
-    const pending = runImport(new File([], 'empty.zip'));
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    await vi.advanceTimersByTimeAsync(10);
-    expect(await pending).toBeNull(); expect(signal?.aborted).toBe(true);
-    expect(ui.toasts).toEqual([]); expect(vi.getTimerCount()).toBe(0);
+    const file = new File([], 'empty.zip');
+    const pending = runImport(file);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const busyId = ui.toasts[0]!.id;
+    await vi.advanceTimersByTimeAsync(ms - 1);
+    expect(ui.toasts.map(t => t.text)).toEqual([W.IMPORTING(file.name)]);
+    expect(importInProgress()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    // Check visible success before awaiting, so an unbounded refresh fails rather than hangs.
+    expect(ui.toasts.map(t => t.text)).toEqual([W.IMPORTED(importedBody.name)]);
+    expect(await pending).toEqual({ imported: importedBody });
+    expect(ui.dialogs).toEqual([]);
+    expect(ui.toasts.some(t => t.id === busyId)).toBe(false);
+    expect(importInProgress()).toBe(false);
+    expect(listSignal?.aborted).toBe(true);
+    expect(uploadSignal?.aborted).toBe(false);
+    resetUi(); expect(vi.getTimerCount()).toBe(0);
   });
 
   it('uses the engine-silent cause when the engine is stopped', async () => {

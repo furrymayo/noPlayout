@@ -183,6 +183,64 @@ async fn import_logs_disconnected_body_mid_field_as_upload_failure() {
 }
 
 #[tokio::test]
+async fn import_logs_cancelled_handler_after_partial_upload() {
+    use futures_util::StreamExt;
+    let h = HttpRig::with_library().await;
+    let (ct, body) = multipart("pending.zip", &vec![b'z'; 64 * 1024]);
+    let field_start = body.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let received = 16 * 1024;
+    let chunks = [
+        Ok::<_, std::io::Error>(Bytes::copy_from_slice(&body[..field_start])),
+        Ok(Bytes::copy_from_slice(
+            &body[field_start..field_start + received],
+        )),
+    ];
+    let stream = futures_util::stream::iter(chunks).chain(futures_util::stream::pending());
+    let request = axum::http::Request::builder()
+        .header("content-type", ct)
+        .body(Body::from_stream(stream))
+        .unwrap();
+    let multipart = Multipart::from_request(request, &()).await.unwrap();
+    let log = ImportLog::default();
+    let mut handler = Box::pin(
+        api_v1::library_import(State(h.state.clone()), multipart).with_subscriber(log.dispatch()),
+    );
+    let root = h.rig.dir.join("library");
+    let written = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if std::fs::read_dir(&root)
+                .unwrap()
+                .filter_map(Result::ok)
+                .any(|e| {
+                    e.file_name().to_string_lossy().starts_with(".upload-")
+                        && e.metadata().is_ok_and(|m| m.len() == received as u64)
+                })
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    });
+    tokio::select! {
+        result = &mut handler => panic!("pending upload unexpectedly answered: {result:?}"),
+        result = written => result.expect("handler writes partial file before cancellation"),
+    }
+    // Drop outside the poll/subscriber scope, as a connection task can do on disconnect.
+    drop(handler);
+    let lines = log.lines();
+    assert_lifecycle(&lines, "import failed", received);
+    assert!(
+        lines[1].contains("WARN") && lines[1].contains("stage=\"upload\""),
+        "{lines:?}"
+    );
+    assert!(
+        lines[1].contains("reason=request cancelled before an answer (client gone)"),
+        "{lines:?}"
+    );
+    assert!(!lines[1].contains("may still complete"), "{lines:?}");
+}
+
+#[tokio::test]
 async fn import_logs_missing_file_and_unavailable_library_early_returns() {
     let h = HttpRig::with_library().await;
     let (ct, body) = multipart("empty.zip", b"");

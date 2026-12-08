@@ -8,7 +8,7 @@ import { dismissToast, openDialog, toast } from '../../lib/ui.svelte.ts';
 import { shell as S } from '../../wording/shell.ts';
 import { errors as E } from '../../wording/errors.ts';
 import { playout as W } from '../../wording/playout.ts';
-import { importPackage } from './library.svelte.ts';
+import { importPackage, loadLibrary } from './library.svelte.ts';
 
 /** A new pick also cleans up webviews that never emit the native `cancel` event. */
 const pendingPicks = new WeakMap<Document, () => void>();
@@ -44,8 +44,10 @@ export interface ImportOutcome {
 /** Import one package at a time, including the read probe and optional rundown add. */
 let busy = false;
 const READ_TIMEOUT_MS = 10_000;
+const REFRESH_TIMEOUT_MS = 10_000;
 const UPLOAD_BASE_MS = 60_000;
 let readTimeoutMs = READ_TIMEOUT_MS;
+let refreshTimeoutMs = REFRESH_TIMEOUT_MS;
 let uploadBaseMs = UPLOAD_BASE_MS;
 const UNREADABLE = Symbol('unreadable');
 const TIMED_OUT = Symbol('timedOut');
@@ -54,9 +56,10 @@ const TIMED_OUT = Symbol('timedOut');
 export function importInProgress(): boolean { return busy; }
 
 /** Test seam only, not an operator setting. */
-export function configureImport(opts: { readTimeoutMs?: number; uploadBaseMs?: number }): void {
+export function configureImport(opts: { readTimeoutMs?: number; uploadBaseMs?: number; refreshTimeoutMs?: number }): void {
   readTimeoutMs = opts.readTimeoutMs ?? READ_TIMEOUT_MS;
   uploadBaseMs = opts.uploadBaseMs ?? UPLOAD_BASE_MS;
+  refreshTimeoutMs = opts.refreshTimeoutMs ?? REFRESH_TIMEOUT_MS;
 }
 
 /** 60 s plus 1 s per started 8 MiB (124 s at the engine's 512 MiB limit). */
@@ -78,6 +81,22 @@ async function ensureReadable(file: File): Promise<void> {
   }
 }
 
+/** A successful POST stays successful even if the best-effort list refresh stalls. */
+async function refreshLibrary(): Promise<void> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      loadLibrary(controller.signal),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => { resolve(); controller.abort(); }, refreshTimeoutMs);
+      }),
+    ]).catch(() => {});
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Import one package; shows the busy/success toast or a cause-specific error dialog. */
 export async function runImport(file: File, opts: { addedAs?: (r: ImportResponse) => Promise<number | null> } = {}): Promise<ImportOutcome | null> {
   if (busy) return null;
@@ -90,12 +109,13 @@ export async function runImport(file: File, opts: { addedAs?: (r: ImportResponse
     await ensureReadable(file);
     const controller = new AbortController();
     // The race bounds our UI even if a webview fails to settle fetch on abort. Abort still
-    // cancels the real request (including response-body reading and the library refresh).
+    // cancels the POST (including response-body reading), never the later list refresh.
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => { reject(TIMED_OUT); controller.abort(); }, deadlineMs);
     });
     const imported = await Promise.race([importPackage(file, controller.signal), deadline]);
     clearTimeout(timer);
+    await refreshLibrary();
     const takeId = opts.addedAs ? await opts.addedAs(imported) : null;
     toast(takeId !== null ? W.IMPORTED_ADDED(imported.name, takeId) : W.IMPORTED(imported.name));
     return { imported };

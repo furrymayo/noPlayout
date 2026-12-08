@@ -139,7 +139,6 @@ export async function importPackage(file: File, signal?: AbortSignal): Promise<I
   const form = new FormData();
   form.append('file', file, file.name);
   const r = await call<ImportResponse>('libraryImport', { body: form, signal });
-  await loadLibrary(signal).catch(() => {});
   return r.body;
 }
 

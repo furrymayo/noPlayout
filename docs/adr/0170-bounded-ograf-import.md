@@ -47,9 +47,13 @@ trees were checked before choosing the free number 0170. This is not a new produ
    On our deadline, abort the controller and report `timedOut`, including when the
    HTTP client rethrows a raw abort error. Race the request against the deadline too,
    so a webview that does not settle fetch after abort cannot keep the UI busy forever.
-   The existing awaited library refresh shares this signal/deadline: a stalled refresh
-   must not introduce a second unbounded wait after the POST. Test-only overrides set
-   the read deadline and upload base; they are not persisted operator settings.
+   Once the POST returns OK, clear the upload deadline before refreshing the library.
+   The best-effort refresh has its own AbortController and 10,000 ms bound, raced as
+   well as aborted so an unresponsive fetch cannot retain the busy UI. Ignore refresh
+   failure/timeout, then continue the optional rundown add and existing success toast:
+   a slow list request cannot turn a published import into an upload-timeout dialog.
+   Test-only overrides set the read deadline, upload base and refresh bound; they are
+   not persisted operator settings.
 4. Use cause-specific dialogs, each with the existing single Close button:
    - Engine refusal (`ApiError`, e.g. 422/413): retain `IMPORT_FAILED_TITLE` and the
      engine's title/detail verbatim, exactly as before.
@@ -72,6 +76,13 @@ trees were checked before choosing the free number 0170. This is not a new produ
    publication and graphic-id lookup. Only the first `file` field counts as package bytes;
    count chunks before writing, and continue draining ignored fields as before. A mid-field
    disconnect is a multipart failure at the upload stage, not a package-validation failure.
+   A progress guard created at `import started` logs one warn `import failed` if the
+   handler future is dropped before an answer, using its latest stage, bytes and elapsed
+   ms with `reason="request cancelled before an answer (client gone)"`. At stage `import`,
+   append `"; the package import may still complete"` because the blocking import cannot
+   be cancelled. The outer handler disarms the guard after logging a normal outcome,
+   avoiding duplicate terminal lines. The guard retains the request's tracing dispatch
+   so cancellation outside the future's poll scope still reaches the same subscriber.
 6. Keep diagnostic reasons separate from public problem bodies. Before logging a failure,
    pass the reason through `diagnostics::redact_text(&reason, &[], home)`. Reuse the bundle's
    HOME/USERPROFILE discovery through one shared helper, also used by Health. Never add
@@ -85,13 +96,20 @@ scoped to the handler future rather than a process-global subscriber. They asser
 and one terminal line, levels, exact package size, duration, successful identity/name,
 invalid ZIP at the import stage, a mid-field connection error after a verified partial
 write at the upload stage, early missing-file/library returns, and fake-home redaction.
+A cancellation regression streams a partial multipart file then stays pending forever;
+after verifying the partial write, it drops the handler outside its subscriber scope and
+asserts exactly one cancelled upload warning with the partial byte count. This test was
+observed RED (only the start line) before the guard was added.
 The existing socket-abort staged-file cleanup regression remains unchanged.
 
 Web tests cover a never-answering fetch with its actual signal aborted at the deadline,
 read rejection and a stalled read (including default and overridden bounds), network
 TypeError, engine stopped, retired responses, sticky busy/success toasts, duplicate
-imports, deadline arithmetic, ignored abort with a late response, a stalled library
-refresh, and callback exceptions. A mounted Playout test proves a repeated press does
+imports, deadline arithmetic, ignored abort with a late response, and callback exceptions.
+A stalled library refresh after a successful POST is aborted after its separate 10 s bound
+(or a test override), with success feedback, no dialog and released busy state even when
+fetch ignores abort. The success-after-stalled-refresh regression was observed RED before
+the deadlines were separated. A mounted Playout test proves a repeated press does
 not create another file input while busy and that picking is possible after cleanup.
 The timeout and TypeError regressions were observed RED against the original importer
 before the production change, not simulated with invented output.
@@ -102,8 +120,8 @@ before the production change, not simulated with invented output.
   Aborting the UI request does not cancel the engine's blocking import: the engine may
   finish after the UI has reported a timeout. A later library reload shows the result;
   a late response must not add a rundown item or display a second success toast.
-- The deadline also covers the awaited library refresh, so a stalled refresh after a
-  successful POST can produce a timeout despite publication already having happened.
+- A stalled library refresh can delay success feedback by at most 10 s after a successful
+  POST; it cannot report the already published package as an upload timeout.
 - The app-modal picker can still freeze the window. It is **not covered or fixed here**;
   this work bounds the asynchronous path only after a File is available. The diagnostic
   post-picker success does not establish a cause for the show-mini freeze.
@@ -111,7 +129,8 @@ before the production change, not simulated with invented output.
   A read failure after this probe may still appear as a fetch/network failure.
 - The readability promise may outlive its timer, and an engine import may outlive a
   client abort. Neither can retain the busy toast or trigger a late rundown add.
-- Optional rundown-add behavior is unchanged; the import deadline ends when the upload
-  and awaited library refresh finish, not after an unrelated rundown edit.
+- Optional rundown-add behavior is unchanged; it runs after the bounded best-effort
+  refresh. The upload deadline ends at the POST answer, not after the refresh or an
+  unrelated rundown edit.
 - Picker diagnosis, Usopp's wording review, Caleb's PR approval and any deployment are
   separate follow-ups. There is no picker plugin, auth change or new product decision.

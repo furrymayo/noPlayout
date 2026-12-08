@@ -1035,16 +1035,11 @@ pub async fn library_import(
     State(state): State<Arc<ApiState>>,
     multipart: Multipart,
 ) -> ApiResult<Json<Value>> {
-    let started = std::time::Instant::now();
-    tracing::info!("import started");
-    let mut progress = ImportProgress {
-        stage: "upload",
-        bytes: 0,
-    };
+    let mut progress = ImportProgress::start();
     let result = library_import_inner(&state, multipart, &mut progress).await;
-    let ms = started.elapsed().as_millis() as u64;
+    let ms = progress.started.elapsed().as_millis() as u64;
     let home = crate::diagnostics::home_dir();
-    match result {
+    let answer = match result {
         Ok(response) => {
             let name = crate::diagnostics::redact_text(
                 response.0["name"].as_str().unwrap_or_default(),
@@ -1064,12 +1059,56 @@ pub async fn library_import(
             );
             Err(failure.problem)
         }
-    }
+    };
+    progress.finished = true;
+    answer
 }
 
+/// The handler owns both progress and its cancellation guard. Dropping an in-flight
+/// inner future releases its borrow first, so Drop sees the latest stage/byte count.
 struct ImportProgress {
     stage: &'static str,
     bytes: u64,
+    started: std::time::Instant,
+    finished: bool,
+    dispatch: tracing::Dispatch,
+}
+
+impl ImportProgress {
+    fn start() -> Self {
+        let progress = Self {
+            stage: "upload",
+            bytes: 0,
+            started: std::time::Instant::now(),
+            finished: false,
+            dispatch: tracing::dispatcher::get_default(Clone::clone),
+        };
+        tracing::info!("import started");
+        progress
+    }
+}
+
+impl Drop for ImportProgress {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        let reason = if self.stage == "import" {
+            "request cancelled before an answer (client gone); the package import may still complete"
+        } else {
+            "request cancelled before an answer (client gone)"
+        };
+        // Cancellation can drop the future outside its last poll's subscriber scope.
+        tracing::dispatcher::with_default(&self.dispatch, || {
+            log_import_failure(
+                reason,
+                self.stage,
+                self.bytes,
+                self.started.elapsed().as_millis() as u64,
+                None,
+            );
+        });
+    }
 }
 
 /// Keep diagnostic causes separate from the existing public problem response. All logging
