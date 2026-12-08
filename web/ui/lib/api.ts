@@ -23,7 +23,7 @@ export const startVariable = (remoteName: string) => call<VariableView>('variabl
 export const stopVariable = (remoteName: string) => call<VariableView>('variablesStop', { params: { remoteName } });
 export const resetVariable = (remoteName: string, to = 0) => call<VariableView>('variablesReset', { params: { remoteName }, body: { to } });
 export const resetAllVariables = () => call<VariablesResponse>('variablesResetAll');
-/** Frozen contracts, currently 501 until S1-links. fieldKey is encoded once by routes.ts. */
+/** Linked-field and hidden-action edits (ADR 0174). fieldKey is encoded once by routes.ts. */
 export const putItemLink = (itemId: string, fieldKey: string, body: ItemLinkBody) => call<Change>('itemLinkPut', { params: { itemId, fieldKey }, body });
 export const deleteItemLink = (itemId: string, fieldKey: string) => call<Change>('itemLinkDelete', { params: { itemId, fieldKey } });
 export const putHiddenActions = (itemId: string, body: HiddenActionsBody) => call<Change>('itemHiddenActions', { params: { itemId }, body });

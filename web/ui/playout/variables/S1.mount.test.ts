@@ -249,7 +249,7 @@ it.each([['text','Text',{name:'Text',type:'text',start:'typed',quickValues:[]}],
   seed(); show(DataPanel); document.querySelector<HTMLButtonElement>(`[aria-label="${label} · ⇄ Link…"]`)!.click(); flushSync(); await settle(); click(`＋ New show variable “${label}”`); await settle();
   expect(requests.find(r=>r.path==='/api/v1/variables')?.body).toEqual(expected); expect(requests.at(-1)?.path).toBe(`/api/v1/rundown/items/item/links/${keyName}`);
 });
-it('picker search and incompatible rows, recommended format re-PUT, 501 follows existing error toast', async () => {
+it('picker search and incompatible rows, recommended format re-PUT, a 422 refusal follows the existing error toast', async () => {
   seed([score,clock,wire.variables.variables[2]!]); show(DataPanel); document.querySelector<HTMLButtonElement>('[aria-label="Text · ⇄ Link…"]')!.click(); flushSync(); await settle();
   const incompatible=document.querySelector<HTMLButtonElement>('.picker .list button:disabled')!;
   expect(incompatible.title).toBe("Yes/No can't feed a text field.");
@@ -257,8 +257,8 @@ it('picker search and incompatible rows, recommended format re-PUT, 501 follows 
   const clockButton=[...document.querySelectorAll<HTMLButtonElement>('.picker .list button')].find(b=>b.textContent?.includes('Game clock'))!; clockButton.click(); flushSync();
   expect(document.querySelector<HTMLInputElement>('.picker input[type=radio]:checked')?.value).toBe('mss-tenths');
   click('Link'); await settle(); expect(requests.at(-1)?.body).toEqual({variableId:clock.id});
-  configureApi({fetch:async()=>new Response(JSON.stringify(wire.link501),{status:501,headers:{'content-type':'application/problem+json'}})});
-  document.querySelector<HTMLButtonElement>('[aria-label="Home score · ⇄ Link…"]')!.click(); flushSync(); await settle(); document.querySelector<HTMLButtonElement>('.picker .list button')!.click(); await settle(); expect(ui.toasts.at(-1)?.text).toBe(wire.link501.title);
+  configureApi({fetch:async()=>new Response(JSON.stringify(wire.linkIncompatible422),{status:422,headers:{'content-type':'application/problem+json'}})});
+  document.querySelector<HTMLButtonElement>('[aria-label="Home score · ⇄ Link…"]')!.click(); flushSync(); await settle(); document.querySelector<HTMLButtonElement>('.picker .list button')!.click(); await settle(); expect(ui.toasts.at(-1)?.text).toBe(wire.linkIncompatible422.title);
 });
 it('matching text types link immediately with the default omitted, with keyboard picker selection', async () => {
   const text = wire.variables.variables[1]!;
