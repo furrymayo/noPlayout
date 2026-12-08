@@ -4,7 +4,6 @@ import { resetUi, ui } from '../../lib/ui.svelte.ts';
 import { configureImport, importInProgress, runImport, uploadDeadlineMs } from './import.ts';
 import { resetLibrary } from './library.svelte.ts';
 import { playout as W } from '../../wording/playout.ts';
-import { errors as E } from '../../wording/errors.ts';
 afterEach(() => { resetApi(); resetUi(); resetLibrary(); configureImport({}); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const stoppedTitle = "The import didn't finish";
@@ -195,11 +194,25 @@ describe('OGraf import', () => {
     expect(ui.toasts).toEqual([]);
   });
 
-  it('cleans up the toast and busy flag if the rundown-add callback throws', async () => {
+  it('reports a published import as imported when the rundown-add callback throws', async () => {
     configureApi({ origin: () => 'http://localhost', fetch: async (url) => json(String(url).endsWith('/import') ? importedBody : { graphics: [] }) });
-    expect(await runImport(new File(['zip'], 'graphic.zip'), { addedAs: async () => { throw new Error('unexpected'); } })).toBeNull();
-    expect(ui.dialogs[0]?.body).toEqual([E.ANSWER_NOT_UNDERSTOOD]);
-    expect(ui.toasts).toEqual([]); expect(importInProgress()).toBe(false);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await runImport(new File(['zip'], 'graphic.zip'), { addedAs: async () => { throw new Error('unexpected'); } }))
+      .toEqual({ imported: importedBody });
+    expect(ui.dialogs).toEqual([]);
+    expect(ui.toasts.map(t => t.text)).toEqual([W.IMPORTED(importedBody.name)]);
+    expect(importInProgress()).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+  it('releases the busy toast and flag before a rundown add that never settles', async () => {
+    configureApi({ origin: () => 'http://localhost', fetch: async (url) => json(String(url).endsWith('/import') ? importedBody : { graphics: [] }) });
+    const addedAs = vi.fn(() => new Promise<number | null>(() => {}));
+    const file = new File(['zip'], 'graphic.zip');
+    void runImport(file, { addedAs });
+    await vi.waitFor(() => expect(addedAs).toHaveBeenCalledExactlyOnceWith(importedBody));
+    expect(ui.toasts.map(t => t.text)).not.toContain(W.IMPORTING(file.name));
+    expect(importInProgress()).toBe(false);
+    expect(ui.dialogs).toEqual([]);
   });
   it('uploads a multipart file and shows engine refusal/detail in a dialog', async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ title: "This package can't be imported.", detail: 'The manifest is missing.', kind: 'invalid' }), { status: 422, headers: { 'content-type': 'application/json' } }));

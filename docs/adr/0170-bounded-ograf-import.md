@@ -33,8 +33,10 @@ trees were checked before choosing the free number 0170. This is not a new produ
    press during the read/upload does not open another picker or start another upload.
    Immediately after a file is picked, show sticky `Importing <name>…` using the existing
    toast queue (`ms: 0`). Keep its id and dismiss it, clear timers and release busy state
-   in `finally` on success, refusal, stale response, timeout or exception. Existing
-   success and added-to-rundown toasts stay the same.
+   in `finally` on success, refusal, stale response, timeout or exception. The busy
+   state covers the read probe, upload and bounded refresh only: it ends before the
+   optional rundown add starts, so an add that never settles cannot retain the toast or
+   the guard. Existing success and added-to-rundown toasts stay the same.
 2. Before uploading, read `file.slice(0, 4).arrayBuffer()`, with a 10,000 ms read deadline.
    Rejection or timeout is `unreadable`. This is only a readability probe: do not check
    ZIP magic or duplicate the engine's package validation. The browser may be unable to
@@ -50,8 +52,11 @@ trees were checked before choosing the free number 0170. This is not a new produ
    Once the POST returns OK, clear the upload deadline before refreshing the library.
    The best-effort refresh has its own AbortController and 10,000 ms bound, raced as
    well as aborted so an unresponsive fetch cannot retain the busy UI. Ignore refresh
-   failure/timeout, then continue the optional rundown add and existing success toast:
-   a slow list request cannot turn a published import into an upload-timeout dialog.
+   failure/timeout, release the busy state, then run the optional rundown add and the
+   existing success toast: a slow list request cannot turn a published import into an
+   upload-timeout dialog. The add is best-effort and has no deadline of its own; if it
+   throws, log a console warning and show the plain `Imported <name>` toast (no take
+   number) instead of a failure dialog, because the package is already in the library.
    Test-only overrides set the read deadline, upload base and refresh bound; they are
    not persisted operator settings.
 4. Use cause-specific dialogs, each with the existing single Close button:
@@ -64,7 +69,9 @@ trees were checked before choosing the free number 0170. This is not a new produ
      proposal simply ends with "Try again."
    - `timedOut`: `IMPORT_STOPPED_TITLE`, with the deadline in seconds.
    - `stale`: return null without a dialog, preserving the retired-engine behavior.
-   - Other exceptions: retain the existing `ANSWER_NOT_UNDERSTOOD` fallback.
+   - Other exceptions before the POST answers OK: retain the existing
+     `ANSWER_NOT_UNDERSTOOD` fallback. A rundown-add failure after a successful POST
+     never opens an import dialog (§3).
    New wording is marked `t_f7999da5: proposed, pending Usopp review` and included in
    the wording snapshot; engineering does not accept it on Usopp's behalf.
 5. The engine handler logs exactly one `import started` at info, followed by exactly
@@ -109,7 +116,10 @@ imports, deadline arithmetic, ignored abort with a late response, and callback e
 A stalled library refresh after a successful POST is aborted after its separate 10 s bound
 (or a test override), with success feedback, no dialog and released busy state even when
 fetch ignores abort. The success-after-stalled-refresh regression was observed RED before
-the deadlines were separated. A mounted Playout test proves a repeated press does
+the deadlines were separated. A throwing rundown-add callback yields the `Imported <name>`
+toast with no dialog, and a callback that never settles still leaves no busy toast and
+released busy state; both were observed RED against the importer that ran the add inside
+the busy `try`. A mounted Playout test proves a repeated press does
 not create another file input while busy and that picking is possible after cleanup.
 The timeout and TypeError regressions were observed RED against the original importer
 before the production change, not simulated with invented output.
@@ -129,8 +139,10 @@ before the production change, not simulated with invented output.
   A read failure after this probe may still appear as a fetch/network failure.
 - The readability promise may outlive its timer, and an engine import may outlive a
   client abort. Neither can retain the busy toast or trigger a late rundown add.
-- Optional rundown-add behavior is unchanged; it runs after the bounded best-effort
-  refresh. The upload deadline ends at the POST answer, not after the refresh or an
-  unrelated rundown edit.
+- The optional rundown add runs after the bounded best-effort refresh and outside the
+  busy state. The upload deadline ends at the POST answer, not after the refresh or an
+  unrelated rundown edit. A stalled add delays the success toast but not the next import;
+  a failed add leaves the package in the library without a rundown item, reported as
+  `Imported <name>` plus a console warning (the operator adds it from the picker).
 - Picker diagnosis, Usopp's wording review, Caleb's PR approval and any deployment are
   separate follow-ups. There is no picker plugin, auth change or new product decision.

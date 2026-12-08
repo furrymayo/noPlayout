@@ -41,7 +41,7 @@ export interface ImportOutcome {
   imported: ImportResponse;
 }
 
-/** Import one package at a time, including the read probe and optional rundown add. */
+/** Import one package at a time: read probe, upload and refresh (the rundown add runs after). */
 let busy = false;
 const READ_TIMEOUT_MS = 10_000;
 const REFRESH_TIMEOUT_MS = 10_000;
@@ -104,6 +104,7 @@ export async function runImport(file: File, opts: { addedAs?: (r: ImportResponse
   let busyToast: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadlineMs = uploadDeadlineMs(file.size);
+  let imported: ImportResponse;
   try {
     busyToast = toast(W.IMPORTING(file.name), { ms: 0 });
     await ensureReadable(file);
@@ -113,12 +114,9 @@ export async function runImport(file: File, opts: { addedAs?: (r: ImportResponse
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => { reject(TIMED_OUT); controller.abort(); }, deadlineMs);
     });
-    const imported = await Promise.race([importPackage(file, controller.signal), deadline]);
+    imported = await Promise.race([importPackage(file, controller.signal), deadline]);
     clearTimeout(timer);
     await refreshLibrary();
-    const takeId = opts.addedAs ? await opts.addedAs(imported) : null;
-    toast(takeId !== null ? W.IMPORTED_ADDED(imported.name, takeId) : W.IMPORTED(imported.name));
-    return { imported };
   } catch (e) {
     if (e instanceof ApiError && e.kind === 'stale') return null;
     let title: string = W.IMPORT_FAILED_TITLE;
@@ -144,4 +142,16 @@ export async function runImport(file: File, opts: { addedAs?: (r: ImportResponse
     if (busyToast !== undefined) dismissToast(busyToast);
     busy = false;
   }
+  // The package is published. The rundown add is best-effort and outside the busy state
+  // (ADR 0170): a failed or stalled add can neither report a failed import nor hold the guard.
+  let takeId: number | null = null;
+  if (opts.addedAs) {
+    try {
+      takeId = await opts.addedAs(imported);
+    } catch (e) {
+      console.warn('import: package imported, but adding it to the rundown failed', e);
+    }
+  }
+  toast(takeId !== null ? W.IMPORTED_ADDED(imported.name, takeId) : W.IMPORTED(imported.name));
+  return { imported };
 }
