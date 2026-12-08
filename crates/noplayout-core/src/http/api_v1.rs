@@ -413,10 +413,7 @@ pub(super) fn health_view(state: &ApiState) -> Value {
         .channels
         .as_ref()
         .map(|c| c.preview_policy())
-        .unwrap_or(crate::preview_policy::PreviewPolicy {
-            effective: true,
-            automatic: true,
-        });
+        .unwrap_or_else(|| crate::preview_policy::Policy::default().current());
     view["engine"]["previewMonitorsEffective"] = json!(policy.effective);
     view["engine"]["previewMonitorsAutomatic"] = json!(policy.automatic);
     view["listener"] = state

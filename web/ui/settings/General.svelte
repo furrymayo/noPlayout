@@ -6,8 +6,8 @@
   import { UI_SCALES } from './hotkeys-edit.ts';
   let { doc, onedit }: { doc: Settings; onedit: (doc: Settings) => void } = $props();
   const previews = $derived(doc.ui.previewMonitors === store.settings.document?.ui.previewMonitors
-    ? store.health?.engine.previewMonitorsEffective ?? doc.ui.previewMonitors ?? true
-    : doc.ui.previewMonitors ?? store.health?.engine.previewMonitorsEffective ?? true);
+    ? store.health?.engine.previewMonitorsEffective ?? doc.ui.previewMonitors ?? false
+    : doc.ui.previewMonitors ?? store.health?.engine.previewMonitorsEffective ?? false);
   function ui(patch: Partial<Settings['ui']>) { onedit({ ...doc, ui: { ...doc.ui, ...patch } }); }
 </script>
 <div class="general fields">

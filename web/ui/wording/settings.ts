@@ -55,7 +55,7 @@ export const settings = {
   // General (UI.md §4 table; r3 p.17).
   GENERAL_OPEN_LAST_SHOW: 'Open the last show on start',
   GENERAL_PREVIEW_MONITORS: 'Preview monitors',
-  GENERAL_PREVIEW_MONITORS_HINT_AUTO_OFF: 'Off by default on this computer (8 GB of memory or less) so the program outputs keep their headroom.',
+  GENERAL_PREVIEW_MONITORS_HINT_AUTO_OFF: 'Off by default on every computer for now, so the program outputs keep their headroom.',
   GENERAL_CLOCK_24H: '24-hour clock',
   GENERAL_AFTER_TAKE: 'After TAKE, select the next item',
   GENERAL_NEW_ITEM_TAKE_ID: 'New items get Take ID',

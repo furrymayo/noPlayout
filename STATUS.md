@@ -43,6 +43,16 @@ is never admitted cross-site (ADR 0125 §8, 0136 §5). (R3) the kit's NDI check 
 at the check: `ageMs` + time since the watcher wrote, same 1 s bar; a stopped or hung
 watcher fails. RUN-SHOW-KEYS must be re-run on the new kit; see the kit card for API.
 
+**Preview monitors off by default on every computer (D-058, extends D-056):** automatic
+(`ui.previewMonitors: null`) now resolves to off whatever the RAM; Settings → General still
+turns previews on, and that choice persists. Reason: the standby's preview browser starves the
+on-air renderer on 16 GB / 4-core machines too (Windows CI, same code: 0 FAIL with previews off
+vs 8 and 11 at the old default; t_02fe66b6). RAM is still read at startup, and
+`preview_policy::preview_default` is the one place to restore D-056's > 8 GB rule.
+`TODO(M4)` follow-up: D-056 option A (pause the preview renderer while hidden, cap it near
+10 fps when shown) is what restores previews by default. The 8 GB show Mac is unchanged (it was
+already off); no timing or threshold change.
+
 Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
 controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:
 settings store (`m4/a-settings`), show/rundown model with Take IDs (`m4/b-show`), multi-channel engine

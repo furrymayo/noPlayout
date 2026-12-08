@@ -43,7 +43,8 @@ async fn committed_preview_preference_reaches_manager_and_failed_save_does_not()
         channels: Some(r.manager.clone()),
         ..crate::http::ApiState::default()
     });
-    for value in [Some(false), Some(true), None] {
+    // Ends on the switch turned on, so the failed save below has something to keep.
+    for value in [Some(false), None, Some(true)] {
         let snapshot = handle.snapshot();
         let mut doc = snapshot.document.clone();
         doc.ui.preview_monitors = value;
@@ -52,7 +53,8 @@ async fn committed_preview_preference_reaches_manager_and_failed_save_does_not()
             .await
             .unwrap();
         let policy = r.manager.preview_policy();
-        assert_eq!(policy.effective, value.unwrap_or(true));
+        // D-058: automatic (None) is off on every computer.
+        assert_eq!(policy.effective, value.unwrap_or(false));
         assert_eq!(policy.automatic, value.is_none());
         let axum::Json(health) =
             crate::http::api_v1::health(axum::extract::State(state.clone())).await;
@@ -76,7 +78,7 @@ async fn committed_preview_preference_reaches_manager_and_failed_save_does_not()
             .is_err()
     );
     assert!(r.manager.preview_policy().effective);
-    assert!(r.manager.preview_policy().automatic);
+    assert!(!r.manager.preview_policy().automatic);
     handle.close().await;
     r.stop().await;
 }

@@ -210,3 +210,13 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
 - Health GET/events expose `engine.previewMonitorsEffective` / `previewMonitorsAutomatic`.
   Settings → General uses the effective checkbox and approved hint; no new dialog.
 - Timing/thresholds and preview rate unchanged; visibility/rate optimisation stays deferred.
+
+## Amendment to §3 (2026-12-08, D-058)
+
+- Automatic (`null`) now resolves to **off on every computer**, whatever the RAM, until the D-056
+  option-A fix (pause while hidden, ~10 fps cap when shown) ships. Explicit `true`/`false`, the
+  General switch, persistence, Health fields and `NOPLAYOUT_PREVIEW=0` are unchanged.
+- RAM is still read once at startup; `preview_policy::preview_default` is the single place to
+  restore the D-056 > 8 GiB rule. Unknown RAM now also means off (logged once).
+- Evidence: Windows CI on the same code, previews off 0 FAIL vs 8 and 11 at the old default
+  (K4 "UI thread stalled", late paints held x4-x6). Timing/thresholds unchanged.

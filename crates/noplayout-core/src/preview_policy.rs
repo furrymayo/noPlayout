@@ -1,8 +1,13 @@
-//! Per-computer preview policy (D-056); never consulted on the frame/timing path.
+//! Per-computer preview policy (D-056, D-058); never consulted on the frame/timing path.
 use tokio::sync::watch;
 
-pub fn preview_default(total_ram_bytes: Option<u64>) -> bool {
-    total_ram_bytes.is_none_or(|n| n > 8 * 1024 * 1024 * 1024)
+/// The automatic (`null`) preview default. D-058: off on every computer until the D-056
+/// option-A fix ships (pause the preview renderer while hidden, ~10 fps cap when shown); the
+/// Settings switch still turns previews on. `TODO(M4)` (STATUS.md, D-058): RAM is still read at
+/// startup and passed in, so restoring D-056's rule (`total_ram_bytes.is_none_or(|n| n > 8 GiB)`)
+/// is a change here only.
+pub fn preview_default(_total_ram_bytes: Option<u64>) -> bool {
+    false
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +43,7 @@ impl Policy {
             (bytes != 0).then_some(bytes)
         });
         if ram.is_none() {
-            tracing::warn!("total memory is unavailable; preview monitors default to on");
+            tracing::warn!("total memory is unavailable; preview monitors default to off");
         }
         Self::new(
             ram,
@@ -74,33 +79,50 @@ impl Default for Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const GIB: u64 = 1024 * 1024 * 1024;
     #[test]
-    fn ram_threshold_and_unknown() {
-        assert!(!preview_default(Some(8 * 1024 * 1024 * 1024)));
-        assert!(!preview_default(Some(8 * 1024 * 1024 * 1024 - 1024 * 1024)));
-        assert!(preview_default(Some(16 * 1024 * 1024 * 1024)));
-        assert!(preview_default(None));
+    fn automatic_is_off_on_every_computer_d058() {
+        assert!(!preview_default(Some(8 * GIB)));
+        assert!(!preview_default(Some(8 * GIB - 1024 * 1024)));
+        assert!(!preview_default(Some(16 * GIB)));
+        assert!(!preview_default(Some(64 * GIB)));
+        assert!(!preview_default(None));
+        for ram in [Some(16 * GIB), None] {
+            assert_eq!(
+                Policy::new(ram, false).current(),
+                PreviewPolicy {
+                    effective: false,
+                    automatic: true
+                },
+                "{ram:?}"
+            );
+        }
     }
     #[test]
     fn explicit_values_automatic_and_force_off() {
-        let policy = Policy::new(Some(8 * 1024 * 1024 * 1024), false);
-        assert_eq!(
-            policy.current(),
-            PreviewPolicy {
-                effective: false,
-                automatic: true
-            }
-        );
-        policy.set(Some(true));
-        assert_eq!(
-            policy.current(),
-            PreviewPolicy {
-                effective: true,
-                automatic: false
-            }
-        );
-        policy.set(None);
-        assert!(!policy.current().effective);
+        for ram in [Some(8 * GIB), Some(16 * GIB), None] {
+            let policy = Policy::new(ram, false);
+            policy.set(Some(true));
+            assert_eq!(
+                policy.current(),
+                PreviewPolicy {
+                    effective: true,
+                    automatic: false
+                },
+                "{ram:?}"
+            );
+            policy.set(Some(false));
+            assert!(!policy.current().effective);
+            policy.set(None);
+            assert_eq!(
+                policy.current(),
+                PreviewPolicy {
+                    effective: false,
+                    automatic: true
+                },
+                "{ram:?}"
+            );
+        }
         let forced = Policy::new(None, true);
         forced.set(Some(true));
         assert!(!forced.current().effective);

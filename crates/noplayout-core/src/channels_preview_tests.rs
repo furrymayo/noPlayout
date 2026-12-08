@@ -50,12 +50,30 @@ async fn preview_switch_closes_and_reopens_only_the_standby_without_restarting_c
             == Some(PreviewState::Ok))
         .await
     );
-    // Switching from explicit-on to automatic-on must not drop source ownership.
+    // D-058: automatic is off on every computer, so explicit-on -> automatic closes the preview.
     r.manager.set_preview_monitors(None);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(r.monitor.preview_state("1"), Some(PreviewState::Ok));
-    r.manager.set_preview_monitors(Some(false));
     assert!(until(10, || r.log().iter().any(|v| v["closePreview"] == true)).await);
+    assert!(
+        until(10, || r.monitor.preview_state("1")
+            == Some(PreviewState::UnavailableOff))
+        .await
+    );
+    r.manager.set_preview_monitors(Some(true));
+    assert!(
+        until(10, || r.monitor.preview_state("1")
+            == Some(PreviewState::Ok))
+        .await
+    );
+    r.manager.set_preview_monitors(Some(false));
+    assert!(
+        until(10, || r
+            .log()
+            .iter()
+            .filter(|v| v["closePreview"] == true)
+            .count()
+            >= 2)
+        .await
+    );
     assert_eq!(
         r.monitor.preview_state("1"),
         Some(PreviewState::UnavailableOff)
@@ -84,6 +102,13 @@ async fn preview_switch_closes_and_reopens_only_the_standby_without_restarting_c
         .await
     );
     r.stop().await;
+}
+
+/// A policy with the Settings switch turned on (the automatic default is off, D-058).
+fn previews_on() -> tokio::sync::watch::Receiver<crate::preview_policy::PreviewPolicy> {
+    let policy = crate::preview_policy::Policy::default();
+    policy.set(Some(true));
+    policy.subscribe()
 }
 
 fn renderer_records<'a>(log: &'a [Value], slot: &str) -> Vec<&'a Value> {
@@ -131,6 +156,8 @@ async fn preview_url_reaches_the_standby_only_and_opens_once_its_page_is_synced(
     let _fork = crate::FORK_GUARD.read().await;
     let r = Rig::start();
     fs::write(r.root.join("fake-pages"), "").unwrap();
+    // The Settings switch turned on: the automatic default is off everywhere (D-058).
+    r.manager.set_preview_monitors(Some(true));
     r.manager.add(r.spec("1")).await.unwrap();
     assert!(
         until(15, || r.log().iter().any(|v| v["openPreview"] == true)).await,
@@ -262,6 +289,8 @@ async fn promotion_closes_the_preview_before_role_active_and_the_replacement_reo
     let _fork = crate::FORK_GUARD.read().await;
     let r = Rig::start();
     fs::write(r.root.join("fake-pages"), "").unwrap();
+    // The Settings switch turned on: the automatic default is off everywhere (D-058).
+    r.manager.set_preview_monitors(Some(true));
     r.manager.add(r.spec("1")).await.unwrap();
     assert!(
         until(15, || r.monitor.preview_state("1")
@@ -435,7 +464,7 @@ async fn a_failed_standby_launch_is_reported_failed_until_one_succeeds() {
             renderer_exe: r.root.join("renderer"),
             monitor: None,
             hub: Some(r.monitor.clone()),
-            preview: crate::preview_policy::Policy::default().subscribe(),
+            preview: previews_on(),
         },
         health,
         None,
@@ -499,7 +528,7 @@ async fn no_standby_means_the_preview_is_unavailable_and_health_says_off() {
             renderer_exe: r.root.join("renderer"),
             monitor: None,
             hub: Some(r.monitor.clone()),
-            preview: crate::preview_policy::Policy::default().subscribe(),
+            preview: previews_on(),
         },
         health,
         None,

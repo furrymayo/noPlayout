@@ -64,7 +64,7 @@ export const starting = {
   "engine": {
     "pid": 0,
     "previewMonitorsAutomatic": true,
-    "previewMonitorsEffective": true,
+    "previewMonitorsEffective": false,
     "state": "running",
     "uptime_ms": 0,
     "version": "0.0.1"
@@ -207,7 +207,7 @@ export const listening = {
   "engine": {
     "pid": 0,
     "previewMonitorsAutomatic": true,
-    "previewMonitorsEffective": true,
+    "previewMonitorsEffective": false,
     "state": "running",
     "uptime_ms": 0,
     "version": "0.0.1"
@@ -352,7 +352,7 @@ export const failed = {
   "engine": {
     "pid": 0,
     "previewMonitorsAutomatic": true,
-    "previewMonitorsEffective": true,
+    "previewMonitorsEffective": false,
     "state": "running",
     "uptime_ms": 0,
     "version": "0.0.1"
