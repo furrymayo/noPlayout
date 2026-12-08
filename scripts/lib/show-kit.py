@@ -319,7 +319,9 @@ def main():
         env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(ROOT / "bin/noplayout-engine"),
                    NOPLAYOUT_BIN=str(ROOT / "bin"), NOPLAYOUT_HOST_DIR=str(ROOT / "bin/host"),
                    # The driver copies the engine's WARN/ERROR lines into driver.log on a FAIL.
-                   NOPLAYOUT_SHOW_APP_LOG=str(raw / "app.log"))
+                   NOPLAYOUT_SHOW_APP_LOG=str(raw / "app.log"),
+                   # The app logs what its UI did with each key (driver.log, keyboard runs).
+                   NOPLAYOUT_UI_TRACE="1")
         api = None
         engine_pid = None
         app = None

@@ -11,7 +11,9 @@ use engine::{BackgroundStartup, EngineState, EngineStatus, Mode, pending, stop};
 use engine::{Engine, parse_holder};
 use noplayout_core::client;
 #[cfg(test)]
-use shell::{external_url_allowed_at, reveal_target, usable_addresses, window_route};
+use shell::{
+    external_url_allowed_at, reveal_target, ui_trace_line, usable_addresses, window_route,
+};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::RunEvent;
@@ -92,7 +94,9 @@ fn main() {
             shell::open_external,
             shell::reveal_path,
             shell::copy_text,
-            shell::open_window
+            shell::open_window,
+            shell::ui_trace_enabled,
+            shell::ui_trace
         ])
         .build(tauri::generate_context!())
         .expect("the noPlayout window could not be created");

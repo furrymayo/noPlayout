@@ -81,6 +81,64 @@ def diagnose(line):
         print("show_keys: " + line, file=sys.stderr, flush=True)
 
 
+# The app's own trace of what its UI did with each key (NOPLAYOUT_UI_TRACE=1, lines
+# "noplayout-ui: …" in the app log). Read incrementally; the last TAKE line is the key's state.
+UI_LOG = {"offset": 0, "take": None}
+
+
+def ui_lines():
+    path = os.environ.get("NOPLAYOUT_SHOW_APP_LOG")
+    if DRY or not path or not Path(path).exists():
+        return []
+    with open(path, "rb") as f:
+        f.seek(UI_LOG["offset"])
+        data = f.read()
+    end = data.rfind(b"\n") + 1
+    UI_LOG["offset"] += end
+    lines = [x.split("noplayout-ui: ", 1)[1] for x in data[:end].decode("utf-8", "replace").splitlines()
+             if "noplayout-ui: " in x]
+    for line in lines:
+        diagnose("app UI: " + line)
+        if " TAKE enabled" in line or " TAKE disabled" in line:
+            UI_LOG["take"] = line
+    return lines
+
+
+def wait_cue_shown(number, timeout=3):
+    """An operator presses TAKE once the app shows the cue: wait for the UI's own answer.
+
+    Mini keys runs 2026-12-07: the engine had the cue, yet Space took nothing. Pressing TAKE
+    only after the app shows the cue as ready separates "the app did not show it" from
+    "TAKE did nothing" in the FAIL line.
+    """
+    if DRY or not os.environ.get("NOPLAYOUT_SHOW_APP_LOG"):
+        return
+    start = time.monotonic()
+    seen, answer = [], None
+    while time.monotonic() - start < timeout:
+        for line in ui_lines():
+            seen.append(line)
+            if f" cue {number}: " in line:
+                answer = line.split(f" cue {number}: ", 1)[1]
+        take = UI_LOG["take"] or ""
+        # The TAKE key's sub-line is "Cued · <Take ID> <name>" (wording/playout.ts).
+        if answer and answer.startswith("ok") and f" TAKE enabled: Cued · {number} " in take:
+            diagnose(f"app UI shows cue {number} ready after {(time.monotonic() - start) * 1000:.0f} ms")
+            return
+        time.sleep(.05)
+    if not seen and UI_LOG["take"] is None:
+        # No trace at all (an app without the trace command): keep the old behaviour.
+        diagnose("no app UI trace lines; pressing TAKE without the UI check")
+        return
+    if answer is None:
+        why = "the app's UI logged no cue for it" + ("" if seen else " and no keys")
+    elif not answer.startswith("ok"):
+        why = f"the app's cue answer was {answer}"
+    else:
+        why = f"the TAKE key still shows: {(UI_LOG['take'] or 'nothing').split(' ms ', 1)[-1]}"
+    raise OperatorFailure(f"The app did not show cue {number} ready to take within {timeout} s ({why}).")
+
+
 def wait_for_window(timeout=30):
     """Before step 1: the owned app must be visible to System Events, have a window and be in front."""
     if DRY:
@@ -193,11 +251,14 @@ def execute(operation):
         # Transport digits resolve globally unless a text field is focused.
         if not DRY and focused().startswith(("AXTextField|", "AXTextArea|", "AXComboBox|")):
             leave_field()
+        ui_lines()  # Skip what the UI logged before these keys.
         for digit in str(args[0]):
             key(text=digit)
         key(36)
+        wait_cue_shown(args[0])
     elif op == "take":
         key(49)
+        ui_lines()
     elif op == "next-step":
         key(124)
     elif op == "out":

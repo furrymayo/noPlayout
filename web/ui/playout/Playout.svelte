@@ -15,6 +15,7 @@
   import { channelIds, channelName, store } from '../lib/store.svelte.ts';
   import type { ChannelId, GraphicEntry, ItemId, RenumberScope, RestoreOffer, RestoreResponse, RundownItem } from '../lib/types.ts';
   import { toast } from '../lib/ui.svelte.ts';
+  import { uiTrace } from '../lib/ui-trace.ts';
   import { errors as E } from '../wording/errors.ts';
   import { playout as W } from '../wording/playout.ts';
   import { data as DW } from '../wording/data.ts';
@@ -92,6 +93,15 @@
     }),
   );
   const slot = $derived<PlayoutSlot>({ channel: view.channel, selectedId });
+  // Kit diagnostics: what the TAKE key shows, once per change (lib/ui-trace.ts).
+  let takeShown = '';
+  $effect(() => {
+    const line = `TAKE ${model.take.disabled ? 'disabled' : 'enabled'}: ${model.take.sub}`;
+    if (line !== takeShown) {
+      takeShown = line;
+      uiTrace(line);
+    }
+  });
 
   let zone = $state<entry.EntryState>(entry.initial());
   // A request acknowledgement is not tally: show “cued” only once both have arrived.
@@ -236,6 +246,7 @@
     const match = lookup(n);
     cancelPendingCue();
     if (!match) {
+      uiTrace(`cue ${n}: no item with that Take ID`);
       zone = entry.unknownNumber(n);
       return;
     }
@@ -245,8 +256,10 @@
     let answer!: (outcome: act.TakeIdOutcome) => void;
     pendingCue = { number: n, itemId: match.itemId, accepted: false, answer: new Promise((resolve) => { answer = resolve; }) };
     const cue = pendingCue;
+    const sent = performance.now();
     await act.sendTransport(async (dispatched) => {
       const outcome = take ? await act.takeIdTake(n, dispatched) : await act.takeIdCue(n, dispatched);
+      uiTrace(`${take ? 'cue+take' : 'cue'} ${n}: ${outcome} after ${Math.round(performance.now() - sent)} ms`);
       answer(outcome);
       // Retiring the entry display must not erase a TAKE already pressed before OUT/cue.
       cue.accepted = outcome === 'ok' && !take;
@@ -265,6 +278,7 @@
 
   function requestTake(action: 'take' | 'takeAndAdvance') {
     if (pendingCue && !pendingCue.accepted) {
+      uiTrace(`${action}: waiting for the cue of ${pendingCue.number} to be answered`);
       // One slot shared by keys and buttons, reserved in press order on the chain.
       if (queuedTake) { queuedTake.action = action; return; }
       const cue = pendingCue;
@@ -284,6 +298,7 @@
   }
 
   function takeExpired() {
+    uiTrace('take: not sent (expired before it could be sent)');
     toast(E.TAKE_NOT_SENT, { tone: 'warn' });
   }
 
@@ -305,7 +320,10 @@
     const failed = await flushSelectedData(selectedId);
     if (!current() || generation !== store.generation || showId !== store.document?.id) return;
     if (failed) toast(DW.PENDING(failed), { tone: 'warn' });
-    return action === 'take' ? act.take(onDispatched) : act.takeAndAdvance(onDispatched);
+    uiTrace(`${action}: sending`);
+    const r = await (action === 'take' ? act.take(onDispatched) : act.takeAndAdvance(onDispatched));
+    uiTrace(`${action}: ${r ? 'answered' : 'failed'}`);
+    return r;
   }
 
   function selectNeighbour(direction: 'up' | 'down') {
@@ -356,13 +374,14 @@
       case 'takeAndAdvance': {
         const r = entry.space(zone);
         zone = r.state;
-        if (r.effect.kind !== 'take') return;
-        if (pendingCue && !pendingCue.accepted) { requestTake(resolved.action); return; }
-        if (resolved.action === 'take') {
-          if (!model.take.disabled) requestTake('take');
-        } else if (!model.takeAndAdvance.disabled) {
-          requestTake('takeAndAdvance');
+        if (r.effect.kind !== 'take') {
+          uiTrace(`${resolved.action}: ignored (Take ID entry ${zone.status})`);
+          return;
         }
+        if (pendingCue && !pendingCue.accepted) { requestTake(resolved.action); return; }
+        const key = resolved.action === 'take' ? model.take : model.takeAndAdvance;
+        if (key.disabled) uiTrace(`${resolved.action}: not sent (the key is disabled: ${key.sub})`);
+        else requestTake(resolved.action);
         return;
       }
       case 'out': {

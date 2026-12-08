@@ -211,3 +211,13 @@ fn engine_status_keeps_token_in_ipc_and_refreshes_after_rotation() {
     );
     std::fs::remove_dir_all(data).unwrap();
 }
+
+#[test]
+fn ui_trace_lines_are_one_bounded_printable_line() {
+    assert_eq!(
+        ui_trace_line("key Space: action take"),
+        "key Space: action take"
+    );
+    assert_eq!(ui_trace_line("a\nWARN fake\r\x1b[2Jb"), "aWARN fake[2Jb");
+    assert_eq!(ui_trace_line(&"x".repeat(1000)).chars().count(), 300);
+}

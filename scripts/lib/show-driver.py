@@ -777,7 +777,8 @@ def app_log_excerpt(path=None, limit=40):
         lines = Path(path).read_text(errors="replace").splitlines()
     except OSError:
         return []
-    keep = [x for x in lines if (" WARN " in x or " ERROR " in x) and "noplayout_core::" in x]
+    keep = [x for x in lines if ((" WARN " in x or " ERROR " in x) and "noplayout_core::" in x)
+            or x.startswith("noplayout-ui: ")]
     return keep[-limit:]
 
 

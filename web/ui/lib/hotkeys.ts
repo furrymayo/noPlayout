@@ -162,6 +162,16 @@ export function isReserved(chord: string): boolean {
 export interface InstallOptions extends ResolveOptions {
   context: () => KeyContext;
   onKey: (resolved: Resolved, event: KeyboardEvent) => void;
+  /** Kit diagnostics (`lib/ui-trace.ts`): one line per key the window receives. */
+  trace?: (line: string) => void;
+}
+
+function describe(r: Resolved | null): string {
+  if (!r) return 'no transport key';
+  if (r.kind === 'action') return `action ${r.action}`;
+  if (r.kind === 'digit') return `digit ${r.digit}`;
+  if (r.kind === 'takeIdKey') return `Take ID key ${r.binding.takeId}`;
+  return r.kind;
 }
 
 /** Only text-entry controls pause Playout hotkeys (D3). */
@@ -204,8 +214,18 @@ export function install(target: Window | Document, opts: InstallOptions): () => 
     const e = ev as KeyboardEvent;
     if (e.repeat || e.defaultPrevented) return;
     const context = opts.context();
-    if (inlineDialogKey(e, context)) return;
+    if (inlineDialogKey(e, context)) {
+      opts.trace?.(`key ${e.code}: inline dialog key`);
+      return;
+    }
     const resolved = resolve(chordOf(e), context, opts);
+    if (opts.trace && chordOf(e)) {
+      const target = (e.target as Element | null)?.tagName ?? 'none';
+      const where = [`screen ${context.screen}`, `target ${target}`];
+      if (context.fieldFocused) where.push('field focused');
+      if (context.dialogOpen) where.push('dialog open');
+      opts.trace(`key ${chordOf(e)}: ${describe(resolved)} (${where.join(', ')})`);
+    }
     if (!resolved) return;
     e.preventDefault();
     e.stopPropagation();

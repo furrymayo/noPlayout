@@ -200,6 +200,27 @@ pub(super) async fn copy_text(text: String) -> Result<(), String> {
 pub(super) fn window_route(route: &str) -> Option<&'static str> {
     (route == "/health").then_some("index.html#/health?window=1")
 }
+
+/// Kit diagnostics (web/ui/lib/ui-trace.ts): the show kit starts the app with
+/// NOPLAYOUT_UI_TRACE=1 so a keyboard-run FAIL shows what the UI did with each key.
+fn ui_trace_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NOPLAYOUT_UI_TRACE").is_ok_and(|v| v == "1"))
+}
+/// One printable line, bounded; the webview cannot write anything else into the log.
+pub(super) fn ui_trace_line(line: &str) -> String {
+    line.chars().filter(|c| !c.is_control()).take(300).collect()
+}
+#[tauri::command]
+pub(super) fn ui_trace_enabled() -> bool {
+    ui_trace_on()
+}
+#[tauri::command]
+pub(super) fn ui_trace(line: String) {
+    if ui_trace_on() {
+        eprintln!("noplayout-ui: {}", ui_trace_line(&line));
+    }
+}
 #[tauri::command]
 pub(super) async fn open_window(route: String, app: tauri::AppHandle) -> Result<(), String> {
     let route = window_route(&route).ok_or(wording::WINDOW_REFUSED)?;
