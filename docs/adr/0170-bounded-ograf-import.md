@@ -1,0 +1,117 @@
+# 0170. Bounded OGraf import with cause-specific feedback
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-08
+- **Deciders:** franky, card t_f7999da5
+- **Related:** ADR 0060 (package library), ADR 0125 (API and diagnostics), ADR 0129 (HTTP client), ADR 0131 (toast/dialog queues and wording)
+
+## Context
+
+On the show mini (kit m1-506, a31aa0b), choosing an OGraf ZIP from a shared system
+folder froze the app window. Copying the same packages to Downloads let the operator
+import them. The root cause is **not established**. The parent card's diagnostic
+system WKWebView, with the picker answered programmatically and the same engine,
+read and uploaded the shared-folder packages and a Downloads package in about 30 ms.
+That establishes that the post-picker path works for those files, not that the real
+picker or the other-owner case works. No live operator profile was changed for this build.
+
+The upload previously had no deadline or busy feedback. All request failures appeared
+under "This package can't be used", even a silent engine; an unreadable File could
+be misreported as a network error. The engine logged refusals but not start, completion,
+received size or elapsed time. A stalled request could therefore wait silently forever.
+
+The hidden file input is unchanged. In wry 0.57.4 its macOS picker runs through the
+app-modal `NSOpenPanel.runModal()`. A picker decision and further diagnosis remain pending.
+
+ADRs 0143–0169 are reserved by the parallel M5 contracts card. All fetched remote ADR
+trees were checked before choosing the free number 0170. This is not a new product D-number.
+
+## Decision
+
+1. Permit one import at a time per UI module. `runImport` reserves the busy flag before
+   its first await; Playout checks that flag **before** calling `pickZip`. A repeated
+   press during the read/upload does not open another picker or start another upload.
+   Immediately after a file is picked, show sticky `Importing <name>…` using the existing
+   toast queue (`ms: 0`). Keep its id and dismiss it, clear timers and release busy state
+   in `finally` on success, refusal, stale response, timeout or exception. Existing
+   success and added-to-rundown toasts stay the same.
+2. Before uploading, read `file.slice(0, 4).arrayBuffer()`, with a 10,000 ms read deadline.
+   Rejection or timeout is `unreadable`. This is only a readability probe: do not check
+   ZIP magic or duplicate the engine's package validation. The browser may be unable to
+   cancel a stuck read; ignore its late completion without starting an upload.
+3. Pass an `AbortSignal` through `importPackage` to `call('libraryImport', {body, signal})`.
+   The upload deadline is `60,000 + 1,000 × ceil(file.size / (8 × 1024 × 1024))` ms:
+   60 s for an empty file, 61 s through 8 MiB, 62 s for 8 MiB + 1 byte, and 124 s at
+   the engine's 512 MiB compressed-size limit. The base allows engine validation/import;
+   the size allowance gives large local packages more time without an unbounded wait.
+   On our deadline, abort the controller and report `timedOut`, including when the
+   HTTP client rethrows a raw abort error. Race the request against the deadline too,
+   so a webview that does not settle fetch after abort cannot keep the UI busy forever.
+   The existing awaited library refresh shares this signal/deadline: a stalled refresh
+   must not introduce a second unbounded wait after the POST. Test-only overrides set
+   the read deadline and upload base; they are not persisted operator settings.
+4. Use cause-specific dialogs, each with the existing single Close button:
+   - Engine refusal (`ApiError`, e.g. 422/413): retain `IMPORT_FAILED_TITLE` and the
+     engine's title/detail verbatim, exactly as before.
+   - `unreadable`: `IMPORT_STOPPED_TITLE`, with the file name and advice to copy it to
+     a folder the operator owns, such as Downloads.
+   - `unreachable` / `stopped`: `IMPORT_STOPPED_TITLE`, with the engine-not-answering
+     message. Shell wording does not call engine state an "engine light", so this
+     proposal simply ends with "Try again."
+   - `timedOut`: `IMPORT_STOPPED_TITLE`, with the deadline in seconds.
+   - `stale`: return null without a dialog, preserving the retired-engine behavior.
+   - Other exceptions: retain the existing `ANSWER_NOT_UNDERSTOOD` fallback.
+   New wording is marked `t_f7999da5: proposed, pending Usopp review` and included in
+   the wording snapshot; engineering does not accept it on Usopp's behalf.
+5. The engine handler logs exactly one `import started` at info, followed by exactly
+   one terminal line: `import finished` at info (manifest `name`, graphic `id`, package
+   `bytes`, handler `ms`), or `import failed` at warn (`stage=upload|import`, `reason`,
+   package `bytes` received so far, handler `ms`). An inner fallible operation and one
+   outer logging wrapper ensure early `?` returns use the same terminal path. Upload
+   includes multipart parsing, staging and disk writes; import includes ZIP validation,
+   publication and graphic-id lookup. Only the first `file` field counts as package bytes;
+   count chunks before writing, and continue draining ignored fields as before. A mid-field
+   disconnect is a multipart failure at the upload stage, not a package-validation failure.
+6. Keep diagnostic reasons separate from public problem bodies. Before logging a failure,
+   pass the reason through `diagnostics::redact_text(&reason, &[], home)`. Reuse the bundle's
+   HOME/USERPROFILE discovery through one shared helper, also used by Health. Never add
+   staged-file or data-directory fields. Redact the manifest name as well, since it is
+   untrusted text. No new crate or package dependency is needed.
+
+## Verification
+
+Engine capture tests use the shared-writer subscriber pattern from `channels_error_tests`,
+scoped to the handler future rather than a process-global subscriber. They assert one start
+and one terminal line, levels, exact package size, duration, successful identity/name,
+invalid ZIP at the import stage, a mid-field connection error after a verified partial
+write at the upload stage, early missing-file/library returns, and fake-home redaction.
+The existing socket-abort staged-file cleanup regression remains unchanged.
+
+Web tests cover a never-answering fetch with its actual signal aborted at the deadline,
+read rejection and a stalled read (including default and overridden bounds), network
+TypeError, engine stopped, retired responses, sticky busy/success toasts, duplicate
+imports, deadline arithmetic, ignored abort with a late response, a stalled library
+refresh, and callback exceptions. A mounted Playout test proves a repeated press does
+not create another file input while busy and that picking is possible after cleanup.
+The timeout and TypeError regressions were observed RED against the original importer
+before the production change, not simulated with invented output.
+
+## Consequences
+
+- A very slow engine import of a huge package can now be cut off at the deadline.
+  Aborting the UI request does not cancel the engine's blocking import: the engine may
+  finish after the UI has reported a timeout. A later library reload shows the result;
+  a late response must not add a rundown item or display a second success toast.
+- The deadline also covers the awaited library refresh, so a stalled refresh after a
+  successful POST can produce a timeout despite publication already having happened.
+- The app-modal picker can still freeze the window. It is **not covered or fixed here**;
+  this work bounds the asynchronous path only after a File is available. The diagnostic
+  post-picker success does not establish a cause for the show-mini freeze.
+- Reading four bytes does not establish that every later byte of a file is readable.
+  A read failure after this probe may still appear as a fetch/network failure.
+- The readability promise may outlive its timer, and an engine import may outlive a
+  client abort. Neither can retain the busy toast or trigger a late rundown add.
+- Optional rundown-add behavior is unchanged; the import deadline ends when the upload
+  and awaited library refresh finish, not after an unrelated rundown edit.
+- Picker diagnosis, Usopp's wording review, Caleb's PR approval and any deployment are
+  separate follow-ups. There is no picker plugin, auth change or new product decision.
