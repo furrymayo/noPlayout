@@ -8,6 +8,9 @@ use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[path = "links_preset.rs"]
+pub(crate) mod preset;
+
 async fn linked_rig() -> (Rig, Uuid) {
     let graphics = Arc::new(MapGraphics::default());
     graphics.add(

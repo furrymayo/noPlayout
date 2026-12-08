@@ -10,9 +10,72 @@ pub(super) struct Runtime {
     sends: BTreeMap<Uuid, (BTreeSet<String>, Instant)>,
     last_sent: BTreeMap<Uuid, Instant>,
     clocks: BTreeMap<(Uuid, String), (Clock, LinkFormat, Option<i64>)>,
+    incarnations: BTreeMap<String, u64>,
 }
 
 impl Actor {
+    pub(super) fn sync_link_incarnations(&mut self) {
+        self.links
+            .incarnations
+            .retain(|ch, _| self.layers.contains_key(ch));
+        let mut recovered = vec![];
+        for (channel, view) in &self.layers {
+            if let Some(inc) = view.active_incarnation
+                && self
+                    .links
+                    .incarnations
+                    .insert(channel.clone(), inc)
+                    .is_some_and(|old| old != inc)
+            {
+                recovered.push(channel.clone());
+            }
+        }
+        for channel in recovered {
+            self.repush_linked_channel(&channel);
+        }
+    }
+
+    pub(super) fn repush_linked_channel(&mut self, channel: &str) {
+        let ids: BTreeSet<_> = self
+            .layers
+            .get(channel)
+            .into_iter()
+            .flat_map(|v| &v.instances)
+            .filter(|i| !i.cued)
+            .filter_map(|i| {
+                self.origin(channel, &i.instance_id)?
+                    .item
+                    .as_ref()
+                    .map(|(id, ..)| *id)
+            })
+            .collect();
+        for id in ids {
+            let Ok(item) = self.item(id) else {
+                continue;
+            };
+            let mut keys: BTreeSet<_> = item.links.keys().cloned().collect();
+            if !item.live_update {
+                let Ok(graphic) = self.graphic(&item.graphic) else {
+                    continue;
+                };
+                let effective = effective_data(
+                    &item,
+                    &self.variables,
+                    self.time.now().utc_us,
+                    &graphic.fields,
+                );
+                keys.retain(|key| {
+                    self.on_air_of(id).iter().any(|(ch, i)| {
+                        self.origin(ch, &i.instance_id)
+                            .and_then(|o| o.data.get(key))
+                            != effective.data.get(key)
+                    })
+                });
+            }
+            self.enqueue_keys(&item, keys);
+        }
+    }
+
     pub(super) fn enqueue_keys(&mut self, item: &RundownItem, keys: BTreeSet<String>) {
         if keys.is_empty() || self.on_air_of(item.id).is_empty() {
             return;

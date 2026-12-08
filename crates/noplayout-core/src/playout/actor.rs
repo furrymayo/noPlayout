@@ -536,6 +536,7 @@ impl Actor {
 
     fn sync_layers(&mut self) {
         self.refresh();
+        self.sync_link_incarnations();
         self.sync_clock_links();
         let layers_changed = std::mem::take(&mut self.layers_changed);
         let present: std::collections::HashSet<(String, String)> = self
@@ -2763,6 +2764,7 @@ impl Actor {
         self.cued.clear();
         self.pending.clear();
         self.live.clear();
+        self.links = link_runtime::Runtime::default();
         self.autosave = Autosave::default();
         if at_start {
             self.offer_from(live);
@@ -3091,7 +3093,11 @@ impl Actor {
             // A channel that cannot be seeded is reported and its records stay live in the
             // journal for the next start; the others are still restored (finding 6).
             match tokio::time::timeout(SEED_TIMEOUT, handle.seed(instances.clone())).await {
-                Ok(Ok(n)) => outcome.restored.push((channel, n)),
+                Ok(Ok(n)) => {
+                    self.refresh();
+                    self.repush_linked_channel(&channel);
+                    outcome.restored.push((channel, n));
+                }
                 Ok(Err(e)) => {
                     tracing::error!(channel, error = %e, "restore: the channel could not be seeded");
                     self.forget_origins(&channel, &instances);

@@ -1,5 +1,9 @@
 # Basketball acceptance references
 
+`basketball-s1.show.json` is the schema-v2 S1 preset: the same rundown, graphics and targets
+as `basketball.show.json`, with nine show variables, Scorebug links and hidden own-clock actions.
+The original v1 show and rendered references remain unchanged.
+
 These are the kit's own rendered fixtures, not changes to the byte-identical
 Basketball graphic packages. `basketball-regions.json` pins every crop's 480×270
 source coordinates (exclusive end), tolerance 20 per RGB component and minimum
