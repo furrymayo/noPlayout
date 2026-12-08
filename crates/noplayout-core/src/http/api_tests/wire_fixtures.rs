@@ -94,7 +94,12 @@ async fn openapi_wire_fixtures_match_real_handlers() {
                 let relative = actual
                     .strip_prefix(&h.rig.dir)
                     .expect("paths stay in the fixture profile");
-                *path = json!(std::path::Path::new("fixture-profile").join(relative));
+                // One committed fixture for every OS: `/` regardless of the native separator.
+                let relative: Vec<String> = relative
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                *path = json!(format!("fixture-profile/{}", relative.join("/")));
             }
         }
         normalize(&mut body, &mut ids);

@@ -214,9 +214,29 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(driver.Failure, "required"):
             driver.check_ndi(api, require=True)
         self.assertIn("monitor-only", driver.check_ndi(api))
-        api.state = "found"
+        api.state = "ok"
         with self.assertRaisesRegex(driver.Failure, "not sending"):
             driver.check_ndi(api)
+
+    def test_ndi_found_uses_the_engine_wire_value(self):
+        # Mini run 2026-12-07: the driver compared against "found"; the engine serialises
+        # RuntimeState::Ok as "ok" (outputs.rs, serde snake_case), so a found runtime failed.
+        source = (ROOT / "crates/noplayout-core/src/outputs.rs").read_text()
+        enum = source[source.index("pub enum RuntimeState {"):]
+        variants = [v.strip().rstrip(",").lower() for v in enum[enum.index("{") + 1:enum.index("}")].splitlines()
+                    if v.strip() and not v.strip().startswith("#")]
+        self.assertIn("ok", variants)
+
+        class Api:
+            def call(self, *args):
+                return {"ndi": {"runtime": {"state": "ok"}},
+                        "channels": [{"ndi": {"senders": [{"name": "NOPLAYOUT Show Main", "state": "sending"}]}},
+                                     {"ndi": {"senders": [{"name": "NOPLAYOUT Show Video Board", "state": "waiting"}]}}]}
+        with self.assertRaisesRegex(driver.Failure, "Video Board.*no NDI receiver"):
+            driver.check_ndi(Api(), require=True)
+        Api.call = lambda self, *a: {"ndi": {"runtime": {"state": "ok"}},
+                                     "channels": [{"ndi": {"senders": [{"name": "a", "state": "sending"}]}}] * 2}
+        self.assertEqual(driver.check_ndi(Api(), require=True), "sending on both channels")
 
 
 if __name__ == "__main__":

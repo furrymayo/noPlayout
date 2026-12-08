@@ -283,11 +283,12 @@ fn lan_peer_snapshot_hides_the_token_and_the_put_shape_keeps_it() {
     assert_eq!(
         local["status"]["paths"],
         json!({
-            "data": format!("{home}/noPlayout"),
-            "shows": format!("{home}/noPlayout/shows"),
-            "library": format!("{home}/noPlayout/library"),
-            "logs": format!("{home}/noPlayout/logs"),
-            "backups": format!("{home}/noPlayout/backups"),
+            // Native separators: `paths.rs` joins with `Path::join` (`\` on Windows).
+            "data": data.display().to_string(),
+            "shows": data.join("shows").display().to_string(),
+            "library": data.join("library").display().to_string(),
+            "logs": data.join("logs").display().to_string(),
+            "backups": data.join("backups").display().to_string(),
         }),
         "{local}"
     );

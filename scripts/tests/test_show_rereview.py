@@ -6,32 +6,58 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import signal
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 import unittest
 from unittest.mock import Mock, patch
 
 from test_show_review import ROOT, driver, kit, keys, frame, paint, state_after
 
 
+def _paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    return a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+
+
 def crop_image(path):
-    # Independent reference reader, including on the pre-fix head for RED controls.
-    with tempfile.TemporaryDirectory() as temp:
-        bmp = Path(temp) / "crop.bmp"
-        subprocess.run(["sips", "-s", "format", "bmp", str(path), "--out", str(bmp)],
-                       capture_output=True, check=True, timeout=10)
-        data = bmp.read_bytes()
-    offset = struct.unpack_from("<I", data, 10)[0]
-    width, height = struct.unpack_from("<ii", data, 18)
-    bits = struct.unpack_from("<H", data, 28)[0]
-    stride = ((width * bits + 31) // 32) * 4
-    return [[tuple(reversed(data[offset + (abs(height)-1-y if height > 0 else y)*stride + x*(bits//8):
-                                offset + (abs(height)-1-y if height > 0 else y)*stride + x*(bits//8)+3]))
-             for x in range(width)] for y in range(abs(height))]
+    # Independent reference reader, including on the pre-fix head for RED controls. Pure stdlib
+    # (8-bit RGB/RGBA, non-interlaced PNG) so the CI Linux lane runs it too; no macOS `sips`.
+    data = Path(path).read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"not a PNG: {path}")
+    pos, idat, header = 8, b"", None
+    while pos < len(data):
+        length, kind = struct.unpack_from(">I4s", data, pos)
+        body = data[pos + 8:pos + 8 + length]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat += body
+        elif kind == b"IEND":
+            break
+        pos += 12 + length
+    width, height, depth, color, _, _, interlace = header
+    if depth != 8 or color not in (2, 6) or interlace:
+        raise ValueError(f"unsupported PNG layout {header} in {path}")
+    bpp = 3 if color == 2 else 4
+    raw, stride, prev, rows = zlib.decompress(idat), width * bpp, None, []
+    for y in range(height):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        up = prev or bytearray(stride)
+        for i in range(stride):
+            left = line[i - bpp] if i >= bpp else 0
+            corner = up[i - bpp] if i >= bpp else 0
+            line[i] = (line[i] + (0, left, up[i], (left + up[i]) // 2, _paeth(left, up[i], corner))[kind]) & 0xFF
+        rows.append([tuple(line[x * bpp:x * bpp + 3]) for x in range(width)])
+        prev = line
+    return rows
 
 
 def reference_frame(label, ch="1"):
@@ -266,7 +292,9 @@ class RereviewTests(unittest.TestCase):
                     if key.endswith("-exclusive"):
                         self.assertEqual(rect, tuple(regions[name]))
                     path = ROOT / ("fixtures/test-shows/basketball-reference-" + key + ".png")
-                    crop = driver.probe.decode(path, (rect[2]-rect[0],rect[3]-rect[1]))
+                    # The kit's decoder needs macOS sips; Linux CI checks dimensions with the stdlib reader.
+                    crop = (driver.probe.decode(path, (rect[2]-rect[0],rect[3]-rect[1])) if shutil.which("sips")
+                            else crop_image(path))
                     self.assertEqual((len(crop[0]),len(crop)), (rect[2]-rect[0],rect[3]-rect[1]))
                     count += 1
         self.assertEqual(count, len(json.loads(driver.probe.REGION_FILE.read_text())["references"]["crops"]))

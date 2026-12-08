@@ -8,21 +8,33 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 APP_PID = None
 DRY = False
 SENT = []
 FIRST_CALL = True
+# The show driver sets this: raw osascript failures go to its stderr, which the kit keeps as the
+# redacted logs/driver.log. Never shown to the operator, never in an OperatorFailure message.
+DIAG_STDERR = False
 # Kit wording spot: keep permission instructions together and plain.
+RESTART = "quit Terminal completely (Cmd-Q), reopen it, then double-click RUN-SHOW-KEYS.command again."
 AUTOMATION = ("Keyboard control is not yet allowed. Allow Terminal in System Settings > Privacy & Security > "
-              "Automation > Terminal > System Events, then double-click RUN-SHOW-KEYS.command again.")
-ACCESSIBILITY = ("Keyboard control is not yet allowed. Allow Terminal in System Settings > Privacy & Security > "
-                 "Accessibility; use + to add Terminal if it is not listed, "
-                 "then double-click RUN-SHOW-KEYS.command again.")
+              "Automation > Terminal > System Events, then " + RESTART)
+ACCESSIBILITY = ("Keyboard control is not yet allowed. In System Settings > Privacy & Security > Accessibility, "
+                 "click + and choose Applications > Utilities > Terminal (use + to add Terminal if it is not listed), "
+                 "switch it on, then " + RESTART)
 SCREEN_RECORDING = ("Screenshots are not yet allowed. Allow Terminal in System Settings > Privacy & Security > "
                     "Screen Recording; choose Quit & Reopen if macOS offers it, then double-click again.")
+NOT_PICKED_UP = ("Keyboard control does not work yet. In System Settings > Privacy & Security > Accessibility, make "
+                 "sure Terminal is listed and switched on (if not: click +, choose Applications > Utilities > "
+                 "Terminal), then " + RESTART)
 LOST_FOCUS = "The noPlayout window lost focus; keep hands off and run again."
+WINDOW_UNREACHABLE = ("System Events could not see the noPlayout app within 30 s. If you just allowed a permission, "
+                      + RESTART)
+WINDOW_MISSING = "The noPlayout app is running but its window did not open within 30 s; run again."
+WINDOW_NOT_FRONT = "The noPlayout window would not come to the front within 30 s; close anything over it and run again."
 
 
 class OperatorFailure(RuntimeError):
@@ -40,10 +52,12 @@ def apple(source):
     try:
         p = subprocess.run(["osascript", "-e", source], capture_output=True, text=True, timeout=30 if first else 5)
     except subprocess.TimeoutExpired:
+        diagnose(f"osascript timed out after {30 if first else 5} s: {source.splitlines()[-2:]}")
         if first:
             raise OperatorFailure("Keyboard control timed out; answer the macOS permission prompt, then run again.") from None
         raise OperatorFailure("System Events timed out; keep the noPlayout window in front and run again.") from None
     if p.returncode:
+        diagnose(f"osascript exit {p.returncode}: {p.stderr.strip()[:400]}")
         if "(-1743)" in p.stderr:
             raise OperatorFailure(AUTOMATION)
         if any(code in p.stderr for code in ("(1002)", "(-1719)", "(-25211)")):
@@ -52,6 +66,43 @@ def apple(source):
             raise OperatorFailure(LOST_FOCUS)
         raise OperatorFailure("System Events could not reach the noPlayout window; keep it in front and run again.")
     return p.stdout.strip()
+
+
+def diagnose(line):
+    if DIAG_STDERR:
+        print("show_keys: " + line, file=sys.stderr, flush=True)
+
+
+def wait_for_window(timeout=30):
+    """Before step 1: the owned app must be visible to System Events, have a window and be in front."""
+    if DRY:
+        return
+    if not APP_PID:
+        raise OperatorFailure("keyboard adapter has no owned app PID")
+    end, last = time.monotonic() + timeout, WINDOW_UNREACHABLE
+    while True:
+        try:
+            count = apple('tell application "System Events"\n'
+                          f'tell first application process whose unix id is {APP_PID}\n'
+                          'set frontmost to true\nreturn count of windows\nend tell\nend tell')
+            if count.isdigit() and int(count) > 0:
+                front = apple('tell application "System Events" to return unix id of '
+                              'first application process whose frontmost is true')
+                if front == str(APP_PID):
+                    print("PASS noPlayout window is open and in front", flush=True)
+                    return
+                last = WINDOW_NOT_FRONT
+                diagnose(f"frontmost pid {front!r}, not the owned app")
+            else:
+                last = WINDOW_MISSING
+                diagnose(f"owned app has {count!r} windows")
+        except OperatorFailure as error:
+            if str(error) in (AUTOMATION, ACCESSIBILITY):
+                raise
+            last = WINDOW_UNREACHABLE
+        if time.monotonic() >= end:
+            raise OperatorFailure(last)
+        time.sleep(.5)
 
 
 def activate():
@@ -257,6 +308,14 @@ def preflight_permissions():
         failures.append(str(error))
     if failures:
         raise OperatorFailure("\n".join(dict.fromkeys(failures)))
+    # A grant made seconds ago can read as allowed while this Terminal session still cannot use
+    # it. Harmless UI-element read through System Events (no keys): proves the grant is live.
+    try:
+        apple('tell application "System Events" to tell (first application process whose frontmost is true) '
+              'to return count of windows')
+    except OperatorFailure as error:
+        raise OperatorFailure(str(error) if str(error) == AUTOMATION else NOT_PICKED_UP) from None
+    print("PASS permissions: Automation, Accessibility and Screen Recording are allowed and live", flush=True)
 
 
 def verify_window_capture(png, info):

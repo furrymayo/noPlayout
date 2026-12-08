@@ -440,5 +440,6 @@ describe('Playout review regressions', () => {
     }
     const ms = performance.now() - t0; console.log(`P10: 300 rows x 100 frames: ${ms.toFixed(1)} ms total; ${(ms / 100).toFixed(2)} ms/frame (happy-dom)`);
     expect(document.querySelectorAll('[data-item-id]')).toHaveLength(300);
-  });
+    // Measurement only (no time assertion); slow CI runners (macos-x64) need more than 5 s.
+  }, 60_000);
 });

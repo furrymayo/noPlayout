@@ -291,6 +291,7 @@ def main():
     if a.keys:
         import show_keys
         STAGE = "permission preflight"
+        print("Checking keyboard permissions (Automation, Accessibility, Screen Recording)...", flush=True)
         show_keys.preflight_permissions()
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     mode = "keys" if a.keys else "api-recalibration" if a.recalibrate_references else "api"

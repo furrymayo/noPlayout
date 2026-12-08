@@ -234,17 +234,30 @@ def execute_api(api, operation):
             raise Failure("CLEAR ALL reported a failed channel")
 
 
+def log(message):
+    # Progress and diagnostics for the kept, redacted logs/driver.log (stderr); never the key.
+    print(time.strftime("%H:%M:%S ") + message, file=sys.stderr, flush=True)
+
+
 def check_ndi(api, require=False):
     health = api.call("GET", "/api/v1/health")
+    # The engine's wire value for a found runtime is "ok" (outputs.rs RuntimeState, snake_case).
     runtime = health["ndi"]["runtime"]["state"]
-    if runtime != "found":
+    if runtime != "ok":
         if require:
-            raise Failure("NDI runtime is required for the mini acceptance run")
+            raise Failure(f"NDI runtime is required for the mini acceptance run (engine reports {runtime!r})")
         return "no runtime (monitor-only functional run)"
     for channel in health["channels"]:
         senders = channel["ndi"]["senders"]
-        if not senders or any(s["state"] != "sending" for s in senders):
-            raise Failure("NDI sender is not sending on both channels")
+        if not senders:
+            raise Failure("NDI sender is not sending on both channels (a channel has no sender)")
+        for s in senders:
+            if s["state"] == "waiting":
+                raise Failure(f"NDI sender is not sending: {s.get('name', 'a sender')} has no NDI receiver; "
+                              "open it in NDI Studio Monitor and run again")
+            if s["state"] != "sending":
+                raise Failure(f"NDI sender is not sending on both channels ({s.get('name', 'a sender')}: "
+                              f"{s['state']})")
     return "sending on both channels"
 
 
@@ -564,6 +577,8 @@ def main():
     if a.recalibrate_references and (a.keys or a.no_pixels or a.calibrate or a.setup_only):
         raise Failure("reference recalibration requires the API show with program pixels, not keys/setup/calibrate")
     RECALIBRATE_REFERENCES = a.recalibrate_references
+    log(f"driver start: keys={a.keys} pixels={not a.no_pixels} require_ndi={a.require_ndi} "
+        f"recalibrate={a.recalibrate_references}")
     if a.dry_run:
         expected = Expected()
         for n, (_, ops) in enumerate(STEPS, 1):
@@ -612,8 +627,12 @@ def main():
         import importlib
         keys = importlib.import_module("show_keys")
         keys.APP_PID = int(os.environ["NOPLAYOUT_SHOW_APP_PID"])
+        keys.DIAG_STDERR = True
+        STAGE = "keyboard window"
+        keys.wait_for_window()
     for n, (description, operations) in enumerate(STEPS, 1):
         STAGE = f"step {n} ({description})"
+        log(STAGE)
         print(f"STEP {n}/30 {description}", flush=True)
         for operation in operations:
             journal = None
@@ -621,6 +640,7 @@ def main():
                 ch, _ = TARGETS[operation[1]]
                 entries = api.call("GET", "/api/v1/playout")["channels"][ch]["onAir"]
                 journal = (operation[1], next(x["journalLen"] for x in entries if x["takeId"] == operation[1]))
+            log(f"  operation {operation[0]} {list(operation[1:])}")
             if keys is not None:
                 keys.execute(operation)
             else:
@@ -640,6 +660,7 @@ def main():
             line = checkpoint(api, expected, n, out, a.no_pixels, a.require_ndi, baseline, keys)
             if keys is not None:
                 keys.evidence(out, CHECKPOINTS[n], a.data_dir)
+            log(line)
             print(line, flush=True)
             lines.append(line)
     result = ("PASS diagnostic reference recalibration (not acceptance); review reference-candidates"
@@ -655,6 +676,9 @@ def entrypoint():
     except KeyboardInterrupt:
         print(f"FAIL {STAGE}: interrupted; owned processes will be cleaned up", flush=True)
     except Exception as error:
+        import traceback
+        log(f"FAIL {STAGE}: {type(error).__name__}")
+        traceback.print_exc(file=sys.stderr)
         import show_keys
         safe = isinstance(error, (Failure, probe.Failure, FixtureFailure, show_keys.OperatorFailure))
         detail = str(error) if safe else "acceptance could not complete (" + type(error).__name__ + ")"
