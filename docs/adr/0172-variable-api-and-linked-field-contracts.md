@@ -45,7 +45,7 @@ Frozen item routes use **`/api/v1/rundown/items/{itemId}`**, replacing the spec 
 - DELETE `…/links/{fieldKey}` → `Change`; future unlink keeps the resolved value typed.
 - PUT `…/hidden-actions` with `{actionIds:[string]}` → `Change`.
 
-`fieldKey` is the percent-encoded top-level schema key, decoded exactly once as UTF-8 (slash `%2F`, percent `%25`); no dotted/JSON-pointer traversal. These routes have full request/success schemas but currently return 501 `ApiProblem`, "Not implemented until linked fields (S1-links)". Deleting a linked variable similarly returns 501 "Deleting a linked variable arrives with linked fields." It does not partially delete or convert anything. S1-links replaces these refusals.
+`fieldKey` is the percent-encoded top-level schema key, decoded exactly once as UTF-8 (slash `%2F`, percent `%25`); no dotted/JSON-pointer traversal. These routes have full request/success schemas but currently return 501 `ApiProblem`, "Not implemented until linked fields (S1-links)". Deleting a linked variable similarly returns 501 "Deleting a linked variable arrives with linked fields." It does not partially delete or convert anything. S1-links replaces these refusals. *Integration note (s1/variables, 2026-12-08): ADR 0174 implements these routes and linked deletion; the 501 responses are gone from the merged code and OpenAPI. The shapes above are unchanged.*
 
 Events share the existing ordered event revision, not the rundown revision:
 
@@ -57,5 +57,5 @@ Events share the existing ordered event revision, not the rundown revision:
 ## Consequences
 
 - Typed Rust/TS declarations, client calls, OpenAPI and handler-produced fixtures are the sibling-package contract. Explicit nullable response fields remain required keys; request fields remain optional as specified.
-- Gate tests include explicit LAN add refusal/admission and loopback launch-key admission; route tests cover every endpoint, refusals, clamped add, double-press clock operations and all four 501 paths. Real WebSocket tests cover snapshot, follower state changes, delete, reset and show open.
+- Gate tests include explicit LAN add refusal/admission and loopback launch-key admission; route tests cover every endpoint, refusals, clamped add, double-press clock operations and all four 501 paths (on s1/store; after integration the link tests in `api_tests/links.rs` cover the implemented routes). Real WebSocket tests cover snapshot, follower state changes, delete, reset and show open.
 - New wording comes from the brief; integration still owes Usopp's wording review. No screen or navigation design is added here.

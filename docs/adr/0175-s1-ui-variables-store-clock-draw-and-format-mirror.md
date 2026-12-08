@@ -36,4 +36,4 @@ D7: `local-prefs.ts` persists only namespaced `noplayout.s1.*` booleans for coll
 - JavaScript's frozen numeric wire types cannot represent all Rust i64 values exactly. Vectors cover S1 display/rounding and ordinary operator values, not a claim of lossless full-i64 parity. Supporting the entire i64 domain requires a separately approved contract/parser decision; the frozen contract is not changed here.
 - Time samples include unknown network delay. The maximum-offset window minimizes that delay but is not a clock synchronization round trip.
 - Local preferences are best effort and can be cleared by the browser. They never affect engine behavior, action API access or the show's persisted settings.
-- Native engine link routes still return 501 on this base. Mount/browser fakes exercise their frozen contracts, not real linked-field integration.
+- Native engine link routes still return 501 on this base. Mount/browser fakes exercise their frozen contracts, not real linked-field integration. *Integration note (s1/variables, 2026-12-08): the routes are implemented by ADR 0174 in the merged branch; the UI now runs against them.*
