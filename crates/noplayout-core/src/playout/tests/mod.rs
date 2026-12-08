@@ -4,6 +4,7 @@
 
 mod channels_events;
 mod edits;
+mod links;
 mod ops;
 mod restore;
 mod review2;

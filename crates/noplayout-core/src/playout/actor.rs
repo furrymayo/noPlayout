@@ -7,6 +7,7 @@
 
 #[path = "variables.rs"]
 pub(super) mod variables;
+use super::effective::effective_data;
 use super::error::{ErrorKind, FieldError, PlayoutError, wording};
 use super::events::*;
 use super::files::{ShowFiles, ShowSummary};
@@ -261,6 +262,8 @@ struct Cued {
     generation: u64,
     /// The data the preload was loaded with; TAKE updates it first if the item changed.
     data: Map<String, Value>,
+    /// Definition, not sampled clock values, determines whether re-cue is needed.
+    definition: RundownItem,
     version_hash: String,
     layer: u32,
     /// RossTalk `CUE takeid:buffer:layer`: this one cue plays elsewhere than the item's target.
@@ -725,6 +728,24 @@ impl Actor {
                         ],
                     )
                 });
+                let mut warnings: Vec<String> = warning.into_iter().collect();
+                if let Some(origin) = self.origin(ch, &i.instance_id)
+                    && let Some((id, ..)) = origin.item
+                    && let Some(item) = self.show.document().items.iter().find(|item| item.id == id)
+                {
+                    warnings.extend(
+                        effective_data(
+                            item,
+                            &self.variables,
+                            self.time.now().utc_us,
+                            &origin.graphic.fields,
+                        )
+                        .warnings
+                        .into_iter()
+                        .map(|w| w.message),
+                    );
+                }
+                let warning = (!warnings.is_empty()).then(|| warnings.join("; "));
                 instances.push(PlayoutInstanceHealth {
                     channel: ch.clone(),
                     layer: i.layer,
@@ -1644,7 +1665,10 @@ impl Actor {
         let graphic = self.graphic(&item.graphic)?;
         let same = self.cued.get(&channel).is_some_and(|c| {
             c.item == item.id
-                && c.data == item.data
+                && c.definition.data == item.data
+                && c.definition.links == item.links
+                && c.definition.graphic == item.graphic
+                && c.definition.target == item.target
                 && c.version_hash == graphic.version_hash
                 && c.layer == layer
                 && c.overridden == overridden
@@ -1698,12 +1722,19 @@ impl Actor {
             )
             .await?;
         }
+        let data = effective_data(
+            &item,
+            &self.variables,
+            self.time.now().utc_us,
+            &graphic.fields,
+        )
+        .data;
         let load = self
             .load(
                 &channel,
                 layer,
                 graphic.clone(),
-                item.data.clone(),
+                data.clone(),
                 true,
                 Some(&item),
             )
@@ -1716,7 +1747,8 @@ impl Actor {
                 item: item.id,
                 instance_id: load.dispatched.instance_id.clone(),
                 generation: load.dispatched.generation,
-                data: item.data.clone(),
+                data,
+                definition: item.clone(),
                 version_hash: graphic.version_hash.clone(),
                 layer,
                 overridden,
@@ -1784,16 +1816,23 @@ impl Actor {
                     .cue_slot(&channel)
                     .is_some_and(|s| s.instance_id == c.instance_id && s.phase != Phase::LoadFailed)
         });
+        let data = effective_data(
+            &item,
+            &self.variables,
+            self.time.now().utc_us,
+            &graphic.fields,
+        )
+        .data;
         let from_preload = preload.is_some();
         match preload {
             Some(c) => {
-                if c.data != item.data {
+                if c.data != data {
                     let outcome = self
                         .dispatch(
                             &channel,
                             Command::Update {
                                 target: BusTarget::Cued,
-                                data: Value::Object(item.data.clone()),
+                                data: Value::Object(data.clone()),
                                 skip_animation: true,
                             },
                             None,
@@ -1804,7 +1843,7 @@ impl Actor {
                         .origins
                         .get_mut(&(channel.clone(), outcome.dispatched.instance_id.clone()))
                     {
-                        o.data = item.data.clone();
+                        o.data = data.clone();
                     }
                 }
             }
@@ -1813,7 +1852,7 @@ impl Actor {
                     &channel,
                     layer,
                     graphic.clone(),
-                    item.data.clone(),
+                    data.clone(),
                     true,
                     Some(&item),
                 )
@@ -2336,12 +2375,16 @@ impl Actor {
                 // A change to an item's graphic or target re-cues it (decision 9).
                 let _ = self.cue(new.clone(), None).await;
             }
-            if old.data != new.data {
-                let keys: BTreeSet<String> = old
-                    .data
+            let now = self.time.now().utc_us;
+            if let (Ok(old_graphic), Ok(new_graphic)) =
+                (self.graphic(&old.graphic), self.graphic(&new.graphic))
+            {
+                let before = effective_data(old, &self.variables, now, &old_graphic.fields).data;
+                let after = effective_data(&new, &self.variables, now, &new_graphic.fields).data;
+                let keys = before
                     .keys()
-                    .chain(new.data.keys())
-                    .filter(|k| old.data.get(*k) != new.data.get(*k))
+                    .chain(after.keys())
+                    .filter(|k| before.get(*k) != after.get(*k))
                     .cloned()
                     .collect();
                 self.note_data_change(&new, keys);
@@ -2363,44 +2406,60 @@ impl Actor {
             entry.0.extend(keys);
             entry.1 = Instant::now() + LIVE_UPDATE_DEBOUNCE;
         } else {
-            self.pending.entry(item.id).or_default().extend(keys);
-            self.emit(
-                EventKind::Playout,
-                json!({"op": "pending", "itemId": item.id, "keys": self.pending[&item.id]}),
-            );
+            let pending = self.pending.entry(item.id).or_default();
+            let before = pending.len();
+            pending.extend(keys);
+            if before != pending.len() {
+                self.emit(
+                    EventKind::Playout,
+                    json!({"op": "pending", "itemId": item.id, "keys": self.pending[&item.id]}),
+                );
+            }
         }
     }
 
-    /// Send `keys` of `item`'s current data to each of its on-air instances.
+    /// Resolve once at send time; each on-air instance receives only differing keys.
     async fn send_keys(
         &mut self,
         item: Uuid,
         keys: &BTreeSet<String>,
     ) -> Result<Vec<ActionOutcome>, PlayoutError> {
         let current = self.item(item)?;
-        let data: Map<String, Value> = keys
-            .iter()
-            .map(|k| {
-                (
-                    k.clone(),
-                    current.data.get(k).cloned().unwrap_or(Value::Null),
-                )
-            })
-            .collect();
+        let graphic = self.graphic(&current.graphic)?;
+        let effective = effective_data(
+            &current,
+            &self.variables,
+            self.time.now().utc_us,
+            &graphic.fields,
+        );
         let mut out = vec![];
         for (ch, inst) in self.on_air_of(item) {
             if self.channel_checks(&ch).is_err() {
                 continue;
             }
-            out.push(
-                self.update_on(&ch, inst.layer, Value::Object(data.clone()), false)
-                    .await?,
+            let held = self.origin(&ch, &inst.instance_id);
+            let data: Map<String, Value> = keys
+                .iter()
+                .filter_map(|key| {
+                    let value = effective.data.get(key).cloned().unwrap_or(Value::Null);
+                    (held.and_then(|o| o.data.get(key)).unwrap_or(&Value::Null) != &value)
+                        .then(|| (key.clone(), value))
+                })
+                .collect();
+            if !data.is_empty() {
+                out.push(
+                    self.update_on(&ch, inst.layer, Value::Object(data), false)
+                        .await?,
+                );
+            }
+        }
+        if !out.is_empty() {
+            self.emit(
+                EventKind::Playout,
+                json!({"op": "update", "itemId": item, "keys": keys}),
             );
         }
-        self.emit(
-            EventKind::Playout,
-            json!({"op": "update", "itemId": item, "keys": keys}),
-        );
+        self.publish_health();
         Ok(out)
     }
 
