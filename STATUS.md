@@ -4,6 +4,14 @@
 
 ## M4 (in progress)
 
+**S1-store (t_a3361889, `s1/store`, D-060 order exception):** variable model/clock/formats,
+show schema v2 migration, actor ownership/zero scheduling/autosave, HTTP/events and frozen
+Rust/OpenAPI/TypeScript contracts are implemented for review (ADRs 0171–0173). Variable changes
+do not change the rundown revision/history. `TODO(S1-links)` link resolution, linked-variable
+delete conversion and hidden-action behavior remain deferred; the item routes explicitly return
+501. `TODO(S1-ui)` rev 5 screens remain deferred. Final-head gate evidence is in the worker
+handoff, not a claim of integration or live broadcast acceptance.
+
 **M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
 are integrated with main's timing/harness resolutions retained. The shared keyboard/click
 transport chain releases on answer, 25 ms after dispatch, or 500 ms; CLEAR ALL preempts
