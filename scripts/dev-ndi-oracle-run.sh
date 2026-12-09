@@ -11,6 +11,8 @@
 # round trip is then judged differentially, D-036 / ADR 0103; unset = the absolute 1 LSB rule),
 # PORT, NOPLAYOUT_BIN, NOPLAYOUT_HOST_DIR. Exit: the receiver's (0 pass, 1 fail, 2 error, 3 no
 # NDI runtime).
+# S1_CLOCK=1 adds only the kit's opt-in prepare/run clock helper (scorebug layer 1,
+# oracle layer 10). Without it the original row's commands and environment are unchanged.
 # Timing numbers from a gateway/SSH shell on a Mac with timer coalescing are not evidence; the
 # S1b harness runs this from the kit's m2-timing.command in an Aqua session.
 # Pacing variants (ADR 0085, ADR 0087) pass through the environment like dev-oracle-run.sh:
@@ -46,6 +48,29 @@ $E --port "$PORT" >"$D/engine.log" 2>&1 &
 PID=$!
 for _ in $(seq 1 150); do grep -q "program page configured" "$D/engine.log" && break; sleep 0.2; done
 ctl() { $E ctl --port "$PORT" "$@"; }
+if [ "${S1_CLOCK:-0}" = 1 ]; then
+  CLOCK_HELPER="$PWD/scripts/lib/s1-clock-load.py"
+  CLOCK_PID=""
+  # Prepare while air is empty; never reconfigure the oracle's existing output.
+  /usr/bin/python3 "$CLOCK_HELPER" prepare --port "$PORT" --engine-pid "$PID" --out "$D/s1clock.json" >"$D/s1clock.log" 2>&1
+  clock_stop() {
+    if [ -n "$CLOCK_PID" ]; then
+      kill -TERM "$CLOCK_PID" 2>/dev/null
+      for _ in $(seq 1 30); do kill -0 "$CLOCK_PID" 2>/dev/null || break; sleep 0.5; done
+      if kill -0 "$CLOCK_PID" 2>/dev/null; then kill -KILL "$CLOCK_PID" 2>/dev/null; fi
+      wait "$CLOCK_PID" 2>/dev/null
+      CLOCK_PID=""
+    fi
+    # Leaves an already recorded failure's plain reason intact.
+    /usr/bin/python3 "$CLOCK_HELPER" fail --out "$D/s1clock.json" >/dev/null 2>&1
+  }
+  clock_interrupt() {
+    clock_stop
+    kill -TERM "${RX:-}" "$PID" 2>/dev/null
+    exit 130
+  }
+  trap clock_interrupt HUP INT TERM
+fi
 # The receiver first (it drops the unreadable lead-in while the page loads), then the graphic.
 # `--fill` only when asked (macOS ships bash 3.2, where an empty array trips `set -u`); the
 # reference path goes through the positional parameters so it may contain spaces.
@@ -62,6 +87,10 @@ RX=$!
 M=$(ctl import fixtures/frame-oracle | sed -n 's/.*"manifestUrl":"\([^"]*\)".*/\1/p')
 echo "load: $(ctl load 10 "$M")"
 echo "play: $(ctl play 10)"
+if [ "${S1_CLOCK:-0}" = 1 ]; then
+  /usr/bin/python3 "$CLOCK_HELPER" run --port "$PORT" --engine-pid "$PID" --out "$D/s1clock.json" >>"$D/s1clock.log" 2>&1 &
+  CLOCK_PID=$!
+fi
 # Wait for the receiver: N + 120 frames at the row's rate plus start-up (a fixed "≥ 50 Hz"
 # budget killed every 25 and 29.97 row of kit run 20261202T170349Z at 422–484 s, 10 500 of
 # 15 120 frames in: four empty report.json). Also an engine watchdog: a shutdown that is not
@@ -77,6 +106,7 @@ if kill -0 $RX 2>/dev/null; then
 fi
 wait $RX
 RC=$?
+if [ "${S1_CLOCK:-0}" = 1 ]; then clock_stop; fi
 curl -s -X POST -H "x-noplayout-token: oracle" "http://127.0.0.1:$PORT/api/v1/internal/shutdown" >/dev/null
 for _ in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 0.5; done
 if kill -0 $PID 2>/dev/null; then

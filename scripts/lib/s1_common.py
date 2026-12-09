@@ -113,10 +113,16 @@ def row_verdict(checks, required=()):
                       and all(c.get("ok") is True for c in checks.values())) else "FAIL"
 
 
-def setup(api):
+def setup(api, target_channel=None):
     show = json.loads((ROOT / "fixtures/test-shows/basketball-s1.show.json").read_text())
-    # New show is an API operation; never drop files into the live show's storage.
-    info = api.call("POST", "/api/v1/shows", {"name": show["name"]})
+    # K1 keeps its original order. K2 imports first, maps the full preset to the
+    # oracle's existing channel, and opens it before any oracle Load/Play.
+    info = None
+    if target_channel is None:
+        info = api.call("POST", "/api/v1/shows", {"name": show["name"]})
+    else:
+        for item in show["items"]:
+            item["target"]["channelId"] = target_channel
     imported = {}
     for manifest_id in sorted(set(driver.package_ids().values())):
         with tempfile.TemporaryDirectory(prefix="s1-import-") as tmp:
@@ -127,6 +133,8 @@ def setup(api):
             manifest = api.call("GET", "/api/v1/library/" + entry["id"])["manifest"]
             if manifest["id"] == manifest_id:
                 imported[manifest_id] = entry
+    if info is None:
+        info = api.call("POST", "/api/v1/shows", {"name": show["name"]})
     for value in show["variables"]:
         draft = {k: v for k, v in value.items() if k not in
                  ("running", "valueMs", "anchorUtcMs")}
