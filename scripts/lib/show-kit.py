@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PATHS = [
     "RUN-SHOW-KEYS.command", "RUN-SHOW-API.command", "SHOW.md", "VERSION",
     "RUN-S1-ROWS.command", "S1.md", "scripts/lib/s1-rows.py", "scripts/lib/s1_common.py",
+    "RUN-S1-D038-CLOCK.command", "scripts/lib/s1-clock-load.py",
     "fixtures/test-shows/basketball-s1.show.json",
     "bin/noPlayout.app/Contents/MacOS/noplayout-app", "bin/noplayout-engine", "bin/noplayout-output",
     "bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer", "bin/host/ograf-host.js",
