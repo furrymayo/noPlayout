@@ -2004,8 +2004,8 @@ clock, key pixel, timestamp and authority tests pass in CI; every item under "Mo
 A small touch page that the engine serves to a tablet on the show LAN: what is on air and cued per channel, big TAKE /
 NEXT / OUT buttons by Take ID, clear layer, the Show-variable buttons from M4.5-S1 (score +N, clock start/stop/reset)
 and the **program** monitor. It is option (b) of Robin's report `2026-12-09-noplayout-web-control` (card t_6969b4ee),
-not the desktop UI in a browser. Until it ships, the
-interim is Companion's Web Buttons page with the S1 re-pointed buttons (M4.5-S1 task 8). Tag `m3-r`.
+not the desktop UI in a browser. Until it ships, the interim is Companion's Web Buttons page with the S1 re-pointed
+buttons (M4.5-S1 task 8). Tag `m3-r`.
 
 **Depends on:** M3 (the engine serving its own pages on the API port, the access scope and token handling on every
 route, web-page counts in Health; §2.10.2) and M4.5-S1 (the variable store, its API and the `/ws/events` variable
@@ -2024,108 +2024,120 @@ RossTalk changes. Anything here that the mockups need becomes a new card, not sc
 the ADRs):
 - **Credentials: paired devices, not the shared access key.** Pairing mints a **per-device remote token** with one of
   two classes, **Control** or **View only**, stored owner-only in the engine data folder (as the launch token, ADR
-  0136), listed in Settings → Remote control with name and last seen, and revocable one by one or all at once. The
-  gate admits a device token only on the remote page's route list (Control: the Take-ID take/next-step/out routes,
-  clear layer, the S1 variable set/add/clock routes, `/ws/events`, the program monitor; View only: `/ws/events` and
-  the program monitor). Everything else (settings, shows, import, library, token rotation, preview) refuses a device
-  token with `403` and a plain message, on the server. The user access key (shared with Companion) never goes on a
-  tablet, and the launch token stays loopback-only (`rebind.rs` `refuse`). The page and its monitor always need a
-  device token. The rest of the API keeps the existing access setting, so with no access key set anyone on the LAN can
-  still TAKE through the API exactly as today (§2.12); Settings says so in plain words rather than implying otherwise.
-- **Pairing: QR or short code, one mechanism.** "Pair a device" on the Mac issues a one-time **pairing grant**
-  (single use, about 5 minutes, a few wrong tries burn it, issued only from loopback). The QR carries the grant in the
-  URL **fragment** (`#pair=…`, never sent in a request line or written to a log); the same grant shown as a short code
-  can be typed on the page's sign-in screen. The page exchanges the grant once for its device token. The QR's host is
-  the Mac's `.local` name where it resolves, with the IP as fallback (DHCP moves break IP links).
+  0136), listed in Settings → Remote control with name and last seen, and revocable one by one or all at once. The gate
+  admits a device token only on the remote page's route list (Control: the Take-ID take/next-step/out routes, clear
+  layer, the S1 variable set/add/clock routes, `/ws/events`, the program monitor; View only: `/ws/events` and the
+  program monitor). Everything else (settings, shows, import, library, token rotation, preview) refuses a device token
+  with `403` and a plain message, on the server. The user access key (shared with Companion) never goes on a tablet, and
+  the launch token stays loopback-only (`rebind.rs` `refuse`). The page and its monitor always need a device token. The
+  rest of the API keeps the existing access setting, so with no access key set anyone on the LAN can still TAKE through
+  the API exactly as today (§2.12); Settings says so in plain words rather than implying otherwise.
+- **Pairing: QR or short code, one mechanism.** "Pair a device" on the Mac issues a one-time **pairing grant** (single
+  use, about 5 minutes, a few wrong tries burn it, issued only from loopback). The QR carries the grant in the URL
+  **fragment** (`#pair=…`, never sent in a request line or written to a log); the same grant shown as a short code can
+  be typed on the page's sign-in screen. The page exchanges the grant once for its device token. The QR's host is the
+  Mac's `.local` name where it resolves, with the IP as fallback (DHCP moves break IP links).
 - **Token in the browser:** the device token is kept in `localStorage` for the engine's origin so a reload (the iPad
-  recovery path below) and a Home Screen icon stay paired. This is deliberately different from the launch token,
-  which never goes to browser storage (`web/ui/lib/app.ts`); a device token is scoped and revocable.
-- **Stale means disconnected, loudly.** `/ws/events` already sends a `heartbeat` frame every second when idle
-  (`http/events.rs`). No frame for **3 s** → a full-screen "disconnected" state: tally greyed, every button disabled
-  (the page never fires blind and never shows stale tally as live), one big Reconnect. On return from background
-  (`visibilitychange`/`pageshow`) or a socket still CONNECTING after **5 s**, the page **reloads itself** and resumes
-  from the snapshot (ADR 0128/0129) with its stored token. This covers WebKit bug 308073 (iPadOS 26.3: after a
-  background resume `new WebSocket()` stays CONNECTING; HTTP fetch still works).
+  recovery path below) and a Home Screen icon stay paired. This is deliberately different from the launch token, which
+  never goes to browser storage (`web/ui/lib/app.ts`); a device token is scoped and revocable.
+- **Stale means disconnected, loudly; device sockets heartbeat every second.** Today `/ws/events` sends `heartbeat` only
+  after **5 s** with no other frame (`http/events.rs`; ADR 0128 §5, ADR 0137), and its 1 s Health tick sends a frame
+  only when Health changed, so an idle healthy socket can be silent for 5 s. Package B therefore gives sockets opened
+  with a **device token** a **1 s** idle heartbeat (same frame and rules as ADR 0137: the socket's own last-sent
+  revision, never ahead of queued frames, never advancing `since`); the desktop UI's sockets keep 5 s and its 15 s
+  reconnect rule unchanged. No frame for **3 s** (two missed heartbeats plus margin) → a full-screen "disconnected"
+  state: tally greyed, every button disabled (the page never fires blind and never shows stale tally as live), one big
+  Reconnect. The ADR starts from 1 s / 3 s rather than keeping 5 s and raising the threshold to about 11 s, because 11 s
+  of possibly stale tally next to a TAKE button is too long for an on-air remote; the cost is one small frame a second
+  per tablet and a per-socket interval in `events.rs`. This 3 s is the number Usopp's question 7 asks for. On return
+  from background (`visibilitychange`/`pageshow`) or a socket still CONNECTING after **5 s**, the page **reloads
+  itself** and resumes from the snapshot (ADR 0128/0129) with its stored token. This covers WebKit bug 308073 (iPadOS
+  26.3: after a background resume `new WebSocket()` stays CONNECTING; HTTP fetch still works).
 - **Sign-out:** revoking a device, or "Sign out all remotes", closes its sockets with policy code 1008 within 1 s (as
   ADR 0136 §3 does for launch-token sockets) and the page shows "This remote was signed out, pair again". Rotating the
   launch token (D-054) or the user access key does **not** sign remotes out. Setting the access scope to "this computer
   only" does, and the page says why.
-- **Program monitor over the LAN (reverses review probe D, `http/api_tests/monitor_access.rs`, for program only):**
-  a device token may open `/ws/monitor/<ch>/program`; preview stays loopback plus launch token. At most **4** LAN
-  monitor sockets at once (each ≈ 2.4 Mbit/s, ADR 0013), refused past that with a plain message. Extra viewers cost
-  relay sends only, never renderer work (`monitor.rs`), which the acceptance run checks under load.
+- **Program monitor over the LAN (reverses review probe D, `http/api_tests/monitor_access.rs`, for program only):** a
+  device token may open `/ws/monitor/<ch>/program`; preview stays loopback plus launch token. At most **4** LAN monitor
+  sockets at once (each ≈ 2.4 Mbit/s, ADR 0013), refused past that with a plain message. Extra viewers cost relay sends
+  only, never renderer work (`monitor.rs`), which the acceptance run checks under load.
 - **Host name:** `host_allowed` re-reads the OS host name when it refuses one (today it is read once at start,
   `os_host_name()` `OnceLock`), so a `.local` URL survives a host-name change, as noComms' late-address fix did.
 
 **ADRs** (one PR with the slice; numbers **0190–0195** reserved, taking the next free block at build time if any is
-taken and saying why on the card): LAN program monitor and the socket cap (reverses probe D for program only;
-**needs Caleb's explicit OK before package B starts**); remote device credentials, classes, pairing grants,
-revocation and their gate rules (amends §2.12); the remote page's serving, browser storage, stale/reload behaviour and
-selection semantics; the HTTPS option if Caleb picks it.
+taken and saying why on the card): LAN program monitor and the socket cap (reverses probe D for program only; **needs
+Caleb's explicit OK before package B starts**); remote device credentials, classes, pairing grants, revocation and their
+gate rules (amends §2.12); the remote page's serving, browser storage, the 1 s device-socket heartbeat (amends ADR
+0137's 5 s for device-token sockets only), stale/reload behaviour and selection semantics; the HTTPS option if Caleb
+picks it.
 
 Tasks:
-1. **Package A, ADRs** (above), plus the open decisions put to Caleb in plain words with the mockups: whether a
-   remote Take-ID TAKE moves the desk's selection (today's `takeid/{n}/take` does, like Companion and RossTalk
-   `FOCUS`; a take that leaves the selection alone is a small selector change, and if the remote gets it, Companion
-   either changes too or the difference is documented), and HTTP-only or the HTTPS option (below).
+1. **Package A, ADRs** (above), plus the open decisions put to Caleb in plain words with the mockups: whether a remote
+   Take-ID TAKE moves the desk's selection (today's `takeid/{n}/take` does, like Companion and RossTalk `FOCUS`; a take
+   that leaves the selection alone is a small selector change, and if the remote gets it, Companion either changes too
+   or the difference is documented), and HTTP-only or the HTTPS option (below).
 2. **Package B, engine:** device-token store, classes and gate rules; pairing grants (issue, exchange, expiry, burn on
    wrong tries, rate limit per source); revoke and sign-out with socket close; program-monitor admission and the cap;
-   the host-name re-read; serving the built remote page from the engine (one new entry under `web/`, built with the
-   existing vite setup, served on the M3 page path); Health "Remote pages" (connected devices, class, last seen) next
-   to M3's web-page counts, and the device name on the existing remote-command line. Logged with source address and
-   device name, never a token or code: pairing, every refused pairing (wrong, expired, reused), revoke, and every
-   device-token refusal by route. OpenAPI and wire fixtures for the new routes.
+   the 1 s idle heartbeat on device-token `/ws/events` sockets (a per-socket interval; others keep 5 s); the host-name
+   re-read; serving the built remote page from the engine (one new entry under `web/`, built with the existing vite
+   setup, served on the M3 page path); Health "Remote pages" (connected devices, class, last seen) next to M3's web-page
+   counts, and the device name on the existing remote-command line. Logged with source address and device name, never a
+   token or code: pairing, every refused pairing (wrong, expired, reused), revoke, and every device-token refusal by
+   route. OpenAPI and wire fixtures for the new routes.
 3. **Package C, page and Settings (to Usopp's approved mockups):** the remote page (tally and cued per channel, Take-ID
-   buttons, clear layer, variable buttons and clock, program monitor with its measured-latency caption, sign-in by
-   code, the disconnected and signed-out states, reload recovery), reusing the UI's revision-ordered store and wire
-   types rather than a second client; Settings → Remote control (on/off, Pair a device with QR and code, device list
-   with class/last seen/revoke, sign out all, a plain-words note on plain HTTP and on the API's own access setting,
-   and the iPad setup note: **Auto-Lock → Never, or Guided Access**, because Screen Wake Lock needs HTTPS); Copy
-   buttons hidden on the remote (Async Clipboard needs HTTPS). `docs/how-to/remote-page.md`: pairing, Home Screen
-   icon, Auto-Lock/Guided Access, Wi-Fi and network notes (an IT-owned production VLAN may need a ticket to admit a
-   tablet), what plain HTTP exposes.
+   buttons, clear layer, variable buttons and clock, program monitor with its measured-latency caption, sign-in by code,
+   the disconnected and signed-out states, reload recovery), reusing the UI's revision-ordered store and wire types
+   rather than a second client; Settings → Remote control (on/off, Pair a device with QR and code, device list with
+   class/last seen/revoke, sign out all, a plain-words note on plain HTTP and on the API's own access setting, and the
+   iPad setup note: **Auto-Lock → Never, or Guided Access**, because Screen Wake Lock needs HTTPS); Copy buttons hidden
+   on the remote (Async Clipboard needs HTTPS). `docs/how-to/remote-page.md`: pairing, Home Screen icon,
+   Auto-Lock/Guided Access, Wi-Fi and network notes (an IT-owned production VLAN may need a ticket to admit a tablet),
+   what plain HTTP exposes.
 4. **Tests:** API tests on a real LAN address like `monitor_access.rs` for every credential rule (each class on each
-   route, preview always refused, cap, revoked token, expired/reused/wrong grant, scope change); a Playwright
-   **WebKit** test of the page against a real engine (`playwright` is already pinned in `web/`): pair by fragment and
-   by code, TAKE/OUT and +2 reach the engine, heartbeat stopped → disconnected within 3 s with buttons disabled, socket
-   held in CONNECTING → reload → paired again, revoke → signed-out screen.
-5. **Package D, acceptance kit:** an M3-R kit folder and data folder on the M2 mini (never the live setup), with an
-   iPad row Caleb runs.
+   route, preview always refused, cap, revoked token, expired/reused/wrong grant, scope change); an events test that an
+   idle device-token socket gets a `heartbeat` within 1.5 s and again at most 1.5 s after each frame, while a
+   launch-token socket still waits 5 s (as `api_tests/events.rs` does today); a Playwright **WebKit** test of the page
+   against a real engine (`playwright` is already pinned in `web/`): pair by fragment and by code, TAKE/OUT and +2 reach
+   the engine, an idle page stays connected for 60 s with no false disconnect, the engine's frames stopped with the
+   socket held open → disconnected within 3 s with buttons disabled, socket held in CONNECTING → reload → paired again,
+   revoke → signed-out screen.
+5. **Package D, acceptance kit:** an M3-R kit folder and data folder on the M2 mini (never the live setup), with an iPad
+   row Caleb runs.
 
 Done when: (1) on the mini, Pair a device → an iPad (current iPadOS Safari) scans the QR and lands on the remote page as
 Control; a second device pairs as View only by typed code; an expired, reused or wrong code is refused with a plain
-message and logged with its source; (2) from the iPad, TAKE, NEXT and OUT by Take ID, clear layer, Home score +2 and Game
-clock start/stop each show on NDI, in the desk UI's tally and in Health with the device name, and the iPad's tally and
-variable values match the desk within 250 ms of each change; the View-only device has no write buttons and its write
+message and logged with its source; (2) from the iPad, TAKE, NEXT and OUT by Take ID, clear layer, Home score +2 and
+Game clock start/stop each show on NDI, in the desk UI's tally and in Health with the device name, and the iPad's tally
+and variable values match the desk within 250 ms of each change; the View-only device has no write buttons and its write
 requests get `403`; (3) the program monitor plays per channel, preview from a device gets `403`, a fifth LAN monitor
 socket is refused, and the measured monitor delay over the mini's Wi-Fi (median and p95) is recorded and used in the
-caption; (4) engine stopped, Wi-Fi cut, or Safari backgrounded for 2 minutes → within 3 s the page shows disconnected
-with every button disabled, and on return it is back and still paired within 10 s by itself or with one Reconnect tap,
-on a real iPad; (5) revoke and "sign out all" close the device's page to the signed-out screen within 1 s; a launch-token
-rotation leaves remotes signed in; (6) a `.local` URL keeps working after the Mac's host name changes, and an IP URL
-works; (7) the 10-minute 1080p59.94 D-038 row on the mini (Aqua session, noComms running, D-053) with the iPad showing
-both program monitors meets the D-038 bar and is no worse than the same row without it; (8) fmt, clippy `-D warnings`
-(macOS and the Windows
-target), core tests, web check/test/build, the WebKit test and all four CI lanes green on the PR; Usopp's visual and
-wording review of the page and the Settings panel has no open blocking findings. M6 Windows/Linux re-runs rows 2–5 on its
-Windows and Linux engines.
+caption; (4) an idle, healthy page shows no disconnected state over 10 minutes; engine stopped, Wi-Fi cut, or Safari
+backgrounded for 2 minutes → within 3 s the page shows disconnected with every button disabled, and on return it is back
+and still paired within 10 s by itself or with one Reconnect tap, on a real iPad; (5) revoke and "sign out all" close
+the device's page to the signed-out screen within 1 s; a launch-token rotation leaves remotes signed in; (6) a `.local`
+URL keeps working after the Mac's host name changes, and an IP URL works; (7) the 10-minute 1080p59.94 D-038 row on the
+mini (Aqua session, noComms running, D-053) with the iPad showing both program monitors meets the D-038 bar and is no
+worse than the same row without it; (8) fmt, clippy `-D warnings` (macOS and the Windows target), core tests, web
+check/test/build, the WebKit test and all four CI lanes green on the PR; Usopp's visual and wording review of the page
+and the Settings panel has no open blocking findings. M6 Windows/Linux re-runs rows 2–5 on its Windows and Linux
+engines.
 
 **HTTPS option (Caleb picks when the slice is scheduled; not in the Done-when above).** Plain HTTP means the device
-token and every command cross the Wi-Fi in clear: anyone who can capture the traffic can copy a device token and use
-it until it is revoked. That matches Companion, vMix and RossTalk today and is acceptable on a closed production VLAN,
-weak on shared or venue Wi-Fi. The option serves the remote page over HTTPS from a local CA the iPad trusts through an
+token and every command cross the Wi-Fi in clear: anyone who can capture the traffic can copy a device token and use it
+until it is revoked. That matches Companion, vMix and RossTalk today and is acceptable on a closed production VLAN, weak
+on shared or venue Wi-Fi. The option serves the remote page over HTTPS from a local CA the iPad trusts through an
 installed profile (noComms' certificate path is the precedent). It brings Wake Lock, Copy and a Home Screen app that
-behaves, and takes the token out of the clear; it costs a certificate story on every show Mac, one more build card and
-a Caleb session per iPad to install the profile. Default if Caleb does not pick it: HTTP, with the risk stated in
-Settings and the how-to.
+behaves, and takes the token out of the clear; it costs a certificate story on every show Mac, one more build card and a
+Caleb session per iPad to install the profile. Default if Caleb does not pick it: HTTP, with the risk stated in Settings
+and the how-to.
 
 Size (Franky's estimate, replacing Robin's "medium"): **medium-large**, about 4–5 cards including review, roughly 1.5×
-M4.5-S2. Package A is one card;
-B is one large card (the device-credential class, pairing grants and their gate rules are most of the work, and Robin's
-"medium" assumed handing out the existing access key instead); C is one to two cards; D plus review is one card and one
-Caleb iPad session. Roughly a week of build-and-review time after the mockups are approved; the mockup round (Usopp,
-then Caleb's approval) comes first. The HTTPS option adds one card and the profile-install session. If M3 lands without
-engine-served pages or per-route access handling as §2.10.2 specifies, package B grows by that much.
+M4.5-S2. Package A is one card; B is one large card (the device-credential class, pairing grants and their gate rules
+are most of the work, and Robin's "medium" assumed handing out the existing access key instead); C is one to two cards;
+D plus review is one card and one Caleb iPad session. The 1 s device-socket heartbeat is a few lines and one test inside
+package B and does not change the size. Roughly a week of build-and-review time after the mockups are approved; the
+mockup round (Usopp, then Caleb's approval) comes first. The HTTPS option adds one card and the profile-install session.
+If M3 lands without engine-served pages or per-route access handling as §2.10.2 specifies, package B grows by that much.
 
 ### M4.5 (the rest): Data sources S2–S4 (D-008, D-011, D-059, D-060; after first air, M3 and M3-R, D-031, D-062)
 D-060 splits M4.5 into four slices. **M4.5-S1** (variable store, Show variables, linked fields) has its own section

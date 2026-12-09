@@ -7,9 +7,8 @@
 Build order is now M5 A0 (contract freeze) → **M4.5-S1 Show variables and linked fields** → the rest of M5 → M6-Mac
 (first air); M5 and M6-Mac slip by S1. S1 fixes the score and clock that only worked on air and reset at OUT → TAKE
 (D-059). OES (S2), file sources (S3) and the rest of Data sources (S4) stay after first air, M3 and M3-R (D-062).
-Plan of record:
-PLAN.md §7 "M4.5-S1" and "M4.5 (the rest)"; ADR numbers 0171–0180 are reserved for S1 (0171–0174 expected) and land
-with its PR.
+Plan of record: PLAN.md §7 "M4.5-S1" and "M4.5 (the rest)"; ADR numbers 0171–0180 are reserved for S1 (0171–0174
+expected) and land with its PR.
 
 **D-062 (2026-12-09):** after M3 comes **M3-R, a tablet remote page** (status/tally, touch TAKE/NEXT/OUT by Take ID,
 Show-variable buttons, program monitor only), then S2–S4. Planned only, nothing built: PLAN.md §7 "M3-R". Franky's
