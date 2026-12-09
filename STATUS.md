@@ -2,6 +2,14 @@
 
 **Milestone:** M4 (in progress, card t_d0d66944, branch `m4/playout`). M1 and M2 are merged (PR #2, #7). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
+## Next (D-060, 2026-12-08)
+
+Build order is now M5 A0 (contract freeze) → **M4.5-S1 Show variables and linked fields** → the rest of M5 → M6-Mac
+(first air); M5 and M6-Mac slip by S1. S1 fixes the score and clock that only worked on air and reset at OUT → TAKE
+(D-059). OES (S2), file sources (S3) and the rest of Data sources (S4) stay after first air and M3. Plan of record:
+PLAN.md §7 "M4.5-S1" and "M4.5 (the rest)"; ADR numbers 0171–0180 are reserved for S1 (0171–0174 expected) and land
+with its PR.
+
 ## M4 (in progress)
 
 **M4.5 S1, show variables (D-059/D-060, UI rev 5 per D-061; integration t_4df387d1, branch `s1/variables`, draft
