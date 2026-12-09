@@ -36,6 +36,11 @@
   sources) and **M4.5-S4** (the rest of Data sources) stay after first air. This revision applies that to §1, §2.2, §2.8,
   §2.13.3a, §2.13.6 and §7. The slices S1–S4 are not the spikes S1a…S9 (§7, "Spikes"); this plan always writes the
   slices with their `M4.5-` prefix where the two could be confused.
+- **D-062 revision (2026-12-09, card t_5921f2db; docs only, no design is built).** Caleb's D-062 adds **M3-R, a tablet
+  remote page**, right after M3 and before M4.5-S2 (Robin's report 2026-12-09-noplayout-web-control, option (b)). This
+  revision adds its §7 section (scope, engineering positions for its ADRs, tasks, Done-when, the HTTPS option and
+  Franky's size) and applies the order to §1, §2.12 (a pointer) and §7; the full UI in a browser and multi-operator
+  arbitration stay out.
 
 Every version below was checked against crates.io / npm on 2026-11-26, and the APIs this plan depends on were read in the
 published crate source at exactly that version (see §3, "Verified"), except where §3 says "version-checked only". Nothing was
@@ -70,12 +75,15 @@ by up to its replay age, and that is flagged on the On-air strip (Caleb, D-015).
 single failure while the standby is exact; the plan says precisely when that is (§2.13.3a).
 
 Build order is IDEA §11's milestones plus **M4.5 Data sources** (D-008), in the order Caleb set for first air on macOS
-(D-031, replacing D-018's order), as amended by D-060: **M0 → M1 → M2 → M4 → M5 A0 (contract freeze) → M4.5-S1 Show
-variables → rest of M5 → M6-Mac (first air)**, then **M3 Web outputs → M4.5-S2…S4 Data sources (the rest of M4.5) → M6
+(D-031, replacing D-018's order), as amended by D-060 and D-062: **M0 → M1 → M2 → M4 → M5 A0 (contract freeze) →
+M4.5-S1 Show variables → rest of M5 → M6-Mac (first air)**, then **M3 Web outputs → M3-R Tablet remote page →
+M4.5-S2…S4 Data sources (the rest of M4.5) → M6
 Windows/Linux**. The first show therefore has NDI output, Playout and Edit mode and Show variables with linked fields
 (score, period and a game clock that live in the engine, not in the on-air graphic), but no web outputs and no
 scoreboard feed. Its game clock is a linked Show clock variable or is run from the operator screen or the API
-(§2.13.3a, "Game clocks at first air").
+(§2.13.3a, "Game clocks at first air"). D-062 adds **M3-R, a tablet remote page** (status/tally, touch TAKE/NEXT/OUT
+by Take ID, variable buttons and the program monitor) right after M3, ahead of M4.5-S2; until then Companion's Web
+Buttons page is the touch remote.
 
 ---
 
@@ -623,6 +631,9 @@ Other persistence:
   external navigation are blocked). Network fetches by graphics are allowed, because OGraf graphics may load fonts or data.
 - Host-protocol authority (which page's results count) is not a user-facing access setting; it is bound to launch tokens and
   renderer incarnations in §2.14, and holds even on an intentionally open LAN.
+- The tablet remote page (§7 M3-R, D-062) adds paired **device tokens** (Control / View only, revocable, admitted only on
+  the remote page's routes) and admits the **program** monitor to them over the LAN; preview stays loopback-only. Its
+  ADRs amend this section when the slice is built.
 
 ### 2.13 Recovery contract (E-043, E-044, E-045, E-052, E-055…E-057; review 1 F1, F2; review 2 N1, N4–N6)
 
@@ -1583,16 +1594,19 @@ Every design choice in a milestone lands with its ADR in the same PR (org ADR ru
 approval; build-tier routing follows `model-routing` (flash-next lane first, frontier review). The clock, NDI conversion
 and recovery code deserve frontier attention because they are timing- and on-air-critical.
 
-**Order (D-031, amended by D-060).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 A0 (contract
-freeze) → M4.5-S1 → the rest of M5 → M6-Mac (first air)**, then **M3 → M4.5-S2…S4 (the rest of M4.5) → M6
-Windows/Linux**, unless Caleb re-orders S2–S4. M5 and M6-Mac slip by the length of M4.5-S1 (D-060). Milestone names and
+**Order (D-031, amended by D-060 and D-062).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 A0
+(contract freeze) → M4.5-S1 → the rest of M5 → M6-Mac (first air)**, then **M3 → M3-R (tablet remote page, D-062) →
+M4.5-S2…S4 (the rest of M4.5) → M6 Windows/Linux**, unless Caleb re-orders S2–S4. M5 and M6-Mac slip by the length of
+M4.5-S1 (D-060); nothing before M3 moves for M3-R, and S2–S4 slip by its length (D-062). Milestone names and
 tags keep their numbers (`m3`, `m4.5`, `m5`); only the order changed. M4.5-S1 is tagged **`m4.5-s1`** when its PR
 merges and its Done-when holds; S2 and S3 take `m4.5-s2` / `m4.5-s3` if they merge on their own, and `m4.5` marks the
-end of S4 (all of M4.5). M5 is tagged `m5` once, at its end; A0 gets no tag.
+end of S4 (all of M4.5). M5 is tagged `m5` once, at its end; A0 gets no tag. M3-R is tagged **`m3-r`** when its PR
+merges and its Done-when holds.
 A milestone may use only what is built before it in this order. Where rev 4 had put something an earlier milestone now
 needs into M3 or M4.5, it has moved to the earliest milestone that needs it, and both sections say so. Items D-031 moves
 out of M4 and M5 into M3 are listed in M3 under "Moved here by D-031" and are run there unchanged. M4.5-S1 has its own
-section, between M4 and M5 below; the M4.5 section after M3 now covers S2–S4. "M5 A0" is M5's first package, the
+section, between M4 and M5 below; M3-R has its own section right after M3; the M4.5 section after M3-R now covers
+S2–S4. "M5 A0" is M5's first package, the
 Edit-mode contracts and package boundaries; the rest of M5 builds on it after S1.
 
 ### M0: Workspace skeleton, CI green
@@ -1986,10 +2000,150 @@ opened halfway through shows the same state without replaying animations (and, f
 the time-shortfall flag with its bound, §2.13.3a); every action that tab receives carries `ts`; the late-join, web late-join
 clock, key pixel, timestamp and authority tests pass in CI; every item under "Moved here by D-031" passes.
 
-### M4.5 (the rest): Data sources S2–S4 (D-008, D-011, D-059, D-060; after first air and M3, D-031)
+### M3-R: Tablet remote page (D-062; after M3, before M4.5-S2)
+A small touch page that the engine serves to a tablet on the show LAN: what is on air and cued per channel, big TAKE /
+NEXT / OUT buttons by Take ID, clear layer, the Show-variable buttons from M4.5-S1 (score +N, clock start/stop/reset)
+and the **program** monitor. It is option (b) of Robin's report `2026-12-09-noplayout-web-control` (card t_6969b4ee),
+not the desktop UI in a browser. Until it ships, the interim is Companion's Web Buttons page with the S1 re-pointed
+buttons (M4.5-S1 task 8). Tag `m3-r`.
+
+**Depends on:** M3 (the engine serving its own pages on the API port, the access scope and token handling on every
+route, web-page counts in Health; §2.10.2) and M4.5-S1 (the variable store, its API and the `/ws/events` variable
+events). **Gates before any build card:** (1) Usopp's mockups, approved by Caleb, built from his questions on t_093443df
+(who holds the tablet, whether a remote Take-ID TAKE moves the desk's selection, the touch guard on TAKE/OUT, buttons
+built from the rundown or user-built, device targets); (2) the ADR package below, with Caleb's explicit OK on the
+program-monitor change. Usopp's questions stay parked until Rayleigh schedules this slice.
+
+**Not in this slice:** the full operator UI in a browser (one engine-wide selection and cue, a keyboard-first layout;
+§2.10.2's pages are outputs, not an operator UI); multi-operator arbitration of any kind (locks, leases, per-channel
+ownership, per-operator cue), revisited when a show needs two graphics operators on one engine (D-062); the **preview**
+monitor on any LAN client (D-056/D-058; it stays loopback-only even after D-056 option A); user-built button pages;
+RossTalk changes. Anything here that the mockups need becomes a new card, not scope creep.
+
+**Engineering positions the ADRs start from** (Franky; they answer Usopp's questions 6–8 and are changed only through
+the ADRs):
+- **Credentials: paired devices, not the shared access key.** Pairing mints a **per-device remote token** with one of
+  two classes, **Control** or **View only**, stored owner-only in the engine data folder (as the launch token, ADR
+  0136), listed in Settings → Remote control with name and last seen, and revocable one by one or all at once. The gate
+  admits a device token only on the remote page's route list (Control: the Take-ID take/next-step/out routes, clear
+  layer, the S1 variable set/add/clock routes, `/ws/events`, the program monitor; View only: `/ws/events` and the
+  program monitor). Everything else (settings, shows, import, library, token rotation, preview) refuses a device token
+  with `403` and a plain message, on the server. The user access key (shared with Companion) never goes on a tablet, and
+  the launch token stays loopback-only (`rebind.rs` `refuse`). The page and its monitor always need a device token. The
+  rest of the API keeps the existing access setting, so with no access key set anyone on the LAN can still TAKE through
+  the API exactly as today (§2.12); Settings says so in plain words rather than implying otherwise.
+- **Pairing: QR or short code, one mechanism.** "Pair a device" on the Mac issues a one-time **pairing grant** (single
+  use, about 5 minutes, a few wrong tries burn it, issued only from loopback). The QR carries the grant in the URL
+  **fragment** (`#pair=…`, never sent in a request line or written to a log); the same grant shown as a short code can
+  be typed on the page's sign-in screen. The page exchanges the grant once for its device token. The QR's host is the
+  Mac's `.local` name where it resolves, with the IP as fallback (DHCP moves break IP links).
+- **Token in the browser:** the device token is kept in `localStorage` for the engine's origin so a reload (the iPad
+  recovery path below) and a Home Screen icon stay paired. This is deliberately different from the launch token, which
+  never goes to browser storage (`web/ui/lib/app.ts`); a device token is scoped and revocable.
+- **Stale means disconnected, loudly; device sockets heartbeat every second.** Today `/ws/events` sends `heartbeat` only
+  after **5 s** with no other frame (`http/events.rs`; ADR 0128 §5, ADR 0137), and its 1 s Health tick sends a frame
+  only when Health changed, so an idle healthy socket can be silent for 5 s. Package B therefore gives sockets opened
+  with a **device token** a **1 s** idle heartbeat (same frame and rules as ADR 0137: the socket's own last-sent
+  revision, never ahead of queued frames, never advancing `since`); the desktop UI's sockets keep 5 s and its 15 s
+  reconnect rule unchanged. No frame for **3 s** (two missed heartbeats plus margin) → a full-screen "disconnected"
+  state: tally greyed, every button disabled (the page never fires blind and never shows stale tally as live), one big
+  Reconnect. The ADR starts from 1 s / 3 s rather than keeping 5 s and raising the threshold to about 11 s, because 11 s
+  of possibly stale tally next to a TAKE button is too long for an on-air remote; the cost is one small frame a second
+  per tablet and a per-socket interval in `events.rs`. This 3 s is the number Usopp's question 7 asks for. On return
+  from background (`visibilitychange`/`pageshow`) or a socket still CONNECTING after **5 s**, the page **reloads
+  itself** and resumes from the snapshot (ADR 0128/0129) with its stored token. This covers WebKit bug 308073 (iPadOS
+  26.3: after a background resume `new WebSocket()` stays CONNECTING; HTTP fetch still works).
+- **Sign-out:** revoking a device, or "Sign out all remotes", closes its sockets with policy code 1008 within 1 s (as
+  ADR 0136 §3 does for launch-token sockets) and the page shows "This remote was signed out, pair again". Rotating the
+  launch token (D-054) or the user access key does **not** sign remotes out. Setting the access scope to "this computer
+  only" does, and the page says why.
+- **Program monitor over the LAN (reverses review probe D, `http/api_tests/monitor_access.rs`, for program only):** a
+  device token may open `/ws/monitor/<ch>/program`; preview stays loopback plus launch token. At most **4** LAN monitor
+  sockets at once (each ≈ 2.4 Mbit/s, ADR 0013), refused past that with a plain message. Extra viewers cost relay sends
+  only, never renderer work (`monitor.rs`), which the acceptance run checks under load.
+- **Host name:** `host_allowed` re-reads the OS host name when it refuses one (today it is read once at start,
+  `os_host_name()` `OnceLock`), so a `.local` URL survives a host-name change, as noComms' late-address fix did.
+
+**ADRs** (one PR with the slice; numbers **0190–0195** reserved, taking the next free block at build time if any is
+taken and saying why on the card): LAN program monitor and the socket cap (reverses probe D for program only; **needs
+Caleb's explicit OK before package B starts**); remote device credentials, classes, pairing grants, revocation and their
+gate rules (amends §2.12); the remote page's serving, browser storage, the 1 s device-socket heartbeat (amends ADR
+0137's 5 s for device-token sockets only), stale/reload behaviour and selection semantics; the HTTPS option if Caleb
+picks it.
+
+Tasks:
+1. **Package A, ADRs** (above), plus the open decisions put to Caleb in plain words with the mockups: whether a remote
+   Take-ID TAKE moves the desk's selection (today's `takeid/{n}/take` does, like Companion and RossTalk `FOCUS`; a take
+   that leaves the selection alone is a small selector change, and if the remote gets it, Companion either changes too
+   or the difference is documented), and HTTP-only or the HTTPS option (below).
+2. **Package B, engine:** device-token store, classes and gate rules; pairing grants (issue, exchange, expiry, burn on
+   wrong tries, rate limit per source); revoke and sign-out with socket close; program-monitor admission and the cap;
+   the 1 s idle heartbeat on device-token `/ws/events` sockets (a per-socket interval; others keep 5 s); the host-name
+   re-read; serving the built remote page from the engine (one new entry under `web/`, built with the existing vite
+   setup, served on the M3 page path); Health "Remote pages" (connected devices, class, last seen) next to M3's web-page
+   counts, and the device name on the existing remote-command line. Logged with source address and device name, never a
+   token or code: pairing, every refused pairing (wrong, expired, reused), revoke, and every device-token refusal by
+   route. OpenAPI and wire fixtures for the new routes.
+3. **Package C, page and Settings (to Usopp's approved mockups):** the remote page (tally and cued per channel, Take-ID
+   buttons, clear layer, variable buttons and clock, program monitor with its measured-latency caption, sign-in by code,
+   the disconnected and signed-out states, reload recovery), reusing the UI's revision-ordered store and wire types
+   rather than a second client; Settings → Remote control (on/off, Pair a device with QR and code, device list with
+   class/last seen/revoke, sign out all, a plain-words note on plain HTTP and on the API's own access setting, and the
+   iPad setup note: **Auto-Lock → Never, or Guided Access**, because Screen Wake Lock needs HTTPS); Copy buttons hidden
+   on the remote (Async Clipboard needs HTTPS). `docs/how-to/remote-page.md`: pairing, Home Screen icon,
+   Auto-Lock/Guided Access, Wi-Fi and network notes (an IT-owned production VLAN may need a ticket to admit a tablet),
+   what plain HTTP exposes.
+4. **Tests:** API tests on a real LAN address like `monitor_access.rs` for every credential rule (each class on each
+   route, preview always refused, cap, revoked token, expired/reused/wrong grant, scope change); an events test that an
+   idle device-token socket gets a `heartbeat` within 1.5 s and again at most 1.5 s after each frame, while a
+   launch-token socket still waits 5 s (as `api_tests/events.rs` does today); a Playwright **WebKit** test of the page
+   against a real engine (`playwright` is already pinned in `web/`): pair by fragment and by code, TAKE/OUT and +2 reach
+   the engine, an idle page stays connected for 60 s with no false disconnect, the engine's frames stopped with the
+   socket held open → disconnected within 3 s with buttons disabled, socket held in CONNECTING → reload → paired again,
+   revoke → signed-out screen.
+5. **Package D, acceptance kit:** an M3-R kit folder and data folder on the M2 mini (never the live setup), with an iPad
+   row Caleb runs.
+
+Done when: (1) on the mini, Pair a device → an iPad (current iPadOS Safari) scans the QR and lands on the remote page as
+Control; a second device pairs as View only by typed code; an expired, reused or wrong code is refused with a plain
+message and logged with its source; (2) from the iPad, TAKE, NEXT and OUT by Take ID, clear layer, Home score +2 and
+Game clock start/stop each show on NDI, in the desk UI's tally and in Health with the device name, and the iPad's tally
+and variable values match the desk within 250 ms of each change; the View-only device has no write buttons and its write
+requests get `403`; (3) the program monitor plays per channel, preview from a device gets `403`, a fifth LAN monitor
+socket is refused, and the measured monitor delay over the mini's Wi-Fi (median and p95) is recorded and used in the
+caption; (4) an idle, healthy page shows no disconnected state over 10 minutes; engine stopped, Wi-Fi cut, or Safari
+backgrounded for 2 minutes → within 3 s the page shows disconnected with every button disabled, and on return it is back
+and still paired within 10 s by itself or with one Reconnect tap, on a real iPad; (5) revoke and "sign out all" close
+the device's page to the signed-out screen within 1 s; a launch-token rotation leaves remotes signed in; (6) a `.local`
+URL keeps working after the Mac's host name changes, and an IP URL works; (7) the 10-minute 1080p59.94 D-038 row on the
+mini (Aqua session, noComms running, D-053) with the iPad showing both program monitors meets the D-038 bar and is no
+worse than the same row without it; (8) fmt, clippy `-D warnings` (macOS and the Windows target), core tests, web
+check/test/build, the WebKit test and all four CI lanes green on the PR; Usopp's visual and wording review of the page
+and the Settings panel has no open blocking findings. M6 Windows/Linux re-runs rows 2–5 on its Windows and Linux
+engines.
+
+**HTTPS option (Caleb picks when the slice is scheduled; not in the Done-when above).** Plain HTTP means the device
+token and every command cross the Wi-Fi in clear: anyone who can capture the traffic can copy a device token and use it
+until it is revoked. That matches Companion, vMix and RossTalk today and is acceptable on a closed production VLAN, weak
+on shared or venue Wi-Fi. The option serves the remote page over HTTPS from a local CA the iPad trusts through an
+installed profile (noComms' certificate path is the precedent). It brings Wake Lock, Copy and a Home Screen app that
+behaves, and takes the token out of the clear; it costs a certificate story on every show Mac, one more build card and a
+Caleb session per iPad to install the profile. Default if Caleb does not pick it: HTTP, with the risk stated in Settings
+and the how-to.
+
+Size (Franky's estimate, replacing Robin's "medium"): **medium-large**, about 4–5 cards including review, roughly 1.5×
+M4.5-S2. Package A is one card; B is one large card (the device-credential class, pairing grants and their gate rules
+are most of the work, and Robin's "medium" assumed handing out the existing access key instead); C is one to two cards;
+D plus review is one card and one Caleb iPad session. The 1 s device-socket heartbeat is a few lines and one test inside
+package B and does not change the size. Roughly a week of build-and-review time after the mockups are approved; the
+mockup round (Usopp, then Caleb's approval) comes first. The HTTPS option adds one card and the profile-install session.
+If M3 lands without engine-served pages or per-route access handling as §2.10.2 specifies, package B grows by that much.
+
+### M4.5 (the rest): Data sources S2–S4 (D-008, D-011, D-059, D-060; after first air, M3 and M3-R, D-031, D-062)
 D-060 splits M4.5 into four slices. **M4.5-S1** (variable store, Show variables, linked fields) has its own section
-before M5 and is built before first air. This section is the rest, in build order **S2 → S3 → S4**, after M3 and before
-M6 Windows/Linux, unless Caleb re-orders them. Every rev 4 M4.5 task and Done-when item is kept and assigned to a slice
+before M5 and is built before first air. This section is the rest, in build order **S2 → S3 → S4**, after M3 and M3-R
+(D-062) and before M6 Windows/Linux, unless Caleb re-orders them. Every rev 4 M4.5 task and Done-when item is kept and
+assigned to a slice
 below. The M5-F4 data-driven clock check is split: its OES half ("Main Clock" linked to that clock) stays in S2, and a
 Show-variable version is now in M5's acceptance (M5-F4), because S1 lands before the rest of M5. S2–S4
 build on S1's store, links, coalescer and effective-data function; they do not rebuild them.
@@ -2076,10 +2230,11 @@ than S2's 100 ms plus one frame bound. Tag `m4.5` (M4.5 complete).
 
 Size: about 2 build cards (UI, capture CLI + soak) plus a review card.
 
-### M6 Windows/Linux: the rest of M6 (after M3 and M4.5; D-018, D-019, D-031)
-Rev 4's M6, for every platform, once web outputs (M3) and data sources (M4.5) exist. Everything M6-Mac proved on the M2
-mini stays proven; this milestone adds the Windows 11, Linux and macOS x86_64 halves and re-runs on macOS what M3 and
-M4.5 added. It must pass before any Windows or Linux deployment (D-019). Tag `m6`.
+### M6 Windows/Linux: the rest of M6 (after M3, M3-R and M4.5; D-018, D-019, D-031, D-062)
+Rev 4's M6, for every platform, once web outputs (M3), the tablet remote page (M3-R) and data sources (M4.5) exist.
+Everything M6-Mac proved on the M2 mini stays proven; this milestone adds the Windows 11, Linux and macOS x86_64 halves
+and re-runs on macOS what M3, M3-R and M4.5 added (M3-R's Done-when rows 2–5 on each engine). It must pass before any
+Windows or Linux deployment (D-019). Tag `m6`.
 
 Tasks:
 1. Recovery as specified (§2.13, §4.2): the full K1–K7 matrix with the recovery-probe fixture and the Basketball show, on
