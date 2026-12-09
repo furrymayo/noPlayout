@@ -2160,8 +2160,10 @@ GitHub Actions, GitHub-hosted standard runners (free and unlimited on public rep
   the double-click kit, with the results committed in the PR (`docs/spikes/results/`). No larger
   runner.
 
-- Triggers: `push` to branches, `pull_request` (never `pull_request_target`). `permissions: contents: read`. No secrets in
-  the public phase. Third-party actions pinned by commit SHA (checkout, rust-cache, cache, setup-node).
+- Triggers: `pull_request` (drafts too; never `pull_request_target`), `push` to `main`, nightly `schedule`, and
+  `workflow_dispatch` for a branch that has no PR yet (ADR 0176; branch pushes no longer start a run of their own).
+  `permissions: contents: read`. No secrets in the public phase. Third-party actions pinned by commit SHA (checkout,
+  rust-cache, cache, setup-node).
 - Caches: `Swatinem/rust-cache` per lane; `actions/cache` for the CEF minimal distribution keyed on
   `cef-<os>-<arch>-156.7.0+156.0.31` (141–340 MB compressed per OS; four OS caches fit well inside the 10 GB free cache);
   `npm ci` cache. A cache miss runs `cargo xtask cef`.

@@ -1,5 +1,5 @@
 # cargo-deny gate (E-032): licence allowlist, banned sources, advisories.
-# Run: cargo deny check   (CI runs it on every push; advisories again nightly).
+# Run: cargo deny check   (CI runs it on every PR and main push, ADR 0176; advisories again nightly).
 #
 # Additions to E-032's base list must be reviewed and noted here with the crate that needs them.
 
