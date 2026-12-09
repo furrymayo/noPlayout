@@ -1,5 +1,8 @@
 // Real engine, real CEF, built UI, real WebKit. Only /ui static files are intercepted.
 // See README-s1-e2e.md. Never record credentials, request headers, full URLs or traces.
+// Diagnose independently with --rows 5 or S1_E2E_ROWS=5; default remains all seven.
+// browserErrors retains every pageerror. Only correlated restart transport/cancel
+// failures are attributed as expected; all unrelated errors still fail the run.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,14 +26,21 @@ const origin = `http://127.0.0.1:${port}`;
 const tokenFile = args.get('--token-file') ?? path.join(dataDir, 'engine.token');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let token = '', child, browser, page, reportHandle, activeRow = 0;
+const requestedRows = (args.get('--rows') ?? process.env.S1_E2E_ROWS ?? '1,2,3,4,5,6,7').split(',').map(Number);
+assert(requestedRows.length && new Set(requestedRows).size === requestedRows.length && requestedRows.every(n => Number.isInteger(n) && n >= 1 && n <= 7), '--rows must list unique S1 row numbers');
 const report = { buildProfile: 'debug', browser: 'webkit', realEngine: true, realCef: true,
-  ndiProven: false, timingQualified: false, checks: [], rows: [], browserErrors: [], consoleErrors: [], latencyMs: null };
+  ndiProven: false, timingQualified: false, requestedRows, checks: [], rows: [], preconditions: [],
+  panelNavigation: [], browserErrors: [], consoleErrors: [], failedRequests: [], latencyMs: null };
+let restartWindow = null;
+const apiRequests = new Map();
+let requestId = 0;
 const env = { ...process.env, NOPLAYOUT_DATA_DIR: dataDir, NOPLAYOUT_HOST_DIR: path.join(root, 'web/dist/host'), NOPLAYOUT_CHANNELS: '1' };
 for (const key of ['NOPLAYOUT_UI_TOKEN', 'NOPLAYOUT_DEV_ORIGIN', 'NOPLAYOUT_RENDERER', 'NOPLAYOUT_OUTPUT']) delete env[key];
 function safe(text) {
   let s = String(text);
   for (const secret of [token, dataDir, root, process.env.HOME]) if (secret) s = s.replaceAll(secret, '[redacted]');
-  return s.replace(/(?:https?|wss?):\/\/[^\s"')<>]+/g, '[url]').replace(/token=[^\s&]+/gi, 'token=[redacted]');
+  return s.replaceAll(new URL(origin).host, '[engine]')
+    .replace(/(?:https?|wss?):\/\/[^\s"')<>]+/g, '[url]').replace(/token=[^\s&]+/gi, 'token=[redacted]');
 }
 async function api(method, endpoint, body) {
   const response = await fetch(origin + endpoint, { method, signal: AbortSignal.timeout(5000),
@@ -128,26 +138,63 @@ async function expectSent(key, value, timeout = 10000) {
 async function text(locator, includes) {
   await poll(() => locator.innerText(), s => s.includes(includes), `DOM contains ${includes}`);
 }
+async function showVariable(remote) {
+  const rail = page.getByTestId('variables-rail');
+  if (await rail.isVisible()) await rail.click();
+  const panel = page.getByTestId('variables-panel');
+  await panel.waitFor();
+  const target = variableRow(remote);
+  if (await target.count()) return target;
+  const mounted = () => panel.locator('[data-variable]').evaluateAll(nodes => nodes.map(n => n.dataset.variable));
+  const turn = async direction => {
+    const before = await mounted();
+    await panel.locator(`button.cue.${direction}`).click();
+    const after = await poll(mounted, rows => rows.join() !== before.join(), `Variables ${direction} page changed`);
+    report.panelNavigation.push({ row: activeRow, remote, direction, before, after });
+  };
+  // Virtual rows are absent, not merely below the scroll viewport. Use the operator's
+  // page cues, never DOM writes, force clicks, a larger viewport or a longer timeout.
+  for (let n = 0; n < 200 && await panel.locator('button.cue.above').isEnabled(); n++) await turn('above');
+  for (let n = 0; n < 200 && !(await target.count()) && await panel.locator('button.cue.below').isEnabled(); n++) await turn('below');
+  assert.equal(await target.count(), 1, `Variable ${remote} must be reachable through panel paging`);
+  await target.waitFor();
+  return target;
+}
+async function pillText(remote, expected) {
+  await text((await showVariable(remote)).locator('.pill'), expected);
+}
 async function domScore(value) {
-  await variableRow('home-score').getByRole('button', { name: String(value), exact: true }).waitFor();
+  await (await showVariable('home-score')).getByRole('button', { name: String(value), exact: true }).waitFor();
   await poll(() => field('homeScore').locator('input').inputValue(), v => v === String(value), 'Linked Home score DOM');
 }
 async function clickResponse(locator, endpoint, method = 'POST') {
   const response = page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === method)
     .then(r => ({ response: r, timestamp: performance.now() }));
-  // Start timing observation on the response event, not after Playwright's click post-wait.
-  const [observed] = await Promise.all([response, locator.click()]);
-  assert(observed.response.ok(), `UI ${method} ${endpoint}: HTTP ${observed.response.status()}`);
-  return observed;
+  // Observe response time before Playwright's click post-wait; settle both promises
+  // on failure so an old click cannot leak into the following row's setup.
+  const [observed, click] = await Promise.allSettled([response, locator.click()]);
+  if (click.status === 'rejected') throw click.reason;
+  if (observed.status === 'rejected') throw new Error(`UI ${method} ${endpoint}: ${observed.reason.message}`);
+  assert(observed.value.response.ok(), `UI ${method} ${endpoint}: HTTP ${observed.value.response.status()}`);
+  return observed.value;
 }
 async function step(remote, name) {
-  return clickResponse(variableRow(remote).getByRole('button', { name, exact: true }), `/api/v1/variables/${remote}/add`);
+  return clickResponse((await showVariable(remote)).getByRole('button', { name, exact: true }), `/api/v1/variables/${remote}/add`);
 }
 async function clockButton(remote, name, op) {
-  return clickResponse(variableRow(remote).getByRole('button', { name, exact: true }), `/api/v1/variables/${remote}/${op}`);
+  return clickResponse((await showVariable(remote)).getByRole('button', { name, exact: true }), `/api/v1/variables/${remote}/${op}`);
+}
+async function setNumber(remote, value) {
+  const row = await showVariable(remote);
+  await row.locator('.value-button').click();
+  const input = row.locator('.value input');
+  await input.fill(String(value));
+  await clickResponse({ click: () => input.press('Enter') }, `/api/v1/variables/${remote}/set`);
+  assert.equal((await variable(remote)).value, value, `UI setup ${remote}`);
+  await row.getByRole('button', { name: String(value), exact: true }).waitFor();
 }
 async function setClock(remote, value) {
-  await variableRow(remote).getByRole('button', { name: 'Set…', exact: true }).click();
+  await (await showVariable(remote)).getByRole('button', { name: 'Set…', exact: true }).click();
   const dialog = variableRow(remote).getByRole('dialog');
   await dialog.getByRole('textbox').fill(value);
   await clickResponse(dialog.getByRole('button', { name: 'Set Enter', exact: true }), `/api/v1/variables/${remote}/set`);
@@ -166,10 +213,11 @@ function clockMs(display) {
   return (p.length === 2 ? p[0] * 60 + p[1] : p[0]) * 1000;
 }
 async function currentClock() {
+  const row = await showVariable('game-clock');
   const state = await vars(), v = state.variables.find(v => v.remoteName === 'game-clock');
   const actual = await sent();
   assert(actual, 'Scorebug must have a renderer instance');
-  const dom = await variableRow('game-clock').locator('.pill').innerText();
+  const dom = await row.locator('.pill').innerText();
   const domDisplay = dom.replace(/[▶❚]/g, '').trim();
   assert(Math.abs(clockMs(actual.data.gameClock) - clockMs(v.display)) <= 1000, 'Sent Game clock must equal current variable within one display unit');
   assert(Math.abs(clockMs(domDisplay) - clockMs(v.display)) <= 1000, 'DOM Game clock must equal current variable within one display unit');
@@ -193,14 +241,59 @@ const rowNames = { 1: 'off-air +2 and TAKE', 2: 'freeze, pending, Update now',
   3: 'OUT/TAKE clock, scores, period and fouls', 4: 'K1 renderer recovery',
   5: 'SIGTERM restart and clock carry-on', 6: 'follower start/stop, reset and zero',
   7: 'unlink and delete linked variable' };
+async function prepareRow(number) {
+  const incoming = await variable('game-clock');
+  const evidence = { row: number, incomingGameRunning: incoming.running };
+  report.preconditions.push(evidence);
+  await bugRow().click();
+  await field('homeScore').waitFor();
+  if (!(await item()).liveUpdate) await clickResponse(page.getByTestId('live-updates'), '/api/v1/rundown/edits');
+  await clockButton('game-clock', '❚❚ Stop', 'stop');
+  await clockButton('game-clock', '↺ 20:00', 'reset');
+  await clockButton('shot-clock', '↺ 30', 'reset');
+  const score = { 1: 0, 2: 2, 3: 6, 4: 6, 5: 8, 6: 8, 7: 8 }[number];
+  await setNumber('home-score', score);
+  await setNumber('away-score', 0);
+  if (number === 3) {
+    await setNumber('home-fouls', 0);
+    await setNumber('away-fouls', 0);
+    await clickResponse((await showVariable('period')).locator('.controls').getByRole('button', { name: '1ST', exact: true }), '/api/v1/variables/period/set');
+  }
+  if (number === 1) {
+    if (await sent()) {
+      await clickResponse(page.getByTestId('key-out'), '/api/v1/rundown/out');
+      await poll(sent, i => !i, 'Row 1 setup off air');
+    }
+  } else {
+    if (!(await sent())) await take();
+    await expectSent('homeScore', score);
+    await domScore(score);
+  }
+  if (number === 4 || number === 5) {
+    await clockButton('game-clock', '▶ Start', 'start');
+    await pillText('game-clock', '▶');
+  }
+  const game = await variable('game-clock');
+  evidence.gameRunning = game.running;
+  evidence.gameDisplay = game.display;
+  evidence.homeScore = (await variable('home-score')).value;
+  assert.equal(game.running, number === 4 || number === 5, 'Each row establishes its own clock state');
+}
 async function row(number, work) {
+  if (!requestedRows.includes(number)) return;
   activeRow = number;
-  await check(number, rowNames[number], work);
+  await check(number, rowNames[number], async () => { await prepareRow(number); return work(); });
   try { await page.screenshot({ path: path.join(out, `row-${number}.png`), fullPage: true }); }
   catch (e) { await check(number, 'screenshot', () => { throw e; }); }
+  if (report.productBug) throw new Error('Stopped after confirmed running-clock restart failure; product code is unchanged');
 }
 async function navigatePlayout() {
-  await page.goto(`${origin}/ui/index.html?token=${encodeURIComponent(token)}#/playout`);
+  if (activeRow === 5 && restartWindow?.readyAt) {
+    restartWindow.reloadStartedAt = performance.now();
+    restartWindow.reloading = true;
+  }
+  try { await page.goto(`${origin}/ui/index.html?token=${encodeURIComponent(token)}#/playout`); }
+  finally { if (restartWindow) restartWindow.reloading = false; }
   await page.getByTestId('variables-panel').waitFor();
   if ((await get('/api/v1/restore')).offer) {
     await clickResponse(page.getByTestId('restore-accept'), '/api/v1/restore');
@@ -225,7 +318,28 @@ try {
   browser = await webkit.launch({ headless: true });
   page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   page.setDefaultTimeout(7000);
-  page.on('pageerror', e => report.browserErrors.push({ row: activeRow, message: safe(e.message) }));
+  page.on('pageerror', e => {
+    const endpoint = ['/api/v1/rundown', '/api/v1/settings', '/api/v1/library'].find(p =>
+      e.message.includes(new URL(origin).host + p + ' due to access control checks.'));
+    report.browserErrors.push({ row: activeRow, message: safe(e.message), atMs: performance.now(),
+      duringRestart: !!restartWindow && !restartWindow.readyAt, duringRestartReload: !!restartWindow?.reloading,
+      endpoint: endpoint ?? null, accessControlFailure: /due to access control checks\.$/.test(e.message), expected: false });
+  });
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === origin && url.pathname.startsWith('/api/')) apiRequests.set(request, { id: ++requestId, startedAt: performance.now() });
+  });
+  page.on('requestfinished', request => apiRequests.delete(request));
+  page.on('requestfailed', request => {
+    const metadata = apiRequests.get(request);
+    apiRequests.delete(request);
+    const url = new URL(request.url());
+    if (url.origin !== origin || !url.pathname.startsWith('/api/')) return;
+    const message = safe(request.failure()?.errorText ?? '');
+    report.failedRequests.push({ row: activeRow, endpoint: url.pathname, message, id: metadata?.id,
+      atMs: performance.now(), duringRestart: !!restartWindow && !restartWindow.readyAt,
+      cancelledByRestartReload: !!restartWindow?.reloading && !!metadata && metadata.startedAt < restartWindow.reloadStartedAt && message === 'cancelled' });
+  });
   page.on('console', m => { if (m.type() === 'error') report.consoleErrors.push({ row: activeRow, message: safe(m.text()) }); });
   let monitorFrames = 0;
   page.on('websocket', socket => {
@@ -290,12 +404,12 @@ try {
     }
   });
   await row(3, async () => {
-    await clickResponse(variableRow('period').getByRole('button', { name: '2ND', exact: true }), '/api/v1/variables/period/set');
+    await clickResponse((await showVariable('period')).locator('.controls').getByRole('button', { name: '2ND', exact: true }), '/api/v1/variables/period/set');
     await step('home-fouls', '+1');
     await step('away-fouls', '+1');
     await clockButton('game-clock', '▶ Start', 'start');
-    await text(variableRow('game-clock').locator('.pill'), '▶');
-    await text(variableRow('period').locator('.value-button'), '2ND');
+    await pillText('game-clock', '▶');
+    await text((await showVariable('period')).locator('.value-button'), '2ND');
     await moreFields();
     const before = clockMs((await variable('game-clock')).display);
     await clickResponse(page.getByTestId('key-out'), '/api/v1/rundown/out');
@@ -334,24 +448,44 @@ try {
   });
   await row(5, async () => {
     const before = await variable('game-clock');
+    assert(before.running, 'Game clock is running BEFORE graceful engine restart');
     const score = (await variable('home-score')).value;
     const stoppedAt = Date.now();
+    restartWindow = { startedAt: performance.now(), downVerified: false, readyAt: null };
     await stopEngine();
+    const saved = JSON.parse(await fs.readFile(path.join(dataDir, 'shows', `${showId}.show.json`), 'utf8'));
+    const savedGame = saved.variables.find(v => v.remoteName === 'game-clock');
+    const savedRunning = savedGame.running && savedGame.anchorUtcMs !== null;
+    if (!savedRunning) report.productBug = { row: 5, what: 'Graceful shutdown lost a clock confirmed running before SIGTERM' };
+    assert(savedRunning, 'Graceful shutdown persists running Game clock and wall anchor');
+    let offline = false;
+    try { await get('/api/v1/health'); } catch { offline = true; }
+    assert(offline, 'Owned engine is actually unavailable during the restart window');
+    restartWindow.downVerified = true;
+    // Diagnostic-only negative probe: unrelated JS errors must still FAIL, even
+    // inside the controlled outage. No pageerror class is globally ignored.
+    if (process.env.S1_E2E_PROBE_RESTART_ERRORS === 'unrelated') {
+      await page.evaluate(() => { setTimeout(() => { throw new Error('S1 unrelated restart-window error probe'); }, 0); });
+      await poll(() => report.browserErrors, errors => errors.some(e => e.message.includes('unrelated restart-window error probe')), 'Unrelated pageerror observed');
+    }
     await sleep(1800);
     await startEngine();
+    restartWindow.readyAt = performance.now();
     // The normal startup path opens the last show. Never replace its saved variables.
     if ((await get('/api/v1/rundown')).id !== showId) await api('POST', `/api/v1/shows/${showId}/open`);
     await navigatePlayout();
     const after = await variable('game-clock');
     const elapsedMs = Date.now() - stoppedAt;
     assert.equal((await variable('home-score')).value, score);
+    if (!after.running) report.productBug = { row: 5, what: 'Persisted running Game clock loaded stopped after graceful restart' };
     assert(after.running, 'Game clock still running after engine restart');
     assert(Math.abs(clockMs(after.display) - (clockMs(before.display) - elapsedMs)) <= 1000, 'Restart clock carried on within one display unit');
     await domScore(score);
-    await text(variableRow('game-clock').locator('.pill'), '▶');
+    await pillText('game-clock', '▶');
     await text(bugRow().getByTestId('row-tag'), 'ON');
     await expectSent('homeScore', score);
-    return { score, before: before.display, after: after.display, elapsedMs, ...(await currentClock()) };
+    return { score, before: before.display, after: after.display, runningBefore: before.running, savedRunning, runningAfter: after.running,
+      outageVerified: restartWindow.downVerified, elapsedMs, ...(await currentClock()) };
   });
   await row(6, async () => {
     // Put a nonzero stopped follower in place before testing propagation.
@@ -372,8 +506,8 @@ try {
     let game = await variable('game-clock'), shot = await variable('shot-clock');
     assert(game.running && shot.running);
     assert.equal(game.anchorServerUs, shot.anchorServerUs, 'Leader and follower have identical start anchors');
-    await text(variableRow('game-clock').locator('.pill'), '▶');
-    await text(variableRow('shot-clock').locator('.pill'), '▶');
+    await pillText('game-clock', '▶');
+    await pillText('shot-clock', '▶');
     const g0 = game, s0 = shot;
     await sleep(250);
     await sharedEvents('stop', false);
@@ -381,20 +515,20 @@ try {
     assert(!game.running && !shot.running);
     assert(Math.abs((g0.valueMs - game.valueMs) - (s0.valueMs - shot.valueMs)) <= 1, 'Identical elapsed deltas within integer-ms truncation');
     const stopDeltaMs = { game: g0.valueMs - game.valueMs, shot: s0.valueMs - shot.valueMs };
-    await text(variableRow('game-clock').locator('.pill'), '❚❚');
-    await text(variableRow('shot-clock').locator('.pill'), '❚❚');
+    await pillText('game-clock', '❚❚');
+    await pillText('shot-clock', '❚❚');
     await sharedEvents('start', true);
     await clockButton('shot-clock', '↺ 30', 'reset');
     shot = await variable('shot-clock');
     assert(shot.running && shot.valueMs === 30000, 'Shot reset returns to 30 and keeps running');
     assert((await variable('game-clock')).running, 'Shot reset does not stop Game clock');
-    await text(variableRow('shot-clock').locator('.pill'), '▶ 0:30');
+    const resetPill = await poll(() => variableRow('shot-clock').locator('.pill').innerText(), t => t.trim() === '▶ 30', 'Shot reset DOM is running at 30');
     await setClock('shot-clock', '0.4');
     await poll(() => variable('shot-clock'), v => !v.running && v.valueMs === 0, 'Shot reaches exact zero', 4000);
     assert((await variable('game-clock')).running, 'Shot expiration must not stop leader');
-    await text(variableRow('shot-clock').locator('.pill'), '❚❚ 0:00');
-    await text(variableRow('game-clock').locator('.pill'), '▶');
-    return { startTimestampEqual: true, stopTimestampEqual: true, stopDeltaMs, shotResetRunning: true, shotAtZero: true, gameStillRunning: true };
+    const zeroPill = await poll(() => variableRow('shot-clock').locator('.pill').innerText(), t => t.trim() === '❚❚ 0', 'Shot zero DOM is stopped at 0');
+    await pillText('game-clock', '▶');
+    return { startTimestampEqual: true, stopTimestampEqual: true, stopDeltaMs, shotResetRunning: true, shotAtZero: true, gameStillRunning: true, resetPill, zeroPill };
   });
   await row(7, async () => {
     await moreFields();
@@ -430,10 +564,24 @@ try {
   await check(activeRow || 0, 'harness', () => { throw error; });
 } finally {
   await browser?.close();
-  await check('browser', 'pageerror-free', () => assert.equal(report.browserErrors.length, 0, safe(JSON.stringify(report.browserErrors))));
+  for (const error of report.browserErrors) {
+    const failure = report.failedRequests.find(request => request.row === 5 && request.endpoint === error.endpoint &&
+      Math.abs(request.atMs - error.atMs) <= 1000 && ((error.duringRestart && request.duringRestart) ||
+        (error.duringRestartReload && request.cancelledByRestartReload)));
+    error.expected = !!restartWindow?.downVerified && !!restartWindow.readyAt && error.row === 5 &&
+      error.accessControlFailure && !!error.endpoint && !!failure;
+    if (error.expected) {
+      error.failedRequestId = failure.id;
+      error.attribution = failure.cancelledByRestartReload ? 'Controlled restart reload cancelled an old-document API read' :
+        'Controlled engine outage: matching failed API request before readiness';
+    }
+  }
+  const unexpected = report.browserErrors.filter(e => !e.expected);
+  await check('browser', 'no unexpected pageerrors', () => assert.equal(unexpected.length, 0, safe(JSON.stringify(unexpected))));
+  await check('browser', 'restart-window pageerrors attributed', () => ({ expected: report.browserErrors.filter(e => e.expected).length, errors: report.browserErrors }));
   await check('browser', 'console errors logged', () => ({ count: report.consoleErrors.length, errors: report.consoleErrors }));
   await check('engine', 'owned engine SIGTERM and wait', stopEngine);
-  for (let n = 1; n <= 7; n++) {
+  for (const n of requestedRows) {
     const checks = report.checks.filter(c => c.row === n);
     report.rows.push({ row: n, ok: checks.length > 0 && checks.every(c => c.ok) });
   }
