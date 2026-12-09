@@ -10,6 +10,7 @@ import type { OgrafManifest, PlayoutSnapshot, RundownItem, Show } from '../../li
 import { resetUi, ui } from '../../lib/ui.svelte.ts';
 import DataPanel from './DataPanel.svelte';
 import { forget, manifests } from './manifests.svelte.ts';
+import * as schemaModel from './schema-form/model.ts';
 
 const item = (over: Partial<RundownItem> = {}): RundownItem => ({
   id: 'item-10', takeId: 10, name: 'Scorebug', groupId: null,
@@ -56,9 +57,20 @@ beforeEach(() => {
     return new Response(JSON.stringify({ revision: 2, affectedItems: [], removedItems: [], insertedItems: [], orderChanged: false }), { status: 200 });
   } });
 });
-afterEach(() => { stopKeys(); if (instance) unmount(instance); instance = null; vi.useRealTimers(); });
+afterEach(() => { stopKeys(); if (instance) unmount(instance); instance = null; vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('DataPanel mount and request boundaries', () => {
+  it('shows RESET_FAILED with the cause for an unexpected client error', async () => {
+    seed(); show();
+    vi.spyOn(schemaModel, 'defaultsOf').mockImplementationOnce(() => { throw new TypeError('Defaults failed unexpectedly'); });
+    (document.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement).click(); flushSync();
+    (document.querySelector('[data-testid="reset-defaults"]') as HTMLButtonElement).click(); await settle();
+    expect(ui.toasts.map(t => ({ text: t.text, tone: t.tone, lines: t.lines }))).toEqual([
+      { text: "Couldn't reset Scorebug to the graphic's defaults", tone: 'error', lines: ['Defaults failed unexpectedly'] },
+    ]);
+    expect(requests).toHaveLength(0);
+    expect(store.document!.items[0]!.data).toEqual({ score: 0, name: 'Home' });
+  });
   it.each([[false, false, 'CUED', 'Not on air yet'], [true, false, 'ON AIR', 'changes go live'], [true, true, 'ON AIR', '']])(
     'header onAir=%s frozen=%s', (onAir, frozen, chip, sub) => {
       seed(onAir, frozen); show();

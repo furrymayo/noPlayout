@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { playout } from '../wording/playout.ts';
-it('R13 wording inventory contains no unused import/undo/redo messages', () => {
-  for (const key of ['IMPORTING', 'UNDONE', 'REDONE']) expect(Object.hasOwn(playout, key)).toBe(false);
+it('R13 wording inventory keeps the import busy message now in use, not unused undo/redo messages', () => {
+  expect(playout.IMPORTING('graphic.zip')).toBe('Importing graphic.zip…');
+  for (const key of ['UNDONE', 'REDONE']) expect(Object.hasOwn(playout, key)).toBe(false);
 });
 it('R14 U1 status describes the integrated routes, not pending engine placeholders', () => {
   const status = readFileSync(new URL('../../../STATUS.md', import.meta.url), 'utf8');

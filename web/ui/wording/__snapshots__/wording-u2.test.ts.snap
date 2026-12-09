@@ -42,6 +42,7 @@ exports[`wording (U2) > data 1`] = `
   "RESET_BODY": "{a} is on air on {b}. The default values go to air at once, and this can't be undone.",
   "RESET_CANCEL": "Cancel",
   "RESET_CONFIRM": "Reset and send to air",
+  "RESET_FAILED": "Couldn't reset {a} to the graphic's defaults",
   "RESET_TITLE": "Reset {a} to the graphic's defaults?",
   "RESET_TOAST": "{a} reset to the graphic's defaults · Ctrl+Z undoes",
   "RESET_TOAST_FROZEN": "{a} reset to the graphic's defaults",

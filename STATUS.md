@@ -45,6 +45,7 @@ no threshold change. Downgrading
 below **6bb4918** after a format change drops crash-restore; keep the journal. Known
 free-port flake sources remain in sibling RossTalk listener/settings tests and the
 `settings/listener_tests.rs` / `channels_settings_tests.rs` helpers (I5 review finding 4).
+`TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the
 keyboard checkpoint PNGs and NDI pictures is still owed. The historical persistent api-5 C1

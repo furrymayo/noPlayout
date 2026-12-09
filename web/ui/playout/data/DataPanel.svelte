@@ -254,7 +254,11 @@
       applyChange(resp.body);
       toast(resetToast(m));
     } catch (e) {
-      if (e instanceof ApiError && e.kind !== 'busy') toast(e.title, { tone: 'error' });
+      if (e instanceof ApiError) {
+        if (e.kind !== 'busy') toast(e.title, { tone: 'error' });
+      } else {
+        toast(W.RESET_FAILED(m.item.name), { tone: 'error', lines: [e instanceof Error ? e.message : String(e)] });
+      }
     }
   }
 

@@ -191,6 +191,7 @@ exports[`wording > errors 1`] = `
 exports[`wording > playout (U1) 1`] = `
 {
   "ADD": "+ Add",
+  "ADD_FAILED": "Couldn't add {a} to the rundown",
   "CLEAR_ALL": "CLEAR ALL",
   "CLEAR_ALL_SUB": "all layers · cut",
   "CLEAR_LAYER": "CLEAR LAYER",
@@ -210,7 +211,12 @@ exports[`wording > playout (U1) 1`] = `
   "HOTKEYS_PAUSED": "Hotkeys paused while typing",
   "IMPORTED": "Imported {a}",
   "IMPORTED_ADDED": "Imported {a} · added as {b}",
+  "IMPORTING": "Importing {a}…",
+  "IMPORT_ENGINE_SILENT": "The engine isn't answering, so the package wasn't imported. Try again.",
   "IMPORT_FAILED_TITLE": "This package can't be used",
+  "IMPORT_STOPPED_TITLE": "The import didn't finish",
+  "IMPORT_TIMED_OUT": "The import was stopped after {a} seconds without an answer. The package wasn't imported.",
+  "IMPORT_UNREADABLE": "noPlayout couldn't read {a}. Copy it to a folder you own, like Downloads, and import it from there.",
   "LAST_ITEM_SUB": "last item · nothing to cue next",
   "LAST_STEP_SUB": "{a} · last step",
   "MENU_DELETE": "Delete",
