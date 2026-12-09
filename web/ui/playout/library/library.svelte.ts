@@ -4,6 +4,7 @@
 // (picker open, after an import, Playout mount), never polled.
 
 import { ApiError, call } from '../../lib/api.ts';
+import { copyJson } from '../../lib/clone.ts';
 import { reloadManifests } from '../data/manifests.svelte.ts';
 import type {
   AssignmentRule,
@@ -39,7 +40,7 @@ export function resetLibrary(): void {
   missing.clear();
 }
 
-export async function loadLibrary(): Promise<void> {
+export async function loadLibrary(signal?: AbortSignal): Promise<void> {
   const read = ++listRead;
   // A library reload/import can make a formerly missing graphic available.
   generation += 1;
@@ -49,7 +50,7 @@ export async function loadLibrary(): Promise<void> {
   for (const id of Object.keys(library.manifests)) void ensureManifest(id, true);
   library.loading = true;
   try {
-    const r = await call<LibraryList>('libraryList');
+    const r = await call<LibraryList>('libraryList', { signal });
     if (read === listRead) library.graphics = r.body.graphics;
   } finally {
     if (read === listRead) library.loading = false;
@@ -103,7 +104,7 @@ export function schemaDefaults(manifest: OgrafManifest | undefined): Record<stri
   if (!props || typeof props !== 'object') return out;
   for (const [key, def] of Object.entries(props as Record<string, unknown>)) {
     const d = (def as { default?: unknown })?.default;
-    if (d !== undefined) out[key] = structuredClone(d);
+    if (d !== undefined) out[key] = copyJson(d);
   }
   return out;
 }
@@ -135,11 +136,10 @@ export function filterGraphics(graphics: readonly GraphicEntry[], text: string):
 }
 
 /** `POST /api/v1/library/import` (multipart field `file`); throws `ApiError` (422 + `detail`, 413). */
-export async function importPackage(file: File): Promise<ImportResponse> {
+export async function importPackage(file: File, signal?: AbortSignal): Promise<ImportResponse> {
   const form = new FormData();
   form.append('file', file, file.name);
-  const r = await call<ImportResponse>('libraryImport', { body: form });
-  await loadLibrary().catch(() => {});
+  const r = await call<ImportResponse>('libraryImport', { body: form, signal });
   return r.body;
 }
 

@@ -166,6 +166,13 @@ pub struct Bundle {
     pub log: Vec<String>,
 }
 
+/// The home directory used for diagnostic text redaction on Unix and Windows.
+pub(crate) fn home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+}
+
 /// Assemble the bundle. `secrets` are the exact values that must never appear (the access
 /// token, the launch token); `log_dir` holds the daily rolling files.
 pub fn bundle(
@@ -174,9 +181,7 @@ pub fn bundle(
     secrets: &[&str],
     log_dir: Option<&Path>,
 ) -> Bundle {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from);
+    let home = home_dir();
     let home = home.as_deref();
     let renderer = health
         .channels

@@ -28,6 +28,14 @@
   §8.1, §9 and Q2. Where an earlier-built milestone needed something that rev 4 placed in M3 or M4.5, the item moves
   earlier and says so. Other decisions since D-016 (D-017…D-030) still override this text where they differ; only the
   ones that define M6-Mac (D-018…D-022) are folded in here.
+- **D-060 revision (2026-12-08, card t_d321f144; docs only: it records D-059/D-060 and the S1 build spec, whose
+  design lands as ADRs 0171–0175 with S1's PR).** Caleb's D-059 makes
+  every item field either typed or linked to a variable in noPlayout's data server, and D-060 builds its first slice now.
+  M4.5 is split into four slices: **M4.5-S1** (Show variables and linked fields) is built **after M5's A0 contract freeze
+  and before the rest of M5**, so M5 and M6-Mac (first air) slip by S1; **M4.5-S2** (OES, native), **M4.5-S3** (file
+  sources) and **M4.5-S4** (the rest of Data sources) stay after first air. This revision applies that to §1, §2.2, §2.8,
+  §2.13.3a, §2.13.6 and §7. The slices S1–S4 are not the spikes S1a…S9 (§7, "Spikes"); this plan always writes the
+  slices with their `M4.5-` prefix where the two could be confused.
 
 Every version below was checked against crates.io / npm on 2026-11-26, and the APIs this plan depends on were read in the
 published crate source at exactly that version (see §3, "Verified"), except where §3 says "version-checked only". Nothing was
@@ -62,9 +70,12 @@ by up to its replay age, and that is flagged on the On-air strip (Caleb, D-015).
 single failure while the standby is exact; the plan says precisely when that is (§2.13.3a).
 
 Build order is IDEA §11's milestones plus **M4.5 Data sources** (D-008), in the order Caleb set for first air on macOS
-(D-031, replacing D-018's order): **M0 → M1 → M2 → M4 → M5 → M6-Mac (first air)**, then **M3 Web outputs → M4.5 Data
-sources → M6 Windows/Linux**. The first show therefore has NDI output, Playout and Edit mode, but no web outputs and no
-scoreboard feed; its game clock is run from the operator screen or the API (§2.13.3a, "Game clocks at first air").
+(D-031, replacing D-018's order), as amended by D-060: **M0 → M1 → M2 → M4 → M5 A0 (contract freeze) → M4.5-S1 Show
+variables → rest of M5 → M6-Mac (first air)**, then **M3 Web outputs → M4.5-S2…S4 Data sources (the rest of M4.5) → M6
+Windows/Linux**. The first show therefore has NDI output, Playout and Edit mode and Show variables with linked fields
+(score, period and a game clock that live in the engine, not in the on-air graphic), but no web outputs and no
+scoreboard feed. Its game clock is a linked Show clock variable or is run from the operator screen or the API
+(§2.13.3a, "Game clocks at first air").
 
 ---
 
@@ -167,7 +178,7 @@ small, keeps show logic out of both, and lets the output process start in well u
 | `supervisor` | spawning output processes and renderers (active + standby), incarnations and launch tokens, failure detection per kind, promotion, standby rebuild, channel restart on format/NDI-mode change | §2.13, §4.2. |
 | `api` | `/api/v1` (noPlayout), `/ograf/v1` (Server API), `/ws/events`, OpenAPI at `/api/docs` | §2.9. |
 | `settings` | versioned JSON, validation, prepare/commit/rollback apply transaction, effective revision, last-good, migrations | §2.11. |
-| `datasource` (wraps the crate) | running sources, field store, mapping to items, overrides, health | §2.8. |
+| `datasource` (wraps the crate) | running sources, the variable store (formerly "field store"; D-059), links to items, overrides, health | §2.8. The store's logic is in the `noplayout-datasource` crate; from M4.5-S1 the Playout actor owns the store at runtime, so variable ops, links and TAKE are ordered by one actor (ADR 0171). |
 | `health` | counters from renderers and sources, event log (ring of 500), Copy diagnostics | |
 | `rosstalk` | RossTalk-compatible TCP 7788 listener, off by default (D-010) | §2.9.3. |
 
@@ -313,23 +324,53 @@ state.
 **Recovery** (what is restored after a renderer, page or engine failure, how fast, and what cannot be restored) is specified
 in §2.13. Rev 1's capped log with `goto` fallback (E-019) is withdrawn: it lost real graphic state (review 1 F2).
 
-### 2.8 Data sources (D-006, D-008, D-009, D-011; E-022, E-023)
+### 2.8 Data sources and variables (D-006, D-008, D-009, D-011, D-059, D-060; E-022, E-023)
 
-Built in v1 as milestone M4.5, after first air (D-031), with **one decoder: OES** (D-011). Every other console (Daktronics
-All Sport 5000 first, per D-010) is a later, self-contained plug-in change. Prior art, used for protocol knowledge only:
+**D-059 (2026-12-08): variables, XPression-DataLinq style.** Every data field of a rundown item is either **typed** (static
+data in the item, as in M4) or **linked to a variable** in noPlayout's data server. The data server is the **variable
+store** below (rev 4 called it the field store). It holds variables from every source: a scoreboard decoder (OES first),
+file sources, and **Show variables**, a built-in, writable source whose variables the operator creates. **Any variable
+can feed any field**, through a format (below). Because a linked value lives in the store and not in the running
+graphic, it changes while the graphic is off air and survives OUT → TAKE, and it is a durable input on every recovery
+path (§2.13.3a). The store, Show variables, the variable API, the clock variable and linked fields are specified by
+**ADRs 0171–0174** (store and Show-variable persistence · variable API and remote names · clock variable · linked fields),
+which land with M4.5-S1's PR as `proposed` until Caleb approves it; where this section and those ADRs differ, the ADRs win.
+
+Built in v1 as milestone M4.5, in four slices (D-060): **M4.5-S1** (the variable store, Show variables, the clock
+variable and linked fields, with their API and UI) before first air; **M4.5-S2** (OES), **M4.5-S3** (file sources) and
+**M4.5-S4** (the rest of the Data sources screens and tooling) after first air (D-031). There is **one decoder: OES**
+(D-011). Every other console (Daktronics All Sport 5000 first, per D-010) is a later, self-contained plug-in change.
+Prior art, used for protocol knowledge only:
 Caleb's `unc-virtual-score-server` (MIT; `website/protocol.py` OES framing and field decoding, `website/ingestion.py`
 serial/TCP/UDP readers including a Lantronix-style serial-to-UDP bridge, and its lesson on per-sender UDP framing) and, for
 later, `daktronics-allsport-5000` 0.5.0 (MIT). No product naming, venue names, addresses or captures from either go into
 noPlayout.
 
 ```text
-Transport (bytes in)            Framer+Decoder (plug-in)          Field store            Mapping (per item)
-serial  ─┐                     ┌─ oes  (v1)          ─┐          source.field →          item.field ← format
+Transport (bytes in)            Framer+Decoder (plug-in)          Variable store         Links (per item)
+serial  ─┐                     ┌─ oes  (S2)          ─┐          <source>.<variable> →   item.field ← format
 tcp-dial ─┼─ Chunk{peer,bytes,─┤  …later, one crate   ├─ Update ─ {value, changedAt, ─────  (manual override wins)
 tcp-listen┤        t_mono}      │  per decoder        │          seenAt, raw}            → playout updateAction
 udp      ─┤                     └─ registry, by id   ─┘                                  (coalesced ≤ 20 Hz/item)
 replay   ─┘ (capture file; Advanced, labelled "Replay", tests + rehearsal)
+
+Also into the variable store (same Update path, same links, override and health):
+  file pollers   (S3: JSON, XML, CSV, XLSX; trait Poller, on a timer)
+  Show variables (S1: built-in, writable over the API: set, +N, clock ops; saved with the show)
 ```
+
+- **Variables (D-059, ADR 0171):** a variable is named `<source>.<name>` in the UI (`Scoreboard.Main Clock`,
+  `Show.Home score`) and keeps a stable internal id that links refer to. Store entries keep rev 4's
+  `{value, changedAt, seenAt, raw}`; a clock variable also keeps its run state (below).
+- **Show variables (M4.5-S1, D-060; ADRs 0171–0173):** a built-in source with no transport. The operator creates
+  Number, Text, Yes/No and Clock variables (name, start value, limits, step buttons, quick values). They are **writable**
+  over the API: set, +N/−N clamped to min/max, and the clock ops start, stop, set and reset, so Companion sends "+2" and
+  the engine does the arithmetic (Companion holds no state; D-060 re-points its score and clock buttons to these routes).
+  Routes address a variable by its **remote name**, a slug that renames don't change. They are saved **with the show,
+  values included** (D-060), so an engine restart mid-game keeps the score. A **clock variable** runs on the engine's
+  server clock (ADR 0047), **keeps running while the graphic is off air** (D-060), carries on across an engine restart,
+  and may follow a leader clock (a shot clock that starts and stops with the game clock). Show variables are never Quiet
+  or Lost.
 
 - **Transports:** `serial` (tokio-serial 5.5.0 over serialport 4.10.1; by-name port selection; Linux uses
   `/dev/serial/by-id/...` so a replug onto another USB port still matches; the decoder supplies the preset, OES = 9600 baud
@@ -345,29 +386,46 @@ replay   ─┘ (capture file; Advanced, labelled "Replay", tests + rehearsal)
   `feed(&mut self, &[u8]) -> Vec<DecodedUpdate>` (framing included, so each decoder owns its byte protocol), `stats()`. The
   registry is a static list in `noplayout-datasource` behind one cargo feature per decoder. Adding a decoder touches only:
   the new crate, one registry line, one feature line, its captures/goldens, its docs page and STATUS.md. No change to
-  transports, the field store, mapping, the API or the UI (they all work from `fields()`). A shared conformance test runs
+  transports, the variable store, links, the API or the UI (they all work from `fields()`). A shared conformance test runs
   every registered decoder against its own captures, so a new decoder cannot be listed without one. Decoders run inside
   `catch_unwind`; a panicking decoder marks its source DecodeErrors and never takes the engine down.
 - **States:** Off, Waiting (connected, nothing yet), Receiving, Quiet (no data for N s, default 5), Lost (port gone, TCP
   closed/refused, bind error), DecodeErrors (receiving but >0 undecodable in the last minute), Paused. Usopp §5.3 wording.
-- **Mapping and override:** one source field may feed many item fields; an item field has one source. "Send only on change"
-  on by default (scoreboards repeat every message). Typing into a linked field sets `overridden` and keeps it until "Back to
-  live" (Usopp Δ16); the engine never overwrites an overridden field from a source message. Formatters: as sent, `M:SS`,
-  `SS.t` under a minute, ordinal (1st/2nd…), upper case.
+- **Links ("mapping") and override (ADR 0174 for S1):** any variable may feed any field, and one variable may feed many
+  item fields; an item field has at most one link (`links: {fieldKey: {variableId, format}}` on the item). **One function
+  computes an item's effective data** (typed data overlaid with resolved links) and is the only home for that rule: TAKE
+  and cue load it, on-air updates send it, and restore uses it. Off air nothing is sent; the next TAKE loads the current
+  values. "Send only on change" on by default (scoreboards repeat every message). **Feed variables (S2 on):** typing into
+  a linked field sets `overridden` and keeps it until "Back to live" (Usopp Δ16); the engine never overwrites an
+  overridden field from a source message. **Show variables (S1):** typing into a linked field sets the variable itself,
+  through the format's inverse, so every field linked to it changes (UI rev 5, Caleb's Q2 (a)); there is no MANUAL state
+  to clear. **Unlink** keeps the current value as typed data. S1 links top-level scalar schema fields only.
+- **Formats:** rev 4's formatters were as sent, `M:SS`, `SS.t` under a minute, ordinal (1st/2nd…), upper case.
+  **M4.5-S1** builds: clock → text `M:SS` with tenths under a minute, `M:SS` always, whole seconds, seconds with tenths;
+  clock → number whole seconds, tenths; number → text as is, ordinal, upper case; number → number identity (clamped to
+  the field's schema limits); text → text identity, upper case; text → choice by label or value; yes/no → boolean.
+  Incompatible pairs are refused with UI rev 5's reason. **M4.5-S2** adds **to number** (OES scores arrive as
+  space-padded text; the scorebug's `homeScore` is an integer) and the **value map** (`visitor` → `away`, bonus
+  true/false → `bonus`/`none`); M4.5-S3 reuses both for file sources.
 - **Rate:** updates to one item are coalesced to at most one `updateAction` per 50 ms (clock tenths still look continuous);
-  the coalescer never delays a value by more than 50 ms.
-- **Source quiet or lost (D-009):** every mapped field, the game clock included, **holds its last value**, and the source's
-  light goes amber "source lost" (UI.md wording). No local free-running clock. When data returns, fields update on the next
-  message.
+  the coalescer never delays a value by more than 50 ms. A running clock variable linked to an on-air item is pushed at
+  each **display-unit boundary** computed from its anchor (once a second for `M:SS`, 10 Hz under a minute with tenths),
+  through the same path and the same coalescer (ADR 0173).
+- **Source quiet or lost (D-009):** every field linked to a feed variable, the game clock included, **holds its last
+  value**, and the source's light goes amber "source lost" (UI.md wording). No local free-running clock for a feed:
+  OES sends only the displayed value, so an OES clock is a feed variable, not a running clock. When data returns,
+  fields update on the next message. Show variables cannot be lost.
 - **Capture and replay:** `noplayout-capture` records raw chunks with monotonic timestamps and peer ids into a `.npcap` file
   (magic, version, then length-prefixed records `{t_ns, peer, transport, bytes}`). The `replay` transport plays one back at
   real speed or as fast as possible, through the real framer. Captures are how decoders are tested (E-023), and they let an
   operator rehearse a show without the console.
-- **Storage (D-009):** the show stores what it expects (`dataSources[] {key, name, decoderId, layout}`) and every item's
-  field mappings. The connection (serial port, host, port, interface) is stored **per computer** in that machine's settings,
+- **Storage (D-009, D-060):** the show stores what it expects (`dataSources[] {key, name, decoderId, layout}`), every
+  item's links, and its **Show variables with their current values** (a running clock as its anchor, never per tick;
+  show schema version bumped with a migration, ADR 0171). The connection (serial port, host, port, interface, and a file
+  source's path) is stored **per computer** in that machine's settings,
   keyed by the show's source key. Opening a show on a computer with no connection for a source shows it as "Not set up on
   this computer" with the Add dialog prefilled with the decoder; a saved serial port that isn't present shows "Port not
-  found" with a picker. Mappings survive either way.
+  found" with a picker. Links survive either way.
 
 **OES in v1 (D-011, E-023):** ported from Caleb's MIT-licensed `protocol.py`, keeping its framing (STX, sport type byte, printable
 payload, CR; sport identified by type byte and length; the protocol has no checksum, so a length or field-range mismatch
@@ -377,11 +435,13 @@ incl. per-sender UDP framing, and the `simulators/` per-sport streams, recorded 
 serial loopback, TCP and UDP. No venue recording is needed. STATUS.md states the limitation D-013 names: the simulators were
 written from the same protocol knowledge as the decoder, so a live console check is recommended (not a gate) at the first game.
 
-**Later source types stay possible (review 1 requirement gap).** JSON/HTTP poll and CSV/Sheets (IDEA §7, D-006) are not byte
-streams, so they will not be `Decoder`s. They get a second, documented plug-in kind, `trait Poller { fn poll(&mut self) ->
-Result<Vec<FieldUpdate>> }`, run by the same framework on a timer, feeding the same field store, mapping, override and health
-paths. v1 ships the trait, its docs page and one in-repo test implementation (a local-file JSON poller used only in tests);
-the real HTTP/CSV/Sheets pollers are deferred by D-006/D-011.
+**File sources (M4.5-S3; D-059 moves them into scope).** Rev 4 left JSON/HTTP poll and CSV/Sheets (IDEA §7, D-006) for
+later. D-059 names file sources as variable sources, so the **JSON, XML, CSV and XLSX file pollers** are now in v1 as
+M4.5-S3. They are not byte streams, so they are not `Decoder`s. They use the second, documented plug-in kind,
+`trait Poller { fn poll(&mut self) -> Result<Vec<FieldUpdate>> }`, run by the same framework on a timer, feeding the same
+variable store, links, override and health paths. M4.5-S3 ships the trait, its docs page, the in-repo test poller (a
+local-file JSON poller) and the four real file pollers. HTTP JSON poll and Google Sheets are not named by D-059; they stay
+deferred by D-006/D-011 unless Caleb adds them.
 
 ### 2.9 Control API
 
@@ -806,8 +866,9 @@ any rebuild for which the standby returns to Exact (every instance on air has no
 `replayed-timed`, or was loaded after the rebuild). For a third-party graphic that keeps its own time and was on air
 before the rebuild, the second failure is still fast and still keeps scores, steps and data, but its own clock can be
 short by the replay age `L` and its other timers (a timed message, a ticker's dwell) may differ; each is flagged by name
-before and after the failure. Live clocks therefore belong in data (OES, from M4.5) or in noPlayout-built graphics,
-which are exact on every path (before M4.5: "Game clocks at first air", below). If S9 succeeds (time-faithful replay
+before and after the failure. Live clocks therefore belong in data (a Show clock variable from M4.5-S1, OES from
+M4.5-S2) or in noPlayout-built graphics, which are exact on every path (at first air: "Game clocks at first air",
+below). If S9 succeeds (time-faithful replay
 under virtual time, §2.13.4), `replayed` copies of
 third-party graphics could count as `replayed-timed` too, and the Ready-inexact state would become rare; nothing is
 planned on that.
@@ -823,25 +884,32 @@ planned on that.
 The flags are the point: when noPlayout cannot rebuild something, the operator is told on the On-air strip, not only in a
 log. (All operator-facing strings in §2.13 are placeholders; Usopp owns the wording and placement, §9.)
 
-**Game clocks at first air (D-031).** Data sources (M4.5) come after first air, so the first shows have no OES feed and
-Q2's "feed the clock from OES" route does not exist yet. A game clock at first air is run in one of three ways, and they
-are not equally exact across a failover. "Exact" means to the displayed unit, within a `live` copy's action-delivery
-skew (≤ 1 frame target); nothing here changes the D-015 rules above, it only says which row applies.
+**Game clocks at first air (D-031, amended by D-060).** The OES feed (M4.5-S2) comes after first air, so the first
+shows have no OES feed and Q2's "feed the clock from OES" route does not exist yet. M4.5-S1 is built before first air
+(D-060), so from S1 noPlayout itself can feed a clock as data: a **Show clock variable** linked to the scorebug's
+`gameClock` (and `shotClock`). A game clock at first air is run in one of four ways, and they are not equally exact
+across a failover. "Exact" means to the displayed unit, within a `live` copy's action-delivery skew (≤ 1 frame target);
+nothing here changes the D-015 rules above, it only says which row applies.
 
-| How the game clock is run before M4.5 | First failure of the session (standby `live`) | A later failure served by a replacement standby, or a cold restore |
+| How the game clock is run at first air | First failure of the session (standby `live`) | A later failure served by a replacement standby, or a cold restore |
 |---|---|---|
-| **The Basketball scorebug's own clock**, started, stopped and set from the operator screen (`startClock` / `stopClock` / `setClock` custom-action buttons), a Companion button or the API, or loaded with `clockRunning: true` | **exact** | **not guaranteed.** The replacement standby is *Ready, inexact* for the clock; after the failure the clock can be short by up to `L` = time from the clock's first start to the rebuild (≈ 8 min 2 s for a first failure 8 min into the half). Flagged by name on the standby indicator before, and on the On-air strip after |
-| **The scorebug fed as data** (`clockRunning: false`, `gameClock` pushed by `updateAction` through the API or the data form) | **exact** | **exact** (durable input, `L = 0`). But before M4.5 noPlayout has nothing that pushes the value: a running clock needs an outside program updating `gameClock` at least every displayed unit; typed into the data form it is only practical while the clock is stopped |
+| **The Basketball scorebug's own clock**, started, stopped and set from the operator screen (`startClock` / `stopClock` / `setClock` custom-action buttons), a Companion button or the API, or loaded with `clockRunning: true`. The only way before M4.5-S1 | **exact** | **not guaranteed.** The replacement standby is *Ready, inexact* for the clock; after the failure the clock can be short by up to `L` = time from the clock's first start to the rebuild (≈ 8 min 2 s for a first failure 8 min into the half). Flagged by name on the standby indicator before, and on the On-air strip after |
+| **The scorebug fed as data by hand** (`clockRunning: false`, `gameClock` pushed by `updateAction` through the API or the data form) | **exact** | **exact** (durable input, `L = 0`). But a running clock needs an outside program updating `gameClock` at least every displayed unit; typed into the data form it is only practical while the clock is stopped. From M4.5-S1 the next row replaces this |
+| **A Show clock variable linked to the scorebug** (M4.5-S1, D-060; `clockRunning: false`, `gameClock`/`shotClock` linked to the Game clock / Shot clock variables, which run on the engine's server clock and are started, stopped, set and reset over the variable API, Companion or the Variables panel) | **exact** | **exact** (durable input, `L = 0`; after any recovery the engine pushes the current effective data, so the clock shows the current time, not the journal's). It also keeps running while the scorebug is off air and survives OUT → TAKE and an engine restart (ADR 0173) |
 | **A Designed clock** built in M5's editor (count up/down, started, stopped and set by its own actions or a bound field) | **exact** | **exact** on every path (`checkpointed` / `replayed-timed`, the Designed time model, §2.13.4) |
 
-So at first air the only clock that is exact through every failover without outside help is a Designed one. The
+So before M4.5-S1 the only clock that is exact through every failover without outside help is a Designed one; from S1
+a linked Show clock variable is the data-fed row, exact on every path; the S1 Basketball fixture show runs its game and
+shot clocks that way and hides the scorebug's own clock actions (ADR 0174). The
 scorebug's own clock is exact through the first failover of a session and then carries the amber standby flag until the
 scorebug is re-taken (a new instance is `live` everywhere; the operator then sets the clock with `setClock`). A `setClock`
 of the game clock (and the shot clock, if shown) during a stoppage also puts the right value back on air and in the
 replacement standby, because both receive it live, but the indicator stays amber: exposure never heals by assumption
 (E-058). How closely an operator-run clock follows the arena clock is the operator's start/stop timing; noPlayout adds no
-error to it except the flagged `L` above. M6-Mac's soak drives the scorebug's own clock this way, from a scripted show
-over the API (D-031 (2)); the §2.13.6 cases cover all three rows before first air.
+error to it except the flagged `L` above (a clock variable has no `L`). M6-Mac's soak still drives the
+scorebug's own clock from a scripted show over the API (D-031 (2)); driving the soak's clock through a linked Show clock
+variable instead is an allowed alternative with the same bar, not a change of bar. The §2.13.6 cases cover every row
+before first air.
 
 #### 2.13.4 Declared checkpoints, the Designed time model, replica divergence
 
@@ -966,9 +1034,11 @@ OS, the architecture is revisited before M2 starts. A failed M6 crash test is no
   2. the same clock, but take the scorebug out and back in after the rebuild → indicator returns to *Exact*; second K1 →
      exact;
   3. data-fed scorebug (`clockRunning: false`, `gameClock` pushed by the OES simulator, D-013), no timed message: both
-     kills exact, indicator *Exact* throughout. Before M4.5 (M1 through M6-Mac, D-031) the harness plays the
-     simulator's role and pushes the same `gameClock` values with `updateAction` over the API; from M4.5 the simulator
-     feeds them through a real transport;
+     kills exact, indicator *Exact* throughout. Before M4.5-S2 (M1 through M6-Mac, D-031) the harness plays the
+     simulator's role and pushes the same `gameClock` values with `updateAction` over the API; from M4.5-S2 the simulator
+     feeds them through a real transport. From M4.5-S1 the case also runs with `gameClock` linked to a running Show
+     clock variable (D-060): both kills exact, indicator *Exact* throughout, the clock region matching the variable's
+     current value to the displayed unit;
   4. a Designed clock graphic (M5): both kills exact, indicator *Exact* throughout (`checkpointed`);
   5. Basketball ticker on air with 4 items: after the rebuild the indicator reads *Ready, inexact* for the ticker's
      `dwell` timer; the undeclared `probe-timed` fixture (below) behaves the same, its `self` timer counted from `load`;
@@ -1504,7 +1574,8 @@ output checks (M3) and data-source checks (M4.5) are `pending (D-031)` at M6-Mac
 
 Rules carried into every milestone: each ends runnable, with `cargo fmt --check`, `cargo clippy --workspace --all-targets
 -- -D warnings`, `cargo test --workspace`, `npm run check` and `npm test` green on all CI lanes, a "How to try it" section
-in README.md, `STATUS.md` updated and a git tag (`m0`…`m6`, `m4.5`, and `m6-mac` for first air). **No fake features:**
+in README.md, `STATUS.md` updated and a git tag (`m0`…`m6`, `m4.5`, `m4.5-s1` for M4.5's first slice, and `m6-mac`
+for first air). **No fake features:**
 anything partial carries `// TODO(Mx):` plus a STATUS.md line; NDI and CEF are never simulated in a test that claims
 they work. Real-output tests skip in CI with a printed reason only when the runtime is absent, and they run locally before
 the milestone is called done.
@@ -1512,11 +1583,17 @@ Every design choice in a milestone lands with its ADR in the same PR (org ADR ru
 approval; build-tier routing follows `model-routing` (flash-next lane first, frontier review). The clock, NDI conversion
 and recovery code deserve frontier attention because they are timing- and on-air-critical.
 
-**Order (D-031).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 → M6-Mac (first air)**, then **M3 →
-M4.5 → M6 Windows/Linux**. Milestone names and tags keep their numbers (`m3`, `m4.5`, `m5`); only the order changed.
+**Order (D-031, amended by D-060).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 A0 (contract
+freeze) → M4.5-S1 → the rest of M5 → M6-Mac (first air)**, then **M3 → M4.5-S2…S4 (the rest of M4.5) → M6
+Windows/Linux**, unless Caleb re-orders S2–S4. M5 and M6-Mac slip by the length of M4.5-S1 (D-060). Milestone names and
+tags keep their numbers (`m3`, `m4.5`, `m5`); only the order changed. M4.5-S1 is tagged **`m4.5-s1`** when its PR
+merges and its Done-when holds; S2 and S3 take `m4.5-s2` / `m4.5-s3` if they merge on their own, and `m4.5` marks the
+end of S4 (all of M4.5). M5 is tagged `m5` once, at its end; A0 gets no tag.
 A milestone may use only what is built before it in this order. Where rev 4 had put something an earlier milestone now
 needs into M3 or M4.5, it has moved to the earliest milestone that needs it, and both sections say so. Items D-031 moves
-out of M4 and M5 into M3 are listed in M3 under "Moved here by D-031" and are run there unchanged.
+out of M4 and M5 into M3 are listed in M3 under "Moved here by D-031" and are run there unchanged. M4.5-S1 has its own
+section, between M4 and M5 below; the M4.5 section after M3 now covers S2–S4. "M5 A0" is M5's first package, the
+Edit-mode contracts and package boundaries; the rest of M5 builds on it after S1.
 
 ### M0: Workspace skeleton, CI green
 Tasks:
@@ -1684,11 +1761,80 @@ brings the graphics back on their steps with scores changed by `addPoints` intac
 nothing replayed); the §2.11 fault matrix passes in full; Usopp's review of the built screens against the mockups has no
 open blocking findings.
 
+### M4.5-S1: Show variables and linked fields (D-059, D-060; after M5 A0, before the rest of M5)
+The first slice of M4.5, moved before first air by D-060 to fix what M4's first live use found: the scorebug's score and
+clock buttons only worked on air (they poke the on-air copy, which OUT throws away), and OUT → TAKE reset the score and
+clock. S1 builds the variable store with its one built-in source, Show variables, and links item fields to them (§2.8).
+No transport, decoder or file source: those are S2 and S3. The build target is UI.md **rev 5** (D-061; its S1 column)
+alongside rev 3/4. Design choices land as **ADRs 0171–0175** in S1's PR (0171 store and Show-variable persistence, 0172
+variable API and remote names, 0173 clock variable, 0174 linked fields, 0175 UI-level decisions only if needed;
+0176–0180 spare). The timing path (renderer pump, guard, lead) and the recovery thresholds are not touched. Tag
+`m4.5-s1`.
+
+Tasks:
+1. **Variable store (ADR 0171).** Pure logic (types, validation, ops, clock arithmetic, formats and their inverses) in
+   `noplayout-datasource`, no I/O; the Playout actor owns the store at runtime, so variable ops, link resolution, TAKE and
+   autosave are ordered by one actor. Saved with the show, values included (D-060): `variables[]` plus per-item `links`
+   and `hiddenActions`; show schema version bumped with a migration (an M4 show loads with no variables and no links)
+   and the existing newer-version refusal rule; autosave as today, a running clock saved as its anchor, never per tick.
+2. **Show variables (ADR 0171).** Number (integer in S1), Text, Yes/No and Clock; unique name, optional sub-label, start
+   value, In Playout, order; Number min/max and up to 8 step buttons; Text quick values; at most 200 per show; type
+   locked once a field links to it; **Reset for a new game** (every variable to its start value, every clock stopped at
+   its first reset value); delete turns its links into typed fields holding their last value.
+3. **Variable API (ADR 0172).** `/api/v1/variables` list, create, update, delete; `set`, `add` (number, clamped to
+   min/max), clock `start` / `stop` / `reset`, `reset-all`; routes addressed by a **remote name** that renames don't
+   change, so Companion buttons keep working; link and hidden-action routes on items; the same auth and access gate as
+   today's remote-control routes; OpenAPI and wire fixtures; `/ws/events` snapshot gains the variables and a
+   `variableChanged` event per change (clocks emit on state change only, never per tick). HTTP only; no RossTalk verbs.
+4. **Clock variable (ADR 0173).** Count down or up on the engine's server clock (ADR 0047) with ADR 0144 §8 semantics
+   (start doesn't rebase a running clock; stop freezes at the op's own timestamp; set and reset keep run/stop; a
+   countdown stops itself at exactly 0); **keeps running while the graphic is off air** (D-060); countdown displays round
+   up, count-up rounds down; tenths under a minute optional; a running clock carries on across an engine restart (UTC
+   anchor; the wall-clock-step risk is named in the ADR); a **follower** clock (shot clock) starts and stops with its
+   leader, one level only. The seam for M5's Designed clocks (running + value-at-timestamp) is named, not built.
+5. **Linked fields (ADR 0174).** Top-level scalar schema fields link to a variable with a format (§2.8 "Formats", S1
+   set); one effective-data function feeds TAKE, cue, live updates and restore; on air a change reaches every linked
+   instance coalesced ≤ 50 ms per item, and a running linked clock is pushed at each display-unit boundary; ❄ frozen
+   items hold it as a pending change; off air nothing is sent and the next TAKE loads current values; typing in a linked
+   field sets the variable through the format's inverse; Unlink keeps the value as typed; hidden actions per item
+   (UI-only: the API and Take-ID action route still run them). After any renderer recovery and a cold restore the engine
+   pushes one update with the current effective data. No journal, checkpoint (E-056, E-059) or paint-probe (E-057)
+   change.
+6. **Basketball fixture show:** Show variables Game clock (down 20:00, tenths under a minute), Shot clock (down 30,
+   follows Game clock, resets 30 and 20), Home/Away score (0–999, −1 +1 +2 +3), Period (quick values), fouls and timeouts
+   per the scorebug manifest; one scorebug item with those fields linked, its own clock switch off and its clock and
+   score actions hidden. Used by tests and the S1 kit; no presets UI.
+7. **UI (rev 5 S1 cut, Usopp's wording):** Data sources with one entry, **Show variables** (table, New/Edit/Rename,
+   Delete with Undo, Reset for a new game, Copy Companion request, Advanced remote name); the **Variables panel** beside
+   the data panel (clock pill drawn from anchor + server time, Start/Stop/Set…/↺, follower line, step buttons);
+   **⇄ on every linkable field** (picker, New show variable from the field, format step, link tag and its menu, the
+   "changes everywhere" line, deleted-variable notice); hide the graphic's own actions per item; Settings → Remote
+   control "Show variables" request table. Not in S1, and not shown: MANUAL / Back to live, Live from, source banners,
+   DATA lights, Add data source, file cards, Mapping, Raw data, clock hotkeys.
+8. **Companion re-point (D-060):** the score and clock buttons move from the scorebug's custom actions to the variable
+   routes; a plain-words button → request list goes to Caleb with the S1 kit. No action → variable bridge.
+
+Done when: (1) off air, `+2` on Home score over the API, then TAKE → the scorebug shows the new score, with no 409;
+(2) on air, `+2` updates the scorebug within 100 ms plus one frame, and a ❄ frozen item holds it as pending; (3) OUT →
+TAKE keeps score, period and fouls, and a running Game clock shows the time that passed while off air (±1 displayed
+unit); (4) a renderer kill on air (the existing K harness) → after recovery the scorebug shows the current score and
+the current clock; (5) an engine restart mid-game with the show reopened keeps the score, and a running clock has
+carried on; (6) Game clock start/stop drives the Shot clock, a shot-clock reset keeps it running, and reaching 0 stops
+only it; (7) Unlink keeps the value as typed, and deleting a variable turns its links typed with their last value;
+(8) the show file round-trips, an M4 show file migrates, and a show saved by S1 is refused cleanly by the M4 build per
+the existing rule; (9) `cargo fmt --check`, clippy `-D warnings` (macOS and the Windows target), core tests, web
+check/test/build and all four CI lanes green on the PR; (10) one M2 mini run (Caleb launches it; Aqua session, noComms
+running, D-053) from its own S1 kit folder and data folder, never the live M4 setup: rows 1, 3, 4 and 5 on NDI, plus a
+10-minute 1080p59.94 row with a linked Game clock under a minute (10 Hz pushes) judged with the D-038 bar and compared
+with the M4 baseline. Usopp's visual review of the S1 screens and wording check of new strings has no open blocking
+findings.
+
 ### M5: Edit mode + OGraf export (builds to UI.md rev 3 §3 and IDEA §5.2; review 1 F3; before first air, D-031)
 The target is Usopp's UI.md rev 3 §3 (`~/OrgWork/projects/noplayout/design/UI.md`, §3.1–§3.5), every control in its §3.2
 table, both D (default) and A (Advanced) rows. Nothing in IDEA §5.2 is deferred; a deferral would need Caleb's approval.
-M5 comes before M3 and M4.5 (D-031): it is checked on NDI and in the editor's own preview, and its data fields are fed
-from the playout data form and the API until M4.5.
+M5 comes before M3 and M4.5-S2…S4 (D-031): it is checked on NDI and in the editor's own preview, and its data fields are
+fed from the playout data form, the API and, since M4.5-S1 lands first (D-060), linked Show variables. **D-060:** M5's
+A0 package (contracts) is frozen before M4.5-S1 and the rest of M5 is built after S1, so M5 slips by S1.
 
 Tasks:
 1. Designed-graphic document model (versioned JSON): elements (Rectangle, Text, Image, Clock, Group), bindings, the seven
@@ -1707,9 +1853,9 @@ Tasks:
    rules.
 4. Data fields → OGraf `schema` with GDD types: Text, Number, Yes/No, Colour, Image, Choice, List, each with a default and
    bindable to any bindable property (🔗); Advanced field id, GDD type, required, min/max, choices editor (Usopp Δ13 plain
-   names in the UI, correct GDD types in the file). Until M4.5 a field's live value comes from the playout data form
-   and the API (`updateAction`) only (D-031 (5)); linking a field to a scoreboard source is M4.5's mapping, which needs
-   no editor change.
+   names in the UI, correct GDD types in the file). A field's live value comes from the playout data form, the API
+   (`updateAction`) (D-031 (5)) and, from M4.5-S1, a linked Show variable; linking a field to a scoreboard or file
+   source is M4.5-S2/S3's, which needs no editor change (links work from the graphic's schema).
 5. Timeline: segment strip with ▶ per segment and `+ Step` (stepCount set automatically); tracks per element, keyframes,
    easing presets (Ease out, Ease in-out, Linear, Snap); scrubber, play/pause, loop segment; Advanced custom easing curve and
    numeric per-keyframe timing, update transition ("On data change…"), custom actions ("Actions…").
@@ -1737,7 +1883,11 @@ frames at the named timeline points within ±2 LSB for shapes):
   updated by `updateAction`); the internal clocks checked at 0 s, 10 s and 65 s; the count-down clock also checked after a
   K1 kill and after a forced cold restore (declared checkpoint: exact elapsed time), and after kill → rebuild → wait 60 s
   → second kill (standby indicator *Exact* throughout, clock exact). The web-output check (opened 60 s after start, no
-  flag, exact to the displayed unit) runs in M3 (D-031 (5)).
+  flag, exact to the displayed unit) runs in M3 (D-031 (5)). **Moved here from M4.5's Done-when by D-060** (M4.5-S1
+  lands before the rest of M5): with the data-driven clock's Number field linked to a running Show clock variable
+  (format clock → number, whole seconds), the on-air clock shows the variable's value within 100 ms plus one frame of
+  each displayed-second change and of each start, stop or set, and a re-take after time off air shows the variable's
+  current value. The OES half ("Main Clock" linked to this clock) stays with M4.5-S2.
 - **M5-F5 fields:** one field of each of the seven kinds with defaults, each bound to a property; the exported `schema` is
   checked field by field for the GDD type and default; changing each field through the API changes the right pixels.
 - **M5-F6 animation:** In (two elements with different easing presets), Step 1, Step 2, Out; an update transition on a bound
@@ -1754,27 +1904,32 @@ reference machine, D-020); CI builds and unit-tests all four lanes; every export
 review of the built Edit screens against UI rev 3 §3 has no open blocking findings. The hands-on Windows 11 and Linux
 runs of M5-F1…F7 and the editor behaviour tests are M6 Windows/Linux gates, reported `pending (D-031)` until then.
 
-### M6-Mac: Hardening, watchdog, recovery, soak, packaging on macOS arm64 = first air (D-018…D-022, D-031)
+### M6-Mac: Hardening, watchdog, recovery, soak, packaging on macOS arm64 = first air (D-018…D-022, D-031, D-060)
 The macOS half of rev 4's M6, run on the M2 Mac mini (the binding reference machine, D-020; 8 GB RAM and macOS 27.2.x,
-D-021). It comes after M4 and M5 and before M3 and M4.5 (D-031), so the first show has NDI, Playout and Edit mode, no web
-outputs and no data source. Windows and Linux keep building and passing their functional tests in CI; their timing,
+D-021). It comes after M4, M4.5-S1 and M5 and before M3 and M4.5-S2…S4 (D-031, D-060), so the first show has NDI,
+Playout, Edit mode and Show variables with linked fields, but no web outputs and no scoreboard or file source. It slips
+by M4.5-S1 (D-060). Windows and Linux keep building and passing their functional tests in CI; their timing,
 recovery, soak and packaging work is M6 Windows/Linux (D-019). Tag `m6-mac`.
 
 Tasks:
 1. Recovery as specified (§2.13, §4.2): the full K1–K7 matrix with the recovery-probe fixture and the Basketball show on
-   the M2 mini; the §2.13.6 tests except their web parts (M3, D-031 (3)), with case 3's clock pushed over the API
-   (§2.13.6); each row of "Game clocks at first air" (§2.13.3a) checked by kill → rebuild → second kill, with the flag
+   the M2 mini; the §2.13.6 tests except their web parts (M3, D-031 (3)), with case 3's clock pushed over the API and,
+   from M4.5-S1, also linked to a Show clock variable (§2.13.6); each row of "Game clocks at first air" (§2.13.3a),
+   the clock-variable row included, checked by kill → rebuild → second kill, with the flag
    and bound that section states; engine restart (R17).
 2. Soak harness: 2 h at 1080p59.94; the scorebug's own clock driven by a **scripted show over the API** (D-031 (2),
    replacing rev 4's data-source replay): `startClock` / `stopClock` / `setClock` on a seeded, repeatable schedule of
    runs and stoppages (runs of 10 s to 3 min, stoppages of 5 to 60 s, a `setClock` at each period start), with ticker
    cycling and the frame-oracle fixture on a top layer; records Health every second, RSS of every process, swap use and
-   memory-pressure state (D-021), and the receiver-side oracle (§5.5).
+   memory-pressure state (D-021), and the receiver-side oracle (§5.5). **Allowed alternative (D-060):** the same
+   seeded schedule driving a linked Show clock variable through the variable API (start / stop / set) instead of the
+   scorebug's own clock; same soak bar, and the report says which way the clock was driven.
 3. Format and load runs (§6.2) on the M2 mini: 30 minutes each of 1080p50, 2160p29.97, 2160p25, 2 channels and 4 channels
    (with standbys and previews). 2160p and 3–4 channels are judged by measurement against the D-021 memory gate; if they
    don't fit, Caleb decides per D-015 Q4 / R14, never a silent removal.
 4. Copy diagnostics, log rotation, port-conflict flow, all error texts from UI.md checked except the web-output and
-   data-source ones (checked in M3 and M4.5).
+   data-source ones (checked in M3 and M4.5-S2…S4); the Show-variable and linked-field texts built in M4.5-S1 are
+   checked here.
 5. Packaging: macOS arm64 `.dmg` with the custom bundling (R6), **unsigned (ad-hoc signed) for first air** with the
    one-time Gatekeeper approval documented in the install steps (D-022); the signing + notarization steps are written and
    documented and are switched on at public release. NDI runtime detected, not bundled (E-011). Licence/NOTICE files
@@ -1784,8 +1939,9 @@ Tasks:
 7. Reference hardware: the M2 Mac mini (D-020). The Mac Studio stays out of every timing gate (§5.7).
 
 Done when: every IDEA §9 test passes on macOS arm64 at the M2 mini, with CI green on all four lanes, each reported with
-its commit and evidence link per §6.2 (Windows and Linux timing rows `pending (D-019)`, web-output and data-source checks
-`pending (D-031)`, never counted as passed): the conformance and pixel suites; the receiver-side oracle; the 2-hour soak
+its commit and evidence link per §6.2 (Windows and Linux timing rows `pending (D-019)`, web-output and data-source
+(M4.5-S2…S4) checks `pending (D-031)`, never counted as passed): the conformance and pixel suites; the receiver-side
+oracle; the 2-hour soak
 on the M2 mini with the **mode A row** of §5.5 (zero repeats, skips, tears, key mismatches, timecode errors and
 `slots_skipped`), RSS growth under 5 % after the first 10 minutes for every process, and no swap growth or
 memory-pressure warning (D-021); the crash test (kill the active renderer mid-show, with an **Exact** standby) restores
@@ -1830,50 +1986,95 @@ opened halfway through shows the same state without replaying animations (and, f
 the time-shortfall flag with its bound, §2.13.3a); every action that tab receives carries `ts`; the late-join, web late-join
 clock, key pixel, timestamp and authority tests pass in CI; every item under "Moved here by D-031" passes.
 
-### M4.5: Data sources, OES (D-008, D-011; after first air and M3, D-031)
+### M4.5 (the rest): Data sources S2–S4 (D-008, D-011, D-059, D-060; after first air and M3, D-031)
+D-060 splits M4.5 into four slices. **M4.5-S1** (variable store, Show variables, linked fields) has its own section
+before M5 and is built before first air. This section is the rest, in build order **S2 → S3 → S4**, after M3 and before
+M6 Windows/Linux, unless Caleb re-orders them. Every rev 4 M4.5 task and Done-when item is kept and assigned to a slice
+below. The M5-F4 data-driven clock check is split: its OES half ("Main Clock" linked to that clock) stays in S2, and a
+Show-variable version is now in M5's acceptance (M5-F4), because S1 lands before the rest of M5. S2–S4
+build on S1's store, links, coalescer and effective-data function; they do not rebuild them.
+
+#### M4.5-S2: OES, native (D-011, D-013)
 Tasks:
-1. `noplayout-datasource`: transports (serial, tcp-dial, tcp-listen, udp receive incl. multicast and serial-to-UDP bridges,
-   replay), per-peer framers, states and backoff, raw ring (200 messages), health counters; unit tests incl. the two-sender
-   interleaved-UDP test with frames split across datagrams.
-2. Capture format + `noplayout-capture` CLI (record from any transport; `--info` summary).
-3. Decoder plug-in contract: `trait Decoder`, static registry with one cargo feature per decoder, the shared decoder
-   conformance test (every registered decoder must ship captures + a golden timeline), `catch_unwind` isolation, and
-   `docs/how-to/add-a-decoder.md` (the checklist from §2.8).
-4. `noplayout-decoder-oes`: ported from Caleb's `protocol.py` (all nine sport layouts it covers), its test vectors carried over,
-   capture-based timeline tests.
-5. Field store, mapping engine with formatters, override semantics, coalescer, hold-on-loss with the amber "source lost" light
-   (D-009); per-computer connection settings vs show-saved mappings (D-009); API routes; `/ws/events` `datasource` events.
-6. UI per UI.md §5 (Data sources screen, Add dialog with live check, Values, Raw data, item-first Mapping), §2.8 (linked/manual
-   fields, banners, DATA lights), Health data section, "Not set up on this computer" flow.
-7. Fixture (D-013): the OES corpus ported in M0 from `unc-virtual-score-server` (`tests/test_protocol.py`,
+1. (rev 4 task 1) `noplayout-datasource`: transports (serial, tcp-dial, tcp-listen, udp receive incl. multicast and
+   serial-to-UDP bridges, replay), per-peer framers, states and backoff, raw ring (200 messages), health counters; unit
+   tests incl. the two-sender interleaved-UDP test with frames split across datagrams.
+2. (rev 4 task 2, first half) The `.npcap` capture format and the `replay` transport (§2.8), which the decoder
+   conformance test and the corpus need. The `noplayout-capture` CLI is S4.
+3. (rev 4 task 3) Decoder plug-in contract: `trait Decoder`, static registry with one cargo feature per decoder, the
+   shared decoder conformance test (every registered decoder must ship captures + a golden timeline), `catch_unwind`
+   isolation, and `docs/how-to/add-a-decoder.md` (the checklist from §2.8).
+4. (rev 4 task 4) `noplayout-decoder-oes`: ported from Caleb's `protocol.py` (all nine sport layouts it covers), its test
+   vectors carried over, capture-based timeline tests.
+5. (rev 4 task 5, the part S1 did not build) Feed variables in the variable store (a decoder's fields become
+   `<source>.<field>` variables); override semantics for feed links (MANUAL until "Back to live"); hold-on-loss with the
+   amber "source lost" light (D-009); per-computer connection settings vs show-saved links (D-009); data-source API
+   routes; `/ws/events` `datasource` events. The **to number** and **value map** formats (§2.8 "Formats").
+6. (rev 4 task 6, the part S2 needs to be usable) UI: the Add data source dialog for OES with its live check and the
+   source's card in Data sources; linked/manual fields (Live from, MANUAL, ↺ Back to live), source banners and DATA
+   lights (UI.md §2.8 and rev 5); Health data section; the "Not set up on this computer" flow. The rest of UI.md §5 is S4.
+7. (rev 4 task 7) Fixture (D-013): the OES corpus ported in M0 from `unc-virtual-score-server` (`tests/test_protocol.py`,
    `tests/test_ingestion.py` incl. per-sender UDP framing, and the `simulators/` per-sport streams recorded once into
    `.npcap` captures, each with a golden field timeline generated from the ported vectors). Committed in `fixtures/oes/`
    (Caleb's MIT code, protocol data only). STATUS.md states D-013's limitation: the simulators share the decoder's protocol
    knowledge, so a live console check is recommended (not a gate) at the first game.
-8. **OES soak (D-031 (2)).** M6-Mac's 2-hour soak runs before any data source exists, so M4.5 adds its own shorter soak
-   with live OES data: 30 minutes at 1080p59.94 on the M2 mini with the Basketball on-air set, the scorebug's
-   `gameClock` (and shot clock) fed live from OES (the D-013 simulator streaming in real time through the serial and the
-   UDP transport, or a real console when one is connected), the ticker cycling and the frame-oracle fixture on a top
-   layer, recording Health, data-source counters and RSS as M6-Mac's soak does.
-9. Designed graphics (M5) on data: until M4.5, an editor data field is fed from the playout data form and the API
-   (D-031 (5)); M4.5's item-first mapping applies to any graphic's schema, so a Designed graphic's fields map to source
-   fields with no editor change.
+8. (rev 4 task 9) Designed graphics (M5) on data: links apply to any graphic's schema, so a Designed graphic's fields
+   link to OES variables with no editor change, as they already link to Show variables from S1.
 
-Done when: the ported OES corpus, replayed through **each transport** (serial over a pty pair on Linux, TCP dial and listen,
-UDP including a two-sender interleave with frames split across datagrams), produces exactly the golden field timelines,
-byte-for-byte as D-013 requires; with a capture driving a scorebug, "Main Clock → Game clock" updates the on-air graphic
-within 100 ms plus one frame of the message, and the same holds for M5-F4's data-driven clock mapped to "Main Clock"; a
-manual override survives the next 100 source messages and "Back to live" restores it; stopping the stream holds every
-field at its last value and turns the light amber within the Quiet timeout; on
-real hardware, pulling the USB serial adapter shows Lost within 1 s and replugging it recovers without a restart; a show
-saved on one computer opens on another with its mappings intact and its source marked "Not set up on this computer"; the
-OES PR's diff outside `crates/noplayout-decoder-oes/` is limited to the registry line, the feature line, docs and STATUS.md
-(the plug-in boundary holds); the 30-minute OES soak (task 8) on the M2 mini meets the soak bar of M6-Mac (the mode A row
-of §5.5, RSS growth under 5 % after the first 10 minutes, no swap growth, D-021) with no data-source drop or decode error
-and the on-air clock never later than the OES stream by more than the 100 ms plus one frame bound above.
+Done when: the ported OES corpus, replayed through **each transport** (serial over a pty pair on Linux, TCP dial and
+listen, UDP including a two-sender interleave with frames split across datagrams), produces exactly the golden field
+timelines, byte-for-byte as D-013 requires; with a capture driving a scorebug, "Main Clock → Game clock" updates the
+on-air graphic within 100 ms plus one frame of the message, and the same holds for M5-F4's data-driven clock linked to
+"Main Clock"; a manual override survives the next 100 source messages and "Back to live" restores it; stopping the
+stream holds every field at its last value and turns the light amber within the Quiet timeout; on real hardware, pulling
+the USB serial adapter shows Lost within 1 s and replugging it recovers without a restart; a show saved on one computer
+opens on another with its links intact and its source marked "Not set up on this computer"; the OES PR's diff outside
+`crates/noplayout-decoder-oes/` is limited to the registry line, the feature line, docs and STATUS.md (the plug-in
+boundary holds); OES scores arriving as space-padded text reach an integer field through **to number**, and a value map
+turns OES possession and bonus values into the values the scorebug's fields expect. Tag `m4.5-s2` if S2 merges on its
+own.
 
-Size: about 4 build cards (transports + capture + plug-in contract, OES decoder, mapping/override engine, UI) plus a review
-card. A later decoder (Daktronics AS5000 next, D-010) is one card plus its capture.
+Size: about 2–3 build cards (transports + capture format + plug-in contract, OES decoder, feed/override + its UI) plus a
+review card. A later decoder (Daktronics AS5000 next, D-010) is one card plus its capture.
+
+#### M4.5-S3: File sources (D-059 moves them from "later" into scope)
+Tasks:
+1. `trait Poller` (§2.8, "File sources"), run on a timer by the same framework, feeding the variable store, links,
+   override, hold-on-loss and health paths; its docs page and the in-repo test poller (a local-file JSON poller).
+2. File pollers for **JSON, XML, CSV and XLSX**: each turns a file into variables (a path or column per variable, picked
+   in the Add dialog); the file path is per computer, like a serial port (D-009). The XML and XLSX parser crates are
+   picked, licence-checked and pinned in S3 with an ADR (§3 has no pins for them yet).
+3. States for a file source in the existing words (Waiting, Receiving, Quiet, Lost for a missing or unreadable file,
+   DecodeErrors for a file that no longer parses), holding every linked field at its last value (D-009).
+4. UI: file sources in the Add data source dialog and their cards in Data sources (UI.md rev 5 §5.6/§5.7).
+
+Done when: each of the four pollers reads a committed fixture file into the expected variables; changing the file
+updates a linked on-air field within its poll interval plus 100 ms and one frame; deleting, locking or corrupting the
+file holds every linked field at its last value and shows the source state in plain words, and restoring the file
+recovers without a restart; a show opened on a computer without the file's path shows "Not set up on this computer";
+adding the four pollers changes nothing in transports, decoders, the store, links or the API (the plug-in boundary
+holds). Tag `m4.5-s3` if S3 merges on its own. HTTP JSON poll and Google Sheets stay deferred (§2.8).
+
+Size: about 1–2 build cards plus a review card.
+
+#### M4.5-S4: The rest of Data sources
+Tasks:
+1. (rev 4 task 6, the rest) UI per UI.md §5 (Data sources screen in full, Values, Raw data, item-first Mapping), with
+   rev 5's changes.
+2. (rev 4 task 2, second half) `noplayout-capture` CLI (record from any transport; `--info` summary).
+3. (rev 4 task 8) **OES soak (D-031 (2)).** M6-Mac's 2-hour soak runs before any feed exists, so M4.5 adds its own
+   shorter soak with live OES data: 30 minutes at 1080p59.94 on the M2 mini with the Basketball on-air set, the
+   scorebug's `gameClock` (and shot clock) fed live from OES (the D-013 simulator streaming in real time through the
+   serial and the UDP transport, or a real console when one is connected), the ticker cycling and the frame-oracle
+   fixture on a top layer, recording Health, data-source counters and RSS as M6-Mac's soak does.
+
+Done when: the screens pass Usopp's review against UI.md §5 and rev 5 with no open blocking findings; a capture recorded
+with `noplayout-capture` from each transport replays to the same field timeline; the 30-minute OES soak (task 3) on the
+M2 mini meets the soak bar of M6-Mac (the mode A row of §5.5, RSS growth under 5 % after the first 10 minutes, no swap
+growth, D-021) with no data-source drop or decode error and the on-air clock never later than the OES stream by more
+than S2's 100 ms plus one frame bound. Tag `m4.5` (M4.5 complete).
+
+Size: about 2 build cards (UI, capture CLI + soak) plus a review card.
 
 ### M6 Windows/Linux: the rest of M6 (after M3 and M4.5; D-018, D-019, D-031)
 Rev 4's M6, for every platform, once web outputs (M3) and data sources (M4.5) exist. Everything M6-Mac proved on the M2
@@ -1884,7 +2085,7 @@ Tasks:
 1. Recovery as specified (§2.13, §4.2): the full K1–K7 matrix with the recovery-probe fixture and the Basketball show, on
    each reference machine; the §2.13.6 tests including their web parts (M3); engine restart (R17).
 2. Soak harness on the reference PC: 2 h at 1080p59.94, scorebug clock running (data-source replay feeding it, available
-   from M4.5) + ticker cycling + the frame-oracle fixture on a top layer; records Health every second, RSS of every
+   from M4.5-S2) + ticker cycling + the frame-oracle fixture on a top layer; records Health every second, RSS of every
    process, and the receiver-side oracle (§5.5).
 3. Format and load runs (§6.2): 30 minutes each of 1080p50, 2160p29.97, 2160p25, 2 channels and 4 channels (with standbys and
    previews) on the reference PC and the named Linux box; every format 10 minutes on Linux.
