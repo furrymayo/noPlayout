@@ -1169,7 +1169,7 @@ source. Pins go in `[workspace.dependencies]`; `Cargo.lock` is committed; `cef` 
 | `tokio-util` | `0.7.20` | MIT | datasource | `codec` framing. |
 | `interprocess` | `2.4.10` (2026-11-25), feature `tokio` | 0BSD OR Apache-2.0 | proto/core/renderer | `local_socket` with `GenericNamespaced` / `GenericFilePath` names, `ListenerOptions`; named pipes on Windows, UDS elsewhere. |
 | `postcard` | `1.2.0` | MIT OR Apache-2.0 | proto | IPC message encoding (E-012). |
-| `serde` / `serde_json` | `1.0.229` / `1.0.154` | MIT OR Apache-2.0 | all | |
+| `serde` / `serde_json` | `1.0.230` / `1.0.157` | MIT OR Apache-2.0 | all | |
 | `jsonschema` | `0.63.2`, **`default-features = false`, features `resolve-file`** | MIT | core | Defaults pull `resolve-http` (reqwest + rustls); off so manifest validation never touches the network (E-024). |
 | `zip` | `9.8.2` | MIT | core | Package import (`enclosed_name`). |
 | `directories` | `6.0.0` | MIT OR Apache-2.0 | core | |
