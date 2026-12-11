@@ -290,6 +290,39 @@ bash() { "$TRACE_ROOT/row-command" "$@"; }
             self.assertEqual((root / "log.txt").read_text(), result.stdout)
             self.assertFalse((root / ".s1clock-log-pipe").exists())
 
+    def test_flagged_ndi_version_scan_finishes_and_removes_private_fifo_on_system_bash(self):
+        source = (ROOT / "scripts/m2-timing.command").read_text()
+        setup = source.split('LOG="$OUT/log.txt"', 1)[1].split('FRAMES=${FRAMES:-}', 1)[0]
+        version = source[source.index('[ -n "$NDI_VERSION" ] || NDI_VERSION='):].split('\nprintf ', 1)[0]
+        footer = source[source.index('if [ "${S1_CLOCK:-0}" = 1 ]; then\n  # Let the logger'):]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out = root / "out"
+            (out / "x").mkdir(parents=True)
+            (out / "x/receiver.log").write_text("NDI runtime TEST 1.2.3 (x)\n")
+            script = root / "ndi-version.sh"
+            script.write_text('set -u\nOUT="$TRACE_ROOT/out"\nLOG="$OUT/log.txt"\nS1_CLOCK=1\n' + setup +
+                              'dirname "$S1_CLOCK_LOG_FIFO" > "$TRACE_ROOT/fifo-dir"\n' +
+                              'NDI_VERSION=""\nNDI_OK=1\n' + version + '\necho "$NDI_VERSION"\n' + footer)
+            child = subprocess.Popen(["/bin/bash", str(script)], env=dict(os.environ, TRACE_ROOT=str(root)),
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                     start_new_session=True)
+            try:
+                stdout, stderr = child.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGTERM)
+                child.communicate(timeout=3)
+                raise
+            self.assertEqual(child.returncode, 0, stderr)
+            self.assertIn("TEST 1.2.3", stdout)
+            for parent, directories, files in os.walk(out):
+                for name in directories + files:
+                    self.assertFalse((Path(parent) / name).is_fifo())
+            fifo_dir = Path((root / "fifo-dir").read_text().strip())
+            self.assertNotEqual(fifo_dir, out)
+            self.assertNotIn(out, fifo_dir.parents)
+            self.assertFalse(fifo_dir.exists())
+
     def test_flag_off_m2_generated_command_env_and_result_byte_identical(self):
         expected = (json.dumps(SNAPSHOT["m2"]["commands"], sort_keys=True),
                     SNAPSHOT["m2"]["result"].encode(), SNAPSHOT["m2"]["directories"])

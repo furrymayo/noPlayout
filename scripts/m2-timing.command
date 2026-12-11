@@ -65,7 +65,9 @@ mkdir -p "$OUT"
 LOG="$OUT/log.txt"
 if [ "${S1_CLOCK:-0}" = 1 ]; then
   exec 3>&1 4>&2
-  S1_CLOCK_LOG_FIFO="$OUT/.s1clock-log-pipe"
+  # Keep the live logger outside result scans, before TMPDIR points inside OUT.
+  S1_CLOCK_LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/s1clock.XXXXXX") || exit 1
+  S1_CLOCK_LOG_FIFO="$S1_CLOCK_LOG_DIR/log-pipe"
   mkfifo "$S1_CLOCK_LOG_FIFO" || exit 1
   tee -a "$LOG" <"$S1_CLOCK_LOG_FIFO" &
   S1_CLOCK_TEE_PID=$!
@@ -580,7 +582,7 @@ S7B_PROFILE=${S7B_PROFILE:-unknown}
 # engine-default profile as read from its engine logs, the kit, the session, the exit code).
 # The 1 s probe finds no source, so it prints no runtime line; take the version from the first
 # receiver row that connected (its receiver.log) rather than recording "not found" next to a found runtime.
-[ -n "$NDI_VERSION" ] || NDI_VERSION=$(grep -rho 'NDI runtime [^)]*' "$OUT" 2>/dev/null | head -1 | sed 's/NDI runtime //')
+[ -n "$NDI_VERSION" ] || NDI_VERSION=$(grep -rho -D skip 'NDI runtime [^)]*' "$OUT" 2>/dev/null | head -1 | sed 's/NDI runtime //')
 [ -n "$NDI_VERSION" ] || NDI_VERSION=$([ "$NDI_OK" = 1 ] && echo "found (version not reported)" || echo "not found")
 printf '{"kit":"noplayout-m2-timing","kitVersion":%s,"stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"alphaReference":%s,"s1b":%s,"s1bFormatsMode":"%s","s1bRows":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s,"profile":%s,"exit":%s,"kit":%s,"session":%s,"size":"1920x1080"},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
   "$(json_str "$KITV")" "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$ALPHA_REFS" "$S1B" "$S1B_MODE" "$S1B_ROWS" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" "$(profile_json "$S7B_PROFILE")" "$S7B_RC" "$(json_str "$KITV")" "$(json_str "$SESSION")" >"$OUT/results.json"
@@ -594,5 +596,6 @@ if [ "${S1_CLOCK:-0}" = 1 ]; then
   wait "$S1_CLOCK_TEE_PID"
   S1_CLOCK_TEE_RC=$?
   rm -f "$S1_CLOCK_LOG_FIFO"
+  rmdir "$S1_CLOCK_LOG_DIR"
   exit "$S1_CLOCK_TEE_RC"
 fi
