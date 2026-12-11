@@ -1293,6 +1293,26 @@ export const channels = {
   }
 } satisfies Wire.PlayoutSnapshot['channels'];
 
+export const resetDataEdit = {
+  "data": {
+    "homeScore": 0
+  },
+  "itemId": "00000000-0000-7000-8000-000000000008",
+  "op": "resetData"
+} satisfies Wire.Edit;
+
+export const resetDataChange = {
+  "affectedItems": [
+    "00000000-0000-7000-8000-000000000008"
+  ],
+  "insertedItems": [],
+  "kind": "edit",
+  "orderChanged": false,
+  "removedItems": [],
+  "revision": 4,
+  "takeIdRemap": []
+} satisfies Wire.Change;
+
 export const renumberPreview = {
   "assignments": [
     {

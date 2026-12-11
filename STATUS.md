@@ -22,7 +22,8 @@ restore re-push current linked data with no journal/checkpoint/threshold change 
 changes what is on air (Updates omit the key; the next TAKE or cue loads the typed value) and Health says which value
 is on air; the S1 UI: Data sources → Show variables, the paged Variables panel, ⇄ linking, hidden own actions, the
 Remote control Show variables table (ADR 0175); the Basketball S1 preset. Usopp's wording (4) and visual (5)
-blockers are fixed on the branch, re-check pending.
+blockers are fixed on the branch, re-check pending. Review B1 adds the undoable `resetData` edit: item Reset
+replaces typed defaults (including linked fallbacks) without writing show variables, links or hidden actions.
 
 Verified locally: fmt, clippy macOS + Windows target, core/datasource tests, web check/test/build, kit python tests;
 a real-engine + WebKit e2e of spec §7 rows 1–7 (`scripts/s1-e2e.sh`) passed ×3. Kit `RUN-S1-ROWS.command` (rows

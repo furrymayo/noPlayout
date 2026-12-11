@@ -41,6 +41,48 @@ pub(super) async fn non_scalar() -> (HttpRig, Uuid, Value) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn reset_data_is_accepted_without_writing_variables_and_matches_set_data_body_refusals() {
+    let (h, id) = basketball().await;
+    h.rig.handle.variable_add("home-score", 44).await.unwrap();
+    h.rig.handle.variable_add("away-score", 38).await.unwrap();
+    let before = h.rig.handle.document().await.unwrap();
+    let reset = h
+        .post(
+            "/api/v1/rundown/edits",
+            Some(json!({
+                "op": "resetData", "itemId": id, "data": preset::scorebug_defaults()
+            })),
+        )
+        .await;
+    assert_eq!(reset.status, 200, "{reset:?}");
+    assert_eq!(reset.body["kind"], "edit");
+    let after = h.rig.handle.document().await.unwrap();
+    assert_eq!(after.variables, before.variables);
+    let item = after.items.iter().find(|i| i.id == id).unwrap();
+    assert_eq!(item.data, preset::scorebug_defaults());
+    assert_eq!(
+        item.links,
+        before.items.iter().find(|i| i.id == id).unwrap().links
+    );
+    for data in [json!([]), json!(null), json!("not an object")] {
+        let mut replies = vec![];
+        for op in ["setData", "resetData"] {
+            let reply = h
+                .post(
+                    "/api/v1/rundown/edits",
+                    Some(json!({"op": op, "itemId": id, "data": data})),
+                )
+                .await;
+            assert_eq!(reply.status, 422, "{reply:?}");
+            assert!(reply.is_problem());
+            replies.push(reply.body);
+        }
+        assert_eq!(replies[0], replies[1]);
+    }
+    assert_eq!(h.rig.handle.document().await.unwrap(), after);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn link_unlink_relink_and_delete_return_changes_and_keep_the_resolved_value() {
     let (h, id) = basketball().await;
     let base = format!("/api/v1/rundown/items/{id}");

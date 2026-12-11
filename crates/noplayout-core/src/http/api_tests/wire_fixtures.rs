@@ -216,6 +216,17 @@ async fn openapi_wire_fixtures_match_real_handlers() {
         "position": {"groupId": null, "after": null}, "rule": "highestPlusOne"
     }))).await;
     assert_eq!(inserted.status, 200);
+    let reset_edit = crate::show::Edit::ResetData {
+        item_id: serde_json::from_value(inserted.body["insertedItems"][0].clone()).unwrap(),
+        data: json!({"homeScore": 0}).as_object().unwrap().clone(),
+    };
+    let reset_body = serde_json::to_value(reset_edit).unwrap();
+    let reset = h
+        .post("/api/v1/rundown/edits", Some(reset_body.clone()))
+        .await;
+    assert_eq!(reset.status, 200);
+    add("resetDataEdit", "Edit", reset_body);
+    add("resetDataChange", "Change", reset.body);
     let preview = h
         .post(
             "/api/v1/rundown/renumber/preview",

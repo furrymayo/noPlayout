@@ -214,6 +214,10 @@ impl Actor {
                     .collect();
                 self.edit_data_many(item_id, fields).await
             }
+            edit @ Edit::ResetData { .. } => {
+                self.ensure_no_restore()?;
+                self.edit(edit).await
+            }
             edit => self.edit(edit).await,
         }
     }

@@ -135,6 +135,11 @@ pub enum Edit {
         item_id: Uuid,
         data: Map<String, Value>,
     },
+    /// Item Reset replaces typed data (including linked fallbacks), never show variables.
+    ResetData {
+        item_id: Uuid,
+        data: Map<String, Value>,
+    },
     /// Top-level field patch; `None` removes, `Some(Null)` stores JSON null. On the wire an
     /// absent `value` removes and a present `value` (even `null`) is stored, so the two
     /// stay distinct.
@@ -727,7 +732,7 @@ impl Rundown {
                 let i = item_index(&candidate, item_id)?;
                 edit_item(&mut candidate, i).target = target;
             }
-            Edit::SetData { item_id, data } => {
+            Edit::SetData { item_id, data } | Edit::ResetData { item_id, data } => {
                 let i = item_index(&candidate, item_id)?;
                 edit_item(&mut candidate, i).data = data;
             }

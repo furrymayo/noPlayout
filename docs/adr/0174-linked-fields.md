@@ -35,11 +35,15 @@ Running clock links schedule their next actual display boundary from the anchor:
 
 Frozen items accumulate pending keys only when the set grows, and have no display timer. A running clock is noted pending once, including when freezing an already running on-air item. Discarding linked pending keys only drops them; it cannot revert a shared variable or alter the on-air copy. Typed keys retain the existing revert behavior. Off-air items receive no updates; the next TAKE resolves current values.
 
+### Item reset
+
+Reset to the graphic's defaults uses the public `resetData` rundown edit (`{op:'resetData', itemId, data}`). It replaces the item's typed data, including linked fallbacks, without writing any variable, link or hidden action. It is one ordinary undoable edit, never coalesced with typing; undo restores the previous typed data exactly. Existing effective-data/live-update/frozen-pending rules apply, so resolvable links still show their variable values and refused links stay omitted on air. `setData` keeps its linked-field typing semantics unchanged.
+
 ### Editing and recovery
 
 - Typing a linked key applies `parse_for_variable` then a variable set, retaining run/stop. Check all field caps/parses and variable range rules on a cloned store before committing either typed data or variables. Mixed edits are all-or-nothing. Linked-only typing returns a Noop rundown Change at the current revision; variables emit their normal changes.
 - Link/re-link, unlink and hidden-action replacement are undoable rundown edits with one history entry and normal show events. Validate the item, graphic, top-level property, scalar kind, variable, compatibility and format in the brief's order. Unlink writes the current resolved value as typed before removing the link. Hidden actions are presentation only: both action APIs still run them.
-- The new edit variants are actor-internal (`serde(skip)`), not new generic `/rundown/edits` operations. The frozen dedicated routes remain the validation boundary; raw edit JSON cannot bypass the graphic/field/action checks.
+- `SetLinkedFields` and `SetHiddenActions` are actor-internal (`serde(skip)`), not generic `/rundown/edits` operations. The frozen dedicated routes remain the validation boundary; raw edit JSON cannot bypass the graphic/field/action checks.
 - Effective before/after diffs use the same store and timestamp. Binding changes enter the gate promptly; ordinary typed edits retain their 150 ms debounce. Unlink and variable-delete bake and compare at one timestamp too, so a clock boundary between those operations cannot create a spurious Update. Identical operations are Noop Changes.
 - Deleting a variable converts all its links to resolved typed values in one rundown edit, then deletes/persists the variable. The response and deletion event list fields in rundown order then field-key order. Keep resolution out of `store_variables`.
 - Undo/redo preserves today's variables. After swapping a snapshot in, drop links to missing variable ids; keep today's typed value for the same item/key when it exists, otherwise keep the snapshot's typed value. Those items are affected, and validation must succeed.
@@ -57,6 +61,7 @@ The frozen request/response shapes remain unchanged. OpenAPI removes the four 50
 
 ## Consequences and S1 limits
 
+- Item Reset is one undoable `resetData` edit of typed defaults including linked fallbacks; variables, links and hidden actions are untouched. `setData` remains typing, including variable sets for linked keys.
 - Refused links hold each existing instance's last dispatched value, not necessarily its item's typed value. Other keys still flow through the unchanged 50 ms gate. OUT then TAKE loads the typed fallback. Cold restore still rebuilds from load data plus the journal; its linked refresh omits refused keys. No journal, checkpoint, K-path, paint-probe or threshold mechanics change.
 - Cued preview instances receive no live pushes in S1; TAKE refreshes them.
 - Formatted-clock pushes grow the on-air journal. For one item showing a Game clock over two 20-minute halves: roughly `2 × 1200 + 2 × 60 × 9 = 3480` Updates (1 Hz except 10 Hz in each final minute), plus boundary transitions, actions and score edits. That is below the 50,000-entry per-instance warning, not a guarantee for arbitrary long continuous runs or other high-rate variables. Unchanged key filtering/coalescing can reduce it. No compaction or checkpoint behavior changes.

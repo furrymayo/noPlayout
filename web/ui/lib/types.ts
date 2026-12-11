@@ -348,6 +348,7 @@ export type Edit =
   | { op: 'move'; itemIds: ItemId[]; position: Position }
   | { op: 'setTarget'; itemId: ItemId; target: Target }
   | { op: 'setData'; itemId: ItemId; data: Record<string, unknown> }
+  | { op: 'resetData'; itemId: ItemId; data: Record<string, unknown> }
   | { op: 'patchData'; itemId: ItemId; field: string; value?: unknown }
   | { op: 'setLiveUpdate'; itemId: ItemId; liveUpdate: boolean }
   | { op: 'setPinnedActions'; itemId: ItemId; actions: string[] }

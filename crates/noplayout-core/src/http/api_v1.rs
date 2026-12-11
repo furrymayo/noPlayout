@@ -628,11 +628,14 @@ pub async fn rundown_clear_all(State(state): State<Arc<ApiState>>) -> ApiResult<
 }
 
 /// One show edit (ADR 0117 `Edit`, tagged by `op`: add, insert, delete, move, duplicate, paste,
-/// import, renumber, setTakeId, swapTakeIds, setData, patchData, setTarget, setLiveUpdate,
+/// import, renumber, setTakeId, swapTakeIds, setData, resetData, patchData, setTarget, setLiveUpdate,
 /// setPinnedActions, renameItem, groups, Take ID keys). Answers the committed `Change`; a
 /// paste, import or duplicate that remapped Take IDs adds `message` (ADR 0117 §9: clients
 /// never compose that text). A Take ID conflict is a 409 with `{number, holderItemId,
 /// holderName, nextFree?, options[]}` beside the title (GAP-E1).
+/// `resetData` takes `{op:'resetData', itemId, data}` and replaces typed data, including linked
+/// fallbacks, without writing variables or links. It is one undoable edit, unlike linked
+/// typing through `setData`, which still sets the variable.
 #[utoipa::path(post, path = "/api/v1/rundown/edits", tag = "rundown",
     request_body(content = Object, description = "An `Edit` object tagged by `op`"),
     responses((status = 200, description = "The committed Change, plus `message` after a remap", body = Object),
