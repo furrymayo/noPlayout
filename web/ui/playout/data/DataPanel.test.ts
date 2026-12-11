@@ -74,6 +74,43 @@ describe('DataPanel mount and request boundaries', () => {
     ]);
     expect(requests.some(r => (r.body as { op?: string } | null)?.op === 'setData')).toBe(false);
   });
+  it.each([false, true].flatMap(onAir => [false, true].map(frozen => ({ onAir, frozen }))))(
+    'all-linked Reset is disabled and inert (onAir=$onAir, frozen=$frozen)', async ({ onAir, frozen }) => {
+      seed(onAir, frozen);
+      store.document!.items[0]!.links = {
+        score: { variableId: 'score', format: 'identity' }, name: { variableId: 'home', format: 'as-is' },
+      };
+      show();
+      (document.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement).click(); flushSync();
+      const reset = document.querySelector('[data-testid="reset-defaults"]') as HTMLButtonElement;
+      // Exercise the click even on the RED implementation before asserting disabled state.
+      reset.click(); await settle();
+      expect({ disabled: reset.disabled, title: reset.title, requests, dialogs: ui.dialogs.length, toasts: ui.toasts.length }).toEqual({
+        disabled: true, title: 'All fields are linked to show variables. Nothing to reset.', requests: [], dialogs: 0, toasts: 0,
+      });
+    },
+  );
+  it('counts hidden schema fields, not the number of links, when disabling Reset', async () => {
+    seed();
+    store.document!.items[0]!.links = { score: { variableId: 'score', format: 'identity' } };
+    manifests.g1 = { state: 'ready', manifest: { ...manifest, schema: { type: 'object', properties: {
+      score: { type: 'integer', default: 0 }, name: { type: 'string', default: 'Home', hidden: true },
+    } } } };
+    show();
+    (document.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement).click(); flushSync();
+    const reset = document.querySelector('[data-testid="reset-defaults"]') as HTMLButtonElement;
+    expect(reset.disabled).toBe(false);
+    expect(reset.title).toBe('');
+    store.document!.items[0]!.links.name = { variableId: 'home', format: 'as-is' }; flushSync();
+    expect(reset.disabled).toBe(true);
+    expect(reset.title).toBe('All fields are linked to show variables. Nothing to reset.');
+    delete store.document!.items[0]!.links.name; flushSync();
+    expect(reset.disabled).toBe(false);
+    expect(reset.title).toBe('');
+    reset.click(); await settle();
+    expect(requests.map(r => r.body)).toEqual([{ op: 'resetData', itemId: 'item-10', data: { score: 0, name: 'Home' } }]);
+    expect(ui.toasts.map(t => t.text)).toEqual(["Scorebug reset to the graphic's defaults · linked fields unchanged · Ctrl+Z undoes"]);
+  });
   it('shows RESET_FAILED with the cause for an unexpected client error', async () => {
     seed(); show();
     vi.spyOn(schemaModel, 'defaultsOf').mockImplementationOnce(() => { throw new TypeError('Defaults failed unexpectedly'); });

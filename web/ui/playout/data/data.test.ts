@@ -31,6 +31,20 @@ const snap = (over: Partial<PlayoutSnapshot> = {}): PlayoutSnapshot => ({
 const names = (id: string) => (id === '1' ? 'Main' : 'Video Board');
 
 describe('panelFor (UI.md §2.2 title states, §2.5)', () => {
+  it.each([0, 1, 2].flatMap(linked => [false, true].map(liveUpdate => ({ linked, liveUpdate }))))(
+    'Reset wording with $linked linked fields and liveUpdate=$liveUpdate', ({ linked, liveUpdate }) => {
+      const links: RundownItem['links'] = {};
+      if (linked >= 1) links.firstName = { variableId: 'home', format: 'as-is' };
+      if (linked >= 2) links.number = { variableId: 'score', format: 'identity' };
+      const s = snap({ tally: [{ itemId: 'a', takeId: 12, name: 'Matchup', onAir: [{ channel: '1', layer: 3 }, { channel: '2', layer: 1 }], cued: [] }] });
+      const m = panelFor(doc(item({ name: 'Matchup', links, liveUpdate })), s, names)!;
+      expect.soft(resetToast(m)).toBe(`Matchup reset to the graphic's defaults${linked ? ' · linked fields unchanged' : ''}${liveUpdate ? ' · Ctrl+Z undoes' : ''}`);
+      expect(resetBody(m)).toBe(linked
+        ? "Matchup is on air on Main and Video Board. Its typed fields go to air with their default values at once, and this can't be undone. Linked fields keep their show variables."
+        : "Matchup is on air on Main and Video Board. The default values go to air at once, and this can't be undone.");
+      expect(resetNeedsConfirm(m)).toBe(liveUpdate);
+    },
+  );
   it('cued, not on air: CUED chip, "Not on air yet", actions wait', () => {
     const m = panelFor(doc(item()), snap(), names)!;
     expect(m.title).toEqual({ takeId: 12, name: 'L3 · #11 Carter', chip: 'cued', chipText: 'CUED', sub: 'Not on air yet', frozen: false });

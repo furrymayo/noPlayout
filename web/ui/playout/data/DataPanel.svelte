@@ -42,6 +42,7 @@
   const manifest = $derived(model ? manifestState(model.item.graphic.id) : null);
   const schema = $derived(manifest?.state === 'ready' ? ((manifest.manifest.schema ?? null) as GddProperty | null) : null);
   const fields = $derived(fieldsOf({ ...(schema ?? {}), properties: Object.fromEntries(Object.entries(schema?.properties ?? {}).map(([key, p]) => [key, { ...p, hidden: false }])) }));
+  const allFieldsLinked = $derived(!!model && fields.length > 0 && fields.every(f => model.item.links[f.key]));
   const actions = $derived(manifest?.state === 'ready' ? (manifest.manifest.customActions ?? []) : []);
 
   // The local echo: `values` mirrors the item's data; a field with focus keeps its typed
@@ -236,7 +237,7 @@
   async function reset() {
     menuOpen = false;
     const m = model;
-    if (!m || !schema) return;
+    if (!m || !schema || allFieldsLinked) return;
     if (resetNeedsConfirm(m)) {
       const r = await openDialog({
         title: W.RESET_TITLE(m.item.name),
@@ -328,7 +329,7 @@
           <button type="button" class="quiet more" aria-label={W.MENU_LABEL} aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>⋯</button>
           {#if menuOpen}
             <div class="menu" use:popup={() => menuOpen = false} role="menu">
-              <button type="button" role="menuitem" data-testid="reset-defaults" onclick={() => void reset()}>{W.MENU_RESET}</button>
+              <button type="button" role="menuitem" data-testid="reset-defaults" disabled={allFieldsLinked} title={allFieldsLinked ? W.RESET_ALL_LINKED : undefined} onclick={() => void reset()}>{W.MENU_RESET}</button>
             </div>
           {/if}
         </span>
