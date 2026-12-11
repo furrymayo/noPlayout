@@ -23,6 +23,46 @@ class S1KitTests(unittest.TestCase):
                 "anchorServerUs": 1000000 if running else None,
                 "direction": "down", "tenthsUnderMinute": tenths}
 
+    def test_rows_launchers_export_kit_binary_and_host_paths(self):
+        for launcher in ("RUN-S1-ROWS.command", "RUN-S1-D038-CLOCK.command"):
+            text = (ROOT / "scripts/kit" / launcher).read_text()
+            self.assertIn('export NOPLAYOUT_BIN="$KIT/bin"', text)
+            self.assertIn('NOPLAYOUT_HOST_DIR="$KIT/bin/host"', text)
+
+    def test_rows_find_ndi_receiver_without_inherited_noplayout_environment(self):
+        driver = rows.driver
+        names = ["Main", "Video Board"]
+        api = MagicMock()
+        api.call.return_value = {"ndi": {"runtime": {"state": "ok"}},
+                                 "channels": [{"ndi": {"senders": [{"name": name, "state": "sending"}]}}
+                                              for name in names]}
+        watch = {"elapsedMs": 0, "sources": [{"name": name, "found": True, "ageMs": 0, "frames": 2}
+                                             for name in names]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            oracle = root / "bin/noplayout-oracle"
+            oracle.parent.mkdir()
+            oracle.write_text("#!/bin/sh\nexit 0\n")
+            oracle.chmod(0o755)
+            engine = type("Engine", (), {"api": api})()
+            with patch.dict(driver.os.environ, {}, clear=True), \
+                    patch.object(rows, "ROOT", root), \
+                    patch.object(driver, "NDI_WATCH", None), \
+                    patch.object(driver, "RESULTS", root), \
+                    patch.object(driver.subprocess, "Popen") as popen, \
+                    patch.object(driver, "read_ndi_watch", return_value=watch):
+                run = rows.Rows(engine, root, True)
+                # Both row call sites must supply the kit bin path. Re-enter the startup
+                # path for execute too, rather than letting an existing watcher hide it.
+                with patch.object(rows.threading, "Thread"):
+                    run.start_watch()
+                self.assertEqual(popen.call_args.args[0][0], str(oracle))
+                driver.stop_ndi_watch()
+                run.execute("1", lambda: None)
+                self.assertEqual(popen.call_count, 2)
+                self.assertEqual(popen.call_args.args[0][0], str(oracle))
+                driver.stop_ndi_watch()
+
     def test_countdown_round_up_display_not_raw_anchor(self):
         clock = self.clock("7:44")
         result = common.clock_check("7:44", clock, {"utcUs": 1000000})

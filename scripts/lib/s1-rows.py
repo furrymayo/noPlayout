@@ -43,7 +43,7 @@ class Rows:
 
     def start_watch(self):
         setattr(driver, "RESULTS", self.out)
-        note = driver.check_ndi(self.api, self.require_ndi)
+        note = driver.check_ndi(self.api, self.require_ndi, bin_dir=ROOT / "bin")
         if self.require_ndi:
             self.watch_thread = threading.Thread(target=self.watch, daemon=True)
             self.watch_thread.start()
@@ -142,7 +142,7 @@ class Rows:
         self.rows[row] = {"startedAt": common.utc(), "verdict": "FAIL", "checks": {}}
         try:
             function()
-            note = driver.check_ndi(self.api, self.require_ndi)
+            note = driver.check_ndi(self.api, self.require_ndi, bin_dir=ROOT / "bin")
             self.check(row, "NDI", {"ok": True, "required": self.require_ndi, "observation": note})
             required = {"renderer-data", "home-score-picture", "NDI"}
             if row != "1":

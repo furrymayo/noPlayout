@@ -3,6 +3,7 @@
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"
 if [ ! -f "$KIT/scripts/lib/s1-clock-load.py" ]; then KIT="$(cd "$KIT/../.." && pwd)"; fi
+export NOPLAYOUT_BIN="$KIT/bin" NOPLAYOUT_HOST_DIR="$KIT/bin/host"
 export S7A_KEEP_LOGS="${S7A_KEEP_LOGS:-1}"
 HELPER="$KIT/scripts/lib/s1-clock-load.py"
 if ! /usr/bin/python3 "$HELPER" preflight; then echo FAIL; echo DONE; exit 1; fi
