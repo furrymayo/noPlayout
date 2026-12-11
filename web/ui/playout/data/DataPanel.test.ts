@@ -60,6 +60,20 @@ beforeEach(() => {
 afterEach(() => { stopKeys(); if (instance) unmount(instance); instance = null; vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('DataPanel mount and request boundaries', () => {
+  it.each([false, true])('Reset sends resetData with defaults, never setData (onAir=%s)', async (onAir) => {
+    seed(onAir); changeData({ score: 44, name: 'Edited' }); show();
+    (document.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement).click(); flushSync();
+    (document.querySelector('[data-testid="reset-defaults"]') as HTMLButtonElement).click(); await settle();
+    if (onAir) {
+      expect(ui.dialogs).toHaveLength(1);
+      expect(requests).toHaveLength(0);
+      ui.dialogs[0]!.resolve({ button: 'reset' }); await settle();
+    } else expect(ui.dialogs).toHaveLength(0);
+    expect(requests.map(r => ({ method: r.method, route: r.url.split('/').slice(-2).join('/'), body: r.body }))).toEqual([
+      { method: 'POST', route: 'rundown/edits', body: { op: 'resetData', itemId: 'item-10', data: { score: 0, name: 'Home' } } },
+    ]);
+    expect(requests.some(r => (r.body as { op?: string } | null)?.op === 'setData')).toBe(false);
+  });
   it('shows RESET_FAILED with the cause for an unexpected client error', async () => {
     seed(); show();
     vi.spyOn(schemaModel, 'defaultsOf').mockImplementationOnce(() => { throw new TypeError('Defaults failed unexpectedly'); });

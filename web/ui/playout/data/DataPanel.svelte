@@ -250,7 +250,7 @@
       if (r.button !== 'reset') return;
     }
     try {
-      const resp = await call<Change>('rundownEdit', { body: { op: 'setData', itemId: m.item.id, data: defaultsOf(schema) } });
+      const resp = await call<Change>('rundownEdit', { body: { op: 'resetData', itemId: m.item.id, data: defaultsOf(schema) } });
       applyChange(resp.body);
       toast(resetToast(m));
     } catch (e) {
