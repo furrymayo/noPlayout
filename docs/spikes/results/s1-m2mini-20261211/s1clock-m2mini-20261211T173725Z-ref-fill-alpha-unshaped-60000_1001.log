@@ -1,0 +1,6 @@
+noplayout-oracle: send-ref ["NOPLAYOUT Reference 35823"] FillAlpha Unshaped 1920x1080 at 60000/1001 (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT Reference 35823)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 158204319812750 ns, wall 1797010649.239 s UTC (unix)
+noplayout-oracle: first readable frame after 0 lead-in frame(s), 0.0 s
+noplayout-oracle: send-ref done, 472 frames per plane in 7.9 s
+{"fill":"unshaped","layout":"fill-alpha","name":"NOPLAYOUT Reference 35823","sent":472}

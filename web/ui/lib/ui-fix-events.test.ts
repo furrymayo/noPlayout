@@ -31,7 +31,7 @@ it('P1b reconnect since is the last consumed non-heartbeat revision', () => {
   expect(sockets[1]!.url).toBe('ws://e/ws/events?since=5');
 });
 it('P1c heartbeat leaves all store revision floors and wanted reads unchanged', () => {
-  const snap: PlayoutSnapshot = { rev: 5, show: { id: 's', name: 'S', revision: 1 }, selected: null, tally: [], channels: { '1': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } };
+  const snap: PlayoutSnapshot = { rev: 5, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'S', revision: 1 }, selected: null, tally: [], channels: { '1': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } };
   applyFrame({ epoch, rev: 5, kind: 'snapshot', payload: snap });
   const floors = JSON.stringify([store.revisions, store.wanted]);
   applyFrame({ epoch, rev: 9, kind: 'heartbeat', payload: {} });

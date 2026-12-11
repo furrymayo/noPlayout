@@ -21,7 +21,7 @@ afterEach(async () => {
 
 it('an import press during the read/upload does not open another picker', async () => {
   resetStore();
-  store.document = { schemaVersion: 1, id: 'show', name: 'Show', groups: [], items: [], dataSources: [], takeIdKeys: [] };
+  store.document = { schemaVersion: 2, variables: [], id: 'show', name: 'Show', groups: [], items: [], dataSources: [], takeIdKeys: [] };
   instance = mount(Playout, { target: document.body }); flushSync();
   const button = [...document.querySelectorAll('button')].find(b => b.textContent === W.EMPTY_IMPORT)!;
   expect(button).toBeDefined();

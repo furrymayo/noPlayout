@@ -34,12 +34,21 @@ export const data = {
   /** "Matchup reset to the graphic's defaults · Ctrl+Z undoes" */
   RESET_TOAST: (name: string) => `${name} reset to the graphic's defaults · Ctrl+Z undoes`,
   RESET_TOAST_FROZEN: (name: string) => `${name} reset to the graphic's defaults`,
+  /** "Matchup reset to the graphic's defaults · linked fields unchanged · Ctrl+Z undoes" */
+  RESET_TOAST_LINKED: (name: string) => `${name} reset to the graphic's defaults · linked fields unchanged · Ctrl+Z undoes`,
+  /** "Matchup reset to the graphic's defaults · linked fields unchanged" */
+  RESET_TOAST_FROZEN_LINKED: (name: string) => `${name} reset to the graphic's defaults · linked fields unchanged`,
   RESET_TITLE: (name: string) => `Reset ${name} to the graphic's defaults?`,
   RESET_BODY: (name: string, channel: string) =>
     `${name} is on air on ${channel}. The default values go to air at once, and this can't be undone.`,
+  /** "Matchup is on air on Main. Its typed fields go to air with their default values at once, and this can't be undone. Linked fields keep their show variables." */
+  RESET_BODY_LINKED: (name: string, channel: string) =>
+    `${name} is on air on ${channel}. Its typed fields go to air with their default values at once, and this can't be undone. Linked fields keep their show variables.`,
+  /** "All fields are linked to show variables. Nothing to reset." */
+  RESET_ALL_LINKED: 'All fields are linked to show variables. Nothing to reset.',
   RESET_CANCEL: 'Cancel',
   RESET_CONFIRM: 'Reset and send to air',
-  RESET_FAILED: (name: string) => `Couldn't reset ${name} to the graphic's defaults`, // WORDING: Usopp to confirm
+  RESET_FAILED: (name: string) => `Couldn't reset ${name} to the graphic's defaults`,
 
   // ---- Missing graphic (UI.md §2.5; rev 3 p.11) -------------------------------------------
   MISSING: 'This graphic is no longer in the library.',

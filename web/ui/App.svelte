@@ -13,6 +13,7 @@
   import Health from './health/Health.svelte';
   import Playout from './playout/PlayoutWorkspace.svelte';
   import Settings from './settings/Settings.svelte';
+  import DataSources from './datasources/DataSources.svelte';
   import Setup from './setup/Setup.svelte';
   import Banners from './shell/banners/Banners.svelte';
   import Dialogs from './shell/Dialogs.svelte';
@@ -76,6 +77,8 @@
       <Playout />
     {:else if route.screen === 'setup'}
       <Setup />
+    {:else if route.screen === 'datasources'}
+      <DataSources />
     {:else if route.screen === 'settings'}
       <Settings section={route.section} />
     {:else}

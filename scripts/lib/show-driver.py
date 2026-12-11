@@ -91,6 +91,7 @@ class Api:
         if result.returncode:
             raise Failure(f"{method} {path}: connection/timeout failure")
         text, code = result.stdout.rsplit("\n", 1)
+        self.last_status = int(code)
         if int(code) not in (200, 201, 202, 204):
             # No response bodies: settings/diagnostics may carry private paths.
             raise Failure(f"{method} {path}: HTTP {code}")
@@ -344,7 +345,7 @@ def ndi_watch_gaps(watch, names, max_age_ms=1000):
     return gaps
 
 
-def check_ndi(api, require=False, wait=30):
+def check_ndi(api, require=False, wait=30, bin_dir=None):
     health = api.call("GET", "/api/v1/health")
     # The engine's wire value for a found runtime is "ok" (outputs.rs RuntimeState, snake_case).
     runtime = health["ndi"]["runtime"]["state"]
@@ -365,7 +366,7 @@ def check_ndi(api, require=False, wait=30):
     if NDI_WATCH is None:
         if not require:
             return "senders up (no receiver check)"
-        start_ndi_watch(names, Path(RESULTS or tempfile.mkdtemp(prefix="ndi-watch-")) / "ndi-watch.json")
+        start_ndi_watch(names, Path(RESULTS or tempfile.mkdtemp(prefix="ndi-watch-")) / "ndi-watch.json", bin_dir=bin_dir)
     assert NDI_WATCH is not None
     _, status = NDI_WATCH
     # Proven by frames our own receivers get (the same bar: both sources sending).

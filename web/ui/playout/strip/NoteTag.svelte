@@ -4,6 +4,7 @@
   // card with every note's full text, the boxed "Setting the clock fixes…" sentence,
   // `[ Set clock… ]` when the graphic has a pinned clock action, and `[ Open Health ]`. A note
   // ends only when its instance ends (OUT, CLEAR, re-take): nothing here clears it.
+  import { popup } from '../data/link/popup.ts';
   import { shellActions } from '../../lib/actions.svelte.ts';
   import { recovery as R } from '../../wording/recovery.ts';
   import type { Note } from './recovery.ts';
@@ -44,8 +45,7 @@
       <button type="button" class="fl more" data-testid="note-more" onclick={() => (open = !open)}>{tags.more}</button>
     {/if}
     {#if open}
-      <div class="scrim-clear" role="presentation" onclick={() => (open = false)}></div>
-      <div class="card" role="dialog" data-inline-dialog tabindex="-1" bind:this={card} onkeydown={(e) => { if (!e.defaultPrevented && e.key === 'Escape') { e.preventDefault(); close(); } }} aria-label={notes[0]?.title} data-testid="note-card">
+      <div class="card" use:popup={() => open = false} role="dialog" data-inline-dialog tabindex="-1" bind:this={card} onkeydown={(e) => { if (!e.defaultPrevented && e.key === 'Escape') { e.preventDefault(); close(); } }} aria-label={notes[0]?.title} data-testid="note-card">
         {#each notes as n, i (i)}
           <div class="note" class:later={i > 0}>
             <div class="title">{n.title}</div>
@@ -95,11 +95,6 @@
   }
   .fl.more {
     padding: 0 6px;
-  }
-  .scrim-clear {
-    position: fixed;
-    inset: 0;
-    z-index: 29;
   }
   .card {
     position: absolute;

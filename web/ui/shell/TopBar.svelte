@@ -13,6 +13,7 @@
   import type { DiagnosticsBundle } from '../lib/types.ts';
   import { toast } from '../lib/ui.svelte.ts';
   import { shell as W } from '../wording/shell.ts';
+  import { datasourcesW as D } from '../wording/datasources.ts';
   import { MODES } from './modes.ts';
   import { hrefFor, navigate } from './router.ts';
   import ShowMenu from './ShowMenu.svelte';
@@ -136,6 +137,7 @@
       <div class="scrim-clear" onclick={() => (gearOpen = false)} aria-hidden="true"></div>
       <div class="menu" role="menu" data-testid="gear-menu">
         <button type="button" role="menuitem" onclick={() => go(hrefFor({ screen: 'settings', section: 'general' }))}>{W.GEAR_SETTINGS}</button>
+        <button type="button" role="menuitem" onclick={() => go(hrefFor({ screen: 'datasources' }))}>{D.TITLE}</button>
         <button type="button" role="menuitem" onclick={() => go(hrefFor({ screen: 'health', window: false }))}>{W.GEAR_HEALTH}</button>
         <button type="button" role="menuitem" onclick={() => go(hrefFor({ screen: 'setup' }))}>{W.GEAR_OUTPUT_SETUP}</button>
         <button type="button" role="menuitem" onclick={copyDiagnostics}>{W.GEAR_COPY_DIAGNOSTICS}</button>

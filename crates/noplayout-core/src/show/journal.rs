@@ -44,6 +44,7 @@ impl Snapshot {
     fn new(mut show: Show, previous: Option<&Show>) -> Self {
         // Restore metadata is never part of an edit inverse. The service owns it.
         show.on_air = None;
+        show.variables.clear();
         let bytes = match previous {
             Some(previous) => new_bytes(&show, previous),
             None => full_bytes(&show),

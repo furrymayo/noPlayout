@@ -1,4 +1,4 @@
-//! Pure show/rundown model (ADR 0117–0118). [`Show`] is the persisted v1 document;
+//! Pure show/rundown model (ADR 0117–0118, 0171). [`Show`] is the persisted v2 document;
 //! [`Rundown`] owns a validated document, lookup indexes and the edit journal.
 //! Wrap one `Rundown` in the playout actor: immutable `document()` / `item_by_take_id()`
 //! reads, `apply(Edit)` mutations returning [`Change`], and `undo()` / `redo()`.

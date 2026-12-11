@@ -4,6 +4,7 @@
   // item's pinned actions ("Start clock", "Set clock…"), then [■] = OUT on that instance by
   // the layer selector (GAP-E2), so it never changes the selection. A pinned action with a
   // payload opens its form above the chip; one without fires at once.
+  import { popup } from '../data/link/popup.ts';
   import { strip as W } from '../../wording/strip.ts';
   import ActionForm from './ActionForm.svelte';
   import type { ChipModel, PinnedAction } from './strip.ts';
@@ -48,7 +49,7 @@
   {/if}
   <button type="button" class="x" title={W.CHIP_OUT(chip.entry.label)} aria-label={W.CHIP_OUT(chip.entry.label)} data-testid="chip-out" onclick={() => onOut(chip)}>■</button>
   {#if form}
-    <span class="pop">
+    <span class="pop" data-popup-above use:popup={() => form = null}>
       <ActionForm
         actionName={form.name}
         label={chip.entry.label}
@@ -115,6 +116,7 @@
     background: rgba(255, 255, 255, 0.2);
   }
   .pop {
+    width:520px;
     position: absolute;
     left: 0;
     bottom: calc(100% + 12px);

@@ -22,6 +22,8 @@ pub enum ErrorKind {
     Busy,
     /// Something the engine could not do: a channel that did not answer, a save that failed.
     Failed,
+    /// A frozen S1-links contract that has no implementation yet (501).
+    NotImplemented,
 }
 
 /// One field of a payload or document that failed, by JSON path (`/points`).
@@ -118,6 +120,8 @@ impl From<crate::show::ShowError> for PlayoutError {
 /// User-facing words. UI.md rev 4 texts are quoted as written; the rest carry
 /// `// WORDING: Usopp to confirm`.
 pub mod wording {
+
+    pub const NO_OPEN_SHOW: &str = "No show is open."; // WORDING: S1 brief
     /// UI.md §2.7 / §2.10, `{n}` is the Take ID.
     pub const NO_ITEM_IN_SHOW: &str = "No item {n} in this show";
     /// UI.md §6 Events line, `{n}` is the Take ID.

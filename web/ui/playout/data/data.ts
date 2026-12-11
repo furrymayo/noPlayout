@@ -79,11 +79,14 @@ export function resetNeedsConfirm(m: PanelModel): boolean {
 
 /** The toast after a reset: with Undo off air, without it when frozen (Discard is the way back). */
 export function resetToast(m: PanelModel): string {
+  if (Object.keys(m.item.links).length) {
+    return m.item.liveUpdate ? W.RESET_TOAST_LINKED(m.item.name) : W.RESET_TOAST_FROZEN_LINKED(m.item.name);
+  }
   return m.item.liveUpdate ? W.RESET_TOAST(m.item.name) : W.RESET_TOAST_FROZEN(m.item.name);
 }
 
 /** The reset confirm dialog's body ("Scorebug is on air on Main."; several channels joined). */
 export function resetBody(m: PanelModel): string {
   const channels = m.onAirChannels.length ? m.onAirChannels.join(' and ') : '';
-  return W.RESET_BODY(m.item.name, channels);
+  return Object.keys(m.item.links).length ? W.RESET_BODY_LINKED(m.item.name, channels) : W.RESET_BODY(m.item.name, channels);
 }

@@ -5,6 +5,13 @@
 //! truth (§2.14). Show file I/O runs on blocking threads; the autosave write posts its outcome
 //! back as a message.
 
+#[path = "link_edits.rs"]
+mod link_edits;
+#[path = "link_runtime.rs"]
+mod link_runtime;
+#[path = "variables.rs"]
+pub(super) mod variables;
+use super::effective::effective_data;
 use super::error::{ErrorKind, FieldError, PlayoutError, wording};
 use super::events::*;
 use super::files::{ShowFiles, ShowSummary};
@@ -140,6 +147,8 @@ pub(super) enum Purpose {
 }
 
 pub(super) enum Msg {
+    Variables(variables::Request),
+    Links(link_edits::Request),
     ListShows(Reply<Vec<ShowSummary>>),
     NewShow(String, Reply<ShowInfo>),
     OpenShow(Uuid, Reply<ShowInfo>),
@@ -258,6 +267,8 @@ struct Cued {
     generation: u64,
     /// The data the preload was loaded with; TAKE updates it first if the item changed.
     data: Map<String, Value>,
+    /// Definition, not sampled clock values, determines whether re-cue is needed.
+    definition: RundownItem,
     version_hash: String,
     layer: u32,
     /// RossTalk `CUE takeid:buffer:layer`: this one cue plays elsewhere than the item's target.
@@ -312,6 +323,9 @@ pub(super) struct Actor {
     events: broadcast::Sender<PlayoutEvent>,
     rev: u64,
     show: Rundown,
+    time: crate::time::TimeSource,
+    variables: noplayout_datasource::VariableStore,
+    links: link_runtime::Runtime,
     show_id: Uuid,
     log: Option<OnAirLog>,
     /// The journal writer thread of the open show; joined by the engine at shutdown.
@@ -366,6 +380,9 @@ impl Actor {
             events,
             rev: 0,
             show: Rundown::new(show).expect("an empty show is valid"),
+            time: cfg.time,
+            variables: noplayout_datasource::VariableStore::default(),
+            links: link_runtime::Runtime::default(),
             show_id,
             log: None,
             log_thread: None,
@@ -474,10 +491,11 @@ impl Actor {
         for (_, at) in self.live.values() {
             d = min_opt(d, Some(*at));
         }
-        d
+        min_opt(min_opt(d, self.variable_deadline()), self.link_deadline())
     }
 
     async fn tick(&mut self) {
+        self.variable_zero();
         #[cfg(test)]
         {
             self.ticks += 1;
@@ -495,10 +513,13 @@ impl Actor {
             .map(|(id, _)| *id)
             .collect();
         for item in due {
-            if let Some((keys, _)) = self.live.remove(&item) {
-                let _ = self.send_keys(item, &keys).await;
+            if let Some((keys, _)) = self.live.remove(&item)
+                && let Ok(item) = self.item(item)
+            {
+                self.enqueue_keys(&item, keys);
             }
         }
+        self.link_tick().await;
     }
 
     // ---- the mirror (ADR 0123 §13) ----
@@ -515,6 +536,8 @@ impl Actor {
 
     fn sync_layers(&mut self) {
         self.refresh();
+        self.sync_link_incarnations();
+        self.sync_clock_links();
         let layers_changed = std::mem::take(&mut self.layers_changed);
         let present: std::collections::HashSet<(String, String)> = self
             .layers
@@ -717,6 +740,24 @@ impl Actor {
                         ],
                     )
                 });
+                let mut warnings: Vec<String> = warning.into_iter().collect();
+                if let Some(origin) = self.origin(ch, &i.instance_id)
+                    && let Some((id, ..)) = origin.item
+                    && let Some(item) = self.show.document().items.iter().find(|item| item.id == id)
+                {
+                    warnings.extend(
+                        effective_data(
+                            item,
+                            &self.variables,
+                            self.time.now().utc_us,
+                            &origin.graphic.fields,
+                        )
+                        .warnings
+                        .into_iter()
+                        .map(|w| w.message(origin.data.get(&w.field_key), &origin.graphic.fields)),
+                    );
+                }
+                let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
                 instances.push(PlayoutInstanceHealth {
                     channel: ch.clone(),
                     layer: i.layer,
@@ -815,8 +856,11 @@ impl Actor {
                 },
             );
         }
+        let server_now = self.time.now();
         PlayoutSnapshot {
             rev: self.rev,
+            variables: self.variable_views(&server_now),
+            server_now,
             show: self.show_info(),
             selected: self.selected,
             tally: self.tally().items,
@@ -835,6 +879,8 @@ impl Actor {
 
     async fn handle(&mut self, msg: Msg) {
         match msg {
+            Msg::Variables(request) => self.handle_variables(request).await,
+            Msg::Links(request) => self.handle_links(request).await,
             Msg::ListShows(reply) => {
                 let files = self.files.clone();
                 let r = tokio::task::spawn_blocking(move || files.list()).await;
@@ -865,7 +911,7 @@ impl Actor {
                 let _ = reply.send(self.show.preview_renumber(spec).map_err(Into::into));
             }
             Msg::Edit(edit, reply) => {
-                let _ = reply.send(self.edit(edit).await);
+                let _ = reply.send(self.edit_input(edit).await);
             }
             Msg::EditData(item, field, value, reply) => {
                 let _ = reply.send(self.edit_data(item, field, value).await);
@@ -1632,7 +1678,10 @@ impl Actor {
         let graphic = self.graphic(&item.graphic)?;
         let same = self.cued.get(&channel).is_some_and(|c| {
             c.item == item.id
-                && c.data == item.data
+                && c.definition.data == item.data
+                && c.definition.links == item.links
+                && c.definition.graphic == item.graphic
+                && c.definition.target == item.target
                 && c.version_hash == graphic.version_hash
                 && c.layer == layer
                 && c.overridden == overridden
@@ -1686,12 +1735,19 @@ impl Actor {
             )
             .await?;
         }
+        let data = effective_data(
+            &item,
+            &self.variables,
+            self.time.now().utc_us,
+            &graphic.fields,
+        )
+        .data;
         let load = self
             .load(
                 &channel,
                 layer,
                 graphic.clone(),
-                item.data.clone(),
+                data.clone(),
                 true,
                 Some(&item),
             )
@@ -1704,7 +1760,8 @@ impl Actor {
                 item: item.id,
                 instance_id: load.dispatched.instance_id.clone(),
                 generation: load.dispatched.generation,
-                data: item.data.clone(),
+                data,
+                definition: item.clone(),
                 version_hash: graphic.version_hash.clone(),
                 layer,
                 overridden,
@@ -1772,16 +1829,23 @@ impl Actor {
                     .cue_slot(&channel)
                     .is_some_and(|s| s.instance_id == c.instance_id && s.phase != Phase::LoadFailed)
         });
+        let data = effective_data(
+            &item,
+            &self.variables,
+            self.time.now().utc_us,
+            &graphic.fields,
+        )
+        .data;
         let from_preload = preload.is_some();
         match preload {
             Some(c) => {
-                if c.data != item.data {
+                if c.data != data {
                     let outcome = self
                         .dispatch(
                             &channel,
                             Command::Update {
                                 target: BusTarget::Cued,
-                                data: Value::Object(item.data.clone()),
+                                data: Value::Object(data.clone()),
                                 skip_animation: true,
                             },
                             None,
@@ -1792,7 +1856,7 @@ impl Actor {
                         .origins
                         .get_mut(&(channel.clone(), outcome.dispatched.instance_id.clone()))
                     {
-                        o.data = item.data.clone();
+                        o.data = data.clone();
                     }
                 }
             }
@@ -1801,7 +1865,7 @@ impl Actor {
                     &channel,
                     layer,
                     graphic.clone(),
-                    item.data.clone(),
+                    data.clone(),
                     true,
                     Some(&item),
                 )
@@ -1843,6 +1907,7 @@ impl Actor {
                 );
             }
             self.live.remove(&item.id);
+            self.clear_link_keys(item.id);
         }
         self.emit(
             EventKind::Playout,
@@ -2272,6 +2337,12 @@ impl Actor {
 
     /// A committed document change: schedule the autosave and act on what it changed.
     async fn after_change(&mut self, before: &Show, change: &Change) {
+        self.after_change_at(before, change, self.time.now().utc_us)
+            .await;
+    }
+
+    /// Unlink/delete bake and compare at one timestamp, even on a display boundary.
+    async fn after_change_at(&mut self, before: &Show, change: &Change, now: i64) {
         if change.is_noop() {
             return;
         }
@@ -2286,6 +2357,7 @@ impl Actor {
         for id in &change.removed_items {
             self.pending.remove(id);
             self.live.remove(id);
+            self.clear_link_keys(*id);
             if self.selected == Some(*id) {
                 self.selected = None;
             }
@@ -2324,15 +2396,23 @@ impl Actor {
                 // A change to an item's graphic or target re-cues it (decision 9).
                 let _ = self.cue(new.clone(), None).await;
             }
-            if old.data != new.data {
-                let keys: BTreeSet<String> = old
-                    .data
+            if let (Ok(old_graphic), Ok(new_graphic)) =
+                (self.graphic(&old.graphic), self.graphic(&new.graphic))
+            {
+                let before = effective_data(old, &self.variables, now, &old_graphic.fields).data;
+                let after = effective_data(&new, &self.variables, now, &new_graphic.fields);
+                let keys = before
                     .keys()
-                    .chain(new.data.keys())
-                    .filter(|k| old.data.get(*k) != new.data.get(*k))
+                    .chain(after.data.keys())
+                    .filter(|k| !after.refuses(k))
+                    .filter(|k| before.get(*k) != after.data.get(*k))
                     .cloned()
                     .collect();
-                self.note_data_change(&new, keys);
+                if old.links != new.links {
+                    self.enqueue_keys(&new, keys);
+                } else {
+                    self.note_data_change(&new, keys);
+                }
             }
         }
     }
@@ -2351,44 +2431,63 @@ impl Actor {
             entry.0.extend(keys);
             entry.1 = Instant::now() + LIVE_UPDATE_DEBOUNCE;
         } else {
-            self.pending.entry(item.id).or_default().extend(keys);
-            self.emit(
-                EventKind::Playout,
-                json!({"op": "pending", "itemId": item.id, "keys": self.pending[&item.id]}),
-            );
+            let pending = self.pending.entry(item.id).or_default();
+            let before = pending.len();
+            pending.extend(keys);
+            if before != pending.len() {
+                self.emit(
+                    EventKind::Playout,
+                    json!({"op": "pending", "itemId": item.id, "keys": self.pending[&item.id]}),
+                );
+            }
         }
     }
 
-    /// Send `keys` of `item`'s current data to each of its on-air instances.
+    /// Resolve once at send time; each on-air instance receives only differing keys.
     async fn send_keys(
         &mut self,
         item: Uuid,
         keys: &BTreeSet<String>,
     ) -> Result<Vec<ActionOutcome>, PlayoutError> {
         let current = self.item(item)?;
-        let data: Map<String, Value> = keys
-            .iter()
-            .map(|k| {
-                (
-                    k.clone(),
-                    current.data.get(k).cloned().unwrap_or(Value::Null),
-                )
-            })
-            .collect();
+        let graphic = self.graphic(&current.graphic)?;
+        let effective = effective_data(
+            &current,
+            &self.variables,
+            self.time.now().utc_us,
+            &graphic.fields,
+        );
         let mut out = vec![];
         for (ch, inst) in self.on_air_of(item) {
             if self.channel_checks(&ch).is_err() {
                 continue;
             }
-            out.push(
-                self.update_on(&ch, inst.layer, Value::Object(data.clone()), false)
-                    .await?,
+            let held = self.origin(&ch, &inst.instance_id);
+            let data: Map<String, Value> = keys
+                .iter()
+                .filter(|key| !effective.refuses(key))
+                .filter_map(|key| {
+                    let value = effective.data.get(key).cloned().unwrap_or(Value::Null);
+                    (held.and_then(|o| o.data.get(key)).unwrap_or(&Value::Null) != &value)
+                        .then(|| (key.clone(), value))
+                })
+                .collect();
+            if !data.is_empty() {
+                out.push(
+                    self.update_on(&ch, inst.layer, Value::Object(data), false)
+                        .await?,
+                );
+                // Record each successful dispatch even if a later channel refuses.
+                self.note_link_send(item);
+            }
+        }
+        if !out.is_empty() {
+            self.emit(
+                EventKind::Playout,
+                json!({"op": "update", "itemId": item, "keys": keys}),
             );
         }
-        self.emit(
-            EventKind::Playout,
-            json!({"op": "update", "itemId": item, "keys": keys}),
-        );
+        self.publish_health();
         Ok(out)
     }
 
@@ -2413,68 +2512,16 @@ impl Actor {
         field: String,
         value: Option<Value>,
     ) -> Result<Change, PlayoutError> {
-        self.capped(&Edit::PatchData {
-            item_id: item,
-            field: field.clone(),
-            value: value.clone(),
-        })?;
-        let before = self.show.document().clone();
-        let change = self
-            .show
-            .edit_data_field(item, field, value, self.started.elapsed())?;
-        self.after_change(&before, &change).await;
-        Ok(change)
+        self.typed_fields(item, vec![(field, value)]).await
     }
 
-    /// A merge patch of several fields as one edit (review R-E finding 2). Each field is
-    /// checked against the caps on its own (so the 422 names the field), then the merged
-    /// data as a whole; only then is the one `SetData` applied: one `Change`, one undo entry,
-    /// and `after_change` notes every changed key in one live-update tick.
+    /// Every data-edit entry point shares atomic linked-variable parsing and typed edits.
     async fn edit_data_many(
         &mut self,
         item: Uuid,
-        mut fields: Vec<(String, Option<Value>)>,
+        fields: Vec<(String, Option<Value>)>,
     ) -> Result<Change, PlayoutError> {
-        if fields.len() == 1 {
-            let (field, value) = fields.remove(0);
-            return self.edit_data(item, field, value).await;
-        }
-        let current = self.item(item)?;
-        let mut data = current.data.clone();
-        let mut errors = vec![];
-        for (field, value) in fields {
-            if let Err(e) = self.capped(&Edit::PatchData {
-                item_id: item,
-                field: field.clone(),
-                value: value.clone(),
-            }) {
-                errors.push(FieldError {
-                    path: format!("/data/{field}"),
-                    message: e.message,
-                });
-                continue;
-            }
-            match value {
-                Some(v) => {
-                    data.insert(field, v);
-                }
-                None => {
-                    data.remove(&field);
-                }
-            }
-        }
-        if let Some(first) = errors.first() {
-            return Err(PlayoutError::invalid(first.message.clone()).with_fields(errors));
-        }
-        let edit = Edit::SetData {
-            item_id: item,
-            data,
-        };
-        self.capped(&edit)?;
-        let before = self.show.document().clone();
-        let change = self.show.apply(edit)?;
-        self.after_change(&before, &change).await;
-        Ok(change)
+        self.typed_fields(item, fields).await
     }
 
     /// Undo/redo guard (decision 11): refuse a step that would remove an on-air or cued item, or
@@ -2567,6 +2614,9 @@ impl Actor {
             .unwrap_or_default();
         let mut data = current.data.clone();
         for k in &keys {
+            if current.links.contains_key(k) {
+                continue;
+            }
             match on_air.get(k) {
                 Some(v) => {
                     data.insert(k.clone(), v.clone());
@@ -2681,6 +2731,13 @@ impl Actor {
             tracing::warn!(show = %id, "show refused: {e}");
             PlayoutError::invalid(wording::SHOW_FILE_INVALID)
         })?;
+        let variables = noplayout_datasource::VariableStore::from_persisted(
+            rundown.document().variables.clone(),
+            variables::wall_ms(),
+            self.time.now().utc_us,
+        )?;
+        rundown.store_variables(variables.to_persisted())?;
+        self.variables = variables;
         let mut on_air = Map::new();
         on_air.insert("journal".into(), Value::String(ShowFiles::journal_name(id)));
         rundown.store_on_air(Some(on_air));
@@ -2713,6 +2770,7 @@ impl Actor {
         self.cued.clear();
         self.pending.clear();
         self.live.clear();
+        self.links = link_runtime::Runtime::default();
         self.autosave = Autosave::default();
         if at_start {
             self.offer_from(live);
@@ -2746,6 +2804,7 @@ impl Actor {
         }
         let info = serde_json::to_value(self.show_info()).unwrap_or(Value::Null);
         self.emit(EventKind::Show, json!({"opened": info}));
+        self.emit_variables();
         self.publish_health();
         Ok(())
     }
@@ -3040,7 +3099,11 @@ impl Actor {
             // A channel that cannot be seeded is reported and its records stay live in the
             // journal for the next start; the others are still restored (finding 6).
             match tokio::time::timeout(SEED_TIMEOUT, handle.seed(instances.clone())).await {
-                Ok(Ok(n)) => outcome.restored.push((channel, n)),
+                Ok(Ok(n)) => {
+                    self.refresh();
+                    self.repush_linked_channel(&channel);
+                    outcome.restored.push((channel, n));
+                }
                 Ok(Err(e)) => {
                     tracing::error!(channel, error = %e, "restore: the channel could not be seeded");
                     self.forget_origins(&channel, &instances);
@@ -3106,6 +3169,7 @@ async fn clear_all_reports_a_bus_removed_after_the_layers_mirror_was_read() {
     let (events, _events_rx) = broadcast::channel(8);
     let mut actor = Actor::new(
         Config {
+            time: crate::time::TimeSource::new(),
             data: rig.dir.clone(),
             fs: Arc::new(RealFs),
             bus: rig.bus.clone(),

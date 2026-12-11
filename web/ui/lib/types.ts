@@ -120,6 +120,8 @@ export interface RestoreOffer {
 /** The whole engine state at `rev` (`GET /api/v1/playout`, the `snapshot` frame). */
 export interface PlayoutSnapshot {
   rev: number;
+  serverNow: Ts;
+  variables: VariableView[];
   show: ShowInfo;
   selected: ItemId | null;
   tally: TallyItem[];
@@ -140,6 +142,9 @@ export type EventKind =
   | 'health'
   | 'settings'
   | 'channels'
+  | 'variableChanged'
+  | 'variableDeleted'
+  | 'variables'
   | 'heartbeat';
 
 /** One frame on `/ws/events`. */
@@ -197,6 +202,43 @@ export interface SettingsEvent {
   status: SettingsStatus;
 }
 
+// ---- show variables (ADR 0171–0173; frozen S1-store contract) --------------------------------
+
+/** Engine UTC advanced from its monotonic clock; anchorServerUs uses utcUs, not nanoseconds. */
+export interface Ts { utcUs: number; mono: { run: string; us: number }; slot?: { k: number; epoch: string } }
+export type ClockDirection = 'down' | 'up';
+export type VariableType = 'number' | 'text' | 'yesNo' | 'clock';
+export type LinkFormat = 'mss-tenths' | 'mss' | 'seconds' | 'seconds-tenths' | 'tenths' |
+  'as-is' | 'ordinal' | 'upper-case' | 'identity' | 'match-choice';
+export interface ItemLink { variableId: Uuid; format: LinkFormat }
+export interface ItemLinkBody { variableId: Uuid; format?: LinkFormat }
+export interface HiddenActionsBody { actionIds: string[] }
+export interface VariableCommon { id: Uuid; name: string; subLabel: string | null; remoteName: string; inPlayout: boolean }
+export type NumberVariable = VariableCommon & { type: 'number'; start: number; value: number; min: number | null; max: number | null; steps: number[] };
+export type TextVariable = VariableCommon & { type: 'text'; start: string; value: string; quickValues: string[] };
+export type YesNoVariable = VariableCommon & { type: 'yesNo'; start: boolean; value: boolean };
+export type ClockVariable = VariableCommon & { type: 'clock'; direction: ClockDirection; resetValuesMs: number[]; tenthsUnderMinute: boolean; follows: Uuid | null; running: boolean; valueMs: number; anchorUtcMs: number | null };
+/** Persisted form: display order is array order. No stored order or link list. */
+export type Variable = NumberVariable | TextVariable | YesNoVariable | ClockVariable;
+/** valueMs is at the anchor. display is sampled at the response/event's serverNow. */
+export type VariableView = (NumberVariable | TextVariable | YesNoVariable |
+  (Omit<ClockVariable, 'anchorUtcMs'> & { anchorServerUs: number | null })) & { display: string };
+export type VariableSettings =
+  | { type: 'number'; start: number; min?: number | null; max?: number | null; steps?: number[] }
+  | { type: 'text'; start: string; quickValues?: string[] }
+  | { type: 'yesNo'; start: boolean }
+  | { type: 'clock'; direction: ClockDirection; resetValuesMs: number[]; tenthsUnderMinute?: boolean; follows?: Uuid | null };
+/** id/value are optional undo restoration inputs; inPlayout defaults to true. */
+export type VariableDraft = VariableSettings & { id?: Uuid; name: string; subLabel?: string | null; remoteName?: string; inPlayout?: boolean; value?: number | string | boolean | { ms: number } };
+/** Omitted fields stay unchanged; null clears nullable settings. /set owns current values. */
+export interface VariablePatch { name?: string; subLabel?: string | null; remoteName?: string; inPlayout?: boolean; order?: number; type?: VariableType; start?: number | string | boolean; min?: number | null; max?: number | null; steps?: number[]; quickValues?: string[]; direction?: ClockDirection; resetValuesMs?: number[]; tenthsUnderMinute?: boolean; follows?: Uuid | null }
+export interface VariablesResponse { rev: number; serverNow: Ts; variables: VariableView[] }
+export interface UnlinkedField { itemId: ItemId; fieldKey: string }
+export interface VariableDeleted { id: Uuid; unlinked: UnlinkedField[] }
+export interface VariableAdded { value: number; clamped: boolean; variable: VariableView }
+export interface VariableChanged { id: Uuid; serverNow: Ts; variable: VariableView }
+export interface VariablesEvent { serverNow: Ts; variables: VariableView[] }
+
 // ---- show document (ADR 0117) ----------------------------------------------------------------
 
 export interface Show {
@@ -207,6 +249,7 @@ export interface Show {
   items: RundownItem[];
   dataSources: unknown[];
   takeIdKeys: TakeIdKey[];
+  variables: Variable[];
   onAir?: Record<string, unknown> | null;
 }
 
@@ -237,6 +280,8 @@ export interface RundownItem {
   liveUpdate: boolean;
   mappings: unknown[];
   pinnedActions: string[];
+  links: Record<string, ItemLink>;
+  hiddenActions: string[];
 }
 
 export type KeyAction = 'cue' | 'cueAndTake';
@@ -303,6 +348,7 @@ export type Edit =
   | { op: 'move'; itemIds: ItemId[]; position: Position }
   | { op: 'setTarget'; itemId: ItemId; target: Target }
   | { op: 'setData'; itemId: ItemId; data: Record<string, unknown> }
+  | { op: 'resetData'; itemId: ItemId; data: Record<string, unknown> }
   | { op: 'patchData'; itemId: ItemId; field: string; value?: unknown }
   | { op: 'setLiveUpdate'; itemId: ItemId; liveUpdate: boolean }
   | { op: 'setPinnedActions'; itemId: ItemId; actions: string[] }

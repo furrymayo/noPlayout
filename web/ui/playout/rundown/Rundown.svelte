@@ -5,6 +5,7 @@
   // ID edit with the duplicate-number options, Ctrl+D duplicate, Ctrl+Z / Ctrl+Shift+Z undo
   // and redo, delete per m4-wording Q3, the empty-show state. Every change is an edit applied
   // from the response; the rows themselves are the `derive.ts` output the owner passes in.
+  import { undoUnlink } from '../data/link/model.ts';
   import { ApiError } from '../../lib/api.ts';
   import { isFieldElement } from '../../lib/hotkeys.ts';
   import { channelName, store } from '../../lib/store.svelte.ts';
@@ -251,7 +252,7 @@
       void duplicate(selectedId);
     } else if (code === 'KeyZ') {
       e.preventDefault();
-      void (e.shiftKey ? redo() : undo());
+      if (e.shiftKey || !undoUnlink(selectedId)) void (e.shiftKey ? redo() : undo());
     } else if (code === 'KeyY' && !e.shiftKey) {
       e.preventDefault();
       void redo();

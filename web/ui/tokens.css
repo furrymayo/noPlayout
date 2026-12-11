@@ -219,6 +219,7 @@ button.primary,
   border-color: var(--focus);
   color: var(--focus-ink);
 }
+button.primary:disabled { background:var(--surface-1); border:1px dashed var(--border); color:var(--text-3); }
 button.take,
 .button.take {
   background: var(--take);

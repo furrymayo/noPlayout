@@ -22,6 +22,8 @@ fn item(n: u16) -> RundownItem {
         live_update: true,
         mappings: vec![],
         pinned_actions: vec![],
+        links: Default::default(),
+        hidden_actions: vec![],
     }
 }
 fn model(numbers: impl IntoIterator<Item = u16>) -> Rundown {

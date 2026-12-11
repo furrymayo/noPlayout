@@ -32,6 +32,8 @@ fn item(n: u16) -> RundownItem {
         live_update: true,
         mappings: vec![json!({"future": true})],
         pinned_actions: vec!["startClock".into()],
+        links: Default::default(),
+        hidden_actions: vec![],
     }
 }
 fn draft() -> ItemDraft {
@@ -65,7 +67,10 @@ fn op_name(edit: &Edit) -> &'static str {
         Edit::Move { .. } => "move",
         Edit::SetTarget { .. } => "setTarget",
         Edit::SetData { .. } => "setData",
+        Edit::ResetData { .. } => "resetData",
         Edit::PatchData { .. } => "patchData",
+        Edit::SetLinkedFields { .. } => "setLinkedFields",
+        Edit::SetHiddenActions { .. } => "setHiddenActions",
         Edit::SetLiveUpdate { .. } => "setLiveUpdate",
         Edit::SetPinnedActions { .. } => "setPinnedActions",
         Edit::AddGroup { .. } => "addGroup",
@@ -207,6 +212,13 @@ fn every_edit_variant_round_trips_as_an_op_tagged_object() {
             group_id: g,
             index: 2,
         },
+        Edit::ResetData {
+            item_id: id,
+            data: json!({"a": 0, "fallback": null})
+                .as_object()
+                .unwrap()
+                .clone(),
+        },
     ];
     let mut ops = std::collections::BTreeSet::new();
     for edit in &edits {
@@ -214,7 +226,7 @@ fn every_edit_variant_round_trips_as_an_op_tagged_object() {
         assert_eq!(json["op"], op_name(edit), "{json}");
         ops.insert(op_name(edit));
     }
-    assert_eq!(ops.len(), 24, "one of each variant");
+    assert_eq!(ops.len(), 25, "one of each variant");
     // Spot checks of the flat camelCase field shape.
     assert_eq!(
         serde_json::to_value(&edits[2]).unwrap(),

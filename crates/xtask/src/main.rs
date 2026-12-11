@@ -347,6 +347,9 @@ fn kit() -> Result<()> {
         "lib/show_keys.py",
         "lib/show-kit.py",
         "lib/show_fixtures.py",
+        "lib/s1_common.py",
+        "lib/s1-rows.py",
+        "lib/s1-clock-load.py",
     ] {
         ditto(&root.join("scripts").join(f), &dest.join("scripts").join(f))?;
     }

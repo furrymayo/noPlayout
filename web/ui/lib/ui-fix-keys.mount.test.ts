@@ -23,8 +23,8 @@ function key(target: Element, code: string, extra: KeyboardEventInit = {}) {
 }
 beforeEach(async () => {
   document.body.innerHTML = ''; resetStore(); resetUi(); resetView(); resetLibrary(); requests.length = 0;
-  store.document = { schemaVersion: 1, id: 's', name: 'S', groups: [], items: ['a', 'b'].map((id, n) => ({ id, takeId: n + 1, name: id, groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: n + 1 }, liveUpdate: true, mappings: [], pinnedActions: [] })), dataSources: [], takeIdKeys: [] };
-  store.playout = { rev: 1, show: { id: 's', name: 'S', revision: 1 }, selected: 'a', tally: [], channels: { '1': { renderer: 'active', onAir: [{ takeSeq: 1, layer: 1, instanceId: 'i', generation: 1, label: '1 a', graphicName: 'g', itemId: 'a', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }] } }, pending: {}, autosave: { state: 'saved' } };
+  store.document = { schemaVersion: 2, variables: [], id: 's', name: 'S', groups: [], items: ['a', 'b'].map((id, n) => ({ id, takeId: n + 1, name: id, groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: n + 1 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [] })), dataSources: [], takeIdKeys: [] };
+  store.playout = { rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'S', revision: 1 }, selected: 'a', tally: [], channels: { '1': { renderer: 'active', onAir: [{ takeSeq: 1, layer: 1, instanceId: 'i', generation: 1, label: '1 a', graphicName: 'g', itemId: 'a', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }] } }, pending: {}, autosave: { state: 'saved' } };
   configureApi({ origin: () => 'http://localhost', fetch: vi.fn(async url => {
     const u = String(url); requests.push(u);
     if (u.endsWith('/library')) return json({ graphics: [{ id: 'g', name: 'g', current: 'h', thumbnails: [] }] });

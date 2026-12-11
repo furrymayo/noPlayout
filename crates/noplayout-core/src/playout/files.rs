@@ -137,7 +137,15 @@ impl ShowFiles {
             detail: format!("utf-8: {e}"),
         })?;
         let show = Show::from_json(text).map_err(|errors| Refused {
-            reason: wording::SHOW_FILE_INVALID.into(),
+            reason: if errors
+                .iter()
+                .any(|e| e.path == "schemaVersion" && e.message == crate::show::NEWER_SHOW)
+            {
+                crate::show::NEWER_SHOW
+            } else {
+                wording::SHOW_FILE_INVALID
+            }
+            .into(),
             detail: errors
                 .iter()
                 .take(5)

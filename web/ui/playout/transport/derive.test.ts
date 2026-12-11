@@ -14,10 +14,11 @@ const item = (id: string, takeId: number, name: string, layer = 1, channelId = '
   liveUpdate: true,
   mappings: [],
   pinnedActions: [],
+  links: {}, hiddenActions: [],
 });
 
 const doc: Show = {
-  schemaVersion: 1,
+  schemaVersion: 2, variables: [],
   id: 's',
   name: 'Home vs Away',
   groups: [],
@@ -46,6 +47,7 @@ const onAir = (over: Partial<OnAirEntry>): OnAirEntry => ({
 function snapshot(over: Partial<PlayoutSnapshot> = {}, entries: OnAirEntry[] = []): PlayoutSnapshot {
   return {
     rev: 1,
+    serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [],
     show: { id: 's', name: 'Home vs Away', revision: 1 },
     selected: 'c',
     tally: [],
