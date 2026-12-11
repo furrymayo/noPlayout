@@ -387,33 +387,51 @@ async fn k_path_promotion_refreshes_score_and_clock_before_page_registration() {
     );
 }
 
+async fn require_prompt_cold_refresh(rig: &Rig, began: std::time::Instant) {
+    let limit = std::time::Duration::from_millis(250);
+    loop {
+        let refreshed = rig.page("1").state().actions.iter().any(|action| {
+            action.method == crate::hostbus::wire::Method::UpdateAction
+                && action.params["data"].get("gameClock").is_some()
+                && action.params["data"]["homeScore"] == json!(12)
+        });
+        let elapsed = began.elapsed();
+        assert!(
+            elapsed < limit,
+            "no linked clock+score refresh within 250 ms of restore (elapsed {elapsed:?}); a display-boundary push is not recovery"
+        );
+        if refreshed {
+            eprintln!("cold restore clock+score refresh after {elapsed:?}");
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn cold_restore_reopens_persisted_scores_and_refreshes_running_clock() {
     let (mut rig, id) = start(None, true).await;
-    rig.handle.variable_add("home-score", 12).await.unwrap();
     rig.handle.variable_start("game-clock").await.unwrap();
     rig.handle
         .take(Selector::Item { item_id: id })
         .await
         .unwrap();
     rig.settle().await;
+    // Persist a newer score while the page cannot receive Updates. Recovery must refresh
+    // both it and the clock, not merely wait for the ordinary one-second clock boundary.
+    rig.gate.hold("1", true);
+    rig.handle.variable_add("home-score", 12).await.unwrap();
+    assert_eq!(rig.page("1").instance_on(1).unwrap().data["homeScore"], 0);
     let dir = std::mem::take(&mut rig.dir);
     rig.handle.shutdown().await;
     drop(rig);
     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
     let (rig, _) = start(Some(dir), false).await;
     assert!(rig.handle.restore_offer().await.unwrap().is_some());
+    let began = std::time::Instant::now();
     let result = rig.handle.restore(true).await.unwrap();
     assert!(result.accepted && result.failed.is_empty());
-    assert!(
-        rig.wait_until(|| async {
-            rig.page("1").state().actions.iter().any(|a| {
-                a.method == crate::hostbus::wire::Method::UpdateAction
-                    && a.params["data"].get("gameClock").is_some()
-            })
-        })
-        .await
-    );
+    require_prompt_cold_refresh(&rig, began).await;
     assert_eq!(
         rig.page("1").instance_on(1).unwrap().data["homeScore"],
         json!(12)
@@ -438,6 +456,54 @@ async fn cold_restore_reopens_persisted_scores_and_refreshes_running_clock() {
         VariableViewData::Clock { running: true, .. }
     ));
     current_clock_matches(&rig, rig.page("1")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cold_restore_refreshes_stopped_clock_and_newer_score_without_any_boundary_push() {
+    let (mut rig, id) = start(None, true).await;
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    rig.gate.hold("1", true);
+    rig.handle.variable_add("home-score", 12).await.unwrap();
+    rig.handle
+        .variable_set("game-clock", json!("7:43"))
+        .await
+        .unwrap();
+    assert_eq!(rig.page("1").instance_on(1).unwrap().data["homeScore"], 0);
+    assert_eq!(
+        rig.page("1").instance_on(1).unwrap().data["gameClock"],
+        "20:00"
+    );
+    let dir = std::mem::take(&mut rig.dir);
+    rig.handle.shutdown().await;
+    drop(rig);
+    let (rig, _) = start(Some(dir), false).await;
+    assert!(rig.handle.restore_offer().await.unwrap().is_some());
+    let began = std::time::Instant::now();
+    let result = rig.handle.restore(true).await.unwrap();
+    assert!(result.accepted && result.failed.is_empty());
+    require_prompt_cold_refresh(&rig, began).await;
+    let data = rig.page("1").instance_on(1).unwrap().data;
+    assert_eq!(data["homeScore"], 12);
+    assert_eq!(data["gameClock"], "7:43");
+    assert!(matches!(
+        rig.handle.variables().await.unwrap().variables[0].data,
+        VariableViewData::Clock { running: false, .. }
+    ));
+    current_clock_matches(&rig, rig.page("1")).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        rig.page("1")
+            .state()
+            .actions
+            .iter()
+            .filter(|a| a.method == crate::hostbus::wire::Method::UpdateAction)
+            .count(),
+        1
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
