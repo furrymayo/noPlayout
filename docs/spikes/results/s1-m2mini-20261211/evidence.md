@@ -49,5 +49,8 @@ never written and the Terminal window never printed DONE. Fixed by moving the FI
 
 ## Run 2: after fix round 1
 
-Pending: Caleb re-runs `RUN-S1-ROWS.command` (and `RUN-S1-D038-CLOCK.command` to prove the K1 fix) on the
-re-staged kit; results are added here.
+Run 2 (kit `m4-75-g1fbd17b`, PR #21 @ 1fbd17b, 2026-12-13) is in `../s1-m2mini-20261213/` with its own
+`evidence.md`: `RUN-S1-ROWS` **PASS** with NDI required (rows 1/3/4/5 PASS, B2 fix confirmed), and
+`RUN-S1-D038-CLOCK` row **PASS** again (0 repeats / 0 skips, lag band 1.70 ms, 0 arrival gaps, max gap 19.5 ms,
+6,023 Updates at 10.01/s); the launcher wrote `results.json`, printed DONE and exited on its own (K1 fix confirmed).
+The run-1 / run-2 / pre-S1 baseline table for the clock row is in that file.
