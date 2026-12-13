@@ -28,6 +28,7 @@ use interprocess::local_socket::ListenerOptions;
 use interprocess::local_socket::tokio::{Stream, prelude::*};
 use noplayout_proto::{self as proto, MonitorDown, MonitorFrame, MonitorSource, MonitorUp};
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -91,11 +92,20 @@ type Cell = watch::Sender<Option<Arc<Latest>>>;
 struct Cells {
     program: Cell,
     preview: Cell,
+    /// Relay sequence counters, one per source: monotonic for the channel's life, so a client
+    /// that saw the frame before a [`Hub::clear_preview_frame`] never mistakes the first frame
+    /// after it for one already sent.
+    program_seq: AtomicU64,
+    preview_seq: AtomicU64,
     /// The preview source's state (ADR 0124 §3).
     preview_state: watch::Sender<PreviewState>,
     /// The launch token of the child whose preview frames count (the standby the supervisor
     /// asked to open a preview); `None`: no preview source, every preview frame is dropped.
     preview_source: RwLock<Option<String>>,
+    /// Connected `/ws/monitor/<ch>/preview` clients (D-056 option A, ADR 0124 amendment
+    /// 2026-12-13): the one home of "is anyone watching the preview". Held in an `Arc` so a
+    /// client's [`ViewerGuard`] outlives a removed channel's cells.
+    preview_viewers: Arc<watch::Sender<usize>>,
     listener: Option<tokio::task::AbortHandle>,
 }
 
@@ -104,8 +114,11 @@ impl Cells {
         Cells {
             program: watch::channel(None).0,
             preview: watch::channel(None).0,
+            program_seq: AtomicU64::new(0),
+            preview_seq: AtomicU64::new(0),
             preview_state: watch::channel(PreviewState::default()).0,
             preview_source: RwLock::new(None),
+            preview_viewers: Arc::new(watch::channel(0).0),
             listener: None,
         }
     }
@@ -115,6 +128,32 @@ impl Cells {
             MonitorSource::Program => &self.program,
             MonitorSource::Preview => &self.preview,
         }
+    }
+
+    fn next_seq(&self, source: MonitorSource) -> u64 {
+        match source {
+            MonitorSource::Program => &self.program_seq,
+            MonitorSource::Preview => &self.preview_seq,
+        }
+        .fetch_add(1, Ordering::Relaxed)
+            + 1
+    }
+}
+
+/// One counted preview client: `+1` on creation, `-1` on drop, so every way a client's task
+/// ends (close, error, task cancel) uncounts it.
+struct ViewerGuard(Arc<watch::Sender<usize>>);
+
+impl ViewerGuard {
+    fn new(viewers: Arc<watch::Sender<usize>>) -> Self {
+        viewers.send_modify(|n| *n += 1);
+        Self(viewers)
+    }
+}
+
+impl Drop for ViewerGuard {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n = n.saturating_sub(1));
     }
 }
 
@@ -294,14 +333,46 @@ impl Hub {
                 changed
             });
         }
-        let cell = cells.get(source);
-        let seq = cell.borrow().as_ref().map_or(0, |l| l.seq) + 1;
-        cell.send_replace(Some(Arc::new(Latest {
+        let seq = cells.next_seq(source);
+        cells.get(source).send_replace(Some(Arc::new(Latest {
             frame,
             received: Instant::now(),
             seq,
         })));
         true
+    }
+
+    /// Drop the channel's cached preview frame (D-056 option A): the supervisor calls this when
+    /// it pauses the preview, so a viewer arriving later never sees a picture from before the
+    /// pause. The state is kept (a pause is not a restart); the next published frame fills the
+    /// cell again with a sequence that continues from before. `false` for an unknown channel.
+    pub fn clear_preview_frame(&self, channel: &str) -> bool {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        let Some(cells) = cells.get(channel) else {
+            return false;
+        };
+        cells.preview.send_replace(None);
+        true
+    }
+
+    /// How many `/ws/monitor/<channel>/preview` clients are connected; `None` for an unknown
+    /// channel. Program clients are not counted.
+    pub fn preview_viewers(&self, channel: &str) -> Option<usize> {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        cells.get(channel).map(|c| *c.preview_viewers.borrow())
+    }
+
+    /// Follow the channel's preview viewer count (the supervisor's pause/resume signal).
+    pub fn subscribe_preview_viewers(&self, channel: &str) -> Option<watch::Receiver<usize>> {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        cells.get(channel).map(|c| c.preview_viewers.subscribe())
+    }
+
+    fn preview_viewer_guard(&self, channel: &str) -> Option<ViewerGuard> {
+        let cells = self.inner.cells.read().unwrap_or_else(|p| p.into_inner());
+        cells
+            .get(channel)
+            .map(|c| ViewerGuard::new(c.preview_viewers.clone()))
     }
 
     /// The supervisor's word on the preview (ADR 0124 §3): `Restarting` when the standby that
@@ -413,7 +484,9 @@ impl Hub {
     /// Preview clients (ADR 0124 §3) also get the state as a text frame: the current one on
     /// connect and every change, and never `no_signal` (the state frames are the preview's only
     /// "no picture" reason; a cued item at rest paints once). Program clients see no state
-    /// frames and keep the M2 `no_signal` contract unchanged.
+    /// frames and keep the M2 `no_signal` contract unchanged. A preview client is counted as a
+    /// viewer for the whole life of this call (D-056 option A): the guard below uncounts it on
+    /// every exit path, a cancelled task included.
     pub async fn serve_ws(self, channel: String, source: MonitorSource, socket: &mut WebSocket) {
         let Some(mut rx) = self.subscribe(&channel, source) else {
             let _ = socket
@@ -423,6 +496,10 @@ impl Hub {
                 })))
                 .await;
             return;
+        };
+        let _viewer = match source {
+            MonitorSource::Preview => self.preview_viewer_guard(&channel),
+            MonitorSource::Program => None,
         };
         // The preview's state cell; a program client follows a cell that never changes (its
         // sender lives as long as this task, so `changed()` below never resolves for it).

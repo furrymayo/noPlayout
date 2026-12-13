@@ -370,7 +370,8 @@ fn run() -> Result<ExitCode, String> {
                 | Down::Configure(_)
                 | Down::Role { .. }
                 | Down::OpenPreview
-                | Down::ClosePreview,
+                | Down::ClosePreview
+                | Down::PreviewVisible { .. },
             ) => {
                 eprintln!("noplayout-output: renderer-only message ignored");
             }

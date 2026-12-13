@@ -160,6 +160,29 @@ class Tests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "escaping"):
                 kit.check_paths(root)
 
+    def test_show_previews_env_maps_to_settings_and_session(self):
+        # D-056 option A acceptance (RUN-SHOW-API-PREVIEWS): SHOW_PREVIEWS=on|off|auto writes
+        # ui.previewMonitors true/false/omitted and is recorded in session.json, "auto" included.
+        for env, value, recorded in (("on", True, True), ("off", False, False), ("auto", None, "auto"), (None, None, "auto")):
+            with patch.dict(kit.os.environ, {}, clear=False):
+                kit.os.environ.pop("SHOW_PREVIEWS", None)
+                if env is not None:
+                    kit.os.environ["SHOW_PREVIEWS"] = env
+                self.assertEqual(kit.preview_setting(), value, env)
+                ui = kit.settings(18686, previews=value)["ui"]
+                if value is None:
+                    self.assertNotIn("previewMonitors", ui)
+                else:
+                    self.assertIs(ui["previewMonitors"], value)
+                self.assertEqual(kit.preview_session_value(value), recorded)
+        with patch.dict(kit.os.environ, {"SHOW_PREVIEWS": "yes"}):
+            with self.assertRaisesRegex(RuntimeError, "SHOW_PREVIEWS"):
+                kit.preview_setting()
+        self.assertNotIn("previewMonitors", kit.settings(18686)["ui"], "the default is unchanged")
+        launcher = ROOT / "scripts/kit/RUN-SHOW-API-PREVIEWS.command"
+        self.assertIn('export SHOW_PREVIEWS="on"', launcher.read_text())
+        self.assertIn("RUN-SHOW-API-PREVIEWS.command", kit.PATHS)
+
     def test_keyboard_dry_run_never_executes_osascript(self):
         import show_keys
         with patch.object(show_keys.subprocess, "run", side_effect=AssertionError("OS call in dry-run")):

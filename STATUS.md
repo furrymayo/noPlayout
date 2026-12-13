@@ -90,9 +90,13 @@ turns previews on, and that choice persists. Reason: the standby's preview brows
 on-air renderer on 16 GB / 4-core machines too (Windows CI, same code: 0 FAIL with previews off
 vs 8 and 11 at the old default; t_02fe66b6). RAM is still read at startup, and
 `preview_policy::preview_default` is the one place to restore D-056's > 8 GB rule.
-`TODO(M4)` follow-up: D-056 option A (pause the preview renderer while hidden, cap it near
-10 fps when shown) is what restores previews by default. The 8 GB show Mac is unchanged (it was
-already off); no timing or threshold change.
+D-056 option A shipped 2026-12-13 (ADR 0124 amendment, card t_a9efcb44): the preview browser is
+capped at 10 fps and paused (`was_hidden`) while no `/ws/monitor/<ch>/preview` client is
+connected, with a 2 s hysteresis; the relay counts the clients, the engine tells the standby with
+`Down::PreviewVisible` (protocol 7). On this Mac, release: 8–9 % of one core for the standby tree
+with a viewer (11.5 % at 30 fps, same driver), 2.3–2.8 % paused. The default stays off (D-058)
+until Caleb revisits it with the mini evidence (`RUN-SHOW-API-PREVIEWS.command`, previews forced
+on). The 8 GB show Mac is unchanged; no timing or threshold change.
 
 Scope: PLAN §7 M4 exactly (D-031: NDI only; no M3/M4.5 work). UI to UI.md rev 4 (D-035) with the game-clock
 controls of D-032 (on-air strip actions and the Take-ID action route). Work packages merge into `m4/playout`:

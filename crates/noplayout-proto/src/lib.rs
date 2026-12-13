@@ -11,14 +11,15 @@
 //! variants; `MonitorSource::Preview` gains a publisher. Postcard is positional, so even an
 //! appended field is a new wire shape: the number is bumped so a mixed install (an older
 //! renderer with this engine) fails at `Hello` with the plain mismatch error, never as a decode
-//! error later.
+//! error later. v7 (ADR 0124 amendment 2026-12-13, D-056 option A) appends
+//! `Down::PreviewVisible`: an older renderer cannot decode it, so the number is bumped again.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::{Read, Write};
 
 /// Control protocol version. Bump on any incompatible change to the types below.
-pub const PROTO_VERSION: u32 = 6;
+pub const PROTO_VERSION: u32 = 7;
 
 /// Largest accepted frame body (1 MiB, PLAN §4.1).
 pub const MAX_FRAME: usize = 1024 * 1024;
@@ -76,6 +77,12 @@ pub enum Down {
     /// Renderer: close the preview browser (sent before `Role{active}` at a warm promotion,
     /// ADR 0124 §3). Idempotent. Answered with `Event::PreviewClosed`.
     ClosePreview,
+    /// Renderer (standby only; ADR 0124 amendment 2026-12-13, D-056 option A): whether anyone
+    /// is watching the channel's preview monitor. `false` pauses the preview browser
+    /// (`was_hidden`, nothing copied or encoded); `true` resumes it. Sent after every
+    /// `OpenPreview` and whenever the answer changes; the renderer behaves as `true` until told
+    /// otherwise. Not answered. Protocol 7.
+    PreviewVisible { visible: bool },
 }
 
 /// Output process settings the engine owns (PLAN §2.10.1, §4.2).
@@ -743,7 +750,7 @@ mod tests {
             });
             assert_eq!(round_trip(&msg), msg);
         }
-        assert_eq!(PROTO_VERSION, 6);
+        assert_eq!(PROTO_VERSION, 7);
     }
 
     fn renderer_config(preview_url: Option<String>) -> RendererConfig {
@@ -761,13 +768,20 @@ mod tests {
         }
     }
 
-    /// ADR 0124 §4: every preview message round trips, and the protocol number is 6: postcard
+    /// ADR 0124 §4: every preview message round trips, and the protocol number is 7: postcard
     /// is positional, so the previous `RendererConfig` shape (M2's field list, below) and this
     /// one are different wire shapes; an older renderer must be refused at `Hello`, not fail on
-    /// a `Configure` it cannot decode.
+    /// a `Configure` it cannot decode. ADR 0124 amendment 2026-12-13 (D-056 option A):
+    /// `Down::PreviewVisible` is appended, which an older renderer cannot decode either, so the
+    /// number went 6 → 7 for the same reason.
     #[test]
-    fn preview_messages_round_trip_and_the_protocol_is_6() {
-        for down in [Down::OpenPreview, Down::ClosePreview] {
+    fn preview_messages_round_trip_and_the_protocol_is_7() {
+        for down in [
+            Down::OpenPreview,
+            Down::ClosePreview,
+            Down::PreviewVisible { visible: true },
+            Down::PreviewVisible { visible: false },
+        ] {
             assert_eq!(round_trip(&down), down);
         }
         for ev in [
@@ -818,15 +832,15 @@ mod tests {
         };
         let body = postcard::to_stdvec(&old).unwrap();
         assert!(postcard::from_bytes::<RendererConfig>(&body).is_err());
-        assert_eq!(PROTO_VERSION, 6, "ADR 0124 §4");
+        assert_eq!(PROTO_VERSION, 7, "ADR 0124 §4 and its 2026-12-13 amendment");
         let mut stale = renderer_hello();
         if let Hello::Renderer(h) = &mut stale {
-            h.proto = 5;
+            h.proto = 6;
         }
         let err = stale.check("t0k3n").unwrap_err();
         assert!(matches!(
             err,
-            HelloError::ProtoMismatch { theirs: 5, ours: 6 }
+            HelloError::ProtoMismatch { theirs: 6, ours: 7 }
         ));
         assert!(err.to_string().contains("reinstall noPlayout"), "{err}");
     }

@@ -27,6 +27,8 @@ async fn preview_switch_closes_and_reopens_only_the_standby_without_restarting_c
     fs::write(r.root.join("fake-pages"), "").unwrap();
     r.manager.set_preview_monitors(Some(false));
     r.manager.add(r.spec("1")).await.unwrap();
+    // D-056 option A: preview frames flow only while a preview monitor client is connected.
+    let _viewer = preview_client(r.port).await;
     assert!(
         until(15, || recovery(&r)
             .is_some_and(|h| h.standby.state == StandbyState::Ready))
@@ -111,6 +113,332 @@ fn previews_on() -> tokio::sync::watch::Receiver<crate::preview_policy::PreviewP
     policy.subscribe()
 }
 
+/// The `PreviewVisible` records of one renderer slot, in order: `(visible, order)`.
+fn visible_records(log: &[Value], slot: &str) -> Vec<(bool, u64)> {
+    renderer_records(log, slot)
+        .iter()
+        .filter_map(|v| Some((v["previewVisible"].as_bool()?, v["order"].as_u64()?)))
+        .collect()
+}
+
+/// Poll every 10 ms until `ok(log)` holds (or `within`); the time it took.
+async fn time_until(within: Duration, r: &Rig, ok: impl Fn(&[Value]) -> bool) -> Option<Duration> {
+    let t0 = tokio::time::Instant::now();
+    while t0.elapsed() < within {
+        if ok(&r.log()) {
+            return Some(t0.elapsed());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    ok(&r.log()).then(|| t0.elapsed())
+}
+
+/// D-056 option A (ADR 0124 amendment 2026-12-13): the standby's preview follows the relay's
+/// viewer count. With no `/ws/monitor/1/preview` client the standby gets `OpenPreview` then
+/// `PreviewVisible{false}` (and the relay's preview cell stays empty); a client connecting gives
+/// `PreviewVisible{true}` within 300 ms; a client leaving gives `PreviewVisible{false}` no sooner
+/// than 2 s and within 2.5 s (the hysteresis covers tab switches and the UI's 1 s reconnect); a
+/// reconnect inside those 2 s sends nothing. The active renderer never gets `PreviewVisible`.
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_visible_follows_the_viewer_count_with_a_two_second_pause() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    fs::write(r.root.join("fake-pages"), "").unwrap();
+    r.manager.set_preview_monitors(Some(true));
+    r.manager.add(r.spec("1")).await.unwrap();
+    // No viewer: OpenPreview, then PreviewVisible{false}, to the standby only.
+    assert!(
+        time_until(Duration::from_secs(15), &r, |log| {
+            visible_records(log, "b").last().is_some_and(|(v, _)| !v)
+        })
+        .await
+        .is_some(),
+        "no PreviewVisible{{false}} to the standby within 15 s: {:?}",
+        r.log()
+    );
+    let log = r.log();
+    let open = renderer_records(&log, "b")
+        .iter()
+        .find(|v| v["openPreview"] == true)
+        .and_then(|v| v["order"].as_u64())
+        .expect("OpenPreview to the standby");
+    let (first_visible, first_order) = visible_records(&log, "b")[0];
+    assert!(
+        first_order > open,
+        "PreviewVisible ({first_order}) follows OpenPreview ({open})"
+    );
+    assert!(
+        !first_visible,
+        "nobody has watched since the channel started: the first answer is paused"
+    );
+    assert!(visible_records(&log, "a").is_empty(), "never to the active");
+    // Paused: the fake source sends nothing, and the relay has no cached picture. The state is
+    // whatever the frames made it: no frame has flowed yet (paused from the start), so it is
+    // still `restarting`; the first viewer's first frame turns it `ok` (asserted below).
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        r.monitor
+            .subscribe("1", proto::MonitorSource::Preview)
+            .unwrap()
+            .borrow()
+            .is_none(),
+        "the relay's preview cell is empty while paused"
+    );
+    assert_eq!(
+        r.monitor.preview_state("1"),
+        Some(PreviewState::Restarting),
+        "no frame has flowed yet"
+    );
+    let sent_before = visible_records(&r.log(), "b").len();
+    // A viewer connects: resumed at once.
+    let mut client = preview_client(r.port).await;
+    let resumed = time_until(Duration::from_secs(2), &r, |log| {
+        visible_records(log, "b").last().is_some_and(|(v, _)| *v)
+    })
+    .await
+    .expect("PreviewVisible{true} after a viewer connected");
+    assert!(
+        resumed <= Duration::from_millis(300),
+        "resume took {resumed:?} (> 300 ms)"
+    );
+    assert_eq!(visible_records(&r.log(), "b").len(), sent_before + 1);
+    // Frames flow again: the relay says ok and the viewer gets a picture.
+    assert!(
+        until(5, || r.monitor.preview_state("1") == Some(PreviewState::Ok)).await,
+        "{:?}",
+        r.monitor.preview_state("1")
+    );
+    let mut got_frame = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline && !got_frame {
+        match tokio::time::timeout(Duration::from_secs(1), client.next()).await {
+            Ok(Some(Ok(Message::Binary(_)))) => got_frame = true,
+            Ok(Some(Ok(Message::Text(_)))) => {}
+            _ => break,
+        }
+    }
+    assert!(got_frame, "no preview frame after the resume");
+    // The viewer leaves: paused after 2 s, not before, and within 2.5 s.
+    let n = visible_records(&r.log(), "b").len();
+    client.close(None).await.unwrap();
+    drop(client);
+    let paused = time_until(Duration::from_secs(4), &r, |log| {
+        let v = visible_records(log, "b");
+        v.len() > n && !v.last().unwrap().0
+    })
+    .await
+    .expect("PreviewVisible{false} after the viewer left");
+    assert!(
+        paused >= Duration::from_secs(2) && paused <= Duration::from_millis(2500),
+        "pause after {paused:?} (want 2 s ≤ t ≤ 2.5 s)"
+    );
+    assert_eq!(
+        visible_records(&r.log(), "b").len(),
+        n + 1,
+        "exactly one pause"
+    );
+    // A pause is not a restart: the state stays `ok`, and the cached frame is gone, so a viewer
+    // arriving now would get the state frame and no picture from before the pause.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(r.monitor.preview_state("1"), Some(PreviewState::Ok));
+    assert!(
+        r.monitor
+            .subscribe("1", proto::MonitorSource::Preview)
+            .unwrap()
+            .borrow()
+            .is_none(),
+        "the relay dropped its cached preview frame at the pause"
+    );
+    // A viewer comes back, leaves, and is back inside 2 s: resume once, then nothing.
+    let client = preview_client(r.port).await;
+    time_until(Duration::from_secs(2), &r, |log| {
+        visible_records(log, "b").last().is_some_and(|(v, _)| *v)
+    })
+    .await
+    .expect("resumed again");
+    let n = visible_records(&r.log(), "b").len();
+    drop(client);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let client = preview_client(r.port).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(
+        visible_records(&r.log(), "b").len(),
+        n,
+        "a reconnect inside the 2 s hysteresis sends nothing: {:?}",
+        visible_records(&r.log(), "b")
+    );
+    drop(client);
+    assert!(
+        visible_records(&r.log(), "a").is_empty(),
+        "never to the active"
+    );
+    r.stop().await;
+}
+
+/// D-056 option A at a promotion: the replacement standby gets `OpenPreview` then
+/// `PreviewVisible` with the current answer (a viewer is connected: `true`), and the promoted
+/// renderer gets no `PreviewVisible` once it is active.
+#[tokio::test(flavor = "multi_thread")]
+async fn promotion_gives_the_replacement_standby_open_preview_and_preview_visible() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    fs::write(r.root.join("fake-pages"), "").unwrap();
+    r.manager.set_preview_monitors(Some(true));
+    r.manager.add(r.spec("1")).await.unwrap();
+    assert!(
+        until(15, || recovery(&r)
+            .is_some_and(|h| h.standby.state == StandbyState::Ready))
+        .await
+    );
+    let mut client = preview_client(r.port).await;
+    assert!(
+        time_until(Duration::from_secs(5), &r, |log| {
+            visible_records(log, "b").last().is_some_and(|(v, _)| *v)
+        })
+        .await
+        .is_some(),
+        "{:?}",
+        r.log()
+    );
+    let standby_pid = r.health.snapshot().channels[0]
+        .standby
+        .as_ref()
+        .and_then(|s| s.pid)
+        .unwrap();
+    r.manager
+        .fault(crate::ctl::Fault::KillRenderer {
+            channel: "1".into(),
+        })
+        .await
+        .unwrap();
+    // Keep the viewer alive (answer frames) while the replacement standby comes up.
+    let watcher = tokio::spawn(async move {
+        while let Ok(Some(Ok(m))) =
+            tokio::time::timeout(Duration::from_secs(20), client.next()).await
+        {
+            if matches!(m, Message::Binary(_))
+                && client
+                    .send(Message::Text(crate::monitor::NEXT.into()))
+                    .await
+                    .is_err()
+            {
+                break;
+            }
+        }
+    });
+    // The replacement standby (slot a, a new process) gets OpenPreview then PreviewVisible{true}.
+    let log = r
+        .wait_log(
+            "OpenPreview + PreviewVisible to the replacement standby",
+            |log| {
+                log.iter().any(|v| {
+                    v["openPreview"] == true
+                        && v["pid"]
+                            .as_u64()
+                            .is_some_and(|p| p != u64::from(standby_pid))
+                }) && log.iter().any(|v| {
+                    v["previewVisible"] == true
+                        && v["pid"]
+                            .as_u64()
+                            .is_some_and(|p| p != u64::from(standby_pid))
+                })
+            },
+        )
+        .await;
+    let replacement: Vec<&Value> = log
+        .iter()
+        .filter(|v| {
+            v["pid"]
+                .as_u64()
+                .is_some_and(|p| p != u64::from(standby_pid))
+                && (v["openPreview"] == true || v["previewVisible"].is_boolean())
+        })
+        .collect();
+    let order = |key: &str| {
+        replacement
+            .iter()
+            .find(|v| v[key].is_boolean())
+            .and_then(|v| v["order"].as_u64())
+            .unwrap()
+    };
+    assert!(
+        order("openPreview") < order("previewVisible"),
+        "OpenPreview before PreviewVisible: {replacement:?}"
+    );
+    assert_eq!(
+        replacement
+            .iter()
+            .find(|v| v["previewVisible"].is_boolean())
+            .map(|v| v["previewVisible"].clone()),
+        Some(Value::Bool(true)),
+        "the current answer (a viewer is connected)"
+    );
+    // The promoted renderer: nothing after Role{active}.
+    let promoted: Vec<&Value> = log
+        .iter()
+        .filter(|v| v["pid"].as_u64() == Some(u64::from(standby_pid)))
+        .collect();
+    let role = promoted
+        .iter()
+        .find(|v| v["roleActive"] == true)
+        .and_then(|v| v["order"].as_u64())
+        .expect("Role{active} to the promoted standby");
+    assert!(
+        promoted
+            .iter()
+            .filter(|v| v["previewVisible"].is_boolean())
+            .all(|v| v["order"].as_u64().unwrap() < role),
+        "PreviewVisible to the active: {promoted:?}"
+    );
+    // The original active never got one either.
+    assert!(
+        !renderer_records(&log, "a")
+            .iter()
+            .filter(|v| v["previewVisible"].is_boolean())
+            .any(|v| v["pid"].as_u64() != Some(u64::from(standby_pid))
+                && renderer_records(&log, "a")
+                    .iter()
+                    .any(|c| c["pid"] == v["pid"] && c["active"] == true)),
+        "{log:?}"
+    );
+    watcher.abort();
+    r.stop().await;
+}
+
+/// D-056 option A with previews off (D-058 default): no `OpenPreview`, no `PreviewVisible`,
+/// however many preview clients connect.
+#[tokio::test(flavor = "multi_thread")]
+async fn previews_off_sends_no_preview_visible() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let r = Rig::start();
+    fs::write(r.root.join("fake-pages"), "").unwrap();
+    r.manager.set_preview_monitors(Some(false));
+    r.manager.add(r.spec("1")).await.unwrap();
+    assert!(
+        until(15, || recovery(&r)
+            .is_some_and(|h| h.standby.state == StandbyState::Ready))
+        .await
+    );
+    let _client = preview_client(r.port).await;
+    assert!(
+        until(2, || r.monitor.preview_viewers("1") == Some(1)).await,
+        "the relay counts the viewer even with previews off: {:?}",
+        r.monitor.preview_viewers("1")
+    );
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let log = r.log();
+    assert!(
+        !log.iter()
+            .any(|v| v["openPreview"] == true || v["previewVisible"].is_boolean()),
+        "previews off: nothing is sent: {log:?}"
+    );
+    assert_eq!(
+        r.monitor.preview_state("1"),
+        Some(PreviewState::UnavailableOff)
+    );
+    r.stop().await;
+}
+
 fn renderer_records<'a>(log: &'a [Value], slot: &str) -> Vec<&'a Value> {
     let pids: Vec<u64> = log
         .iter()
@@ -159,6 +487,8 @@ async fn preview_url_reaches_the_standby_only_and_opens_once_its_page_is_synced(
     // The Settings switch turned on: the automatic default is off everywhere (D-058).
     r.manager.set_preview_monitors(Some(true));
     r.manager.add(r.spec("1")).await.unwrap();
+    // D-056 option A: preview frames flow only while a preview monitor client is connected.
+    let _viewer = preview_client(r.port).await;
     assert!(
         until(15, || r.log().iter().any(|v| v["openPreview"] == true)).await,
         "no OpenPreview within 15 s: {:?}",
@@ -292,6 +622,9 @@ async fn promotion_closes_the_preview_before_role_active_and_the_replacement_reo
     // The Settings switch turned on: the automatic default is off everywhere (D-058).
     r.manager.set_preview_monitors(Some(true));
     r.manager.add(r.spec("1")).await.unwrap();
+    // D-056 option A: preview frames flow only while a preview monitor client is connected
+    // (this one stays for the whole test; `client` below is the one whose frames are checked).
+    let _viewer = preview_client(r.port).await;
     assert!(
         until(15, || r.monitor.preview_state("1")
             == Some(PreviewState::Ok))

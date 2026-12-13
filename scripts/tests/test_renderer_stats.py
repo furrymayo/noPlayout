@@ -47,7 +47,8 @@ def formatted_lines():
         "b", "standby", "hint+ 0/0, hint0 10/1, fallback 1/0, probe 0/0", 9900, "off", 0, UTC,
         last_probe_seq=5,
     )
-    preview = rust_literal("noplayout-renderer: preview stats:").format(30, 2, 15, 8, UTC)
+    # paints, skipped, sent, last-ms, paused (D-056 option A), utc.
+    preview = rust_literal("noplayout-renderer: preview stats:").format(30, 2, 15, 8, 0, UTC)
     return stats, stats + preview
 
 

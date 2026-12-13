@@ -233,12 +233,14 @@ fn fake_page(
 }
 
 /// A fake preview monitor source (ADR 0124 tests): `Hello{Preview}` on the channel's monitor
-/// socket with this launch's token, then one small frame every 200 ms while `open`, each
-/// paid for by a returned credit (so the engine's credit flow is exercised, not bypassed).
+/// socket with this launch's token, then one small frame every 200 ms while `open` and
+/// `visible` (a paused preview paints nothing, D-056 option A), each paid for by a returned
+/// credit (so the engine's credit flow is exercised, not bypassed).
 fn fake_preview_monitor(
     name: String,
     token: String,
     open: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    visible: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         use interprocess::local_socket::{Stream, prelude::*};
@@ -278,7 +280,7 @@ fn fake_preview_monitor(
             }
         };
         while open.load(Ordering::Relaxed) {
-            if credits > 0 {
+            if credits > 0 && visible.load(Ordering::Relaxed) {
                 k += 1;
                 if !send_one(k, &mut credits) {
                     return;
@@ -349,6 +351,8 @@ fn fake_child_process() {
     let pages = root.join("fake-pages").exists();
     let mut channel_and_port: Option<(String, u16)> = None;
     let mut preview_open: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
+    // `PreviewVisible` as last told (fail-visible, like the real renderer).
+    let preview_visible = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let page_run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let mut order = 0u64;
     while let Ok(msg) = proto::read_frame::<_, Down>(&mut stream) {
@@ -458,6 +462,7 @@ fn fake_child_process() {
                             name,
                             std::env::var(proto::ENV_IPC_TOKEN).unwrap(),
                             open.clone(),
+                            preview_visible.clone(),
                         );
                     }
                     preview_open = Some(open);
@@ -486,6 +491,15 @@ fn fake_child_process() {
                 if active && let Some(open) = preview_open.take() {
                     open.store(false, std::sync::atomic::Ordering::Relaxed);
                 }
+            }
+            Down::PreviewVisible { visible } => {
+                // D-056 option A: recorded, and honoured like a real renderer (a paused fake
+                // preview source sends no frames), so the relay's cell stays as the pause left it.
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"previewVisible":visible,"order":order}),
+                );
+                preview_visible.store(visible, std::sync::atomic::Ordering::Relaxed);
             }
             Down::Shutdown => break,
             _ => {}

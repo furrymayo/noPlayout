@@ -20,6 +20,53 @@ use tokio_tungstenite::tungstenite::Message;
 const TOKEN: &str = "cef-authority-test-only";
 const LAYER: &str = "10";
 
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// One parsed `noplayout-renderer: preview stats: paints P skipped S sent N last L ms ago
+/// [paused X] @T` line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PreviewStats {
+    at: u64,
+    paints: u64,
+    sent: u64,
+    paused: Option<bool>,
+}
+
+/// The next binary (JPEG) preview frame within `within`, answering `next` for it; text
+/// (state) frames are skipped and returned alongside.
+async fn next_jpeg(ws: &mut Ws, within: Duration) -> (Option<Vec<u8>>, Vec<String>) {
+    let deadline = tokio::time::Instant::now() + within;
+    let mut states = Vec::new();
+    while tokio::time::Instant::now() < deadline {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(left, ws.next()).await {
+            Ok(Some(Ok(Message::Text(t)))) => {
+                let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                states.push(v["state"].as_str().unwrap_or("?").to_owned());
+            }
+            Ok(Some(Ok(Message::Binary(b)))) => {
+                assert!(b.starts_with(&[0xff, 0xd8]) && b.ends_with(&[0xff, 0xd9]));
+                ws.send(Message::Text(NEXT.into())).await.unwrap();
+                return (Some(b.to_vec()), states);
+            }
+            Ok(other) => panic!("preview monitor: {other:?}"),
+            Err(_) => break,
+        }
+    }
+    (None, states)
+}
+
+/// A stat-card update that animates for about a second (count-up 700 ms, highlight 1 s).
+fn stat_card_update(n: u64) -> String {
+    format!(
+        r#"{{"stats":[{{"label":"PTS","value":"{}"}},{{"label":"REB","value":"{}"}},{{"label":"AST","value":"{}"}}]}}"#,
+        10 + n,
+        20 + n,
+        30 + n
+    )
+}
+
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -105,12 +152,26 @@ struct Engine {
 impl Engine {
     /// One channel, harness mode (`NOPLAYOUT_NDI=0`: no NDI runtime needed), real children.
     async fn start(standby: bool, tag: &str) -> Engine {
+        Self::start_with(standby, tag, &[]).await
+    }
+
+    /// [`Engine::start`] with extra environment for the engine and its children.
+    async fn start_with(standby: bool, tag: &str, extra_env: &[(&str, &str)]) -> Engine {
         let repo = repo();
         let root = std::env::temp_dir().join(format!(
             "cef-authority-{tag}-{}",
             noplayout_core::new_token()
         ));
         std::fs::create_dir_all(&root).unwrap();
+        // Preview monitors are off by default on every computer (D-058); these tests are about
+        // the preview, so the data dir's settings turn them on as the General switch would.
+        let mut doc = serde_json::to_value(noplayout_core::settings::Settings::default()).unwrap();
+        doc["ui"]["previewMonitors"] = Value::Bool(true);
+        std::fs::write(
+            root.join("settings.json"),
+            serde_json::to_vec_pretty(&doc).unwrap(),
+        )
+        .unwrap();
         let renderer = std::env::var_os(children::ENV_RENDERER)
             .map(PathBuf::from)
             .unwrap_or_else(|| {
@@ -151,6 +212,9 @@ impl Engine {
             "NOPLAYOUT_DUMP_AFTER",
         ] {
             command.env_remove(key);
+        }
+        for (k, v) in extra_env {
+            command.env(k, v);
         }
         let mut child = command
             .args(["--port", "0"])
@@ -312,6 +376,68 @@ impl Engine {
         self.supervisor()
             .map(|s| s["bus"].clone())
             .unwrap_or(Value::Null)
+    }
+
+    /// A `/ws/monitor/1/preview` client.
+    async fn preview_ws(&self) -> Ws {
+        let (ws, _) = tokio_tungstenite::connect_async(format!(
+            "ws://127.0.0.1:{}/ws/monitor/1/preview?token={TOKEN}",
+            self.port
+        ))
+        .await
+        .unwrap();
+        ws
+    }
+
+    /// The preview page (role `preview`, no `inc`) is registered on the host bus.
+    fn preview_page_on_bus(&self) -> bool {
+        self.supervisor().is_some_and(|s| {
+            s["pages"].as_array().is_some_and(|p| {
+                p.iter()
+                    .any(|p| p["role"] == "preview" && p["inc"].is_null())
+            })
+        })
+    }
+
+    /// The standby renderer's last 1 Hz `preview stats` line (`NOPLAYOUT_RENDERER_STATS=1`;
+    /// the children inherit the engine's stderr, `engine.log`): `(paints, sent, paused)`,
+    /// `paused` `None` when the line has no such field (a renderer from before D-056 option A).
+    fn preview_stats(&self) -> Option<PreviewStats> {
+        let log = std::fs::read_to_string(self.root.join("engine.log")).ok()?;
+        let line = log
+            .lines()
+            .rev()
+            .find(|l| l.contains("noplayout-renderer: preview stats:"))?;
+        let field = |name: &str| -> Option<u64> {
+            let mut words = line.split_whitespace();
+            words.find(|w| *w == name)?;
+            words.next()?.parse().ok()
+        };
+        Some(PreviewStats {
+            at: line
+                .split_whitespace()
+                .last()?
+                .strip_prefix('@')?
+                .parse()
+                .ok()?,
+            paints: field("paints")?,
+            sent: field("sent")?,
+            paused: field("paused").map(|p| p == 1),
+        })
+    }
+
+    /// The first `preview stats` line printed after `after` (the renderer prints one a second).
+    async fn next_preview_stats(&self, after: &PreviewStats) -> PreviewStats {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::time::Instant::now() < deadline {
+            if let Some(s) = self.preview_stats()
+                && s.at > after.at
+            {
+                return s;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("no preview stats line after @{} within 5 s", after.at);
     }
 
     async fn stop(mut self) {
@@ -837,6 +963,152 @@ async fn cef_authority_preview_page_never_commits() {
          previewApplied={last} blackJpeg={black_len} cuedJpeg={cued_len} states={states:?} \
          mirrorDivergence={} droppedResults={}",
         c["mirrorDivergence"], c["droppedResults"]
+    );
+    e.stop().await;
+}
+
+/// (f) D-056 option A (ADR 0124 amendment 2026-12-13): the preview pauses when nobody watches
+/// and runs at about 10 fps when someone does. With no `/ws/monitor/1/preview` client the standby
+/// sends the relay no preview frames while a cued graphic animates (its `sent` counter is flat
+/// and its stats say `paused 1`); a viewer connecting gets a frame within 1 s and at most 11 fps
+/// over 3 s of animation; after a static item is cued, the viewer leaves, the preview pauses and
+/// a viewer comes back, a fresh non-black frame arrives within 1 s (the relay dropped its cached
+/// frame at the pause, so the repaint on resume is what the viewer sees).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real CEF renderers; needs the renderer bundle, output and web host (cargo xtask)"]
+async fn cef_authority_preview_pauses_without_a_viewer() {
+    let e = Engine::start_with(true, "f", &[("NOPLAYOUT_RENDERER_STATS", "1")]).await;
+    e.wait_standby_ready().await;
+    assert!(
+        e.until(30, Engine::preview_page_on_bus).await,
+        "no preview page on the bus: {:?}",
+        e.supervisor().map(|s| s["pages"].clone())
+    );
+    // A first viewer: the black baseline (nothing cued), as in (e).
+    let mut ws = e.preview_ws().await;
+    let (black, states) = next_jpeg(&mut ws, Duration::from_secs(30)).await;
+    let black = black.unwrap_or_else(|| panic!("no preview frame within 30 s; states {states:?}"));
+    ws.close(None).await.unwrap();
+    drop(ws);
+
+    // 1. No viewer: cue an animating graphic and keep it animating with updates. After the
+    //    2 s hysteresis the standby's preview is paused: no frame reaches the relay.
+    let m = e
+        .import(fixture("basketball-ograf-package/bball-stat-card"))
+        .await;
+    assert_eq!(
+        e.ctl(&["load", LAYER, &m, "--cued"]).await["result"]["statusCode"],
+        200
+    );
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    let before = e
+        .preview_stats()
+        .expect("a preview stats line (NOPLAYOUT_RENDERER_STATS=1)");
+    assert_eq!(
+        before.paused,
+        Some(true),
+        "the standby's preview is not paused 3 s after the viewer left: {before:?}"
+    );
+    for n in 0..5 {
+        let v = e.ctl(&["update", "cued", &stat_card_update(n)]).await;
+        assert_eq!(v["result"]["statusCode"], 200, "{v}");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    // Two more stats lines, so the window after the last update is counted too.
+    let mid = e.next_preview_stats(&before).await;
+    let after = e.next_preview_stats(&mid).await;
+    assert_eq!(
+        after.sent, before.sent,
+        "preview frames reached the relay with no viewer (paused): {before:?} -> {after:?}"
+    );
+    let paused_paints = after.paints - before.paints;
+
+    // 2. A viewer connects: a frame within 1 s, then at most 11 fps over 3 s of animation.
+    let mut ws = e.preview_ws().await;
+    let t0 = tokio::time::Instant::now();
+    let (first, states) = next_jpeg(&mut ws, Duration::from_secs(1)).await;
+    let resume_ms = t0.elapsed().as_millis();
+    assert!(
+        first.is_some(),
+        "no preview frame within 1 s of a viewer connecting; states {states:?}"
+    );
+    let port = e.port;
+    let driver = tokio::spawn(async move {
+        for n in 10..18 {
+            let update = stat_card_update(n);
+            tokio::task::spawn_blocking(move || {
+                Engine::ctl_sync(port, &["update", "cued", &update])
+            })
+            .await
+            .unwrap();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+    });
+    let window = Duration::from_secs(3);
+    let t0 = tokio::time::Instant::now();
+    let mut frames = 0u32;
+    while t0.elapsed() < window {
+        let left = window.saturating_sub(t0.elapsed());
+        if next_jpeg(&mut ws, left).await.0.is_some() {
+            frames += 1;
+        }
+    }
+    driver.await.unwrap();
+    let fps = f64::from(frames) / window.as_secs_f64();
+    assert!(
+        fps <= 11.0,
+        "preview monitor ran at {fps:.1} fps with a viewer (cap is ~10)"
+    );
+    assert!(
+        frames >= 3,
+        "the cued graphic did not animate: {frames} frames in 3 s"
+    );
+
+    // 3. A static item is cued, the viewer leaves, the preview pauses, a viewer comes back:
+    //    a non-black frame within 1 s even though the page has nothing new to paint.
+    let m = e
+        .import(fixture("basketball-ograf-package/bball-lower-third"))
+        .await;
+    assert_eq!(
+        e.ctl(&["load", LAYER, &m, "--cued"]).await["result"]["statusCode"],
+        200
+    );
+    // Its paint reaches this viewer first (the cued copy's local play, ADR 0124 §2).
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut seen_static = false;
+    while tokio::time::Instant::now() < deadline && !seen_static {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match next_jpeg(&mut ws, left).await.0 {
+            Some(b) => seen_static = b != black,
+            None => break,
+        }
+    }
+    assert!(seen_static, "the cued lower third never reached the viewer");
+    ws.close(None).await.unwrap();
+    drop(ws);
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    let paused = e.preview_stats().unwrap();
+    assert_eq!(paused.paused, Some(true), "{paused:?}");
+    let mut ws = e.preview_ws().await;
+    let t0 = tokio::time::Instant::now();
+    let (back, states) = next_jpeg(&mut ws, Duration::from_secs(1)).await;
+    let back_ms = t0.elapsed().as_millis();
+    let back = back.unwrap_or_else(|| {
+        panic!("no preview frame within 1 s of the viewer returning; states {states:?}")
+    });
+    assert!(
+        back != black && back.len() > black.len(),
+        "the frame after resume is black ({} B vs black {} B)",
+        back.len(),
+        black.len()
+    );
+    println!(
+        "cef_authority_preview_pauses_without_a_viewer: pausedSentDelta={} pausedPaints={paused_paints} \
+         resumeMs={resume_ms} viewerFps={fps:.1} frames3s={frames} staticResumeMs={back_ms} \
+         resumeJpeg={} blackJpeg={}",
+        after.sent - before.sent,
+        back.len(),
+        black.len()
     );
     e.stop().await;
 }
