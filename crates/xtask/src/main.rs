@@ -353,7 +353,7 @@ fn kit() -> Result<()> {
     ] {
         ditto(&root.join("scripts").join(f), &dest.join("scripts").join(f))?;
     }
-    // ADR 0177: the K2g attribution reader travels with the kit (RUN-SHOW-API-DIAG.command's
+    // ADR 0178: the K2g attribution reader travels with the kit (RUN-SHOW-API-DIAG.command's
     // results are read on the Mac that made them, or wherever the folders go).
     ditto(
         &root.join("scripts/k2g-attribute.py"),

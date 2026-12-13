@@ -93,7 +93,7 @@ def app_env(root, data, raw, diag=False):
                # The app logs what its UI did with each key (driver.log, keyboard runs).
                NOPLAYOUT_UI_TRACE="1")
     if diag:
-        # ADR 0177 (D-057 follow-up): the renderers' load/long-task diagnostics, read from app.log by
+        # ADR 0178 (D-057 follow-up): the renderers' load/long-task diagnostics, read from app.log by
         # scripts/k2g-attribute.py. The app and engine pass their environment on to the renderers.
         env["NOPLAYOUT_RENDERER_DIAG"] = "1"
     return env
@@ -134,7 +134,7 @@ def run_vm_stat():
 
 
 class VmStatSampler:
-    """1 Hz `vm_stat` rows into a CSV (ADR 0177: memory pressure beside a K2g), stdlib only."""
+    """1 Hz `vm_stat` rows into a CSV (ADR 0178: memory pressure beside a K2g), stdlib only."""
 
     def __init__(self, path, run=run_vm_stat, interval=1.0):
         self.path, self.run, self.interval = Path(path), run, interval

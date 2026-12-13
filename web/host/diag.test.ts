@@ -36,7 +36,7 @@ const params = (url = '/graphics/pkg/abc/manifest.ograf.json'): LoadParams =>
   ({ graphicUrl: url, data: {}, renderCharacteristics: { resolution: { width: 1920, height: 1080 }, frameRate: 50 }, layer: 3 });
 const info = { inst: 'abcdefgh-1234-5678', gen: 2, layer: 3, cued: false, replay: false };
 
-describe('noplayout-diag line grammar (ADR 0177: the contract scripts/k2g-attribute.py parses)', () => {
+describe('noplayout-diag line grammar (ADR 0178: the contract scripts/k2g-attribute.py parses)', () => {
   it('page on names the channel, role and observer support', () => {
     const f = fakeEnv();
     new Diag(f.env).start('1', 'program');

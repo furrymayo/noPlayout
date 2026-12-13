@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Attribute each K2g in a show run to the work that blocked painting (ADR 0177, D-057).
+"""Attribute each K2g in a show run to the work that blocked painting (ADR 0178, D-057).
 
 Usage: k2g-attribute.py <results-folder>... [--md out.md] [--json out.json]
 
@@ -35,7 +35,7 @@ PAGE_KINDS = ("page on", "load-start", "load-end", "longtask", "loaf", "cadence"
 RENDERER_KINDS = ("probe", "second", "ui-thread busy")
 K2G_MESSAGE = "K2g: paints stopped reaching the ring"
 RESTARTED = "renderer restarted (no paint for 250 ms)"
-# The attribution rules (ADR 0177).
+# The attribution rules (ADR 0178).
 UNANSWERED_BEFORE_MS = 400
 WINDOW_BEFORE_MS = 1500
 WINDOW_AFTER_MS = 200

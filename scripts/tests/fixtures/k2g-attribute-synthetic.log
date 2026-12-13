@@ -1,4 +1,4 @@
-# SYNTHETIC fixture for scripts/tests/test_k2g_attribute.py (ADR 0177). Hand-written lines in the
+# SYNTHETIC fixture for scripts/tests/test_k2g_attribute.py (ADR 0178). Hand-written lines in the
 # shapes the engine, output and renderer emit; not a measurement of anything. T0 = 1796904000000.
 noplayout-renderer: diag (NOPLAYOUT_RENDERER_DIAG) on
 noplayout-renderer: channel 1 slot a up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Double-click in Finder; keep noComms running. The API show three times in a row with the
-# renderer diagnostics on (ADR 0177, D-057): NOPLAYOUT_RENDERER_DIAG=1 and a 1 Hz vm_stat CSV
+# renderer diagnostics on (ADR 0178, D-057): NOPLAYOUT_RENDERER_DIAG=1 and a 1 Hz vm_stat CSV
 # in each results folder. Every run is attempted; the exit code is non-zero if any failed.
 set -uo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"

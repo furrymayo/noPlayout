@@ -81,7 +81,7 @@ the committed PNGs yourself.
 
 Double-click it after the two runs above. It runs the API show three times in a row
 (about 35–45 minutes in all, roughly 12 minutes a run) with the renderers' load and
-long-task diagnostics switched on (`NOPLAYOUT_RENDERER_DIAG=1`, ADR 0177) and a
+long-task diagnostics switched on (`NOPLAYOUT_RENDERER_DIAG=1`, ADR 0178) and a
 one-per-second memory sample (`logs/vm.csv`) in each results folder. Leave noComms
 running as usual; nothing else changes about the show, the checks or the pictures.
 Each run gets its own `results/host-<UTC>-show-api` folder (its `session.json` says

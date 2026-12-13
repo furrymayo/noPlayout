@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/k2g-attribute.py on the SYNTHETIC fixture (ADR 0177): attribution, verdicts, tables, .gz input.
+"""scripts/k2g-attribute.py on the SYNTHETIC fixture (ADR 0178): attribution, verdicts, tables, .gz input.
 
 The fixture is hand-written parser evidence (fixtures/k2g-attribute-synthetic.log), not a show measurement.
 Run: python3 -m unittest discover -s scripts/tests -v

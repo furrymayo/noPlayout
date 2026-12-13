@@ -21,7 +21,7 @@ export interface RuntimeAdapters {
    * none of its results; it stays a mirror and nothing commits. Default `program`.
    */
   presentation?: Presentation;
-  /** Load diagnostics (ADR 0177): absent by default, attached only when the renderer asks. */
+  /** Load diagnostics (ADR 0178): absent by default, attached only when the renderer asks. */
   diag?: LoadDiag;
 }
 interface Outcome { statusCode: number; statusMessage?: string; currentStep?: number; payload?: unknown }

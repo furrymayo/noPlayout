@@ -37,7 +37,7 @@ const connection = new HostConnection({ channel, role, origin: location.origin,
 // CEF invokes this hook with execute_java_script after the page loads. Never read URL
 // token/inc fields, and never use the public role string as an authority credential.
 window.noplayoutLaunch = (identity) => connection.launch(identity);
-// ADR 0177: the renderer calls this on the program page only when NOPLAYOUT_RENDERER_DIAG is on.
+// ADR 0178: the renderer calls this on the program page only when NOPLAYOUT_RENDERER_DIAG is on.
 // Until then `diag` stays undefined on both adapters and no diagnostic code runs. Idempotent.
 let diag: Diag | undefined;
 window.noplayoutDiag = () => {

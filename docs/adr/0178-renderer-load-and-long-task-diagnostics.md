@@ -1,4 +1,4 @@
-# 0177. Renderer load and long-task diagnostics behind `NOPLAYOUT_RENDERER_DIAG`
+# 0178. Renderer load and long-task diagnostics behind `NOPLAYOUT_RENDERER_DIAG`
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-13
@@ -192,5 +192,11 @@ which answers the content-or-starvation question), every load, and `vm.csv`.
   rendering opportunity. They are kept (a frame that waited 300 ms for a begin-frame is exactly
   the "stall with no page long task" signal) and cost about ten lines a second on a standby;
   `k2g-attribute.py` ranks by duration and shows `blocking`, so readers can tell the two apart.
+- The diag's own rAF loop asks Blink for a main frame on every begin-frame the renderer issues.
+  That is observation cost, not a paint source: with no DOM or style change the frame has no
+  damage and CEF calls no `OnPaint` (the wiring smoke's standby showed `content-paints 0` with
+  every paint a probe answer). The cadence question is still judged against the knob-off show
+  runs' `stats:` paint rates, so an observer effect would show as a difference there.
 - Timing numbers from an agent shell on a Mac with timer coalescing are wiring evidence only; the
   kit runs from a Terminal `.command` in the logged-in desktop.
+- Numbered 0178: 0177 was taken on another branch (`d064/pinned-links`) while this one was open.

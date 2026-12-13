@@ -526,12 +526,12 @@ fn utc_ms() -> u128 {
         .unwrap_or(0)
 }
 
-/// `NOPLAYOUT_RENDERER_DIAG` (ADR 0177): on when set and not `0`. Read once at start.
+/// `NOPLAYOUT_RENDERER_DIAG` (ADR 0178): on when set and not `0`. Read once at start.
 fn diag_from(value: Option<&str>) -> bool {
     value.is_some_and(|v| v.trim() != "0")
 }
 
-/// Where the diagnostics lines go (ADR 0177): this renderer's stderr (the engine's, so the
+/// Where the diagnostics lines go (ADR 0178): this renderer's stderr (the engine's, so the
 /// kit's `app.log`), one `write_all` per line like the `stats:` line, each line prefixed
 /// `noplayout-renderer: diag ch <channel> slot <slot> <active|standby>: ` so
 /// `scripts/k2g-attribute.py` can tell the renderers apart.
@@ -569,11 +569,11 @@ fn ago(now_ns: u64, last_paint_ns: u64) -> String {
     }
 }
 
-/// A main-loop iteration that held the UI thread this long gets a diag line (ADR 0177); the
+/// A main-loop iteration that held the UI thread this long gets a diag line (ADR 0178); the
 /// existing [`UI_BUSY_LOG`] line is unchanged and takes over from there.
 const DIAG_BUSY_LOG: Duration = Duration::from_millis(50);
 
-/// Probe accounting for the diagnostics knob (ADR 0177), beside the probe itself (which it
+/// Probe accounting for the diagnostics knob (ADR 0178), beside the probe itself (which it
 /// never changes): when the probe fires, a record opens unless one is already open (the oldest
 /// is kept); the first paint after it answers it, and its latency is `last_paint − probe`.
 /// `probe-paints` per second are the answered records; `content-paints` are the rest.
@@ -751,7 +751,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut tx = &*stream;
 
     let (wake_tx, wake) = mpsc::channel::<Wake>();
-    // ADR 0177: diagnostics only; every code path it adds is behind this flag.
+    // ADR 0178: diagnostics only; every code path it adds is behind this flag.
     let diag_on = diag_from(std::env::var("NOPLAYOUT_RENDERER_DIAG").ok().as_deref());
     eprintln!(
         "noplayout-renderer: diag (NOPLAYOUT_RENDERER_DIAG) {}",
@@ -896,7 +896,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut pump_max_this_second = Duration::ZERO;
     // When the pump now pending was first deferred by the guard (None: never deferred).
     let mut deferred_since: Option<Instant> = None;
-    // ADR 0177 (diag on): the page's console lines forwarded to stderr, probe accounting, the
+    // ADR 0178 (diag on): the page's console lines forwarded to stderr, probe accounting, the
     // 1 Hz `second` line (its own deltas: the `stats:` counters are never reset here).
     let diag = diag_on.then(|| DiagLog {
         channel: opts.channel.clone(),
@@ -965,7 +965,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                         eprintln!("noplayout-renderer: preview page loaded ({http_status})");
                     }
                     Event::Console { text, .. } => {
-                        // ADR 0177: the page's diag lines land in this process's stderr with a
+                        // ADR 0178: the page's diag lines land in this process's stderr with a
                         // receipt stamp (the page's own `@` stamp is its start; receipt is late
                         // during a stall). The event still goes to the engine unchanged below.
                         if let Some(d) = &diag
@@ -1119,7 +1119,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         let handled = t_iter.elapsed();
         last_handled = handled;
-        // ADR 0177: how long this iteration's pump took, for the diag busy line (0: no pump).
+        // ADR 0178: how long this iteration's pump took, for the diag busy line (0: no pump).
         let mut pumped = Duration::ZERO;
         if Instant::now() >= next_pump.at {
             // A pump can hold this thread ~10 ms; not with a begin-frame due inside the guard.
@@ -1298,7 +1298,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 );
             }
         }
-        // ADR 0177 (diag on): probe answers/unanswered records and the 1 Hz `second` line.
+        // ADR 0178 (diag on): probe answers/unanswered records and the 1 Hz `second` line.
         if let Some(d) = &diag
             && cef.has_program()
         {
@@ -1494,7 +1494,7 @@ mod tests {
         );
     }
 
-    /// ADR 0177: the knob is on when set and not `0`.
+    /// ADR 0178: the knob is on when set and not `0`.
     #[test]
     fn diag_knob_is_on_when_set_and_not_zero() {
         assert!(!diag_from(None));
@@ -1505,7 +1505,7 @@ mod tests {
         assert!(diag_from(Some("yes")));
     }
 
-    /// ADR 0177: a diag line names the renderer and its role, one line, newline-terminated.
+    /// ADR 0178: a diag line names the renderer and its role, one line, newline-terminated.
     #[test]
     fn diag_log_line_names_channel_slot_and_role() {
         let d = DiagLog {
@@ -1522,7 +1522,7 @@ mod tests {
         );
     }
 
-    /// ADR 0177: one open record at a time (the oldest), answered by the first paint after it;
+    /// ADR 0178: one open record at a time (the oldest), answered by the first paint after it;
     /// a fast answer is counted but not said, a slow one is said with its latency, and an open
     /// record is reported unanswered once at 150 ms (before the 250 ms K2g).
     #[test]

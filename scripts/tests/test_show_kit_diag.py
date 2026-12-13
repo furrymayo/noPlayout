@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""show-kit --diag wiring (ADR 0177): env/session flags and the vm_stat sampler. No app launched."""
+"""show-kit --diag wiring (ADR 0178): env/session flags and the vm_stat sampler. No app launched."""
 import importlib.util
 import json
 from pathlib import Path

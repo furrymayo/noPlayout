@@ -1,7 +1,7 @@
 import type { LoadParams } from './protocol';
 
 /**
- * Renderer first-load diagnostics (ADR 0177, D-057): observation and `console.info` lines only.
+ * Renderer first-load diagnostics (ADR 0178, D-057): observation and `console.info` lines only.
  * Nothing here runs until `window.noplayoutDiag()` is called (the renderer calls it on the
  * program page when `NOPLAYOUT_RENDERER_DIAG` is on); before that the runtime and loader hold
  * `diag: undefined` and skip every hook. Every line starts with `noplayout-diag `; the renderer

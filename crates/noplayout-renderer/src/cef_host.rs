@@ -297,7 +297,7 @@ pub struct Shared {
     pub launch: Mutex<Option<(u64, String)>>,
     pub closed: AtomicBool,
     pub wake: Sender<Wake>,
-    /// `NOPLAYOUT_RENDERER_DIAG` (ADR 0177): the program page is told to start its diagnostics
+    /// `NOPLAYOUT_RENDERER_DIAG` (ADR 0178): the program page is told to start its diagnostics
     /// after each main-frame load. Off: no script beyond the launch hand-off runs.
     pub diag: bool,
 }
@@ -700,7 +700,7 @@ wrap_load_handler! {
                 );
                 frame.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
             }
-            // ADR 0177: diagnostics on the program page only (the preview has its own load
+            // ADR 0178: diagnostics on the program page only (the preview has its own load
             // handler and is never asked), and only with the knob on. Idempotent on the page.
             if self.shared.diag {
                 frame.execute_java_script(

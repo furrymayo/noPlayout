@@ -28,7 +28,7 @@ export interface LoaderAdapters {
   presentation?: Presentation;
   fetchManifest(url: string): Promise<unknown>;
   importModule(url: string): Promise<{ default: CustomElementConstructor }>;
-  /** Load-phase diagnostics (ADR 0177); absent (the default) means no hook runs at all. */
+  /** Load-phase diagnostics (ADR 0178); absent (the default) means no hook runs at all. */
   diag?: LoadDiag;
 }
 const registrations = new WeakMap<object, WeakMap<CustomElementConstructor, string>>();
@@ -111,7 +111,7 @@ export class GraphicLoader {
   }
 }
 
-/** The real browser's adapters; `diag` is attached later by `window.noplayoutDiag` (ADR 0177). */
+/** The real browser's adapters; `diag` is attached later by `window.noplayoutDiag` (ADR 0178). */
 export function browserAdapters(stage: HTMLElement, presentation: Presentation = 'program'): LoaderAdapters {
   return { document, registry: customElements, stage, baseUrl: document.baseURI, presentation,
     async fetchManifest(url) {
