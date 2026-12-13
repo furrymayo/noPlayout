@@ -55,7 +55,7 @@ describe('private editor page adapter (ADR 0144 §10, ADR 0145 §11)', () => {
     expect(rect.style.left).toBe('50px');
     const result = sent.find(m => m.type === 'EditorCommandResult' && m.requestId === 'a');
     expect(result).toMatchObject({ statusCode: 200, painted: true, observation: { segmentId: 'in', timeMs: 500, paused: true, loop: false } });
-    await page.receive({ type: 'EditorCommand', command: { ...target, requestId: 'b', kind: 'setPresentation', hiddenElementIds: ['r'] } });
+    await page.receive({ type: 'EditorCommand', command: { ...target, requestId: 'b', kind: 'setPresentation', leaseId: 'lease', documentRevision: 1, editSequence: 1, draftHash: hash, hiddenElementIds: ['r'] } });
     await vi.advanceTimersByTimeAsync(50);
     expect(rect.style.visibility).toBe('hidden');
     await page.receive({ type: 'EditorCommand', command: { ...target, requestId: 'c', kind: 'setData', data: { value: 5000 } } });

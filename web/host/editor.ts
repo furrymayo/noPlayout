@@ -30,7 +30,7 @@ const connection = new HostConnection<EditorDown, EditorUp>({ channel: session, 
   path: `/ws/editor/${encodeURIComponent(session)}`, parse: parseEditorMessage,
   onOpen() {
     page?.close();
-    page = new EditorPage({ send: (m) => connection.send(m), create: (p, identity) => loader.create(p, identity), now: () => performance.now() });
+    page = new EditorPage({ send: (m) => connection.send(m), create: (p, identity) => loader.create(p, identity), now: () => performance.now(), role: 'editor' });
     page.host.startBeats();
   },
   onMessage(message, roundTripMs) { void page?.receive(message, roundTripMs).catch(() => connection.send({ type: 'PageError', text: 'Editor action dispatch failed' })); },

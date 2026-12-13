@@ -1,7 +1,7 @@
 import type { EditorController } from '../designed/runtime-contract';
 import { EDITOR_HOOK, type EditorMount, type EditorObservation } from '../designed/editor-hook';
 import type { EditorCommand, EditorDown, EditorUp } from './editor-protocol';
-import type { LoadParams } from './protocol';
+import type { LoadParams, Role } from './protocol';
 import { HostRuntime, type CreatedGraphic, type InstanceIdentity } from './runtime';
 
 export interface EditorPageAdapters {
@@ -11,10 +11,14 @@ export interface EditorPageAdapters {
   create(params: LoadParams, identity: InstanceIdentity): Promise<CreatedGraphic>;
   /** Defaults to requestAnimationFrame; the result of a command is sent after this fires. */
   afterPaint?(callback: () => void): void;
+  /** The connection's role; editor commands are refused on anything but `editor` (default). */
+  role?: Role;
 }
 const key = (i: InstanceIdentity) => `${i.instanceId}/${i.generation}`;
 /** Observation sends are coalesced to this interval while editor playback runs; pause/seek send at once. */
 const OBSERVATION_INTERVAL_MS = 100;
+/** The newest presentation applied for a lease: (documentRevision, editSequence) of the draft it was issued against. */
+interface PresentationMark { documentRevision: number; editSequence: number; hiddenElementIds: readonly string[] }
 
 /**
  * The private editor page (ADR 0145 §11, ADR 0144 §10): the same HostRuntime, clock envelopes and
@@ -27,9 +31,12 @@ export class EditorPage {
   private readonly controllers = new Map<string, EditorController>();
   private readonly observations = new Map<string, EditorObservation>();
   private lastObservationSent = new Map<string, { at: number; observation: EditorObservation }>();
+  private readonly presentations = new Map<string, PresentationMark>();
   constructor(private readonly adapters: EditorPageAdapters) {
     this.host = new HostRuntime({ send: m => adapters.send(m), now: adapters.now, create: (p, identity) => adapters.create(p, identity) });
   }
+  /** The newest presentation applied for a lease, for tests and E's session actor diagnostics. */
+  presentation(leaseId: string): PresentationMark | undefined { const mark = this.presentations.get(leaseId); return mark && { ...mark, hiddenElementIds: [...mark.hiddenElementIds] }; }
   /** Loader seam: set the mount hook on the element the page constructed, before the host calls load. */
   prepare(graphic: HTMLElement, identity: InstanceIdentity | undefined): void {
     if (!identity) return;
@@ -44,13 +51,25 @@ export class EditorPage {
     this.command(message.command);
     return Promise.resolve();
   }
-  close(): void { this.host.close(); this.controllers.clear(); this.observations.clear(); }
+  close(): void { this.host.close(); this.controllers.clear(); this.observations.clear(); this.presentations.clear(); }
   private command(command: EditorCommand): void {
     const identity = { instanceId: command.instanceId, generation: command.generation }; const k = key(identity);
     const base = { type: 'EditorCommandResult' as const, requestId: command.requestId, ...identity };
+    // A role string is not authority, but a page that is not the editor page never applies editor controls (D4.2).
+    if ((this.adapters.role ?? 'editor') !== 'editor') {
+      this.adapters.send({ ...base, statusCode: 403, statusMessage: 'Editor commands are for the editor role only', painted: false }); return;
+    }
     const controller = this.controllers.get(k);
     if (!controller || !this.host.inspect(command.instanceId, command.generation)) {
       this.adapters.send({ ...base, statusCode: 404, statusMessage: 'Editor instance is not present', painted: false }); return;
+    }
+    if (command.kind === 'setPresentation') {
+      // Last wins per lease: a presentation issued against an older draft (documentRevision, editSequence)
+      // than one already applied for the lease is stale and changes nothing; equal is a later toggle on the same draft.
+      const mark = this.presentations.get(command.leaseId);
+      if (mark && (command.documentRevision < mark.documentRevision || (command.documentRevision === mark.documentRevision && command.editSequence < mark.editSequence))) {
+        this.adapters.send({ ...base, statusCode: 409, statusMessage: 'Stale presentation for this lease', painted: false }); return;
+      }
     }
     try {
       switch (command.kind) {
@@ -59,7 +78,10 @@ export class EditorPage {
         case 'pause': controller.pause(); break;
         case 'loop': controller.loop(command.enabled); break;
         case 'setData': controller.setData(command.data); break;
-        case 'setPresentation': controller.setPresentation({ hiddenElementIds: command.hiddenElementIds }); break;
+        case 'setPresentation':
+          controller.setPresentation({ hiddenElementIds: command.hiddenElementIds });
+          this.presentations.set(command.leaseId, { documentRevision: command.documentRevision, editSequence: command.editSequence, hiddenElementIds: [...command.hiddenElementIds] });
+          break;
       }
     } catch (cause) {
       // Reasons are the runtime's fixed validation strings: no data values, paths or stacks.
