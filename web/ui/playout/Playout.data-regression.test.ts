@@ -20,9 +20,9 @@ const manifest: OgrafManifest = { id: 'g', name: 'Graphic', stepCount: 1,
   customActions: [{ id: 'setClock', name: 'Set clock', schema: { type: 'object', properties: { clock: { type: 'string' } } } }],
 };
 const item = (id: string, takeId: number, channelId = '1') => ({ id, takeId, name: id, groupId: null,
-  graphic: { id: 'g', versionHash: 'h' }, data: { name: 'Home' }, target: { channelId, layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [] });
-const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [], items: [item('old', 1), item('new', 12, '2')], dataSources: [], takeIdKeys: [] };
-const snapshot = (): PlayoutSnapshot => ({ rev: 1, show: { id: 's', name: 'Show', revision: 1 }, selected: 'old',
+  graphic: { id: 'g', versionHash: 'h' }, data: { name: 'Home' }, target: { channelId, layer: 3 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [] });
+const doc: Show = { schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [], items: [item('old', 1), item('new', 12, '2')], dataSources: [], takeIdKeys: [] };
+const snapshot = (): PlayoutSnapshot => ({ rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'Show', revision: 1 }, selected: 'old',
   tally: [{ itemId: 'old', takeId: 1, name: 'old', onAir: [{ channel: '1', layer: 3 }], cued: [] }],
   channels: { '1': { renderer: 'active', onAir: [{ ...{ takeSeq: 1 }, layer: 3, instanceId: 'air', generation: 1, label: '1 old', graphicName: 'Graphic', itemId: 'old', takeId: 1, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }] }, '2': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

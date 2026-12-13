@@ -3,13 +3,25 @@
   // red for an error, neutral otherwise. An optional action button ("Show backup").
   import { shell as W } from '../wording/shell.ts';
   import { dismissToast, ui } from '../lib/ui.svelte.ts';
+  function placement(node: HTMLElement) {
+    const measure = () => {
+      const panel = document.querySelector('[data-testid="variables-panel"], [data-testid="variables-rail"]')?.getBoundingClientRect();
+      const transport = document.querySelector('[data-testid="transport"]')?.getBoundingClientRect();
+      node.style.right = `${panel ? window.innerWidth - panel.left + 16 : 16}px`;
+      node.style.bottom = `${transport ? window.innerHeight - transport.top + 16 : 16}px`;
+    };
+    const resize = new ResizeObserver(measure); resize.observe(document.body);
+    const changes = new MutationObserver(measure); changes.observe(document.body, { childList:true, subtree:true });
+    window.addEventListener('resize', measure); queueMicrotask(measure);
+    return { destroy() { resize.disconnect(); changes.disconnect(); window.removeEventListener('resize', measure); } };
+  }
 </script>
 
-<div class="toasts" aria-live="polite" data-testid="toasts">
+<div class="toasts" use:placement aria-live="polite" data-testid="toasts">
   {#each ui.toasts as t (t.id)}
     <div class="toast {t.tone}" role="status" data-testid="toast">
       <div class="text">
-        <div>{t.text}</div>
+        {#if t.headline}<b>{t.headline}</b><div class="line">{t.text.slice(t.headline.length).trimStart()}</div>{:else}<div>{t.text}</div>{/if}
         {#each t.lines ?? [] as line, i (i)}
           <div class="line">{line}</div>
         {/each}
@@ -31,7 +43,7 @@
     flex-direction: column;
     gap: var(--space-2);
     z-index: 40;
-    max-width: 520px;
+    max-width: min(520px, calc(100vw - 64px));
   }
   .toast {
     display: flex;

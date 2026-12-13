@@ -1,0 +1,149 @@
+[2m2026-12-11T17:36:22.658653Z[0m [32m INFO[0m [2mnoplayout_engine[0m[2m:[0m engine starting [3mversion[0m[2m=[0m"0.0.1" [3mdata[0m[2m=[0m<redacted>/data [3mlock[0m[2m=[0m<redacted>/data/engine.lock
+[2m2026-12-11T17:36:22.659258Z[0m [33m WARN[0m [2mnoplayout_core::token[0m[2m:[0m no launch token yet; creating one [3mpath[0m[2m=[0m<redacted>/data/engine.token
+[2m2026-12-11T17:36:22.671533Z[0m [32m INFO[0m [2mnoplayout_core::channels[0m[2m:[0m channel format [3mchannel[0m[2m=[0m1 [3mwidth[0m[2m=[0m1920 [3mheight[0m[2m=[0m1080 [3mrate[0m[2m=[0m"60000/1001"
+[2m2026-12-11T17:36:22.671690Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m timing profile: rt=tc-pacer (default) pin=1 (default) [3mkind[0m[2m=[0m"output process"
+[2m2026-12-11T17:36:22.672667Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"output process" [3mpid[0m[2m=[0m35684 [3mexe[0m[2m=[0m<redacted>/bin/noplayout-output
+noplayout-output: channel 1 connected
+noplayout-output: pacer thread policy variant tc-pacer -> time-constraint (computation 4170 us)[2m2026-12-11T17:36:22.777382Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"output process" [3mpid[0m[2m=[0m35684 [3mhello[0m[2m=[0mOutput(OutputHello { proto: 6, version: "0.0.1", pid: 35684, token: "<redacted>", epoch: Epoch { mono_ns: 158137857431416, utc_100ns: 17970105827771780 } })
+
+[2m2026-12-11T17:36:22.777474Z[0m [32m INFO[0m [2mnoplayout_core::outputs[0m[2m:[0m output configured [3mndi[0m[2m=[0mSome(("NOPLAYOUT S1 Main", FillAlpha, Unshaped))
+[2m2026-12-11T17:36:22.777491Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source connected [3mchannel[0m[2m=[0m"1" [3msource[0m[2m=[0mProgram
+[2m2026-12-11T17:36:22.777609Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m timing profile: rt=tc-pacer (default) pin=1 (default) [3mkind[0m[2m=[0m"renderer"
+[2m2026-12-11T17:36:22.778111Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35685 [3mexe[0m[2m=[0m<redacted>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+noplayout-output: NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0
+noplayout-output: NDI sender NOPLAYOUT S1 Main (FillAlpha) started
+noplayout-output: pacer 1 Hz: slots 61 held 0 skipped 0 stale 0 late max 0 us | selector phase 0.00 ms cut-off 0.00 ms before T_k, relocks 0 bursts 0 | policy time-constraint | displaced in-submit/waiting fill 0/0, key 0/0, fill-alpha 0/0 | paint margin min n/a this second, late paints 0 (lines suppressed 0)
+noplayout-output: pacer 1 Hz: slots 124 held 0 skipped 0 stale 0 late max 0 us | selector phase 0.00 ms cut-off 0.00 ms before T_k, relocks 0 bursts 0 | policy time-constraint | displaced in-submit/waiting fill 0/0, key 0/0, fill-alpha 0/0 | paint margin min n/a this second, late paints 0 (lines suppressed 0)
+noplayout-renderer: chromium switches: disable-background-networking, disable-component-update, disable-sync, disable-default-apps, disable-domain-reliability, metrics-recording-only, no-first-run, no-default-browser-check, optimization-guide-performance-class=8, disable-features=GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine (merged with: GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone)
+noplayout-renderer: channel 1 slot a up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100
+noplayout-renderer: compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on: run-all-compositor-stages-before-draw + disable-threaded-animation
+noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) on: 10500 us (reference 10500)
+noplayout-renderer: pump hint round-up (NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP) off (default off)
+[2m2026-12-11T17:36:25.121084Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source connected [3mchannel[0m[2m=[0m"1" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:25.121716Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35685 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 35685, token: "<redacted>" })
+[2m2026-12-11T17:36:25.132047Z[0m [32m INFO[0m [2mnoplayout_core::program[0m[2m:[0m begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+[2m2026-12-11T17:36:25.132162Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m program page configured [3mslot[0m[2m=[0m"a" [3mactive[0m[2m=[0mtrue [3minc[0m[2m=[0m1 [3mring[0m[2m=[0mnp10157d6a33-1-1
+[2m2026-12-11T17:36:25.132179Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m starting the standby renderer [3mslot[0m[2m=[0m"b"
+[2m2026-12-11T17:36:25.133115Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m timing profile: rt=tc-pacer (default) pin=1 (default) [3mkind[0m[2m=[0m"renderer"
+[2m2026-12-11T17:36:25.133834Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35695 [3mexe[0m[2m=[0m<redacted>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+noplayout-renderer: chromium switches: disable-background-networking, disable-component-update, disable-sync, disable-default-apps, disable-domain-reliability, metrics-recording-only, no-first-run, no-default-browser-check, optimization-guide-performance-class=8, disable-features=GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine (merged with: GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone)
+noplayout-output: reading ring np10157d6a33-1-1 (inc 1, mode A)
+noplayout-renderer: program page http://127.0.0.1:64280/host/renderer.html?channel=1&role=program mode A active (begin-frame lead 20854 us)
+noplayout-renderer: begin-frame thread policy variant tc-pacer -> elevated class
+noplayout-renderer: channel 1 slot b up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100
+noplayout-renderer: compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on: run-all-compositor-stages-before-draw + disable-threaded-animation
+noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) on: 10500 us (reference 10500)
+noplayout-renderer: pump hint round-up (NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP) off (default off)
+[2m2026-12-11T17:36:25.295150Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source connected [3mchannel[0m[2m=[0m"1" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:25.301612Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35695 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 35695, token: "<redacted>" })
+[2m2026-12-11T17:36:25.304919Z[0m [32m INFO[0m [2mnoplayout_core::program[0m[2m:[0m begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+[2m2026-12-11T17:36:25.304979Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m program page configured [3mslot[0m[2m=[0m"b" [3mactive[0m[2m=[0mfalse [3minc[0m[2m=[0m2 [3mring[0m[2m=[0mnp10157d6a33-1-2
+[2m2026-12-11T17:36:25.305213Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m NDI runtime [3mr[0m[2m=[0mFound { version: "NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0" }
+[2m2026-12-11T17:36:25.306667Z[0m [32m INFO[0m [2mnoplayout_core::channels[0m[2m:[0m channel format [3mchannel[0m[2m=[0m2 [3mwidth[0m[2m=[0m1920 [3mheight[0m[2m=[0m1080 [3mrate[0m[2m=[0m"60000/1001"
+[2m2026-12-11T17:36:25.306833Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m timing profile: rt=tc-pacer (default) pin=1 (default) [3mkind[0m[2m=[0m"output process"
+[2m2026-12-11T17:36:25.308281Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"output process" [3mpid[0m[2m=[0m35703 [3mexe[0m[2m=[0m<redacted>/bin/noplayout-output
+noplayout-output: channel 2 connected
+[2m2026-12-11T17:36:25.312237Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source connected [3mchannel[0m[2m=[0m"2" [3msource[0m[2m=[0mProgram
+noplayout-output: pacer thread policy variant tc-pacer -> time-constraint (computation 4170 us)
+[2m2026-12-11T17:36:25.313945Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"output process" [3mpid[0m[2m=[0m35703 [3mhello[0m[2m=[0mOutput(OutputHello { proto: 6, version: "0.0.1", pid: 35703, token: "<redacted>", epoch: Epoch { mono_ns: 158140390736250, utc_100ns: 17970105853104790 } })
+[2m2026-12-11T17:36:25.313974Z[0m [32m INFO[0m [2mnoplayout_core::outputs[0m[2m:[0m output configured [3mndi[0m[2m=[0mSome(("NOPLAYOUT S1 Video Board", FillAlpha, Unshaped))
+[2m2026-12-11T17:36:25.314144Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m timing profile: rt=tc-pacer (default) pin=1 (default) [3mkind[0m[2m=[0m"renderer"
+[2m2026-12-11T17:36:25.317419Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35704 [3mexe[0m[2m=[0m<redacted>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+noplayout-output: NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0
+noplayout-renderer: program page http://127.0.0.1:64280/host/renderer.html?channel=1&role=program mode A standby (begin-frame lead 20854 us)
+noplayout-renderer: begin-frame thread policy variant tc-pacer -> elevated class
+noplayout-renderer: chromium switches: disable-background-networking, disable-component-update, disable-sync, disable-default-apps, disable-domain-reliability, metrics-recording-only, no-first-run, no-default-browser-check, optimization-guide-performance-class=8, disable-features=GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine (merged with: GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone)
+noplayout-output: NDI sender NOPLAYOUT S1 Video Board (FillAlpha) started
+[2m2026-12-11T17:36:25.429992Z[0m [33m WARN[0m [2mnoplayout_core::http::rebind[0m[2m:[0m HTTP access token missing or wrong [3msource[0m[2m=[0m127.0.0.1
+[2m2026-12-11T17:36:25.430113Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer event [3mrole[0m[2m=[0m"active" [3mother[0m[2m=[0mPageLoaded { http_status: 200 }
+[2m2026-12-11T17:36:25.495831Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer event [3mrole[0m[2m=[0m"standby" [3mother[0m[2m=[0mPageLoaded { http_status: 200 }
+[2m2026-12-11T17:36:25.501731Z[0m [33m WARN[0m [2mnoplayout_core::http::rebind[0m[2m:[0m HTTP access token missing or wrong [3msource[0m[2m=[0m127.0.0.1
+noplayout-renderer: channel 2 slot a up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100
+noplayout-renderer: compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on: run-all-compositor-stages-before-draw + disable-threaded-animation
+noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) on: 10500 us (reference 10500)
+noplayout-renderer: pump hint round-up (NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP) off (default off)
+[2m2026-12-11T17:36:25.571683Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35704 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 35704, token: "<redacted>" })
+[2m2026-12-11T17:36:25.576350Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source connected [3mchannel[0m[2m=[0m"2" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:25.579088Z[0m [32m INFO[0m [2mnoplayout_core::program[0m[2m:[0m begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+[2m2026-12-11T17:36:25.580003Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m program page configured [3mslot[0m[2m=[0m"a" [3mactive[0m[2m=[0mtrue [3minc[0m[2m=[0m1 [3mring[0m[2m=[0mnp10157d6a33-2-1
+[2m2026-12-11T17:36:25.580020Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m starting the standby renderer [3mslot[0m[2m=[0m"b"
+[2m2026-12-11T17:36:25.580404Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m timing profile: rt=tc-pacer (default) pin=1 (default) [3mkind[0m[2m=[0m"renderer"
+[2m2026-12-11T17:36:25.582253Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m launched [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35712 [3mexe[0m[2m=[0m<redacted>/bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer
+noplayout-output: reading ring np10157d6a33-2-1 (inc 1, mode A)
+noplayout-renderer: program page http://127.0.0.1:64280/host/renderer.html?channel=2&role=program mode A active (begin-frame lead 20854 us)
+noplayout-renderer: begin-frame thread policy variant tc-pacer -> elevated class
+noplayout-renderer: chromium switches: disable-background-networking, disable-component-update, disable-sync, disable-default-apps, disable-domain-reliability, metrics-recording-only, no-first-run, no-default-browser-check, optimization-guide-performance-class=8, disable-features=GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone,OptimizationGuideModelExecution,OptimizationHints,MediaRouter,SegmentationPlatform,SegmentationPlatformUkmEngine (merged with: GlicActorUi,AutofillActorMode,LensOverlay,KillOnInvalidNavigationHeaders,MacAppCodeSignClone)
+[2m2026-12-11T17:36:25.729584Z[0m [33m WARN[0m [2mnoplayout_core::http::rebind[0m[2m:[0m HTTP access token missing or wrong [3msource[0m[2m=[0m127.0.0.1
+noplayout-renderer: channel 2 slot b up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100
+noplayout-renderer: compositor pin (NOPLAYOUT_CEF_PIN_FRAMES) on: run-all-compositor-stages-before-draw + disable-threaded-animation
+noplayout-renderer: pump guard (NOPLAYOUT_CEF_PUMP_GUARD_US) on: 10500 us (reference 10500)
+noplayout-renderer: pump hint round-up (NOPLAYOUT_CEF_PUMP_HINT_ROUND_UP) off (default off)
+[2m2026-12-11T17:36:25.804090Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m hello [3mkind[0m[2m=[0m"renderer" [3mpid[0m[2m=[0m35712 [3mhello[0m[2m=[0mRenderer(RendererHello { proto: 6, renderer_version: "0.0.1", cef_version: "156.0.31", chromium_version: "156.0.8078.100", pid: 35712, token: "<redacted>" })
+[2m2026-12-11T17:36:25.805408Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source connected [3mchannel[0m[2m=[0m"2" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:25.807292Z[0m [32m INFO[0m [2mnoplayout_core::program[0m[2m:[0m begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+[2m2026-12-11T17:36:25.808889Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m program page configured [3mslot[0m[2m=[0m"b" [3mactive[0m[2m=[0mfalse [3minc[0m[2m=[0m2 [3mring[0m[2m=[0mnp10157d6a33-2-2
+[2m2026-12-11T17:36:25.808991Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer event [3mrole[0m[2m=[0m"active" [3mother[0m[2m=[0mPageLoaded { http_status: 200 }
+[2m2026-12-11T17:36:25.809008Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m NDI runtime [3mr[0m[2m=[0mFound { version: "NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0" }
+noplayout-renderer: program page http://127.0.0.1:64280/host/renderer.html?channel=2&role=program mode A standby (begin-frame lead 20854 us)
+noplayout-renderer: begin-frame thread policy variant tc-pacer -> elevated class
+noplayout-engine: listening on http://127.0.0.1:64279
+[2m2026-12-11T17:36:25.849427Z[0m [32m INFO[0m [2mnoplayout_engine[0m[2m:[0m settings startup complete [3mloaded_from[0m[2m=[0mSettings [3mrejected[0m[2m=[0m0 [3mnewer_version_held[0m[2m=[0mfalse
+[2m2026-12-11T17:36:25.942385Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer event [3mrole[0m[2m=[0m"standby" [3mother[0m[2m=[0mPageLoaded { http_status: 200 }
+noplayout-output: pacer 1 Hz: slots 190 held 0 skipped 0 stale 0 late max 0 us | selector unlocked cut-off 1.00 ms before T_k, relocks 0 bursts 0 | policy time-constraint | displaced in-submit/waiting fill 0/0, key 0/0, fill-alpha 0/0 | paint margin min 0.79 ms this second, late paints 0 (lines suppressed 0)
+noplayout-output: late paint: slot 192 held x1 (cut-off 1.00 ms before T_k); next paint seq 2 published +15.83 ms after that cut-off, aired at slot 193 seq 2, 0 superseded
+[2m2026-12-11T17:36:26.030902Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import started
+[2m2026-12-11T17:36:26.051152Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import finished [3mname[0m[2m=[0mBasketball – Lower Third [3mid[0m[2m=[0m"01a2662d-79bc-71ca-be31-a169639b9453" [3mbytes[0m[2m=[0m630921 [3mms[0m[2m=[0m20
+noplayout-output: late paint: slot 194 held x6 (cut-off 1.00 ms before T_k); next paint seq 3 published +98.65 ms after that cut-off, aired at slot 200 seq 3, 0 superseded
+[2m2026-12-11T17:36:26.129523Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import started
+[2m2026-12-11T17:36:26.143018Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import finished [3mname[0m[2m=[0mBasketball – Matchup / Starting Lineups [3mid[0m[2m=[0m"01a2662d-7a19-7531-9757-f308904721ce" [3mbytes[0m[2m=[0m1081287 [3mms[0m[2m=[0m13
+[2m2026-12-11T17:36:26.213878Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import started
+[2m2026-12-11T17:36:26.228534Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import finished [3mname[0m[2m=[0mBasketball – Scorebug [3mid[0m[2m=[0m"01a2662d-7a6e-72b4-8b68-346593671dfb" [3mbytes[0m[2m=[0m625670 [3mms[0m[2m=[0m14
+noplayout-output: late paint: slot 201 held x6 (cut-off 1.00 ms before T_k); next paint seq 4 published +98.38 ms after that cut-off, aired at slot 207 seq 4, 0 superseded
+[2m2026-12-11T17:36:26.326137Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import started
+[2m2026-12-11T17:36:26.343076Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import finished [3mname[0m[2m=[0mBasketball – Sponsor Bug [3mid[0m[2m=[0m"01a2662d-7adf-75bf-9dd8-c37b6d38c800" [3mbytes[0m[2m=[0m611328 [3mms[0m[2m=[0m16
+noplayout-output: late paint: slot 208 held x6 (cut-off 1.00 ms before T_k); next paint seq 5 published +85.69 ms after that cut-off, aired at slot 214 seq 5, 0 superseded
+noplayout-output: late paint: slot 58 held x5 (cut-off 1.00 ms before T_k); next paint seq 2 published +82.23 ms after that cut-off, aired at slot 63 seq 2, 0 superseded
+noplayout-output: pacer 1 Hz: slots 64 held 7 skipped 0 stale 0 late max 0 us | selector unlocked cut-off 1.00 ms before T_k, relocks 0 bursts 0 | policy time-constraint | displaced in-submit/waiting fill 0/0, key 0/0, fill-alpha 0/0 | paint margin min 1.09 ms this second, late paints 1 (lines suppressed 0)
+[2m2026-12-11T17:36:26.432327Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import started
+[2m2026-12-11T17:36:26.445946Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import finished [3mname[0m[2m=[0mBasketball – Player Stat Card [3mid[0m[2m=[0m"01a2662d-7b47-7642-b8d0-06b33aae785b" [3mbytes[0m[2m=[0m639165 [3mms[0m[2m=[0m13
+noplayout-output: late paint: slot 215 held x5 (cut-off 1.00 ms before T_k); next paint seq 6 published +69.11 ms after that cut-off, aired at slot 220 seq 6, 0 superseded
+noplayout-output: late paint: slot 64 held x6 (cut-off 1.00 ms before T_k); next paint seq 3 published +98.44 ms after that cut-off, aired at slot 70 seq 3, 0 superseded
+[2m2026-12-11T17:36:26.545732Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import started
+noplayout-output: late paint: slot 221 held x5 (cut-off 1.00 ms before T_k); next paint seq 7 published +69.59 ms after that cut-off, aired at slot 226 seq 7, 0 superseded
+[2m2026-12-11T17:36:26.562484Z[0m [32m INFO[0m [2mnoplayout_core::http::api_v1[0m[2m:[0m import finished [3mname[0m[2m=[0mBasketball – Score Ticker [3mid[0m[2m=[0m"01a2662d-7bbc-7449-bebe-4c4ca967fac9" [3mbytes[0m[2m=[0m607435 [3mms[0m[2m=[0m16
+noplayout-output: late paint: slot 71 held x6 (cut-off 1.00 ms before T_k); next paint seq 4 published +84.11 ms after that cut-off, aired at slot 77 seq 4, 0 superseded
+noplayout-output: late paint: slot 227 held x5 (cut-off 1.00 ms before T_k); next paint seq 8 published +82.09 ms after that cut-off, aired at slot 232 seq 8, 0 superseded
+noplayout-output: late paint: slot 78 held x5 (cut-off 1.00 ms before T_k); next paint seq 5 published +67.74 ms after that cut-off, aired at slot 83 seq 5, 0 superseded
+noplayout-output: late paint: slot 233 held x6 (cut-off 1.00 ms before T_k); next paint seq 9 published +98.28 ms after that cut-off, aired at slot 239 seq 9, 0 superseded
+[2m2026-12-11T17:36:26.788309Z[0m [32m INFO[0m [2mnoplayout_engine[0m[2m:[0m stopping: SIGTERM
+noplayout-output: late paint: slot 84 held x5 (cut-off 1.00 ms before T_k); next paint seq 6 published +81.25 ms after that cut-off, aired at slot 89 seq 6, 0 superseded
+noplayout-output: late paint: slot 90 held x5 (cut-off 1.00 ms before T_k); next paint seq 7 published +81.86 ms after that cut-off, aired at slot 95 seq 7, 0 superseded
+noplayout-renderer: stopped
+[2m2026-12-11T17:36:26.902366Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source disconnected: control socket I/O: early eof [3mchannel[0m[2m=[0m"1" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:26.903194Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m exited [3mkind[0m[2m=[0m"renderer" [3mstatus[0m[2m=[0mexit status: 0
+[2m2026-12-11T17:36:26.903266Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer stopped [3mslot[0m[2m=[0m"a" [3mstatus[0m[2m=[0mexit status: 0
+noplayout-renderer: stopped
+[2m2026-12-11T17:36:27.008421Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source disconnected: control socket I/O: early eof [3mchannel[0m[2m=[0m"1" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:27.008904Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m exited [3mkind[0m[2m=[0m"renderer" [3mstatus[0m[2m=[0mexit status: 0
+[2m2026-12-11T17:36:27.008934Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer stopped [3mslot[0m[2m=[0m"b" [3mstatus[0m[2m=[0mexit status: 0
+noplayout-output: channel 1 shutting down
+noplayout-output: late paint: slot 96 held x6 (cut-off 1.00 ms before T_k); next paint seq 8 published +98.03 ms after that cut-off, aired at slot 102 seq 8, 0 superseded
+noplayout-output: pacer 1 Hz: slots 253 held 55 skipped 0 stale 0 late max 0 us | selector unlocked cut-off 1.00 ms before T_k, relocks 0 bursts 0 | policy time-constraint | displaced in-submit/waiting fill 0/0, key 0/0, fill-alpha 0/0 | paint margin min 0.85 ms this second, late paints 8 (lines suppressed 0)
+[2m2026-12-11T17:36:27.112097Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source disconnected: control socket I/O: early eof [3mchannel[0m[2m=[0m"1" [3msource[0m[2m=[0mProgram
+noplayout-output: late paint: slot 103 held x5 (cut-off 1.00 ms before T_k); next paint seq 9 published +81.53 ms after that cut-off, aired at slot 108 seq 9, 0 superseded
+[2m2026-12-11T17:36:27.112313Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m exited [3mkind[0m[2m=[0m"output process" [3mstatus[0m[2m=[0mexit status: 0
+[2m2026-12-11T17:36:27.112362Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m output stopped [3mstatus[0m[2m=[0mexit status: 0
+noplayout-renderer: stopped
+[2m2026-12-11T17:36:27.217460Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source disconnected: control socket I/O: early eof [3mchannel[0m[2m=[0m"2" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:27.218009Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m exited [3mkind[0m[2m=[0m"renderer" [3mstatus[0m[2m=[0mexit status: 0
+[2m2026-12-11T17:36:27.218036Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer stopped [3mslot[0m[2m=[0m"a" [3mstatus[0m[2m=[0mexit status: 0
+noplayout-renderer: stopped
+[2m2026-12-11T17:36:27.322450Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source disconnected: control socket I/O: early eof [3mchannel[0m[2m=[0m"2" [3msource[0m[2m=[0mPreview
+[2m2026-12-11T17:36:27.323039Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m exited [3mkind[0m[2m=[0m"renderer" [3mstatus[0m[2m=[0mexit status: 0
+[2m2026-12-11T17:36:27.323074Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m renderer stopped [3mslot[0m[2m=[0m"b" [3mstatus[0m[2m=[0mexit status: 0
+noplayout-output: channel 2 shutting down
+[2m2026-12-11T17:36:27.425726Z[0m [32m INFO[0m [2mnoplayout_core::monitor[0m[2m:[0m monitor source disconnected: control socket I/O: early eof [3mchannel[0m[2m=[0m"2" [3msource[0m[2m=[0mProgram
+[2m2026-12-11T17:36:27.425819Z[0m [32m INFO[0m [2mnoplayout_core::children[0m[2m:[0m exited [3mkind[0m[2m=[0m"output process" [3mstatus[0m[2m=[0mexit status: 0
+[2m2026-12-11T17:36:27.425842Z[0m [32m INFO[0m [2mnoplayout_core::supervisor[0m[2m:[0m output stopped [3mstatus[0m[2m=[0mexit status: 0
+[2m2026-12-11T17:36:29.427687Z[0m [33m WARN[0m [2mnoplayout_engine[0m[2m:[0m the on-air journal writer did not finish within 2 s
+[2m2026-12-11T17:36:29.428601Z[0m [32m INFO[0m [2mnoplayout_engine[0m[2m:[0m engine stopped

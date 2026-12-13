@@ -84,21 +84,28 @@ impl HttpRig {
 
     /// Two channels; the real library with four Basketball graphics imported.
     pub async fn with_library() -> Self {
-        let dir = temp_dir("http-lib");
-        let library = Library::open(dir.join("library")).unwrap();
-        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/basketball-ograf-package");
-        for g in [
+        Self::with_library_graphics(&[
             "bball-scorebug",
             "bball-lower-third",
             "bball-matchup",
             "bball-ticker",
-        ] {
+        ])
+        .await
+    }
+
+    /// Two channels; import exactly the caller's Basketball fixture graphics.
+    pub async fn with_library_graphics(graphics: &[&str]) -> Self {
+        let dir = temp_dir("http-lib");
+        let library = Library::open(dir.join("library")).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/basketball-ograf-package");
+        for g in graphics {
             library.import_folder(&fixtures.join(g)).unwrap();
         }
+        let time = crate::time::TimeSource::new();
         let bus = crate::hostbus::HostBus::start_with_library(
             &["1", "2"],
-            crate::time::TimeSource::new(),
+            time.clone(),
             None,
             None,
             Some(library.clone()),
@@ -110,6 +117,7 @@ impl HttpRig {
         let gate = Arc::new(FakeGate::for_bus(bus.clone()));
         let health = crate::health::HealthState::new();
         let handle = Playout::start(Config {
+            time,
             data: dir.clone(),
             fs: Arc::new(crate::settings::fs::RealFs),
             bus: bus.clone(),

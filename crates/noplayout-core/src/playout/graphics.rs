@@ -25,6 +25,8 @@ pub struct ResolvedGraphic {
     /// OGraf `stepCount`: `-1` means unbounded; absent reads as 1 (the host runtime's rule).
     pub step_count: i64,
     pub actions: Vec<ActionSpec>,
+    /// Cached top-level schema facts, including non-linkable properties (ADR 0174).
+    pub fields: super::effective::FieldMap,
 }
 
 impl ResolvedGraphic {
@@ -42,6 +44,7 @@ impl ResolvedGraphic {
             name: manifest["name"].as_str().unwrap_or(id).to_owned(),
             manifest_url: manifest_url.to_owned(),
             step_count: manifest["stepCount"].as_i64().unwrap_or(1),
+            fields: super::effective::fields_from_schema(&manifest["schema"]),
             actions: manifest["customActions"]
                 .as_array()
                 .map(|actions| {

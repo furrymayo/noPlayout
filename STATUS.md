@@ -2,7 +2,47 @@
 
 **Milestone:** M4 (in progress, card t_d0d66944, branch `m4/playout`). M1 and M2 are merged (PR #2, #7). Plan approved 2026-11-26 (D-016); macOS arm64 first (D-017).
 
+## Next (D-060, 2026-12-08; D-062, 2026-12-09)
+
+Build order is now M5 A0 (contract freeze) → **M4.5-S1 Show variables and linked fields** → the rest of M5 → M6-Mac
+(first air); M5 and M6-Mac slip by S1. S1 fixes the score and clock that only worked on air and reset at OUT → TAKE
+(D-059). OES (S2), file sources (S3) and the rest of Data sources (S4) stay after first air, M3 and M3-R (D-062).
+Plan of record: PLAN.md §7 "M4.5-S1" and "M4.5 (the rest)"; ADR numbers 0171–0180 are reserved for S1 (0171–0174
+expected) and land with its PR.
+
+**D-062 (2026-12-09):** after M3 comes **M3-R, a tablet remote page** (status/tally, touch TAKE/NEXT/OUT by Take ID,
+Show-variable buttons, program monitor only), then S2–S4. Planned only, nothing built: PLAN.md §7 "M3-R". Franky's
+size: medium-large (about 4–5 cards incl. review). Before it is built: Usopp's mockups (his questions on t_093443df,
+parked until the slice is scheduled) and an ADR package with Caleb's OK on the LAN program monitor (reverses review
+probe D); ADR numbers 0190–0195 reserved. Until then the touch remote is Companion's Web Buttons page with the S1
+re-pointed buttons.
+
 ## M4 (in progress)
+
+**M4.5 S1, show variables (D-059/D-060, UI rev 5 per D-061; integration t_4df387d1, branch `s1/variables`, draft
+PR #21, not merged).** Shipped on the branch: show variables (Number, Text, Yes/No, Clock) in show schema v2 with
+migration and refusal of newer files (ADR 0171); the remote-name variable API and events (ADR 0172); clocks on the
+engine server clock with round-up countdown display, exact stop at 0, followers and restart carry-on (ADR 0173);
+item fields static or linked through one effective-data builder, one shared 50 ms per-item gate, typing in a linked
+field sets the variable, undoable link/unlink/hidden-action edits, delete bakes values into links, and K-path/cold
+restore re-push current linked data with no journal/checkpoint/threshold change (ADR 0174); a refused link never
+changes what is on air (Updates omit the key; the next TAKE or cue loads the typed value) and Health says which value
+is on air; the S1 UI: Data sources → Show variables, the paged Variables panel, ⇄ linking, hidden own actions, the
+Remote control Show variables table (ADR 0175); the Basketball S1 preset. Usopp's wording (4) and visual (5)
+blockers are fixed on the branch, re-check pending. Review B1 adds the undoable `resetData` edit: item Reset
+replaces typed defaults (including linked fallbacks) without writing show variables, links or hidden actions.
+
+Verified locally: fmt, clippy macOS + Windows target, core/datasource tests, web check/test/build, kit python tests;
+a real-engine + WebKit e2e of spec §7 rows 1–7 (`scripts/s1-e2e.sh`) passed ×3. Kit `RUN-S1-ROWS.command` (rows
+1/3/4/5 on real CEF + NDI) and `RUN-S1-D038-CLOCK.command` (10-minute 1080p59.94 D-038 row with a linked Game clock
+under a minute at about 10 Hz; the S1 show is opened before the oracle goes on air because show switching is refused
+while anything is on air) are wiring-proven only.
+
+Open limits: M2-mini acceptance (rows above, noComms running per D-053, judged against the M4 baseline) and the
+independent cold review are owed. Not in S1 by design (UI.md §0.8): MANUAL / Back to live, data feeds, remote-name
+editing and drag reorder. Cued previews get no live pushes (TAKE refreshes them). Native Windows/Linux runtime is
+unproven. Formatted-clock pushes grow the on-air journal (about 3,500 Updates for a two-half game clock, under the
+50,000 warning; no compaction).
 
 **M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
 are integrated with main's timing/harness resolutions retained. The shared keyboard/click
@@ -26,6 +66,7 @@ no threshold change. Downgrading
 below **6bb4918** after a format change drops crash-restore; keep the journal. Known
 free-port flake sources remain in sibling RossTalk listener/settings tests and the
 `settings/listener_tests.rs` / `channels_settings_tests.rs` helpers (I5 review finding 4).
+`TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the
 keyboard checkpoint PNGs and NDI pictures is still owed. The historical persistent api-5 C1

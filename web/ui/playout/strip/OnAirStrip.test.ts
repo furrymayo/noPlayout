@@ -47,6 +47,7 @@ function seed(opts: { health?: ChannelHealthView[]; onAir?: OnAirEntry[]; render
   } as never;
   store.playout = {
     rev: 1,
+    serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [],
     show: { id: 's', name: 'Show', revision: 1 },
     selected: 'item-10',
     tally: [],
@@ -58,15 +59,15 @@ function seed(opts: { health?: ChannelHealthView[]; onAir?: OnAirEntry[]; render
     autosave: { state: 'saved' },
   };
   store.document = {
-    schemaVersion: 1,
+    schemaVersion: 2, variables: [],
     id: 's',
     name: 'Show',
     groups: [],
     dataSources: [],
     takeIdKeys: [],
     items: [
-      { id: 'item-10', takeId: 10, name: 'Scorebug', groupId: null, graphic: { id: 'g1', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: ['startClock', 'setClock'] },
-      { id: 'item-14', takeId: 14, name: 'Ticker', groupId: null, graphic: { id: 'g2', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 5 }, liveUpdate: true, mappings: [], pinnedActions: [] },
+      { id: 'item-10', takeId: 10, name: 'Scorebug', groupId: null, graphic: { id: 'g1', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: ['startClock', 'setClock'], links: {}, hiddenActions: [] },
+      { id: 'item-14', takeId: 14, name: 'Ticker', groupId: null, graphic: { id: 'g2', versionHash: 'h' }, data: {}, target: { channelId: '1', layer: 5 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [] },
     ],
   } as Show;
   manifests.g1 = {

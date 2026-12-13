@@ -11,6 +11,7 @@
 //! snapshot), `restore` (the cold-start offer), `actor` (the state machine).
 
 mod actor;
+mod effective;
 mod error;
 mod events;
 mod files;
@@ -19,6 +20,10 @@ mod restore;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use actor::variables::{
+    UnlinkedField, VariableAdded, VariableChanged, VariableDeleted, VariableView, VariableViewData,
+    VariablesEvent, VariablesResponse,
+};
 pub use actor::{
     AUTOSAVE_DEBOUNCE, AUTOSAVE_RETRY, ActionOutcome, AdvanceOutcome, ClearOutcome, CueOutcome,
     Expect, JOURNAL_WARN_ENTRIES, KeyOutcome, LIVE_UPDATE_DEBOUNCE, OUT_DISPOSE_FALLBACK,
@@ -84,6 +89,8 @@ impl From<&crate::settings::Ui> for PlayoutOptions {
 pub struct Config {
     /// The engine's data directory (`shows/`, `app-state.json` live under it).
     pub data: PathBuf,
+    /// The engine's shared time source, also used by the host bus (ADR 0047).
+    pub time: crate::time::TimeSource,
     pub fs: Arc<dyn SettingsFs>,
     pub bus: HostBus,
     pub gate: Arc<dyn ChannelGate>,
