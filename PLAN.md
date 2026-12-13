@@ -208,7 +208,8 @@ its current role from the last `Role{active|standby}` message. Threads:
 CEF settings: `windowless_rendering_enabled = 1`; browser `background_color = 0x00000000` (fully transparent: CEF allows only
 0x00 or 0xFF alpha); program browser `external_begin_frame_enabled = 1` in mode A, otherwise `windowless_frame_rate =
 ceil(fps)` when active and `10` when standby (`set_windowless_frame_rate` switches it at promotion); preview browser (standby
-slot only) `windowless_frame_rate = 30`; `shared_texture_enabled = 0` (CPU `on_paint`, E-005); `root_cache_path` = absolute
+slot only) `windowless_frame_rate = 10` (D-056 option A, ADR 0124 amendment 2026-12-13; hidden with `was_hidden` while no
+preview monitor client is connected); `shared_texture_enabled = 0` (CPU `on_paint`, E-005); `root_cache_path` = absolute
 per-channel, **per-slot** dir (CEF's process-singleton lock forbids sharing); audio muted (`set_audio_muted`; audio is a v1
 non-goal). `on_render_process_terminated` → `Event::PageTerminated` to the engine at once (failure kind K2, §2.13);
 `on_console_message` → forwarded and counted (conformance tests assert zero errors).
@@ -1228,7 +1229,7 @@ Renovate (or Dependabot) proposes bumps weekly; `cef` bumps are their own PR, wh
 
 | Link | Transport | Encoding | Direction / content | Rate |
 |---|---|---|---|---|
-| app ↔ engine | HTTP/1.1 + WebSocket, 127.0.0.1 | JSON | REST calls; `/ws/events`; monitor JPEGs over `/ws/monitor/<ch>/<program\|preview>` (binary) | events as they happen; monitors ≈15 fps |
+| app ↔ engine | HTTP/1.1 + WebSocket, 127.0.0.1 | JSON | REST calls; `/ws/events`; monitor JPEGs over `/ws/monitor/<ch>/<program\|preview>` (binary) | events as they happen; program monitor ≈15 fps, preview ≈10 fps and paused with no client (D-056 option A) |
 | engine ↔ output process **control** | `interprocess` local socket (named pipe / UDS), one per channel | `u32` LE length + postcard, max 1 MiB, versioned | down: `Configure`, `Activate{inc}`, `TestPattern`, `Shutdown`, `Ping`; up: `Hello{epoch}`, `Pong`, `Health`, `Event`, `MonitorFrame` (program) | heartbeat 100 ms; health 1 Hz |
 | engine ↔ renderer **control** | local socket, one per renderer (two per channel) | same | down: `Configure`, `Role{active\|standby}`, `Reload`, `Shutdown`, `Ping`; up: `Hello`, `Pong{ui_latency_us}`, `Health`, `Event`, `MonitorFrame` (preview, standby only) | heartbeat 100 ms; health 1 Hz |
 | renderer → output process **paints** | shared-memory paint ring per renderer (E-042; iceoryx2, S8) | raw BGRA + `PaintHeader{inc, paint_seq, painted_at_mono_ns, w, h, stride}` | full-rate paints (active), every 6th slot (standby) | up to 497 MB/s per 1080p59.94 channel, no extra copy (§2.4) |
@@ -1518,7 +1519,7 @@ the M6 soak run on other machines (R9).
 | R11 | *(superseded by D-013)* OES test data | — | — | D-013: the corpus is ported from `unc-virtual-score-server`; no recording gate. STATUS.md carries D-013's stated limitation. |
 | R12 | *(superseded by D-012/D-014)* Basketball package | — | — | Supplied, public, Apache-2.0 with OFL fonts; committed under `fixtures/` in M0. |
 | R13 | Hosted CI runners can't run CEF OSR (no GPU, session) on a lane | conformance/pixel jobs crash on that lane after software-GL flags (`--disable-gpu`, SwiftShader) | M1 CI | That lane builds + unit-tests only, and **every milestone** on that platform needs a local `cargo xtask preflight` evidence file at the milestone commit (§8.2). It is never a permanent skip with no replacement run. Linux (Xvfb) and macOS arm64 must run them in CI. |
-| R14 | Two renderers + preview × 4 channels exhaust CPU/GPU/RAM | 4 × 1080p59.94 with standbys and previews misses the oracle row on reference hardware | M6 4-channel run | Previews drop to 15 fps or pause when no monitor is watching; standby paint rate drops from 1/6 to 1/12; Health shows the cost. If still failing: Q1 (standby per channel). "Up to 4 channels" stays. |
+| R14 | Two renderers + preview × 4 channels exhaust CPU/GPU/RAM | 4 × 1080p59.94 with standbys and previews misses the oracle row on reference hardware | M6 4-channel run | Previews drop to 15 fps or pause when no monitor is watching (shipped 2026-12-13, D-056 option A, ADR 0124 amendment: 10 fps cap, paused while no preview client is connected); standby paint rate drops from 1/6 to 1/12; Health shows the cost. If still failing: Q1 (standby per channel). "Up to 4 channels" stays. |
 | R15 | Receivers disagree on NDI alpha (vMix premultiplied option, TriCaster switch, DistroAV) | a supported receiver shows dark or bright edges with the default | M2 interop matrix (NDI Studio Monitor, OBS+DistroAV, vMix if available) | Per-mode fill-type default + hint text; documented receiver settings. |
 | R16 | OS grabs Ctrl+Space (macOS input sources, Linux IBus/fcitx) | the typing-safe TAKE alternate never reaches the app | Settings → Hotkeys "Test" box (truth), plus macOS `com.apple.symbolichotkeys` keys 60/61 and a Linux IBus/fcitx process check for the warning line | User remaps; warning shown (answers Usopp's question: the Test box detects it on every OS, the warning can be predicted on macOS and Linux only). |
 | R17 | Single engine process is a single point of failure for all channels | supervised engine restart → first restored NDI frame > 5 s | M6 crash test | Keep the engine small and panic-free (`panic = "abort"` is not used; per-task `catch_unwind` around plug-in decoders); restart budget measured. |

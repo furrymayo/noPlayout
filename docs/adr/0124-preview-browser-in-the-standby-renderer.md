@@ -220,3 +220,112 @@ ring, NDI send, the active renderer's begin-frame and paint rate, ADR 0106 guard
   restore the D-056 > 8 GiB rule. Unknown RAM now also means off (logged once).
 - Evidence: Windows CI on the same code, previews off 0 FAIL vs 8 and 11 at the old default
   (K4 "UI thread stalled", late paints held x4-x6). Timing/thresholds unchanged.
+
+## Amendment to §1 and §3 (2026-12-13, D-056 option A)
+
+Decided by franky (card t_a9efcb44, decisions 1–5 below are his and recorded as given), built by
+the card's worker. The preview is made cheap: it pauses while nobody watches it and runs at about
+10 fps when someone does. **Nothing on the timing path changes**: the pacer, paint selection, the
+ring, NDI send, the active renderer's begin-frame and paint rate, the standby program browser's
+rate, the ADR 0106 guard, the ADR 0107 lead, pump/hint logic and every threshold stay as they
+are; `cef_host.rs` is untouched. **The D-058 default stays**: `preview_policy::preview_default`
+and the General switch are unchanged, automatic still means off. Whether previews go back on by
+default is Caleb's call after the mini evidence (`RUN-SHOW-API-PREVIEWS.command`, below).
+
+1. **Cap (amends §1).** `PREVIEW_FRAME_RATE` 30 → **10** (`windowless_frame_rate: 10`): CEF's OSR
+   timer drives the preview page's compositor and rAF at 10 fps. Graphics are time-based and the
+   standby program page already runs at 10 fps. `PREVIEW_MIN_INTERVAL` stays 66 ms: with
+   10 paints/s every timer paint passes it and it only drops out-of-band extra paints (a resize,
+   the repaint on resume), so the preview monitor runs at ≈ 10 fps (PLAN §4.1 says so now).
+2. **Viewer count in the relay (one home).** `Hub` keeps a per-channel `watch::Sender<usize>`:
+   the number of connected `/ws/monitor/<ch>/preview` clients. `serve_ws` holds an RAII guard for
+   the whole life of a preview client, so every exit path (close, error, abrupt drop, task
+   cancel) uncounts it; program clients are not counted; an unknown channel is refused before
+   counting. `Hub::preview_viewers(channel)` and `Hub::subscribe_preview_viewers(channel)` read
+   it. "The UI reports the preview hidden" means the client closes its socket, which the UI
+   already does (`whileVisible`: one preview socket while the tile is mounted, on the active
+   channel tab, document visible); there is no new client message and no UI change.
+   `Hub::clear_preview_frame(channel)` empties the preview cell and keeps the state, and the
+   relay sequence is now a per-source counter (not derived from the cell), so a client that saw
+   the frame before a clear never mistakes the first frame after it for one already sent.
+3. **Protocol 7 (amends §4).** `Down::PreviewVisible { visible: bool }` is appended (last
+   variant). An older renderer cannot decode it, so for the same reason as §4 `PROTO_VERSION` is
+   **7** and a mixed install fails at `Hello`. Not answered. The output process ignores it as a
+   renderer-only message.
+4. **Renderer.** It keeps `preview_visible` (initially `true`, fail-visible: if the engine never
+   says, the preview behaves as before). On `PreviewVisible{v}` it stores it and, if a preview
+   browser is open, calls `Preview::set_visible(v)` and logs one stderr line (`preview paused (no
+   viewer)` / `preview resumed (viewer)`); with no browser open only the value is stored, and
+   `OpenPreview` applies a stored `false` right after the browser is created. `set_visible`
+   sets a `paused` flag in `PreviewShared` (`wants()` is false while it is set, so a paint racing
+   the hide is not copied, and the monitor thread drops a slot taken while paused, as for
+   `closing`) and calls `host.was_hidden(1 | 0)`: CEF stops compositing a hidden off-screen
+   browser altogether. The 1 Hz `preview stats` line gains ` paused {0|1}`. An active renderer
+   never opens a preview, so nothing else changes.
+   **Resume-paint finding:** `was_hidden(0)` alone repaints a static page. Measured with real
+   CEF (test (f) below): a cued `bball-lower-third` at rest, viewer gone, preview paused (`paints`
+   flat at 0 for over 2 s), viewer back → a non-black frame reached the new viewer **119 ms** after
+   it connected (bound 1 s; the design asked whether it happens within 300 ms). No `invalidate`
+   call was added and the structural test `preview_module_cannot_name_the_timing_path` still
+   forbids `invalidate(`; the periodic forcing rejected above stays rejected.
+5. **Supervisor.** It subscribes to the hub's viewer count for its channel when it has a hub
+   (`Woke::PreviewViewers` on `changed()`). The target is `visible = viewers > 0` with
+   hysteresis: a resume (`false → true`) is sent at once; a pause (`true → false`) only after the
+   count has been 0 continuously for `PREVIEW_PAUSE_AFTER = 2 s` (tab switches and the UI's 1 s
+   reconnect), checked on the 100 ms tick. A preview nobody has watched since the supervisor
+   started is paused at once (nothing to hold open for), so until the first viewer's first frame
+   the monitor state stays `restarting`, as at any start. `PreviewLife` gains
+   `visible_sent: Option<bool>`; `Down::PreviewVisible{target}` is sent (a) right after every
+   successful `OpenPreview` send and (b) whenever the target differs from `visible_sent` while
+   the preview is asked. `PreviewLife::default()` (promotion, rebuild, policy off) resets it, so
+   the replacement standby gets `OpenPreview` + `PreviewVisible(current)`; it is never sent to
+   the active; a send error is logged at warn like `OpenPreview`'s. A pause also calls
+   `Hub::clear_preview_frame`, so a viewer arriving later never sees a picture from before the
+   pause. Info lines `preview paused: no viewer for 2 s` / `preview resumed: viewer connected`
+   with the channel field. Health is unchanged (no new fields). Without a hub (unit tests,
+   self-test) the count reads as watched.
+6. **Kit (acceptance run).** `show-kit.py` `settings()` takes `SHOW_PREVIEWS=on|off|auto`
+   (default `auto`, unchanged behaviour) → `ui.previewMonitors: true | false | omitted`, recorded
+   in `session.json` as `previewMonitors` (`"auto"` included). `RUN-SHOW-API-PREVIEWS.command` is
+   `RUN-SHOW-API.command` with `SHOW_PREVIEWS=on`, in the `PATHS` manifest (the kit copies every
+   `scripts/kit/*`) and described in `SHOW.md`. The cef_authority harness writes a `settings.json`
+   with `ui.previewMonitors: true` into its data dir, since D-058 would otherwise leave (e) and
+   (f) without a preview.
+7. **Budget check on this Mac** (§7 method; standby renderer process tree = browser process +
+   CEF helpers, `cputime` delta over 10 s, RSS summed; one 1080p59.94 channel, mode A, no NDI
+   runtime; release build; `scripts/dev-preview-budget.py`). The animating graphic is the cued
+   `bball-stat-card` driven by an `update` every 400 ms (each ≈ 1 s of count-up and highlight),
+   which also runs JS in the standby's program page, so these rows are heavier than §7's
+   "animating on its own" row and are compared with each other; the §7 figure is kept for
+   reference only. Agent shells coalesce timers: cost numbers, not timing.
+
+   | Build | Scenario | Standby tree CPU | Standby tree RSS | Active tree |
+   |---|---|---|---|---|
+   | this branch, release | cued stat card animating, **viewer connected, 10 fps cap** (probe saw 8.2 / 8.8 monitor fps) | **8.1 % / 8.9 %** (two runs; browser process 4.4, GPU helper 2.7, preview render process 1.3) | 837–839 MB | 2.7 % / 628 MB, 3.5 % / 633 MB |
+   | this branch, release | same, **no viewer (paused)** | **2.3 % / 2.8 %** | 824–830 MB | 2.3–2.6 % / 631–636 MB |
+   | this branch with `PREVIEW_FRAME_RATE = 30` (temporary build, same driver) | viewer connected (probe saw 10.1 monitor fps) | 11.5 % (browser 5.7, GPU helper 3.4, preview render 1.8) | 842 MB | 3.0 % / 634 MB |
+   | §7 row, 2026-12-06 (release, 30 fps, graphic animating on its own, no pause) | cued graphic animating in the preview | 6.6 % | 809 MB | 2.1 % / 643 MB |
+
+   With a viewer the cap takes about a quarter off the preview's cost (11.5 → 8.1–8.9 %); with no
+   viewer the preview costs nothing over an idle standby (2.3–2.8 %, against §7's idle 2.1–2.3 %).
+   RSS is unchanged: the browser stays open, hidden. R14/R20 are judged on the M2 mini, not here.
+8. **Tests.** proto: `preview_messages_round_trip_and_the_protocol_is_7` (round trip of
+   `PreviewVisible` true/false, version 7, a protocol-6 renderer refused at `Hello`). Renderer:
+   `preview_browser_is_10_fps_cpu_paint_without_external_begin_frames` (replaces the 30 fps
+   pin), `wants()` false while paused, the structural test unchanged. `tests/monitor.rs`
+   `preview_viewers_are_counted_and_a_cleared_frame_is_never_resent`: real WS clients, 0 → 1 → 2
+   → 1 → 0 with a polite close and an abrupt drop, program clients not counted,
+   `clear_preview_frame` empties the cell and keeps `ok`, a new client gets the state frame and no
+   binary until the next publish, sequence monotonic across a clear. `channels_preview_tests.rs`
+   (`fake-pages` rig; the fake renderer records and honours `PreviewVisible`):
+   `preview_visible_follows_the_viewer_count_with_a_two_second_pause` (no viewer: `OpenPreview`
+   then `PreviewVisible{false}`, cell empty; connect → `true` within 300 ms; disconnect → `false`
+   in 2–2.5 s, state stays `ok`, cell cleared; reconnect inside 2 s sends nothing; never to the
+   active), `promotion_gives_the_replacement_standby_open_preview_and_preview_visible`,
+   `previews_off_sends_no_preview_visible`. Real CEF (`#[ignore]`):
+   `cef_authority_preview_pauses_without_a_viewer` (f): with no viewer the standby's `sent`
+   counter is flat and `paused 1` while the cued stat card is animated by updates; a viewer gets a
+   frame within 1 s (125 ms) and at most 11 fps over 3 s (8.0 fps, 24 frames); the static
+   lower third, viewer gone, paused, viewer back → non-black frame in 119 ms. (a)–(e) still pass.
+   Kit: `test_show_previews_env_maps_to_settings_and_session`; the renderer-stats parser fixture
+   carries the new `paused` field.
