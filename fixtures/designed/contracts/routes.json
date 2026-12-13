@@ -36,5 +36,8 @@
   {"name":"codedExportPrepare","method":"POST","path":"/api/v1/editor/library/{id}/export","transport":"http","ifMatch":true,"contentType":"application/json","request":"CodedExportPrepare","response":"CodedExportPreparation"},
   {"name":"previewLoadCoded","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/load-coded","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:loadCoded","response":"PreviewStatus"},
   {"name":"previewPlayCoded","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/play-coded","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:playCoded","response":"PreviewStatus"},
-  {"name":"previewCaptureCurrent","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/capture-current","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:captureCurrent","response":"CaptureResult"}
+  {"name":"previewCaptureCurrent","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/capture-current","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:captureCurrent","response":"CaptureResult"},
+  {"name":"referenceUpload","method":"POST","path":"/api/v1/editor/references","transport":"http","ifMatch":false,"contentType":"multipart/form-data","request":"MultipartFile","response":"UploadedAsset"},
+  {"name":"referenceDownload","method":"GET","path":"/api/v1/editor/references/{hash}","transport":"http","ifMatch":false,"contentType":"none","request":"none","response":"PNG"},
+  {"name":"previewPresentation","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/presentation","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:setPresentation","response":"PreviewStatus"}
 ]

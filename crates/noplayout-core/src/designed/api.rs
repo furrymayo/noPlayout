@@ -373,6 +373,15 @@ pub enum PreviewCommand {
         draft_hash: String,
         data: Data,
     },
+    /// Designed preview eye filtering only; clean captures/publication never inherit it.
+    SetPresentation {
+        lease_id: String,
+        document_revision: u64,
+        request_id: String,
+        edit_sequence: u64,
+        draft_hash: String,
+        hidden_element_ids: Vec<String>,
+    },
     Capture {
         lease_id: String,
         document_revision: u64,
@@ -943,6 +952,33 @@ pub const ROUTES: &[RouteDescriptor] = routes![
         "application/json",
         "PreviewCommand:captureCurrent",
         "CaptureResult"
+    ),
+    (
+        "referenceUpload",
+        "POST",
+        "/api/v1/editor/references",
+        false,
+        "multipart/form-data",
+        "MultipartFile",
+        "UploadedAsset"
+    ),
+    (
+        "referenceDownload",
+        "GET",
+        "/api/v1/editor/references/{hash}",
+        false,
+        "none",
+        "none",
+        "PNG"
+    ),
+    (
+        "previewPresentation",
+        "POST",
+        "/api/v1/editor/preview/leases/{leaseId}/presentation",
+        false,
+        "application/json",
+        "PreviewCommand:setPresentation",
+        "PreviewStatus"
     ),
 ];
 // Keep the font response tied to the document's single font-record definition.
