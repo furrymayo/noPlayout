@@ -31,6 +31,9 @@ Panels return unsaved transactions; no panel publishes or contacts a Program cha
   not reset another panel's pending text; teardown/revision changes cannot approve Save.
 - CodedPane accepts linkedUses?: LinkedUse[] from E's read-only show facts. It displays
   tags beside the existing schema form, never field-definition or show-link controls.
+- LibraryPane accepts raster?: Document['raster']. U1 supplies the configured project/output
+  raster for New graphic. Absent it, the wizard default is 1080p59.94; no format picker is
+  invented. Creation remains a private revision-0 document, never an implicit publication.
 
 LibraryPane includes import controls. A parent-owned ImportExportDialogs instance supplies
 the global export workflow with saved eligibility; do not give the library's internal picker

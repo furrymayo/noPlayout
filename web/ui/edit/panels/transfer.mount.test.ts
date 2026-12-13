@@ -32,6 +32,12 @@ describe('U2 library and transfers', () => {
     expect(request).toHaveBeenCalledWith(expect.objectContaining({params:{id:'local'},headers:{'If-Match':'"4"'}}));
     expect(selector('u2-library-select-local').textContent).toContain(row.name); expect(document.body.textContent).not.toContain('/private/path');
   });
+  it('creates a private graphic at the parent-supplied output raster, not a silently fixed HD raster',async()=>{
+    const raster={width:1280,height:720,frameRate:{numerator:50,denominator:1}};
+    const create=vi.fn<EditorService['documentCreate']>(async({body})=>({ok:true,value:{id:body.document.id,revision:0,document:body.document}}));const selected=vi.fn();
+    mounts.push(mount(LibraryPane,{target:document.body,props:{rows:[row],selection:{elementIds:[]},service:svc({documentCreate:create}),onSelectionChange:selected,raster}}));flushSync();click('u2-library-new');input('u2-library-name','New 720');click('u2-library-confirm');await tick();
+    expect(create.mock.calls[0][0].body.document.raster).toEqual(raster);expect(selected).toHaveBeenCalledWith({documentId:create.mock.calls[0][0].body.document.id,elementIds:[]});
+  });
   it('server-confirmed rename and delete update the local pane only after acknowledgement', async () => {
     let resolve!: (v:unknown)=>void; const rename = vi.fn(()=>new Promise(r=>resolve=r));
     mounts.push(mount(LibraryPane,{target:document.body,props:{rows:[row],selection:{elementIds:[],libraryGraphicId:'local'},service:svc({libraryRename:rename as EditorService['libraryRename'],libraryDelete:async()=>({ok:true,value:{id:'local'}})}),onSelectionChange:vi.fn()}}));flushSync();

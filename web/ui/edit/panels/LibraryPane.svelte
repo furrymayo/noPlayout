@@ -3,13 +3,14 @@
   import type { LibraryProps } from './interfaces';
   import type { LibraryRow } from '../../../shared/editor-api';
   import type { Document } from '../../../shared/designed';
+  import { copyJson } from '../../lib/clone';
   import { panels as W } from '../../wording/edit-panels';
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
   import { safeThumbnail } from '../transfer/model';
   import ImportExportDialogs from './ImportExportDialogs.svelte';
   import Modal from '../transfer/Modal.svelte';
-  let { rows, selection, service, onSelectionChange, native }: LibraryProps = $props();
+  let { rows, selection, service, onSelectionChange, native, raster = {width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}} }: LibraryProps = $props();
   let visible=$state<LibraryRow[]>([]), action=$state<'new'|'rename'|'duplicate'|'delete'>(), target=$state<LibraryRow>(), name=$state(''), busy=$state(false), error=$state('');
   const operation=new Operation();let generation=0;
   $effect(()=>{visible=rows;});onDestroy(()=>{generation++;operation.cancel();});
@@ -22,7 +23,7 @@
     busy=true;error='';const work=action,row=target,requestedName=name.trim(),version=++generation;
     try{
       if(work==='new'){
-        const document:Document={formatVersion:1,id:freshId('graphic'),name:requestedName,raster:{width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}},elements:[],fields:[],segments:[{id:freshId('in'),kind:'in',durationMs:1000,tracks:[]},{id:freshId('out'),kind:'out',durationMs:1000,tracks:[]}],updateTransitions:[],actions:[],assets:{},fonts:[]};
+        const document:Document={formatVersion:1,id:freshId('graphic'),name:requestedName,raster:copyJson(raster),elements:[],fields:[],segments:[{id:freshId('in'),kind:'in',durationMs:1000,tracks:[]},{id:freshId('out'),kind:'out',durationMs:1000,tracks:[]}],updateTransitions:[],actions:[],assets:{},fonts:[]};
         const result=await operation.run(signal=>service.documentCreate({body:{document},signal}));if(version!==generation)return;if(!result.ok)throw new Error();onSelectionChange({documentId:result.value.id,elementIds:[]});
       }else if(row){
         const input={params:{id:row.id},headers:{'If-Match':`"${row.revision}"`}};

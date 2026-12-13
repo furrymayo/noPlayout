@@ -3,6 +3,7 @@
 import type { FolderExportIntent, RevealIntent } from '../../../shared/editor-api';
 import type { EditorResult, ImportExportDialogsProps, LibraryPaneProps } from '../../../shared/editor-ui';
 import type { RegisterSaveGuard } from '../fields/links';
+import type { Document } from '../../../shared/designed';
 export interface GuardProps {
   registerSaveGuard?: RegisterSaveGuard;
   onPendingChange?(pending: boolean): void;
@@ -16,4 +17,4 @@ export interface ExportContext { dirty: boolean; revision: number }
 export type TransferProps = ImportExportDialogsProps & {
   exportContext?: ExportContext; native?: NativeEditorService; onSaveFirst?(): void;
 };
-export type LibraryProps = LibraryPaneProps & { native?: NativeEditorService };
+export type LibraryProps = LibraryPaneProps & { native?: NativeEditorService; raster?: Document['raster'] };

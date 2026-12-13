@@ -89,3 +89,9 @@ capture mismatches, import details/full reports, saved-only export, fallback and
 cleanup. These are component tests against typed service fakes, not live E/CEF/NDI evidence.
 U1 composition, E's approved bridge and hardware qualification remain separate integration
 gates. Proposed extra words are inventoried; Usopp still owns final visual/wording review.
+
+LibraryProps adds an optional raster supplied by U1 from the configured project/output
+format, so New graphic is not silently fixed to HD on another format. Without it, the
+existing wizard default is 1080p59.94. This is a local composition adapter, not a frozen
+contract change or new format-picker UI. A 720p50 creation regression checks the exact
+request raster and private-document selection callback. The parent must wire the prop.
