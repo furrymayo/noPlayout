@@ -167,6 +167,7 @@ describe('Designed A0 contracts', () => {
       previewCapture: refused, fontsList: refused, fontUpload: refused, assetUpload: refused,
       previewRenew: refused, previewFrames: refused, captureDownload: refused, codedExportPrepare: refused,
       previewLoadCoded: refused, previewPlayCoded: refused, previewCaptureCurrent: refused,
+      referenceUpload: refused, referenceDownload: refused, previewPresentation: refused,
     };
     const selection: EditorSelection = { libraryGraphicId: 'local-library-uuid', documentId: example.id, elementIds: ['root'], segmentId: 'in' };
     const changed: string[] = []; const samples: unknown[] = [];
