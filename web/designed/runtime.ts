@@ -2,7 +2,7 @@ import type { ReturnPayload } from 'ograf';
 import type { Data, Document } from '../shared/designed';
 import type { Timestamp } from '../host/protocol';
 import type { CustomActionInput, DesignedRuntime, DesignedState, EditorController, HostTiming, PlayInput, RestorePayload, RuntimeInjection, TimedInput } from './runtime-contract';
-import { advance, elapsedMs, enterSegment, evaluate, initialState, updateData, validateState, validTimestamp } from './evaluator';
+import { advance, canonicalState, elapsedMs, enterSegment, evaluate, initialState, updateData, validateState, validTimestamp } from './evaluator';
 import { EDITOR_HOOK, type EditorMount, type EditorMountHook } from './editor-hook';
 import { DesignedSurface } from './surface';
 
@@ -71,17 +71,7 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
       const timer = setTimeout(complete, remaining); completions.set(timer, complete);
     });
   };
-  const canonical = (segmentId: string, data: Data): DesignedState => {
-    const origin = { utcUs: 0, mono: { run: 'designed-editor', us: 0 } };
-    let next = initialState(document, injection.documentHash, data, origin);
-    let cursor = origin;
-    for (const segment of document.segments) {
-      next = enterSegment(document, next, segment.id, cursor, false);
-      if (segment.id === segmentId) return next;
-      cursor = advance(cursor, segment.durationMs);
-    }
-    throw new Error('unknown editor segment');
-  };
+  const canonical = (segmentId: string, data: Data): DesignedState => canonicalState(document, injection.documentHash, data, segmentId);
   const seek = (segmentId: string, timeMs: number) => {
     if (!Number.isFinite(timeMs) || timeMs < 0) throw new Error('invalid seek time');
     editorState = canonical(segmentId, editorState?.data ?? required().data);

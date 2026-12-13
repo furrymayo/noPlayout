@@ -1,4 +1,4 @@
-import { propertyKinds, type Data, type DataValue, type Document, type Easing, type Element, type Property, type ScalarSpec, type ScalarValue, type Segment, type Track } from '../shared/designed';
+import { propertyKinds, type Blend, type Data, type DataValue, type Document, type Easing, type Element, type Property, type ScalarSpec, type ScalarValue, type Segment, type Track, type Transform } from '../shared/designed';
 import type { Timestamp } from '../host/protocol';
 import type { ClockAnchor, DesignedState, PropertyState, TransitionAnchor } from './runtime-contract';
 
@@ -217,6 +217,94 @@ export function updateData(document: Document, state: DesignedState, patch: unkn
     next.activeTransitions.push({ fieldId: transition.fieldId, segmentId: transition.segmentId, startTs: structuredClone(ts), durationMs: explicitCut ? 0 : transition.durationMs, baseProperties: prior.properties });
   }
   return next;
+}
+/**
+ * The editor's canonical state for a segment (ADR 0144 §10): enter every segment in document
+ * order from a fixed origin, so entry sampling carries from each segment's end into the next,
+ * exactly as the runtime's editor seek does. Shared by the runtime and `evaluateTransforms`.
+ */
+export const EDITOR_ORIGIN: Timestamp = { utcUs: 0, mono: { run: 'designed-editor', us: 0 } };
+export function canonicalState(document: Document, documentHash: string, data: unknown, segmentId: string): DesignedState {
+  let next = initialState(document, documentHash, data, EDITOR_ORIGIN);
+  let cursor = EDITOR_ORIGIN;
+  for (const segment of document.segments) {
+    next = enterSegment(document, next, segment.id, cursor, false);
+    if (segment.id === segmentId) return next;
+    cursor = advance(cursor, segment.durationMs);
+  }
+  throw new Error('unknown editor segment');
+}
+/** CSS `matrix(a, b, c, d, e, f)`: maps a point (x, y) to (a·x + c·y + e, b·x + d·y + f). */
+export type Matrix = readonly [a: number, b: number, c: number, d: number, e: number, f: number];
+export type Point = readonly [x: number, y: number];
+export interface ElementTransforms {
+  /** Evaluated parent-local transform: exactly the values the DOM projection sets (left/top, width/height,
+   * rotate about the anchor, opacity, blend). Width/height are the raw evaluated values; the projection
+   * clamps them at 0 and opacity to [0, 1] when painting, which `world` already applies. */
+  local: Transform;
+  world: {
+    /** Maps the element's own box (0..width, 0..height) to raster pixels through every ancestor group. */
+    matrix: Matrix;
+    /** Painted size (clamped at 0): groups do not scale their children. */
+    width: number; height: number;
+    /** Raster corners TL, TR, BR, BL of the painted box. */
+    corners: readonly [Point, Point, Point, Point];
+    /** Anchor point in raster pixels (the rotation centre of this element). */
+    anchor: Point;
+    /** Rotation accumulated down the chain, degrees. */
+    rotation: number;
+    /** Product of the clamped opacities down the chain, as CSS composes them. */
+    opacity: number;
+    blend: Blend;
+  };
+}
+const multiply = (m: Matrix, n: Matrix): Matrix => [
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+];
+const apply = (m: Matrix, [x, y]: Point): Point => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+/** The projection's `left/top` + `transform-origin` + `rotate()` as one matrix in the parent's box. */
+function localMatrix(t: Transform, width: number, height: number): Matrix {
+  const r = (t.rotation * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+  const ox = t.anchorX * width, oy = t.anchorY * height;
+  // T(x, y) · T(ox, oy) · R(r) · T(-ox, -oy)
+  return [cos, sin, -sin, cos, t.x + ox - cos * ox + sin * oy, t.y + oy - sin * ox - cos * oy];
+}
+/** Local transforms of an already evaluated frame: the transform subset of `Evaluation.properties`. */
+export function frameTransforms(document: Document, frame: Evaluation): Record<string, ElementTransforms> {
+  const out: Record<string, ElementTransforms> = {};
+  for (const element of document.elements) {
+    const p = frame.properties[element.id];
+    const local: Transform = { x: p.x!, y: p.y!, width: p.width!, height: p.height!, opacity: p.opacity!, rotation: p.rotation!, anchorX: p.anchorX!, anchorY: p.anchorY!, blend: p.blend as Blend };
+    const width = Math.max(0, local.width), height = Math.max(0, local.height), opacity = Math.max(0, Math.min(1, local.opacity));
+    // Elements are flat and parents precede children (a parent must name a Group declared earlier), so the parent is already done.
+    const parent = element.parentId ? out[element.parentId].world : undefined;
+    const own = localMatrix(local, width, height);
+    const matrix = parent ? multiply(parent.matrix, own) : own;
+    out[element.id] = { local, world: {
+      matrix, width, height,
+      corners: [apply(matrix, [0, 0]), apply(matrix, [width, 0]), apply(matrix, [width, height]), apply(matrix, [0, height])],
+      anchor: apply(matrix, [local.anchorX * width, local.anchorY * height]),
+      rotation: (parent?.rotation ?? 0) + local.rotation,
+      opacity: (parent?.opacity ?? 1) * opacity,
+      blend: local.blend,
+    } };
+  }
+  return out;
+}
+/**
+ * D4.1 (franky, 2026-12-13): geometry for the editor canvas's handles with the preview off or
+ * unavailable. Pure; the SAME evaluation the runtime paints (canonical editor state for
+ * `segmentId`, evaluated at `timeMs` into it, with `data` as the draft's data), projected to the
+ * parent-local transform the DOM receives plus its raster-space (world) placement. No wire change
+ * and no second evaluator: U1 calls this with the displayed frame's segmentId/timeMs, or the
+ * scrub point when no frame is showing.
+ */
+export function evaluateTransforms(document: Document, data: unknown, segmentId: string, timeMs: number): Record<string, ElementTransforms> {
+  if (!Number.isFinite(timeMs) || timeMs < 0) throw new Error('invalid seek time');
+  const state = canonicalState(document, '0'.repeat(64), data, segmentId);
+  return frameTransforms(document, evaluate(document, state, advance(state.currentSegment!.startTs, timeMs)));
 }
 /** Restore is an untrusted edge: reject extra ids, invalid property values and malformed anchors. */
 export function validateState(document: Document, hash: string, input: unknown): DesignedState {

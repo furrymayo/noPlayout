@@ -39,6 +39,21 @@ This record accompanies an initial implementation slice; it is not a complete R 
    anchors and checkpoint state stay in milliseconds. Validation on both sides refuses any other
    value and `valueUnit` without `valueField` (schema `dependentRequired`, Rust `validate()`),
    and `initialMs` stays milliseconds regardless of the unit. No S1, PLAN or wire change.
+8. Handle geometry for the editor canvas (franky D4.1, 2026-12-13). The canvas needs element
+   geometry with the preview off or unavailable (D-058). No wire change and no second evaluator:
+   `evaluateTransforms(document, data, segmentId, timeMs)` in `web/designed/evaluator.ts` builds
+   the editor's canonical state for `segmentId` (`canonicalState`, the same function the runtime's
+   editor seek uses: every segment entered in order from a fixed origin so entry sampling carries),
+   evaluates it `timeMs` in with `data` as the draft's data, and projects the result with
+   `frameTransforms`. Per element id it returns `{ local, world }`: `local` is the parent-local
+   `Transform` exactly as the DOM projection sets it (left/top, width/height, rotate about the
+   anchor, opacity, blend; raw evaluated values); `world` is the raster placement through every
+   ancestor group, composed as CSS composes it (translate, rotate about the anchor, no scaling,
+   opacity product): `matrix` (CSS `matrix(a,b,c,d,e,f)` from the element's own box to raster
+   pixels), clamped `width`/`height`, `corners` TL/TR/BR/BL, `anchor`, accumulated `rotation`,
+   `opacity`, `blend`. Tests compare `local` against the DOM the real runtime paints after an
+   editor seek to the same segment/time for every element kind, nested groups included.
+   `MonitorFrame.evaluatedTransforms` is not added.
 
 ## Verification and limits
 
