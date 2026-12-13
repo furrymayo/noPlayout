@@ -3,8 +3,11 @@
 name: ci
 
 on:
+  # ADR 0176: the full matrix runs on pull requests (drafts too) and on main only; a branch
+  # push no longer starts a second run. A branch without a PR: open a draft PR, or
+  # `gh workflow run ci.yml --ref <branch>` (workflow_dispatch below).
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   schedule:
     # Nightly on main: advisories against the latest RustSec database (E-032).

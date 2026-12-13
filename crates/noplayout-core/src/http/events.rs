@@ -100,7 +100,7 @@ pub struct EventFrame {
     pub rev: u64,
     /// Random process identity, shared with `GET /api/v1/health`, never a credential.
     pub epoch: String,
-    /// `snapshot` | `channels` | `tally` | `playout` | `show` | `restore` | `autosave` | `health` | `settings` | `heartbeat`
+    /// `snapshot` | `channels` | `tally` | `playout` | `show` | `restore` | `autosave` | `health` | `settings` | `heartbeat` | `variableChanged` | `variableDeleted` | `variables`
     pub kind: String,
     #[schema(value_type = Object)]
     pub payload: Value,

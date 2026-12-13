@@ -18,12 +18,12 @@ import { resetView, showChannel, view } from './view.svelte.ts';
 
 const item = (id: string, takeId: number, channelId = '1', layer = 3) => ({
   id, takeId, name: id, groupId: null as string | null, graphic: { id: 'g', versionHash: 'h' }, data: {},
-  target: { channelId, layer }, liveUpdate: true, mappings: [], pinnedActions: [],
+  target: { channelId, layer }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [],
 });
-const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [],
+const doc: Show = { schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [],
   items: [item('bug', 10, '1', 1), item('l3', 12), item('card', 13, '1', 4)], dataSources: [], takeIdKeys: [] };
 const onAir = (): OnAirEntry => ({ ...{ takeSeq: 1 }, layer: 1, instanceId: 'air', generation: 1, label: '10 bug', graphicName: 'Graphic', itemId: 'bug', takeId: 10, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 });
-const snapshot = (): PlayoutSnapshot => ({ rev: 1, show: { id: 's', name: 'Show', revision: 1 },
+const snapshot = (): PlayoutSnapshot => ({ rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'Show', revision: 1 },
   selected: 'bug', tally: [], channels: { '1': { renderer: 'active', onAir: [onAir()] }, '2': { renderer: 'active', onAir: [] } },
   pending: {}, autosave: { state: 'saved' } });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

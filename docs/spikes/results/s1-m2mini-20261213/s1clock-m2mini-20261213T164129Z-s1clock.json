@@ -1,0 +1,1202 @@
+{
+  "ok": true,
+  "reason": "clock load completed",
+  "phase": "complete",
+  "preparedAt": "2026-12-13T16:41:43.788432+00:00",
+  "startedAt": "2026-12-13T16:41:44.007811+00:00",
+  "stoppedAt": "2026-12-13T16:51:45.956071+00:00",
+  "sets": 14,
+  "liveUpdates": 6023,
+  "measurement": "ctl inspect scorebug journalLen growth after TAKE, sampled every 5 seconds; Load/Play excluded; includes reset, follower-clock and recovery Updates; no other scorebug actions issued",
+  "resetIntervalSeconds": 45.0,
+  "scorebugLayer": 1,
+  "oracleLayer": 10,
+  "samples": [
+    {
+      "at": "2026-12-13T16:41:44.036308+00:00",
+      "elapsedSeconds": 0.028553917000000012,
+      "journalLen": 1,
+      "liveMs": 59871.375,
+      "rendererClock": "59.9",
+      "apiDisplay": "59.9",
+      "pending": 1
+    },
+    {
+      "at": "2026-12-13T16:41:49.080622+00:00",
+      "elapsedSeconds": 5.072863792,
+      "journalLen": 51,
+      "liveMs": 54827.0,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:41:54.144413+00:00",
+      "elapsedSeconds": 10.136653584000001,
+      "journalLen": 102,
+      "liveMs": 49763.213,
+      "rendererClock": "49.8",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:41:59.196504+00:00",
+      "elapsedSeconds": 15.188755459000001,
+      "journalLen": 152,
+      "liveMs": 44711.097,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:04.326429+00:00",
+      "elapsedSeconds": 20.318682792,
+      "journalLen": 204,
+      "liveMs": 39581.304000000004,
+      "rendererClock": "39.6",
+      "apiDisplay": "39.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:09.381348+00:00",
+      "elapsedSeconds": 25.373608792000002,
+      "journalLen": 254,
+      "liveMs": 34526.331,
+      "rendererClock": "34.6",
+      "apiDisplay": "34.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:14.449669+00:00",
+      "elapsedSeconds": 30.441943209,
+      "journalLen": 305,
+      "liveMs": 29457.969,
+      "rendererClock": "29.5",
+      "apiDisplay": "29.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:19.581268+00:00",
+      "elapsedSeconds": 35.573519334,
+      "journalLen": 356,
+      "liveMs": 24326.229,
+      "rendererClock": "24.4",
+      "apiDisplay": "24.4",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:24.636788+00:00",
+      "elapsedSeconds": 40.629043083999996,
+      "journalLen": 407,
+      "liveMs": 19270.742,
+      "rendererClock": "19.3",
+      "apiDisplay": "19.3",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:29.068475+00:00",
+      "elapsedSeconds": 45.060729834,
+      "journalLen": 451,
+      "liveMs": 14839.057999999997,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:34.122129+00:00",
+      "elapsedSeconds": 50.114391874999995,
+      "journalLen": 502,
+      "liveMs": 54867.148,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:39.184970+00:00",
+      "elapsedSeconds": 55.177228125,
+      "journalLen": 552,
+      "liveMs": 49804.2,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:44.265279+00:00",
+      "elapsedSeconds": 60.257540875,
+      "journalLen": 603,
+      "liveMs": 44723.983,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:49.319694+00:00",
+      "elapsedSeconds": 65.311960625,
+      "journalLen": 654,
+      "liveMs": 39669.667,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:54.383506+00:00",
+      "elapsedSeconds": 70.375773209,
+      "journalLen": 704,
+      "liveMs": 34605.727,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:42:59.427696+00:00",
+      "elapsedSeconds": 75.419979792,
+      "journalLen": 755,
+      "liveMs": 29561.638,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:04.476337+00:00",
+      "elapsedSeconds": 80.468607917,
+      "journalLen": 805,
+      "liveMs": 24512.833,
+      "rendererClock": "24.6",
+      "apiDisplay": "24.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:09.521344+00:00",
+      "elapsedSeconds": 85.51362070900001,
+      "journalLen": 856,
+      "liveMs": 19468.027000000002,
+      "rendererClock": "19.5",
+      "apiDisplay": "19.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:14.163798+00:00",
+      "elapsedSeconds": 90.156083417,
+      "journalLen": 902,
+      "liveMs": 14825.407,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:19.220512+00:00",
+      "elapsedSeconds": 95.21279375,
+      "journalLen": 953,
+      "liveMs": 54865.234,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:24.265253+00:00",
+      "elapsedSeconds": 100.257541667,
+      "journalLen": 1003,
+      "liveMs": 49820.523,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:29.319713+00:00",
+      "elapsedSeconds": 105.311995084,
+      "journalLen": 1054,
+      "liveMs": 44765.918,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:34.390778+00:00",
+      "elapsedSeconds": 110.38306150000001,
+      "journalLen": 1104,
+      "liveMs": 39694.929000000004,
+      "rendererClock": "39.8",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:39.453188+00:00",
+      "elapsedSeconds": 115.445475167,
+      "journalLen": 1155,
+      "liveMs": 34632.528,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:44.511028+00:00",
+      "elapsedSeconds": 120.503335709,
+      "journalLen": 1206,
+      "liveMs": 29574.652,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:49.578753+00:00",
+      "elapsedSeconds": 125.571058542,
+      "journalLen": 1256,
+      "liveMs": 24507.278,
+      "rendererClock": "24.6",
+      "apiDisplay": "24.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:54.708161+00:00",
+      "elapsedSeconds": 130.70045316699998,
+      "journalLen": 1308,
+      "liveMs": 19377.456,
+      "rendererClock": "19.4",
+      "apiDisplay": "19.4",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:43:59.244474+00:00",
+      "elapsedSeconds": 135.236778959,
+      "journalLen": 1353,
+      "liveMs": 14841.256000000001,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:04.300817+00:00",
+      "elapsedSeconds": 140.293116709,
+      "journalLen": 1404,
+      "liveMs": 54862.876000000004,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:09.352350+00:00",
+      "elapsedSeconds": 145.34464945899998,
+      "journalLen": 1454,
+      "liveMs": 49811.229,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:14.403936+00:00",
+      "elapsedSeconds": 150.396250834,
+      "journalLen": 1505,
+      "liveMs": 44760.142,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:19.468361+00:00",
+      "elapsedSeconds": 155.46066449999998,
+      "journalLen": 1555,
+      "liveMs": 39695.195999999996,
+      "rendererClock": "39.8",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:24.525557+00:00",
+      "elapsedSeconds": 160.51786887499998,
+      "journalLen": 1606,
+      "liveMs": 34638.085999999996,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:29.591878+00:00",
+      "elapsedSeconds": 165.58418616699998,
+      "journalLen": 1657,
+      "liveMs": 29571.821,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:34.661183+00:00",
+      "elapsedSeconds": 170.653489667,
+      "journalLen": 1707,
+      "liveMs": 24502.480000000003,
+      "rendererClock": "24.6",
+      "apiDisplay": "24.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:39.712642+00:00",
+      "elapsedSeconds": 175.704952625,
+      "journalLen": 1758,
+      "liveMs": 19450.977,
+      "rendererClock": "19.5",
+      "apiDisplay": "19.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:44.340471+00:00",
+      "elapsedSeconds": 180.332784167,
+      "journalLen": 1804,
+      "liveMs": 14823.175000000003,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:49.415298+00:00",
+      "elapsedSeconds": 185.40761104199998,
+      "journalLen": 1855,
+      "liveMs": 54844.632,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:54.480599+00:00",
+      "elapsedSeconds": 190.472919459,
+      "journalLen": 1906,
+      "liveMs": 49779.413,
+      "rendererClock": "49.8",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:44:59.515302+00:00",
+      "elapsedSeconds": 195.50762229199998,
+      "journalLen": 1956,
+      "liveMs": 44744.832,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:04.576339+00:00",
+      "elapsedSeconds": 200.56866183399998,
+      "journalLen": 2007,
+      "liveMs": 39683.607,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:09.632261+00:00",
+      "elapsedSeconds": 205.62458404199998,
+      "journalLen": 2057,
+      "liveMs": 34627.871,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:14.692702+00:00",
+      "elapsedSeconds": 210.685029875,
+      "journalLen": 2108,
+      "liveMs": 29567.229,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:19.728286+00:00",
+      "elapsedSeconds": 215.720619584,
+      "journalLen": 2158,
+      "liveMs": 24531.603000000003,
+      "rendererClock": "24.6",
+      "apiDisplay": "24.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:24.764067+00:00",
+      "elapsedSeconds": 220.756402125,
+      "journalLen": 2208,
+      "liveMs": 19495.877,
+      "rendererClock": "19.6",
+      "apiDisplay": "19.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:29.403859+00:00",
+      "elapsedSeconds": 225.39619216699998,
+      "journalLen": 2255,
+      "liveMs": 14855.993999999999,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:34.454984+00:00",
+      "elapsedSeconds": 230.447339917,
+      "journalLen": 2306,
+      "liveMs": 54868.368,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:39.502098+00:00",
+      "elapsedSeconds": 235.494441209,
+      "journalLen": 2356,
+      "liveMs": 49821.367,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:44.546414+00:00",
+      "elapsedSeconds": 240.538751792,
+      "journalLen": 2407,
+      "liveMs": 44776.896,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:49.623913+00:00",
+      "elapsedSeconds": 245.616252625,
+      "journalLen": 2457,
+      "liveMs": 39699.258,
+      "rendererClock": "39.8",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:54.709273+00:00",
+      "elapsedSeconds": 250.701614167,
+      "journalLen": 2508,
+      "liveMs": 34613.974,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:45:59.779464+00:00",
+      "elapsedSeconds": 255.771810209,
+      "journalLen": 2559,
+      "liveMs": 29543.704,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:04.835135+00:00",
+      "elapsedSeconds": 260.827483875,
+      "journalLen": 2610,
+      "liveMs": 24488.105000000003,
+      "rendererClock": "24.5",
+      "apiDisplay": "24.5",
+      "pending": 1
+    },
+    {
+      "at": "2026-12-13T16:46:09.895082+00:00",
+      "elapsedSeconds": 265.887431125,
+      "journalLen": 2660,
+      "liveMs": 19428.144,
+      "rendererClock": "19.5",
+      "apiDisplay": "19.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:14.543398+00:00",
+      "elapsedSeconds": 270.535748334,
+      "journalLen": 2707,
+      "liveMs": 14779.815999999999,
+      "rendererClock": "14.8",
+      "apiDisplay": "14.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:19.598915+00:00",
+      "elapsedSeconds": 275.591269625,
+      "journalLen": 2758,
+      "liveMs": 54863.86,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:24.638743+00:00",
+      "elapsedSeconds": 280.63110545899997,
+      "journalLen": 2808,
+      "liveMs": 49824.307,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:29.716219+00:00",
+      "elapsedSeconds": 285.7085795,
+      "journalLen": 2859,
+      "liveMs": 44746.588,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:34.778011+00:00",
+      "elapsedSeconds": 290.770375125,
+      "journalLen": 2910,
+      "liveMs": 39685.047999999995,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:39.846986+00:00",
+      "elapsedSeconds": 295.839345875,
+      "journalLen": 2960,
+      "liveMs": 34615.937999999995,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:44.973335+00:00",
+      "elapsedSeconds": 300.96569725,
+      "journalLen": 3011,
+      "liveMs": 29489.503,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:50.038900+00:00",
+      "elapsedSeconds": 306.03127075,
+      "journalLen": 3062,
+      "liveMs": 24423.994,
+      "rendererClock": "24.5",
+      "apiDisplay": "24.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:55.092346+00:00",
+      "elapsedSeconds": 311.084712709,
+      "journalLen": 3113,
+      "liveMs": 19370.463000000003,
+      "rendererClock": "19.4",
+      "apiDisplay": "19.4",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:46:59.628655+00:00",
+      "elapsedSeconds": 315.62102566699997,
+      "journalLen": 3158,
+      "liveMs": 14834.089,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:04.716675+00:00",
+      "elapsedSeconds": 320.709048792,
+      "journalLen": 3209,
+      "liveMs": 54831.341,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:09.769457+00:00",
+      "elapsedSeconds": 325.76183125,
+      "journalLen": 3260,
+      "liveMs": 49778.520000000004,
+      "rendererClock": "49.8",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:14.867664+00:00",
+      "elapsedSeconds": 330.860041209,
+      "journalLen": 3311,
+      "liveMs": 44681.509,
+      "rendererClock": "44.7",
+      "apiDisplay": "44.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:19.939759+00:00",
+      "elapsedSeconds": 335.932154042,
+      "journalLen": 3361,
+      "liveMs": 39608.358,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:24.999031+00:00",
+      "elapsedSeconds": 340.991413292,
+      "journalLen": 3412,
+      "liveMs": 34549.078,
+      "rendererClock": "34.6",
+      "apiDisplay": "34.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:30.069648+00:00",
+      "elapsedSeconds": 346.062035917,
+      "journalLen": 3463,
+      "liveMs": 29478.354,
+      "rendererClock": "29.5",
+      "apiDisplay": "29.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:35.138159+00:00",
+      "elapsedSeconds": 351.130544042,
+      "journalLen": 3513,
+      "liveMs": 24409.953999999998,
+      "rendererClock": "24.5",
+      "apiDisplay": "24.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:40.194466+00:00",
+      "elapsedSeconds": 356.186851625,
+      "journalLen": 3564,
+      "liveMs": 19353.559999999998,
+      "rendererClock": "19.4",
+      "apiDisplay": "19.4",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:44.732485+00:00",
+      "elapsedSeconds": 360.724872292,
+      "journalLen": 3609,
+      "liveMs": 14815.536,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:49.820414+00:00",
+      "elapsedSeconds": 365.812805792,
+      "journalLen": 3661,
+      "liveMs": 54832.356,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:54.874785+00:00",
+      "elapsedSeconds": 370.86718354199996,
+      "journalLen": 3712,
+      "liveMs": 49778.075,
+      "rendererClock": "49.8",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:47:59.932572+00:00",
+      "elapsedSeconds": 375.92496862499996,
+      "journalLen": 3762,
+      "liveMs": 44720.116,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:04.999979+00:00",
+      "elapsedSeconds": 380.99237633399997,
+      "journalLen": 3813,
+      "liveMs": 39652.754,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:10.045118+00:00",
+      "elapsedSeconds": 386.0375265,
+      "journalLen": 3863,
+      "liveMs": 34607.634999999995,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:15.092956+00:00",
+      "elapsedSeconds": 391.085356125,
+      "journalLen": 3914,
+      "liveMs": 29559.782,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:20.205887+00:00",
+      "elapsedSeconds": 396.198288042,
+      "journalLen": 3965,
+      "liveMs": 24446.766000000003,
+      "rendererClock": "24.5",
+      "apiDisplay": "24.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:25.249488+00:00",
+      "elapsedSeconds": 401.241896042,
+      "journalLen": 4015,
+      "liveMs": 19403.254,
+      "rendererClock": "19.5",
+      "apiDisplay": "19.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:29.796650+00:00",
+      "elapsedSeconds": 405.789067417,
+      "journalLen": 4061,
+      "liveMs": 14855.983,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:34.851309+00:00",
+      "elapsedSeconds": 410.84371766699996,
+      "journalLen": 4112,
+      "liveMs": 54865.113,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:39.919456+00:00",
+      "elapsedSeconds": 415.911869834,
+      "journalLen": 4162,
+      "liveMs": 49796.883,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:44.992085+00:00",
+      "elapsedSeconds": 420.9850685,
+      "journalLen": 4213,
+      "liveMs": 44723.595,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:50.045298+00:00",
+      "elapsedSeconds": 426.038827209,
+      "journalLen": 4264,
+      "liveMs": 39669.971000000005,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:48:55.092408+00:00",
+      "elapsedSeconds": 431.086288834,
+      "journalLen": 4314,
+      "liveMs": 34622.371,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:00.153702+00:00",
+      "elapsedSeconds": 436.147859917,
+      "journalLen": 4365,
+      "liveMs": 29560.912,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:05.210233+00:00",
+      "elapsedSeconds": 441.204583959,
+      "journalLen": 4415,
+      "liveMs": 24504.087,
+      "rendererClock": "24.6",
+      "apiDisplay": "24.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:10.265177+00:00",
+      "elapsedSeconds": 446.2596695,
+      "journalLen": 4466,
+      "liveMs": 19448.989,
+      "rendererClock": "19.5",
+      "apiDisplay": "19.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:14.913097+00:00",
+      "elapsedSeconds": 450.90769495899997,
+      "journalLen": 4512,
+      "liveMs": 14800.919999999998,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:19.991742+00:00",
+      "elapsedSeconds": 455.986413417,
+      "journalLen": 4564,
+      "liveMs": 54841.379,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:25.037927+00:00",
+      "elapsedSeconds": 461.032657292,
+      "journalLen": 4614,
+      "liveMs": 49795.08,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:30.092213+00:00",
+      "elapsedSeconds": 466.086997292,
+      "journalLen": 4665,
+      "liveMs": 44740.679000000004,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:35.126085+00:00",
+      "elapsedSeconds": 471.12089349999997,
+      "journalLen": 4715,
+      "liveMs": 39706.926999999996,
+      "rendererClock": "39.8",
+      "apiDisplay": "39.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:40.170976+00:00",
+      "elapsedSeconds": 476.165811167,
+      "journalLen": 4766,
+      "liveMs": 34661.962,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:45.224608+00:00",
+      "elapsedSeconds": 481.21945949999997,
+      "journalLen": 4816,
+      "liveMs": 29608.255,
+      "rendererClock": "29.7",
+      "apiDisplay": "29.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:50.295653+00:00",
+      "elapsedSeconds": 486.290521792,
+      "journalLen": 4867,
+      "liveMs": 24537.273999999998,
+      "rendererClock": "24.6",
+      "apiDisplay": "24.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:55.331731+00:00",
+      "elapsedSeconds": 491.326609667,
+      "journalLen": 4917,
+      "liveMs": 19501.254,
+      "rendererClock": "19.6",
+      "apiDisplay": "19.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:49:59.983354+00:00",
+      "elapsedSeconds": 495.97824620899996,
+      "journalLen": 4964,
+      "liveMs": 14849.504,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:05.058000+00:00",
+      "elapsedSeconds": 501.05293075,
+      "journalLen": 5015,
+      "liveMs": 54845.862,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:10.116263+00:00",
+      "elapsedSeconds": 506.111188875,
+      "journalLen": 5066,
+      "liveMs": 49787.456,
+      "rendererClock": "49.8",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:15.169027+00:00",
+      "elapsedSeconds": 511.16394025,
+      "journalLen": 5116,
+      "liveMs": 44734.655,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:20.222945+00:00",
+      "elapsedSeconds": 516.217866292,
+      "journalLen": 5167,
+      "liveMs": 39680.795,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:25.272295+00:00",
+      "elapsedSeconds": 521.2672401670001,
+      "journalLen": 5217,
+      "liveMs": 34631.672,
+      "rendererClock": "34.7",
+      "apiDisplay": "34.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:30.333934+00:00",
+      "elapsedSeconds": 526.328866667,
+      "journalLen": 5268,
+      "liveMs": 29569.703,
+      "rendererClock": "29.6",
+      "apiDisplay": "29.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:35.392491+00:00",
+      "elapsedSeconds": 531.3874349590001,
+      "journalLen": 5318,
+      "liveMs": 24511.175000000003,
+      "rendererClock": "24.6",
+      "apiDisplay": "24.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:40.429598+00:00",
+      "elapsedSeconds": 536.4245476250001,
+      "journalLen": 5369,
+      "liveMs": 19474.136,
+      "rendererClock": "19.5",
+      "apiDisplay": "19.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:45.064137+00:00",
+      "elapsedSeconds": 541.0590886670001,
+      "journalLen": 5415,
+      "liveMs": 14839.555,
+      "rendererClock": "14.9",
+      "apiDisplay": "14.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:50.150338+00:00",
+      "elapsedSeconds": 546.145292584,
+      "journalLen": 5466,
+      "liveMs": 54833.354999999996,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:50:55.235742+00:00",
+      "elapsedSeconds": 551.230705209,
+      "journalLen": 5517,
+      "liveMs": 49747.995,
+      "rendererClock": "49.8",
+      "apiDisplay": "49.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:00.289472+00:00",
+      "elapsedSeconds": 556.2844377920001,
+      "journalLen": 5567,
+      "liveMs": 44694.308000000005,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:05.331486+00:00",
+      "elapsedSeconds": 561.326459375,
+      "journalLen": 5618,
+      "liveMs": 39652.157,
+      "rendererClock": "39.7",
+      "apiDisplay": "39.7",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:10.428357+00:00",
+      "elapsedSeconds": 566.4233400840001,
+      "journalLen": 5669,
+      "liveMs": 34555.307,
+      "rendererClock": "34.6",
+      "apiDisplay": "34.6",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:15.534074+00:00",
+      "elapsedSeconds": 571.52905475,
+      "journalLen": 5720,
+      "liveMs": 29449.589,
+      "rendererClock": "29.5",
+      "apiDisplay": "29.5",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:20.601406+00:00",
+      "elapsedSeconds": 576.5963925420001,
+      "journalLen": 5771,
+      "liveMs": 24382.229,
+      "rendererClock": "24.4",
+      "apiDisplay": "24.4",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:25.651382+00:00",
+      "elapsedSeconds": 581.6463742090001,
+      "journalLen": 5821,
+      "liveMs": 19332.29,
+      "rendererClock": "19.4",
+      "apiDisplay": "19.4",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:30.206486+00:00",
+      "elapsedSeconds": 586.2014845,
+      "journalLen": 5867,
+      "liveMs": 14777.193,
+      "rendererClock": "14.8",
+      "apiDisplay": "14.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:35.254455+00:00",
+      "elapsedSeconds": 591.2494565420001,
+      "journalLen": 5918,
+      "liveMs": 54872.07,
+      "rendererClock": "54.9",
+      "apiDisplay": "54.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:40.290864+00:00",
+      "elapsedSeconds": 596.2858737920001,
+      "journalLen": 5968,
+      "liveMs": 49835.699,
+      "rendererClock": "49.9",
+      "apiDisplay": "49.9",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:45.369563+00:00",
+      "elapsedSeconds": 601.364576167,
+      "journalLen": 6019,
+      "liveMs": 44756.991,
+      "rendererClock": "44.8",
+      "apiDisplay": "44.8",
+      "pending": 0
+    },
+    {
+      "at": "2026-12-13T16:51:45.935840+00:00",
+      "elapsedSeconds": 601.9308544590001,
+      "journalLen": 6024,
+      "liveMs": 44190.921,
+      "rendererClock": "44.3",
+      "apiDisplay": "44.2",
+      "pending": 0
+    }
+  ],
+  "outputBeforePrepare": [
+    {
+      "id": "1",
+      "format": {
+        "height": 1080,
+        "label": "1080p59.94",
+        "rate_den": 1001,
+        "rate_num": 60000,
+        "width": 1920
+      },
+      "outputPid": 75520,
+      "outputGeneration": 0,
+      "outputRecycles": 0,
+      "ndi": {
+        "enabled": true,
+        "layout": "fill_alpha",
+        "fill_type": "unshaped"
+      },
+      "senderIdentities": [
+        {
+          "kind": "fill_alpha",
+          "nameSha256": "5b49ba8fbc836349f655a9ff00ed05afe7042d14e1eff6d2cc38a0ea803f2593"
+        }
+      ],
+      "testPattern": false
+    }
+  ],
+  "showId": "01a27048-1779-758d-91bc-b8272ba4971f",
+  "outputAfterPrepare": [
+    {
+      "id": "1",
+      "format": {
+        "height": 1080,
+        "label": "1080p59.94",
+        "rate_den": 1001,
+        "rate_num": 60000,
+        "width": 1920
+      },
+      "outputPid": 75520,
+      "outputGeneration": 0,
+      "outputRecycles": 0,
+      "ndi": {
+        "enabled": true,
+        "layout": "fill_alpha",
+        "fill_type": "unshaped"
+      },
+      "senderIdentities": [
+        {
+          "kind": "fill_alpha",
+          "nameSha256": "5b49ba8fbc836349f655a9ff00ed05afe7042d14e1eff6d2cc38a0ea803f2593"
+        }
+      ],
+      "testPattern": false
+    }
+  ],
+  "takeHttpStatus": 200,
+  "instance": [
+    "01a27048-1d14-71dc-8d35-8c3670421ade",
+    2
+  ],
+  "baselineJournalLen": 1,
+  "startedMonoNs": 327659174015833,
+  "durationSeconds": 601.9308584590001,
+  "updatesPerSecond": 10.006132623636292,
+  "resetAtSeconds": [
+    45.081503667,
+    90.17798120900001,
+    135.255779542,
+    180.35243691699998,
+    225.415529042,
+    270.555230709,
+    315.64062624999997,
+    360.745056542,
+    405.808612209,
+    450.927832875,
+    495.998633584,
+    541.0785292500001,
+    586.22162675
+  ],
+  "stoppingMonoNs": 328261104522958,
+  "coverage": {
+    "ok": true,
+    "judgedFrames": 35964,
+    "clockStartUs": 327659174015,
+    "clockStopUs": 328261104522,
+    "firstArrivalUs": 327661049944,
+    "lastArrivalUs": 328261032754
+  }
+}

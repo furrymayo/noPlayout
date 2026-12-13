@@ -15,6 +15,7 @@
   import Page from '../shell/Page.svelte';
   import { navigate, SETTINGS_SECTIONS, type SettingsSection } from '../shell/router.ts';
   import { settings as W } from '../wording/settings.ts';
+  import { datasourcesW as D } from '../wording/datasources.ts';
   import { errors as WE } from '../wording/errors.ts';
   import ApplyBar from './ApplyBar.svelte';
   import OutcomeBar from './OutcomeBar.svelte';
@@ -106,6 +107,7 @@
     <div class="settings-layout">
       <nav aria-label={W.TITLE}>
         {#each SETTINGS_SECTIONS as s}<button type="button" class:active={active === s} aria-current={active === s ? 'page' : undefined} onclick={() => { active = s; navigate({ screen: 'settings', section: s }); }}>{labels[s]}</button>{/each}
+      <hr /><button type="button" onclick={async () => { if (await beforeClose()) navigate({ screen: 'datasources' }); }}>{D.NAV}</button>
       </nav>
       <div class="settings-content">
         <h2>{labels[active]}</h2>

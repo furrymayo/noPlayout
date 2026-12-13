@@ -19,6 +19,7 @@ import type { EventFrame, PlayoutSnapshot, RundownItem, Show } from './types.ts'
 function snapshot(rev: number, extra: Partial<PlayoutSnapshot> = {}): PlayoutSnapshot {
   return {
     rev,
+    serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [],
     show: { id: 'show-1', name: 'Home vs Away', revision: 3 },
     selected: null,
     tally: [],
@@ -41,11 +42,12 @@ function item(id: string, takeId: number, name = id): RundownItem {
     liveUpdate: true,
     mappings: [],
     pinnedActions: [],
+    links: {}, hiddenActions: [],
   };
 }
 
 function show(items: RundownItem[]): Show {
-  return { schemaVersion: 1, id: 'show-1', name: 'Home vs Away', groups: [], items, dataSources: [], takeIdKeys: [] };
+  return { schemaVersion: 2, variables: [], id: 'show-1', name: 'Home vs Away', groups: [], items, dataSources: [], takeIdKeys: [] };
 }
 
 function hooks() {

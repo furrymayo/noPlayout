@@ -31,7 +31,7 @@ it('shell count and accessibility words come from the wording inventory', () => 
 it.each([1, 2])('show menu renders the inventory count sentence for %s graphics', async count => {
   store.engine.state = 'running';
   store.settings.document = { channels: [{ id: '1', name: 'Main' }], ui: { clock24h: true } } as never;
-  store.playout = { rev: 1, show: { id: 'current', name: 'Current', revision: 1 }, selected: null, tally: [],
+  store.playout = { rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 'current', name: 'Current', revision: 1 }, selected: null, tally: [],
     channels: { '1': { renderer: 'active', onAir: Array.from({ length: count }, (_, i) => ({ takeSeq: i + 1, layer: i + 1, instanceId: `instance-${i}`, generation: 1, label: 'Graphic', graphicName: 'Graphic', phase: 'loaded', step: 0, stepCount: 1, atEnd: false, journalLen: 0 })) } }, pending: {}, autosave: { state: 'saved' } };
   configureApi({ origin: () => 'http://localhost', fetch: vi.fn(async url => new Response(JSON.stringify(String(url).endsWith('/shows')
     ? { shows: [{ id: 'next', name: 'Next' }] } : { title: 'Clear before opening.', kind: 'conflict' }), {

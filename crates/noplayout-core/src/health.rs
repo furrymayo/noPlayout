@@ -733,9 +733,7 @@ impl HealthState {
     /// Record an engine event for Health's Events block (GAP-H7); the ring keeps the last
     /// [`HEALTH_EVENTS_KEPT`].
     pub fn event(&self, tone: EventTone, text: impl Into<String>) {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(std::path::PathBuf::from);
+        let home = crate::diagnostics::home_dir();
         let text = crate::diagnostics::redact_text(&text.into(), &[], home.as_deref());
         match tone {
             EventTone::Ok => tracing::info!(event = %text, "health event"),
