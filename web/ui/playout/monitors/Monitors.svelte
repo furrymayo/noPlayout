@@ -58,6 +58,7 @@
     gap: var(--space-3);
   }
   .tiles {
+    max-width:1320px;
     display: flex;
     gap: var(--space-4);
     align-items: flex-start;

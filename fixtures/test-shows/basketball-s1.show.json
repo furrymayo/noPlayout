@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 2,
+  "id": "01a2512a-ca3c-77a4-9b04-02d44e6f7429",
+  "name": "Basketball S1 acceptance",
+  "groups": [],
+  "dataSources": [],
+  "takeIdKeys": [],
+  "onAir": {"journal": "01a2512a-ca3c-77a4-9b04-02d44e6f7429.onair.jsonl"},
+  "variables": [
+    {"id":"019b0000-0000-7000-8000-000000000101","name":"Game clock","subLabel":null,"remoteName":"game-clock","inPlayout":true,"type":"clock","direction":"down","resetValuesMs":[1200000],"tenthsUnderMinute":true,"follows":null,"running":false,"valueMs":1200000,"anchorUtcMs":null},
+    {"id":"019b0000-0000-7000-8000-000000000102","name":"Shot clock","subLabel":null,"remoteName":"shot-clock","inPlayout":true,"type":"clock","direction":"down","resetValuesMs":[30000,20000],"tenthsUnderMinute":false,"follows":"019b0000-0000-7000-8000-000000000101","running":false,"valueMs":30000,"anchorUtcMs":null},
+    {"id":"019b0000-0000-7000-8000-000000000103","name":"Home score","subLabel":null,"remoteName":"home-score","inPlayout":true,"type":"number","start":0,"value":0,"min":0,"max":999,"steps":[-1,1,2,3]},
+    {"id":"019b0000-0000-7000-8000-000000000104","name":"Away score","subLabel":null,"remoteName":"away-score","inPlayout":true,"type":"number","start":0,"value":0,"min":0,"max":999,"steps":[-1,1,2,3]},
+    {"id":"019b0000-0000-7000-8000-000000000105","name":"Period","subLabel":null,"remoteName":"period","inPlayout":true,"type":"text","start":"1ST","value":"1ST","quickValues":["1ST","2ND","3RD","4TH","OT"]},
+    {"id":"019b0000-0000-7000-8000-000000000106","name":"Home fouls","subLabel":null,"remoteName":"home-fouls","inPlayout":true,"type":"number","start":0,"value":0,"min":0,"max":50,"steps":[-1,1]},
+    {"id":"019b0000-0000-7000-8000-000000000107","name":"Away fouls","subLabel":null,"remoteName":"away-fouls","inPlayout":true,"type":"number","start":0,"value":0,"min":0,"max":50,"steps":[-1,1]},
+    {"id":"019b0000-0000-7000-8000-000000000108","name":"Home timeouts","subLabel":null,"remoteName":"home-timeouts","inPlayout":true,"type":"number","start":4,"value":4,"min":0,"max":8,"steps":[-1,1]},
+    {"id":"019b0000-0000-7000-8000-000000000109","name":"Away timeouts","subLabel":null,"remoteName":"away-timeouts","inPlayout":true,"type":"number","start":4,"value":4,"min":0,"max":8,"steps":[-1,1]}
+  ],
+  "items": [
+    {
+      "id":"019b0000-0000-7000-8000-000000000001","takeId":1,"name":"Sponsor","groupId":null,
+      "graphic":{"id":"01a2512a-c823-77a1-b7d4-db81b57b631c","versionHash":"82b53ff39aa94119f32923c6375cb43efadafd131e8a109e8a5544cb1d2813a2"},
+      "target":{"channelId":"1","layer":2},"liveUpdate":true,"mappings":[],"pinnedActions":[],"links":{},"hiddenActions":[],
+      "data":{"logo":"","sponsorName":"ACCEPTANCE"}
+    },
+    {
+      "id":"019b0000-0000-7000-8000-000000000002","takeId":2,"name":"Matchup","groupId":null,
+      "graphic":{"id":"01a2512a-c702-778f-9cfe-bb7bcbbaddf5","versionHash":"855ef25000385310a2842ca0856da5618f48d60c4a60b50d953fcdfc56fa6111"},
+      "target":{"channelId":"1","layer":4},"liveUpdate":true,"mappings":[],"pinnedActions":[],"links":{},"hiddenActions":[],
+      "data":{"awayName":"AWAY","eventSubtitle":"ACCEPTANCE SHOW","eventTitle":"BASKETBALL","homeName":"HOME"}
+    },
+    {
+      "id":"019b0000-0000-7000-8000-00000000000a","takeId":10,"name":"Scorebug","groupId":null,
+      "graphic":{"id":"01a2512a-c785-751a-932a-6e57c9a455f2","versionHash":"c837bf38e92a3396f8eedafd3de0b7cb1c4da30eee56c8ef8a1714f1ab1caff3"},
+      "target":{"channelId":"1","layer":1},"liveUpdate":true,"mappings":[],"pinnedActions":["startClock","addPoints","stopClock","setClock"],
+      "data":{"awayAbbr":"AWAY","clockRunning":false,"gameClock":"20:00","homeAbbr":"HOME","homeColor":"#b3202a"},
+      "links":{
+        "homeScore":{"variableId":"019b0000-0000-7000-8000-000000000103","format":"identity"},
+        "awayScore":{"variableId":"019b0000-0000-7000-8000-000000000104","format":"identity"},
+        "period":{"variableId":"019b0000-0000-7000-8000-000000000105","format":"identity"},
+        "gameClock":{"variableId":"019b0000-0000-7000-8000-000000000101","format":"mss-tenths"},
+        "shotClock":{"variableId":"019b0000-0000-7000-8000-000000000102","format":"seconds"},
+        "homeFouls":{"variableId":"019b0000-0000-7000-8000-000000000106","format":"identity"},
+        "awayFouls":{"variableId":"019b0000-0000-7000-8000-000000000107","format":"identity"},
+        "homeTimeouts":{"variableId":"019b0000-0000-7000-8000-000000000108","format":"identity"},
+        "awayTimeouts":{"variableId":"019b0000-0000-7000-8000-000000000109","format":"identity"}
+      },
+      "hiddenActions":["addPoints","startClock","stopClock","setClock","resetShotClock"]
+    },
+    {
+      "id":"019b0000-0000-7000-8000-00000000000b","takeId":11,"name":"#23 Mitchell","groupId":null,
+      "graphic":{"id":"01a2512a-c682-73ec-99ed-db75d9344cbf","versionHash":"9ab741a2ad152c34f3767fa66c3a783a49f21c0ea0388be78b6e2426f92b541c"},
+      "target":{"channelId":"1","layer":3},"liveUpdate":true,"mappings":[],"pinnedActions":[],"links":{},"hiddenActions":[],
+      "data":{"detail":"GUARD","firstName":"JORDAN","lastName":"MITCHELL","number":"23","teamColor":"#b3202a"}
+    },
+    {
+      "id":"019b0000-0000-7000-8000-00000000000c","takeId":12,"name":"#11 Carter","groupId":null,
+      "graphic":{"id":"01a2512a-c682-73ec-99ed-db75d9344cbf","versionHash":"9ab741a2ad152c34f3767fa66c3a783a49f21c0ea0388be78b6e2426f92b541c"},
+      "target":{"channelId":"1","layer":3},"liveUpdate":true,"mappings":[],"pinnedActions":[],"links":{},"hiddenActions":[],
+      "data":{"detail":"FORWARD","firstName":"ALEX","lastName":"CARTER","number":"11","teamColor":"#1f4fa3"}
+    },
+    {
+      "id":"019b0000-0000-7000-8000-00000000000e","takeId":14,"name":"Ticker","groupId":null,
+      "graphic":{"id":"01a2512a-c9a4-71af-b02f-a2c3a229e830","versionHash":"1c331a8b5f20f683a559461aaa249b7a45bd1b8c8cf9bcf4853dcce5a5210602"},
+      "target":{"channelId":"1","layer":5},"liveUpdate":true,"mappings":[],"pinnedActions":["nextItem"],"links":{},"hiddenActions":[],
+      "data":{"items":[{"text":"ACCEPTANCE ONE"},{"text":"ACCEPTANCE TWO"}],"label":"SCORES","paused":true}
+    },
+    {
+      "id":"019b0000-0000-7000-8000-00000000000f","takeId":15,"name":"Timeout","groupId":null,
+      "graphic":{"id":"01a2512a-c8f5-72be-ab87-4d4c12036312","versionHash":"a6b20032dde3b34b0b53af4aa0b731bbcba81f4723b8f92b08282378362d9233"},
+      "target":{"channelId":"2","layer":1},"liveUpdate":true,"mappings":[],"pinnedActions":[],"links":{},"hiddenActions":[],
+      "data":{"firstName":"TIMEOUT","lastName":"HOME","note":"ACCEPTANCE","number":"","stats":[],"title":"VIDEO BOARD"}
+    }
+  ]
+}

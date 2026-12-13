@@ -37,6 +37,8 @@
 # S7B_KINDS (comma list, e.g. K1,K5; default all), S7B_K5=0 / S7B_K6=0, S3_SECONDS (default 30),
 # S3_CHANNELS (default "1 2 4"), REFERENCE=1 (only on the reference machine, D-020: verdicts
 # against the fail lines instead of "provisional"; refused outside an Aqua session), KEEP_TMP=1.
+# S1_CLOCK=1 (RUN-S1-D038-CLOCK) opts into the prepared linked-clock load and a
+# -s1clock row directory; plain rows and their judge are unchanged without the flag.
 # Geometry (ADR 0111): every S1b row exports NOPLAYOUT_SIZE (1920x1080 or 3840x2160) to the
 # engine and `--size` to the receiver, and records the requested and the RECEIVED geometry; a
 # row whose received geometry differs is `pass:false`, `invalid:"geometry mismatch"`, never a
@@ -55,9 +57,24 @@ export NOPLAYOUT_BIN="$BIN" NOPLAYOUT_HOST_DIR="$BIN/host"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 HOST=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
 OUT="$KIT/results/$HOST-$STAMP"
+if [ "${S1_CLOCK:-0}" = 1 ]; then
+  HOST=host
+  OUT="${S1_CLOCK_OUT:-$KIT/results/host-$STAMP-s1clock}"
+fi
 mkdir -p "$OUT"
 LOG="$OUT/log.txt"
-exec > >(tee -a "$LOG") 2>&1
+if [ "${S1_CLOCK:-0}" = 1 ]; then
+  exec 3>&1 4>&2
+  # Keep the live logger outside result scans, before TMPDIR points inside OUT.
+  S1_CLOCK_LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/s1clock.XXXXXX") || exit 1
+  S1_CLOCK_LOG_FIFO="$S1_CLOCK_LOG_DIR/log-pipe"
+  mkfifo "$S1_CLOCK_LOG_FIFO" || exit 1
+  tee -a "$LOG" <"$S1_CLOCK_LOG_FIFO" &
+  S1_CLOCK_TEE_PID=$!
+  exec >"$S1_CLOCK_LOG_FIFO" 2>&1
+else
+  exec > >(tee -a "$LOG") 2>&1
+fi
 FRAMES=${FRAMES:-}
 S1B_MODE=${S1B_MODE:-A}
 export TMPDIR="$OUT/tmp"
@@ -290,7 +307,12 @@ if [ "${SKIP_S1B:-0}" != 1 ] && [ "$NDI_OK" = 1 ]; then
     # the same name `mv` nests the second run inside the first (kit run 20261203T023049Z:
     # s1b-1080p50-A-…/np-ndi-oracle-A), so a repeated name gets a `-2`, `-3`… suffix.
     local rowdir="$OUT/s1b-${label// /_}-$mode-$variant" k=2
-    while [ -e "$rowdir" ]; do rowdir="$OUT/s1b-${label// /_}-$mode-$variant-$k"; k=$((k + 1)); done
+    if [ "${S1_CLOCK:-0}" = 1 ]; then
+      rowdir="$rowdir-s1clock"
+      while [ -e "$rowdir" ]; do rowdir="$OUT/s1b-${label// /_}-$mode-$variant-$k-s1clock"; k=$((k + 1)); done
+    else
+      while [ -e "$rowdir" ]; do rowdir="$OUT/s1b-${label// /_}-$mode-$variant-$k"; k=$((k + 1)); done
+    fi
     mv "$TMPDIR/np-ndi-oracle-$mode" "$rowdir" 2>/dev/null
     # What the row actually was: the received geometry and runtime from the receiver's report,
     # the timing profile from the engine's log (ADR 0109), the kit and the session. A row whose
@@ -560,10 +582,20 @@ S7B_PROFILE=${S7B_PROFILE:-unknown}
 # engine-default profile as read from its engine logs, the kit, the session, the exit code).
 # The 1 s probe finds no source, so it prints no runtime line; take the version from the first
 # receiver row that connected (its receiver.log) rather than recording "not found" next to a found runtime.
-[ -n "$NDI_VERSION" ] || NDI_VERSION=$(grep -rho 'NDI runtime [^)]*' "$OUT" 2>/dev/null | head -1 | sed 's/NDI runtime //')
+[ -n "$NDI_VERSION" ] || NDI_VERSION=$(grep -rho -D skip 'NDI runtime [^)]*' "$OUT" 2>/dev/null | head -1 | sed 's/NDI runtime //')
 [ -n "$NDI_VERSION" ] || NDI_VERSION=$([ "$NDI_OK" = 1 ] && echo "found (version not reported)" || echo "not found")
 printf '{"kit":"noplayout-m2-timing","kitVersion":%s,"stamp":"%s","machine":%s,"ndiRuntime":%s,"timer":%s,"alphaReference":%s,"s1b":%s,"s1bFormatsMode":"%s","s1bRows":"%s","faults":%s,"s3":%s,"s7b":%s,"s7bVariant":{%s,"profile":%s,"exit":%s,"kit":%s,"session":%s,"size":"1920x1080"},"pending":{"windows":"pending (D-019)","linux":"pending (D-019)"}}\n' \
   "$(json_str "$KITV")" "$STAMP" "$MACHINE" "$(json_str "$NDI_VERSION")" "$TIMER" "$ALPHA_REFS" "$S1B" "$S1B_MODE" "$S1B_ROWS" "$FAULTS" "$S3" "$S7B" "$DEFAULT_VARIANT" "$(profile_json "$S7B_PROFILE")" "$S7B_RC" "$(json_str "$KITV")" "$(json_str "$SESSION")" >"$OUT/results.json"
 [ "${KEEP_TMP:-0}" = 1 ] || rm -rf "$TMPDIR"
 echo "results: $OUT/results.json"
 echo DONE
+if [ "${S1_CLOCK:-0}" = 1 ]; then
+  # Let the logger close before the clock launcher's publication redaction.
+  exec 1>&3 2>&4
+  exec 3>&- 4>&-
+  wait "$S1_CLOCK_TEE_PID"
+  S1_CLOCK_TEE_RC=$?
+  rm -f "$S1_CLOCK_LOG_FIFO"
+  rmdir "$S1_CLOCK_LOG_DIR"
+  exit "$S1_CLOCK_TEE_RC"
+fi

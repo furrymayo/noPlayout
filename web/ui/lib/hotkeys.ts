@@ -9,7 +9,7 @@ import type { HotkeyAction, KeyLayout, TakeIdKey } from './types.ts';
 
 export type { HotkeyAction } from './types.ts';
 
-export type Screen = 'playout' | 'setup' | 'settings' | 'health' | 'edit';
+export type Screen = 'playout' | 'setup' | 'settings' | 'health' | 'datasources' | 'edit';
 
 export interface KeyContext {
   screen: Screen;
@@ -174,11 +174,12 @@ function describe(r: Resolved | null): string {
   return r.kind;
 }
 
-/** Only text-entry controls pause Playout hotkeys (D3). */
+/** Text-entry controls and S1 variable inputs pause Playout hotkeys (D3 / S1 D8). */
 export function isFieldElement(el: Element | null): boolean {
   if (!el) return false;
   const tag = el.tagName;
   if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT' && el.closest('[data-variable-editor]')) return true;
   if (tag === 'INPUT') return !new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'image', 'hidden']).has((el as HTMLInputElement).type);
   return (el as HTMLElement).isContentEditable === true;
 }

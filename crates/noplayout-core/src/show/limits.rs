@@ -87,7 +87,7 @@ pub fn check_edit(show: &Show, edit: &Edit) -> Result<(), LimitError> {
                 return Err(LimitError::TooManyGroups);
             }
         }
-        Edit::SetData { item_id, data } => {
+        Edit::SetData { item_id, data } | Edit::ResetData { item_id, data } => {
             if data_len(data) > MAX_ITEM_DATA_BYTES {
                 let item = show.items.iter().find(|i| i.id == *item_id);
                 return Err(LimitError::ItemDataTooLarge {
@@ -97,6 +97,19 @@ pub fn check_edit(show: &Show, edit: &Edit) -> Result<(), LimitError> {
                     ),
                 });
             }
+        }
+        Edit::SetLinkedFields { fields } => {
+            let mut candidate = show.clone();
+            for field in fields {
+                if let Some(item) = candidate.items.iter_mut().find(|i| i.id == field.item_id)
+                    && let Some(value) = &field.value
+                {
+                    std::sync::Arc::make_mut(item)
+                        .data
+                        .insert(field.field_key.clone(), value.clone());
+                }
+            }
+            check(&candidate)?;
         }
         Edit::PatchData {
             item_id,
@@ -168,6 +181,8 @@ mod tests {
             live_update: true,
             mappings: vec![],
             pinned_actions: vec![],
+            links: Default::default(),
+            hidden_actions: vec![],
         }
     }
 
@@ -204,6 +219,28 @@ mod tests {
         let err = check(&show).unwrap_err();
         assert_eq!(err.to_string(), "12 Scorebug has too much data.");
         assert!(!err.to_string().contains("serde"));
+    }
+
+    #[test]
+    fn reset_data_has_the_same_data_caps_as_set_data() {
+        let mut show = Show::new("Demo");
+        show.items.push(Arc::new(item(12)));
+        for size in [8, MAX_ITEM_DATA_BYTES] {
+            let data = serde_json::json!({"blob": "x".repeat(size)})
+                .as_object()
+                .unwrap()
+                .clone();
+            let set = Edit::SetData {
+                item_id: show.items[0].id,
+                data: data.clone(),
+            };
+            let reset = Edit::ResetData {
+                item_id: show.items[0].id,
+                data,
+            };
+            assert_eq!(check_edit(&show, &reset), check_edit(&show, &set));
+            assert_eq!(check_edit(&show, &reset).is_ok(), size == 8);
+        }
     }
 
     /// Finding 2: the batch edits are capped before they are applied.

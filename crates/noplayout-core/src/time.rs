@@ -6,14 +6,14 @@ use serde::{Deserialize, Serialize};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Monotonic part of a timestamp: the engine run and microseconds since it started.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Mono {
     pub run: String,
     pub us: u64,
 }
 
 /// The output slot whose deadline follows the action, in the output clock domain (§5.1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SlotRef {
     pub k: u64,
     pub epoch: String,
@@ -48,7 +48,7 @@ impl SlotClock {
 }
 
 /// `ts: {utcUs, mono: {run, us}, slot?: {k, epoch}}` (§4.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Ts {
     pub utc_us: i64,
