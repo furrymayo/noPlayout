@@ -5,7 +5,9 @@
 export interface DialogButton {
   id: string;
   label: string;
-  /** The default button: Enter presses it (tokens: `--take` fill for the modal default). */
+  /** Destructive action: dark fill with error-coloured outline and text. */
+  danger?: boolean;
+  /** The default button: Enter presses it; focus, not a light fill, marks it. */
   isDefault?: boolean;
   /** Blue primary (dialogs/wizard), per tokens. */
   primary?: boolean;
@@ -51,6 +53,8 @@ export interface ToastAction {
 export interface ToastEntry {
   id: number;
   text: string;
+  /** Optional bold headline; text remains the complete, canonical wording. */
+  headline?: string;
   tone: ToastTone;
   action?: ToastAction;
   /** Lines under the text (a failover toast's per-timer notes). */
@@ -134,6 +138,7 @@ export function defaultButton(d: DialogSpec): DialogButton | null {
 }
 
 export interface ToastOptions {
+  headline?: string;
   tone?: ToastTone;
   ms?: number;
   action?: ToastAction;
@@ -142,7 +147,7 @@ export interface ToastOptions {
 
 export function toast(text: string, opts: ToastOptions = {}): number {
   const id = nextId++;
-  ui.toasts.push({ id, text, tone: opts.tone ?? 'ok', action: opts.action, lines: opts.lines });
+  ui.toasts.push({ id, text, tone: opts.tone ?? 'ok', headline: opts.headline, action: opts.action, lines: opts.lines });
   const ms = opts.ms ?? TOAST_MS;
   if (ms > 0) {
     toastTimers.set(

@@ -238,7 +238,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // an ordinary settings launch must not read the harness format from the environment.
     let bus = noplayout_core::hostbus::HostBus::start_with_library(
         &[],
-        time,
+        time.clone(),
         None,
         Some(bus_events),
         Some(library.clone()),
@@ -372,6 +372,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // restore offer and swaps the bus's journal to the show's file. Channels are up by now, so
     // the offer can tell running channels from stopped ones.
     let playout = Playout::start(playout::Config {
+        time: time.clone(),
         data: data.clone(),
         fs: Arc::new(settings::fs::RealFs),
         bus: bus.clone(),

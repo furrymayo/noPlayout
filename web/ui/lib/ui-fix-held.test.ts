@@ -30,7 +30,7 @@ it.each<CallableRouteKey>(['settingsGet', 'itemPatchData'])('%s keeps the one-se
 it.each((Object.keys(ROUTES) as CallableRouteKey[]).filter(key => ROUTES[key].method !== 'GET' && key !== 'itemPatchData'))('%s is denied held retries unless explicitly idempotent', async key => {
   const fetch = vi.fn(async () => held()), sleep = vi.fn(async () => {});
   configureApi({ origin: () => 'http://localhost', fetch, sleep });
-  await expect(call(key, { params: { itemId: 'a', n: 1, actionId: 'start', graphicId: 'g', showId: 's' }, retryHeld: true })).rejects.toMatchObject({ kind: 'held' });
+  await expect(call(key, { params: { itemId: 'a', n: 1, actionId: 'start', graphicId: 'g', showId: 's', remoteName: 'home-score', fieldKey: 'score' }, retryHeld: true })).rejects.toMatchObject({ kind: 'held' });
   expect(fetch).toHaveBeenCalledTimes(1); expect(sleep).not.toHaveBeenCalled();
 });
 it.each<CallableRouteKey>(['itemAction', 'takeidAction', 'rundownUndo', 'rundownRedo'])('%s shows its held title once, without a duplicate toast', async key => {

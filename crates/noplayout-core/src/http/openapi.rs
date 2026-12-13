@@ -20,13 +20,16 @@ use utoipa::OpenApi;
         license(name = "Apache-2.0")
     ),
     paths(super::ndi_check, super::test_pattern, super::shutdown, super::ctl),
-    components(schemas(super::ApiProblem, super::ListenerStatus, crate::diagnostics::Bundle)),
+    components(schemas(super::ApiProblem, super::ListenerStatus, crate::diagnostics::Bundle,
+        crate::show::ItemLink, noplayout_datasource::Variable,
+        crate::playout::VariableChanged, crate::playout::VariablesEvent, crate::playout::VariableDeleted)),
     tags(
         (name = "health", description = "Health and diagnostics"),
         (name = "playout", description = "Playout state"),
         (name = "rundown", description = "Rundown operations and edits"),
         (name = "takeid", description = "Take ID routes (D-005, D-032)"),
         (name = "library", description = "The graphics library"),
+        (name = "variables", description = "Show variables and frozen linked-field contracts (S1)"),
         (name = "shows", description = "Show files"),
         (name = "restore", description = "The cold-start restore offer"),
         (name = "settings", description = "Per-computer settings (ADR 0115)"),

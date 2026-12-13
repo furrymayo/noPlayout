@@ -30,6 +30,7 @@ const item = (over: Partial<RundownItem> = {}): RundownItem => ({
   liveUpdate: true,
   mappings: [],
   pinnedActions: [],
+  links: {}, hiddenActions: [],
   ...over,
 });
 

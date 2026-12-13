@@ -5,6 +5,7 @@
 // "Reset to the graphic's defaults"; and the filled-keys-only payload of a custom action
 // ("Empty fields are left unchanged"). Pure, so every GDD type is table-tested without a DOM.
 
+import { copyJson } from '../../../lib/clone.ts';
 import { data as W } from '../../../wording/data.ts';
 
 /** A GDD property (JSON-schema subset, `third_party/ograf/v1/specification/json-schemas/gdd`). */
@@ -190,7 +191,7 @@ export function fieldsOf(schema: GddProperty | undefined | null, depth = 0): Fie
 export function defaultsOf(schema: GddProperty | undefined | null): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, p] of Object.entries(schema?.properties ?? {})) {
-    if (p.default !== undefined) out[key] = structuredClone(p.default);
+    if (p.default !== undefined) out[key] = copyJson(p.default);
     else if (baseType(p) === 'object' && p.properties) {
       const inner = defaultsOf(p);
       if (Object.keys(inner).length) out[key] = inner;
@@ -318,10 +319,10 @@ export function newRow(item: FieldModel | undefined): unknown {
   if (!item) return '';
   if (item.kind === 'object') {
     const row: Record<string, unknown> = {};
-    for (const f of item.fields ?? []) row[f.key] = f.default !== undefined ? structuredClone(f.default) : emptyOf(f);
+    for (const f of item.fields ?? []) row[f.key] = f.default !== undefined ? copyJson(f.default) : emptyOf(f);
     return row;
   }
-  return item.default !== undefined ? structuredClone(item.default) : emptyOf(item);
+  return item.default !== undefined ? copyJson(item.default) : emptyOf(item);
 }
 
 function emptyOf(f: FieldModel): unknown {

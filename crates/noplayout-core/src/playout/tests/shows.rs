@@ -230,6 +230,8 @@ async fn a_refused_last_show_opens_untitled_reports_it_and_leaves_the_file_alone
                 live_update: true,
                 mappings: vec![],
                 pinned_actions: vec![],
+                links: Default::default(),
+                hidden_actions: vec![],
             })
         })
         .collect();

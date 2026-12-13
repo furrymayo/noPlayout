@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventsClient, type SocketLike } from './events.ts';
 import { applyChange, applyFrame, initialStore, replaceDocument, replacePlayout, type FrameHooks } from './store.svelte.ts';
 import type { Change, EventFrame, PlayoutSnapshot, Show } from './types.ts';
-const snap = (rev: number, revision = 1): PlayoutSnapshot => ({ rev, show: { id: 'show', name: 'Original', revision }, selected: null, tally: [], channels: { '1': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } });
-const doc = (): Show => ({ schemaVersion: 1, id: 'show', name: 'Original', groups: [], items: [], dataSources: [], takeIdKeys: [] });
+const snap = (rev: number, revision = 1): PlayoutSnapshot => ({ rev, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 'show', name: 'Original', revision }, selected: null, tally: [], channels: { '1': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } });
+const doc = (): Show => ({ schemaVersion: 2, variables: [], id: 'show', name: 'Original', groups: [], items: [], dataSources: [], takeIdKeys: [] });
 const change = (revision: number): Change => ({ revision, kind: 'edit', affectedItems: [], insertedItems: [], removedItems: [], orderChanged: false, takeIdRemap: [] });
 const frame = (rev: number, kind: EventFrame['kind'], payload: unknown, epoch = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'): EventFrame => ({ epoch, rev, kind, payload });
 function rig() {

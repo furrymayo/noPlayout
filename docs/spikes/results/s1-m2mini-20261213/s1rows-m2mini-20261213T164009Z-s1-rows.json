@@ -1,0 +1,445 @@
+{
+  "rows": {
+    "1": {
+      "startedAt": "2026-12-13T16:40:18.790996+00:00",
+      "verdict": "PASS",
+      "checks": {
+        "off-air-add": {
+          "ok": true,
+          "httpStatus": 200,
+          "onAirCount": 0,
+          "value": 2,
+          "at": "2026-12-13T16:40:18.811121+00:00"
+        },
+        "renderer-data": {
+          "ok": true,
+          "fields": {
+            "homeScore": {
+              "sent": 2,
+              "api": 2
+            },
+            "awayScore": {
+              "sent": 0,
+              "api": 0
+            },
+            "period": {
+              "sent": "1ST",
+              "api": "1ST"
+            },
+            "homeFouls": {
+              "sent": 0,
+              "api": 0
+            },
+            "awayFouls": {
+              "sent": 0,
+              "api": 0
+            },
+            "homeTimeouts": {
+              "sent": 4,
+              "api": 4
+            },
+            "awayTimeouts": {
+              "sent": 4,
+              "api": 4
+            }
+          },
+          "clock": {
+            "ok": true,
+            "sent": "20:00",
+            "apiDisplay": "20:00",
+            "actualMs": 1200000,
+            "expectedDisplayMs": 1200000,
+            "liveMs": 1200000,
+            "unitMs": 1000,
+            "errorMs": 0,
+            "running": false
+          },
+          "instanceId": "01a27046-d085-77b7-9842-f4c803212032",
+          "journalLen": 1,
+          "serverNow": {
+            "utcUs": 1797180020363492,
+            "mono": {
+              "run": "01a27046-acf3-7120-adb5-73f0007b521b",
+              "us": 10648159
+            }
+          },
+          "at": "2026-12-13T16:40:20.364411+00:00"
+        },
+        "home-score-picture": {
+          "ok": true,
+          "changedFromZero": 0.11330049261083744,
+          "referenceMatch": 1.0,
+          "minimumReferenceMatch": 0.95,
+          "rect": [
+            266,
+            231,
+            280,
+            260
+          ],
+          "at": "2026-12-13T16:40:20.455960+00:00"
+        },
+        "NDI": {
+          "ok": true,
+          "required": true,
+          "observation": "received on both channels",
+          "at": "2026-12-13T16:40:20.468576+00:00"
+        }
+      },
+      "endedAt": "2026-12-13T16:40:20.469074+00:00"
+    },
+    "3": {
+      "startedAt": "2026-12-13T16:40:20.522850+00:00",
+      "verdict": "PASS",
+      "checks": {
+        "off-air-continuity": {
+          "ok": true,
+          "offAirWaitSeconds": 10.20399825,
+          "elapsedSeconds": 13.853209750000001,
+          "beforeMs": 462874.403,
+          "afterMs": 449021.072,
+          "expectedMs": 449021.19325,
+          "kept": {
+            "home-score": 2,
+            "away-score": 0,
+            "period": "2ND",
+            "home-fouls": 3,
+            "away-fouls": 4
+          },
+          "before": {
+            "home-score": 2,
+            "away-score": 0,
+            "period": "2ND",
+            "home-fouls": 3,
+            "away-fouls": 4
+          },
+          "at": "2026-12-13T16:40:34.501834+00:00"
+        },
+        "renderer-data": {
+          "ok": true,
+          "fields": {
+            "homeScore": {
+              "sent": 2,
+              "api": 2
+            },
+            "awayScore": {
+              "sent": 0,
+              "api": 0
+            },
+            "period": {
+              "sent": "2ND",
+              "api": "2ND"
+            },
+            "homeFouls": {
+              "sent": 3,
+              "api": 3
+            },
+            "awayFouls": {
+              "sent": 4,
+              "api": 4
+            },
+            "homeTimeouts": {
+              "sent": 4,
+              "api": 4
+            },
+            "awayTimeouts": {
+              "sent": 4,
+              "api": 4
+            }
+          },
+          "clock": {
+            "ok": true,
+            "sent": "7:30",
+            "apiDisplay": "7:29",
+            "actualMs": 450000,
+            "expectedDisplayMs": 449000,
+            "liveMs": 448998.815,
+            "unitMs": 1000,
+            "errorMs": 1000,
+            "running": true
+          },
+          "instanceId": "01a27047-07cb-7411-9ac3-adc5150d073c",
+          "journalLen": 2,
+          "serverNow": {
+            "utcUs": 1797180034523362,
+            "mono": {
+              "run": "01a27046-acf3-7120-adb5-73f0007b521b",
+              "us": 24808029
+            }
+          },
+          "at": "2026-12-13T16:40:34.524306+00:00"
+        },
+        "home-score-picture": {
+          "ok": true,
+          "changedFromZero": 0.11330049261083744,
+          "referenceMatch": 1.0,
+          "minimumReferenceMatch": 0.95,
+          "rect": [
+            266,
+            231,
+            280,
+            260
+          ],
+          "at": "2026-12-13T16:40:34.667252+00:00"
+        },
+        "clock-picture": {
+          "ok": true,
+          "changedFraction": 0.02129817444219067,
+          "captureIntervalSeconds": 1.3959585830000023,
+          "changedFromBeforeOut": 0.08316430020283976,
+          "rect": [
+            305,
+            231,
+            339,
+            260
+          ],
+          "at": "2026-12-13T16:40:36.042547+00:00"
+        },
+        "NDI": {
+          "ok": true,
+          "required": true,
+          "observation": "received on both channels",
+          "at": "2026-12-13T16:40:36.062979+00:00"
+        }
+      },
+      "endedAt": "2026-12-13T16:40:36.063856+00:00"
+    },
+    "4": {
+      "startedAt": "2026-12-13T16:40:36.064293+00:00",
+      "verdict": "PASS",
+      "checks": {
+        "K1-recovery": {
+          "ok": true,
+          "records": [
+            {
+              "detectedNs": 327591272284250,
+              "detectedUtcMs": 1797180036106,
+              "failedInc": 1,
+              "flags": [],
+              "kind": "K1",
+              "newInc": 2,
+              "path": "warm",
+              "reason": "the renderer process exited",
+              "standby": "exact",
+              "switchedMs": 0.014666
+            }
+          ],
+          "beforeInc": 1,
+          "afterInc": 2,
+          "journalLen": 4,
+          "pending": 0,
+          "at": "2026-12-13T16:40:36.138731+00:00"
+        },
+        "renderer-data": {
+          "ok": true,
+          "fields": {
+            "homeScore": {
+              "sent": 2,
+              "api": 2
+            },
+            "awayScore": {
+              "sent": 0,
+              "api": 0
+            },
+            "period": {
+              "sent": "2ND",
+              "api": "2ND"
+            },
+            "homeFouls": {
+              "sent": 3,
+              "api": 3
+            },
+            "awayFouls": {
+              "sent": 4,
+              "api": 4
+            },
+            "homeTimeouts": {
+              "sent": 4,
+              "api": 4
+            },
+            "awayTimeouts": {
+              "sent": 4,
+              "api": 4
+            }
+          },
+          "clock": {
+            "ok": true,
+            "sent": "7:28",
+            "apiDisplay": "7:28",
+            "actualMs": 448000,
+            "expectedDisplayMs": 448000,
+            "liveMs": 447358.35,
+            "unitMs": 1000,
+            "errorMs": 0,
+            "running": true
+          },
+          "instanceId": "01a27047-07cb-7411-9ac3-adc5150d073c",
+          "journalLen": 4,
+          "serverNow": {
+            "utcUs": 1797180036163827,
+            "mono": {
+              "run": "01a27046-acf3-7120-adb5-73f0007b521b",
+              "us": 26448494
+            }
+          },
+          "at": "2026-12-13T16:40:36.166344+00:00"
+        },
+        "home-score-picture": {
+          "ok": true,
+          "changedFromZero": 0.11330049261083744,
+          "referenceMatch": 1.0,
+          "minimumReferenceMatch": 0.95,
+          "rect": [
+            266,
+            231,
+            280,
+            260
+          ],
+          "at": "2026-12-13T16:40:36.333298+00:00"
+        },
+        "clock-picture": {
+          "ok": true,
+          "changedFraction": 0.02535496957403651,
+          "captureIntervalSeconds": 1.4274634580000019,
+          "changedFromBeforeOut": null,
+          "rect": [
+            305,
+            231,
+            339,
+            260
+          ],
+          "at": "2026-12-13T16:40:37.718643+00:00"
+        },
+        "NDI": {
+          "ok": true,
+          "required": true,
+          "observation": "received on both channels",
+          "at": "2026-12-13T16:40:37.735222+00:00"
+        }
+      },
+      "endedAt": "2026-12-13T16:40:37.735931+00:00"
+    },
+    "5": {
+      "startedAt": "2026-12-13T16:40:37.736474+00:00",
+      "verdict": "PASS",
+      "checks": {
+        "restart-continuity": {
+          "ok": true,
+          "autoReopened": true,
+          "scoreBefore": 2,
+          "scoreAfter": 2,
+          "running": true,
+          "beforeMs": 444563.009,
+          "afterMs": 439016.156,
+          "elapsedSeconds": 5.547855291999998,
+          "expectedMs": 439015.153708,
+          "toleranceMs": 1000,
+          "at": "2026-12-13T16:40:44.507887+00:00"
+        },
+        "restore": {
+          "ok": true,
+          "restored": [
+            [
+              "1",
+              1
+            ]
+          ],
+          "at": "2026-12-13T16:40:44.529017+00:00"
+        },
+        "renderer-data": {
+          "ok": true,
+          "fields": {
+            "homeScore": {
+              "sent": 2,
+              "api": 2
+            },
+            "awayScore": {
+              "sent": 0,
+              "api": 0
+            },
+            "period": {
+              "sent": "2ND",
+              "api": "2ND"
+            },
+            "homeFouls": {
+              "sent": 3,
+              "api": 3
+            },
+            "awayFouls": {
+              "sent": 4,
+              "api": 4
+            },
+            "homeTimeouts": {
+              "sent": 4,
+              "api": 4
+            },
+            "awayTimeouts": {
+              "sent": 4,
+              "api": 4
+            }
+          },
+          "clock": {
+            "ok": true,
+            "sent": "7:18",
+            "apiDisplay": "7:18",
+            "actualMs": 438000,
+            "expectedDisplayMs": 438000,
+            "liveMs": 437432.822,
+            "unitMs": 1000,
+            "errorMs": 0,
+            "running": true
+          },
+          "instanceId": "01a27047-07cb-7411-9ac3-adc5150d073c",
+          "journalLen": 9,
+          "serverNow": {
+            "utcUs": 1797180046089974,
+            "mono": {
+              "run": "01a27047-3173-726f-b1e2-3b225a6e1957",
+              "us": 2454084
+            }
+          },
+          "at": "2026-12-13T16:40:46.090847+00:00"
+        },
+        "home-score-picture": {
+          "ok": true,
+          "changedFromZero": 0.11330049261083744,
+          "referenceMatch": 1.0,
+          "minimumReferenceMatch": 0.95,
+          "rect": [
+            266,
+            231,
+            280,
+            260
+          ],
+          "at": "2026-12-13T16:40:46.235020+00:00"
+        },
+        "clock-picture": {
+          "ok": true,
+          "changedFraction": 0.019269776876267748,
+          "captureIntervalSeconds": 1.4099710000000059,
+          "changedFromBeforeOut": null,
+          "rect": [
+            305,
+            231,
+            339,
+            260
+          ],
+          "at": "2026-12-13T16:40:47.624370+00:00"
+        },
+        "NDI": {
+          "ok": true,
+          "required": true,
+          "observation": "received on both channels",
+          "at": "2026-12-13T16:40:47.640705+00:00"
+        }
+      },
+      "endedAt": "2026-12-13T16:40:47.641730+00:00"
+    }
+  },
+  "kit": "m4-75-g1fbd17b aarch64-apple-darwin",
+  "startedAt": "2026-12-13T16:40:09.323555+00:00",
+  "qualification": "mini NDI acceptance",
+  "verdict": "PASS",
+  "failure": null,
+  "ndiRequired": true,
+  "updatedAt": "2026-12-13T16:40:50.531515+00:00"
+}

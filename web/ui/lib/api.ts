@@ -5,10 +5,28 @@
 
 import { routeTemplate, type PathParams, type Query, type CallableRouteKey, routeUrl } from './routes.ts';
 import type { ErrorKind, FieldError } from './types.ts';
+import { variables } from './variables.svelte.ts';
 import { errors as W } from '../wording/errors.ts';
 import { clearHeldStatus, showHeldStatus } from './transport-status.svelte.ts';
 import { store } from './store.svelte.ts';
 import type { SelectorBody } from './types.ts';
+import type { VariableView, VariableDraft, VariablePatch, VariablesResponse, VariableAdded, VariableDeleted, ItemLinkBody, HiddenActionsBody, Change } from './types.ts';
+
+// Frozen S1 clients. Mutations are never automatically replayed by the held-retry policy.
+export const getVariables = () => call<VariablesResponse>('variablesGet');
+export const createVariable = (body: VariableDraft) => call<VariableView>('variablesCreate', { body });
+export const updateVariable = (remoteName: string, body: VariablePatch) => call<VariableView>('variablesUpdate', { params: { remoteName }, body });
+export const deleteVariable = (remoteName: string) => call<VariableDeleted>('variablesDelete', { params: { remoteName } });
+export const setVariable = (remoteName: string, value: number | string | boolean | { ms: number }) => call<VariableView>('variablesSet', { params: { remoteName }, body: { value } });
+export const addVariable = (remoteName: string, by: number) => call<VariableAdded>('variablesAdd', { params: { remoteName }, body: { by } });
+export const startVariable = (remoteName: string) => call<VariableView>('variablesStart', { params: { remoteName } });
+export const stopVariable = (remoteName: string) => call<VariableView>('variablesStop', { params: { remoteName } });
+export const resetVariable = (remoteName: string, to = 0) => call<VariableView>('variablesReset', { params: { remoteName }, body: { to } });
+export const resetAllVariables = () => call<VariablesResponse>('variablesResetAll');
+/** Linked-field and hidden-action edits (ADR 0174). fieldKey is encoded once by routes.ts. */
+export const putItemLink = (itemId: string, fieldKey: string, body: ItemLinkBody) => call<Change>('itemLinkPut', { params: { itemId, fieldKey }, body });
+export const deleteItemLink = (itemId: string, fieldKey: string) => call<Change>('itemLinkDelete', { params: { itemId, fieldKey } });
+export const putHiddenActions = (itemId: string, body: HiddenActionsBody) => call<Change>('itemHiddenActions', { params: { itemId }, body });
 
 /** Playout actions share the one held-refusal line, without a second toast (D4/F2). */
 export const TRANSPORT_ROUTES: ReadonlySet<string> = new Set<CallableRouteKey>([
@@ -344,6 +362,8 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   const parsed = await parseBody(res);
   ensureCurrent();
   if (res.ok) {
+    const timed = parsed as { serverNow?: import('./types.ts').Ts } | null;
+    if (timed?.serverNow) variables.sample(timed.serverNow);
     return {
       status: res.status,
       body: parsed as T,
