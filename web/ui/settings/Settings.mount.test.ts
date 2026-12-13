@@ -49,8 +49,9 @@ it.each([false, true])('General previews follow engine effective=%s and persist 
   input.click(); flushSync();
   expect(input.checked).toBe(!effective);
   expect(document.body.textContent).not.toContain('Off by default on every computer');
-  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')?.textContent)
-    .toBe(effective ? undefined : 'On by your choice. Previews can slow air output.');
+  // An unsaved switch-on is only a draft: Health still says previews are off, so no "On by your choice" yet
+  // (PR #24 review F1). Switching off from automatic-on shows nothing either.
+  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')).toBeNull();
   await click('Apply');
   expect(saved.ui.previewMonitors).toBe(!effective);
   expect(ui.dialogs).toHaveLength(0);
@@ -64,6 +65,70 @@ it('General shows the effective off state even when a saved override says on', (
   expect(document.body.textContent).not.toContain('Off by default on every computer');
   // Forced off by the engine: no "On by your choice" beside an unticked box.
   expect(document.querySelector('[data-testid=preview-monitors-manual-on]')).toBeNull();
+});
+// PR #24 review F1: the manual-on hint states a running fact, so it needs the saved override to be true AND
+// Health to report previews effective. The checkbox itself stays draft-aware.
+const manualOn = () => document.querySelector('[data-testid=preview-monitors-manual-on]');
+const health = (effective: boolean, automatic: boolean) => {
+  store.health = { engine: { state: 'running', previewMonitorsEffective: effective, previewMonitorsAutomatic: automatic } } as never;
+};
+it.each([false, null])('manual-on hint stays absent after an unsaved switch-on from saved %s while Health says off', (savedValue) => {
+  saved.ui.previewMonitors = savedValue;
+  health(false, savedValue === null);
+  start('general');
+  const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
+  expect(input.checked).toBe(false);
+  expect(manualOn()).toBeNull();
+  input.click(); flushSync();
+  expect(input.checked).toBe(true);
+  expect(store.health?.engine.previewMonitorsEffective).toBe(false);
+  expect(manualOn()).toBeNull();
+  expect(button('Apply').disabled).toBe(false);
+});
+it('manual-on hint stays absent when a saved true is forced off, even after re-ticking the draft', () => {
+  saved.ui.previewMonitors = true;
+  health(false, false);
+  start('general');
+  const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
+  expect(input.checked).toBe(false);
+  input.click(); flushSync(); // draft true equals saved true: still forced off by the engine
+  expect(store.health?.engine.previewMonitorsEffective).toBe(false);
+  expect(manualOn()).toBeNull();
+});
+it.each([false, true])('manual-on hint stays absent without a Health answer (saved %s)', (savedValue) => {
+  saved.ui.previewMonitors = savedValue;
+  expect(store.health).toBeNull();
+  start('general');
+  expect(manualOn()).toBeNull();
+  const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
+  if (!savedValue) { input.click(); flushSync(); expect(input.checked).toBe(true); }
+  expect(manualOn()).toBeNull();
+});
+it('manual-on hint shows the approved text only for a saved true that Health reports effective', () => {
+  saved.ui.previewMonitors = true;
+  health(true, false);
+  start('general');
+  expect(document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!.checked).toBe(true);
+  expect(manualOn()?.textContent).toBe('On by your choice. Previews can slow air output.');
+  expect(document.body.textContent).not.toContain('Off by default on every computer');
+});
+it('manual-on hint stays absent when previews are effective automatically (saved null)', () => {
+  saved.ui.previewMonitors = null;
+  health(true, true);
+  start('general');
+  expect(document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!.checked).toBe(true);
+  expect(manualOn()).toBeNull();
+  expect(document.body.textContent).not.toContain('Off by default on every computer');
+});
+it('manual-on hint follows live Health: effective false -> true -> false', () => {
+  saved.ui.previewMonitors = true;
+  health(false, false);
+  start('general');
+  expect(manualOn()).toBeNull();
+  health(true, false); flushSync();
+  expect(manualOn()?.textContent).toBe('On by your choice. Previews can slow air output.');
+  health(false, false); flushSync();
+  expect(manualOn()).toBeNull();
 });
 it('channel format and layers stay editable in Advanced with NDI turned off', async () => {
   start('outputs');
