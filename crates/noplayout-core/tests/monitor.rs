@@ -487,3 +487,134 @@ async fn wrong_token_frames_are_dropped_and_the_route_is_gated() {
     );
     stop.notify_one();
 }
+
+/// D-056 option A (ADR 0124 amendment 2026-12-13): the relay is the one home of "is anyone
+/// watching the preview". It counts a channel's `/ws/monitor/<ch>/preview` clients, 0 → 1 → 2 →
+/// 1 → 0 as they connect and leave (a polite close and an abrupt drop alike), never counts
+/// program clients, and lets the supervisor follow the count. `clear_preview_frame` (sent with a
+/// pause) empties the preview cell and keeps the state `ok`, so a client arriving later gets the
+/// state frame and no picture until the next publish; the relay sequence stays monotonic across
+/// a clear, so a client that saw the one frame before it still gets the first frame after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_viewers_are_counted_and_a_cleared_frame_is_never_resent() {
+    let hub = Hub::new();
+    let tap = hub.listen("1").unwrap();
+    tap.expect_token("output-token".into());
+    tap.expect_token("renderer-token".into());
+    hub.set_preview_source("1", Some("renderer-token".into()));
+    let (port, stop) = server(hub.clone()).await;
+    assert_eq!(hub.preview_viewers("1"), Some(0));
+    assert_eq!(hub.preview_viewers("9"), None, "unknown channel");
+    assert!(hub.subscribe_preview_viewers("9").is_none());
+    let mut viewers = hub.subscribe_preview_viewers("1").unwrap();
+    let count = |want: usize, viewers: &mut tokio::sync::watch::Receiver<usize>| {
+        let mut rx = viewers.clone();
+        async move {
+            assert!(
+                tokio::time::timeout(Duration::from_secs(5), rx.wait_for(|n| *n == want))
+                    .await
+                    .is_ok(),
+                "preview viewer count never reached {want}: {}",
+                *rx.borrow()
+            );
+        }
+    };
+    // A program client, proven served (it receives a frame), is not a preview viewer.
+    let output = Child::connect(&tap, "output-token", MonitorSource::Program).await;
+    let mut program = ws(port, "/ws/monitor/1/program", Some(TOKEN))
+        .await
+        .unwrap();
+    output.frame(1).await;
+    assert_eq!(output.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(
+        next(&mut program, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(1).into())
+    );
+    assert_eq!(hub.preview_viewers("1"), Some(0));
+    // Two preview viewers connect: 1, then 2 (the state frame proves each is being served).
+    let mut a = ws(port, "/ws/monitor/1/preview", Some(TOKEN))
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut a, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Restarting.frame().into())
+    );
+    count(1, &mut viewers).await;
+    let mut b = ws(port, "/ws/monitor/1/preview", Some(TOKEN))
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut b, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Restarting.frame().into())
+    );
+    count(2, &mut viewers).await;
+    assert_eq!(hub.preview_viewers("1"), Some(2));
+    // One leaves politely, the other drops abruptly (no Close frame, the TCP socket just goes).
+    a.close(None).await.unwrap();
+    drop(a);
+    count(1, &mut viewers).await;
+    drop(b);
+    count(0, &mut viewers).await;
+    assert_eq!(hub.preview_viewers("1"), Some(0));
+    // The program client is still served and still not counted.
+    program.send(Message::Text(NEXT.into())).await.unwrap();
+    output.frame(2).await;
+    assert_eq!(output.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(
+        next(&mut program, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(2).into())
+    );
+    assert_eq!(hub.preview_viewers("1"), Some(0));
+
+    // A pause: the preview cell is cleared, the state stays `ok`.
+    let renderer = Child::connect(&tap, "renderer-token", MonitorSource::Preview).await;
+    renderer.frame(1).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(hub.preview_state("1"), Some(PreviewState::Ok));
+    assert!(hub.clear_preview_frame("1"));
+    assert!(!hub.clear_preview_frame("9"), "unknown channel");
+    assert_eq!(
+        hub.preview_state("1"),
+        Some(PreviewState::Ok),
+        "a pause is not a restart: the state is kept"
+    );
+    assert!(
+        hub.subscribe("1", MonitorSource::Preview)
+            .unwrap()
+            .borrow()
+            .is_none(),
+        "the cell is empty"
+    );
+    // A viewer arriving after the pause: the state frame, then no picture from before it.
+    let mut c = ws(port, "/ws/monitor/1/preview", Some(TOKEN))
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut c, Duration::from_secs(5)).await.unwrap(),
+        Message::Text(PreviewState::Ok.frame().into())
+    );
+    assert_eq!(
+        next(&mut c, Duration::from_millis(1000)).await,
+        None,
+        "no binary frame until the next publish"
+    );
+    count(1, &mut viewers).await;
+    renderer.frame(2).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(
+        next(&mut c, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(2).into())
+    );
+    // Monotonic across a clear: `c` saw the first frame after the previous clear; after another
+    // clear the next frame is still new to it.
+    c.send(Message::Text(NEXT.into())).await.unwrap();
+    assert!(hub.clear_preview_frame("1"));
+    renderer.frame(3).await;
+    assert_eq!(renderer.credit().await, Some(MonitorDown::Credit { n: 1 }));
+    assert_eq!(
+        next(&mut c, Duration::from_secs(5)).await.unwrap(),
+        Message::Binary(jpeg(3).into()),
+        "the relay sequence restarted after the clear and the frame was mistaken for one already sent"
+    );
+    stop.notify_one();
+}
