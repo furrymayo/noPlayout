@@ -42,9 +42,11 @@ struct Snapshot {
 }
 impl Snapshot {
     fn new(mut show: Show, previous: Option<&Show>) -> Self {
-        // Restore metadata is never part of an edit inverse. The service owns it.
+        // Restore metadata, variables and pinned links are never part of an edit inverse. The
+        // service owns them (ADR 0118 §4, ADR 0171, ADR 0177 §2.3).
         show.on_air = None;
         show.variables.clear();
+        show.media_pins.clear();
         let bytes = match previous {
             Some(previous) => new_bytes(&show, previous),
             None => full_bytes(&show),

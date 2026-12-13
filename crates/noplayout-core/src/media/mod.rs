@@ -37,7 +37,19 @@ pub const MAX_IN_FLIGHT_PER_HOST: usize = 2;
 
 /// The image types the store accepts (§4.5), sniffed from magic bytes; `Content-Type` is never
 /// consulted. The serialized name is the pin's `mediaType`; the extension names the store file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    utoipa::ToSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum MediaType {
     Png,
