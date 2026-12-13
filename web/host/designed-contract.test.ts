@@ -4,7 +4,7 @@ import fixture from '../../fixtures/designed/contract-example/document.json';
 import schema from '../../schemas/designed-graphic-v1.schema.json';
 import routeSnapshot from '../../fixtures/designed/contracts/routes.json';
 import gddSnapshot from '../../fixtures/designed/contracts/gdd-schema.json';
-import { gddSchema, forRuntime, propertyKinds, stepCount, type Document, type Property } from '../shared/designed';
+import { gddSchema, forRuntime, propertyKinds, stepCount, type ClockProperties, type ClockValueUnit, type Document, type Property } from '../shared/designed';
 import { editorRoutes, type PreviewCommand, type EditorEvent, type ExportChecklist, type CodedMetadata, type EditorRequest, type EditorResponse, type EditorRoute, type CaptureResult, type ExportPreparation, type PreviewStatus, type LibraryRow } from '../shared/editor-api';
 import * as editorApi from '../shared/editor-api';
 import { createDesignedRuntime } from '../designed/runtime';
@@ -133,6 +133,16 @@ describe('Designed A0 contracts', () => {
       if (element.properties.runningField) bound.add(element.properties.runningField);
     }
     expect([...bound].sort()).toEqual(example.fields.map(f => f.id).sort());
+  });
+  it('D1: clock valueUnit is an optional ms|s enum tied to valueField, identical in TS and the schema', () => {
+    const clock = schema.$defs.clock;
+    expect(clock.properties.valueUnit).toEqual({ enum: ['ms', 's'] });
+    expect(clock.dependentRequired).toEqual({ valueUnit: ['valueField'] });
+    expect(clock.required).not.toContain('valueUnit');
+    // The fixture predates D1 and carries no unit: it keeps its millisecond meaning unchanged.
+    for (const element of example.elements) if (element.kind === 'clock') expect((element.properties as ClockProperties).valueUnit).toBeUndefined();
+    const units: ClockValueUnit[] = ['ms', 's'];
+    expect(units).toEqual(clock.properties.valueUnit.enum);
   });
   it('types every route request/response and preserves coded nested defaults', () => {
     type MissingRequests = { [R in EditorRoute]: [EditorRequest<R>] extends [never] ? R : never }[EditorRoute];

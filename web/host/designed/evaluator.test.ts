@@ -30,6 +30,25 @@ describe('Designed timestamp evaluator', () => {
     state = updateData(d, state, { value: 5000 }, ts(40000), false);
     expect(evaluate(d, state, ts(45001)).clocks.c).toEqual({ valueMs: 0, text: '0:00', running: true });
   });
+  it('D1: a seconds-unit value field is read as whole seconds ×1000 once, at load and on each update; ms stays the default', () => {
+    const d = document();
+    const clock = d.elements[1] as Extract<Element, { kind: 'clock' }>;
+    clock.properties = { ...clock.properties, source: 'data', valueUnit: 's' };
+    let state = initialState(d, hash, { value: 65 }, ts());
+    expect(evaluate(d, state, ts(30000)).clocks.c).toEqual({ valueMs: 65000, text: '1:05', running: false });
+    state = updateData(d, state, { value: 64 }, ts(30000), false);
+    expect(evaluate(d, state, ts(30050)).clocks.c.text).toBe('1:04');
+    expect(state.clocks.c).toEqual({ running: false, valueAtTs: 64000, ts: ts(30000) });
+    // A down-counting internal clock bound to a seconds field still runs in milliseconds after the conversion.
+    clock.properties = { ...clock.properties, source: 'internal', direction: 'down' };
+    state = initialState(d, hash, { value: 10, running: true }, ts());
+    expect(evaluate(d, state, ts(2500)).clocks.c).toEqual({ valueMs: 7500, text: '0:08', running: true });
+    // Absent or "ms": the field is milliseconds, as A0 documents mean.
+    for (const unit of [undefined, 'ms'] as const) {
+      clock.properties = { ...clock.properties, source: 'data', direction: 'up', valueUnit: unit };
+      expect(evaluate(d, initialState(d, hash, { value: 65 }, ts()), ts(1)).clocks.c.valueMs).toBe(65);
+    }
+  });
   it('samples interrupted tracks at ORIGINAL action time, holds entry before the first key and terminal values after, preserves explicit cuts', () => {
     const d = document();
     d.segments[1].tracks = [{ elementId: 'r', property: 'x', keyframes: [{ timeMs: 500, value: 200, easing: { kind: 'linear' } }, { timeMs: 1000, value: 300, easing: { kind: 'linear' } }] }];

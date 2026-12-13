@@ -30,6 +30,15 @@ This record accompanies an initial implementation slice; it is not a complete R 
 6. Paused WAAPI projection, comprehensive clock-track semantics, asset-readiness failures and
    real CEF pixel proof remain unfinished in this slice. Direct DOM projection is not a waiver
    of PLAN's WAAPI requirement. Do not integrate this slice as complete M5 runtime support.
+7. Clock value unit (franky D1, 2026-12-13). PLAN M5-F4 links a running Show clock variable,
+   formatted clock → number in whole seconds, to the data-driven clock's Number field, while
+   A0's `ClockProperties.valueField` reads milliseconds. The document gains one additive,
+   optional clock property `valueUnit: "ms" | "s"`; absent means `"ms"`, so every A0 document
+   keeps its meaning. `"s"` means the bound Number field holds seconds; the evaluator multiplies
+   by 1000 once, where the field is read (`bound()`), so all ADR 0144 §8 arithmetic, clock
+   anchors and checkpoint state stay in milliseconds. Validation on both sides refuses any other
+   value and `valueUnit` without `valueField` (schema `dependentRequired`, Rust `validate()`),
+   and `initialMs` stays milliseconds regardless of the unit. No S1, PLAN or wire change.
 
 ## Verification and limits
 

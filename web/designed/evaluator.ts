@@ -72,7 +72,12 @@ function bound(document: Document, element: Element, data: Data): Record<string,
     values[property] = field.kind === 'list' ? (live as ScalarValue[])[binding.index!] ?? field.default[binding.index!] : live as ScalarValue;
   }
   if (element.kind === 'clock') {
-    if (element.properties.valueField) values.valueMs = data[element.properties.valueField] as number;
+    if (element.properties.valueField) {
+      const value = data[element.properties.valueField] as number;
+      // D1: a seconds-unit field (a linked Show clock variable, whole seconds) is converted once
+      // here, so every ADR 0144 §8 arithmetic downstream stays in milliseconds.
+      values.valueMs = element.properties.valueUnit === 's' ? value * 1000 : value;
+    }
     if (element.properties.runningField) values.running = data[element.properties.runningField] as boolean;
   }
   return values;
