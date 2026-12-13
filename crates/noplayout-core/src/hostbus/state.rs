@@ -313,6 +313,9 @@ pub struct LayersView {
     pub last_seq: u64,
     /// An authoritative renderer is active (a program page may still be registering).
     pub active: bool,
+    /// Actor-local recovery signal only; not part of the mirror's wire contract.
+    #[serde(skip)]
+    pub active_incarnation: Option<u64>,
     pub instances: Vec<LayerView>,
 }
 
@@ -600,6 +603,7 @@ impl ChannelState {
             revision: self.revision,
             last_seq: self.last_seq,
             active: self.active_inc.is_some(),
+            active_incarnation: self.active_inc,
             instances,
         }
     }

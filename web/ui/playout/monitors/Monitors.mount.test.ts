@@ -21,7 +21,7 @@ function seed() {
   resetStore(); resetTab(); Socket.all = [];
   store.engine.origin = 'http://localhost:8686'; store.engine.token = 'fixture';
   store.settings.document = { channels: [{ id: '1', name: 'Main' }, { id: '2', name: 'Video Board' }] } as never;
-  store.playout = { rev: 1, show: { id: 's', name: 'Show', revision: 1 }, selected: null, tally: [], pending: {}, autosave: { state: 'saved' },
+  store.playout = { rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'Show', revision: 1 }, selected: null, tally: [], pending: {}, autosave: { state: 'saved' },
     channels: { '1': { renderer: 'active', onAir: [onAir], cued: { itemId: 'i12', takeId: 12, name: 'L3 · #11 Carter', layer: 3, phase: 'loaded' } }, '2': { renderer: 'active', onAir: [] } } };
 }
 function show() { instance = mount(Monitors, { target: document.body }); flushSync(); }

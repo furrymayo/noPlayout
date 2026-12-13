@@ -1,6 +1,6 @@
 [package]
 name = "noplayout-datasource"
-description = "Data-source transports (serial, TCP, UDP), framework and capture/replay format"
+description = "Show variable model, clocks and formats; data-source transports and capture/replay"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,10 @@ name = "noplayout-capture"
 path = "src/bin/noplayout-capture.rs"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+utoipa = { workspace = true, features = ["uuid"] }
 
 [lints]
 workspace = true

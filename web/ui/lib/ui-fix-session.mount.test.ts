@@ -35,7 +35,7 @@ async function live() {
   await settle(); return ws;
 }
 it.each([false, true])('D15 token-only rotation keeps all slices and reconnects events and both monitor sockets (store already updated=%s)', async preUpdate => {
-  await live(); store.document = { schemaVersion: 1, id: 's', name: 'S', groups: [], items: [], dataSources: [], takeIdKeys: [] };
+  await live(); store.document = { schemaVersion: 2, variables: [], id: 's', name: 'S', groups: [], items: [], dataSources: [], takeIdKeys: [] };
   mounts.push(mount(Monitors, { target: document.body })); flushSync();
   const generation = store.generation, playout = store.playout, doc = store.document, settings = store.settings;
   const prior = sockets.slice();

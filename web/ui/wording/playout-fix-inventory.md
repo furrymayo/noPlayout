@@ -23,3 +23,14 @@ layers. This is a default only: the existing Target dialog still edits it. No ne
 wording or layout is introduced by the rule. Unanswered Adds also reserve their chosen
 layer on that channel until the edit answers (success or failure); an engine restart clears
 these reservations. With only L1 occupied, two fast Adds therefore default to L2 and L3.
+
+## 2026-12-08 (t_a9f4b920)
+
+Both strings are provisional (WORDING: Usopp to confirm); no layout or flow change.
+
+- `playout.ADD_FAILED(name)`: `Couldn't add ${name} to the rundown`. Error toast when
+  unexpected client-side work fails during Add; the error message is a line beneath it.
+  Engine refusals keep the engine's title and detail, without a second toast.
+- `data.RESET_FAILED(name)`: `Couldn't reset ${name} to the graphic's defaults`. Error
+  toast for a non-API exception during Reset; the error message is a line beneath it.
+  API-error behaviour is unchanged.

@@ -43,7 +43,7 @@ afterEach(() => {
 describe('TopBar', () => {
   it('shows the mode, the show name, the clock and the ⚙ menu entries', () => {
     settings(true);
-    store.playout = { rev: 1, show: { id: 's', name: 'Home vs Away', revision: 1 }, selected: null, tally: [], channels: {}, pending: {}, autosave: { state: 'saved' } };
+    store.playout = { rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'Home vs Away', revision: 1 }, selected: null, tally: [], channels: {}, pending: {}, autosave: { state: 'saved' } };
     store.engine.state = 'running';
     show();
     const bar = document.querySelector('[data-testid="topbar"]') as HTMLElement;
@@ -55,7 +55,9 @@ describe('TopBar', () => {
     (bar.querySelector('.gear-button') as HTMLButtonElement).click();
     flushSync();
     const items = [...bar.querySelectorAll('[data-testid="gear-menu"] [role="menuitem"]')].map((b) => b.textContent);
-    expect(items).toEqual(['Settings', 'Health', 'Output setup…', 'Copy diagnostics', 'About']);
+    expect(items).toEqual(['Settings', 'Data sources', 'Health', 'Output setup…', 'Copy diagnostics', 'About']);
+    (bar.querySelectorAll('[data-testid="gear-menu"] [role="menuitem"]')[1] as HTMLButtonElement).click();
+    expect(location.hash).toBe('#/datasources');
   });
 
   it('12 h clock from settings', () => {

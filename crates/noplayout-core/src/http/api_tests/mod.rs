@@ -4,6 +4,9 @@
 
 mod events;
 mod gate;
+mod import_logging;
+mod library_add;
+mod links;
 mod monitor_access;
 mod ograf;
 mod openapi;
@@ -11,4 +14,5 @@ mod rig;
 mod rotation;
 mod rotation_cancellation;
 mod routes;
+mod variables;
 mod wire_fixtures;

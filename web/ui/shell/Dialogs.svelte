@@ -1,7 +1,7 @@
 <script lang="ts">
   // The modal layer (ADR 0131 / ADR-E): renders the head of the dialog queue. Enter presses
   // the default button, Esc the cancel button (UI.md §0.6 "Esc in a dialog closes the
-  // dialog"); the default button uses the `--take` fill (tokens "Buttons").
+  // dialog"); the default button has the standard blue focus ring, never a light fill.
   import { cancelButton, closeDialog, defaultButton, ui } from '../lib/ui.svelte.ts';
 
   const dialog = $derived(ui.dialogs[0] ?? null);
@@ -98,7 +98,8 @@
       {#each dialog.buttons as b (b.id)}
         <button
           type="button"
-          class:take={b.isDefault && !b.primary}
+          class:default-button={b.isDefault}
+          class:danger={b.danger}
           class:primary={b.primary}
           data-testid="dialog-button-{b.id}"
           onclick={() => press(b.id)}>{b.label}</button
@@ -150,6 +151,8 @@
     gap: var(--space-2);
     margin-top: var(--space-5);
   }
+  .buttons .danger { border-color:var(--error); color:var(--error); background:var(--surface-2); }
+  .buttons .default-button { border-color:var(--border); outline:2px solid var(--focus); outline-offset:-2px; }
   .buttons button {
     height: var(--control-height-dialog);
     padding: 0 var(--space-5);
