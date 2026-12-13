@@ -1,5 +1,6 @@
 import { propertyKinds, type Binding, type CustomAction, type DataValue, type Document, type Element, type Field, type Property, type PropertyKind, type ScalarSpec, type ScalarValue } from '../../../shared/designed';
 import { panels as W } from '../../wording/edit-panels';
+import { copyJson as structuredClone } from '../../lib/clone';
 
 export const enumValues = {
   blend: ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten'], align: ['left', 'center', 'right'],

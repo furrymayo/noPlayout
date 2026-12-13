@@ -1,5 +1,6 @@
 import { propertyKinds, type Document, type Element, type Keyframe, type Property, type ScalarValue, type Track, type UpdateTransition } from '../../../shared/designed';
 import { freshId, insist, propertyValid } from '../fields/model';
+import { copyJson as structuredClone } from '../../lib/clone';
 export function segmentName(kind: 'in' | 'step' | 'out', index: number): string { return kind === 'in' ? 'In' : kind === 'out' ? 'Out' : `Step ${index}`; }
 export function addStep(d: Document): Document {
   insist(d.segments.length < 128);
