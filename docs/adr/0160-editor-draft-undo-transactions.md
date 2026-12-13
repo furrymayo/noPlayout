@@ -29,6 +29,20 @@ resource-backed element creation, property validation, binding compatibility and
 No save is performed by a property, tree or canvas callback. Runtime/engine save integration
 requires E; these unit tests do not establish publication or pixel correctness.
 
+## Resume edge validation
+
+Clock value/running controls display both A0's dedicated references and ordinary property
+bindings. Unbind removes either form; removing a data clock's value binding makes its source
+internal, so the draft does not retain a data clock with no input. Synthetic gradient events
+cannot bypass inherited editor lock. Font upload requires the explicit confirmation at the
+handler as well as at the disabled control. Adding an image first uploads its bytes, declares
+the returned asset and adds the element in one undo transaction; no fake asset is created.
+
+The reference picker is unavailable without a separate editor-only resource adapter. It never
+falls back to runtime assetUpload. U1 supplies a local upload/download composition seam pending
+A0's reviewed routes; reference PNG metadata stays solely under Document.editor. The missing
+route is an integration blocker, not an approved feature deferral.
+
 ## Alternatives considered
 
 Saving every gesture can mutate publication timing. Serializing whole UI stores would mix

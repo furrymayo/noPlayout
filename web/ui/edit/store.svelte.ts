@@ -73,6 +73,8 @@ export class EditorWorkspace {
   }
   change(next: Document, transaction: DocumentChange): void {
     if (!this.history) return;
+    // TODO(M5-usopp-link-warning): compose the approved open-show link warning before Save;
+    // show variables/links stay in the show, never in this Designed document (STATUS.md).
     try { this.history.change(next,transaction); this.sync(); this.scheduleLoad(); }
     catch { this.problem = {type:'about:blank',status:422,title:N.invalidValue}; }
   }
@@ -103,7 +105,11 @@ export class EditorWorkspace {
     if (visible) void this.startPreview(); else this.stopPreview();
   }
   retireEpoch(): void { this.stopPreview(); this.selectionVersion++; this.floors.clear(); this.problem = {type:'about:blank',status:409,title:N.conflict}; }
-  private snapshot() { return this.draft ? {revision:this.draft.documentRevision,sequence:this.draft.editSequence,raster:this.draft.document.raster} : this.coded ? {revision:this.coded.row.revision,sequence:this.coded.editSequence,raster:{width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}}} : undefined; }
+  private snapshot() {
+    if(this.draft)return {revision:this.draft.documentRevision,sequence:this.draft.editSequence,raster:this.draft.document.raster};
+    const format=store.settings.document?.channels[0]?.format;
+    if(this.coded && format)return {revision:this.coded.row.revision,sequence:this.coded.editSequence,raster:{width:format.width,height:format.height,frameRate:{numerator:format.rateNum,denominator:format.rateDen}}};
+  }
   private identity(): PreviewIdentity | undefined {
     const s=this.snapshot(); return this.lease && s ? {leaseId:this.lease.leaseId,documentRevision:s.revision,editSequence:s.sequence,requestId:crypto.randomUUID()} : undefined;
   }

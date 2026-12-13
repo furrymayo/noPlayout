@@ -33,6 +33,15 @@ as correct. This is an OPEN integration blocker, not an approved PLAN deferral: 
 evaluated geometry through a reviewed contract amendment before full handle acceptance. No
 local evaluator fork is added. CEF/NDI pixel parity and M2 usability are not established here.
 
+## Resume verification
+
+Static-handle eligibility checks geometric tracks/bindings on the element and its own ancestor
+chain, including Update transitions and mask changes. Unrelated elements and opacity-only tracks
+do not suppress otherwise valid handles. Canvas hit testing uses the same eligibility check
+before beginning a gesture; it does not guess where a dynamic element was painted.
+`geometry-eligibility.test.ts` covers the distinction. Dynamic handles remain blocked on the
+reviewed same-paint geometry seam, not silently replaced with approximate authoring coordinates.
+
 ## Alternatives considered
 
 Rendering the graphic in WebKit, guessing the animation state from wall time or ignoring parent

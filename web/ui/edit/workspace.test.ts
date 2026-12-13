@@ -53,4 +53,14 @@ describe('U1 workspace lifecycle and server boundaries', () => {
     await w.command({kind:'seek',leaseId:'wrong',documentRevision:2,editSequence:0,requestId:'wrong',draftHash:'a'.repeat(64),segmentId:'in',timeMs:0} as PreviewCommand);
     expect(w.frame).toBeUndefined(); w.setVisible(false);
   });
+  it('leaving Edit aborts its pending picture subscription without saving the draft', async () => {
+    vi.useFakeTimers(); const f=fake(), w=new EditorWorkspace(f.service,()=>1);
+    await w.select({documentId:example.id,elementIds:[]}); w.setVisible(true); await turns();
+    const input=(f.handlers.previewFrames.mock.calls[0] as unknown as Parameters<EditorService['previewFrames']>)[0];
+    expect(input.signal?.aborted).toBe(false);
+    w.setVisible(false); await turns();
+    expect(input.signal?.aborted).toBe(true);
+    expect(f.handlers.previewStop).toHaveBeenCalledOnce();
+    expect(f.handlers.documentSave).not.toHaveBeenCalled();
+  });
 });

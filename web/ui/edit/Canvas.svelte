@@ -3,7 +3,7 @@
   import type { Document } from '../../shared/designed';
   import type { MonitorFrame, PreviewStatus } from '../../shared/editor-api';
   import type { DocumentChange } from '../../shared/editor-ui';
-  import { apply, editorFlag, fitViewport, hitTest, inverse, selectionCorners, snapPoint, worldMatrix, type Point, type Zoom } from './canvas/geometry';
+  import { apply, editorFlag, fitViewport, hitTest, hasStaticGeometry, inverse, selectionCorners, snapPoint, worldMatrix, type Point, type Zoom } from './canvas/geometry';
   import { changeProperty, translate } from './model/draft';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
   interface Props { document: Document; selectedIds: string[]; frame?: MonitorFrame; preview?: PreviewStatus; previewFailed?: boolean; zoom: Zoom; safe: boolean; grid: boolean; referenceUrl?: string; onSelect(ids: string[]): void; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onRetry?(): void }
@@ -13,7 +13,7 @@
   const selected = $derived(doc.elements.find(e => e.id === selectedIds[0]));
   // TODO(M5-R): evaluated geometry metadata is absent from frozen MonitorFrame (STATUS.md).
   // Do not pretend authoring transforms locate an animated/data-bound picture.
-  const staticGeometry = $derived(selected && !doc.segments.some(s => s.tracks.some(t => [selected.id, ...doc.elements.filter(e => e.kind === 'group').map(e => e.id)].includes(t.elementId))) && !doc.elements.some(e => Object.keys(e.bindings).some(p => ['x','y','width','height','rotation','anchorX','anchorY'].includes(p))));
+  const staticGeometry = $derived(selected && hasStaticGeometry(doc, selected.id));
   const corners = $derived(frame && selected && staticGeometry && !editorFlag(doc,selected.id,'hidden') ? selectionCorners(doc,selected.id) : []);
   let gesture: { id: string; doc: Document; start: Point; transactionId: string; handle?: number } | undefined;
   const points = $derived(corners.length ? Array.from({length:8},(_,i) => i%2 === 0 ? corners[i/2] : { x: (corners[Math.floor(i/2)].x+corners[(Math.floor(i/2)+1)%4].x)/2, y: (corners[Math.floor(i/2)].y+corners[(Math.floor(i/2)+1)%4].y)/2 }) : []);
@@ -24,7 +24,7 @@
   function point(ev: PointerEvent): Point { const r = surface.getBoundingClientRect(); return { x: (ev.clientX-r.left)/viewport.scale, y: (ev.clientY-r.top)/viewport.scale }; }
   function start(ev: PointerEvent, handle?: number) {
     if (ev.button !== 0 || !frame) return;
-    const p = point(ev), e = handle === undefined ? hitTest(doc,p) : selected;
+    const p = point(ev), e = handle === undefined ? hitTest(doc,p,candidate => hasStaticGeometry(doc,candidate.id)) : selected;
     onSelect(e ? [e.id] : []);
     if (!e || editorFlag(doc,e.id,'locked') || !staticGeometry && e.id === selected?.id) return;
     gesture = { id: e.id, doc: structuredClone(doc), start: p, transactionId: crypto.randomUUID(), handle };

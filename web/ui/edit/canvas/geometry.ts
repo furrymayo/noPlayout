@@ -43,8 +43,14 @@ function inside(d: Document, e: Element, p: Point, ellipse = false): boolean {
 export function paintOrder(d: Document, parentId?: string): Element[] {
   return d.elements.filter(e => e.parentId === parentId).flatMap(e => [e, ...(e.kind === 'group' ? paintOrder(d, e.id) : [])]);
 }
-export function hitTest(d: Document, p: Point): Element | undefined {
-  return paintOrder(d).reverse().find(e => !editorFlag(d, e.id, 'hidden') && !editorFlag(d, e.id, 'locked') && inside(d, e, p) &&
+export function hasStaticGeometry(d: Document, id: string): boolean {
+  const chain = ancestors(d, id), ids = new Set(chain.map(e => e.id));
+  const geometric = new Set(['x','y','width','height','rotation','anchorX','anchorY','mask']);
+  return !chain.some(e => Object.keys(e.bindings).some(p => geometric.has(p))) &&
+    ![...d.segments,...d.updateTransitions].some(s => s.tracks.some(t => ids.has(t.elementId) && geometric.has(t.property)));
+}
+export function hitTest(d: Document, p: Point, eligible: (e: Element) => boolean = () => true): Element | undefined {
+  return paintOrder(d).reverse().find(e => eligible(e) && !editorFlag(d, e.id, 'hidden') && !editorFlag(d, e.id, 'locked') && inside(d, e, p) &&
     ancestors(d, e.id).every(a => a.kind !== 'group' || a.properties.mask === 'none' || inside(d, a, p, a.properties.mask === 'ellipse')));
 }
 export type Zoom = 'fit' | 0.5 | 1;

@@ -2,7 +2,7 @@
   import type { Document, Element, FontRecord, Property, ScalarValue, Binding } from '../../shared/designed';
   import { propertyKinds } from '../../shared/designed';
   import type { DocumentChange } from '../../shared/editor-ui';
-  import { bindProperty, changeProperty, compatible, DOMAINS, propertyValue } from './model/draft';
+  import { bindProperty, changeProperty, compatible, DOMAINS, propertyBinding, propertyValue } from './model/draft';
   import { editorFlag } from './canvas/geometry';
   import { editWords as W, wordingNeeded as N, propertyLabels, choiceLabel } from '../wording/edit-canvas';
   interface Props { document: Document; elementId?: string; fonts?: FontRecord[]; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onImageFile?(file: File, elementId: string): void; onFontFile?(file: File): void }
@@ -13,13 +13,13 @@
   const propertyList = $derived(e ? Object.keys(propertyKinds(e)) as Property[] : []);
   let error = $state(''), bindingOpen = $state<Property | undefined>(), licence = $state(false);
   function commit(next: Document) { onDocumentChange(next, { transactionId: crypto.randomUUID() }); error = ''; }
-  function attempt(fn: () => Document) { try { commit(fn()); } catch { error = N.invalidValue; onError(error); } }
+  function attempt(fn: () => Document) { if(locked)return; try { commit(fn()); } catch { error = N.invalidValue; onError(error); } }
   function set(p: Property, value: ScalarValue) { if (e) attempt(() => changeProperty(doc, e!.id, p, value)); }
   function choices(p: Property) {
     if (!e) return [];
     return doc.fields.filter(f => compatible(e!, p, f)).flatMap(f => f.kind === 'list' ? f.default.map((_, index) => ({ key: `${f.id}:${index}`, label: `${f.label} · ${index+1}`, binding: { fieldId: f.id, index } as Binding })) : [{ key: f.id, label: f.label, binding: { fieldId: f.id } as Binding }]);
   }
-  function bound(p: Property) { return e ? (e.bindings as Partial<Record<Property, Binding>>)[p] : undefined; }
+  function bound(p: Property) { return e ? propertyBinding(e, p) : undefined; }
   function bind(p: Property, key: string) { if (e) attempt(() => bindProperty(doc, e!.id, p, choices(p).find(o => o.key === key)?.binding)); }
   function gradient(kind: 'solid' | 'linear') {
     if (e?.kind !== 'rectangle') return;
@@ -61,7 +61,7 @@
       {/if}
       {#if 'style' in e.properties}
         <label>Font<select data-testid="property-font" value={e.properties.style.font.hash} onchange={ev => font(ev.currentTarget.value)}>{#each [...doc.fonts, ...fonts.filter(f => !doc.fonts.some(n => n.hash === f.hash))] as f (f.hash)}<option value={f.hash}>{f.family} · {f.weight}</option>{/each}</select></label>
-        {#if onFontFile}<label class="licence"><input data-testid="font-licence" type="checkbox" bind:checked={licence} />{N.fontLicence}</label><label>{N.importFont}<input data-testid="font-file" type="file" accept=".ttf,.otf" disabled={!licence} onchange={ev => { const f = ev.currentTarget.files?.[0]; if (f) onFontFile?.(f); ev.currentTarget.value = ''; licence = false; }} /></label>{/if}
+        {#if onFontFile}<label class="licence"><input data-testid="font-licence" type="checkbox" bind:checked={licence} />{N.fontLicence}</label><label>{N.importFont}<input data-testid="font-file" type="file" accept=".ttf,.otf" disabled={!licence} onchange={ev => { const f = ev.currentTarget.files?.[0]; if (f && licence && !locked) onFontFile?.(f); ev.currentTarget.value = ''; licence = false; }} /></label>{/if}
       {/if}
       {#if e.kind === 'image' && onImageFile}<label>{W.CHOOSE}<input data-testid="image-file" type="file" accept="image/png,image/jpeg,image/webp" onchange={ev => { const f = ev.currentTarget.files?.[0]; if (f) onImageFile?.(f, e!.id); ev.currentTarget.value = ''; }} /></label>{/if}
       {#if e.kind === 'clock'}
@@ -84,7 +84,7 @@
       {:else if kind && kind in DOMAINS}<select id="prop-{e.id}-{p}" data-testid="property-{p}" value={String(value)} onchange={ev => set(p, ev.currentTarget.value)}>{#each DOMAINS[kind as keyof typeof DOMAINS] as option}<option value={option}>{choiceLabel(option)}</option>{/each}</select>
       {:else if kind === 'image'}<select id="prop-{e.id}-{p}" data-testid="property-{p}" value={String(value)} onchange={ev => set(p, ev.currentTarget.value)}>{#each Object.keys(doc.assets) as hash, i}<option value={hash}>Image {i+1}</option>{/each}</select>
       {:else}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type={kind === 'colour' ? 'color' : 'text'} value={String(value ?? '')} onchange={ev => set(p, ev.currentTarget.value)} />{/if}
-      {#if binding}<span class="bound">← {doc.fields.find(f => f.id === binding.fieldId)?.label ?? ''}{binding.index !== undefined ? ` · ${binding.index+1}` : ''}</span>{/if}
+      {#if binding}<span class="bound" data-testid="bound-{p}">← {doc.fields.find(f => f.id === binding.fieldId)?.label ?? ''}{binding.index !== undefined ? ` · ${binding.index+1}` : ''}</span>{/if}
       {#if bindingOpen === p}<select class="binding" data-testid="binding-{p}" aria-label={N.binding} value={binding ? `${binding.fieldId}${binding.index !== undefined ? `:${binding.index}` : ''}` : ''} onchange={ev => bind(p, ev.currentTarget.value)}><option value="">{N.unbind}</option>{#each choices(p) as option}<option value={option.key}>{option.label}</option>{/each}</select>{/if}
     </div>
   {/if}

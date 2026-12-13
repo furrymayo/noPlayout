@@ -4,13 +4,14 @@
   import type { Zoom } from './canvas/geometry';
   import { validateReference, checkPixels, imageReference, stillPng } from './model/media';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
-  interface Props { safe: boolean; grid: boolean; reference: boolean; zoom: Zoom; canUndo: boolean; canRedo: boolean; onAdd(kind: Element['kind']): void; onSafe(value:boolean):void; onGrid(value:boolean):void; onZoom(value:Zoom):void; onReferenceToggle(value:boolean):void; onReference(blob:Blob,width:number,height:number):Promise<void>; onUndo():void; onRedo():void; onError(value:string):void }
-  let {safe,grid,reference,zoom,canUndo,canRedo,onAdd,onSafe,onGrid,onZoom,onReferenceToggle,onReference,onUndo,onRedo,onError}:Props=$props();
+  interface Props { safe: boolean; grid: boolean; reference: boolean; zoom: Zoom; canUndo: boolean; canRedo: boolean; referenceAvailable?: boolean; onAdd(kind: Element['kind']): void; onSafe(value:boolean):void; onGrid(value:boolean):void; onZoom(value:Zoom):void; onReferenceToggle(value:boolean):void; onReference(blob:Blob,width:number,height:number):Promise<void>; onUndo():void; onRedo():void; onError(value:string):void }
+  let {safe,grid,reference,zoom,canUndo,canRedo,referenceAvailable=false,onAdd,onSafe,onGrid,onZoom,onReferenceToggle,onReference,onUndo,onRedo,onError}:Props=$props();
   let videoUrl=$state<string>(),video=$state<HTMLVideoElement>(null!),ready=$state(false),time=$state(0),duration=$state(0);
   let abort=new AbortController(),generation=0,busy=$state(false);
   function closeVideo(){if(video){video.pause();video.removeAttribute('src');video.load();}if(videoUrl)URL.revokeObjectURL(videoUrl);videoUrl=undefined;ready=false;}
   onDestroy(()=>{generation++;abort.abort();closeVideo();});
   async function pick(file:File){
+    if(!referenceAvailable){onError(N.referenceUnavailable);return;}
     const token=++generation;abort.abort();abort=new AbortController();closeVideo();
     try {const kind=validateReference(file);if(kind==='video'){videoUrl=URL.createObjectURL(file);return;}
       busy=true;const result=await imageReference(file,abort.signal);if(token===generation)await onReference(result.blob,result.width,result.height);
@@ -22,7 +23,7 @@
   {#each [['rectangle','Rectangle'],['text','Text'],['image','Image'],['clock','Clock'],['group','Group']] as [kind,label]}<button type="button" data-testid="add-{kind}" onclick={()=>onAdd(kind as Element['kind'])}>+ {label}</button>{/each}
   <span class="divider"></span>
   <button data-testid="safe-toggle" aria-pressed={safe} onclick={()=>onSafe(!safe)}>{W.SAFE}</button><button data-testid="grid-toggle" aria-pressed={grid} onclick={()=>onGrid(!grid)}>{W.GRID}</button><button data-testid="reference-toggle" aria-pressed={reference} onclick={()=>onReferenceToggle(!reference)}>{W.REF}</button>
-  <label class="file">{W.CHOOSE}<input data-testid="reference-file" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm" onchange={ev=>{const f=ev.currentTarget.files?.[0];if(f)void pick(f);ev.currentTarget.value='';}} /></label>
+  <label class="file">{W.CHOOSE}<input data-testid="reference-file" type="file" disabled={!referenceAvailable} title={!referenceAvailable?N.referenceUnavailable:undefined} accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm" onchange={ev=>{const f=ev.currentTarget.files?.[0];if(f)void pick(f);ev.currentTarget.value='';}} /></label>
   <select aria-label="Zoom" data-testid="zoom" value={String(zoom)} onchange={ev=>onZoom(ev.currentTarget.value==='fit'?'fit':Number(ev.currentTarget.value) as Zoom)}><option value="fit">fit</option><option value="0.5">50%</option><option value="1">100%</option></select>
   <button data-testid="edit-undo" disabled={!canUndo} title={N.undo} aria-label={N.undo} onclick={onUndo}>↶</button><button data-testid="edit-redo" disabled={!canRedo} title={N.redo} aria-label={N.redo} onclick={onRedo}>↷</button>
 </div>

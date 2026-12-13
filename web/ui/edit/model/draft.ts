@@ -88,6 +88,12 @@ export function compatible(e: Element, p: Property, field: Field): boolean {
   return !!kind && kind in DOMAINS && spec.kind === 'choice' && spec.choices.length > 0 &&
     spec.choices.every(c => (DOMAINS[kind as keyof typeof DOMAINS] as readonly string[]).includes(c.value));
 }
+export function propertyBinding(e: Element, p: Property): Binding | undefined {
+  const binding = (e.bindings as Partial<Record<Property, Binding>>)[p];
+  if (binding || e.kind !== 'clock') return binding;
+  const fieldId = p === 'valueMs' ? e.properties.valueField : p === 'running' ? e.properties.runningField : undefined;
+  return fieldId ? { fieldId } : undefined;
+}
 export function bindProperty(d: Document, id: string, p: Property, binding?: Binding): Document {
   const next = structuredClone(d), e = writable(next, id);
   if (binding) {
@@ -97,7 +103,11 @@ export function bindProperty(d: Document, id: string, p: Property, binding?: Bin
     if (e.kind === 'clock' && p === 'valueMs') delete e.properties.valueField;
     if (e.kind === 'clock' && p === 'running') delete e.properties.runningField;
     (e.bindings as Partial<Record<Property, Binding>>)[p] = binding;
-  } else delete (e.bindings as Partial<Record<Property, Binding>>)[p];
+  } else {
+    delete (e.bindings as Partial<Record<Property, Binding>>)[p];
+    if (e.kind === 'clock' && p === 'valueMs') { delete e.properties.valueField; e.properties.source = 'internal'; }
+    if (e.kind === 'clock' && p === 'running') delete e.properties.runningField;
+  }
   return next;
 }
 export function setEditorFlag(d: Document, id: string, flag: 'hidden' | 'locked', value: boolean): Document {
