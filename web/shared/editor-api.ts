@@ -71,6 +71,8 @@ export type PreviewCommand = PreviewIdentity & (
     | { kind: 'pause' }
     | { kind: 'loop'; enabled: boolean }
     | { kind: 'setData'; data: Data }
+    /** Preview-only eye filtering; never changes clean capture, thumbnail or publication. */
+    | { kind: 'setPresentation'; hiddenElementIds: string[] }
     /** clean ignores private eye filtering; reference/handles never enter runtime pixels. */
     | { kind: 'capture'; format: 'png'; segmentId: string; timeMs: number; clean: boolean }
   ))
@@ -158,6 +160,9 @@ export const editorRoutes = {
   previewLoadCoded: { method: 'POST', path: '/api/v1/editor/preview/leases/{leaseId}/load-coded', transport: 'http', ifMatch: false, contentType: 'application/json', request: 'PreviewCommand:loadCoded', response: 'PreviewStatus' },
   previewPlayCoded: { method: 'POST', path: '/api/v1/editor/preview/leases/{leaseId}/play-coded', transport: 'http', ifMatch: false, contentType: 'application/json', request: 'PreviewCommand:playCoded', response: 'PreviewStatus' },
   previewCaptureCurrent: { method: 'POST', path: '/api/v1/editor/preview/leases/{leaseId}/capture-current', transport: 'http', ifMatch: false, contentType: 'application/json', request: 'PreviewCommand:captureCurrent', response: 'CaptureResult' },
+  referenceUpload: { method: 'POST', path: '/api/v1/editor/references', transport: 'http', ifMatch: false, contentType: 'multipart/form-data', request: 'MultipartFile', response: 'UploadedAsset' },
+  referenceDownload: { method: 'GET', path: '/api/v1/editor/references/{hash}', transport: 'http', ifMatch: false, contentType: 'none', request: 'none', response: 'PNG' },
+  previewPresentation: { method: 'POST', path: '/api/v1/editor/preview/leases/{leaseId}/presentation', transport: 'http', ifMatch: false, contentType: 'application/json', request: 'PreviewCommand:setPresentation', response: 'PreviewStatus' },
 } as const satisfies Record<string, RouteDescriptor>;
 
 interface WireTypes {
