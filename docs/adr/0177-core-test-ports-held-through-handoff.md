@@ -1,0 +1,57 @@
+# 0177. Core test ports are reserved and held through handoff
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-13
+- **Deciders:** franky, card t_c6a3d84f (follow-up to M4-I5 review finding 4)
+- **Related:** ADR 0139 (M4-I5 amendment: owned-socket test barriers), ADR 0115 (loopback
+  scope binds `127.0.0.1` and `::1` as one set)
+
+## Context
+
+Many `noplayout-core` lib tests chose a "free" port by binding port 0, reading the number and
+dropping the socket; the code under test bound that port later. Anything else on the host could
+take the port in that gap: a sibling test's port-0 bind, or the ephemeral source port of an
+outgoing connect. Under load (full core suite with parallel cargo lanes) the tests failed
+intermittently. M4-I5 closed the gap for one RossTalk rig with a single-shot per-listener seam
+(`use_prebound`); the other RossTalk tests, the settings listener tests, the channel settings and
+launch tests, the API gate/rotation/monitor tests and the settings engine fixture still had it.
+
+## Options considered
+
+1. **Retry or serialize the affected tests.** Hides the race and slows the suite; ADR 0139 rules
+   out a retried assertion or a serialized suite.
+2. **Change the product API to accept pre-bound sockets** (the settings document carries a port
+   number, the listeners bind it). A product change for a test problem; the card forbids it.
+3. **A test-only reservation registry that the real binds consult under `cfg(test)`.** Tests
+   reserve the complete socket set from port 0 and hold it; the production bind functions take
+   the held socket for the exact address instead of binding.
+
+## Decision
+
+Option 3: `crates/noplayout-core/src/test_ports.rs`, compiled only for `cfg(test)`.
+
+- `reserve_http(scope)` / `reserve_rosstalk(scope)` pick a port with a port-0 bind and, holding
+  it, bind every other socket the real bind will open for that scope: loopback IPv4 and IPv6
+  for "this computer only" (IPv6 skipped when the host has none, as the real bind does), the
+  IPv4 wildcard otherwise; TCP for the public server, TCP and UDP for RossTalk. A collision on
+  a second socket drops the attempt and picks another port; nothing is released in between.
+- Held TCP sockets are bound but not listening: a connect is refused (so "nothing listens"
+  assertions hold) and every other bind of that port fails (no `SO_REUSEADDR` until `listen`).
+- `http::rebind` and `rosstalk::listener` bind through small `bind_tcp`/`bind_udp` helpers. Under
+  `cfg(test)` they first take a reserved socket for the exact address and listen on it; outside
+  tests they are the same tokio binds as before. A reserved port requested at an address it was
+  not reserved for panics (a test bug), instead of falling through to a racy bind.
+- Tests that play "another program holds the port" lend one socket out of the reservation and
+  may hand it back (`lend_tcp`/`lend_udp`/`restore_tcp`), still without a gap.
+- The registry replaces RossTalk's `use_prebound` seam. ADR 0139's suggestion-probe seam in
+  `rebind.rs` (owned advisory sockets until repair) is a different case and stays.
+
+## Consequences
+
+- No core lib test reacquires a released free port; the remaining port-0 binds in lib tests keep
+  their socket (or the registry does) until the code under test owns it.
+- Cross-process integration tests cannot hand a socket to a separately started engine without a
+  product change: `tests/token_persistence.rs` still writes a free port into `settings.json`,
+  and the ignored real-CEF `tests/settings_startup.rs` does the same. STATUS records both.
+- New tests that need a listener port use `crate::test_ports`, not a local `free_port()`.
+- Rollback: revert the PR; production binds are unchanged outside `cfg(test)`.

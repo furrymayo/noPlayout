@@ -263,7 +263,7 @@ mod tests {
         // Present when the host has IPv6 loopback; either way the port is then fully taken.
         let _ = take_tcp(v6);
         let _ = take_udp(v6);
-        assert!(!HELD.lock().unwrap().contains_key(&port));
+        assert!(!held().contains_key(&port));
         // A port never reserved here is the real bind's business.
         assert!(take_tcp((Ipv4Addr::LOCALHOST, 1).into()).is_none());
     }
