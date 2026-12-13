@@ -48,5 +48,10 @@ futures-util.workspace = true
 # Paused-time tests for the playout timers (OUT fallback, autosave, live-update debounce).
 tokio = { workspace = true, features = ["test-util"] }
 
+[build-dependencies]
+# M5-E (ADR 0144/0150): verify and embed the Designed runtime artifact; workspace pins only.
+sha2.workspace = true
+serde_json.workspace = true
+
 [lints]
 workspace = true

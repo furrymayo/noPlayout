@@ -1,3 +1,8 @@
 //! Editor-only services; no channel/output authority or renderer timing dependency.
+pub mod fonts;
+pub mod package;
+pub mod runtime;
 mod store;
+#[cfg(test)]
+pub(crate) mod testing;
 pub use store::{EditorError, EditorHandle, Publication};
