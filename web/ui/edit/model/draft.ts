@@ -99,15 +99,29 @@ export function bindProperty(d: Document, id: string, p: Property, binding?: Bin
   if (binding) {
     const f = d.fields.find(f => f.id === binding.fieldId);
     if (!f || !compatible(e, p, f) || (f.kind === 'list' ? !Number.isSafeInteger(binding.index) || binding.index! < 0 || binding.index! >= f.default.length : binding.index !== undefined)) throw new Error('Incompatible binding');
+    if (e.kind === 'clock' && p === 'valueMs' && f.kind === 'number') {
+      validateValue(e,p,f.default);
+      delete e.bindings.valueMs; e.properties.valueField = f.id;
+      return next;
+    }
     // Clock's legacy dedicated references may not duplicate the ordinary binding.
-    if (e.kind === 'clock' && p === 'valueMs') delete e.properties.valueField;
+    if (e.kind === 'clock' && p === 'valueMs') { delete e.properties.valueField; delete e.properties.valueUnit; }
     if (e.kind === 'clock' && p === 'running') delete e.properties.runningField;
     (e.bindings as Partial<Record<Property, Binding>>)[p] = binding;
   } else {
     delete (e.bindings as Partial<Record<Property, Binding>>)[p];
-    if (e.kind === 'clock' && p === 'valueMs') { delete e.properties.valueField; e.properties.source = 'internal'; }
+    if (e.kind === 'clock' && p === 'valueMs') { delete e.properties.valueField; delete e.properties.valueUnit; e.properties.source = 'internal'; }
     if (e.kind === 'clock' && p === 'running') delete e.properties.runningField;
   }
+  return next;
+}
+/** D1 unit applies only to the dedicated Number Value field, never initialMs. */
+export function changeClockValueUnit(d: Document, id: string, value: string): Document {
+  const next = structuredClone(d), e = writable(next,id);
+  if (e.kind !== 'clock' || !e.properties.valueField || (value !== 'ms' && value !== 's')) throw new Error('Clock Value field and supported unit required');
+  const field = next.fields.find(f => f.id === e.properties.valueField);
+  if (field?.kind !== 'number') throw new Error('Clock Number field required');
+  e.properties.valueUnit = value;
   return next;
 }
 export function setEditorFlag(d: Document, id: string, flag: 'hidden' | 'locked', value: boolean): Document {

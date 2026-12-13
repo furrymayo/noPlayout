@@ -20,6 +20,8 @@ export const wordingNeeded = {
   importFont: '[wording:edit.importFont]', fontLicence: '[wording:edit.fontLicence]',
   unsupportedFont: '[wording:edit.unsupportedFont]', fontRequired: '[wording:edit.fontRequired]',
   source: '[wording:edit.clockSource]', initialMs: '[wording:edit.clockInitialMs]',
+  // D1 supplied these placeholders verbatim; Usopp review is still required.
+  valueIn: 'Value in', milliseconds: 'Milliseconds', seconds: 'Seconds',
   internal: '[wording:edit.clockInternal]', data: '[wording:edit.clockData]', running: '[wording:edit.clockRunning]',
   gradient: '[wording:edit.gradient]', solid: '[wording:edit.solid]', angle: '[wording:edit.gradientAngle]',
   offset: '[wording:edit.gradientOffset]', addStop: '[wording:edit.addGradientStop]', remove: '[wording:edit.remove]',

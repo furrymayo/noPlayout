@@ -43,6 +43,23 @@ falls back to runtime assetUpload. U1 supplies a local upload/download compositi
 A0's reviewed routes; reference PNG metadata stays solely under Document.editor. The missing
 route is an integration blocker, not an approved feature deferral.
 
+## D1 bound clock units
+
+Consume franky's integrated contract-only D1 amendment, without editing frozen
+files. A clock with a dedicated Number Value field exposes `Value in` with the
+supplied placeholder words `Milliseconds` and `Seconds` pending Usopp review.
+An omitted valueUnit displays milliseconds; selecting a unit writes only that
+optional property in an ordinary undoable draft transaction. It never rescales
+field defaults, initialMs or Show data. R owns conversion during evaluation.
+
+Scalar clock Value binding uses the existing dedicated valueField rather than
+creating a duplicate ordinary valueMs binding. Preserve the explicit Source choice;
+the unit selection must not silently turn an internal clock into a data clock.
+List selectors retain ordinary millisecond bindings. Unbind or conversion to a
+List binding clears valueUnit together with valueField, as required by strict
+D1 validation. Missing Number fields, unsupported units and inherited locks are
+refused at the control edge. clock-unit.test.ts covers these controls and undo.
+
 ## Alternatives considered
 
 Saving every gesture can mutate publication timing. Serializing whole UI stores would mix

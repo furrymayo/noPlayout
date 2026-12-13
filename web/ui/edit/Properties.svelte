@@ -2,7 +2,7 @@
   import type { Document, Element, FontRecord, Property, ScalarValue, Binding } from '../../shared/designed';
   import { propertyKinds } from '../../shared/designed';
   import type { DocumentChange } from '../../shared/editor-ui';
-  import { bindProperty, changeProperty, compatible, DOMAINS, propertyBinding, propertyValue } from './model/draft';
+  import { bindProperty, changeClockValueUnit, changeProperty, compatible, DOMAINS, propertyBinding, propertyValue } from './model/draft';
   import { editorFlag } from './canvas/geometry';
   import { editWords as W, wordingNeeded as N, propertyLabels, choiceLabel } from '../wording/edit-canvas';
   interface Props { document: Document; elementId?: string; fonts?: FontRecord[]; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onImageFile?(file: File, elementId: string): void; onFontFile?(file: File): void }
@@ -66,6 +66,7 @@
       {#if e.kind === 'image' && onImageFile}<label>{W.CHOOSE}<input data-testid="image-file" type="file" accept="image/png,image/jpeg,image/webp" onchange={ev => { const f = ev.currentTarget.files?.[0]; if (f) onImageFile?.(f, e!.id); ev.currentTarget.value = ''; }} /></label>{/if}
       {#if e.kind === 'clock'}
         <label>{N.source}<select data-testid="clock-source" value={e.properties.source} onchange={ev => { const source = ev.currentTarget.value as 'internal' | 'data'; attempt(() => { const next = structuredClone(doc), clock = next.elements.find(n => n.id === e!.id); if (clock?.kind === 'clock') clock.properties.source = source; return next; }); }}><option value="internal">{N.internal}</option><option value="data">{N.data}</option></select></label>
+        {#if e.properties.valueField}<label>{N.valueIn}<select data-testid="clock-value-unit" value={e.properties.valueUnit ?? 'ms'} onchange={ev => attempt(() => changeClockValueUnit(doc,e!.id,ev.currentTarget.value))}><option value="ms">{N.milliseconds}</option><option value="s">{N.seconds}</option></select></label>{/if}
       {/if}
       {#each propertyList.filter(p => !advanced.has(p)) as p}{@render property(p)}{/each}
       {#key e.id}<details data-testid="properties-advanced"><summary>{W.ADVANCED}</summary>{#each propertyList.filter(p => advanced.has(p)) as p}{@render property(p)}{/each}</details>{/key}
