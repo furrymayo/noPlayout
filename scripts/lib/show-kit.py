@@ -23,7 +23,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 # Every static kit dependency lives in this manifest. xtask and --check-paths validate it.
 PATHS = [
-    "RUN-SHOW-KEYS.command", "RUN-SHOW-API.command", "SHOW.md", "VERSION",
+    "RUN-SHOW-KEYS.command", "RUN-SHOW-API.command", "RUN-SHOW-API-PREVIEWS.command", "SHOW.md", "VERSION",
     "RUN-S1-ROWS.command", "S1.md", "scripts/lib/s1-rows.py", "scripts/lib/s1_common.py",
     "RUN-S1-D038-CLOCK.command", "scripts/lib/s1-clock-load.py",
     "fixtures/test-shows/basketball-s1.show.json",
@@ -140,20 +140,39 @@ def stream_driver(args, env, out, raw, budget=1200):
             child.stdout.close()
 
 
-def settings(port):
+def preview_setting():
+    """SHOW_PREVIEWS=on|off|auto (default auto): the Playout preview monitors for this run.
+    D-056 option A acceptance (RUN-SHOW-API-PREVIEWS) forces them on; auto keeps the app's own
+    default (off everywhere, D-058)."""
+    value = os.environ.get("SHOW_PREVIEWS", "auto").strip().lower()
+    if value not in ("on", "off", "auto"):
+        raise KitFailure("SHOW_PREVIEWS must be on, off or auto")
+    return {"on": True, "off": False, "auto": None}[value]
+
+
+def preview_session_value(previews):
+    """What session.json records: true, false, or "auto" when the setting is omitted."""
+    return "auto" if previews is None else previews
+
+
+def settings(port, previews=None):
     channels = [{"id": str(n), "name": name, "format": {"width": 1920, "height": 1080,
                 "rateNum": 60000, "rateDen": 1001}, "layers": 16, "web": {"enabled": False},
                 "ndi": {"enabled": True, "sourceName": "NOPLAYOUT Show " + name,
                         "mode": "fillAlpha", "fillType": None}}
                 for n, name in ((1, "Main"), (2, "Video Board"))]
+    ui = {"clock24h": True, "uiScale": 1.0, "openLastShow": True,
+          "afterTakeSelectNext": False, "newItemsLiveUpdates": True,
+          "newItemTakeId": "nextFreeAfterAbove"}
+    if previews is not None:
+        # ui.previewMonitors true/false; omitted means automatic (D-056/D-058).
+        ui["previewMonitors"] = previews
     return {"schemaVersion": 1, "server": {"port": port, "scope": "localhost", "accessToken": None},
             "channels": channels, "hotkeys": {"layout": "standard", "bindings": {
                 "take": ["Space"], "takeAndAdvance": ["Shift+Space"], "nextStep": ["ArrowRight"],
                 "out": ["Escape"], "clearAll": ["Shift+Escape"], "selectPrevious": ["ArrowUp"],
                 "selectNext": ["ArrowDown"], "sendPending": ["Ctrl+Enter"]}, "inEditMode": False},
-            "ui": {"clock24h": True, "uiScale": 1.0, "openLastShow": True,
-                   "afterTakeSelectNext": False, "newItemsLiveUpdates": True,
-                   "newItemTakeId": "nextFreeAfterAbove"}, "diagnostics": {"logLevel": "info"},
+            "ui": ui, "diagnostics": {"logLevel": "info"},
             "rosstalk": {"enabled": False, "port": 7788}, "sourceConnections": {}}
 
 
@@ -297,13 +316,14 @@ def main():
         STAGE = "permission preflight"
         print("Checking keyboard permissions (Automation, Accessibility, Screen Recording)...", flush=True)
         show_keys.preflight_permissions()
+    previews = preview_setting()
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     mode = "keys" if a.keys else "api-recalibration" if a.recalibrate_references else "api"
     # Literal host label: no real machine name in filenames or metadata.
     out = ROOT / "results" / f"host-{stamp}-show-{mode}"
     out.mkdir(parents=True, exist_ok=False)
     metadata = {"kit": (ROOT / "VERSION").read_text().strip(), "session": session, "mode": mode,
-                "recalibration": a.recalibrate_references,
+                "recalibration": a.recalibrate_references, "previewMonitors": preview_session_value(previews),
                 "keepLogs": a.keep_logs, "ndiHumanReview": "pending; record Studio Monitor observations separately"}
     (out / "session.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print("Show results: " + str(out), flush=True)
@@ -317,7 +337,7 @@ def main():
         with socket.socket() as s:
             s.bind(("localhost", 0))
             port = s.getsockname()[1]
-        (data / "settings.json").write_text(json.dumps(settings(port), indent=2) + "\n")
+        (data / "settings.json").write_text(json.dumps(settings(port, previews), indent=2) + "\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("NOPLAYOUT_")}
         env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(ROOT / "bin/noplayout-engine"),
                    NOPLAYOUT_BIN=str(ROOT / "bin"), NOPLAYOUT_HOST_DIR=str(ROOT / "bin/host"),

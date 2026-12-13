@@ -6,8 +6,14 @@ receivers on this Mac, held for the whole run: a source counts as sending when
 those receivers get its frames. NDI Studio Monitor is optional, for your eyes only
 (it shows one source per window; File → New Window for the second).
 
-On this 8 GB Mac the Playout preview monitors are off by default (D-056); the
-runs use that default.
+On this 8 GB Mac the Playout preview monitors are off by default (D-056, D-058); the
+two runs above use that default.
+
+`RUN-SHOW-API-PREVIEWS.command` is the same API run with the preview monitors
+forced on. It is the acceptance run for D-056 option A (the preview now pauses
+when nobody is watching it and runs at about 10 fps when someone is). Double-click
+it after the two runs above, and keep the app window showing Playout for the whole
+run so the previews are watched. Its `session.json` records `previewMonitors: true`.
 
 1. Double-click `RUN-SHOW-KEYS.command` in Finder. Leave the mouse and keyboard
    alone while it runs. In System Settings → Privacy & Security, Terminal needs
