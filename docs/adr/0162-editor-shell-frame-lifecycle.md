@@ -86,6 +86,21 @@ undefined until E's native bridge is approved; no app capability is presumed.
 and mounted test-only panel probes. Real U2 W6/E inspection and export integration
 remain separate acceptance work; no confirm or route is fabricated here.
 
+## D4 approved contract amendment (contract-only)
+
+Add `setPresentation` to Designed draft-identified preview commands and the
+`previewPresentation` route. It carries hiddenElementIds and the existing lease,
+revision, editSequence, requestId and draftHash; it has no program-channel target.
+Clean capture, thumbnails, exported documents and program output must ignore it.
+Add separate `referenceUpload` multipart and `referenceDownload` PNG routes under
+the contained editor reference store, never the runtime asset namespace.
+
+TS/Rust route declarations and the common snapshot are amended together, with
+strict serde identity/extra-field negatives and compile-checked request/response
+parity. This commit registers no server handler or native capability. E owns
+containment, byte/id limits and route implementation; R owns presentation filtering.
+No MonitorFrame geometry field is added: D4 geometry uses R's shared pure evaluator.
+
 ## Alternatives considered
 
 Borrowing a program/standby preview, optimistic publication, unbounded JPEG queues or a separate
