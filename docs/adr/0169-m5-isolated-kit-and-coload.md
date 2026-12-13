@@ -44,9 +44,10 @@ editor tree >768MiB twice at1Hz; sustained combined RSS >6144MiB; ANY swap growt
 memory-pressure warning; new on-air recovery, unexpected child restart, existing oracle
 failure; editor failure/self-stop also fails co-air usability. Counter reset or changed
 head fails, not a new baseline. Soft640MiB remains descriptive, not an invented fail
-line. Two consecutive1Hz combined-over observations operationalize sustained for this
-sampler; no averaging or allowance hides them. Parent review must confirm this
-conservative interpretation before binding hardware use. D-063 failure prints FAIL and
+line. Franky's round-2 D5 defines sustained combined RSS as at least ten consecutive
+1Hz samples strictly over6144MiB. A sample at or below the line resets the streak.
+Every report prints the sampled peak and total sampled seconds over the line, including
+short non-failing excursions; no averaging hides them. D-063 failure prints FAIL and
 “Edit not allowed on an on-air machine”; M5 stays open. No extra256MiB swap allowance.
 
 ## Verification and limits

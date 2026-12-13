@@ -60,11 +60,19 @@ def compressed_bytes(text):
     if not page or not used:raise ValueError('unreadable compressed memory')
     return int(page[1])*int(used[1])
 
+def statistics(samples):
+    return dict(sampledPeakRSSMiB=max((s.get('combinedMiB',0) for s in samples),default=None),
+                sampledPeakEditorRSSMiB=max((s.get('editorMiB',0) for s in samples),default=None),
+                secondsOverCombinedRSSLimit=sum(s.get('combinedMiB',0)>6144 for s in samples))
+
+def summary_line(result):
+    return 'Sampled peak RSS: '+str(result.get('sampledPeakRSSMiB'))+' MiB; total seconds over 6144 MiB: '+str(result.get('secondsOverCombinedRSSLimit'))
+
 def judge(samples):
     reasons=[]
     def fail(reason):
         if reason not in reasons:reasons.append(reason)
-    if not samples:return dict(verdict='FAIL',reasons=['No measurements.'],citation=CITATION)
+    if not samples:return dict(verdict='FAIL',reasons=['No measurements.'],citation=CITATION,**statistics(samples))
     if {s.get('phase') for s in samples}!={'baseline','edit','after'}:fail('Missing required phase.')
     first=samples[0];editor_over=combined_over=0
     previous={key:first.get(key) for key in ('k2','recoveries','childRestarts')}
@@ -86,11 +94,10 @@ def judge(samples):
         editor_over=editor_over+1 if s.get('editorMiB',-1)>768 else 0
         combined_over=combined_over+1 if s.get('combinedMiB',-1)>6144 else 0
         if editor_over>=2:fail('Editor tree exceeded 768 MiB on two consecutive samples.')
-        # Two 1Hz observations establish an observed sustained excursion; no averaging,
-        # percentile or resource allowance hides either sample. ADR0169 records this rule.
-        if combined_over>=2:fail('Combined RSS exceeded 6144 MiB on consecutive samples.')
+        # D5: ten consecutive 1Hz samples. Short excursions remain in peak/seconds totals.
+        if combined_over>=10:fail('Combined RSS exceeded 6144 MiB on ten consecutive 1 Hz samples.')
         if s.get('editorMiB',-1)<0 or s.get('combinedMiB',-1)<0:fail('RSS measurement missing.')
-    return dict(verdict='FAIL' if reasons else 'PASS',reasons=reasons,citation=CITATION,
+    return dict(verdict='FAIL' if reasons else 'PASS',reasons=reasons,citation=CITATION,**statistics(samples),
                 disposition='Edit not allowed on an on-air machine' if reasons else 'Measured gates passed; M2 identity/duration still required')
 
 OBSERVER={'identity','channels','width','height','rateNum','rateDen','previews',
@@ -130,6 +137,7 @@ def main():
                     pressure=int(command(['sysctl','-n','kern.memorystatus_vm_pressure_level'])),citation=CITATION)
         (args.output/'result.json').write_text(json.dumps(result,indent=2)+'\n')
         print('NOT_YET_EXERCISED: development memory plumbing collected; no co-load verdict')
+        print('Sampled peak RSS: not measured; total seconds over 6144 MiB: not measured')
         return 0
     if not args.observer or not args.nocomms_pid or args.phase_seconds<600:raise ValueError('observer, noComms root and 600 seconds per phase required')
     if Path(command(['ps','-p',str(args.nocomms_pid),'-o','comm=']).strip()).name!='nocommsd':raise ValueError('noComms root does not identify nocommsd')
@@ -167,11 +175,11 @@ def main():
         except (ValueError,subprocess.SubprocessError,OSError,EOFError) as error:
             result=dict(verdict='FAIL',reasons=[str(error)],citation=CITATION,
                         disposition='Edit not allowed on an on-air machine')
-    result['sampledPeakRSSMiB']=max((s['combinedMiB'] for s in samples),default=None)
-    result['sampledPeakEditorRSSMiB']=max((s['editorMiB'] for s in samples),default=None)
+    result.update(statistics(samples))
     result['evidence']='measured-host-only; M2 hardware identity must be reviewed'
     (args.output/'result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(result['verdict']+' — '+result.get('disposition',''))
+    print(summary_line(result))
     return 0 if result['verdict']=='PASS' else 1
 
 if __name__=='__main__':

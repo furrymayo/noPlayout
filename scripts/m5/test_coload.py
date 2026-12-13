@@ -26,7 +26,8 @@ class CoLoadTests(unittest.TestCase):
             self.assertEqual(m.judge(rows)['verdict'],'FAIL',fields)
         self.assertEqual(m.judge([clean[0],self.sample(editorMiB=769),self.sample(editorMiB=769),clean[2]])['verdict'],'FAIL')
     def test_combined_budget_is_not_relaxed(self):
-        rows=[self.sample(phase='baseline'),self.sample(combinedMiB=6145),self.sample(combinedMiB=6145),self.sample(phase='after',editorState='stopped')]
+        # D5 replaces the provisional two-sample interpretation with ten samples.
+        rows=[self.sample(phase='baseline')]+[self.sample(combinedMiB=6145) for _ in range(10)]+[self.sample(phase='after',editorState='stopped')]
         self.assertEqual(m.judge(rows)['verdict'],'FAIL')
     def test_process_birth_identity_rejects_pid_reuse(self):
         p=m.parse_ps('10 1 1024 0 Mon Dec 13 12:00:00 2026\n11 10 512 10 Mon Dec 13 12:00:01 2026')
