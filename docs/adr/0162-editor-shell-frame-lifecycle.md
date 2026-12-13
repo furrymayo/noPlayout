@@ -69,13 +69,17 @@ No frozen shared file is changed. A composed component module may be supplied by
 the parent; otherwise the integrated U2 module loads normally, never a production mock.
 
 Both toolbar Save and U2 transfer's Save first run registered guards in registration
-order before publication. Only explicit `true` permits continuation. False, an
-exception, or draft/selection/epoch/registration change during a confirm cancels
-that Save and preserves the draft for a new inspection. Unregister is idempotent
+order before taking the publication snapshot. U2's guard first flushes valid field
+text synchronously, then waits for parent reactivity and inspects it. The workspace
+allows that synchronous flush, but cancels on edits during asynchronous inspection
+or confirmation; a later guard cannot invalidate an earlier guard's approval.
+Only explicit `true` permits continuation. False, an exception, or a changed
+selection/epoch/registration also cancels Save and preserves the draft. Unregister is idempotent
 and removes exactly its registration. Concurrent Save clicks do not open duplicate
 confirms. Save without guards retains the previous immediate request behavior.
 
-Transfer receives current `{ dirty, revision }` for Designed or Coded selections,
+Transfer receives current `{ dirty, revision }` for Designed or Coded selections;
+Designed dirty also includes U2's `onPendingChange` notification for unflushed text,
 plus `onSaveFirst` through the same guarded Save path. `native` remains explicitly
 undefined until E's native bridge is approved; no app capability is presumed.
 `save-guards.test.ts` and `composition.test.ts` cover this seam with typed transport

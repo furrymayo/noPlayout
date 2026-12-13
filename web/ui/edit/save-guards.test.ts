@@ -55,4 +55,11 @@ describe('D2 ordered shell Save guards',()=>{
     const {workspace:w,save}=await rig();let allow!:(value:boolean)=>void;
     const guard=vi.fn(()=>new Promise<boolean>(resolve=>allow=resolve));w.registerSaveGuard(guard);const pending=w.save();await w.save();expect(guard).toHaveBeenCalledOnce();allow(true);await pending;expect(save).toHaveBeenCalledOnce();
   });
+  it('takes its Save snapshot after U2 synchronously flushes valid field text, before inspecting it',async()=>{
+    const {workspace:w,save}=await rig();w.registerSaveGuard(async()=>{
+      w.change(changeProperty(w.draft!.document,'bar','x',99),{transactionId:'panel-flush'});
+      await Promise.resolve();return true;
+    });await w.save();
+    expect(save).toHaveBeenCalledOnce();expect(save.mock.calls[0][0].body.elements.find(e=>e.id==='bar')?.transform.x).toBe(99);expect(w.draft?.dirty).toBe(false);
+  });
 });

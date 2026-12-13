@@ -12,12 +12,12 @@ import {changeProperty} from './model/draft';
 const mounted:ReturnType<typeof mount>[]=[];
 const turns=async()=>{for(let i=0;i<15;i++)await Promise.resolve();flushSync();};
 afterEach(async()=>{for(const component of mounted.splice(0))await unmount(component);document.body.innerHTML='';});
-async function rig(fields=false){
+async function rig(fields=false,dirty=true){
   const document=structuredClone(example) as Document;document.editor={elements:{}};
   const save=vi.fn<EditorService['documentSave']>(async input=>({ok:true,value:{id:input.body.id,document:input.body,revision:3}}));
   const service={documentGet:async()=>({ok:true,value:{id:document.id,document,revision:2}}),documentSave:save,libraryList:async()=>({ok:true,value:[]}),fontsList:async()=>({ok:true,value:[]}),previewStart:async()=>({ok:false,error:{type:'about:blank',title:'Unavailable',status:503}})} as unknown as EditorService;
   const editor=new EditorWorkspace(service,()=>1);await editor.select({documentId:document.id,elementIds:[]});
-  editor.change(changeProperty(editor.draft!.document,'bar','x',40),{transactionId:'edit'});
+  if(dirty)editor.change(changeProperty(editor.draft!.document,'bar','x',40),{transactionId:'edit'});
   mounted.push(mount(Edit,{target:globalThis.document.body,props:{editor,components:{ImportExportDialogs:TransferProbe,...(fields?{DataFieldsPane:FieldsProbe}:{})}}}));await turns();
   return {editor,save};
 }
@@ -39,4 +39,11 @@ it('updates transfer context only after a successful Save and removes guards whe
   (document.querySelector('[data-testid="transfer-save-first"]') as HTMLButtonElement).click();await turns();
   expect(save).toHaveBeenCalledOnce();expect(document.querySelector('[data-testid="transfer-context"]')?.textContent).toBe(JSON.stringify({dirty:false,revision:3}));
   const guarded=await rig(true);await unmount(mounted.pop()!);await guarded.editor.save();expect(guarded.save).toHaveBeenCalledOnce();
+});
+it('pending field typing makes transfer dirty even before the panel flushes a document transaction',async()=>{
+  const {editor}=await rig(true,false);expect(editor.draft?.dirty).toBe(false);
+  (document.querySelector('[data-testid="probe-pending-on"]') as HTMLButtonElement).click();await turns();
+  expect(editor.draft?.dirty).toBe(false);expect(document.querySelector('[data-testid="transfer-context"]')?.textContent).toBe(JSON.stringify({dirty:true,revision:2}));
+  (document.querySelector('[data-testid="probe-pending-off"]') as HTMLButtonElement).click();await turns();
+  expect(document.querySelector('[data-testid="transfer-context"]')?.textContent).toBe(JSON.stringify({dirty:false,revision:2}));
 });

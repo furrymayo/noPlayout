@@ -21,7 +21,8 @@
   let { editor = workspace, referenceResources, components }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources; components?: Panels } = $props();
   const registerSaveGuard: RegisterSaveGuard = guard => editor.registerSaveGuard(guard);
   setContext(SAVE_GUARD_CONTEXT,registerSaveGuard);
-  const exportContext = $derived(editor.draft ? {dirty:editor.draft.dirty,revision:editor.draft.documentRevision} : editor.coded ? {dirty:editor.coded.dirty,revision:editor.coded.row.revision} : undefined);
+  let fieldsPending = $state(false);
+  const exportContext = $derived(editor.draft ? {dirty:editor.draft.dirty||fieldsPending,revision:editor.draft.documentRevision} : editor.coded ? {dirty:editor.coded.dirty,revision:editor.coded.row.revision} : undefined);
   let referenceAbort = new AbortController(), referenceIdentity: string | undefined;
   let mounted = false;
   function clearReference() { referenceAbort.abort(); referenceAbort = new AbortController(); if(referenceUrl)URL.revokeObjectURL(referenceUrl); referenceUrl=undefined; referenceIdentity=undefined; }
@@ -95,7 +96,7 @@
   }
   async function exportGraphic(){
     const draft=editor.draft,coded=editor.coded,epoch=store.generation;
-    if(draft?.dirty||coded?.dirty||draft?.documentRevision===0){error(N.unsavedSelection);return;}
+    if(draft?.dirty||coded?.dirty||fieldsPending||draft?.documentRevision===0){error(N.unsavedSelection);return;}
     const requestId=crypto.randomUUID();
     const result=draft?await editor.service.exportPrepare({params:{id:draft.document.id},headers:{'If-Match':`"${draft.documentRevision}"`},body:{documentRevision:draft.documentRevision,requestId,allowFontFallback:false}}):coded?await editor.service.codedExportPrepare({params:{id:coded.row.id},headers:{'If-Match':`"${coded.row.revision}"`},body:{graphicRevision:coded.row.revision,requestId,allowFontFallback:false}}):undefined;
     if(epoch!==store.generation||!result)return;if(result.ok)exportState=result.value;else editor.problem=result.error;
@@ -119,7 +120,7 @@
   </section>
   <aside class="right">
     {#if editor.draft}<Properties document={editor.draft.document} elementId={editor.selection.elementIds[0]} fonts={editor.fonts} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onImageFile={image} onFontFile={font} />
-      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} {registerSaveGuard} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
+      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} {registerSaveGuard} onPendingChange={pending=>fieldsPending=pending} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
     {:else if editor.coded&&panels?.CodedPane}{@const Coded=panels.CodedPane}<Coded graphic={editor.coded.row} metadata={editor.coded.metadata} detail={editor.coded.detail} service={editor.service} preview={editor.preview?.sourceKind==='coded'?editor.preview as CodedPaneProps['preview']:undefined} selection={editor.selection} onSelectionChange={select} onCodedMetadataChange={metadata=>editor.changeCoded(metadata)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
   </aside>
   {#if editor.draft&&panels?.TimelinePane}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}

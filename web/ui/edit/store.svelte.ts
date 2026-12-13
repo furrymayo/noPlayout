@@ -90,16 +90,23 @@ export class EditorWorkspace {
   changeCoded(metadata: CodedMetadata): void { if (this.coded) { this.coded = {...this.coded,metadata,dirty:true,editSequence:this.coded.editSequence+1}; this.scheduleLoad(); } }
   async save(): Promise<void> {
     if (this.saving) return;
-    const draft = this.draft, coded = this.coded, history = this.history, epoch = this.epoch(), selection = this.selectionVersion;
+    const sourceDraft = this.draft, sourceCoded = this.coded, history = this.history, epoch = this.epoch(), selection = this.selectionVersion;
     const guards = [...this.saveGuards], guardVersion = this.guardVersion;
     this.saving = true; this.problem = undefined;
     try {
-      for (const entry of guards) {
-        if (await entry.guard() !== true) return;
-        // A changed document/selection/guard set needs a fresh inspection, not a
-        // publication approved by an earlier confirm. Keep the newer draft intact.
-        if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history || guardVersion !== this.guardVersion || draft?.editSequence !== this.draft?.editSequence || coded?.editSequence !== this.coded?.editSequence) return;
+      let approvedDraft = this.draft, approvedCoded = this.coded;
+      for (const [index,entry] of guards.entries()) {
+        // U2 flushes valid pending field text synchronously, then awaits tick and
+        // inspects that document. Snapshot AFTER this flush, never before it.
+        const permission = entry.guard(), candidateDraft = this.draft, candidateCoded = this.coded;
+        const invalidatesEarlierGuard = index > 0 && (approvedDraft?.editSequence !== candidateDraft?.editSequence || approvedCoded?.editSequence !== candidateCoded?.editSequence);
+        if (await permission !== true || invalidatesEarlierGuard) return;
+        // Changes during asynchronous inspection/confirmation must be inspected
+        // again. A later guard may not invalidate an earlier guard's approval.
+        if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history || guardVersion !== this.guardVersion || candidateDraft?.editSequence !== this.draft?.editSequence || candidateCoded?.editSequence !== this.coded?.editSequence || sourceDraft?.document.id !== this.draft?.document.id || sourceCoded?.row.id !== this.coded?.row.id) return;
+        approvedDraft = candidateDraft; approvedCoded = candidateCoded;
       }
+      const draft = this.draft, coded = this.coded;
       if (draft) {
         const result = await this.service.documentSave({params:{id:draft.document.id},headers:{'If-Match':`"${draft.documentRevision}"`},body:draft.document});
         if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history) return;
