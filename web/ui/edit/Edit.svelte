@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, untrack, type Component } from 'svelte';
-  import type { DataFieldsPaneProps, TimelinePaneProps, LibraryPaneProps, CodedPaneProps, ImportExportDialogsProps, EditorSelection } from '../../shared/editor-ui';
+  import { onMount, setContext, untrack } from 'svelte';
+  import type { CodedPaneProps, EditorSelection } from '../../shared/editor-ui';
   import type { ExportState } from '../../shared/editor-api';
   import type { Element } from '../../shared/designed';
   import { subscribeEditorEvents } from '../lib/events';
@@ -8,6 +8,7 @@
   import { workspace, type EditorWorkspace } from './store.svelte';
   import { addElement, changeProperty } from './model/draft';
   import type { ReferenceResources } from './model/reference';
+  import { SAVE_GUARD_CONTEXT, type Panels, type RegisterSaveGuard } from './composition';
   import { validateFontFile, validateReference, referenceMetadata, imageReference } from './model/media';
   import type { Zoom } from './canvas/geometry';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
@@ -15,10 +16,12 @@
   import Elements from './Elements.svelte';
   import Properties from './Properties.svelte';
   import Toolbar from './Toolbar.svelte';
-  type Panels = Partial<{ LibraryPane: Component<LibraryPaneProps>; DataFieldsPane: Component<DataFieldsPaneProps>; TimelinePane: Component<TimelinePaneProps>; CodedPane: Component<CodedPaneProps>; ImportExportDialogs: Component<ImportExportDialogsProps> }>;
   // TODO(M5-U2): real panel module is loaded when integrated; no successful production mock.
   const modules = import.meta.glob<Panels>('./panels/index.ts');
-  let { editor = workspace, referenceResources }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources } = $props();
+  let { editor = workspace, referenceResources, components }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources; components?: Panels } = $props();
+  const registerSaveGuard: RegisterSaveGuard = guard => editor.registerSaveGuard(guard);
+  setContext(SAVE_GUARD_CONTEXT,registerSaveGuard);
+  const exportContext = $derived(editor.draft ? {dirty:editor.draft.dirty,revision:editor.draft.documentRevision} : editor.coded ? {dirty:editor.coded.dirty,revision:editor.coded.row.revision} : undefined);
   let referenceAbort = new AbortController(), referenceIdentity: string | undefined;
   let mounted = false;
   function clearReference() { referenceAbort.abort(); referenceAbort = new AbortController(); if(referenceUrl)URL.revokeObjectURL(referenceUrl); referenceUrl=undefined; referenceIdentity=undefined; }
@@ -35,7 +38,7 @@
   $effect(()=>{const next=store.generation;if(next!==epoch){epoch=next;untrack(()=>{editor.retireEpoch();void editor.refresh();});}});
   onMount(()=>{
     mounted=true;
-    let closed=false;const load=modules['./panels/index.ts'];if(load)void load().then(value=>{if(!closed)panels=value;}).catch(()=>error(N.requestFailed));
+    let closed=false;const load=modules['./panels/index.ts'];if(components)panels=components;else if(load)void load().then(value=>{if(!closed)panels=value;}).catch(()=>error(N.requestFailed));
     const unsubscribe=subscribeEditorEvents(event=>editor.event(event));
     void editor.refresh();
     const visible=()=>editor.setVisible(document.visibilityState!=='hidden');visible();
@@ -116,11 +119,11 @@
   </section>
   <aside class="right">
     {#if editor.draft}<Properties document={editor.draft.document} elementId={editor.selection.elementIds[0]} fonts={editor.fonts} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onImageFile={image} onFontFile={font} />
-      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
+      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} {registerSaveGuard} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
     {:else if editor.coded&&panels?.CodedPane}{@const Coded=panels.CodedPane}<Coded graphic={editor.coded.row} metadata={editor.coded.metadata} detail={editor.coded.detail} service={editor.service} preview={editor.preview?.sourceKind==='coded'?editor.preview as CodedPaneProps['preview']:undefined} selection={editor.selection} onSelectionChange={select} onCodedMetadataChange={metadata=>editor.changeCoded(metadata)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
   </aside>
   {#if editor.draft&&panels?.TimelinePane}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}
-  {#if panels?.ImportExportDialogs}{@const Dialogs=panels.ImportExportDialogs}<Dialogs service={editor.service} selection={editor.selection} onSelectionChange={select} {exportState} issues={editor.problem?.issues??[]} onLibraryChange={rows=>{editor.rows=rows;void editor.refresh();}} />{/if}
+  {#if panels?.ImportExportDialogs}{@const Dialogs=panels.ImportExportDialogs}<Dialogs service={editor.service} selection={editor.selection} onSelectionChange={select} {exportState} {exportContext} native={undefined} onSaveFirst={()=>void editor.save()} issues={editor.problem?.issues??[]} onLibraryChange={rows=>{editor.rows=rows;void editor.refresh();}} />{/if}
 </div>
 <style>
   .edit {height:100%;min-height:0;display:grid;grid-template-columns:220px minmax(0,1fr) 280px;grid-template-rows:minmax(0,1fr) auto;background:var(--bg);} .left,.right {background:var(--surface-1);min-height:0;overflow:auto;} .left {border-right:1px solid var(--border);} .right {border-left:1px solid var(--border);} .center {display:flex;flex-direction:column;min-height:0;min-width:0;} .graphic-header {display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--border);} .graphic-header select {min-width:0;max-width:55%;} .spacer {flex:1;} .timeline {grid-column:1/-1;border-top:1px solid var(--border);max-height:230px;overflow:auto;} h2 {font-size:var(--size-label);letter-spacing:var(--tracking-label);} .library {padding:16px;} .library button {display:block;text-align:left;width:100%;height:auto;min-height:38px;margin-bottom:4px;overflow-wrap:anywhere;} .empty {display:grid;place-items:center;flex:1;color:var(--text-2);} .problem {margin:0;padding:8px 16px;color:var(--error);font-size:var(--size-small);} .coded-banner {margin:0;padding:12px 16px;background:var(--surface-3);color:var(--text-2);font-size:var(--size-small);} .coded-frame {margin:16px;background:#000;aspect-ratio:16/9;display:grid;place-items:center;color:var(--text-2);} .coded-frame img {width:100%;height:100%;object-fit:contain;}

@@ -7,6 +7,7 @@ import { store } from '../lib/store.svelte';
 import { createEditorService } from './api';
 import { FrameGuard } from './preview-client';
 import { DraftHistory } from './model/draft';
+import type { RegisterSaveGuard, SaveGuard } from './composition';
 import { wordingNeeded as N } from '../wording/edit-canvas';
 
 /** Shared Health presentation survives leaving Edit, but never controls playout. */
@@ -25,6 +26,12 @@ export class EditorWorkspace {
   canUndo = $state(false); canRedo = $state(false);
   previewFailed = $state(false);
   private history?: DraftHistory;
+  private saveGuards: { guard: SaveGuard }[] = [];
+  private guardVersion = 0;
+  readonly registerSaveGuard: RegisterSaveGuard = guard => {
+    const entry = { guard }; this.saveGuards.push(entry); this.guardVersion++;
+    return () => { const index = this.saveGuards.indexOf(entry); if (index >= 0) { this.saveGuards.splice(index,1); this.guardVersion++; } };
+  };
   private expectedRequestId?: string;
   private commandRunning = false;
   private commands: { command: PreviewCommand; ticket: number; done(): void }[] = [];
@@ -73,8 +80,8 @@ export class EditorWorkspace {
   }
   change(next: Document, transaction: DocumentChange): void {
     if (!this.history) return;
-    // TODO(M5-usopp-link-warning): compose the approved open-show link warning before Save;
-    // show variables/links stay in the show, never in this Designed document (STATUS.md).
+    // Show variables/links stay in the show. U2 composes link-impact checks through
+    // the local Save-guard seam, never by putting show data in this document.
     try { this.history.change(next,transaction); this.sync(); this.scheduleLoad(); }
     catch { this.problem = {type:'about:blank',status:422,title:N.invalidValue}; }
   }
@@ -84,8 +91,15 @@ export class EditorWorkspace {
   async save(): Promise<void> {
     if (this.saving) return;
     const draft = this.draft, coded = this.coded, history = this.history, epoch = this.epoch(), selection = this.selectionVersion;
+    const guards = [...this.saveGuards], guardVersion = this.guardVersion;
     this.saving = true; this.problem = undefined;
     try {
+      for (const entry of guards) {
+        if (await entry.guard() !== true) return;
+        // A changed document/selection/guard set needs a fresh inspection, not a
+        // publication approved by an earlier confirm. Keep the newer draft intact.
+        if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history || guardVersion !== this.guardVersion || draft?.editSequence !== this.draft?.editSequence || coded?.editSequence !== this.coded?.editSequence) return;
+      }
       if (draft) {
         const result = await this.service.documentSave({params:{id:draft.document.id},headers:{'If-Match':`"${draft.documentRevision}"`},body:draft.document});
         if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history) return;
@@ -98,7 +112,8 @@ export class EditorWorkspace {
         if (this.coded) this.coded={...this.coded,row:result.value as typeof coded.row,dirty:this.coded.editSequence !== coded.editSequence};
       }
       this.stopPreview(); if(this.visible) void this.startPreview(); await this.refresh();
-    } finally { this.saving=false; }
+    } catch { this.problem = {type:'about:blank',status:0,title:N.requestFailed}; }
+    finally { this.saving=false; }
   }
   setVisible(visible: boolean): void {
     if (this.visible === visible) return; this.visible=visible;
