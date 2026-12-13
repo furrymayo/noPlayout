@@ -181,6 +181,8 @@ string_enum!(Mask { None => "none", Rectangle => "rectangle", Ellipse => "ellips
 string_enum!(Direction { Up => "up", Down => "down" });
 string_enum!(ClockDisplay { MinutesSeconds => "m:ss", SecondsTenths => "ss.t" });
 string_enum!(ClockSource { Internal => "internal", Data => "data" });
+// D1 (2026-12-13): unit of a clock's bound `valueField`; absent means milliseconds.
+string_enum!(ClockValueUnit { Ms => "ms", S => "s" });
 string_enum!(SegmentKind { In => "in", Step => "step", Out => "out" });
 string_enum!(EmbeddingVerdict { Allowed => "allowed", Forbidden => "forbidden", Unknown => "unknown" });
 string_enum!(FontStyle { Normal => "normal", Italic => "italic", Oblique => "oblique" });
@@ -288,6 +290,9 @@ pub struct ClockProperties {
     pub value_field: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running_field: Option<String>,
+    /// Unit of `value_field` (D1): `None` reads as milliseconds; requires `value_field`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_unit: Option<ClockValueUnit>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -933,6 +938,10 @@ impl Document {
                         || p.value_field.is_some()
                         || e.bindings.contains_key(&Property::ValueMs),
                     "Data clock needs a Number value field/binding in milliseconds",
+                )?;
+                require(
+                    p.value_unit.is_none() || p.value_field.is_some(),
+                    "Clock valueUnit needs a value field",
                 )?;
                 for (id, property, expected) in [
                     (&p.value_field, Property::ValueMs, PropertyKind::Number),

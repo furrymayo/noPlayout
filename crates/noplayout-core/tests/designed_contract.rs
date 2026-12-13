@@ -135,6 +135,51 @@ fn binding_selectors_and_typed_defaults_are_checked() {
     rejects(|v| v["elements"][4]["properties"]["valueField"] = json!("headline"));
 }
 
+/// D1 (2026-12-13): `valueUnit` is additive and optional; absent reads as milliseconds.
+#[test]
+fn clock_value_unit_is_optional_strict_and_needs_a_value_field() {
+    fn clock(v: &mut Value) -> &mut Value {
+        &mut v["elements"][4]["properties"]
+    }
+    let document = parse_document(FIXTURE).unwrap();
+    let noplayout_core::designed::Element::Clock(e) = &document.elements[4] else {
+        panic!("fixture element 4 is the clock");
+    };
+    assert_eq!(e.properties.value_unit, None, "absent means milliseconds");
+    for unit in ["ms", "s"] {
+        let mut v = fixture();
+        clock(&mut v)["valueUnit"] = json!(unit);
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let d = parse_document(&bytes).unwrap();
+        let noplayout_core::designed::Element::Clock(e) = &d.elements[4] else {
+            panic!()
+        };
+        assert_eq!(
+            serde_json::to_value(e.properties.value_unit).unwrap(),
+            json!(unit)
+        );
+        // Lossless: the unit is written back exactly, never defaulted into the document.
+        assert_eq!(
+            serde_json::to_value(&d).unwrap()["elements"][4]["properties"]["valueUnit"],
+            json!(unit)
+        );
+    }
+    rejects(|v| clock(v)["valueUnit"] = json!("seconds"));
+    rejects(|v| clock(v)["valueUnit"] = json!("S"));
+    rejects(|v| clock(v)["valueUnit"] = json!(1000));
+    rejects(|v| {
+        clock(v)["valueUnit"] = json!("s");
+        clock(v).as_object_mut().unwrap().remove("valueField");
+    });
+    // Internal clocks may not name a unit either: there is no value field to read.
+    rejects(|v| {
+        let p = clock(v);
+        p["valueUnit"] = json!("s");
+        p["source"] = json!("internal");
+        p.as_object_mut().unwrap().remove("valueField");
+    });
+}
+
 #[test]
 fn content_hash_portability_and_editor_only_contract() {
     rejects(|v| v["elements"][3]["properties"]["assetHash"] = json!("abc"));
