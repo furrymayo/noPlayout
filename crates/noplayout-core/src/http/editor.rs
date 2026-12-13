@@ -173,3 +173,73 @@ async fn delete(
         .map_err(problem)?;
     Ok(Json(Deleted { id }))
 }
+
+/// The read-only link-impact route (UI.md §3.6, ADR 0157). It needs the open show and the
+/// library as well as the editor store, so it carries the shared `ApiState`.
+pub fn impact_router() -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
+    OpenApiRouter::new()
+        .routes(routes!(link_impact))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(axum::middleware::from_fn(buffer))
+}
+#[utoipa::path(post, path = "/api/v1/editor/documents/{id}/link-impact", tag = "editor", params(("id" = String, Path, description = "Portable document id")), request_body(content = Object, description = "LinkImpactRequest: { draft: Document }"), responses((status = 200, description = "LinkImpact: the open show's links on this graphic and which the draft would stop (machine codes only)", body = Object), (status = 404, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn link_impact(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path(id): Path<String>,
+    bytes: Bytes,
+) -> Result<Json<crate::editor::links::LinkImpact>, ApiProblem> {
+    use crate::editor::links::{LinkImpactRequest, inspect};
+    let handle = state
+        .editor
+        .clone()
+        .ok_or_else(|| problem(EditorError::Unavailable))?;
+    let request: LinkImpactRequest = parse(bytes).await?;
+    if request.draft.validate().is_err() {
+        return Err(problem(EditorError::Invalid));
+    }
+    let saved = handle.get(id).await.map_err(problem)?;
+    // No playout service yet, or no library: nothing can link this graphic.
+    let Some(playout) = state.playout.get().cloned() else {
+        return Ok(Json(inspect(
+            &saved.document,
+            &request.draft,
+            None,
+            &[],
+            &[],
+        )));
+    };
+    let show = playout
+        .document()
+        .await
+        .map_err(|_| problem(EditorError::Unavailable))?;
+    // Rundown items name a library graphic by its stable id; a published Designed document is
+    // the library graphic whose manifest id is the document id.
+    let graphic_ids: Vec<uuid::Uuid> = match &state.library {
+        Some(library) => {
+            let library = library.clone();
+            let manifest_id = saved.document.id.clone();
+            tokio::task::spawn_blocking(move || library.graphics())
+                .await
+                .map_err(|_| problem(EditorError::Unavailable))?
+                .map_err(|_| problem(EditorError::Unavailable))?
+                .into_iter()
+                .filter(|g| g.manifest_id == manifest_id)
+                .map(|g| g.id)
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let items: Vec<&crate::show::RundownItem> = show
+        .items
+        .iter()
+        .map(|item| &**item)
+        .filter(|item| graphic_ids.contains(&item.graphic.id) && !item.links.is_empty())
+        .collect();
+    Ok(Json(inspect(
+        &saved.document,
+        &request.draft,
+        Some(show.id),
+        &items,
+        &show.variables,
+    )))
+}

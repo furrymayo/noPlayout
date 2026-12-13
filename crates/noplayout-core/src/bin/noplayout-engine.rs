@@ -234,6 +234,20 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // is journalled; channels have nothing on air before the show opens.
     let (bus_events, mut bus_rx) = tokio::sync::mpsc::unbounded_channel();
     let library = noplayout_core::library::Library::open(data.join("library"))?;
+    // The single shared editor document actor (ADR 0155). An unopenable store disables the
+    // editor routes; playout never depends on it.
+    let editor = match noplayout_core::editor::EditorHandle::open(
+        data.join("editor"),
+        Arc::new(settings::fs::RealFs),
+    )
+    .await
+    {
+        Ok(handle) => Some(handle),
+        Err(e) => {
+            tracing::error!(error = %e, "editor store unavailable; editor routes disabled");
+            None
+        }
+    };
     // ADR 0111 / 0138: ChannelManager applies each resolved spec's format to its bus actor;
     // an ordinary settings launch must not read the harness format from the environment.
     let bus = noplayout_core::hostbus::HostBus::start_with_library(
@@ -308,6 +322,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         listener: Some(listener_status.clone()),
         data: Some(data.clone()),
         event_sockets: Arc::default(),
+        editor,
     });
     let app = http::router_with_settings(state.clone());
     let server_stop = Arc::new(Notify::new());

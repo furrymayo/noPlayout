@@ -38,9 +38,10 @@ must not introduce blocking filesystem/schema work on the channel action executo
    Errors reuse ApiProblem and include safe machine kinds; new words are pending Usopp.
    Frozen contract types stay unchanged; OpenAPI currently uses object bodies with contract
    names in descriptions, not a second handwritten model.
-6. This slice does NOT mount the factory in the engine, publish packages, implement Save or
-   rename, or advertise preview/export routes. Engine startup's single-handle wiring needs
-   the owner's additive integration change. Saved deletion fails closed until actor-owned
+6. This slice does NOT publish packages, implement Save or rename, or advertise
+   preview/export routes. Engine startup's single-handle wiring landed with ADR 0157 (the
+   handle is `ApiState::editor`, opened under `<data>/editor`; an unopenable store disables the
+   editor routes and never stops playout). Saved deletion fails closed until actor-owned
    rundown/on-air usage checks exist. Publication preparation/commit and next-TAKE integration
    remain TODO(M5-E), not a private draft masquerading as successful Save.
 

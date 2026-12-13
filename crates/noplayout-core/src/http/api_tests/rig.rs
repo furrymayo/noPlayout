@@ -74,12 +74,12 @@ impl HttpRig {
     /// Two channels with fake program pages, graphics from the playout rig's map source.
     pub async fn start() -> Self {
         let rig = Rig::start(RigOptions::default()).await;
-        Self::serve(rig, None).await
+        Self::serve(rig, None, None).await
     }
 
     /// Serve a playout rig the caller built (e.g. one without a program page).
     pub async fn serve_rig(rig: Rig) -> Self {
-        Self::serve(rig, None).await
+        Self::serve(rig, None, None).await
     }
 
     /// Two channels; the real library with four Basketball graphics imported.
@@ -95,6 +95,14 @@ impl HttpRig {
 
     /// Two channels; import exactly the caller's Basketball fixture graphics.
     pub async fn with_library_graphics(graphics: &[&str]) -> Self {
+        Self::with_library_graphics_and_editor(graphics, None).await
+    }
+
+    /// `with_library_graphics` plus the engine's editor document actor (the editor routes).
+    pub async fn with_library_graphics_and_editor(
+        graphics: &[&str],
+        editor: Option<crate::editor::EditorHandle>,
+    ) -> Self {
         let dir = temp_dir("http-lib");
         let library = Library::open(dir.join("library")).unwrap();
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -135,11 +143,25 @@ impl HttpRig {
             handle,
             pages,
         };
-        Self::serve(rig, Some(library)).await
+        Self::serve(rig, Some(library), editor).await
     }
 
-    async fn serve(rig: Rig, library: Option<Library>) -> Self {
+    async fn serve(
+        rig: Rig,
+        library: Option<Library>,
+        editor: Option<crate::editor::EditorHandle>,
+    ) -> Self {
         let settings = settings_handle().await;
+        // Like the engine: the editor document actor lives under `<data>/editor`.
+        let editor = match editor {
+            Some(editor) => Some(editor),
+            None => crate::editor::EditorHandle::open(
+                rig.dir.join("editor"),
+                Arc::new(crate::settings::fs::RealFs),
+            )
+            .await
+            .ok(),
+        };
         let (listener, listener_rx) = tokio::sync::watch::channel(ListenerStatus::Listening {
             port: 8686,
             scope: crate::settings::Scope::Anyone,
@@ -151,6 +173,7 @@ impl HttpRig {
             hostbus: Some(rig.bus.clone()),
             listener: Some(listener_rx),
             data: Some(rig.dir.clone()),
+            editor,
             ..ApiState::default()
         });
         let _ = state.playout.set(rig.handle.clone());

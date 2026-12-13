@@ -11,7 +11,8 @@
 //! snapshot), `restore` (the cold-start offer), `actor` (the state machine).
 
 mod actor;
-mod effective;
+/// `pub(crate)` for the editor's read-only link-impact check (ADR 0157): same builder, no copy.
+pub(crate) mod effective;
 mod error;
 mod events;
 mod files;

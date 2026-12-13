@@ -62,6 +62,9 @@ pub struct ApiState {
     pub data: Option<std::path::PathBuf>,
     /// Open `/ws/events` sockets, capped at `events::MAX_EVENT_SOCKETS` (ADR 0125 §4).
     pub event_sockets: Arc<std::sync::atomic::AtomicUsize>,
+    /// The single shared editor document actor (ADR 0155, mounted per ADR 0157); `None` disables
+    /// every `/api/v1/editor/*` route (health-only servers, or an editor store that failed to open).
+    pub editor: Option<crate::editor::EditorHandle>,
 }
 
 impl Default for ApiState {
@@ -83,6 +86,7 @@ impl Default for ApiState {
             listener: None,
             data: None,
             event_sockets: Arc::default(),
+            editor: None,
         }
     }
 }
@@ -99,6 +103,7 @@ impl std::fmt::Debug for ApiState {
             .field("channels", &self.channels.is_some())
             .field("settings", &self.settings.get().is_some())
             .field("data", &self.data)
+            .field("editor", &self.editor.is_some())
             .finish_non_exhaustive()
     }
 }
