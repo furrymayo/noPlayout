@@ -7,6 +7,7 @@
   // air) with inline payload forms and a pin toggle each; ⋯ → "Reset to the graphic's
   // defaults"; the missing-graphic state. Typing echoes at once, `PATCH …/data` goes 150 ms
   // after the last keystroke per field, and a remote change to a focused field waits for blur.
+  import { popup } from './link/popup.ts';
   import { onDestroy, untrack } from 'svelte';
   import { ApiError, call } from '../../lib/api.ts';
   import { registerShellAction, shellActions } from '../../lib/actions.svelte.ts';
@@ -20,7 +21,11 @@
   import { forget, load, manifestCache, manifestState } from './manifests.svelte.ts';
   import { registerDataFlush } from './flush.ts';
   import { type GddProperty, defaultsOf, fieldForPointer, fieldsOf, validate } from './schema-form/model.ts';
-  import SchemaForm from './schema-form/SchemaForm.svelte';
+  import LinkedSchemaForm from './link/LinkedSchemaForm.svelte';
+  import HiddenActions from './link/HiddenActions.svelte';
+  import { variablesW as VW } from '../../wording/variables.ts';
+  import { noticeSelection } from './link/notices.svelte.ts';
+  $effect(() => noticeSelection(store.playout?.selected ?? null));
 
   /** ADR-B: the PATCH goes this long after the last keystroke per field. */
   export const PATCH_DEBOUNCE_MS = 150;
@@ -36,7 +41,8 @@
   });
   const manifest = $derived(model ? manifestState(model.item.graphic.id) : null);
   const schema = $derived(manifest?.state === 'ready' ? ((manifest.manifest.schema ?? null) as GddProperty | null) : null);
-  const fields = $derived(fieldsOf(schema));
+  const fields = $derived(fieldsOf({ ...(schema ?? {}), properties: Object.fromEntries(Object.entries(schema?.properties ?? {}).map(([key, p]) => [key, { ...p, hidden: false }])) }));
+  const allFieldsLinked = $derived(!!model && fields.length > 0 && fields.every(f => model.item.links[f.key]));
   const actions = $derived(manifest?.state === 'ready' ? (manifest.manifest.customActions ?? []) : []);
 
   // The local echo: `values` mirrors the item's data; a field with focus keeps its typed
@@ -160,6 +166,8 @@
   $effect(() => registerDataFlush(flushForTake));
 
   async function patch(id: string, key: string, value: unknown, engineGeneration = store.generation): Promise<boolean> {
+    // A remote link may land during the typed edit's debounce. Never replay that edit into a newly linked field.
+    if (store.document?.items.find(i => i.id === id)?.links[key]) { if (itemId === id) staged.delete(key); return true; }
     try {
       const r = await call<Change>('itemPatchData', { params: { itemId: id }, body: { [key]: value === undefined ? null : value } });
       if (engineGeneration !== store.generation) return false;
@@ -229,7 +237,7 @@
   async function reset() {
     menuOpen = false;
     const m = model;
-    if (!m || !schema) return;
+    if (!m || !schema || allFieldsLinked) return;
     if (resetNeedsConfirm(m)) {
       const r = await openDialog({
         title: W.RESET_TITLE(m.item.name),
@@ -243,7 +251,7 @@
       if (r.button !== 'reset') return;
     }
     try {
-      const resp = await call<Change>('rundownEdit', { body: { op: 'setData', itemId: m.item.id, data: defaultsOf(schema) } });
+      const resp = await call<Change>('rundownEdit', { body: { op: 'resetData', itemId: m.item.id, data: defaultsOf(schema) } });
       applyChange(resp.body);
       toast(resetToast(m));
     } catch (e) {
@@ -301,7 +309,7 @@
   {:else}
     <header class="ph">
       <span class="label">{W.LABEL}</span>
-      <b class="title" data-testid="data-title"><span class="num">{model.title.takeId}</span> {model.title.name}</b>
+      <b class="title" title={`${model.title.takeId} ${model.title.name}`} data-testid="data-title"><span class="num">{model.title.takeId}</span> {model.title.name}</b>
       {#if model.title.chip === 'onAir'}
         <span class="chip pgm" data-testid="data-chip">{model.title.chipText}</span>
       {:else if model.title.chip === 'cued'}
@@ -309,19 +317,19 @@
       {/if}
       {#if model.title.frozen}<span class="chip frozen" data-testid="frozen-chip">{W.FROZEN_CHIP}</span>{/if}
       {#if model.title.sub}<span class="sub" data-testid="data-sub">{model.title.sub}</span>{/if}
+      {#if Object.keys(model.item.links).length}<span class="sub">{VW.LINK_COUNT(Object.keys(model.item.links).length)}</span>{/if}
       <span class="spacer"></span>
-      <label class="live">
+      <label class="live" title={W.LIVE_UPDATES}>
         <span>{W.LIVE_UPDATES}</span>
-        <input type="checkbox" role="switch" class="switch" data-testid="live-updates" checked={model.item.liveUpdate} aria-checked={model.item.liveUpdate}
+        <input type="checkbox" role="switch" class="switch" data-testid="live-updates" aria-label={W.LIVE_UPDATES} checked={model.item.liveUpdate} aria-checked={model.item.liveUpdate}
           onchange={(e) => void setLive(model.item, (e.target as HTMLInputElement).checked)} />
       </label>
       {#if schema}
         <span class="menu-wrap">
           <button type="button" class="quiet more" aria-label={W.MENU_LABEL} aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>⋯</button>
           {#if menuOpen}
-            <div class="scrim-clear" role="presentation" onclick={() => (menuOpen = false)}></div>
-            <div class="menu" role="menu">
-              <button type="button" role="menuitem" data-testid="reset-defaults" onclick={() => void reset()}>{W.MENU_RESET}</button>
+            <div class="menu" use:popup={() => menuOpen = false} role="menu">
+              <button type="button" role="menuitem" data-testid="reset-defaults" disabled={allFieldsLinked} title={allFieldsLinked ? W.RESET_ALL_LINKED : undefined} onclick={() => void reset()}>{W.MENU_RESET}</button>
             </div>
           {/if}
         </span>
@@ -345,13 +353,14 @@
       {:else if manifest?.state === 'failed'}
         <div class="missing-note">{manifest.title}</div>
       {:else if manifest?.state === 'ready'}
-        {#if schema}<SchemaForm {fields} bind:values {errors} {onChange} {onFocusKey} {onBlurKey} />{/if}
+        {#if schema}<LinkedSchemaForm item={model.item} {schema} bind:values {errors} {onChange} {onFocusKey} {onBlurKey} />{/if}
         {#if actions.length}
           <div class="actions" data-testid="actions">
             <div class="label">{W.ACTIONS}</div>
+            <HiddenActions item={model.item} {actions} enabled={model.actionsEnabled} onshow={clickAction} />
             {#if model.actionsHint}<div class="hint" data-testid="actions-hint">{model.actionsHint}</div>{/if}
             <div class="action-row">
-              {#each actions as a (a.id)}
+              {#each actions.filter(a => !model.item.hiddenActions.includes(a.id)) as a (a.id)}
                 <div class="action">
                   <button type="button" disabled={!model.actionsEnabled} data-testid="action-{a.id}" onclick={() => clickAction(a)}
                     >{hasPayload(a) ? `${actionName(a)}…` : actionName(a)}</button
@@ -388,6 +397,8 @@
 
 <style>
   .panel {
+    min-width:0;
+    container-type:inline-size;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -396,6 +407,12 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
   }
+  @container (max-width: 800px) { .sub[data-testid=data-sub] { display:none; } }
+  @container (max-width: 680px) { .live span { display:none; } }
+  .chip { flex-shrink:0; }
+  .live { flex-shrink:0; }
+  .ph { flex-shrink:0; }
+  .title { min-width:0; }
   .empty {
     padding: var(--space-4);
     color: var(--text-3);
@@ -479,11 +496,6 @@
     padding: 0;
     color: var(--text-3);
     font-size: 18px;
-  }
-  .scrim-clear {
-    position: fixed;
-    inset: 0;
-    z-index: 9;
   }
   .menu {
     position: absolute;

@@ -1,0 +1,29 @@
+{
+  "baseline": "d8bdc6c",
+  "unitFixtureOnly": true,
+  "devCommonEnv": {
+    "NOPLAYOUT_BIN": "<unit-root>/bin",
+    "NOPLAYOUT_DATA_DIR": "<unit-root>/tmp/np-ndi-oracle-A/data",
+    "NOPLAYOUT_DRIVE_MODE": "A",
+    "NOPLAYOUT_HOST_DIR": "<unit-root>/web/dist/host",
+    "NOPLAYOUT_NDI_LAYOUT": "fill-alpha",
+    "NOPLAYOUT_NDI_NAME": "NOPLAYOUT s1b A <pid>",
+    "NOPLAYOUT_RATE": "60000/1001",
+    "NOPLAYOUT_RENDERER_STATS": "1",
+    "NOPLAYOUT_SIZE": "1920x1080",
+    "RUST_LOG": "info,noplayout_core::supervisor=debug"
+  },
+  "dev": [
+    {"role":"curl","args":["-s","-X","POST","-H","<launch-credential>","<loopback>/api/v1/internal/shutdown"],"envExtra":{}},
+    {"role":"noplayout-engine","args":["--port","18688"],"envExtra":{}},
+    {"role":"noplayout-engine","args":["ctl","--port","18688","import","fixtures/frame-oracle"],"envExtra":{}},
+    {"role":"noplayout-engine","args":["ctl","--port","18688","load","10","unit-oracle-manifest"],"envExtra":{}},
+    {"role":"noplayout-engine","args":["ctl","--port","18688","play","10"],"envExtra":{}},
+    {"role":"noplayout-oracle","args":["receive","--name","NOPLAYOUT s1b A <pid>","--layout","fill-alpha","--mode","A","--rate","60000/1001","--size","1920x1080","--frames","35964","--warmup","120","--find-timeout","30","--lead-in-timeout","90","--frame-timeout","30"],"envExtra":{"NOPLAYOUT_ORACLE_FRAMES_OUT":"<unit-root>/tmp/np-ndi-oracle-A/frames.csv"}}
+  ],
+  "m2": {
+    "commands": [{"role":"row-command","args":["<unit-root>/scripts/dev-ndi-oracle-run.sh","A","35964"],"env":{"ALPHA_REF":"<unit-root>/ref.json","NDI_LAYOUT":"fill-alpha","NOPLAYOUT_CEF_PIN_FRAMES":"1","NOPLAYOUT_CEF_PUMP_GUARD_US":"10500","NOPLAYOUT_ORACLE_FIRST_AIR":"1","NOPLAYOUT_RATE":"60000/1001","NOPLAYOUT_RT_POLICY":"tc-pacer","NOPLAYOUT_SIZE":"1920x1080","PORT":"18690"}}],
+    "directories": ["s1b-1080p60000-A-tc-pacer+pin"],
+    "result": "{\"label\":\"1080p60000\",\"mode\":\"A\",\"rate\":\"60000/1001\",\"requestedSize\":\"1920x1080\",\"receivedSize\":\"1920x1080\",\"frames\":35964,\"pass\":false,\"invalid\":null,\"variant\":\"tc-pacer+pin\",\"rtPolicy\":\"tc-pacer\",\"cefPin\":true,\"cefPumpGuardUs\":10500,\"cefPumpHintRoundUp\":true,\"beginFrameLeadPeriods\":null,\"beginFrameLead\":\"unit-lead\",\"timingProfile\":\"unit-profile\",\"ndiRuntime\":null,\"kit\":\"unit-kit\",\"session\":\"unit-session\",\"coLoad\":{\"start\":{},\"end\":{}},\"report\":{\"unitFixtureOnly\": true, \"width\": 1920, \"height\": 1080, \"pass\": false}}\n"
+  }
+}

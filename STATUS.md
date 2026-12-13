@@ -19,6 +19,31 @@ re-pointed buttons.
 
 ## M4 (in progress)
 
+**M4.5 S1, show variables (D-059/D-060, UI rev 5 per D-061; integration t_4df387d1, branch `s1/variables`, draft
+PR #21, not merged).** Shipped on the branch: show variables (Number, Text, Yes/No, Clock) in show schema v2 with
+migration and refusal of newer files (ADR 0171); the remote-name variable API and events (ADR 0172); clocks on the
+engine server clock with round-up countdown display, exact stop at 0, followers and restart carry-on (ADR 0173);
+item fields static or linked through one effective-data builder, one shared 50 ms per-item gate, typing in a linked
+field sets the variable, undoable link/unlink/hidden-action edits, delete bakes values into links, and K-path/cold
+restore re-push current linked data with no journal/checkpoint/threshold change (ADR 0174); a refused link never
+changes what is on air (Updates omit the key; the next TAKE or cue loads the typed value) and Health says which value
+is on air; the S1 UI: Data sources → Show variables, the paged Variables panel, ⇄ linking, hidden own actions, the
+Remote control Show variables table (ADR 0175); the Basketball S1 preset. Usopp's wording (4) and visual (5)
+blockers are fixed on the branch, re-check pending. Review B1 adds the undoable `resetData` edit: item Reset
+replaces typed defaults (including linked fallbacks) without writing show variables, links or hidden actions.
+
+Verified locally: fmt, clippy macOS + Windows target, core/datasource tests, web check/test/build, kit python tests;
+a real-engine + WebKit e2e of spec §7 rows 1–7 (`scripts/s1-e2e.sh`) passed ×3. Kit `RUN-S1-ROWS.command` (rows
+1/3/4/5 on real CEF + NDI) and `RUN-S1-D038-CLOCK.command` (10-minute 1080p59.94 D-038 row with a linked Game clock
+under a minute at about 10 Hz; the S1 show is opened before the oracle goes on air because show switching is refused
+while anything is on air) are wiring-proven only.
+
+Open limits: M2-mini acceptance (rows above, noComms running per D-053, judged against the M4 baseline) and the
+independent cold review are owed. Not in S1 by design (UI.md §0.8): MANUAL / Back to live, data feeds, remote-name
+editing and drag reorder. Cued previews get no live pushes (TAKE refreshes them). Native Windows/Linux runtime is
+unproven. Formatted-clock pushes grow the on-air journal (about 3,500 Updates for a two-half game clock, under the
+50,000 warning; no compaction).
+
 **M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
 are integrated with main's timing/harness resolutions retained. The shared keyboard/click
 transport chain releases on answer, 25 ms after dispatch, or 500 ms; CLEAR ALL preempts

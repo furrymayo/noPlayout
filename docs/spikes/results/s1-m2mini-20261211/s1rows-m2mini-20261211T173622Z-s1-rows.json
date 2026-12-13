@@ -1,0 +1,31 @@
+{
+  "rows": {
+    "1": {
+      "verdict": "FAIL",
+      "reason": "not run",
+      "checks": {}
+    },
+    "3": {
+      "verdict": "FAIL",
+      "reason": "not run",
+      "checks": {}
+    },
+    "4": {
+      "verdict": "FAIL",
+      "reason": "not run",
+      "checks": {}
+    },
+    "5": {
+      "verdict": "FAIL",
+      "reason": "not run",
+      "checks": {}
+    }
+  },
+  "kit": "m4-57-g9ed4f3c aarch64-apple-darwin",
+  "startedAt": "2026-12-11T17:36:22.290760+00:00",
+  "qualification": "mini NDI acceptance",
+  "verdict": "FAIL",
+  "failure": "the kit's NDI receiver (bin/noplayout-oracle) is missing; re-copy the kit",
+  "ndiRequired": true,
+  "updatedAt": "2026-12-11T17:36:29.461198+00:00"
+}

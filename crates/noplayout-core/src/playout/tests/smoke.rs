@@ -32,9 +32,10 @@ async fn basketball_package_runs_cue_take_step_action_out_clear_across_two_chann
     }
     // The real library resolves the fixture graphics.
     let rig = {
+        let time = crate::time::TimeSource::new();
         let bus = crate::hostbus::HostBus::start_with_library(
             &["1", "2"],
-            crate::time::TimeSource::new(),
+            time.clone(),
             None,
             None,
             Some(library.clone()),
@@ -46,6 +47,7 @@ async fn basketball_package_runs_cue_take_step_action_out_clear_across_two_chann
         let gate = Arc::new(FakeGate::for_bus(bus.clone()));
         let health = crate::health::HealthState::new();
         let handle = Playout::start(Config {
+            time,
             data: dir.clone(),
             fs: Arc::new(crate::settings::fs::RealFs),
             bus: bus.clone(),

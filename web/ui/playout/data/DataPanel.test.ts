@@ -15,7 +15,7 @@ import * as schemaModel from './schema-form/model.ts';
 const item = (over: Partial<RundownItem> = {}): RundownItem => ({
   id: 'item-10', takeId: 10, name: 'Scorebug', groupId: null,
   graphic: { id: 'g1', versionHash: 'h' }, data: { score: 0, name: 'Home' },
-  target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: [], ...over,
+  target: { channelId: '1', layer: 1 }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [], ...over,
 });
 const manifest: OgrafManifest = {
   id: 'scorebug', name: 'Scorebug',
@@ -26,9 +26,9 @@ let instance: ReturnType<typeof mount> | null = null;
 let requests: { url: string; body: unknown; method: string }[] = [];
 function seed(onAir = false, frozen = false) {
   store.settings.document = { channels: [{ id: '1', name: 'Main' }] } as never;
-  store.document = { schemaVersion: 1, id: 'show', name: 'Show', groups: [], items: [item({ liveUpdate: !frozen })], dataSources: [], takeIdKeys: [] };
+  store.document = { schemaVersion: 2, variables: [], id: 'show', name: 'Show', groups: [], items: [item({ liveUpdate: !frozen })], dataSources: [], takeIdKeys: [] };
   store.playout = {
-    rev: 1, show: { id: 'show', name: 'Show', revision: 1 }, selected: 'item-10',
+    rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 'show', name: 'Show', revision: 1 }, selected: 'item-10',
     tally: [{ itemId: 'item-10', takeId: 10, name: 'Scorebug', onAir: onAir ? [{ channel: '1', layer: 1 }] : [], cued: ['1'] }],
     channels: { '1': { renderer: 'active', onAir: [] } }, pending: frozen ? { 'item-10': ['score', 'name'] } : {}, autosave: { state: 'saved' },
   };
@@ -60,6 +60,57 @@ beforeEach(() => {
 afterEach(() => { stopKeys(); if (instance) unmount(instance); instance = null; vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('DataPanel mount and request boundaries', () => {
+  it.each([false, true])('Reset sends resetData with defaults, never setData (onAir=%s)', async (onAir) => {
+    seed(onAir); changeData({ score: 44, name: 'Edited' }); show();
+    (document.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement).click(); flushSync();
+    (document.querySelector('[data-testid="reset-defaults"]') as HTMLButtonElement).click(); await settle();
+    if (onAir) {
+      expect(ui.dialogs).toHaveLength(1);
+      expect(requests).toHaveLength(0);
+      ui.dialogs[0]!.resolve({ button: 'reset' }); await settle();
+    } else expect(ui.dialogs).toHaveLength(0);
+    expect(requests.map(r => ({ method: r.method, route: r.url.split('/').slice(-2).join('/'), body: r.body }))).toEqual([
+      { method: 'POST', route: 'rundown/edits', body: { op: 'resetData', itemId: 'item-10', data: { score: 0, name: 'Home' } } },
+    ]);
+    expect(requests.some(r => (r.body as { op?: string } | null)?.op === 'setData')).toBe(false);
+  });
+  it.each([false, true].flatMap(onAir => [false, true].map(frozen => ({ onAir, frozen }))))(
+    'all-linked Reset is disabled and inert (onAir=$onAir, frozen=$frozen)', async ({ onAir, frozen }) => {
+      seed(onAir, frozen);
+      store.document!.items[0]!.links = {
+        score: { variableId: 'score', format: 'identity' }, name: { variableId: 'home', format: 'as-is' },
+      };
+      show();
+      (document.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement).click(); flushSync();
+      const reset = document.querySelector('[data-testid="reset-defaults"]') as HTMLButtonElement;
+      // Exercise the click even on the RED implementation before asserting disabled state.
+      reset.click(); await settle();
+      expect({ disabled: reset.disabled, title: reset.title, requests, dialogs: ui.dialogs.length, toasts: ui.toasts.length }).toEqual({
+        disabled: true, title: 'All fields are linked to show variables. Nothing to reset.', requests: [], dialogs: 0, toasts: 0,
+      });
+    },
+  );
+  it('counts hidden schema fields, not the number of links, when disabling Reset', async () => {
+    seed();
+    store.document!.items[0]!.links = { score: { variableId: 'score', format: 'identity' } };
+    manifests.g1 = { state: 'ready', manifest: { ...manifest, schema: { type: 'object', properties: {
+      score: { type: 'integer', default: 0 }, name: { type: 'string', default: 'Home', hidden: true },
+    } } } };
+    show();
+    (document.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement).click(); flushSync();
+    const reset = document.querySelector('[data-testid="reset-defaults"]') as HTMLButtonElement;
+    expect(reset.disabled).toBe(false);
+    expect(reset.title).toBe('');
+    store.document!.items[0]!.links.name = { variableId: 'home', format: 'as-is' }; flushSync();
+    expect(reset.disabled).toBe(true);
+    expect(reset.title).toBe('All fields are linked to show variables. Nothing to reset.');
+    delete store.document!.items[0]!.links.name; flushSync();
+    expect(reset.disabled).toBe(false);
+    expect(reset.title).toBe('');
+    reset.click(); await settle();
+    expect(requests.map(r => r.body)).toEqual([{ op: 'resetData', itemId: 'item-10', data: { score: 0, name: 'Home' } }]);
+    expect(ui.toasts.map(t => t.text)).toEqual(["Scorebug reset to the graphic's defaults · linked fields unchanged · Ctrl+Z undoes"]);
+  });
   it('shows RESET_FAILED with the cause for an unexpected client error', async () => {
     seed(); show();
     vi.spyOn(schemaModel, 'defaultsOf').mockImplementationOnce(() => { throw new TypeError('Defaults failed unexpectedly'); });

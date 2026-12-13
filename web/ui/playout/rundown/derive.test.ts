@@ -22,11 +22,12 @@ const item = (id: string, takeId: number, name: string, groupId: string | null, 
   liveUpdate: true,
   mappings: [],
   pinnedActions: [],
+  links: {}, hiddenActions: [],
   ...over,
 });
 
 const doc: Show = {
-  schemaVersion: 1,
+  schemaVersion: 2, variables: [],
   id: 'show',
   name: 'Home vs Away',
   groups: [

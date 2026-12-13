@@ -44,12 +44,12 @@ beforeEach(() => {
   document.body.innerHTML = '';
   resetStore(); resetUi(); resetView(); library.resetLibrary(); resetApi(); resetTransport();
   edits = []; cues = [];
-  store.document = { schemaVersion: 1, id: 'show', name: 'Show', groups: [], items: [], dataSources: [], takeIdKeys: [] };
+  store.document = { schemaVersion: 2, variables: [], id: 'show', name: 'Show', groups: [], items: [], dataSources: [], takeIdKeys: [] };
   store.documentRevision = 1;
-  store.playout = { rev: 1, show: { id: 'show', name: 'Show', revision: 1 }, selected: null,
+  store.playout = { rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 'show', name: 'Show', revision: 1 }, selected: null,
     tally: [], channels: { '1': { renderer: 'active', onAir: [] } }, pending: {}, autosave: { state: 'saved' } };
   answerEdit = edit => {
-    const item = { ...edit.items[0]!, id: `item-${edits.length}`, takeId: edits.length, groupId: null };
+    const item = { ...edit.items[0]!, id: `item-${edits.length}`, takeId: edits.length, groupId: null, links: {}, hiddenActions: [] };
     const change: ShowDelta = { revision: edits.length + 1, kind: 'edit', affectedItems: [item.id], insertedItems: [item.id],
       removedItems: [], orderChanged: false, takeIdRemap: [], items: [item], order: [...store.document!.items.map(i => i.id), item.id] };
     return json(change);

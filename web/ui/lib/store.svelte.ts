@@ -3,6 +3,7 @@
 // `/ws/events` client feeds. The engine is the only authority (PLAN §2.14): nothing here is
 // derived from the UI's own requests; a frame older than the last applied one is dropped.
 
+import { variables } from './variables.svelte.ts';
 import { channelLabel } from '../wording/errors.ts';
 import { clearHeldStatus, heldStatusFrame } from './transport-status.svelte.ts';
 import type {
@@ -96,6 +97,7 @@ export const store: Store = $state(initialStore());
 
 /** Tests: everything back to the start. */
 export function resetStore(): void {
+  variables.reset();
   clearHeldStatus();
   Object.assign(store, initialStore());
 }
@@ -122,7 +124,7 @@ export type FrameOutcome = 'applied' | 'dropped';
 export function resetEpoch(epoch: string | null, s: Store = store): void {
   const engine = s.engine;
   const generation = s.generation + 1;
-  if (s === store) clearHeldStatus();
+  if (s === store) { clearHeldStatus(); variables.reset(); }
   Object.assign(s, initialStore(), { engine, epoch, generation });
 }
 
@@ -130,6 +132,7 @@ export function resetEpoch(epoch: string | null, s: Store = store): void {
 export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: Store = store): FrameOutcome {
   if (!Number.isSafeInteger(frame.rev) || frame.rev < 0 || !frame.epoch) return 'dropped';
   if (frame.epoch !== s.epoch) resetEpoch(frame.epoch, s);
+  if (s === store) variables.frame(frame);
   // Heartbeats check process identity only; they never consume state or raise a floor.
   if (frame.kind === 'heartbeat') return 'applied';
   if (frame.rev < s.lastRev) return 'dropped';
@@ -182,6 +185,10 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
     case 'autosave':
       if (s.playout && fresh('autosave')) s.playout.autosave = frame.payload as AutosaveStatus;
       break;
+    case 'variableChanged':
+    case 'variableDeleted':
+    case 'variables':
+      break; // The variable slice consumes these at this same subscription point.
     case 'health':
       s.health = frame.payload as HealthView;
       break;
