@@ -238,6 +238,10 @@ const PREVIEW_RETRY: Duration = Duration::from_secs(2);
 const PREVIEW_RETRY_FAILED: Duration = Duration::from_secs(5);
 /// An `OpenPreview` with no `PreviewLoaded` this long after is asked again.
 const PREVIEW_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// D-056 option A (ADR 0124 amendment 2026-12-13): the preview is paused only once no viewer
+/// has been connected for this long, so a tab switch or the UI's 1 s reconnect never pauses it.
+/// A resume is sent at once.
+pub const PREVIEW_PAUSE_AFTER: Duration = Duration::from_secs(2);
 
 /// The preview browser's life in a standby renderer, as the engine drives it (ADR 0124 §3).
 #[derive(Debug, Default)]
@@ -248,6 +252,9 @@ struct PreviewLife {
     loaded: bool,
     /// Do not ask before this (after a terminated or failed preview).
     retry_at: Option<Instant>,
+    /// The last `PreviewVisible` sent for this preview (D-056 option A); `None` once the
+    /// preview is closed or the renderer replaced, so the next one gets the current answer.
+    visible_sent: Option<bool>,
 }
 
 impl PreviewLife {
@@ -283,6 +290,8 @@ pub struct Wake(Woke);
 #[allow(clippy::large_enum_variant)]
 enum Woke {
     PreviewPolicy,
+    /// The relay's preview viewer count changed (D-056 option A).
+    PreviewViewers,
     Tick,
     ActiveExit,
     ActiveEvent(Option<Event>),
@@ -485,6 +494,12 @@ pub struct Supervisor {
     /// The output's last K5/K6 recycle (GAP-H4): a respawn resets the output's health slot, so
     /// `publish` writes this back every tick.
     output_last_restart: Option<crate::health::LastRestart>,
+    /// The relay's count of `/ws/monitor/<ch>/preview` clients (D-056 option A); `None` without
+    /// a hub (unit tests, self-test), which reads as watched (fail-visible).
+    preview_viewers: Option<tokio::sync::watch::Receiver<usize>>,
+    /// When the last preview viewer left (`Some` while the count is 0 after having been > 0);
+    /// `None` while watched, and at start: a preview nobody has watched yet starts paused.
+    preview_unwatched_since: Option<Instant>,
 }
 
 impl Supervisor {
@@ -506,8 +521,14 @@ impl Supervisor {
             ..View::default()
         }));
         let preview_on = env.preview.borrow().effective;
+        let preview_viewers = env
+            .hub
+            .as_ref()
+            .and_then(|hub| hub.subscribe_preview_viewers(&env.channel));
         Self {
             config_ack: None,
+            preview_viewers,
+            preview_unwatched_since: None,
             env,
             health,
             view,
@@ -735,6 +756,64 @@ impl Supervisor {
         }
     }
 
+    /// D-056 option A: whether the preview should run now. Watched (a preview monitor client
+    /// is connected): yes. Unwatched: only inside [`PREVIEW_PAUSE_AFTER`] of the last viewer
+    /// leaving; never watched since this supervisor started: no. Without a hub there is no
+    /// count and the preview runs as before (fail-visible).
+    fn preview_target(&self, now: Instant) -> bool {
+        let viewers = self.preview_viewers.as_ref().map_or(1, |rx| *rx.borrow());
+        viewers > 0
+            || self
+                .preview_unwatched_since
+                .is_some_and(|t| now.duration_since(t) < PREVIEW_PAUSE_AFTER)
+    }
+
+    /// The relay's viewer count changed: start or cancel the pause hysteresis.
+    fn preview_viewers_changed(&mut self) {
+        let Some(rx) = &mut self.preview_viewers else {
+            return;
+        };
+        if *rx.borrow_and_update() > 0 {
+            self.preview_unwatched_since = None;
+        } else if self.preview_unwatched_since.is_none() {
+            self.preview_unwatched_since = Some(Instant::now());
+        }
+    }
+
+    /// Send the standby `PreviewVisible` when the answer it holds differs from the target, while
+    /// its preview is asked (D-056 option A, (b)). Every wake ends here; the 100 ms tick is
+    /// what carries the hysteresis deadline. Never sent to the active.
+    async fn sync_preview_visible(&mut self) {
+        if !self.preview_on {
+            return;
+        }
+        let target = self.preview_target(Instant::now());
+        let Some(s) = &self.standby else { return };
+        if s.preview.asked.is_none() || s.preview.visible_sent == Some(target) {
+            return;
+        }
+        self.send_preview_visible(target).await;
+    }
+
+    /// `Down::PreviewVisible{visible}` to the standby, recorded as sent. A pause also drops the
+    /// relay's cached preview frame, so a viewer arriving later never sees a picture from before
+    /// it (the state stays as it is: a pause is not a restart).
+    async fn send_preview_visible(&mut self, visible: bool) {
+        let Some(s) = &mut self.standby else { return };
+        s.preview.visible_sent = Some(visible);
+        if let Err(e) = s.handle.send(Down::PreviewVisible { visible }).await {
+            tracing::warn!(error = %e, "PreviewVisible to the standby failed");
+        }
+        if visible {
+            tracing::info!(channel = %self.env.channel, "preview resumed: viewer connected");
+        } else {
+            if let Some(hub) = &self.env.hub {
+                hub.clear_preview_frame(&self.env.channel);
+            }
+            tracing::info!(channel = %self.env.channel, "preview paused: no viewer for 2 s");
+        }
+    }
+
     /// `Down::ConfigureOutput` (M2-D2): after the output's `Hello` and after every respawn.
     async fn configure_output(&self) {
         if let Some(out) = &self.output {
@@ -819,12 +898,21 @@ impl Supervisor {
         };
         let cold_due = at(self.cold_due);
         let output_due = at(self.output_due);
+        let viewers = &mut self.preview_viewers;
         Wake(tokio::select! {
             _ = async {
                 if self.env.preview.changed().await.is_err() {
                     std::future::pending::<()>().await;
                 }
             } => Woke::PreviewPolicy,
+            _ = async {
+                match viewers {
+                    Some(rx) => if rx.changed().await.is_err() {
+                        std::future::pending::<()>().await;
+                    },
+                    None => std::future::pending::<()>().await,
+                }
+            } => Woke::PreviewViewers,
             _ = tick => Woke::Tick,
             _ = active_exit => Woke::ActiveExit,
             _ = output_exit => Woke::OutputExit,
@@ -842,6 +930,7 @@ impl Supervisor {
     pub async fn handle(&mut self, Wake(woke): Wake) {
         match woke {
             Woke::PreviewPolicy => self.update_preview_policy().await,
+            Woke::PreviewViewers => self.preview_viewers_changed(),
             Woke::ActiveExit => self.fail(Failure::K1).await,
             Woke::ActiveEvent(Some(Event::PageTerminated { status })) => {
                 tracing::error!("K2: the active page's render process ended ({status})");
@@ -930,6 +1019,7 @@ impl Supervisor {
             }
             Woke::Tick => self.check().await,
         }
+        self.sync_preview_visible().await;
         self.publish().await;
     }
 
@@ -1181,6 +1271,8 @@ impl Supervisor {
                 self.drop_standby().await;
             } else if page(s.inc).is_some_and(|p| p.synced_seq.is_some()) {
                 let now = Instant::now();
+                let visible = self.preview_target(now);
+                let mut opened = false;
                 if let Some(s) = &mut self.standby
                     && self.preview_on
                     && s.preview.due(now)
@@ -1199,9 +1291,14 @@ impl Supervisor {
                         ok = send.is_ok(),
                         "opening the preview browser"
                     );
-                    if let Err(e) = send {
-                        tracing::warn!("OpenPreview to the standby: {e}");
+                    match send {
+                        Ok(()) => opened = true,
+                        Err(e) => tracing::warn!("OpenPreview to the standby: {e}"),
                     }
+                }
+                if opened {
+                    // D-056 option A (a): the new preview learns at once whether anyone watches.
+                    self.send_preview_visible(visible).await;
                 }
             }
         }
