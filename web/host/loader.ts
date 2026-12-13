@@ -1,6 +1,6 @@
 import type { GraphicsManifest } from 'ograf';
 import type { LoadParams } from './protocol';
-import type { CreatedGraphic, Graphic } from './runtime';
+import type { CreatedGraphic, Graphic, InstanceIdentity } from './runtime';
 
 /**
  * What the page draws (PLAN §2.5: a role changes presentation only, never authority).
@@ -25,6 +25,8 @@ interface LoaderAdapters {
   stage: HTMLElement;
   baseUrl: string;
   presentation?: Presentation;
+  /** Private editor page only: set the editor mount hook on the constructed element before load. */
+  prepare?(graphic: HTMLElement, identity: InstanceIdentity | undefined): void;
   fetchManifest(url: string): Promise<unknown>;
   importModule(url: string): Promise<{ default: CustomElementConstructor }>;
 }
@@ -36,7 +38,7 @@ const absolute = (element: HTMLElement) => Object.assign(element.style, { positi
 export class GraphicLoader {
   private readonly layers = new Map<number, HTMLElement>();
   constructor(private readonly adapters: LoaderAdapters) {}
-  async create(params: LoadParams): Promise<CreatedGraphic> {
+  async create(params: LoadParams, identity?: InstanceIdentity): Promise<CreatedGraphic> {
     const a = this.adapters;
     const url = new URL(params.graphicUrl, a.baseUrl);
     const raw = await a.fetchManifest(url.href);
@@ -56,6 +58,7 @@ export class GraphicLoader {
     const graphic = a.document.createElement(tag);
     for (const method of ['load', 'dispose', 'playAction', 'stopAction', 'updateAction', 'customAction'])
       if (typeof (graphic as unknown as Record<string, unknown>)[method] !== 'function') throw new Error('Missing OGraf method');
+    a.prepare?.(graphic, identity);
     absolute(graphic); graphic.style.display = 'block';
     const slot = a.document.createElement('div'); absolute(slot);
     slot.style.isolation = 'isolate'; slot.dataset.layer = String(params.layer);
@@ -95,8 +98,8 @@ export class GraphicLoader {
   }
 }
 
-export function browserLoader(stage: HTMLElement, presentation: Presentation = 'program'): GraphicLoader {
-  return new GraphicLoader({ document, registry: customElements, stage, baseUrl: document.baseURI, presentation,
+export function browserLoader(stage: HTMLElement, presentation: Presentation = 'program', prepare?: LoaderAdapters['prepare']): GraphicLoader {
+  return new GraphicLoader({ document, registry: customElements, stage, baseUrl: document.baseURI, presentation, prepare,
     async fetchManifest(url) {
       const response = await fetch(url);
       if (!response.ok) throw new Error('Graphic manifest request failed');

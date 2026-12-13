@@ -9,9 +9,11 @@ export interface CreatedGraphic {
   graphic: Graphic; surface: Surface;
   manifest: { stepCount?: number; v_noplayout?: { recovery?: string } };
 }
+/** Which instance a created graphic belongs to; the private editor page keys its controllers by it. */
+export interface InstanceIdentity { instanceId: string; generation: number }
 export interface RuntimeAdapters {
   send(message: HostUp): void;
-  create(params: LoadParams): Promise<CreatedGraphic>;
+  create(params: LoadParams, identity: InstanceIdentity): Promise<CreatedGraphic>;
   now(): number;
   /**
    * `preview` (ADR 0124 §2): a cued load is played locally with `skipAnimation` once it has
@@ -173,7 +175,7 @@ export class HostRuntime {
     };
     this.instances.set(id, i);
     i.ready = this.bounded(i, async () => {
-      const created = await this.adapters.create(p);
+      const created = await this.adapters.create(p, { instanceId: id, generation });
       i.created = created;
       if (!i.alive || i.loadFailed) { created.surface.remove(); return failure(410, 'Instance disposed'); }
       const value = await created.graphic.load({ data: structuredClone(i.data), renderType: 'realtime', renderCharacteristics: p.renderCharacteristics,
@@ -211,7 +213,10 @@ export class HostRuntime {
       if (a.method === 'playAction' && instance.cued) this.promote(instance, Number(a.params.layer ?? instance.layer));
       if (a.method === 'updateAction') instance.data = { ...instance.data, ...(a.params.data as Params ?? {}) };
       try { stale ||= this.clock.lag(a.ts) > 500; } catch { /* direct embed without TimeSync */ }
-      const params = { ...a.params, ...((stale || replay) ? { skipAnimation: true } : {}), v_noplayout: { ts: a.ts, replay, serverNow: this.serverNow } };
+      // ADR 0144 §7: the ORIGINAL skip intent travels beside the forced stale/replay override, so a
+      // Designed replay can tell a live explicit cut from a timed segment it must reconstruct.
+      const skipAnimationRequested = a.params.skipAnimation === true;
+      const params = { ...a.params, ...((stale || replay) ? { skipAnimation: true } : {}), v_noplayout: { ts: a.ts, replay, serverNow: this.serverNow, skipAnimationRequested } };
       const result = this.invoke(instance, a.method, params);
       if (a.method === 'dispose') this.retire(instance, false);
       return result;

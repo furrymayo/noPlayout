@@ -8,7 +8,7 @@ export function document(): Document {
     elements: [{ kind: 'rectangle', id: 'r', name: 'Rect', transform, bindings: {}, properties: { fill: { kind: 'solid', colour: '#000000' }, border: { colour: '#ffffff', width: 0 }, radius: 0 } },
       { kind: 'clock', id: 'c', name: 'Clock', transform, bindings: {}, properties: { style, direction: 'down', display: 'm:ss', source: 'internal', initialMs: 70000, running: true, valueField: 'value', runningField: 'running' } }],
     fields: [{ id: 'value', label: 'Value', kind: 'number', required: false, default: 70000, min: 0 }, { id: 'running', label: 'Running', kind: 'boolean', required: false, default: true }],
-    segments: [{ id: 'in', kind: 'in', durationMs: 1000, tracks: [{ elementId: 'r', property: 'x', keyframes: [{ timeMs: 1000, value: 100, easing: { kind: 'linear' } }] }] },
+    segments: [{ id: 'in', kind: 'in', durationMs: 1000, tracks: [{ elementId: 'r', property: 'x', keyframes: [{ timeMs: 0, value: 0, easing: { kind: 'linear' } }, { timeMs: 1000, value: 100, easing: { kind: 'linear' } }] }] },
       { id: 'step', kind: 'step', durationMs: 1000, tracks: [] }, { id: 'out', kind: 'out', durationMs: 1000, tracks: [] }],
     updateTransitions: [], actions: [], assets: {}, fonts: [] };
 }

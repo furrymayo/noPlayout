@@ -1,12 +1,16 @@
-import { propertyKinds, type Data, type DataValue, type Document, type Easing, type Element, type Property, type ScalarSpec, type ScalarValue, type Track } from '../shared/designed';
+import { propertyKinds, type Data, type DataValue, type Document, type Easing, type Element, type Property, type ScalarSpec, type ScalarValue, type Segment, type Track } from '../shared/designed';
 import type { Timestamp } from '../host/protocol';
-import type { DesignedState, PropertyState } from './runtime-contract';
+import type { ClockAnchor, DesignedState, PropertyState, TransitionAnchor } from './runtime-contract';
 
-/** All durable time uses action anchors, never accumulated frame deltas. */
+/** All durable time uses action anchors, never accumulated frame deltas (ADR 0144 §4). */
 export function elapsedMs(now: Timestamp, then: Timestamp): number {
   return Math.max(0, (now.mono.run === then.mono.run ? now.mono.us - then.mono.us : now.utcUs - then.utcUs) / 1000);
 }
+/** `a` strictly precedes `b` under the same run/UTC rule as elapsedMs. */
+export const before = (a: Timestamp, b: Timestamp): boolean => a.mono.run === b.mono.run ? a.mono.us < b.mono.us : a.utcUs < b.utcUs;
+/** Forward only: anchors never move before their action (a negative mono.us is not a valid timestamp). */
 export function advance(ts: Timestamp, ms: number): Timestamp {
+  if (!(ms >= 0)) throw new Error('Designed anchors only advance');
   return { utcUs: ts.utcUs + ms * 1000, mono: { run: ts.mono.run, us: ts.mono.us + ms * 1000 } };
 }
 export function validTimestamp(value: unknown): value is Timestamp {
@@ -15,6 +19,7 @@ export function validTimestamp(value: unknown): value is Timestamp {
   return Number.isSafeInteger(t.utcUs) && !!t.mono && typeof t.mono.run === 'string' && t.mono.run.length > 0
     && Number.isSafeInteger(t.mono.us) && t.mono.us >= 0;
 }
+/** Countdown ceilings the displayed unit, count-up floors; exact zero is zero (ADR 0144 §8). */
 export function formatClock(ms: number, direction: 'up' | 'down', display: 'm:ss' | 'ss.t'): string {
   const unit = display === 'm:ss' ? 1000 : 100;
   const n = Math.max(0, (direction === 'down' ? Math.ceil : Math.floor)(ms / unit));
@@ -85,6 +90,7 @@ export function baseProperties(document: Document, data: Data): PropertyState {
     return [element.id, { ...properties, ...bound(document, element, data) }];
   })) as PropertyState;
 }
+/** Clocks arm at the ORIGINAL load timestamp (ADR 0144 §9), never at receipt. */
 export function initialState(document: Document, documentHash: string, data: unknown, ts: Timestamp): DesignedState {
   const merged = mergeData(document, {}, data);
   const base = baseProperties(document, merged);
@@ -114,18 +120,54 @@ function interpolate(a: ScalarValue, b: ScalarValue, t: number): ScalarValue {
   }
   return t < 1 ? a : b;
 }
-function trackValue(track: Track, base: ScalarValue, timeMs: number): ScalarValue {
-  let prior = { timeMs: 0, value: base, easing: { kind: 'linear' } as Easing };
-  for (const key of track.keyframes) {
-    if (timeMs < key.timeMs) return interpolate(prior.value, key.value, ease((timeMs - prior.timeMs) / (key.timeMs - prior.timeMs), prior.easing));
-    prior = key;
+/**
+ * ADR 0144 §5: before the first key HOLD the sampled entry value (a track without a time-zero key
+ * does not glide from entry); a key's easing applies from it to the next key; after the last key
+ * hold its value; Snap holds the previous value until the next key's time.
+ */
+function trackValue(track: Track, entry: ScalarValue, timeMs: number): ScalarValue {
+  const keys = track.keyframes;
+  if (!keys.length || timeMs < keys[0].timeMs) return entry;
+  for (let i = 0; i + 1 < keys.length; i++) {
+    const from = keys[i], to = keys[i + 1];
+    if (timeMs < to.timeMs) return interpolate(from.value, to.value, ease((timeMs - from.timeMs) / (to.timeMs - from.timeMs), from.easing));
   }
-  return prior.value;
+  return keys[keys.length - 1].value;
 }
 function tracks(target: PropertyState, base: PropertyState, list: Track[], timeMs: number): void {
   for (const track of list) (target[track.elementId] as Record<string, ScalarValue>)[track.property] = trackValue(track, base[track.elementId][track.property]!, timeMs);
 }
-export interface Evaluation { properties: PropertyState; clocks: Record<string, { valueMs: number; text: string }>; segmentId?: string; timeMs: number }
+/** A transition anchored with durationMs 0 is an explicit cut: its terminal state applies from its ts (ADR 0152). */
+const transitionTime = (anchor: TransitionAnchor, definitionMs: number, now: Timestamp) =>
+  anchor.durationMs === 0 ? definitionMs : Math.min(anchor.durationMs, elapsedMs(now, anchor.startTs));
+export interface ClockReading { valueMs: number; text: string; running: boolean }
+export interface Evaluation { properties: PropertyState; clocks: Record<string, ClockReading>; segmentId?: string; timeMs: number }
+/**
+ * Internal clock tracks (ADR 0144 §8 plus R's clock-track rule): `running`/`valueMs` keys of the
+ * CURRENT segment are timed events at startTs+keyTime (all at startTs for an explicit cut). Events
+ * before the clock's anchor are already folded into that anchor by the action that produced it.
+ * valueMs keys are discrete sets; easing between them is not a clock. direction/display follow
+ * the evaluated properties. Data-source clocks never run: they show the bound value.
+ */
+function readClock(element: Extract<Element, { kind: 'clock' }>, anchor: ClockAnchor, properties: PropertyState, segment: Segment | undefined, current: DesignedState['currentSegment'], now: Timestamp): ClockReading {
+  const p = properties[element.id]; const direction = p.direction!; const display = p.display!;
+  if (element.properties.source !== 'internal') return { valueMs: Math.max(0, p.valueMs!), text: formatClock(p.valueMs!, direction, display), running: false };
+  const sign = direction === 'up' ? 1 : -1;
+  let running = anchor.running, value = anchor.valueAtTs, at = anchor.ts;
+  if (segment && current) {
+    const events = segment.tracks.filter(t => t.elementId === element.id && (t.property === 'running' || t.property === 'valueMs'))
+      .flatMap(t => t.keyframes.map(k => ({ at: advance(current.startTs, current.explicitCut ? 0 : k.timeMs), property: t.property, value: k.value })))
+      .sort((a, b) => a.at.mono.us - b.at.mono.us);
+    for (const event of events) {
+      if (before(event.at, at)) continue; // already folded into the anchor by the action that produced it
+      if (before(now, event.at)) break;
+      value += running ? sign * elapsedMs(event.at, at) : 0; at = event.at;
+      if (event.property === 'running') running = event.value as boolean; else value = event.value as number;
+    }
+  }
+  value = Math.max(0, value + (running ? sign * elapsedMs(now, at) : 0));
+  return { valueMs: value, text: formatClock(value, direction, display), running };
+}
 export function evaluate(document: Document, state: DesignedState, now: Timestamp): Evaluation {
   const properties = structuredClone(state.baseProperties);
   const current = state.currentSegment;
@@ -134,23 +176,20 @@ export function evaluate(document: Document, state: DesignedState, now: Timestam
   if (segment) tracks(properties, state.baseProperties, segment.tracks, timeMs);
   for (const transition of state.activeTransitions) {
     const definition = document.updateTransitions.find(t => t.fieldId === transition.fieldId && t.segmentId === transition.segmentId)!;
-    tracks(properties, transition.baseProperties, definition.tracks, Math.min(transition.durationMs, elapsedMs(now, transition.startTs)));
+    tracks(properties, transition.baseProperties, definition.tracks, transitionTime(transition, definition.durationMs, now));
   }
   const clocks: Evaluation['clocks'] = {};
-  for (const element of document.elements) if (element.kind === 'clock') {
-    const p = properties[element.id]; const anchor = state.clocks[element.id];
-    const direction = p.direction!; const running = anchor.running && element.properties.source === 'internal';
-    const valueMs = Math.max(0, anchor.valueAtTs + (running ? elapsedMs(now, anchor.ts) * (direction === 'up' ? 1 : -1) : 0));
-    clocks[element.id] = { valueMs, text: formatClock(valueMs, direction, p.display!) };
-  }
+  for (const element of document.elements) if (element.kind === 'clock') clocks[element.id] = readClock(element, state.clocks[element.id], properties, segment, current, now);
   return { properties, clocks, segmentId: segment?.id, timeMs };
 }
+/** Entry samples the preceding state at the NEW action's original ts; clocks re-anchor on what they showed then. */
 export function enterSegment(document: Document, state: DesignedState, id: string, ts: Timestamp, explicitCut: boolean): DesignedState {
   const segment = document.segments.find(segment => segment.id === id);
   if (!segment) throw new Error('Unknown Designed segment');
   const prior = evaluate(document, state, ts);
   return { ...structuredClone(state), phase: segment.kind === 'out' ? 'ended' : 'playing', baseProperties: prior.properties,
-    currentSegment: { segmentId: id, startTs: structuredClone(ts), explicitCut }, activeTransitions: [] };
+    currentSegment: { segmentId: id, startTs: structuredClone(ts), explicitCut }, activeTransitions: [],
+    clocks: Object.fromEntries(Object.entries(prior.clocks).map(([id, c]) => [id, { running: c.running, valueAtTs: c.valueMs, ts: structuredClone(ts) }])) };
 }
 export function updateData(document: Document, state: DesignedState, patch: unknown, ts: Timestamp, explicitCut: boolean): DesignedState {
   const data = mergeData(document, state.data, patch);
@@ -162,15 +201,15 @@ export function updateData(document: Document, state: DesignedState, patch: unkn
     const old = bound(document, element, state.data), values = bound(document, element, data);
     for (const [property, value] of Object.entries(values)) if (old[property] !== value) (next.baseProperties[element.id] as Record<string, ScalarValue>)[property] = value;
     if (element.kind === 'clock') {
-      const oldAnchor = next.clocks[element.id];
       const valueChanged = values.valueMs !== old.valueMs, runningChanged = values.running !== old.running;
+      // Start/stop/set rebase at the update's original ts; a running clock keeps running without rebasing its value (ADR 0144 §8).
       if (valueChanged || runningChanged) next.clocks[element.id] = { valueAtTs: valueChanged ? values.valueMs as number : prior.clocks[element.id].valueMs,
-        running: runningChanged ? values.running as boolean : oldAnchor.running, ts: structuredClone(ts) };
+        running: runningChanged ? values.running as boolean : prior.clocks[element.id].running, ts: structuredClone(ts) };
     }
   }
   for (const transition of document.updateTransitions) if (changed.includes(transition.fieldId) && transition.segmentId === state.currentSegment?.segmentId) {
     next.activeTransitions = next.activeTransitions.filter(t => !(t.fieldId === transition.fieldId && t.segmentId === transition.segmentId));
-    next.activeTransitions.push({ fieldId: transition.fieldId, segmentId: transition.segmentId, startTs: explicitCut ? advance(ts, -transition.durationMs) : structuredClone(ts), durationMs: transition.durationMs, baseProperties: prior.properties });
+    next.activeTransitions.push({ fieldId: transition.fieldId, segmentId: transition.segmentId, startTs: structuredClone(ts), durationMs: explicitCut ? 0 : transition.durationMs, baseProperties: prior.properties });
   }
   return next;
 }
@@ -198,7 +237,7 @@ export function validateState(document: Document, hash: string, input: unknown):
   if (segment && (!document.segments.some(s => s.id === segment.segmentId) || !validTimestamp(segment.startTs) || typeof segment.explicitCut !== 'boolean')) throw new Error('Invalid Designed segment anchor');
   if (!Array.isArray(state.activeTransitions) || state.activeTransitions.length > document.updateTransitions.length) throw new Error('Invalid Designed transitions');
   for (const t of state.activeTransitions) {
-    if (!validTimestamp(t.startTs) || !document.updateTransitions.some(d => d.fieldId === t.fieldId && d.segmentId === t.segmentId && d.durationMs === t.durationMs)) throw new Error('Invalid Designed transition');
+    if (!validTimestamp(t.startTs) || !document.updateTransitions.some(d => d.fieldId === t.fieldId && d.segmentId === t.segmentId && (d.durationMs === t.durationMs || t.durationMs === 0))) throw new Error('Invalid Designed transition');
     validateProperties(t.baseProperties);
   }
   const clocks = document.elements.filter(e => e.kind === 'clock');
