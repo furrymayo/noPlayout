@@ -77,6 +77,19 @@ acceptance. Keep the original failed folder as well. Franky reviews
 cross-host differences before any reference change; do not copy candidates over
 the committed PNGs yourself.
 
+## Renderer stall diagnostics (D-057): `RUN-SHOW-API-DIAG.command`
+
+Double-click it after the two runs above. It runs the API show three times in a row
+(about 35–45 minutes in all, roughly 12 minutes a run) with the renderers' load and
+long-task diagnostics switched on (`NOPLAYOUT_RENDERER_DIAG=1`, ADR 0177) and a
+one-per-second memory sample (`logs/vm.csv`) in each results folder. Leave noComms
+running as usual; nothing else changes about the show, the checks or the pictures.
+Each run gets its own `results/host-<UTC>-show-api` folder (its `session.json` says
+`"diag": true`); the launcher prints each run's exit code and folder, carries on after a
+failed run, and ends non-zero if any run failed. Keep all three folders and tell Franky
+which runs reported a renderer restart. The extra `noplayout-renderer: diag ...` lines
+live in the kept `logs/app.log`; `scripts/k2g-attribute.py <folder>...` reads them.
+
 Full 30-step operator/API sheet, checkpoint rules and known unverified items:
 `docs/test-shows/basketball-show.md`. These two runs are still pending on the mini.
 Development monitor-only passes do not replace the NDI check. This kit must include

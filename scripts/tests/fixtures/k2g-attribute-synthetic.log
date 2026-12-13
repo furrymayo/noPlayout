@@ -1,0 +1,31 @@
+# SYNTHETIC fixture for scripts/tests/test_k2g_attribute.py (ADR 0177). Hand-written lines in the
+# shapes the engine, output and renderer emit; not a measurement of anything. T0 = 1796904000000.
+noplayout-renderer: diag (NOPLAYOUT_RENDERER_DIAG) on
+noplayout-renderer: channel 1 slot a up on CEF 156.0.31+ge603d97+chromium-156.0.8078.100
+2026-12-10T12:00:00.100000Z  INFO noplayout_core::supervisor: renderer event role="active" other=PageLoaded { http_status: 200 }
+noplayout-renderer: diag ch 1 slot a active: page on channel=1 role=program longtask=yes loaf=yes @1796904000150 recv@1796904000152
+noplayout-renderer: diag ch 1 slot b standby: page on channel=1 role=program longtask=yes loaf=yes @1796904000160 recv@1796904000162
+noplayout-renderer: diag ch 2 slot a active: page on channel=2 role=program longtask=yes loaf=yes @1796904000170 recv@1796904000172
+noplayout-renderer: diag ch 1 slot a active: second paints 12 probes 10 probe-paints 10 content-paints 2 probe-paint-max 4 begin-frames 60 last-paint 30 ms ago @1796904000500
+noplayout-renderer: diag ch 1 slot b standby: second paints 2 probes 2 probe-paints 2 content-paints 0 probe-paint-max 3 begin-frames 10 last-paint 90 ms ago @1796904000500
+noplayout-renderer: diag ch 1 slot a active: load-start inst=aaaa1111 gen=1 layer=5 cued=1 replay=0 @1796904001000 recv@1796904001002
+noplayout-renderer: diag ch 1 slot a active: ui-thread busy 80 ms (pump request: 1 ms; pump 78000 us) @1796904001250
+noplayout-renderer: diag ch 1 slot a active: probe 42 unanswered for 151 ms, last paint 260 ms ago @1796904001300
+noplayout-renderer: diag ch 1 slot a active: load-end inst=aaaa1111 gen=1 graphic=bball-lineups status=200 manifest=12.0 import=180.0 import-first=yes define=1.0 create=4.0 graphic-load=95.0 total=300.0 first-raf=+8.0 resources=4/120.5 slowest-resource=/graphics/pkg/x/main.js:150.0 @1796904001000 recv@1796904001320
+noplayout-output: PaintStall inc 3 probe 42: oldest unanswered Some(42) (252 ms ago), latest probe 43, last paint 353 ms ago, slots skipped 0, pacer late max 0 ms
+2026-12-10T12:00:01.400000Z [31mERROR[0m [2mnoplayout_core::supervisor[0m[2m:[0m K2g: paints stopped reaching the ring inc=3 probe_seq=42 channel=1
+2026-12-10T12:00:01.405000Z [31mERROR[0m [2mnoplayout_core::health[0m[2m:[0m health event event=Main renderer restarted (no paint for 250 ms)
+noplayout-renderer: diag ch 1 slot a active: longtask dur=320.0 @1796904001100 attr=window/noPlayout_renderer during=aaaa1111:import,aaaa1111:graphic-load recv@1796904001430
+noplayout-renderer: diag ch 1 slot a active: second paints 20 probes 0 probe-paints 0 content-paints 20 probe-paint-max 0 begin-frames 60 last-paint 10 ms ago @1796904001500
+2026-12-10T12:00:01.600000Z  WARN noplayout_core::supervisor: K2g ignored: within the page-load grace (300 ms after PageLoaded, D-026) inc=4 probe_seq=1
+noplayout-renderer: diag ch 1 slot a active: second paints 10 probes 9 probe-paints 9 content-paints 1 probe-paint-max 6 begin-frames 60 last-paint 50 ms ago @1796904002500
+noplayout-renderer: diag ch 1 slot b standby: longtask dur=60.0 @1796904005000 attr=none during=none recv@1796904005070
+noplayout-renderer: diag ch 2 slot a active: loaf dur=300.0 blocking=250.0 @1796904009000 script=280.0 style-layout=10.0 render=20.0 scripts=module-script:/graphics/pkg/y/main.js|-|/graphics/pkg/y/main.js:0=270.0(fl 3.0);user-callback:FrameRequestCallback|frame|/host/ograf-host.js:10=10.0(fl 0.0) during=none recv@1796904009310
+noplayout-renderer: diag ch 1 slot a active: cadence window=10 rafs=100 raf-max-gap=120.0 mutated-frames=20 mutations=400 animations=1 longtasks=1 longtask-ms=320.0 heap-mb=40 @1796904010150 recv@1796904010151
+noplayout-renderer: diag ch 1 slot a active: cadence window=10 rafs=120 raf-max-gap=40.0 mutated-frames=30 mutations=500 animations=2 longtasks=0 longtask-ms=0.0 heap-mb=41 @1796904020150 recv@1796904020151
+noplayout-renderer: diag ch 2 slot a active: probe 7 unanswered for 150 ms, last paint 200 ms ago @1796904020250
+noplayout-renderer: diag ch 2 slot a active: ui-thread busy 120 ms (pump request: 119 ms; pump 118500 us) @1796904020300
+noplayout-output: PaintStall inc 5 probe 7: oldest unanswered Some(7) (251 ms ago), latest probe 8, last paint 300 ms ago, slots skipped 0, pacer late max 1 ms
+2026-12-10T12:00:20.400000Z ERROR noplayout_core::supervisor: K2g: paints stopped reaching the ring inc=5 probe_seq=7 channel=2
+2026-12-10T12:00:20.404000Z ERROR noplayout_core::health: health event event=Video Board renderer restarted (no paint for 250 ms)
+noplayout-renderer: diag ch 2 slot a active: probe 7 answered +310 ms (probe @1796904020100)

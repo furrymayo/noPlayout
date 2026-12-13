@@ -18,12 +18,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
 # Every static kit dependency lives in this manifest. xtask and --check-paths validate it.
 PATHS = [
-    "RUN-SHOW-KEYS.command", "RUN-SHOW-API.command", "SHOW.md", "VERSION",
+    "RUN-SHOW-KEYS.command", "RUN-SHOW-API.command", "RUN-SHOW-API-DIAG.command", "SHOW.md", "VERSION",
+    "scripts/k2g-attribute.py",
     "RUN-S1-ROWS.command", "S1.md", "scripts/lib/s1-rows.py", "scripts/lib/s1_common.py",
     "RUN-S1-D038-CLOCK.command", "scripts/lib/s1-clock-load.py",
     "fixtures/test-shows/basketball-s1.show.json",
@@ -79,6 +81,88 @@ def check_paths(root):
 
 def launch_app(args, env, log):
     return subprocess.Popen(args, env=env, stdout=log, stderr=log, start_new_session=True)
+
+
+def app_env(root, data, raw, diag=False):
+    """The owned app's environment: never an inherited NOPLAYOUT_* knob, ours only."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NOPLAYOUT_")}
+    env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(root / "bin/noplayout-engine"),
+               NOPLAYOUT_BIN=str(root / "bin"), NOPLAYOUT_HOST_DIR=str(root / "bin/host"),
+               # The driver copies the engine's WARN/ERROR lines into driver.log on a FAIL.
+               NOPLAYOUT_SHOW_APP_LOG=str(raw / "app.log"),
+               # The app logs what its UI did with each key (driver.log, keyboard runs).
+               NOPLAYOUT_UI_TRACE="1")
+    if diag:
+        # ADR 0177 (D-057 follow-up): the renderers' load/long-task diagnostics, read from app.log by
+        # scripts/k2g-attribute.py. The app and engine pass their environment on to the renderers.
+        env["NOPLAYOUT_RENDERER_DIAG"] = "1"
+    return env
+
+
+def session_metadata(root, session, mode, recalibrate, keep_logs, diag=False):
+    return {"kit": (root / "VERSION").read_text().strip(), "session": session, "mode": mode,
+            "recalibration": recalibrate, "keepLogs": keep_logs, "diag": diag,
+            "ndiHumanReview": "pending; record Studio Monitor observations separately"}
+
+
+VM_STAT_COLUMNS = ("page_size", "free", "active", "inactive", "wired", "compressed", "pageins", "pageouts",
+                   "swapins", "swapouts")
+VM_STAT_ROWS = {"Pages free": "free", "Pages active": "active", "Pages inactive": "inactive",
+                "Pages wired down": "wired", "Pages occupied by compressor": "compressed", "Pageins": "pageins",
+                "Pageouts": "pageouts", "Swapins": "swapins", "Swapouts": "swapouts"}
+
+
+def parse_vm_stat(text):
+    """`vm_stat` text → the VM_STAT_COLUMNS values (pages, counts); a missing row is 0."""
+    values = {name: 0 for name in VM_STAT_COLUMNS}
+    match = re.search(r"page size of ([0-9]+) bytes", text)
+    if match:
+        values["page_size"] = int(match[1])
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        label, _, number = line.partition(":")
+        key = VM_STAT_ROWS.get(label.strip().strip('"'))
+        digits = re.search(r"[0-9]+", number)
+        if key and digits:
+            values[key] = int(digits[0])
+    return values
+
+
+def run_vm_stat():
+    return subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+
+
+class VmStatSampler:
+    """1 Hz `vm_stat` rows into a CSV (ADR 0177: memory pressure beside a K2g), stdlib only."""
+
+    def __init__(self, path, run=run_vm_stat, interval=1.0):
+        self.path, self.run, self.interval = Path(path), run, interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="vm-stat", daemon=True)
+
+    def start(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("w") as out:
+            out.write("utc_ms," + ",".join(VM_STAT_COLUMNS) + "\n")
+        self._thread.start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=10)
+
+    def _loop(self):
+        while True:
+            try:
+                values = parse_vm_stat(self.run())
+                row = [str(int(time.time() * 1000))] + [str(values[name]) for name in VM_STAT_COLUMNS]
+                with self.path.open("a") as out:
+                    out.write(",".join(row) + "\n")
+            except Exception:
+                pass  # a missing vm_stat sample is not a show failure
+            if self._stop.wait(self.interval):
+                return
 
 
 def stop_driver(child):
@@ -266,6 +350,8 @@ def main():
                    help="API diagnostic only; write proposed reference crops to results")
     p.add_argument("--keep-logs", action="store_true", default=keep_logs_default())
     p.add_argument("--dry-run", action="store_true", help="exercise non-keystroke functions only")
+    p.add_argument("--diag", action="store_true",
+                   help="renderer load/long-task diagnostics in app.log (NOPLAYOUT_RENDERER_DIAG=1) and a 1 Hz vm_stat CSV")
     p.add_argument("--check-paths", type=Path, metavar="KIT")
     a = p.parse_args()
     if a.keys and a.recalibrate_references:
@@ -302,9 +388,7 @@ def main():
     # Literal host label: no real machine name in filenames or metadata.
     out = ROOT / "results" / f"host-{stamp}-show-{mode}"
     out.mkdir(parents=True, exist_ok=False)
-    metadata = {"kit": (ROOT / "VERSION").read_text().strip(), "session": session, "mode": mode,
-                "recalibration": a.recalibrate_references,
-                "keepLogs": a.keep_logs, "ndiHumanReview": "pending; record Studio Monitor observations separately"}
+    metadata = session_metadata(ROOT, session, mode, a.recalibrate_references, a.keep_logs, a.diag)
     (out / "session.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print("Show results: " + str(out), flush=True)
     print("Leave noComms running and keep hands off during the keyboard run. The kit checks NDI with its own "
@@ -318,13 +402,8 @@ def main():
             s.bind(("localhost", 0))
             port = s.getsockname()[1]
         (data / "settings.json").write_text(json.dumps(settings(port), indent=2) + "\n")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("NOPLAYOUT_")}
-        env.update(NOPLAYOUT_DATA_DIR=str(data), NOPLAYOUT_ENGINE=str(ROOT / "bin/noplayout-engine"),
-                   NOPLAYOUT_BIN=str(ROOT / "bin"), NOPLAYOUT_HOST_DIR=str(ROOT / "bin/host"),
-                   # The driver copies the engine's WARN/ERROR lines into driver.log on a FAIL.
-                   NOPLAYOUT_SHOW_APP_LOG=str(raw / "app.log"),
-                   # The app logs what its UI did with each key (driver.log, keyboard runs).
-                   NOPLAYOUT_UI_TRACE="1")
+        env = app_env(ROOT, data, raw, a.diag)
+        vm = None
         api = None
         engine_pid = None
         app = None
@@ -334,6 +413,8 @@ def main():
             with (raw / "app.log").open("w") as log:
                 STAGE = "owned app launch"
                 app = launch_app([str(ROOT / "bin/noPlayout.app/Contents/MacOS/noplayout-app")], env, log)
+                if a.diag:
+                    vm = VmStatSampler(out / "logs" / "vm.csv").start()
                 STAGE = "engine discovery"
                 api, engine_pid = discover(driver, data, app)
                 env["NOPLAYOUT_SHOW_APP_PID"] = str(app.pid)
@@ -359,6 +440,8 @@ def main():
                 except (Exception, KeyboardInterrupt):
                     print("FAIL owned app/engine shutdown was not clean; local profile cleanup remains lock-guarded", flush=True)
                     code = 1
+            if vm:
+                vm.stop()
             scanner = load("evidence_scan", ROOT / "scripts/evidence-scan.py")
             add_private_key(raw, deny)
             if api:
