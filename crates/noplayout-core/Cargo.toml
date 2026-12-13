@@ -22,6 +22,11 @@ directories.workspace = true
 getrandom.workspace = true
 interprocess = { workspace = true, features = ["tokio"] }
 jsonschema.workspace = true
+# Pinned-link images (D-064, ADR 0177): guarded fetcher, URL parsing, SVG reject.
+quick-xml.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+url.workspace = true
 sha2.workspace = true
 zip.workspace = true
 serde.workspace = true
