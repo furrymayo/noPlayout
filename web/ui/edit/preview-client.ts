@@ -47,19 +47,21 @@ export function framesFromSocket(socket: SocketLike, signal: AbortSignal): Async
   return iterator;
 }
 export class FrameGuard {
-  private wanted?: FrameIdentity; private epoch = -1; private lastSeq = -1;
+  private wanted?: FrameIdentity; private epoch = -1; private lastSeq = -1; private leaseId?: string;
   expect(identity: FrameIdentity, epoch: number): void {
-    if (this.wanted?.leaseId !== identity.leaseId || this.epoch !== epoch) this.lastSeq = -1;
-    this.wanted = identity; this.epoch = epoch;
+    if (this.leaseId !== identity.leaseId || this.epoch !== epoch) this.lastSeq = -1;
+    this.leaseId = identity.leaseId; this.wanted = identity; this.epoch = epoch;
   }
   matches(f: MonitorFrame, epoch: number): boolean {
     const w = this.wanted;
     return !!w && this.epoch === epoch && ['leaseId','sourceKind','documentRevision','editSequence','draftHash','requestId'].every(k => f[k as keyof FrameIdentity] === w[k as keyof FrameIdentity]) &&
-      JSON.stringify(f.raster) === JSON.stringify(w.raster);
+      f.raster.width === w.raster.width && f.raster.height === w.raster.height &&
+      f.raster.frameRate.numerator === w.raster.frameRate.numerator && f.raster.frameRate.denominator === w.raster.frameRate.denominator;
   }
   accept(f: MonitorFrame, epoch: number): boolean {
     if (!this.matches(f, epoch) || f.frameSeq <= this.lastSeq) return false;
     this.lastSeq = f.frameSeq; return true;
   }
-  clear(): void { this.wanted = undefined; this.lastSeq = -1; this.epoch = -1; }
+  invalidate(): void { this.wanted = undefined; }
+  clear(): void { this.wanted = undefined; this.leaseId = undefined; this.lastSeq = -1; this.epoch = -1; }
 }

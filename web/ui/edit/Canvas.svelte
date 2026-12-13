@@ -6,8 +6,8 @@
   import { apply, editorFlag, fitViewport, hitTest, inverse, selectionCorners, snapPoint, worldMatrix, type Point, type Zoom } from './canvas/geometry';
   import { changeProperty, translate } from './model/draft';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
-  interface Props { document: Document; selectedIds: string[]; frame?: MonitorFrame; preview?: PreviewStatus; zoom: Zoom; safe: boolean; grid: boolean; referenceUrl?: string; onSelect(ids: string[]): void; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onRetry?(): void }
-  let { document: doc, selectedIds, frame, preview, zoom, safe, grid, referenceUrl, onSelect, onDocumentChange, onError, onRetry }: Props = $props();
+  interface Props { document: Document; selectedIds: string[]; frame?: MonitorFrame; preview?: PreviewStatus; previewFailed?: boolean; zoom: Zoom; safe: boolean; grid: boolean; referenceUrl?: string; onSelect(ids: string[]): void; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onRetry?(): void }
+  let { document: doc, selectedIds, frame, preview, previewFailed = false, zoom, safe, grid, referenceUrl, onSelect, onDocumentChange, onError, onRetry }: Props = $props();
   let host: HTMLDivElement, width = $state(1), height = $state(1), surface: HTMLDivElement;
   const viewport = $derived(fitViewport(Math.max(1,width-32),Math.max(1,height-32),doc.raster.width,doc.raster.height,zoom));
   const selected = $derived(doc.elements.find(e => e.id === selectedIds[0]));
@@ -56,7 +56,7 @@
   <div class="scroll">
     <div class="surface" class:running={!!frame} bind:this={surface} data-testid="edit-canvas" data-raster-width={doc.raster.width} data-raster-height={doc.raster.height} data-scale={viewport.scale} style:width="{viewport.width}px" style:height="{viewport.height}px" role="application" aria-label="Canvas" onpointerdown={ev => start(ev)} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end}>
       {#if frame}<img class="picture" src={frame.frameUrl} alt="Preview renderer" draggable="false" />
-      {:else}<div class="state" data-testid="preview-state">{#if preview?.state === 'failed'}<span>{W.FAILED}</span><button data-testid="preview-retry" onclick={onRetry}>{W.RETRY}</button><a href="#/health">{W.DETAILS_HEALTH}</a>{:else}{W.STARTING}{/if}</div>{/if}
+      {:else}<div class="state" data-testid="preview-state">{#if previewFailed || preview?.state === 'failed'}<span>{W.FAILED}</span><button data-testid="preview-retry" onclick={onRetry}>{W.RETRY}</button><a href="#/health">{W.DETAILS_HEALTH}</a>{:else}{W.STARTING}{/if}</div>{/if}
       {#if referenceUrl}<img class="reference" src={referenceUrl} alt="" draggable="false" data-testid="canvas-reference" />{/if}
       <svg class="overlays" viewBox="0 0 {doc.raster.width} {doc.raster.height}" aria-hidden="true">
         {#if grid}<defs><pattern id="editor-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" class="grid-line" /></pattern></defs><rect width="100%" height="100%" fill="url(#editor-grid)" />{/if}

@@ -45,6 +45,19 @@ evaluated handle geometry and actual CEF/NDI/M2 evidence remain open. Full accep
 visual review are not claimed. See STATUS.md for milestone state; resume details are handed to
 the parent outside the repository. No timing/recovery thresholds or renderer behavior changed.
 
+## Resume verification
+
+The resumed shell serializes preview commands, replaces only adjacent pending seek intents, and
+bounds pending work to 16 commands. Issuing a new intent invalidates picture eligibility before
+its response arrives; obsolete replies cannot re-enable it. Draft changes cancel pending commands.
+Hide/show during acquisition releases the old lease before restarting once. Start refusal has an
+explicit failure flag and requires user retry, without fabricating a lease identity or retry loop.
+Library GET replies cannot replace a newer same-epoch editor event.
+
+`workspace-races.test.ts` adds failing-first coverage for these races. This remains separate from
+native process, rendered-pixel and co-load evidence. Capture callbacks require the typed service's
+CaptureResult rather than pretending the void panel command callback can return one.
+
 ## Alternatives considered
 
 Borrowing a program/standby preview, optimistic publication, unbounded JPEG queues or a separate
