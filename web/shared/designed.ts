@@ -26,9 +26,16 @@ export interface ImageProperties { assetHash: ContentHash; fit: Fit }
 export interface ClockProperties {
   style: TextStyle; direction: 'up' | 'down'; display: 'm:ss' | 'ss.t'; source: 'internal' | 'data';
   initialMs: number; running: boolean;
-  /** Number field in milliseconds / Boolean field. No duplicate binding for the same property. */
+  /** Number field (in `valueUnit`, default milliseconds) / Boolean field. No duplicate binding for the same property. */
   valueField?: string; runningField?: string;
+  /**
+   * Unit of the bound `valueField` (D1, 2026-12-13): `"ms"` when absent. `"s"` means the Number
+   * field holds whole seconds (a linked Show clock variable formatted clock → number); the runtime
+   * multiplies by 1000 before the ADR 0144 §8 arithmetic. Only valid with `valueField`.
+   */
+  valueUnit?: ClockValueUnit;
 }
+export type ClockValueUnit = 'ms' | 's';
 export interface GroupProperties { /** Clipped in the group's local bounds. */ mask: Mask }
 export interface Binding {
   fieldId: string;
