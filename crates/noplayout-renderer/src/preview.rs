@@ -1,10 +1,12 @@
 //! The standby renderer's preview browser and its monitor (PLAN §2.3 "preview monitor" thread,
 //! §2.4 CEF settings, §4.1 monitor socket; ADR 0124). One off-screen browser on the channel's
-//! `/out/<ch>/preview` page, `windowless_frame_rate = 30`, no external begin-frames, CPU
-//! `on_paint`. Its paints go into a one-deep slot (newest wins) that the non-real-time
-//! preview-monitor thread downscales to the monitor size, JPEGs (quality 80) and sends as
-//! `MonitorUp::Frame` on the monitor-only local socket under credits, exactly like the output
-//! process's program tap.
+//! `/out/<ch>/preview` page, `windowless_frame_rate = 10` (D-056 option A, ADR 0124 amendment
+//! 2026-12-13; 30 before), no external begin-frames, CPU `on_paint`. Its paints go into a
+//! one-deep slot (newest wins) that the non-real-time preview-monitor thread downscales to the
+//! monitor size, JPEGs (quality 80) and sends as `MonitorUp::Frame` on the monitor-only local
+//! socket under credits, exactly like the output process's program tap. While nobody watches
+//! the preview monitor the engine says so (`Down::PreviewVisible{false}`) and the browser is
+//! paused (`was_hidden`: CEF stops compositing it; nothing is copied or encoded).
 //!
 //! Kept structurally apart from the program browser: this module imports nothing from the
 //! frames crate (no paint ring, no begin-frame clock) and never sees the program browser's
@@ -24,12 +26,15 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// `windowless_frame_rate` of the preview browser (PLAN §2.3).
-pub const PREVIEW_FRAME_RATE: i32 = 30;
-/// Preview paints are offered to the monitor at most this often: 30 paints/s → ≈ 15 monitor
-/// frames/s (PLAN §4.1 "monitors ≈15 fps"); paints inside the interval are dropped unencoded.
-/// A time gate, not "every n-th paint": a static preview (nothing cued, or a graphic at rest)
-/// paints once, and that one paint must reach the monitor.
+/// `windowless_frame_rate` of the preview browser (PLAN §2.3; 10 since D-056 option A, ADR 0124
+/// amendment 2026-12-13: CEF's OSR timer then drives the page's compositor and rAF at 10 fps;
+/// graphics are time-based and the standby program page already runs at 10 fps).
+pub const PREVIEW_FRAME_RATE: i32 = 10;
+/// Preview paints are offered to the monitor at most this often. With 10 paints/s every timer
+/// paint passes and only out-of-band extra paints (a resize, a resume repaint) are dropped
+/// unencoded, so the preview monitor runs at ≈ 10 fps (PLAN §4.1). A time gate, not "every
+/// n-th paint": a static preview (nothing cued, or a graphic at rest) paints once, and that one
+/// paint must reach the monitor.
 pub const PREVIEW_MIN_INTERVAL: Duration = Duration::from_millis(66);
 /// How long `close_and_wait` pumps CEF for the preview browser to report itself closed.
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
@@ -66,6 +71,10 @@ pub struct PreviewShared {
     /// `Preview::close` was called and CEF's `on_before_close` has not run yet (the browser
     /// still paints): nothing is copied or encoded meanwhile. Cleared by `Preview::open`.
     closing: AtomicBool,
+    /// Nobody watches the preview monitor (`Down::PreviewVisible{false}`, D-056 option A): the
+    /// browser is hidden to CEF, and a paint racing the hide is not copied; a slot taken while
+    /// paused is dropped by the monitor thread. Cleared by `Preview::open` and on resume.
+    paused: AtomicBool,
     /// The monitor threads stop (renderer shutdown).
     stop: AtomicBool,
     wake: Sender<Wake>,
@@ -87,9 +96,15 @@ impl PreviewShared {
             connected: AtomicBool::new(false),
             credits: AtomicU32::new(0),
             closing: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             wake,
         })
+    }
+
+    /// The preview is paused: nobody watches its monitor (the 1 Hz stats line).
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
     }
 
     /// Milliseconds since the last preview paint (`u64::MAX` before the first).
@@ -106,13 +121,14 @@ impl PreviewShared {
         (self.started.elapsed().as_nanos() as u64).max(1)
     }
 
-    /// Whether a paint at `now_ns` is worth copying: the browser is not closing, the relay
-    /// socket is connected with a credit, and at least [`PREVIEW_MIN_INTERVAL`] has passed since
-    /// the last paint offered (the first always is). Decided before the copy, so a closing
-    /// preview (the first tens of milliseconds after `Role{active}`, R-D2 #3) and an unwatched
-    /// one cost the UI thread nothing beyond the callback.
+    /// Whether a paint at `now_ns` is worth copying: the browser is neither closing nor paused,
+    /// the relay socket is connected with a credit, and at least [`PREVIEW_MIN_INTERVAL`] has
+    /// passed since the last paint offered (the first always is). Decided before the copy, so a
+    /// closing preview (the first tens of milliseconds after `Role{active}`, R-D2 #3) and an
+    /// unwatched one cost the UI thread nothing beyond the callback.
     fn wants(&self, now_ns: u64) -> bool {
         !self.closing.load(Ordering::Acquire)
+            && !self.paused.load(Ordering::Acquire)
             && self.connected.load(Ordering::Relaxed)
             && self.credits.load(Ordering::Acquire) > 0
             && match self.last_offer_ns.load(Ordering::Relaxed) {
@@ -223,8 +239,12 @@ fn run_monitor(
     let mut tx = stream;
     while let Some(slot) = shared.take() {
         // A paint taken while the browser is closing is the promoted renderer's last picture:
-        // never encoded, never sent (the relay would drop it anyway, R-D2 #2/#3).
-        if shared.closing.load(Ordering::Acquire) || !shared.connected.load(Ordering::Relaxed) {
+        // never encoded, never sent (the relay would drop it anyway, R-D2 #2/#3). One taken
+        // while paused is a picture nobody watches, and the relay has dropped its cached frame.
+        if shared.closing.load(Ordering::Acquire)
+            || shared.paused.load(Ordering::Acquire)
+            || !shared.connected.load(Ordering::Relaxed)
+        {
             shared.skipped.fetch_add(1, Ordering::Relaxed);
             continue;
         }
@@ -271,8 +291,9 @@ pub fn window_info() -> WindowInfo {
     }
 }
 
-/// `BrowserSettings` of the preview browser: 30 fps, transparent (the page itself is black in
-/// role `preview`, D-007), like the program browser's alpha rule (CEF allows 0x00 or 0xFF).
+/// `BrowserSettings` of the preview browser: [`PREVIEW_FRAME_RATE`] (10 fps), transparent (the
+/// page itself is black in role `preview`, D-007), like the program browser's alpha rule (CEF
+/// allows 0x00 or 0xFF).
 pub fn browser_settings() -> BrowserSettings {
     BrowserSettings {
         windowless_frame_rate: PREVIEW_FRAME_RATE,
@@ -301,6 +322,9 @@ impl Preview {
         shared.width.store(width, Ordering::Relaxed);
         shared.height.store(height, Ordering::Relaxed);
         shared.closing.store(false, Ordering::Release);
+        // A fresh browser is visible until the engine says otherwise (`main.rs` applies the
+        // stored `PreviewVisible` right after this returns).
+        shared.paused.store(false, Ordering::Release);
         let closed = Arc::new(AtomicBool::new(false));
         let mut client = PreviewClientBuilder::build(shared.clone(), closed.clone());
         let browser = browser_host_create_browser_sync(
@@ -333,6 +357,20 @@ impl Preview {
 
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
+    }
+
+    /// Whether anyone watches the preview monitor (`Down::PreviewVisible`, D-056 option A).
+    /// Hidden: the `paused` gate closes first, so a paint racing the hide is not copied and a
+    /// slot already taken is dropped, then CEF is told the browser is hidden (`was_hidden(1)`)
+    /// and stops compositing it. Shown: the gate opens, then `was_hidden(0)`, after which CEF
+    /// repaints the view once on its own even for a static page, so the relay (which dropped
+    /// its cached frame at the pause) gets a fresh picture. Nothing here touches the program
+    /// browser or its frame rate.
+    pub fn set_visible(&self, visible: bool) {
+        self.shared.paused.store(!visible, Ordering::Release);
+        if let Some(host) = self.browser.host() {
+            host.was_hidden(if visible { 0 } else { 1 });
+        }
     }
 
     /// Close and pump CEF (through `pump`) until the browser is gone or [`CLOSE_WAIT`] passes:
@@ -525,25 +563,28 @@ impl PreviewClientBuilder {
 mod tests {
     use super::*;
 
-    /// ADR 0124 §1: the preview browser free-runs at 30 fps on CEF's timer and never takes an
-    /// external begin-frame; CPU paints, transparent like the program browser.
+    /// ADR 0124 §1 as amended 2026-12-13 (D-056 option A): the preview browser free-runs at
+    /// 10 fps on CEF's timer (30 before the amendment) and never takes an external begin-frame;
+    /// CPU paints, transparent like the program browser. The 66 ms gate stays: with 10 paints/s
+    /// it only drops out-of-band extra paints, so the monitor runs at ≈ 10 fps.
     /// macOS only: building `WindowInfo`/`BrowserSettings` links libcef's string functions (their
     /// `CefString` fields), and the Linux/Windows test binaries run without libcef beside them
     /// (CI: "libcef.so: cannot open shared object file"). macOS loads CEF at run time.
     #[cfg(target_os = "macos")]
     #[test]
-    fn preview_browser_is_30_fps_cpu_paint_without_external_begin_frames() {
+    fn preview_browser_is_10_fps_cpu_paint_without_external_begin_frames() {
         let w = window_info();
         assert_eq!(w.windowless_rendering_enabled, 1);
         assert_eq!(w.shared_texture_enabled, 0);
         assert_eq!(w.external_begin_frame_enabled, 0);
         let b = browser_settings();
-        assert_eq!(b.windowless_frame_rate, 30);
+        assert_eq!(b.windowless_frame_rate, 10, "D-056 option A cap");
+        assert_eq!(PREVIEW_FRAME_RATE, 10);
         assert_eq!(b.background_color, 0);
         assert_eq!(
             PREVIEW_MIN_INTERVAL,
             Duration::from_millis(66),
-            "30 paints/s → ≈ 15 monitor frames/s"
+            "unchanged: 10 paints/s pass it, extra out-of-band paints are dropped"
         );
     }
 
@@ -594,6 +635,12 @@ mod tests {
         s.closing.store(true, Ordering::Release);
         assert!(!s.wants(ms(1)), "a closing preview copies nothing");
         s.closing.store(false, Ordering::Release);
+        // Paused (D-056 option A, no viewer): a paint racing the hide is not copied either; a
+        // slot already taken is dropped by the monitor thread (the same flag, like `closing`).
+        s.paused.store(true, Ordering::Release);
+        assert!(!s.wants(ms(1)), "a paused preview copies nothing");
+        s.paused.store(false, Ordering::Release);
+        assert!(s.wants(ms(1)), "resumed: the next paint is copied");
         s.offer(&[1, 2, 3, 4], 1, 1, 1, ms(1));
         assert!(
             !s.wants(ms(40)),

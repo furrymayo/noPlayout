@@ -713,6 +713,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut config: Option<proto::RendererConfig> = None;
     // The preview browser (standby only, ADR 0124); `None` when closed or never opened.
     let mut preview_browser: Option<preview::Preview> = None;
+    // Whether anyone watches the preview monitor (`Down::PreviewVisible`, D-056 option A).
+    // Fail-visible: until the engine says otherwise the preview behaves as before.
+    let mut preview_visible = true;
     let mut orphaned_at: Option<Instant> = None;
     let mut next_pump = PumpPlan::new(Instant::now(), PumpTrigger::Fallback);
     let pump_guard = pump_guard();
@@ -912,6 +915,13 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                         match preview::Preview::open(preview_shared.clone(), &url, w, h) {
                             Ok(p) => {
                                 eprintln!("noplayout-renderer: preview browser open on {url}");
+                                // The stored answer applies to the new browser at once: a
+                                // preview nobody watches starts paused (a fresh browser is
+                                // visible by default, so only the hidden case needs a call).
+                                if !preview_visible {
+                                    p.set_visible(false);
+                                    eprintln!("noplayout-renderer: preview paused (no viewer)");
+                                }
                                 preview_browser = Some(p);
                             }
                             Err(why) => {
@@ -928,6 +938,24 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     eprintln!("noplayout-renderer: preview browser closed (ClosePreview)");
                 }
                 send(&mut tx, &Up::Event(Event::PreviewClosed));
+            }
+            Ok(Wake::Down(Down::PreviewVisible { visible })) => {
+                // D-056 option A (ADR 0124 amendment 2026-12-13): pause the preview browser
+                // while nobody watches its monitor, resume when someone does. With no preview
+                // open the answer is only stored (applied at the next OpenPreview). Nothing
+                // on the program browser's path is touched.
+                preview_visible = visible;
+                if let Some(p) = &preview_browser {
+                    p.set_visible(visible);
+                    eprintln!(
+                        "noplayout-renderer: preview {}",
+                        if visible {
+                            "resumed (viewer)"
+                        } else {
+                            "paused (no viewer)"
+                        }
+                    );
+                }
             }
             Ok(Wake::Down(
                 Down::Activate { .. } | Down::ConfigureOutput(_) | Down::NdiCheckAgain,
@@ -1072,11 +1100,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             );
             if preview_browser.is_some() {
                 line.push_str(&format!(
-                    "noplayout-renderer: preview stats: paints {} skipped {} sent {} last {} ms ago @{}\n",
+                    "noplayout-renderer: preview stats: paints {} skipped {} sent {} last {} ms ago paused {} @{}\n",
                     preview_shared.paints.load(Ordering::Relaxed),
                     preview_shared.skipped.load(Ordering::Relaxed),
                     preview_shared.sent.load(Ordering::Relaxed),
                     preview_shared.ms_since_paint(),
+                    u8::from(preview_shared.is_paused()),
                     utc_ms(),
                 ));
             }
