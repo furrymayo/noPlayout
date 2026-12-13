@@ -95,6 +95,11 @@ class DiagLine:
         self.kind = next((k for k in PAGE_KINDS + RENDERER_KINDS if body.startswith(k)), "other")
         self.page = self.kind in PAGE_KINDS
         self.fields = fields(body)
+        if self.kind == "loaf":
+            # Script items carry one space each (`(fl <ms>)`), so the key=value scan stops short.
+            match = re.search(r" scripts=(.*) during=", body)
+            if match:
+                self.fields["scripts"] = match[1]
         stamps = [int(m[1]) for m in AT.finditer(body)]
         # `probe N answered +x ms (probe @T)` and every other line stamp its own start/end.
         self.t_ms = stamps[-1] if stamps else self.recv_ms
@@ -291,8 +296,9 @@ def cadence(run):
             continue
         rows.append({"renderer": renderer, "active_seconds": len(seconds),
                      "paints": (median(paints), p90(paints)), "probe_paints": (median(probe_paints), p90(probe_paints)),
-                     "content_paints": (median(content), p90(content)), "probe_ratio": median(ratios),
-                     "cadence_windows": len(pages), "rafs": (median(rafs), p90(rafs)), "mutated_frames": (median(mutated), p90(mutated))})
+                     "content_paints": (median(content), p90(content)), "probe_ratio": median(ratios) if ratios else None,
+                     "cadence_windows": len(pages), "rafs": (median(rafs), p90(rafs)) if pages else None,
+                     "mutated_frames": (median(mutated), p90(mutated)) if pages else None})
     return rows
 
 
@@ -342,7 +348,15 @@ def analyze_folder(folder):
 
 
 def fmt(value):
-    return "%.1f" % value if isinstance(value, float) else str(value)
+    if value is None:
+        return "-"
+    text = "%.1f" % value if isinstance(value, float) else str(value)
+    # Script items use `|` inside a value; keep the markdown table intact.
+    return text.replace("|", "\\|")
+
+
+def pair(value):
+    return "-" if value is None else "%s / %s" % (fmt(value[0]), fmt(value[1]))
 
 
 def table(headers, rows):
@@ -381,10 +395,8 @@ def render_markdown(results):
         out.append("## Cadence per renderer (active seconds only; median / p90)")
         out.append("")
         out.append(table(["renderer", "active s", "paints/s", "probe-paints/s", "content-paints/s", "probe-paints/paints", "rafs/10 s", "mutated-frames/10 s"],
-                         [(c["renderer"], c["active_seconds"], "%s / %s" % (fmt(c["paints"][0]), fmt(c["paints"][1])),
-                           "%s / %s" % (fmt(c["probe_paints"][0]), fmt(c["probe_paints"][1])),
-                           "%s / %s" % (fmt(c["content_paints"][0]), fmt(c["content_paints"][1])), "%.2f" % c["probe_ratio"],
-                           "%s / %s" % (fmt(c["rafs"][0]), fmt(c["rafs"][1])), "%s / %s" % (fmt(c["mutated_frames"][0]), fmt(c["mutated_frames"][1])))
+                         [(c["renderer"], c["active_seconds"], pair(c["paints"]), pair(c["probe_paints"]), pair(c["content_paints"]),
+                           "-" if c["probe_ratio"] is None else "%.2f" % c["probe_ratio"], pair(c["rafs"]), pair(c["mutated_frames"]))
                           for c in r["cadence"]]))
         out.append("")
         out.append("## Loads")

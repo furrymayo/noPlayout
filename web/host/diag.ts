@@ -80,6 +80,8 @@ export function pathOf(url: string | undefined): string {
   if (!url) return '-';
   try { return new URL(url).pathname || '/'; } catch { return token(url); }
 }
+/** An invoker is a URL for classic/module scripts and a name otherwise: strip the origin when it is one. */
+const invokerOf = (s: string | undefined) => (s && /^[a-z]+:\/\//i.test(s) ? pathOf(s) : token(s ?? '-'));
 const overlaps = (a: Interval, b: Interval) => a.start < (b.end ?? Infinity) && b.start < (a.end ?? Infinity);
 
 /** `<inst8>:<phase>` for every kept load phase overlapping [start, end], or `none`. */
@@ -103,7 +105,7 @@ export function formatLoaf(e: PerformanceEntryLike, epoch: (t: number) => number
   const scripts = [...(e.scripts ?? [])].sort((x, y) => y.duration - x.duration).slice(0, 3);
   const script = (e.scripts ?? []).reduce((sum, s) => sum + s.duration, 0);
   const items = scripts.map((s) =>
-    `${token(s.invokerType ?? '-')}:${token(s.invoker ?? '-')}|${token(s.sourceFunctionName || '-')}|${pathOf(s.sourceURL)}:${s.sourceCharPosition ?? 0}=${ms(s.duration)}(fl ${ms(s.forcedStyleAndLayoutDuration ?? 0)})`);
+    `${token(s.invokerType ?? '-')}:${invokerOf(s.invoker)}|${token(s.sourceFunctionName || '-')}|${pathOf(s.sourceURL)}:${s.sourceCharPosition ?? 0}=${ms(s.duration)}(fl ${ms(s.forcedStyleAndLayoutDuration ?? 0)})`);
   return `${PREFIX}loaf dur=${ms(e.duration)} blocking=${ms(e.blockingDuration ?? 0)} @${epoch(e.startTime)} script=${ms(script)}`
     + ` style-layout=${ms(e.styleAndLayoutStart ? end - e.styleAndLayoutStart : 0)} render=${ms(e.renderStart ? end - e.renderStart : 0)}`
     + ` scripts=${items.length ? items.join(';') : 'none'} during=${duringList}`;

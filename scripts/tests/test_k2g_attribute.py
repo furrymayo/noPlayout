@@ -113,7 +113,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(count, 3, "320 ms longtask, 60 ms longtask and 300 ms loaf are all 50 ms or more")
         self.assertEqual([(t["renderer"], t["kind"], t["dur_ms"], t["k2g"]) for t in table],
                          [("ch 1 slot a", "longtask", 320.0, "K2g #1"), ("ch 2 slot a", "loaf", 300.0, "-")])
-        self.assertEqual(table[1]["top_script"], "module-script:/graphics/pkg/y/main.js|-|/graphics/pkg/y/main.js:0=270.0(fl")
+        self.assertEqual(table[1]["top_script"], "module-script:/graphics/pkg/y/main.js|-|/graphics/pkg/y/main.js:0=270.0(fl 3.0)")
         self.assertEqual(table[0]["during"], "aaaa1111:import,aaaa1111:graphic-load")
 
     def test_cadence_uses_active_seconds_only(self):
@@ -129,6 +129,14 @@ class Tests(unittest.TestCase):
         self.assertEqual((a["cadence_windows"], a["rafs"], a["mutated_frames"]), (2, (110, 120), (25, 30)))
         self.assertEqual(k2g.p90([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), 9)
         self.assertEqual(k2g.p90([]), 0.0)
+
+    def test_cadence_without_page_windows_or_paints_shows_dashes(self):
+        run = k2g.parse(["noplayout-renderer: diag ch 3 slot a active: second paints 0 probes 0 probe-paints 0 content-paints 0 probe-paint-max 0 begin-frames 60 last-paint none @%d" % T0])
+        row = k2g.cadence(run)[0]
+        self.assertEqual((row["probe_ratio"], row["rafs"], row["mutated_frames"]), (None, None, None))
+        self.assertIn("| ch 3 slot a | 1 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | - | - | - |", k2g.render_markdown([{
+            "folder": "x", "k2gs": [], "other_restarts": [], "long_tasks": [], "long_tasks_50ms": 0, "cadence": [row], "loads": [], "vm": None,
+            "diag_lines": 1, "renderers": ["ch 3 slot a"]}]))
 
     def test_load_table(self):
         run = k2g.parse(k2g.read_log(results_folder(tempfile.mkdtemp(prefix="k2g-"))))
@@ -153,6 +161,7 @@ class Tests(unittest.TestCase):
             for needle in ("# host-20261210T120000000000Z-show-api", "## K2g #1 @%d (Main, inc 3, probe 42)" % (T0 + 1400),
                            "**Verdict:** longtask 320.0 ms", "## K2g #2", "no page long task in the window",
                            "## Long tasks of 250 ms or more (3 of 50 ms or more in all)", "| ch 1 slot a | 3 | 12.0 / 20.0 | 9.0 / 10.0 | 2.0 / 20.0 | 0.83 | 110.0 / 120.0 | 25.0 / 30.0 |",
+                           "| loaf | 300.0 | none | module-script:/graphics/pkg/y/main.js\\|-\\|/graphics/pkg/y/main.js:0=270.0(fl 3.0) | - |",
                            "| bball-lineups | aaaa1111 | 1 | 200 | yes | 180.0 | 95.0 | 300.0 | +8.0 |",
                            "min free 500 MiB, max compressed 781 MiB", "swapins +6, swapouts +23, pageouts +35"):
                 self.assertIn(needle, text)

@@ -123,7 +123,7 @@ describe('noplayout-diag line grammar (ADR 0177: the contract scripts/k2g-attrib
         { duration: 30, invokerType: 'promise-resolve', invoker: 'Promise then', sourceFunctionName: 'load', sourceURL: '', sourceCharPosition: 5 },
       ] };
     expect(formatLoaf(e, (t) => ORIGIN + t, 'none')).toBe(`noplayout-diag loaf dur=320.0 blocking=270.0 @${ORIGIN + 500} script=280.0 style-layout=20.0 render=40.0`
-      + ' scripts=module-script:http://127.0.0.1:1/g/main.js|-|/g/main.js:0=200.0(fl 12.3);user-callback:FrameRequestCallback|frame|/host/ograf-host.js:777=40.0(fl 0.0);'
+      + ' scripts=module-script:/g/main.js|-|/g/main.js:0=200.0(fl 12.3);user-callback:FrameRequestCallback|frame|/host/ograf-host.js:777=40.0(fl 0.0);'
       + 'promise-resolve:Promise_then|load|-:5=30.0(fl 0.0) during=none');
     expect(formatLoaf({ startTime: 1, duration: 60 }, (t) => t, 'x:import')).toBe('noplayout-diag loaf dur=60.0 blocking=0.0 @1 script=0.0 style-layout=0.0 render=0.0 scripts=none during=x:import');
   });
