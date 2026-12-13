@@ -40,9 +40,26 @@ bootstrap. First native attempt timed out because the injected entry was post-HT
 bundled; retained failure, fixed at Vite pre-HTML boundary, second real run returned three
 passed rows. `scripts/m5/test-build.mjs` prevents this artifact error recurring.
 
-TODO(M5-K): F1–F7 and behaviour sequences await U selectors/live controls, normal engine test
-window wiring, native permission preflight and picker delivery (see STATUS.md). The bootstrap
-is not a substitute for those tests. No product wording or Tauri capability changes.
+The compiled F1–F7 registry additionally runs in the ordinary App window through
+`--m5-scenario`, retaining the ordinary engine lifecycle and commands. It requires an explicit
+fresh M5 profile under task scratch or the fixed M5 kit work tree; the window uses incognito
+storage. No generic script or document mutation command is registered. Only compiled input
+asset names can reach the native picker. Automation/Accessibility preflight occurs before
+authoring, and System Events is restricted to the sheet owned by this app's process. Permission
+failure blocks the run; it does not trigger a file-injection or API-authoring fallback.
+
+Test-only download observation captures the ordinary export anchor's actual ZIP Blob (bounded
+to 2 MiB for these fixtures), avoiding the user's Downloads folder. A passed authoring report
+requires both the retained export and the final download control action. Reports and artifacts
+use create-new writes; an old failure cannot be overwritten. The operation bound is 300 s,
+not a playout timing tolerance. These result commands exist only in the feature build while a
+compiled scenario is active. No product wording, capability or credential policy is changed.
+
+TODO(M5-K): recorded F1–F7 sequences still need integrated U/E/R controls and real export
+identity/pixel assertions; behaviour sequences and picker delivery remain incomplete (see
+STATUS.md). D1's linked F4 sequence is defined with seconds but awaits R/U1 integration.
+The real Tauri bootstrap passes; native scenario/picker execution was blocked by the host's
+command approval layer before execution. This is not a native-picker or authoring pass.
 
 ## Alternatives considered
 

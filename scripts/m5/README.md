@@ -50,10 +50,15 @@ All five launchers use that absolute root. Parent stages after review; K does no
 access the M2. Run profiles/results are inside this root. No live profile is read.
 
 Remaining blockers
-  Full New/Library/Coded/transfer controls/selectors and native picker delivery.
-  F1-F7 and behaviour authoring, capture/delta artifacts and reference sender.
+  Integrated New/Library/Coded/transfer controls and native picker delivery.
+  F1-F7 recordings exist in web/ui/acceptance/scenarios.ts; real authoring is unverified.
+  Feature-only --m5-scenario uses a fresh explicit NOPLAYOUT_DATA_DIR sandbox.
+  Picker inputs require NOPLAYOUT_M5_INPUTS inside the same allowed scratch/kit boundary.
+  Native picker execution is approval-blocked in the worker; do not bypass that gate.
+  Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
   R executable exercised-case receipts; E sanitized co-load observer.
-  F4 seconds-vs-milliseconds contract ruling (raised on t_832ef315).
+  F4 linked variant uses D1 valueUnit='s', pending R contract and U1 control integration.
+  AUTHOR launcher still fails closed after bootstrap; it is not a complete fixture runner.
   M2 Aqua/noComms run, four CI lanes and Usopp visual review.
 
 ADRs0166-0169 describe evidence classes and the fail-closed boundaries. Never label
