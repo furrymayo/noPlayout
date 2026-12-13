@@ -33,8 +33,16 @@ export async function run(actions: readonly Action[], waitMs = 5000): Promise<Ro
     try {
       el.focus();
       switch (action.kind) {
-        case 'click': el.click(); break;
+        case 'click': {
+          if (el instanceof HTMLDetailsElement) {
+            const summary = el.querySelector(':scope > summary');
+            if (!(summary instanceof HTMLElement)) throw new Error('details summary missing');
+            summary.click();
+          } else el.click();
+          break;
+        }
         case 'input': {
+          if (el instanceof HTMLSelectElement && ![...el.options].some(option => option.value === action.value && !option.disabled)) throw new Error('requested option unavailable');
           const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : undefined;
           if (!proto) throw new Error('not an input control');
           Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, action.value);
