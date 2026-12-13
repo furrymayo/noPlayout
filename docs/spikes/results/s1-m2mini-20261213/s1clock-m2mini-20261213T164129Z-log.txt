@@ -1,0 +1,36 @@
+noPlayout M2 timing kit: <redacted>/results/host-20261213T164129Z-s1clock
+machine: {"model":"Mac14,3","cpu":"Apple M2","memBytes":8589934592,"os":"27.2.1","build":"26B131","session":"Aqua","kit":"m4-75-g1fbd17b aarch64-apple-darwin","label":"reference run (REFERENCE=1, Aqua session, D-020)"}
+timer: {"probe":"timer","preciseWaitLateness":{"p50Ms":0.000,"p95Ms":0.000,"maxMs":0.022},"sleep1ms":{"p50Ms":1.270,"p95Ms":1.288,"maxMs":1.311}}
+ndi: runtime found ()
+reference: fill-alpha unshaped 60000/1001 1920x1080, 300 judged frames
+reference: fill-alpha unshaped 60000/1001 1920x1080: alpha round trip max 2.666666666666657 LSB; receiver rows (informational): ["alphaRoundTrip"]
+s1b: 1080p60000 mode A rate 60000/1001 size 1920x1080, 35964 frames, variant tc-pacer+pin (rt tc-pacer, pin 1, pump guard 10500 us, pump hint round-up renderer default, begin-frame lead engine default (one period + 4.17 ms)), alpha round trip differential: ref-fill-alpha-unshaped-60000_1001.json
+s1b: 1080p60000: co-load at start {"nocommsd":true,"nocommsdCpuTime":"301:10.01","loadavg":"1.97 1.36 1.20"} (D-053)
+noplayout-oracle: receiving ["<host> (NOPLAYOUT s1b A 75511)"] (NDI runtime NDI SDK APPLE 12:49:17 Apr 13 2026 6.3.2.0)
+noplayout-oracle: connection: fill connected at mono 327659003763875 ns, wall 1797180103.837 s UTC (unix)
+noplayout-oracle: first readable frame after 3 lead-in frame(s), 0.1 s
+noplayout-oracle: 1796 FILL / 0 KEY frames received
+noplayout-oracle: 3595 FILL / 0 KEY frames received
+noplayout-oracle: 5394 FILL / 0 KEY frames received
+noplayout-oracle: 7193 FILL / 0 KEY frames received
+noplayout-oracle: 8992 FILL / 0 KEY frames received
+noplayout-oracle: 10791 FILL / 0 KEY frames received
+noplayout-oracle: 12590 FILL / 0 KEY frames received
+noplayout-oracle: 14389 FILL / 0 KEY frames received
+noplayout-oracle: 16188 FILL / 0 KEY frames received
+noplayout-oracle: 17987 FILL / 0 KEY frames received
+noplayout-oracle: 19786 FILL / 0 KEY frames received
+noplayout-oracle: 21585 FILL / 0 KEY frames received
+noplayout-oracle: 23384 FILL / 0 KEY frames received
+noplayout-oracle: 25183 FILL / 0 KEY frames received
+noplayout-oracle: 26982 FILL / 0 KEY frames received
+noplayout-oracle: 28781 FILL / 0 KEY frames received
+noplayout-oracle: 30580 FILL / 0 KEY frames received
+noplayout-oracle: 32379 FILL / 0 KEY frames received
+noplayout-oracle: 34178 FILL / 0 KEY frames received
+noplayout-oracle: 35977 FILL / 0 KEY frames received
+noplayout-oracle: judged frames written to <redacted>/results/host-20261213T164129Z-s1clock/tmp/np-ndi-oracle-A/frames.csv
+s1b: 1080p60000: co-load at end {"nocommsd":true,"nocommsdCpuTime":"301:40.96","loadavg":"2.06 2.11 1.76"} (D-053)
+s1b: 1080p60000: pass true, requested 1920x1080, received 1920x1080, timing profile rt=tc-pacer (explicit) pin=1 (explicit), begin-frame lead 1.2500 periods (20854166 ns, default: one period + 4.17 ms)
+results: <redacted>/results/host-20261213T164129Z-s1clock/results.json
+DONE

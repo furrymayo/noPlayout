@@ -30,7 +30,7 @@ fn validation_collects_all_semantic_errors_and_load_refuses_them() {
         collapsed: false,
     };
     show.groups = vec![group.clone(), group.clone()];
-    show.schema_version = 2;
+    show.schema_version = 3;
     show.id = Uuid::nil();
     let mut other = (*show.items[0]).clone();
     other.target = Target {
@@ -175,18 +175,29 @@ fn document_round_trip_preserves_opaque_values_and_missing_key_targets() {
     let value = document();
     let show = Show::from_json(&value.to_string()).unwrap();
     assert!(show.validate().is_empty());
-    assert_eq!(serde_json::to_value(&show).unwrap(), value);
-    assert_eq!(Show::new("Empty").schema_version, 1);
+    let mut expected = value;
+    expected["schemaVersion"] = json!(2);
+    expected["variables"] = json!([]);
+    expected["items"][0]["links"] = json!({});
+    expected["items"][0]["hiddenActions"] = json!([]);
+    assert_eq!(serde_json::to_value(&show).unwrap(), expected);
+    assert_eq!(Show::new("Empty").schema_version, 2);
 }
 
-/// `tests/show_golden_v1.json` was written by the pre-F1 serializer; the on-disk format must
-/// not move when the in-memory layout does (ADR 0117 §1, R2-1b).
+/// The historical byte fixture stays untouched; only S1's explicit migration fields differ.
 #[test]
-fn golden_file_bytes_are_identical_through_load_and_save() {
+fn golden_v1_file_migrates_and_v2_bytes_are_stable() {
     let golden = include_str!("show_golden_v1.json");
     let show = Show::from_json(golden).unwrap();
     assert!(show.validate().is_empty());
-    assert_eq!(serde_json::to_string_pretty(&show).unwrap() + "\n", golden);
+    let mut expected: Value = serde_json::from_str(golden).unwrap();
+    expected["schemaVersion"] = json!(2);
+    expected["variables"] = json!([]);
+    for item in expected["items"].as_array_mut().unwrap() {
+        item["links"] = json!({});
+        item["hiddenActions"] = json!([]);
+    }
+    assert_eq!(serde_json::to_value(&show).unwrap(), expected);
     let compact = serde_json::to_vec(&show).unwrap();
     assert_eq!(
         serde_json::to_vec(&Show::from_json(std::str::from_utf8(&compact).unwrap()).unwrap())

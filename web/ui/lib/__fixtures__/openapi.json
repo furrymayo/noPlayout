@@ -107,6 +107,86 @@
         ],
         "type": "object"
       },
+      "Change": {
+        "description": "One committed transaction. Remaps are simultaneous old→new mappings, not sequential edits.\nItem sets compare by item id, never by rundown position: an insert near the top shifts\nevery later item without affecting it.",
+        "properties": {
+          "affectedItems": {
+            "description": "Items present afterwards whose content differs from before, or that were added.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "insertedItems": {
+            "description": "Items added by this transaction, in input order (a subset of `affected_items`).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChangeKind"
+          },
+          "orderChanged": {
+            "description": "The rundown order of the items present both before and after changed.",
+            "type": "boolean"
+          },
+          "removedItems": {
+            "description": "Items present before and absent afterwards.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "takeIdRemap": {
+            "items": {
+              "items": false,
+              "prefixItems": [
+                {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "kind",
+          "affectedItems",
+          "insertedItems",
+          "removedItems",
+          "orderChanged",
+          "takeIdRemap"
+        ],
+        "type": "object"
+      },
+      "ChangeKind": {
+        "enum": [
+          "edit",
+          "undo",
+          "redo",
+          "storedOnAir",
+          "noop"
+        ],
+        "type": "string"
+      },
       "ChannelFailure": {
         "description": "A channel an all-channels op could not act on, with the plain note (ADR 0125 §2).",
         "properties": {
@@ -172,6 +252,13 @@
           "failed"
         ],
         "type": "object"
+      },
+      "ClockDirection": {
+        "enum": [
+          "down",
+          "up"
+        ],
+        "type": "string"
       },
       "CueOverride": {
         "description": "RossTalk's `CUE takeid:buffer:layer` override for one cue (optional).",
@@ -295,6 +382,10 @@
         ],
         "type": "object"
       },
+      "EmptyBody": {
+        "additionalProperties": false,
+        "type": "object"
+      },
       "EventFrame": {
         "description": "One frame on `/ws/events`.",
         "properties": {
@@ -303,7 +394,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`snapshot` | `channels` | `tally` | `playout` | `show` | `restore` | `autosave` | `health` | `settings` | `heartbeat`",
+            "description": "`snapshot` | `channels` | `tally` | `playout` | `show` | `restore` | `autosave` | `health` | `settings` | `heartbeat` | `variableChanged` | `variableDeleted` | `variables`",
             "type": "string"
           },
           "payload": {
@@ -321,6 +412,61 @@
           "epoch",
           "kind",
           "payload"
+        ],
+        "type": "object"
+      },
+      "HiddenActionsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "actionIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actionIds"
+        ],
+        "type": "object"
+      },
+      "ItemLink": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/LinkFormat"
+          },
+          "variableId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variableId",
+          "format"
+        ],
+        "type": "object"
+      },
+      "ItemLinkBody": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variableId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variableId"
         ],
         "type": "object"
       },
@@ -357,6 +503,21 @@
           "graphics"
         ],
         "type": "object"
+      },
+      "LinkFormat": {
+        "enum": [
+          "mss-tenths",
+          "mss",
+          "seconds",
+          "seconds-tenths",
+          "tenths",
+          "as-is",
+          "ordinal",
+          "upper-case",
+          "identity",
+          "match-choice"
+        ],
+        "type": "string"
       },
       "ListenerStatus": {
         "description": "The public listener as Health reports it (`listener`, ADR 0125 §8). `Failed` is the\nstartup outcome when the configured port is held by another program: the engine keeps\nrunning without a public listener and the app reaches it through the private loopback\norigin, so the operator can pick `suggestedPort` in Settings → Remote control (UI.md §4).",
@@ -439,6 +600,24 @@
             "type": "object"
           }
         ]
+      },
+      "Mono": {
+        "description": "Monotonic part of a timestamp: the engine run and microseconds since it started.",
+        "properties": {
+          "run": {
+            "type": "string"
+          },
+          "us": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run",
+          "us"
+        ],
+        "type": "object"
       },
       "NameBody": {
         "properties": {
@@ -609,6 +788,9 @@
               "null"
             ]
           },
+          "serverNow": {
+            "$ref": "#/components/schemas/Ts"
+          },
           "show": {
             "$ref": "#/components/schemas/ShowInfo"
           },
@@ -617,10 +799,18 @@
               "$ref": "#/components/schemas/TallyItem"
             },
             "type": "array"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/VariableView"
+            },
+            "type": "array"
           }
         },
         "required": [
           "rev",
+          "serverNow",
+          "variables",
           "show",
           "tally",
           "channels",
@@ -957,6 +1147,24 @@
         ],
         "type": "object"
       },
+      "SlotRef": {
+        "description": "The output slot whose deadline follows the action, in the output clock domain (§5.1).",
+        "properties": {
+          "epoch": {
+            "type": "string"
+          },
+          "k": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "k",
+          "epoch"
+        ],
+        "type": "object"
+      },
       "StoragePaths": {
         "description": "The folders Settings → Storage shows and \"Open folder\" reveals (GAP-E7, ADR 0137 §4):\neverything lives under the data directory.",
         "properties": {
@@ -1080,6 +1288,868 @@
           "name",
           "onAir",
           "cued"
+        ],
+        "type": "object"
+      },
+      "Ts": {
+        "description": "`ts: {utcUs, mono: {run, us}, slot?: {k, epoch}}` (§4.3).",
+        "properties": {
+          "mono": {
+            "$ref": "#/components/schemas/Mono"
+          },
+          "slot": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SlotRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "utcUs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "utcUs",
+          "mono"
+        ],
+        "type": "object"
+      },
+      "UnlinkedField": {
+        "properties": {
+          "fieldKey": {
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "fieldKey"
+        ],
+        "type": "object"
+      },
+      "Variable": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VariableData"
+          },
+          {
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "inPlayout": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remoteName": {
+                "type": "string"
+              },
+              "subLabel": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "subLabel",
+              "remoteName",
+              "inPlayout"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "VariableAddBody": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "type": "object"
+      },
+      "VariableAdded": {
+        "properties": {
+          "clamped": {
+            "type": "boolean"
+          },
+          "value": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "variable": {
+            "$ref": "#/components/schemas/VariableView"
+          }
+        },
+        "required": [
+          "value",
+          "clamped",
+          "variable"
+        ],
+        "type": "object"
+      },
+      "VariableChanged": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "serverNow": {
+            "$ref": "#/components/schemas/Ts"
+          },
+          "variable": {
+            "$ref": "#/components/schemas/VariableView"
+          }
+        },
+        "required": [
+          "id",
+          "serverNow",
+          "variable"
+        ],
+        "type": "object"
+      },
+      "VariableData": {
+        "oneOf": [
+          {
+            "properties": {
+              "max": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "steps": {
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "start",
+              "value",
+              "min",
+              "max",
+              "steps",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "quickValues": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "start": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "value",
+              "quickValues",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "start": {
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "yesNo"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "value",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "anchorUtcMs": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "direction": {
+                "$ref": "#/components/schemas/ClockDirection"
+              },
+              "follows": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resetValuesMs": {
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "running": {
+                "type": "boolean"
+              },
+              "tenthsUnderMinute": {
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "clock"
+                ],
+                "type": "string"
+              },
+              "valueMs": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "direction",
+              "resetValuesMs",
+              "tenthsUnderMinute",
+              "follows",
+              "running",
+              "valueMs",
+              "anchorUtcMs",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "VariableDeleted": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "unlinked": {
+            "items": {
+              "$ref": "#/components/schemas/UnlinkedField"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "unlinked"
+        ],
+        "type": "object"
+      },
+      "VariableDraft": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VariableSettings"
+          },
+          {
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "inPlayout": {
+                "default": true,
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remoteName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subLabel": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value": {}
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "VariablePatch": {
+        "additionalProperties": false,
+        "description": "Null clears nullable settings; omission leaves them alone. Current values use `/set`.",
+        "properties": {
+          "direction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClockDirection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "follows": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inPlayout": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "max": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "quickValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "remoteName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resetValuesMs": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "start": {},
+          "steps": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "subLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenthsUnderMinute": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VariableType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "VariableResetBody": {
+        "additionalProperties": false,
+        "properties": {
+          "to": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "VariableSetBody": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "VariableSettings": {
+        "description": "Create settings; the optional current value is for undo. Runtime state is never accepted here.",
+        "oneOf": [
+          {
+            "properties": {
+              "max": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "steps": {
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "quickValues": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "start": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "start": {
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "yesNo"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "direction": {
+                "$ref": "#/components/schemas/ClockDirection"
+              },
+              "follows": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resetValuesMs": {
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "tenthsUnderMinute": {
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "clock"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "direction",
+              "resetValuesMs",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "VariableType": {
+        "enum": [
+          "number",
+          "text",
+          "yesNo",
+          "clock"
+        ],
+        "type": "string"
+      },
+      "VariableView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VariableViewData"
+          },
+          {
+            "properties": {
+              "display": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "inPlayout": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remoteName": {
+                "type": "string"
+              },
+              "subLabel": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "subLabel",
+              "remoteName",
+              "inPlayout",
+              "display"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "VariableViewData": {
+        "oneOf": [
+          {
+            "properties": {
+              "max": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "steps": {
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "start",
+              "value",
+              "min",
+              "max",
+              "steps",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "quickValues": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "start": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "value",
+              "quickValues",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "start": {
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "yesNo"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "start",
+              "value",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "anchorServerUs": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "direction": {
+                "$ref": "#/components/schemas/ClockDirection"
+              },
+              "follows": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resetValuesMs": {
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "running": {
+                "type": "boolean"
+              },
+              "tenthsUnderMinute": {
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "clock"
+                ],
+                "type": "string"
+              },
+              "valueMs": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "direction",
+              "resetValuesMs",
+              "tenthsUnderMinute",
+              "follows",
+              "running",
+              "valueMs",
+              "anchorServerUs",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "VariablesEvent": {
+        "properties": {
+          "serverNow": {
+            "$ref": "#/components/schemas/Ts"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/VariableView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "serverNow",
+          "variables"
+        ],
+        "type": "object"
+      },
+      "VariablesResponse": {
+        "properties": {
+          "rev": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "serverNow": {
+            "$ref": "#/components/schemas/Ts"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/VariableView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rev",
+          "serverNow",
+          "variables"
         ],
         "type": "object"
       },
@@ -1761,7 +2831,7 @@
             }
           }
         },
-        "summary": "One show edit (ADR 0117 `Edit`, tagged by `op`: add, insert, delete, move, duplicate, paste,\nimport, renumber, setTakeId, swapTakeIds, setData, patchData, setTarget, setLiveUpdate,\nsetPinnedActions, renameItem, groups, Take ID keys). Answers the committed `Change`; a\npaste, import or duplicate that remapped Take IDs adds `message` (ADR 0117 §9: clients\nnever compose that text). A Take ID conflict is a 409 with `{number, holderItemId,\nholderName, nextFree?, options[]}` beside the title (GAP-E1).",
+        "summary": "One show edit (ADR 0117 `Edit`, tagged by `op`: add, insert, delete, move, duplicate, paste,\nimport, renumber, setTakeId, swapTakeIds, setData, resetData, patchData, setTarget, setLiveUpdate,\nsetPinnedActions, renameItem, groups, Take ID keys). Answers the committed `Change`; a\npaste, import or duplicate that remapped Take IDs adds `message` (ADR 0117 §9: clients\nnever compose that text). A Take ID conflict is a 409 with `{number, holderItemId,\nholderName, nextFree?, options[]}` beside the title (GAP-E1).\n`resetData` takes `{op:'resetData', itemId, data}` and replaces typed data, including linked\nfallbacks, without writing variables or links. It is one undoable edit, unlike linked\ntyping through `setData`, which still sets the variable.",
         "tags": [
           "rundown"
         ]
@@ -2021,6 +3091,222 @@
         "summary": "Revert an item's pending fields to the on-air values (an undoable edit).",
         "tags": [
           "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/items/{itemId}/hidden-actions": {
+      "put": {
+        "operationId": "item_hidden_actions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenActionsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/rundown/items/{itemId}/links/{fieldKey}": {
+      "delete": {
+        "description": "fieldKey is a percent-encoded top-level schema key, decoded exactly once as UTF-8; encode slash as %2F and percent as %25. No dotted or JSON-pointer traversal. Unlink keeps the resolved value typed.",
+        "operationId": "item_link_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fieldKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      },
+      "put": {
+        "description": "fieldKey is a percent-encoded top-level schema key; decode exactly once as UTF-8. Encode reserved characters, including slash and percent, as %2F and %25. No dotted or JSON-pointer traversal.",
+        "operationId": "item_link_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fieldKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemLinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
         ]
       }
     },
@@ -3293,6 +4579,630 @@
         ]
       }
     },
+    "/api/v1/variables": {
+      "get": {
+        "operationId": "variables_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariablesResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      },
+      "post": {
+        "operationId": "variables_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariableDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/reset-all": {
+      "post": {
+        "operationId": "variables_reset_all",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariablesResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/{remoteName}": {
+      "delete": {
+        "operationId": "variables_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remoteName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableDeleted"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      },
+      "patch": {
+        "operationId": "variables_update",
+        "parameters": [
+          {
+            "description": "Stable remote name, unchanged by a display-name rename",
+            "in": "path",
+            "name": "remoteName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariablePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/{remoteName}/add": {
+      "post": {
+        "operationId": "variables_add",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remoteName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariableAddBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableAdded"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/{remoteName}/reset": {
+      "post": {
+        "operationId": "variables_reset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remoteName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VariableResetBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/{remoteName}/set": {
+      "post": {
+        "operationId": "variables_set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remoteName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariableSetBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/{remoteName}/start": {
+      "post": {
+        "operationId": "variables_start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remoteName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EmptyBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/api/v1/variables/{remoteName}/stop": {
+      "post": {
+        "operationId": "variables_stop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remoteName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EmptyBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "variables"
+        ]
+      }
+    },
     "/ws/events": {
       "get": {
         "operationId": "events_ws",
@@ -3377,6 +5287,10 @@
     {
       "description": "The graphics library",
       "name": "library"
+    },
+    {
+      "description": "Show variables and frozen linked-field contracts (S1)",
+      "name": "variables"
     },
     {
       "description": "Show files",

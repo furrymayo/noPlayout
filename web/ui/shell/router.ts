@@ -16,6 +16,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export type Route =
   | { screen: 'playout' }
   | { screen: 'edit' }
+  | { screen: 'datasources' }
   | { screen: 'setup' }
   | { screen: 'settings'; section: SettingsSection }
   | { screen: 'health'; window: boolean };
@@ -31,6 +32,8 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case 'edit':
       return { screen: 'edit' };
+    case 'datasources':
+      return { screen: 'datasources' };
     case 'setup':
       return { screen: 'setup' };
     case 'settings': {
@@ -52,6 +55,8 @@ export function hrefFor(route: Route): string {
   switch (route.screen) {
     case 'edit':
       return '#/edit';
+    case 'datasources':
+      return '#/datasources';
     case 'playout':
       return '#/playout';
     case 'setup':

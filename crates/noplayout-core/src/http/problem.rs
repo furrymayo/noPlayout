@@ -15,6 +15,7 @@ pub const HELD_RETRY_AFTER_SECONDS: u32 = 1;
 
 /// Words UI.md rev 4 has none for.
 pub mod wording {
+
     pub const BODY_NOT_JSON: &str = "The request body isn't valid JSON."; // WORDING: Usopp to confirm
     pub const BODY_TOO_LARGE: &str = "The request is too large."; // WORDING: Usopp to confirm
     pub const BODY_MISSING_FIELDS: &str = "The request is missing required fields."; // WORDING: Usopp to confirm
@@ -150,6 +151,7 @@ impl ApiProblem {
                 StatusCode::CONFLICT
             }
             ErrorKind::Failed => StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorKind::NotImplemented => StatusCode::NOT_IMPLEMENTED,
         }
     }
 
@@ -232,6 +234,7 @@ mod tests {
             (ErrorKind::Held, 409),
             (ErrorKind::Busy, 409),
             (ErrorKind::Failed, 500),
+            (ErrorKind::NotImplemented, 501),
         ];
         for (kind, status) in table {
             let p = ApiProblem::from(PlayoutError::new(kind, "Plain words."));

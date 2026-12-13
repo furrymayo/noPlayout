@@ -113,6 +113,7 @@ export function onAirEntry(over: Partial<OnAirEntry> = {}): OnAirEntry {
 export function snapshot(over: Partial<PlayoutSnapshot> = {}): PlayoutSnapshot {
   return {
     rev: 1,
+    serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [],
     show: { id: 'show-1', name: 'Home vs Away', revision: 1 },
     selected: null,
     tally: [],

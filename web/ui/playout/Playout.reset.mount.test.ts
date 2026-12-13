@@ -15,11 +15,11 @@ import { resetView } from './view.svelte.ts';
 
 const item = (id: string, takeId: number) => ({
   id, takeId, name: id, groupId: null, graphic: { id: 'g', versionHash: 'h' }, data: {},
-  target: { channelId: '1', layer: takeId }, liveUpdate: true, mappings: [], pinnedActions: [],
+  target: { channelId: '1', layer: takeId }, liveUpdate: true, mappings: [], pinnedActions: [], links: {}, hiddenActions: [],
 });
-const doc: Show = { schemaVersion: 1, id: 's', name: 'Show', groups: [],
+const doc: Show = { schemaVersion: 2, variables: [], id: 's', name: 'Show', groups: [],
   items: [item('bug', 10), item('card', 12)], dataSources: [], takeIdKeys: [] };
-const snapshot = (): PlayoutSnapshot => ({ rev: 1, show: { id: 's', name: 'Show', revision: 1 },
+const snapshot = (): PlayoutSnapshot => ({ rev: 1, serverNow: { utcUs: 0, mono: { run: 'fixture', us: 0 } }, variables: [], show: { id: 's', name: 'Show', revision: 1 },
   selected: 'bug', tally: [], channels: { '1': { renderer: 'active', onAir: [{ takeSeq: 1,
     layer: 10, instanceId: 'air', generation: 1, label: '10 bug', graphicName: 'Graphic',
     itemId: 'bug', takeId: 10, phase: 'loaded', step: 0, stepCount: 2, atEnd: false, journalLen: 0 }] } },

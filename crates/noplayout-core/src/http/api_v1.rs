@@ -4,6 +4,8 @@
 //! from the router. Bodies are capped at 1 MiB except the library import (512 MiB, streamed to
 //! a temp file). Errors are [`ApiProblem`]s; nothing above the handle matches strings.
 
+#[path = "variable_routes.rs"]
+mod variable_routes;
 use super::problem::wording;
 use super::{ApiProblem, ApiState};
 use crate::library::GraphicEntry;
@@ -25,6 +27,9 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
+pub use variable_routes::{
+    HiddenActionsBody, ItemLinkBody, VariableAddBody, VariableResetBody, VariableSetBody,
+};
 
 /// Request bodies above this are refused (413); the library import has its own cap.
 pub const BODY_LIMIT: usize = 1024 * 1024;
@@ -73,6 +78,25 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(shows_rename))
         .routes(routes!(restore_get, restore_post))
         .routes(routes!(token_rotate))
+        .routes(routes!(
+            variable_routes::variables_get,
+            variable_routes::variables_create
+        ))
+        .routes(routes!(
+            variable_routes::variables_update,
+            variable_routes::variables_delete
+        ))
+        .routes(routes!(variable_routes::variables_set))
+        .routes(routes!(variable_routes::variables_add))
+        .routes(routes!(variable_routes::variables_start))
+        .routes(routes!(variable_routes::variables_stop))
+        .routes(routes!(variable_routes::variables_reset))
+        .routes(routes!(variable_routes::variables_reset_all))
+        .routes(routes!(
+            variable_routes::item_link_put,
+            variable_routes::item_link_delete
+        ))
+        .routes(routes!(variable_routes::item_hidden_actions))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer_body));
     rest.merge(import).with_state(state)
@@ -604,11 +628,14 @@ pub async fn rundown_clear_all(State(state): State<Arc<ApiState>>) -> ApiResult<
 }
 
 /// One show edit (ADR 0117 `Edit`, tagged by `op`: add, insert, delete, move, duplicate, paste,
-/// import, renumber, setTakeId, swapTakeIds, setData, patchData, setTarget, setLiveUpdate,
+/// import, renumber, setTakeId, swapTakeIds, setData, resetData, patchData, setTarget, setLiveUpdate,
 /// setPinnedActions, renameItem, groups, Take ID keys). Answers the committed `Change`; a
 /// paste, import or duplicate that remapped Take IDs adds `message` (ADR 0117 §9: clients
 /// never compose that text). A Take ID conflict is a 409 with `{number, holderItemId,
 /// holderName, nextFree?, options[]}` beside the title (GAP-E1).
+/// `resetData` takes `{op:'resetData', itemId, data}` and replaces typed data, including linked
+/// fallbacks, without writing variables or links. It is one undoable edit, unlike linked
+/// typing through `setData`, which still sets the variable.
 #[utoipa::path(post, path = "/api/v1/rundown/edits", tag = "rundown",
     request_body(content = Object, description = "An `Edit` object tagged by `op`"),
     responses((status = 200, description = "The committed Change, plus `message` after a remap", body = Object),
@@ -1033,27 +1060,145 @@ pub async fn library_delete(
     responses((status = 200, description = "The imported graphic", body = Object), (status = 413, body = ApiProblem), (status = 422, body = ApiProblem)))]
 pub async fn library_import(
     State(state): State<Arc<ApiState>>,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> ApiResult<Json<Value>> {
-    let lib = library(&state)?;
-    let multipart_error = |e: axum::extract::multipart::MultipartError, what: &str| {
-        tracing::info!(reason = %e.body_text(), "import upload refused: {what}");
-        ApiProblem::new(
-            StatusCode::from_u16(e.status().as_u16()).unwrap_or(StatusCode::BAD_REQUEST),
-            if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+    let mut progress = ImportProgress::start();
+    let result = library_import_inner(&state, multipart, &mut progress).await;
+    let ms = progress.started.elapsed().as_millis() as u64;
+    let home = crate::diagnostics::home_dir();
+    let answer = match result {
+        Ok(response) => {
+            let name = crate::diagnostics::redact_text(
+                response.0["name"].as_str().unwrap_or_default(),
+                &[],
+                home.as_deref(),
+            );
+            tracing::info!(name = %name, id = %response.0["id"], bytes = progress.bytes, ms, "import finished");
+            Ok(response)
+        }
+        Err(failure) => {
+            log_import_failure(
+                &failure.reason,
+                progress.stage,
+                progress.bytes,
+                ms,
+                home.as_deref(),
+            );
+            Err(failure.problem)
+        }
+    };
+    progress.finished = true;
+    answer
+}
+
+/// The handler owns both progress and its cancellation guard. Dropping an in-flight
+/// inner future releases its borrow first, so Drop sees the latest stage/byte count.
+struct ImportProgress {
+    stage: &'static str,
+    bytes: u64,
+    started: std::time::Instant,
+    finished: bool,
+    dispatch: tracing::Dispatch,
+}
+
+impl ImportProgress {
+    fn start() -> Self {
+        let progress = Self {
+            stage: "upload",
+            bytes: 0,
+            started: std::time::Instant::now(),
+            finished: false,
+            dispatch: tracing::dispatcher::get_default(Clone::clone),
+        };
+        tracing::info!("import started");
+        progress
+    }
+}
+
+impl Drop for ImportProgress {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        let reason = if self.stage == "import" {
+            "request cancelled before an answer (client gone); the package import may still complete"
+        } else {
+            "request cancelled before an answer (client gone)"
+        };
+        // Cancellation can drop the future outside its last poll's subscriber scope.
+        tracing::dispatcher::with_default(&self.dispatch, || {
+            log_import_failure(
+                reason,
+                self.stage,
+                self.bytes,
+                self.started.elapsed().as_millis() as u64,
+                None,
+            );
+        });
+    }
+}
+
+/// Keep diagnostic causes separate from the existing public problem response. All logging
+/// belongs to the outer handler, including I/O and task errors that return through `?`.
+struct ImportFailure {
+    problem: ApiProblem,
+    reason: String,
+}
+
+impl From<ApiProblem> for ImportFailure {
+    fn from(problem: ApiProblem) -> Self {
+        Self {
+            reason: problem.title.clone(),
+            problem,
+        }
+    }
+}
+
+fn import_operation_error(error: impl Into<anyhow::Error>) -> ImportFailure {
+    ImportFailure {
+        problem: ApiProblem::new(StatusCode::INTERNAL_SERVER_ERROR, wording::IMPORT_FAILED),
+        reason: format!("{:#}", error.into()),
+    }
+}
+
+fn import_multipart_error(error: axum::extract::multipart::MultipartError) -> ImportFailure {
+    ImportFailure {
+        problem: ApiProblem::new(
+            error.status(),
+            if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
                 wording::BODY_TOO_LARGE
             } else {
                 wording::IMPORT_FAILED
             },
-        )
-    };
+        ),
+        reason: error.body_text(),
+    }
+}
+
+pub(super) fn log_import_failure(
+    reason: &str,
+    stage: &str,
+    bytes: u64,
+    ms: u64,
+    home: Option<&std::path::Path>,
+) {
+    let reason = crate::diagnostics::redact_text(reason, &[], home);
+    tracing::warn!(stage, reason = %reason, bytes, ms, "import failed");
+}
+
+async fn library_import_inner(
+    state: &ApiState,
+    mut multipart: Multipart,
+    progress: &mut ImportProgress,
+) -> Result<Json<Value>, ImportFailure> {
+    let lib = library(state)?;
     // The guard lives in this handler: an abort, a refused field, a write error or a failed
     // import all drop it, and with it the file (R-E finding 3).
     let mut staged: Option<crate::library::StagedUpload> = None;
     while let Some(mut field) = multipart
         .next_field()
         .await
-        .map_err(|e| multipart_error(e, "body"))?
+        .map_err(import_multipart_error)?
     {
         // Only the first `file` field is the package; the rest of the body is read and
         // dropped so the reply never races unread bytes (finding 7).
@@ -1061,7 +1206,7 @@ pub async fn library_import(
             while field
                 .chunk()
                 .await
-                .map_err(|e| multipart_error(e, "field"))?
+                .map_err(import_multipart_error)?
                 .is_some()
             {}
             continue;
@@ -1070,29 +1215,28 @@ pub async fn library_import(
             let lib = lib.clone();
             tokio::task::spawn_blocking(move || lib.stage_upload())
                 .await
-                .map_err(|e| library_error(e.into()))?
-                .map_err(library_error)?
+                .map_err(import_operation_error)?
+                .map_err(import_operation_error)?
         };
         let mut file = tokio::fs::File::create(upload.path())
             .await
-            .map_err(|e| library_error(e.into()))?;
+            .map_err(import_operation_error)?;
         staged = Some(upload);
-        while let Some(chunk) = field
-            .chunk()
-            .await
-            .map_err(|e| multipart_error(e, "upload stopped"))?
-        {
+        while let Some(chunk) = field.chunk().await.map_err(import_multipart_error)? {
+            // Count received bytes, even when the following disk write fails.
+            progress.bytes += chunk.len() as u64;
             tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
                 .await
-                .map_err(|e| library_error(e.into()))?;
+                .map_err(import_operation_error)?;
         }
         tokio::io::AsyncWriteExt::flush(&mut file)
             .await
-            .map_err(|e| library_error(e.into()))?;
+            .map_err(import_operation_error)?;
     }
     let Some(staged) = staged else {
-        return Err(ApiProblem::invalid(wording::IMPORT_NOT_A_ZIP));
+        return Err(ApiProblem::invalid(wording::IMPORT_NOT_A_ZIP).into());
     };
+    progress.stage = "import";
     let path = staged.path().to_path_buf();
     let result = tokio::task::spawn_blocking(move || {
         lib.import_zip(&path).and_then(|v| {
@@ -1101,7 +1245,7 @@ pub async fn library_import(
         })
     })
     .await
-    .map_err(|e| library_error(e.into()))?;
+    .map_err(import_operation_error)?;
     drop(staged);
     match result {
         Ok((version, id)) => Ok(Json(json!({
@@ -1111,11 +1255,10 @@ pub async fn library_import(
             "name": version.manifest["name"],
             "manifestId": version.manifest["id"],
         }))),
-        Err(e) => {
-            // The library's reason names what was wrong; it is never a path or serde text.
-            tracing::info!(reason = %format!("{e:#}"), "package import refused");
-            Err(ApiProblem::invalid(wording::IMPORT_FAILED).with_detail(e.to_string()))
-        }
+        Err(error) => Err(ImportFailure {
+            problem: ApiProblem::invalid(wording::IMPORT_FAILED).with_detail(error.to_string()),
+            reason: format!("{error:#}"),
+        }),
     }
 }
 

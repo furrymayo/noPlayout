@@ -227,7 +227,7 @@ function defaultConnect(url: string): SocketLike {
   return new WebSocket(url) as unknown as SocketLike;
 }
 
-const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings', 'channels', 'heartbeat', 'editorDocument', 'editorLibrary', 'editorPreview']);
+const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings', 'channels', 'heartbeat', 'variableChanged', 'variableDeleted', 'variables', 'editorDocument', 'editorLibrary', 'editorPreview']);
 
 // Narrow additive registration: no second event connection and no playout mutations.
 import type { EditorEvent } from '../../shared/editor-api';

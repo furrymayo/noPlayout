@@ -7,6 +7,36 @@ use axum::body::Body;
 use axum::extract::Request;
 use std::net::{IpAddr, Ipv4Addr};
 
+#[test]
+fn variable_add_is_gated_on_lan_and_admits_access_and_loopback_launch_tokens() {
+    let config = server(8686, crate::settings::Scope::Lan, Some("user_token_000000"));
+    let launch = Some("launch_token_111");
+    let lan = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    for (peer, token, expected) in [
+        (lan, None, Some(401)),
+        (lan, Some("user_token_000000"), None),
+        (lo, Some("launch_token_111"), None),
+        (lan, Some("launch_token_111"), Some(401)),
+    ] {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/variables/home-score/add");
+        if let Some(token) = token {
+            req = if token == "launch_token_111" {
+                req.header("x-noplayout-token", token)
+            } else {
+                req.header("authorization", format!("Bearer {token}"))
+            };
+        }
+        let req = req.body(Body::from(r#"{"by":2}"#)).unwrap();
+        assert_eq!(
+            crate::http::refuse(&config, launch, peer, &req).map(|p| p.status),
+            expected
+        );
+    }
+}
+
 /// Every user-facing path the engine registers (from the generated document and the OGraf
 /// table), with one method each.
 fn user_paths() -> Vec<String> {
