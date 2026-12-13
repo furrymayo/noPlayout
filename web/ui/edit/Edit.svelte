@@ -11,6 +11,7 @@
   import { SAVE_GUARD_CONTEXT, type Panels, type RegisterSaveGuard } from './composition';
   import { validateFontFile, validateReference, referenceMetadata, imageReference } from './model/media';
   import type { Zoom } from './canvas/geometry';
+  import type {EvaluateTransforms} from './canvas/evaluation';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
   import Canvas from './Canvas.svelte';
   import Elements from './Elements.svelte';
@@ -18,7 +19,7 @@
   import Toolbar from './Toolbar.svelte';
   // TODO(M5-U2): real panel module is loaded when integrated; no successful production mock.
   const modules = import.meta.glob<Panels>('./panels/index.ts');
-  let { editor = workspace, referenceResources, components }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources; components?: Panels } = $props();
+  let { editor = workspace, referenceResources, components, evaluateTransforms }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources; components?: Panels; evaluateTransforms?:EvaluateTransforms } = $props();
   const registerSaveGuard: RegisterSaveGuard = guard => editor.registerSaveGuard(guard);
   setContext(SAVE_GUARD_CONTEXT,registerSaveGuard);
   let fieldsPending = $state(false);
@@ -114,7 +115,7 @@
     {#if editor.problem}<p class="problem" role="alert" data-testid="editor-error">{editor.problem.status===409?N.conflict:N.requestFailed}</p>{/if}
     {#if editor.draft}
       <Toolbar {safe} {grid} {reference} {zoom} canUndo={editor.canUndo} canRedo={editor.canRedo} referenceAvailable={!!referenceResources} onAdd={add} onSafe={value=>safe=value} onGrid={value=>grid=value} onZoom={value=>zoom=value} onReferenceToggle={value=>reference=value} onReference={ref} onUndo={()=>editor.undo()} onRedo={()=>editor.redo()} onError={error} />
-      <Canvas document={editor.draft.document} selectedIds={editor.selection.elementIds} frame={editor.frame} preview={editor.preview} previewFailed={editor.previewFailed} {safe} {grid} {zoom} referenceUrl={reference?referenceUrl:undefined} onSelect={ids=>editor.selection={...editor.selection,elementIds:ids}} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onRetry={()=>editor.startPreview()} />
+      <Canvas document={editor.draft.document} selectedIds={editor.selection.elementIds} data={editor.data} scrubPoint={editor.scrubPoint??{segmentId:editor.selection.segmentId??editor.draft.document.segments[0]?.id??'',timeMs:0}} {evaluateTransforms} frame={editor.frame} preview={editor.preview} previewFailed={editor.previewFailed} {safe} {grid} {zoom} referenceUrl={reference?referenceUrl:undefined} onSelect={ids=>editor.selection={...editor.selection,elementIds:ids}} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onRetry={()=>editor.startPreview()} />
     {:else if editor.coded}<p class="coded-banner">{W.CODED}</p><div class="coded-frame">{#if editor.frame}<img src={editor.frame.frameUrl} alt="Preview renderer" />{:else}<p>{editor.preview?.state==='failed'?W.FAILED:W.STARTING}</p>{/if}</div>
     {:else}<div class="empty">{N.selectGraphic}</div>{/if}
   </section>
@@ -123,7 +124,7 @@
       {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} {registerSaveGuard} onPendingChange={pending=>fieldsPending=pending} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
     {:else if editor.coded&&panels?.CodedPane}{@const Coded=panels.CodedPane}<Coded graphic={editor.coded.row} metadata={editor.coded.metadata} detail={editor.coded.detail} service={editor.service} preview={editor.preview?.sourceKind==='coded'?editor.preview as CodedPaneProps['preview']:undefined} selection={editor.selection} onSelectionChange={select} onCodedMetadataChange={metadata=>editor.changeCoded(metadata)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
   </aside>
-  {#if editor.draft&&panels?.TimelinePane}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}
+  {#if editor.draft&&panels?.TimelinePane}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} scrubPoint={editor.scrubPoint} onScrubPoint={point=>editor.setScrubPoint(point)} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}
   {#if panels?.ImportExportDialogs}{@const Dialogs=panels.ImportExportDialogs}<Dialogs service={editor.service} selection={editor.selection} onSelectionChange={select} {exportState} {exportContext} native={undefined} onSaveFirst={()=>void editor.save()} issues={editor.problem?.issues??[]} onLibraryChange={rows=>{editor.rows=rows;void editor.refresh();}} />{/if}
 </div>
 <style>

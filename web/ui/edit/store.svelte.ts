@@ -8,6 +8,7 @@ import { createEditorService } from './api';
 import { FrameGuard } from './preview-client';
 import { DraftHistory } from './model/draft';
 import type { RegisterSaveGuard, SaveGuard } from './composition';
+import type {EditorScrubPoint} from './canvas/evaluation';
 import { wordingNeeded as N } from '../wording/edit-canvas';
 
 /** Shared Health presentation survives leaving Edit, but never controls playout. */
@@ -20,6 +21,7 @@ export class EditorWorkspace {
   data = $state.raw<Data>({});
   preview = $state.raw<PreviewStatus>();
   frame = $state.raw<MonitorFrame>();
+  scrubPoint = $state.raw<EditorScrubPoint>();
   problem = $state.raw<EditorProblem>();
   coded = $state.raw<{ row: Extract<LibraryRow,{kind:'coded'}>; metadata: CodedMetadata; detail: LibraryGraphic; editSequence: number; dirty: boolean }>();
   saving = $state(false);
@@ -54,7 +56,7 @@ export class EditorWorkspace {
     if (fonts.ok) this.fonts = fonts.value;
   }
   async select(selection: EditorSelection): Promise<void> {
-    if (selection.documentId === this.selection.documentId && selection.libraryGraphicId === this.selection.libraryGraphicId) { this.selection = selection; return; }
+    if (selection.documentId === this.selection.documentId && selection.libraryGraphicId === this.selection.libraryGraphicId) { if(selection.segmentId!==this.selection.segmentId)this.scrubPoint=undefined; this.selection = selection; return; }
     if (this.draft?.dirty || this.coded?.dirty) { this.problem = {type:'about:blank',status:409,title:N.unsavedSelection}; return; }
     const version = ++this.selectionVersion, epoch = this.epoch();
     this.stopPreview(); this.selection = selection; this.problem = undefined; this.draft = undefined; this.coded = undefined; this.history = undefined; this.canUndo = this.canRedo = false;
@@ -75,6 +77,7 @@ export class EditorWorkspace {
     }
   }
   private openDocument(resource: DocumentResource) {
+    this.scrubPoint=undefined;
     this.history = new DraftHistory(resource.document,resource.revision); this.sync();
     this.data = Object.fromEntries(resource.document.fields.map(f=>[f.id,structuredClone(f.default)]));
   }
@@ -87,6 +90,11 @@ export class EditorWorkspace {
   }
   undo(): void { if (this.history?.undo()) { this.sync(); this.scheduleLoad(); } }
   redo(): void { if (this.history?.redo()) { this.sync(); this.scheduleLoad(); } }
+  setScrubPoint(point:EditorScrubPoint):void {
+    const draft=this.draft,segment=draft?.document.segments.find(s=>s.id===point.segmentId);
+    if(!draft||point.documentId!==draft.document.id||point.documentRevision!==draft.documentRevision||point.editSequence!==draft.editSequence||!segment||!Number.isFinite(point.timeMs)||point.timeMs<0||point.timeMs>segment.durationMs)return;
+    this.scrubPoint={documentId:point.documentId,documentRevision:point.documentRevision,editSequence:point.editSequence,segmentId:point.segmentId,timeMs:point.timeMs};this.selection={...this.selection,segmentId:point.segmentId};
+  }
   changeCoded(metadata: CodedMetadata): void { if (this.coded) { this.coded = {...this.coded,metadata,dirty:true,editSequence:this.coded.editSequence+1}; this.scheduleLoad(); } }
   async save(): Promise<void> {
     if (this.saving) return;
@@ -227,6 +235,7 @@ export class EditorWorkspace {
     }
     if(lease.sourceKind==='coded' && command.kind!=='playCoded') return;
     if(lease.sourceKind==='designed' && command.kind==='playCoded') return;
+    if(command.kind==='seek'&&this.draft)this.setScrubPoint({documentId:this.draft.document.id,...command});
     if(this.commands.length>=16) {this.problem={type:'about:blank',status:409,title:N.requestFailed};return;}
     const ticket=++this.commandTicket;this.invalidatePicture();this.expectedRequestId=command.requestId;
     const last=this.commands.at(-1);

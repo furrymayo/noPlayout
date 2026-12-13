@@ -25,22 +25,49 @@ Reference overlay opacity is fixed at 0.5 and never becomes a runtime element or
 ## Verification and limits
 
 Geometry tests exercise roundtrips, rotated reparenting, z-order, eye/lock and raster-unit snapping.
-Mounted tests require no substitute graphic canvas/SVG text and no handles before a picture.
+Mounted tests forbid substitute graphic canvas/SVG text. Without the integrated evaluator,
+handles are unavailable rather than guessed. A local test-only evaluator stub proves the
+offline/frame-position composition without pretending it is R's runtime or a CEF picture.
 
-Frozen MonitorFrame contains no evaluated transforms. Base authoring coordinates cannot locate
-animated or geometry-bound elements reliably. Such handles are suppressed rather than presented
-as correct. This is an OPEN integration blocker, not an approved PLAN deferral: R/E must provide
-evaluated geometry through a reviewed contract amendment before full handle acceptance. No
-local evaluator fork is added. CEF/NDI pixel parity and M2 usability are not established here.
+D4 supersedes the earlier wire-geometry request: MonitorFrame is unchanged. Use the SAME pure
+`evaluateTransforms` export that R's Designed runtime bundles, never a second evaluator.
+CEF/NDI pixel parity and M2 usability are not established by overlay tests.
 
 ## Resume verification
 
-Static-handle eligibility checks geometric tracks/bindings on the element and its own ancestor
-chain, including Update transitions and mask changes. Unrelated elements and opacity-only tracks
-do not suppress otherwise valid handles. Canvas hit testing uses the same eligibility check
-before beginning a gesture; it does not guess where a dynamic element was painted.
-`geometry-eligibility.test.ts` covers the distinction. Dynamic handles remain blocked on the
-reviewed same-paint geometry seam, not silently replaced with approximate authoring coordinates.
+Before D4, static-handle eligibility checked geometric tracks/bindings on the element and its
+ancestor chain, including Update transitions and masks. Unrelated elements and opacity-only
+tracks did not suppress otherwise valid handles. D4 replaces that Canvas gate with the shared
+evaluated projection below; it does not guess where a dynamic element was painted.
+`geometry-eligibility.test.ts` preserves coverage of that original static eligibility helper.
+
+## D4 shared evaluator composition
+
+The required helper signature is
+`evaluateTransforms(document, data, segmentId, timeMs): Record<string, Transform & {mask?: Mask}>`.
+Entries are parent-local transforms for EVERY element. Group entries additionally carry the
+evaluated mask (required for a dynamically bound/tracked mask); static masks may use their
+document value. U1 derives world matrices with its existing parent/anchor math. No world matrix
+or per-frame payload is required from R. R must verify the helper against evaluate()'s DOM
+projection, including prior segments, bindings, parent transforms and mask tracks.
+
+Sample the displayed frame's exact segmentId/timeMs with current draft data; without a frame,
+sample the explicit UI scrub point or selected-segment entry. The shell supplies draft data and
+a local Timeline `onScrubPoint` callback carrying documentId, documentRevision, editSequence,
+segmentId and timeMs. It changes only UI state and refuses stale/out-of-range positions.
+U2 must call this callback even with preview off; ordinary accepted preview seeks also update it.
+
+Validate complete, finite transforms and dynamic masks before using the projection for corners,
+hit tests, parent clipping and drag/resize bases. Missing/invalid results draw no guessed handles.
+Gestures apply only local deltas back to current authoring values, preserving unrelated edits,
+bindings, tracks and original defaults; they do not serialize the projected document. A changed
+sample/data/target/parent pose or inherited hide/lock cancels the gesture. This does not invent
+auto-keyframing or implicit unbinding of a bound/animated property.
+
+`evaluated-canvas.test.ts` and `scrub-point.test.ts` cover the offline/displayed-point selection,
+evaluated hit/drag bounds, invalid projection refusal and stale UI-position validation. The
+production module is discovered only when R is integrated. TODO(M5-R) remains until then;
+the only working stand-in is injected by tests. No interpolation logic is duplicated in U1.
 
 ## Alternatives considered
 

@@ -1,53 +1,65 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Document } from '../../shared/designed';
+  import type { Data, Document, Transform } from '../../shared/designed';
   import type { MonitorFrame, PreviewStatus } from '../../shared/editor-api';
   import type { DocumentChange } from '../../shared/editor-ui';
-  import { apply, editorFlag, fitViewport, hitTest, hasStaticGeometry, inverse, selectionCorners, snapPoint, worldMatrix, type Point, type Zoom } from './canvas/geometry';
+  import { apply, editorFlag, fitViewport, hitTest, inverse, selectionCorners, snapPoint, worldMatrix, type Point, type Zoom } from './canvas/geometry';
+  import { evaluatedDocument, type CanvasPoint, type EvaluateTransforms } from './canvas/evaluation';
   import { changeProperty, translate } from './model/draft';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
-  interface Props { document: Document; selectedIds: string[]; frame?: MonitorFrame; preview?: PreviewStatus; previewFailed?: boolean; zoom: Zoom; safe: boolean; grid: boolean; referenceUrl?: string; onSelect(ids: string[]): void; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onRetry?(): void }
-  let { document: doc, selectedIds, frame, preview, previewFailed = false, zoom, safe, grid, referenceUrl, onSelect, onDocumentChange, onError, onRetry }: Props = $props();
+  interface Props { document: Document; selectedIds: string[]; data?: Data; scrubPoint?: CanvasPoint; evaluateTransforms?: EvaluateTransforms; frame?: MonitorFrame; preview?: PreviewStatus; previewFailed?: boolean; zoom: Zoom; safe: boolean; grid: boolean; referenceUrl?: string; onSelect(ids: string[]): void; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onRetry?(): void }
+  let { document: doc, selectedIds, data = {}, scrubPoint, evaluateTransforms: evaluateOverride, frame, preview, previewFailed = false, zoom, safe, grid, referenceUrl, onSelect, onDocumentChange, onError, onRetry }: Props = $props();
   let host: HTMLDivElement, width = $state(1), height = $state(1), surface: HTMLDivElement;
   const viewport = $derived(fitViewport(Math.max(1,width-32),Math.max(1,height-32),doc.raster.width,doc.raster.height,zoom));
   const selected = $derived(doc.elements.find(e => e.id === selectedIds[0]));
-  // TODO(M5-R): evaluated geometry metadata is absent from frozen MonitorFrame (STATUS.md).
-  // Do not pretend authoring transforms locate an animated/data-bound picture.
-  const staticGeometry = $derived(selected && hasStaticGeometry(doc, selected.id));
-  const corners = $derived(frame && selected && staticGeometry && !editorFlag(doc,selected.id,'hidden') ? selectionCorners(doc,selected.id) : []);
-  let gesture: { id: string; doc: Document; start: Point; transactionId: string; handle?: number } | undefined;
+  // TODO(M5-R): consume the shared pure evaluateTransforms export when integrated (STATUS.md).
+  // No second evaluator or substitute graphic renderer. Missing export means no guessed handles.
+  const modules = import.meta.glob<{evaluateTransforms:EvaluateTransforms}>('../../designed/evaluator.ts');
+  let runtimeEvaluator = $state.raw<EvaluateTransforms>();
+  const sample = $derived(frame ? {segmentId:frame.segmentId,timeMs:frame.timeMs} : scrubPoint ?? {segmentId:doc.segments[0]?.id??'',timeMs:0});
+  const geometry = $derived(evaluatedDocument(doc,data,sample,evaluateOverride??runtimeEvaluator));
+  const corners = $derived(geometry && selected && !editorFlag(doc,selected.id,'hidden') ? selectionCorners(geometry,selected.id) : []);
+  let gesture: { id: string; doc: Document; geometry: Document; expected:Transform; data: Data; sample: CanvasPoint; start: Point; transactionId: string; handle?: number } | undefined;
   const points = $derived(corners.length ? Array.from({length:8},(_,i) => i%2 === 0 ? corners[i/2] : { x: (corners[Math.floor(i/2)].x+corners[(Math.floor(i/2)+1)%4].x)/2, y: (corners[Math.floor(i/2)].y+corners[(Math.floor(i/2)+1)%4].y)/2 }) : []);
   onMount(() => {
+    let closed=false;const load=modules['../../designed/evaluator.ts'];if(!evaluateOverride&&load)void load().then(module=>{if(!closed&&typeof module.evaluateTransforms==='function')runtimeEvaluator=module.evaluateTransforms;}).catch(()=>{if(!closed)onError(N.requestFailed);});
     const resize = () => { width = host.clientWidth; height = host.clientHeight; }; resize();
-    const observer = new ResizeObserver(resize); observer.observe(host); return () => { observer.disconnect(); gesture = undefined; };
+    const observer = new ResizeObserver(resize); observer.observe(host); return () => { closed=true; observer.disconnect(); gesture = undefined; };
   });
   function point(ev: PointerEvent): Point { const r = surface.getBoundingClientRect(); return { x: (ev.clientX-r.left)/viewport.scale, y: (ev.clientY-r.top)/viewport.scale }; }
   function start(ev: PointerEvent, handle?: number) {
-    if (ev.button !== 0 || !frame) return;
-    const p = point(ev), e = handle === undefined ? hitTest(doc,p,candidate => hasStaticGeometry(doc,candidate.id)) : selected;
+    if (ev.button !== 0 || !geometry) return;
+    const p = point(ev), e = handle === undefined ? hitTest(geometry,p) : selected;
     onSelect(e ? [e.id] : []);
-    if (!e || editorFlag(doc,e.id,'locked') || !staticGeometry && e.id === selected?.id) return;
-    gesture = { id: e.id, doc: structuredClone(doc), start: p, transactionId: crypto.randomUUID(), handle };
+    if (!e || editorFlag(doc,e.id,'locked')) return;
+    gesture = { id: e.id, doc: structuredClone(doc), geometry: structuredClone(geometry), expected:{...doc.elements.find(n=>n.id===e.id)!.transform}, data, sample, start: p, transactionId: crypto.randomUUID(), handle };
     ev.preventDefault(); surface.setPointerCapture?.(ev.pointerId);
   }
   function move(ev: PointerEvent) {
-    if (!gesture || gesture.doc.id !== doc.id || gesture.id !== selected?.id) return;
-    const g = gesture, e = g.doc.elements.find(e => e.id === g.id)!;
+    if (!gesture) return;
+    const current=doc.elements.find(e=>e.id===gesture!.id),original=gesture.doc.elements.find(e=>e.id===gesture!.id);
+    if (gesture.doc.id !== doc.id || gesture.id !== selected?.id || !current || current.parentId!==original?.parentId || Object.keys(gesture.expected).some(k=>current.transform[k as keyof Transform]!==gesture!.expected[k as keyof Transform]) || !worldMatrix(doc,current.parentId).every((v,i)=>v===worldMatrix(gesture!.doc,current.parentId)[i]) || gesture.data !== data || gesture.sample.segmentId !== sample.segmentId || gesture.sample.timeMs !== sample.timeMs || editorFlag(doc,gesture.id,'locked') || editorFlag(doc,gesture.id,'hidden')) {gesture=undefined;return;}
+    const g = gesture, e = g.geometry.elements.find(e => e.id === g.id)!;
     try {
       let next: Document; const p = point(ev);
       if (g.handle === undefined) {
-        const origin = apply(worldMatrix(g.doc,e.id), {x:0,y:0});
+        const origin = apply(worldMatrix(g.geometry,e.id), {x:0,y:0});
         const target = snapPoint({x: origin.x+p.x-g.start.x, y:origin.y+p.y-g.start.y},doc.raster,{grid,safe,scale:viewport.scale});
-        next = translate(g.doc,g.id,target.x-origin.x,target.y-origin.y);
+        next = translate(g.geometry,g.id,target.x-origin.x,target.y-origin.y);
       } else {
-        const local = apply(inverse(worldMatrix(g.doc,g.id)),p), start = apply(inverse(worldMatrix(g.doc,g.id)),g.start), dx = local.x-start.x, dy = local.y-start.y;
+        const local = apply(inverse(worldMatrix(g.geometry,g.id)),p), start = apply(inverse(worldMatrix(g.geometry,g.id)),g.start), dx = local.x-start.x, dy = local.y-start.y;
         const west = [0,6,7].includes(g.handle), east = [2,3,4].includes(g.handle), north = [0,1,2].includes(g.handle), south = [4,5,6].includes(g.handle);
         const w = Math.max(0,e.transform.width+(east ? dx : west ? -dx : 0)), h = Math.max(0,e.transform.height+(south ? dy : north ? -dy : 0));
-        next = changeProperty(changeProperty(g.doc,g.id,'width',w),g.id,'height',h);
-        const before = apply(worldMatrix(g.doc,g.id), {x: west ? e.transform.width-w : 0,y:north ? e.transform.height-h : 0});
+        next = changeProperty(changeProperty(g.geometry,g.id,'width',w),g.id,'height',h);
+        const before = apply(worldMatrix(g.geometry,g.id), {x: west ? e.transform.width-w : 0,y:north ? e.transform.height-h : 0});
         const after = apply(worldMatrix(next,g.id),{x:0,y:0}); next = translate(next,g.id,before.x-after.x,before.y-after.y);
       }
-      onDocumentChange(next,{transactionId:g.transactionId,coalesce:true});
+      // Apply only the local gesture delta to authoring values. Evaluated bindings,
+      // tracks and masks are a projection, never serialized back into the draft.
+      const projected=next.elements.find(e=>e.id===g.id)!.transform,base=g.doc.elements.find(e=>e.id===g.id)!.transform;
+      let authored=doc;for(const key of ['x','y','width','height'] as const)authored=changeProperty(authored,g.id,key,base[key]+projected[key]-e.transform[key]);
+      g.expected={...authored.elements.find(e=>e.id===g.id)!.transform};
+      onDocumentChange(authored,{transactionId:g.transactionId,coalesce:true});
     } catch { onError(N.invalidValue); gesture = undefined; }
   }
   function end() { gesture = undefined; }
