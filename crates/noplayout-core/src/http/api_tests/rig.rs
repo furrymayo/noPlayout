@@ -162,6 +162,19 @@ impl HttpRig {
             .await
             .ok(),
         };
+        // Like the engine: Save is mounted whenever the editor and library exist (ADR 0159);
+        // without an editor renderer its capture refuses, so Save fails closed here too.
+        let saver = match (&editor, &library) {
+            (Some(editor), Some(library)) => Some(Arc::new(crate::editor::save::Saver::new(
+                editor.clone(),
+                library.clone(),
+                rig.dir.join("editor").join("staging"),
+                crate::editor::runtime::RuntimeArtifact::embedded(),
+                Arc::new(crate::editor::save::NoThumbnailer),
+                Arc::new(std::sync::OnceLock::new()),
+            ))),
+            _ => None,
+        };
         let (listener, listener_rx) = tokio::sync::watch::channel(ListenerStatus::Listening {
             port: 8686,
             scope: crate::settings::Scope::Anyone,
@@ -174,6 +187,7 @@ impl HttpRig {
             listener: Some(listener_rx),
             data: Some(rig.dir.clone()),
             editor,
+            saver,
             ..ApiState::default()
         });
         let _ = state.playout.set(rig.handle.clone());

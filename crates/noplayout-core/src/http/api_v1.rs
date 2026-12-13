@@ -105,7 +105,8 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
     match &state.editor {
         Some(editor) => v1
             .merge(super::editor::router(editor.clone()))
-            .merge(super::editor::impact_router().with_state(state)),
+            .merge(super::editor::impact_router().with_state(state.clone()))
+            .merge(super::editor::save_router(state.saver.is_some()).with_state(state)),
         None => v1,
     }
 }

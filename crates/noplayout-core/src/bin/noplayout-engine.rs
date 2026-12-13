@@ -322,13 +322,27 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         listener: Some(listener_status.clone()),
         data: Some(data.clone()),
         event_sockets: Arc::default(),
-        editor,
+        editor: editor.clone(),
+        // Save = publish (ADR 0146 §3–4, ADR 0159). Until the editor renderer role exists no
+        // thumbnail can be captured, so Save answers a plain refusal rather than publishing a
+        // placeholder; the route is still mounted so the UI sees the real reason.
+        saver: editor.map(|handle| {
+            Arc::new(noplayout_core::editor::save::Saver::new(
+                handle,
+                library.clone(),
+                data.join("editor").join("staging"),
+                noplayout_core::editor::runtime::RuntimeArtifact::embedded(),
+                Arc::new(noplayout_core::editor::save::NoThumbnailer),
+                playout_slot.clone(),
+            ))
+        }),
     });
     let app = http::router_with_settings(state.clone());
     let server_stop = Arc::new(Notify::new());
     // The private loopback origin serves the user routes behind the document's access token
     // (ADR 0125 §8); the policy follows the settings document once it is loaded.
     let private_policy = Arc::new(std::sync::RwLock::new(starting_private_policy()));
+    let saver = state.saver.clone();
     let internal_app = if harness {
         app.clone()
     } else {
@@ -400,6 +414,10 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // `/api/v1`, `/ograf/v1`, `/ws/events` and the RossTalk listener serve from here on
     // (ADR 0125, ADR 0127).
     let _ = playout_slot.set(playout.clone());
+    // Shows saved before an editor publication re-pin to it on open/TAKE (ADR 0146 §4).
+    if let Some(saver) = &saver {
+        saver.announce_publications().await;
+    }
     if !harness {
         match report.running.listener.as_ref() {
             Some(public) => {

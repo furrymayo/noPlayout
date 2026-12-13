@@ -65,6 +65,8 @@ pub struct ApiState {
     /// The single shared editor document actor (ADR 0155, mounted per ADR 0157); `None` disables
     /// every `/api/v1/editor/*` route (health-only servers, or an editor store that failed to open).
     pub editor: Option<crate::editor::EditorHandle>,
+    /// Save = publish (ADR 0146 §3–4, ADR 0159); `None` withholds the Save route.
+    pub saver: Option<Arc<crate::editor::save::Saver>>,
 }
 
 impl Default for ApiState {
@@ -87,6 +89,7 @@ impl Default for ApiState {
             data: None,
             event_sockets: Arc::default(),
             editor: None,
+            saver: None,
         }
     }
 }
@@ -104,6 +107,7 @@ impl std::fmt::Debug for ApiState {
             .field("settings", &self.settings.get().is_some())
             .field("data", &self.data)
             .field("editor", &self.editor.is_some())
+            .field("saver", &self.saver.is_some())
             .finish_non_exhaustive()
     }
 }

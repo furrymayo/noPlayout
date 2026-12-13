@@ -154,6 +154,9 @@ pub(super) enum Msg {
     OpenShow(Uuid, Reply<ShowInfo>),
     SaveAs(String, Reply<ShowInfo>),
     Document(Reply<Show>),
+    /// The editor published a new version of a Designed graphic (ADR 0146 §4): rundown items
+    /// on that stable graphic re-pin; the answer lists them. On-air instances are untouched.
+    GraphicPublished(Uuid, String, Reply<Vec<Uuid>>),
     PreviewRenumber(crate::show::Renumber, Reply<crate::show::RenumberPreview>),
     Edit(Edit, Reply<Change>),
     EditData(Uuid, String, Option<Value>, Reply<Change>),
@@ -348,6 +351,8 @@ pub(super) struct Actor {
     pending: BTreeMap<Uuid, BTreeSet<String>>,
     live: HashMap<Uuid, (BTreeSet<String>, Instant)>,
     graphics_cache: HashMap<String, Arc<ResolvedGraphic>>,
+    /// Newest editor publication per stable library graphic id (ADR 0146 §4, ADR 0159).
+    published: HashMap<Uuid, String>,
     validators: HashMap<(String, String), Arc<jsonschema::Validator>>,
     restore: Option<(RestoreOffer, Vec<RestoredInstance>)>,
     refused_show: Option<(String, String)>,
@@ -401,6 +406,7 @@ impl Actor {
             pending: BTreeMap::new(),
             live: HashMap::new(),
             graphics_cache: HashMap::new(),
+            published: HashMap::new(),
             validators: HashMap::new(),
             restore: None,
             refused_show: None,
@@ -905,6 +911,11 @@ impl Actor {
             Msg::Document(reply) => {
                 let _ = reply.send(Ok(self.show.document().clone()));
             }
+            Msg::GraphicPublished(graphic_id, version_hash, reply) => {
+                self.published.insert(graphic_id, version_hash);
+                let affected = self.apply_publications().await;
+                let _ = reply.send(Ok(affected));
+            }
             Msg::PreviewRenumber(spec, reply) => {
                 // Pure: the model plans without mutating (GAP-E4); a collision is the same
                 // Take ID conflict the edit would answer.
@@ -1377,6 +1388,75 @@ impl Actor {
         Ok(())
     }
 
+    // ---- editor publications (ADR 0146 §4, ADR 0159) ----
+
+    /// Re-pin `item` to the editor's newest publication of its graphic when the library has
+    /// it: a non-journalled change, persisted and announced through the ordinary `show`
+    /// event. On-air instances keep their pinned version; a stale preload is detected by the
+    /// TAKE's own version comparison and replaced before play.
+    fn resolve_publication(&mut self, item: RundownItem) -> RundownItem {
+        let Some(hash) = self.published.get(&item.graphic.id).cloned() else {
+            return item;
+        };
+        if item.graphic.version_hash == hash {
+            return item;
+        }
+        let graphic = GraphicRef {
+            id: item.graphic.id,
+            version_hash: hash.clone(),
+        };
+        if self.graphic(&graphic).is_err() {
+            tracing::warn!(graphic = %item.graphic.id, version = %hash, "published version is not in the library; item keeps its version");
+            return item;
+        }
+        let change = self.show.store_graphic_version(item.id, &hash);
+        if change.is_noop() {
+            return item;
+        }
+        self.mark_dirty();
+        let payload = self.show_event_payload(&change, false, false);
+        self.emit(EventKind::Show, payload);
+        self.item(item.id).unwrap_or(item)
+    }
+
+    /// Every rundown item on a graphic with a newer publication re-pins now (Save, show open);
+    /// a stale hidden preload on the item's own target is refreshed as a graphic change would
+    /// be (decision 9). Answers the re-pinned item ids.
+    async fn apply_publications(&mut self) -> Vec<Uuid> {
+        if self.published.is_empty() {
+            return vec![];
+        }
+        let candidates: Vec<RundownItem> = self
+            .show
+            .document()
+            .items
+            .iter()
+            .filter(|i| {
+                self.published
+                    .get(&i.graphic.id)
+                    .is_some_and(|h| *h != i.graphic.version_hash)
+            })
+            .map(|i| (**i).clone())
+            .collect();
+        let mut affected = vec![];
+        for item in candidates {
+            let before = item.graphic.version_hash.clone();
+            let item = self.resolve_publication(item);
+            if item.graphic.version_hash == before {
+                continue;
+            }
+            affected.push(item.id);
+            let cued_here = self
+                .cued
+                .values()
+                .any(|c| c.item == item.id && !c.overridden);
+            if cued_here && self.restore.is_none() {
+                let _ = self.cue(item, None).await;
+            }
+        }
+        affected
+    }
+
     fn graphic(&mut self, graphic: &GraphicRef) -> Result<Arc<ResolvedGraphic>, PlayoutError> {
         if let Some(g) = self.graphics_cache.get(&graphic.version_hash) {
             return Ok(g.clone());
@@ -1668,6 +1748,7 @@ impl Actor {
         target: Option<crate::show::Target>,
     ) -> Result<CueOutcome, PlayoutError> {
         self.ensure_no_restore()?;
+        let item = self.resolve_publication(item);
         let overridden = target.is_some();
         let (channel, layer) = match target {
             Some(t) => (t.channel_id, t.layer),
@@ -1817,6 +1898,7 @@ impl Actor {
     async fn take(&mut self, selector: Selector) -> Result<TakeOutcome, PlayoutError> {
         self.ensure_no_restore()?;
         let item = self.selector_item(selector)?;
+        let item = self.resolve_publication(item);
         let (channel, layer) = self.target_of(&item);
         self.channel_checks(&channel)?;
         Self::layer_checks(layer)?;
@@ -2804,6 +2886,8 @@ impl Actor {
         }
         let info = serde_json::to_value(self.show_info()).unwrap_or(Value::Null);
         self.emit(EventKind::Show, json!({"opened": info}));
+        // A show saved before an editor publication resolves it on open (ADR 0146 §4).
+        self.apply_publications().await;
         self.emit_variables();
         self.publish_health();
         Ok(())

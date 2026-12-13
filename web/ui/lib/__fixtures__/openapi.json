@@ -183,6 +183,7 @@
           "undo",
           "redo",
           "storedOnAir",
+          "versionResolved",
           "noop"
         ],
         "type": "string"

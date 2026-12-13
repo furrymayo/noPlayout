@@ -30,6 +30,7 @@ pub mod wording {
     pub const DURABILITY: &str =
         "The change was saved, but storage hasn't confirmed it. Reload this graphic.";
     pub const UNAVAILABLE: &str = "The editor isn't available. Try again.";
+    pub const REJECTED: &str = "This graphic can't be published yet.";
 }
 fn problem(error: EditorError) -> ApiProblem {
     match error {
@@ -172,6 +173,59 @@ async fn delete(
         .await
         .map_err(problem)?;
     Ok(Json(Deleted { id }))
+}
+
+/// Save = publish (ADR 0146 §3–4, ADR 0159): `PUT /documents/{id}` with `If-Match`. Mounted
+/// only when the engine built a [`crate::editor::save::Saver`] (library + editor store).
+pub fn save_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
+    if !available {
+        return OpenApiRouter::new();
+    }
+    OpenApiRouter::new()
+        .routes(routes!(save))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(axum::middleware::from_fn(buffer))
+}
+fn save_problem(error: crate::editor::save::SaveError) -> ApiProblem {
+    use crate::editor::save::SaveError;
+    match error {
+        SaveError::Editor(e) => problem(e),
+        SaveError::Rejected { checklist, issues } => ApiProblem::invalid(wording::REJECTED)
+            .with_extra("kind", json!("rejected"))
+            .with_extra("checklist", json!(checklist))
+            .with_extra("issues", json!(issues)),
+        SaveError::Publish(technical) => {
+            tracing::warn!(error = %technical, "save: library refused the built package");
+            ApiProblem::new(StatusCode::INTERNAL_SERVER_ERROR, wording::STORAGE)
+                .with_extra("kind", json!("storage"))
+        }
+    }
+}
+#[utoipa::path(put, path = "/api/v1/editor/documents/{id}", tag = "editor", params(("id" = String, Path, description = "Portable document id"), ("If-Match" = String, Header, description = "Quoted decimal base revision")), request_body(content = Object, description = "The whole Document candidate"), responses((status = 200, description = "Saved and published DocumentResource (revision base+1), ETag header", body = Object), (status = 428, body = ApiProblem), (status = 409, body = ApiProblem), (status = 422, description = "Invalid document, or rejected with checklist + issues", body = ApiProblem), (status = 404, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn save(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, ApiProblem> {
+    let saver = state
+        .saver
+        .clone()
+        .ok_or_else(|| problem(EditorError::Unavailable))?;
+    let revision = revision(&headers)?;
+    let candidate: crate::designed::Document = parse(bytes).await?;
+    let saved = saver
+        .save(id, revision, candidate)
+        .await
+        .map_err(save_problem)?;
+    tracing::info!(
+        document = %saved.resource.id,
+        revision = saved.resource.revision,
+        package = %saved.package_hash,
+        repinned = saved.repinned_items.len(),
+        "document saved and published"
+    );
+    Ok(resource(StatusCode::OK, saved.resource))
 }
 
 /// The read-only link-impact route (UI.md §3.6, ADR 0157). It needs the open show and the

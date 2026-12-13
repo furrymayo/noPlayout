@@ -229,6 +229,38 @@ impl Store {
         doc.name = name;
         self.create(doc)
     }
+    /// The Save commit point (ADR 0146 §3, ADR 0159): the package is already an immutable,
+    /// synced library version; this one atomic record write makes `document` revision
+    /// `base + 1` the saved base and binds it to `package_hash`. A moved revision is a
+    /// conflict (the published version stays an unused immutable blob).
+    fn commit(
+        &mut self,
+        id: String,
+        base: u64,
+        document: Document,
+        package_hash: String,
+    ) -> Result<DocumentResource> {
+        let old = self.at_revision(&id, base)?;
+        if document.id != id || document.validate().is_err() || !is_key(&package_hash) {
+            return Err(EditorError::Invalid);
+        }
+        let revision = base + 1;
+        let next = Record {
+            format_version: 1,
+            resource: DocumentResource {
+                id: id.clone(),
+                document,
+                revision,
+            },
+            publication: Some(Publication {
+                document_id: id,
+                document_revision: revision,
+                package_hash,
+            }),
+            deleted: false,
+        };
+        self.write(next, Some(&old))
+    }
     fn delete(&mut self, id: String, revision: u64) -> Result<()> {
         let old = self.at_revision(&id, revision)?;
         // TODO(M5-E): saved deletion must query playout's rundown/on-air usage through its
@@ -282,6 +314,13 @@ enum Command {
         oneshot::Sender<Result<DocumentResource>>,
     ),
     Delete(String, u64, oneshot::Sender<Result<()>>),
+    Commit(
+        String,
+        u64,
+        Box<Document>,
+        String,
+        oneshot::Sender<Result<DocumentResource>>,
+    ),
     Publications(oneshot::Sender<Result<Vec<Publication>>>),
     Close(oneshot::Sender<()>),
 }
@@ -316,6 +355,9 @@ impl EditorHandle {
                         }
                         Command::Delete(id, revision, reply) => {
                             let _ = reply.send(store.delete(id, revision));
+                        }
+                        Command::Commit(id, base, document, hash, reply) => {
+                            let _ = reply.send(store.commit(id, base, *document, hash));
                         }
                         Command::Publications(reply) => {
                             let _ = reply.send(store.publications());
@@ -362,6 +404,17 @@ impl EditorHandle {
     }
     pub async fn delete(&self, id: String, revision: u64) -> Result<()> {
         self.request(|r| Command::Delete(id, revision, r)).await
+    }
+    /// Save's commit point: see [`Store::commit`]. Callers publish the package first.
+    pub async fn commit(
+        &self,
+        id: String,
+        base: u64,
+        document: Document,
+        package_hash: String,
+    ) -> Result<DocumentResource> {
+        self.request(|r| Command::Commit(id, base, Box::new(document), package_hash, r))
+            .await
     }
     pub async fn publications(&self) -> Result<Vec<Publication>> {
         self.request(Command::Publications).await

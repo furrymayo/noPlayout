@@ -49,7 +49,10 @@ ADR 0155 left the editor document routes unmounted in the engine binary.
    `api_v1::router` merges the ADR 0155 document router and this route when the handle exists;
    both ride the existing user gate, body buffering and the one OpenAPI document. The HTTP test
    rig does the same, so the committed OpenAPI fixture (and the UI route guard) now carries the
-   editor paths.
+   editor paths. The OpenAPI document therefore varies with editor availability (a health-only
+   server or a store that failed to open advertises no `/editor/*` paths), exactly as it already
+   varies with the library; franky accepted this (round 2, Q2 (a)). Clients key off the paths
+   they find, not off a fixed list.
 
 ## Verification and rollback
 
