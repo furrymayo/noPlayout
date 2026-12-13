@@ -297,6 +297,9 @@ pub struct Shared {
     pub launch: Mutex<Option<(u64, String)>>,
     pub closed: AtomicBool,
     pub wake: Sender<Wake>,
+    /// `NOPLAYOUT_RENDERER_DIAG` (ADR 0178): the program page is told to start its diagnostics
+    /// after each main-frame load. Off: no script beyond the launch hand-off runs.
+    pub diag: bool,
 }
 
 /// The browser process's CEF with at most one program browser.
@@ -308,7 +311,7 @@ pub struct Cef {
 }
 
 impl Cef {
-    pub fn start(cache_dir: &Path, wake: Sender<Wake>) -> Result<Self, String> {
+    pub fn start(cache_dir: &Path, wake: Sender<Wake>, diag: bool) -> Result<Self, String> {
         #[cfg(target_os = "macos")]
         let loader = load_framework(false)?;
 
@@ -369,6 +372,7 @@ impl Cef {
                 launch: Mutex::new(None),
                 closed: AtomicBool::new(false),
                 wake,
+                diag,
             }),
             browser: None,
             #[cfg(target_os = "macos")]
@@ -695,6 +699,17 @@ wrap_load_handler! {
                     "window.noplayoutLaunch && window.noplayoutLaunch({{inc:{inc},token:\"{token}\"}})"
                 );
                 frame.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
+            }
+            // ADR 0178: diagnostics on the program page only (the preview has its own load
+            // handler and is never asked), and only with the knob on. Idempotent on the page.
+            if self.shared.diag {
+                frame.execute_java_script(
+                    Some(&CefString::from(
+                        "window.noplayoutDiag && window.noplayoutDiag()",
+                    )),
+                    None,
+                    0,
+                );
             }
             let _ = self.shared.wake.send(Wake::Event(Event::PageLoaded {
                 http_status: http_status_code,

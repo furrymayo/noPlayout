@@ -526,6 +526,141 @@ fn utc_ms() -> u128 {
         .unwrap_or(0)
 }
 
+/// `NOPLAYOUT_RENDERER_DIAG` (ADR 0178): on when set and not `0`. Read once at start.
+fn diag_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() != "0")
+}
+
+/// Where the diagnostics lines go (ADR 0178): this renderer's stderr (the engine's, so the
+/// kit's `app.log`), one `write_all` per line like the `stats:` line, each line prefixed
+/// `noplayout-renderer: diag ch <channel> slot <slot> <active|standby>: ` so
+/// `scripts/k2g-attribute.py` can tell the renderers apart.
+struct DiagLog {
+    channel: String,
+    slot: String,
+}
+
+impl DiagLog {
+    fn line(&self, active: bool, body: &str) -> String {
+        format!(
+            "noplayout-renderer: diag ch {} slot {} {}: {body}\n",
+            self.channel,
+            self.slot,
+            if active { "active" } else { "standby" }
+        )
+    }
+
+    fn write(&self, active: bool, body: &str) {
+        let line = self.line(active, body);
+        let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), line.as_bytes());
+    }
+}
+
+/// `<ms> ms ago` for the diag lines, or `none` before the first paint (`last_paint_ns` is 0
+/// then, and "since boot" would be nonsense).
+fn ago(now_ns: u64, last_paint_ns: u64) -> String {
+    if last_paint_ns == 0 {
+        "none".to_owned()
+    } else {
+        format!(
+            "{} ms ago",
+            now_ns.saturating_sub(last_paint_ns) / 1_000_000
+        )
+    }
+}
+
+/// A main-loop iteration that held the UI thread this long gets a diag line (ADR 0178); the
+/// existing [`UI_BUSY_LOG`] line is unchanged and takes over from there.
+const DIAG_BUSY_LOG: Duration = Duration::from_millis(50);
+
+/// Probe accounting for the diagnostics knob (ADR 0178), beside the probe itself (which it
+/// never changes): when the probe fires, a record opens unless one is already open (the oldest
+/// is kept); the first paint after it answers it, and its latency is `last_paint − probe`.
+/// `probe-paints` per second are the answered records; `content-paints` are the rest.
+#[derive(Default, Debug)]
+struct ProbeDiag {
+    open: Option<OpenProbe>,
+    probes: u64,
+    probe_paints: u64,
+    probe_paint_max_ns: u64,
+}
+
+#[derive(Debug)]
+struct OpenProbe {
+    seq: u64,
+    probe_ns: u64,
+    probe_utc_ms: u128,
+    paints: u64,
+    warned: bool,
+}
+
+/// What one loop iteration's probe check wants said.
+#[derive(Debug, PartialEq, Eq)]
+enum ProbeNote {
+    /// Answered after at least [`ProbeDiag::ANSWER_LOG_NS`].
+    Answered {
+        seq: u64,
+        latency_ns: u64,
+        probe_utc_ms: u128,
+    },
+    /// Open for [`ProbeDiag::UNANSWERED_NS`] (said once per record; before the 250 ms K2g).
+    Unanswered { seq: u64, open_ns: u64 },
+}
+
+impl ProbeDiag {
+    const ANSWER_LOG_NS: u64 = 50_000_000;
+    const UNANSWERED_NS: u64 = 150_000_000;
+
+    /// The probe fired (`seq` from the ring, 0 without one) with `paints` painted so far.
+    fn probe(&mut self, seq: u64, now_ns: u64, utc_ms: u128, paints: u64) {
+        self.probes += 1;
+        if self.open.is_none() {
+            self.open = Some(OpenProbe {
+                seq,
+                probe_ns: now_ns,
+                probe_utc_ms: utc_ms,
+                paints,
+                warned: false,
+            });
+        }
+    }
+
+    /// Once per loop iteration.
+    fn tick(&mut self, now_ns: u64, paints: u64, last_paint_ns: u64) -> Option<ProbeNote> {
+        let open = self.open.as_mut()?;
+        if paints > open.paints {
+            let latency_ns = last_paint_ns.saturating_sub(open.probe_ns);
+            self.probe_paints += 1;
+            self.probe_paint_max_ns = self.probe_paint_max_ns.max(latency_ns);
+            let note = (latency_ns >= Self::ANSWER_LOG_NS).then_some(ProbeNote::Answered {
+                seq: open.seq,
+                latency_ns,
+                probe_utc_ms: open.probe_utc_ms,
+            });
+            self.open = None;
+            return note;
+        }
+        let open_ns = now_ns.saturating_sub(open.probe_ns);
+        if !open.warned && open_ns >= Self::UNANSWERED_NS {
+            open.warned = true;
+            return Some(ProbeNote::Unanswered {
+                seq: open.seq,
+                open_ns,
+            });
+        }
+        None
+    }
+
+    /// `(probes, probe-paints, probe-paint-max ns)` since the last call.
+    fn take_second(&mut self) -> (u64, u64, u64) {
+        (
+            std::mem::take(&mut self.probes),
+            std::mem::take(&mut self.probe_paints),
+            std::mem::take(&mut self.probe_paint_max_ns),
+        )
+    }
+}
+
 /// Mode A begin-frame thread (PLAN §2.4, §5.2): deadlines `T_k − lead` from the output epoch,
 /// every slot while active, every 6th while standby. Runs under the timing-thread policy
 /// variant (ADR 0087; `qos` by default).
@@ -616,7 +751,13 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut tx = &*stream;
 
     let (wake_tx, wake) = mpsc::channel::<Wake>();
-    let mut cef = cef_host::Cef::start(&opts.cache_dir, wake_tx.clone())?;
+    // ADR 0178: diagnostics only; every code path it adds is behind this flag.
+    let diag_on = diag_from(std::env::var("NOPLAYOUT_RENDERER_DIAG").ok().as_deref());
+    eprintln!(
+        "noplayout-renderer: diag (NOPLAYOUT_RENDERER_DIAG) {}",
+        if diag_on { "on" } else { "off" }
+    );
+    let mut cef = cef_host::Cef::start(&opts.cache_dir, wake_tx.clone(), diag_on)?;
     let (cef_version, chromium_version) = split_cef_version(cef_host::CEF_VERSION_FULL);
     let hello = Up::Hello(Hello::Renderer(RendererHello {
         proto: proto::PROTO_VERSION,
@@ -755,6 +896,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut pump_max_this_second = Duration::ZERO;
     // When the pump now pending was first deferred by the guard (None: never deferred).
     let mut deferred_since: Option<Instant> = None;
+    // ADR 0178 (diag on): the page's console lines forwarded to stderr, probe accounting, the
+    // 1 Hz `second` line (its own deltas: the `stats:` counters are never reset here).
+    let diag = diag_on.then(|| DiagLog {
+        channel: opts.channel.clone(),
+        slot: opts.slot.clone(),
+    });
+    let mut probe_diag = ProbeDiag::default();
+    let mut diag_last_second = Instant::now();
+    let mut diag_paints_prev = 0u64;
+    let mut diag_issued_prev = 0u64;
     let send = |tx: &mut &interprocess::local_socket::Stream, up: &Up| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
@@ -812,6 +963,19 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     }
                     Event::PreviewLoaded { http_status } => {
                         eprintln!("noplayout-renderer: preview page loaded ({http_status})");
+                    }
+                    Event::Console { text, .. } => {
+                        // ADR 0178: the page's diag lines land in this process's stderr with a
+                        // receipt stamp (the page's own `@` stamp is its start; receipt is late
+                        // during a stall). The event still goes to the engine unchanged below.
+                        if let Some(d) = &diag
+                            && let Some(rest) = text.strip_prefix("noplayout-diag ")
+                        {
+                            d.write(
+                                active.load(Ordering::Relaxed),
+                                &format!("{rest} recv@{}", utc_ms()),
+                            );
+                        }
                     }
                     _ => {}
                 }
@@ -955,6 +1119,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         let handled = t_iter.elapsed();
         last_handled = handled;
+        // ADR 0178: how long this iteration's pump took, for the diag busy line (0: no pump).
+        let mut pumped = Duration::ZERO;
         if Instant::now() >= next_pump.at {
             // A pump can hold this thread ~10 ms; not with a begin-frame due inside the guard.
             // The guard yields to the external-pump contract: a pump is never deferred past
@@ -985,6 +1151,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 cef.pump();
                 last_pump = Instant::now();
                 last_pump_took = last_pump - t_pump;
+                pumped = last_pump_took;
                 pump_max_this_second = pump_max_this_second.max(last_pump_took);
                 let ran = next_pump;
                 next_pump =
@@ -1100,6 +1267,14 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 if let Some(s) = seq {
                     last_probe_seq = s;
                 }
+                if diag.is_some() {
+                    probe_diag.probe(
+                        seq.unwrap_or(0),
+                        now,
+                        utc_ms(),
+                        cef.shared.paints.load(Ordering::Relaxed),
+                    );
+                }
                 // A paint gap over 1 s is a K2g in progress or a fault: say what the probe saw
                 // once a gap, for a K2g that does not fire (CI linux).
                 if last != 0
@@ -1123,8 +1298,75 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 );
             }
         }
+        // ADR 0178 (diag on): probe answers/unanswered records and the 1 Hz `second` line.
+        if let Some(d) = &diag
+            && cef.has_program()
+        {
+            let is_active = active.load(Ordering::Relaxed);
+            let now = clock::mono_ns();
+            let paints = cef.shared.paints.load(Ordering::Relaxed);
+            let last_paint = cef.shared.last_paint_ns.load(Ordering::Relaxed);
+            match probe_diag.tick(now, paints, last_paint) {
+                Some(ProbeNote::Answered {
+                    seq,
+                    latency_ns,
+                    probe_utc_ms,
+                }) => d.write(
+                    is_active,
+                    &format!(
+                        "probe {seq} answered +{} ms (probe @{probe_utc_ms})",
+                        latency_ns / 1_000_000
+                    ),
+                ),
+                Some(ProbeNote::Unanswered { seq, open_ns }) => d.write(
+                    is_active,
+                    &format!(
+                        "probe {seq} unanswered for {} ms, last paint {} @{}",
+                        open_ns / 1_000_000,
+                        ago(now, last_paint),
+                        utc_ms()
+                    ),
+                ),
+                None => {}
+            }
+            if diag_last_second.elapsed() >= Duration::from_secs(1) {
+                diag_last_second = Instant::now();
+                let issued = due.issued.load(Ordering::Relaxed);
+                let (probes, probe_paints, probe_paint_max_ns) = probe_diag.take_second();
+                let paints_delta = paints.saturating_sub(diag_paints_prev);
+                d.write(
+                    is_active,
+                    &format!(
+                        "second paints {paints_delta} probes {probes} probe-paints {probe_paints} \
+                         content-paints {} probe-paint-max {} begin-frames {} last-paint {} @{}",
+                        paints_delta.saturating_sub(probe_paints),
+                        probe_paint_max_ns / 1_000_000,
+                        issued.saturating_sub(diag_issued_prev),
+                        ago(now, last_paint),
+                        utc_ms()
+                    ),
+                );
+                diag_paints_prev = paints;
+                diag_issued_prev = issued;
+            }
+        }
         // K4 reads this thread's latency: name what held it for 200 ms or more (CI diagnosis).
         let total = t_iter.elapsed();
+        if let Some(d) = &diag
+            && total >= DIAG_BUSY_LOG
+            && total < UI_BUSY_LOG
+        {
+            d.write(
+                active.load(Ordering::Relaxed),
+                &format!(
+                    "ui-thread busy {} ms ({what}: {} ms; pump {} us) @{}",
+                    total.as_millis(),
+                    handled.as_millis(),
+                    pumped.as_micros(),
+                    utc_ms()
+                ),
+            );
+        }
         if total >= UI_BUSY_LOG {
             eprintln!(
                 "noplayout-renderer: UI thread busy {} ms ({what}: {} ms; CEF work and probe: {} ms)",
@@ -1250,6 +1492,86 @@ mod tests {
             spin_hint_detail(Some((-1, t0)), t0 + Duration::from_micros(80)),
             " (hint -1 ms, started +80 us after asked+0 ms)"
         );
+    }
+
+    /// ADR 0178: the knob is on when set and not `0`.
+    #[test]
+    fn diag_knob_is_on_when_set_and_not_zero() {
+        assert!(!diag_from(None));
+        assert!(!diag_from(Some("0")));
+        assert!(!diag_from(Some(" 0 ")));
+        assert!(diag_from(Some("1")));
+        assert!(diag_from(Some("")));
+        assert!(diag_from(Some("yes")));
+    }
+
+    /// ADR 0178: a diag line names the renderer and its role, one line, newline-terminated.
+    #[test]
+    fn diag_log_line_names_channel_slot_and_role() {
+        let d = DiagLog {
+            channel: "2".into(),
+            slot: "b".into(),
+        };
+        assert_eq!(
+            d.line(true, "second paints 12 probes 0"),
+            "noplayout-renderer: diag ch 2 slot b active: second paints 12 probes 0\n"
+        );
+        assert_eq!(
+            d.line(false, "x"),
+            "noplayout-renderer: diag ch 2 slot b standby: x\n"
+        );
+    }
+
+    /// ADR 0178: one open record at a time (the oldest), answered by the first paint after it;
+    /// a fast answer is counted but not said, a slow one is said with its latency, and an open
+    /// record is reported unanswered once at 150 ms (before the 250 ms K2g).
+    #[test]
+    fn probe_diag_opens_one_record_answers_it_and_warns_once() {
+        const MS: u64 = 1_000_000;
+        let mut p = ProbeDiag::default();
+        assert_eq!(p.tick(5 * MS, 3, 4 * MS), None, "nothing open");
+        // Probe at 100 ms with 3 paints; a paint at 120 ms answers it in 20 ms: counted, not said.
+        p.probe(7, 100 * MS, 1_000, 3);
+        assert_eq!(p.tick(110 * MS, 3, 0), None);
+        assert_eq!(p.tick(121 * MS, 4, 120 * MS), None);
+        assert!(p.open.is_none());
+        // A slow answer: probe at 200 ms, paint at 260 ms → said with +60 ms and the probe stamp.
+        p.probe(8, 200 * MS, 2_000, 4);
+        // A second probe while one is open keeps the oldest record (and counts the probe).
+        p.probe(9, 300 * MS, 3_000, 4);
+        assert_eq!(p.open.as_ref().map(|o| o.seq), Some(8));
+        assert_eq!(
+            p.tick(261 * MS, 5, 260 * MS),
+            Some(ProbeNote::Answered {
+                seq: 8,
+                latency_ns: 60 * MS,
+                probe_utc_ms: 2_000
+            })
+        );
+        assert_eq!(p.take_second(), (3, 2, 60 * MS));
+        assert_eq!(p.take_second(), (0, 0, 0), "deltas");
+        // Unanswered: open at 400 ms, nothing by 550 ms → one warning, none after, then answered.
+        p.probe(10, 400 * MS, 4_000, 5);
+        assert_eq!(p.tick(540 * MS, 5, 390 * MS), None);
+        assert_eq!(
+            p.tick(551 * MS, 5, 390 * MS),
+            Some(ProbeNote::Unanswered {
+                seq: 10,
+                open_ns: 151 * MS
+            })
+        );
+        assert_eq!(ago(551 * MS, 390 * MS), "161 ms ago");
+        assert_eq!(ago(551 * MS, 0), "none", "no paint yet");
+        assert_eq!(p.tick(600 * MS, 5, 390 * MS), None, "said once");
+        assert_eq!(
+            p.tick(701 * MS, 6, 700 * MS),
+            Some(ProbeNote::Answered {
+                seq: 10,
+                latency_ns: 300 * MS,
+                probe_utc_ms: 4_000
+            })
+        );
+        assert_eq!(p.take_second(), (1, 1, 300 * MS));
     }
 
     #[test]

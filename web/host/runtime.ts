@@ -1,5 +1,6 @@
 import type { GraphicsAPI } from 'ograf';
 import { ServerClock } from './clock';
+import type { LoadDiag } from './diag';
 import type { Presentation } from './loader';
 import type { Action, HostDown, HostUp, LoadParams, Method, Params, Snapshot, SnapshotLayer, Timestamp } from './protocol';
 
@@ -20,6 +21,8 @@ export interface RuntimeAdapters {
    * none of its results; it stays a mirror and nothing commits. Default `program`.
    */
   presentation?: Presentation;
+  /** Load diagnostics (ADR 0178): absent by default, attached only when the renderer asks. */
+  diag?: LoadDiag;
 }
 interface Outcome { statusCode: number; statusMessage?: string; currentStep?: number; payload?: unknown }
 interface Instance {
@@ -172,15 +175,20 @@ export class HostRuntime {
       localPlayed: false,
     };
     this.instances.set(id, i);
+    const diag = this.adapters.diag;
     i.ready = this.bounded(i, async () => {
+      diag?.loadStart(p, { inst: id, gen: generation, layer: p.layer, cued: !!p.cued, replay });
       const created = await this.adapters.create(p);
       i.created = created;
       if (!i.alive || i.loadFailed) { created.surface.remove(); return failure(410, 'Instance disposed'); }
+      diag?.begin(p, 'graphic-load', performance.now());
       const value = await created.graphic.load({ data: structuredClone(i.data), renderType: 'realtime', renderCharacteristics: p.renderCharacteristics,
         v_noplayout: { ts, replay, serverNow: this.serverNow } });
+      diag?.end(p, 'graphic-load', performance.now());
       if (i.loadFailed) void this.invoke(i, 'dispose', {});
       return value;
     }, 10000).then((outcome) => {
+      diag?.loadEnd(p, outcome.statusCode);
       if (!ok(outcome)) { i.loadFailed = true; i.created?.surface.remove(); }
       else if (i.cued && i.alive && this.adapters.presentation === 'preview') {
         // Preview only (ADR 0124 §2): show the cued item at its first step. Local, never a

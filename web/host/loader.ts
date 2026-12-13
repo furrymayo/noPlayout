@@ -1,4 +1,5 @@
 import type { GraphicsManifest } from 'ograf';
+import type { LoadDiag, LoadPhase } from './diag';
 import type { LoadParams } from './protocol';
 import type { CreatedGraphic, Graphic } from './runtime';
 
@@ -19,7 +20,7 @@ const PREVIEW_CUE_Z = 1000;
  * page never produces). `opacity: 0` keeps a graphic's own `visibility: visible` from showing.
  */
 const offPreview = (slot: HTMLElement) => Object.assign(slot.style, { visibility: 'hidden', opacity: '0' });
-interface LoaderAdapters {
+export interface LoaderAdapters {
   document: Pick<Document, 'createElement'>;
   registry: Pick<CustomElementRegistry, 'define' | 'get'>;
   stage: HTMLElement;
@@ -27,10 +28,18 @@ interface LoaderAdapters {
   presentation?: Presentation;
   fetchManifest(url: string): Promise<unknown>;
   importModule(url: string): Promise<{ default: CustomElementConstructor }>;
+  /** Load-phase diagnostics (ADR 0178); absent (the default) means no hook runs at all. */
+  diag?: LoadDiag;
 }
 const registrations = new WeakMap<object, WeakMap<CustomElementConstructor, string>>();
 let nextTag = 0;
 const absolute = (element: HTMLElement) => Object.assign(element.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
+/** Run one load phase, timing it for the diag when there is one; without a diag it is just `work()`. */
+async function timed<T>(d: LoadDiag | undefined, p: LoadParams, phase: LoadPhase, work: () => Promise<T>): Promise<T> {
+  if (!d) return work();
+  d.begin(p, phase, performance.now());
+  try { return await work(); } finally { d.end(p, phase, performance.now()); }
+}
 
 /** Loads packaged ES modules natively: neither main nor its relative imports are bundled. */
 export class GraphicLoader {
@@ -38,21 +47,27 @@ export class GraphicLoader {
   constructor(private readonly adapters: LoaderAdapters) {}
   async create(params: LoadParams): Promise<CreatedGraphic> {
     const a = this.adapters;
+    const d = a.diag;
     const url = new URL(params.graphicUrl, a.baseUrl);
-    const raw = await a.fetchManifest(url.href);
+    const raw = await timed(d, params, 'manifest', () => a.fetchManifest(url.href));
     if (!raw || typeof raw !== 'object') throw new Error('Invalid OGraf manifest');
     const manifest = raw as GraphicsManifest;
     if (typeof manifest.main !== 'string' || !manifest.main || manifest.supportsRealTime !== true)
       throw new Error('OGraf manifest must declare a main module and realtime support');
-    const module = await a.importModule(new URL(manifest.main, url).href);
+    const mainUrl = new URL(manifest.main, url).href;
+    d?.module(params, typeof manifest.id === 'string' && manifest.id ? manifest.id : manifest.main.split('/').pop() ?? manifest.main, mainUrl);
+    const module = await timed(d, params, 'import', () => a.importModule(mainUrl));
     if (typeof module.default !== 'function') throw new Error('OGraf main must default-export a custom element class');
     let constructors = registrations.get(a.registry);
     if (!constructors) { constructors = new WeakMap(); registrations.set(a.registry, constructors); }
     let tag = constructors.get(module.default);
     if (!tag) {
       do { tag = `noplayout-graphic-${++nextTag}`; } while (a.registry.get(tag));
+      d?.begin(params, 'define', performance.now());
       a.registry.define(tag, module.default); constructors.set(module.default, tag);
+      d?.end(params, 'define', performance.now());
     }
+    d?.begin(params, 'create', performance.now());
     const graphic = a.document.createElement(tag);
     for (const method of ['load', 'dispose', 'playAction', 'stopAction', 'updateAction', 'customAction'])
       if (typeof (graphic as unknown as Record<string, unknown>)[method] !== 'function') throw new Error('Missing OGraf method');
@@ -80,6 +95,7 @@ export class GraphicLoader {
       if (preview) offPreview(slot);
       layer.appendChild(slot);
     }
+    d?.end(params, 'create', performance.now());
     return {
       graphic: graphic as unknown as Graphic,
       manifest: manifest as CreatedGraphic['manifest'],
@@ -95,13 +111,18 @@ export class GraphicLoader {
   }
 }
 
-export function browserLoader(stage: HTMLElement, presentation: Presentation = 'program'): GraphicLoader {
-  return new GraphicLoader({ document, registry: customElements, stage, baseUrl: document.baseURI, presentation,
+/** The real browser's adapters; `diag` is attached later by `window.noplayoutDiag` (ADR 0178). */
+export function browserAdapters(stage: HTMLElement, presentation: Presentation = 'program'): LoaderAdapters {
+  return { document, registry: customElements, stage, baseUrl: document.baseURI, presentation,
     async fetchManifest(url) {
       const response = await fetch(url);
       if (!response.ok) throw new Error('Graphic manifest request failed');
       return response.json();
     },
     importModule: (url) => import(/* @vite-ignore */ url),
-  });
+  };
+}
+
+export function browserLoader(stage: HTMLElement, presentation: Presentation = 'program'): GraphicLoader {
+  return new GraphicLoader(browserAdapters(stage, presentation));
 }

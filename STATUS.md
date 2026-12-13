@@ -62,7 +62,9 @@ the on-air renderer can block painting for > 250 ms; K2g recovery restores the p
 (Lineups on Main 2/2 with previews on; the Timeout cue on Video Board once with previews off;
 0 in the final m1-502 pair). Output pacing was unaffected. Next: diagnostics-only follow-up
 t_68d562d2 (per-load timing, renderer tasks > 50 ms), 3 API repeats, then Caleb chooses B/C/D;
-no threshold change. Downgrading
+no threshold change. The diagnostics are behind `NOPLAYOUT_RENDERER_DIAG` (ADR 0178): the kit's
+`RUN-SHOW-API-DIAG.command` runs the API show three times with it on and
+`scripts/k2g-attribute.py` reads the results. Downgrading
 below **6bb4918** after a format change drops crash-restore; keep the journal. Known
 free-port flake sources remain in sibling RossTalk listener/settings tests and the
 `settings/listener_tests.rs` / `channels_settings_tests.rs` helpers (I5 review finding 4).

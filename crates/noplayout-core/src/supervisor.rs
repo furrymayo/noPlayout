@@ -966,7 +966,12 @@ impl Supervisor {
                         );
                         return;
                     }
-                    tracing::error!(inc, probe_seq, "K2g: paints stopped reaching the ring");
+                    tracing::error!(
+                        inc,
+                        probe_seq,
+                        channel = %self.env.channel,
+                        "K2g: paints stopped reaching the ring"
+                    );
                     self.stall_inc = Some(inc);
                     self.fail(Failure::K2g).await;
                 }
