@@ -104,3 +104,24 @@ explicit List index converts to an ordinary binding and clears the corresponding
 reference; value List/unbind also removes valueUnit. Invalid selectors do not mutate the
 input. Existing referenced-field retyping still refuses incompatible references rather
 than inventing a List index; Rust remains authoritative for a data Source with no value.
+
+## Published link-impact response adapter (round 2)
+
+E's dec20b5 Rust types and regenerated OpenAPI publish POST documents/{id}/link-impact
+with strict {draft}. The U2-local createLinkImpactService consumes real Fetch Responses
+through an injected existing engine transport; U1 retains origin/session/auth ownership.
+It preserves nullable variable facts, saved labels, showId, format and resolves, and maps
+only E's break codes to W1–W7. Already-unresolved saved links remain listed, never counted
+as new breaks, including a defensive check against an inconsistent breaks array.
+
+The adapter bounds raw response bytes to 4 MiB and each list to 16384 uses, validates wire
+types/identities and accepts current-value details up to the existing 65536-character text
+domain without truncation. Oversize/malformed responses fail closed instead of authorizing
+Save with missing warnings. Cancellation aborts transport/body consumption, retires its
+listeners, and cannot become an empty success. HTTP editor problems retain their envelope;
+diagnostics log only operation/status. Missing-variable display is explicitly provisional
+wording for Usopp. No new HTTP listener, route/auth policy or frozen contract is introduced.
+
+Source-derived Rust-wire body fixtures and negative controls exercise this boundary.
+They are not represented as recordings of a running E service; recorded-body replay and
+U1's actual configured transport remain separate integration checks.

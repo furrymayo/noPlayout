@@ -19,9 +19,16 @@ Panels return unsaved transactions; no panel publishes or contacts a Program cha
   parent reactivity, refreshes engine link impact and asks W6 only if something breaks.
   U1 must run every guard, in registration order, BEFORE taking its explicit Save snapshot.
   Any false cancels Save and keeps the draft. Store and invoke each unregister on teardown.
-- LinkImpactService produces display-ready facts through U2's `formatLinkImpact` wording
-  helper. E alone computes machine break codes. U1 maps E's exact network envelope into
-  the stable types in fields/links.ts; it must not recompute S1 compatibility in Svelte.
+- createLinkImpactService accepts a Fetch-compatible LinkImpactTransport supplied by U1's
+  configured engine HTTP client. It issues POST to the exported LINK_IMPACT_ROUTE with
+  exactly {draft}, validates/normalizes E's response and supplies LinkImpactService.
+  The wrapper returns a real Response (not an already decoded EditorResult). U1 owns
+  origin/session/auth; the adapter does not read credentials or choose another policy.
+  Saved labels, showId, variable type/format and resolves are retained. Unresolved saved
+  uses stay in the popover but never count as new breaks. E alone computes compatibility.
+  JSON response bytes are capped at 4 MiB, entries at 16384; malformed/oversize/cancelled
+  requests refuse inspection/Save, never silently authorize it. Each request is independently
+  abortable with the existing Operation deadline. See link-service.test.ts.
 - FontImport is separately exported for U1's font controls. onImported receives an
   engine-validated FontRecord for one unsaved document transaction. No system-font list.
 - TimelinePane and CodedPane also accept GuardProps (registerSaveGuard/onPendingChange).
@@ -49,8 +56,15 @@ Its download contains explicitly labelled fixture bytes, NOT an OGraf package. I
 browser controls/cleanup, not export validity, a native picker, Tauri, CEF, NDI or F1–F7.
 Usopp owns visual approval; K owns full authoring/pixel/hardware acceptance.
 
-TODO(M5-E): approved resource-id reveal and folder materialization, exact read-only link
-impact route adapter and live endpoint integration. See STATUS.md. The native disabled
+TODO(M5-E): approved resource-id reveal and folder materialization, plus live endpoint
+integration with U1's configured transport. See STATUS.md. The native disabled
 state is explicitly required by the resume ruling; no successful placeholder is provided.
 
 No shared contract, parent/store, existing importer, S1, timing code or dependency changes.
+
+Round 2: D3 is resolved (no Coded version replacement, hence no Import-anyway branch).
+D8 clock bind/unbind uses dedicated scalar references and ordinary indexed Lists without
+duplicates or orphan valueUnit. Source remains the user's choice. Existing incomplete
+data-source settings still require a valid value before authoritative Save.
+testing/link-impact-cases.ts is source-derived from E's Rust wire tests, NOT live captures.
+Recorded engine-body replay remains a separate check until E supplies captures.

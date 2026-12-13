@@ -1,6 +1,7 @@
 // UI.md rev3 §3.2–3.4 supplies approved words. Extra controls/errors are provisional:
 // every entry in wording_needed is an explicit request to Usopp, not approved copy.
 export const wording_needed = {
+  missingVariable: 'Missing variable',
   fontNotEmbeddable: 'This font cannot be embedded. Choose a licensed font or use a fallback.',
   saveFirst: 'Save this graphic before exporting.', save: 'Save',
   importAt: 'Import', copyFailed: 'The report could not be copied. Try again.',

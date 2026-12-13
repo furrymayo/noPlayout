@@ -3,6 +3,7 @@
 import type { Document } from '../../../shared/designed';
 import { panels as W } from '../../wording/edit-panels';
 import type { EditorResult } from '../../../shared/editor-ui';
+import type { LinkFormat, VariableType } from '../../lib/types';
 export interface MachineBrokenUse extends LinkedUse {
   control: BrokenUse['control'];
   /** Short machine fact: the unmatched current value or stored format name. */
@@ -19,7 +20,7 @@ export function formatLinkImpact(uses: LinkedUse[], breaks: MachineBrokenUse[], 
       case 'id': reason = 'the id changes'; break;
       case 'deleted': reason = 'the field is deleted'; break;
       case 'choices':
-        if (typeof use.detail !== 'string' || use.detail.length > 1024) throw new Error(W.failed);
+        if (typeof use.detail !== 'string' || use.detail.length > 65_536) throw new Error(W.failed);
         reason = `no choice matches "${use.detail}"`; break;
       case 'kind': {
         const field = draft.fields.find(f => f.id === use.fieldId);
@@ -38,9 +39,9 @@ export function formatLinkImpact(uses: LinkedUse[], breaks: MachineBrokenUse[], 
     return { ...identity, reason };
   }) };
 }
-export interface LinkedUse { fieldId:string; fieldLabel:string; itemId:string; itemName:string; takeId?:number; variableId:string; variableName:string }
+export interface LinkedUse { fieldId:string; fieldLabel:string; itemId:string; itemName:string; takeId?:number; variableId:string; variableName:string; variableType?:VariableType|null; format?:LinkFormat; resolves?:boolean }
 export interface BrokenUse extends LinkedUse { reason:string; control:'id'|'kind'|'choices'|'deleted' }
-export interface LinkImpact { uses:LinkedUse[]; breaks:BrokenUse[] }
+export interface LinkImpact { uses:LinkedUse[]; breaks:BrokenUse[]; showId?:string|null }
 export interface LinkImpactService { inspect(document:Document,signal:AbortSignal):Promise<EditorResult<LinkImpact>> }
 export type RegisterSaveGuard = (guard:()=>Promise<boolean>)=>(()=>void);
 export function itemName(use:LinkedUse):string{return `${use.takeId===undefined?'':`${use.takeId} `}${use.itemName}`;}

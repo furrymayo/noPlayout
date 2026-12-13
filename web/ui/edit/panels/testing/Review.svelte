@@ -7,7 +7,8 @@
   import type {EditorService,EditorSelection,DraftContext} from '../../../../shared/editor-ui';
   import type {CodedMetadata,ExportState,LibraryRow,PreviewStatus} from '../../../../shared/editor-api';
   import {DataFieldsPane,TimelinePane,LibraryPane,CodedPane,ImportExportDialogs,FontImport} from '../index';
-  import {formatLinkImpact,type LinkImpactService,type RegisterSaveGuard} from '../../fields/links';
+  import {createLinkImpactService} from '../../fields/link-service';
+  import type {RegisterSaveGuard} from '../../fields/links';
   const mode=untrack(()=>new URLSearchParams(location.search).get('state')??'fields');
   let draft=$state<DraftContext>({document:structuredClone(example) as Document,documentRevision:4,editSequence:9,dirty:false});
   let selection=$state<EditorSelection>({libraryGraphicId:'local',documentId:example.id,elementIds:['title'],fieldId:'headline'}),data=$state<Data>({});
@@ -34,8 +35,12 @@
     importFolder:async input=>{calls.push(input);return{ok:true,value:{rows,issues:[]}};},
   };
   const service=new Proxy(responses,{get:(target,key)=>target[key as keyof EditorService]??(async()=>({ok:false,error:{type:'about:blank',status:503,title:'Fixture unavailable'}}))})as EditorService;
-  const linked={fieldId:'headline',fieldLabel:'Headline',itemId:'item',itemName:'Scorebug',takeId:10,variableId:'variable',variableName:'Home score'};
-  const linkService:LinkImpactService={inspect:async document=>({ok:true,value:formatLinkImpact([linked],!document.fields.some(f=>f.id==='headline')?[{...linked,control:'id'}]:[],document)})};
+  const linked={fieldId:'headline',fieldLabel:'Headline',itemId:'019b0000-0000-7000-8000-000000000201',itemName:'Scorebug',takeId:10,variableId:'019b0000-0000-7000-8000-000000000105',variableName:'Home score',variableType:'text' as const,format:'identity' as const,resolves:true};
+  // Real Response adapter, explicitly fixture-generated body, NOT a running E service.
+  const linkService=createLinkImpactService(async(_path,init)=>{
+    const {draft:document}=JSON.parse(init.body as string)as{draft:Document};
+    return new Response(JSON.stringify({showId:'019b0000-0000-7000-8000-000000000001',uses:[linked],breaks:document.fields.some(f=>f.id==='headline')?[]:[{...linked,control:'id',detail:'headlineChanged',fieldKind:null}]}),{headers:{'content-type':'application/json'}});
+  });
   const props=$derived({draft,selection,service,data,preview,onSelectionChange:(next:EditorSelection)=>selection=next,onDocumentChange:(document:Document)=>{draft={...draft,document,dirty:true,editSequence:draft.editSequence+1};},onPreviewData:(next:Data)=>data=next,onPreviewCommand:(command:unknown)=>commands.push(command)});
   $effect(()=>{(window as unknown as {__u2Review:unknown}).__u2Review={snapshot:()=>({document:$state.snapshot(draft.document),coded:$state.snapshot(coded),dirty,calls,commands,saves}),save};});
 </script>

@@ -8,5 +8,7 @@ export { default as LinkReview } from '../fields/LinkReview.svelte';
 export { default as LinkSaveConfirm } from '../fields/LinkSaveConfirm.svelte';
 export { default as FontImport } from '../fields/FontImport.svelte';
 export { formatLinkImpact } from '../fields/links';
+export { createLinkImpactService, decodeLinkImpact, LINK_IMPACT_ROUTE } from '../fields/link-service';
+export type { LinkImpactTransport } from '../fields/link-service';
 export type { MachineBrokenUse, LinkImpact, LinkedUse, BrokenUse, LinkImpactService, RegisterSaveGuard } from '../fields/links';
 export type { GuardProps, TransferProps, LibraryProps, NativeEditorService, ExportContext } from './interfaces';
