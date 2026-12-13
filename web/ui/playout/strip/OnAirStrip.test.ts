@@ -268,11 +268,11 @@ describe('OnAirStrip', () => {
   it.each(['pinned-startClock', 'chip-out'])('held %s shows only the transport refusal and never retries', async button => {
     seed(); const strip = show(); vi.useFakeTimers();
     try {
-      const fetch = vi.fn(async () => new Response(JSON.stringify({ title: 'Main is being changed.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
+      const fetch = vi.fn(async () => new Response(JSON.stringify({ title: 'Settings for Main are being applied. Try again in a moment.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
       configureApi({ fetch });
       (strip.querySelector(`[data-testid="${button}"]`) as HTMLButtonElement).click();
       await vi.advanceTimersByTimeAsync(1500); flushSync();
-      expect(fetch).toHaveBeenCalledTimes(1); expect(transportStatus.title).toBe('Main is being changed.');
+      expect(fetch).toHaveBeenCalledTimes(1); expect(transportStatus.title).toBe('Not sent: settings for Main are being applied. Try again in a moment.');
       expect(transportStatus.channelId).toBe('1'); expect(ui.toasts).toHaveLength(0);
     } finally { vi.useRealTimers(); }
   });

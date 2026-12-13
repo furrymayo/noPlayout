@@ -7,7 +7,7 @@ import { playout as W } from '../../wording/playout.ts';
 afterEach(() => { resetApi(); resetUi(); resetLibrary(); configureImport({}); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const stoppedTitle = "The import didn't finish";
-const silentBody = "The engine isn't answering, so the package wasn't imported. Try again.";
+const silentBody = "noPlayout isn't answering, so the import couldn't finish. Try again.";
 const importedBody = { id: 'graphic', name: 'Scorebug', contentHash: 'hash', manifestUrl: '/manifest', manifestId: 'scorebug' };
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
@@ -33,7 +33,7 @@ describe('bounded import regressions', () => {
       expect(signal?.aborted).toBe(true);
       expect(await pending).toBeNull();
       expect(ui.dialogs[0]?.title).toBe(stoppedTitle);
-      expect(ui.dialogs[0]?.body).toEqual(["The import was stopped after 61 seconds without an answer. The package wasn't imported."]);
+      expect(ui.dialogs[0]?.body).toEqual(["noPlayout didn't answer within 61 seconds, so the import was stopped. If the package shows up in the library later, it did import; otherwise try again."]);
       expect(ui.toasts).toEqual([]);
     } finally {
       finish(json(importedBody));

@@ -15,6 +15,7 @@
   <label><input type="checkbox" checked={doc.ui.clock24h} onchange={(e) => ui({ clock24h: e.currentTarget.checked })} />{W.GENERAL_CLOCK_24H}</label>
   <label><input type="checkbox" data-testid="preview-monitors" checked={previews} onchange={(e) => ui({ previewMonitors: e.currentTarget.checked })} />{W.GENERAL_PREVIEW_MONITORS}</label>
   {#if doc.ui.previewMonitors === null && store.health?.engine.previewMonitorsAutomatic && !store.health.engine.previewMonitorsEffective}<p class="hint">{W.GENERAL_PREVIEW_MONITORS_HINT_AUTO_OFF}</p>{/if}
+  {#if previews && doc.ui.previewMonitors === true}<p class="hint" data-testid="preview-monitors-manual-on">{W.GENERAL_PREVIEW_MONITORS_HINT_MANUAL_ON}</p>{/if}
   <Disclosure label={W.ADVANCED}>
     <div class="fields">
       <label><input type="checkbox" checked={doc.ui.afterTakeSelectNext} onchange={(e) => ui({ afterTakeSelectNext: e.currentTarget.checked })} />{W.GENERAL_AFTER_TAKE}</label>

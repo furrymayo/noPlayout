@@ -43,10 +43,14 @@ it.each([false, true])('General previews follow engine effective=%s and persist 
   const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
   expect(input.checked).toBe(effective);
   expect(input.closest('details')).toBeNull();
-  expect(document.body.textContent?.includes('Off by default on every computer for now, so the program outputs keep their headroom.')).toBe(!effective);
+  expect(document.body.textContent?.includes('Off by default on every computer for now, to keep air running smoothly.')).toBe(!effective);
+  // Usopp t_0b5dd061 B: the warning shows only while previews are on by hand (not automatic).
+  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')).toBeNull();
   input.click(); flushSync();
   expect(input.checked).toBe(!effective);
   expect(document.body.textContent).not.toContain('Off by default on every computer');
+  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')?.textContent)
+    .toBe(effective ? undefined : 'On by your choice. Previews can slow air output.');
   await click('Apply');
   expect(saved.ui.previewMonitors).toBe(!effective);
   expect(ui.dialogs).toHaveLength(0);
@@ -58,6 +62,8 @@ it('General shows the effective off state even when a saved override says on', (
   start('general');
   expect(document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!.checked).toBe(false);
   expect(document.body.textContent).not.toContain('Off by default on every computer');
+  // Forced off by the engine: no "On by your choice" beside an unticked box.
+  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')).toBeNull();
 });
 it('channel format and layers stay editable in Advanced with NDI turned off', async () => {
   start('outputs');
@@ -104,11 +110,13 @@ it('rotation asks before POST, changes the session token, never toasts it, clear
   start('remote'); await click('Change access key…');
   expect(requests).toHaveLength(0);
   const confirm = currentDialog()!;
-  expect([confirm.title, ...(confirm.body ?? [])].join(' ')).toBe('Change the access key? Every controller and Companion button that uses the old key stops working until you give it the new one.');
+  expect([confirm.title, ...(confirm.body ?? [])].join(' ')).toBe("Change the access key? The old key stops working at once. Anything on this computer that uses it, such as Companion or a script, can't control noPlayout until you give it the new key. noPlayout's own windows switch over by themselves. Nothing on air changes.");
+  // W6: the confirming button repeats the verb and names the object; Cancel is the default.
+  expect(confirm.buttons?.map((b) => b.label)).toEqual(['Cancel', 'Change access key']);
   closeDialog(confirm.id, { button: 'rotate' }); await settle();
   expect(requests.filter((r) => r.path.endsWith('/token/rotate'))).toHaveLength(1);
   expect(store.engine.token).toBe('test-key-returned-once');
-  expect(document.body.textContent).toContain("New access key: test-key-returned-once. Copy it now; it isn't shown again.");
+  expect(document.body.textContent).toContain("New access key: test-key-returned-once. Copy it now and paste it into Companion or any script on this computer that used the old key. noPlayout doesn't show it again.");
   expect(ui.toasts.some((t) => t.text.includes('test-key'))).toBe(false);
   await click('Done'); expect(document.body.textContent).not.toContain('test-key-returned-once');
 });

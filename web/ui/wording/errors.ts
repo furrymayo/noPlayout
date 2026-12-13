@@ -14,8 +14,13 @@ export const errors = {
   ANSWER_NOT_UNDERSTOOD: "noPlayout answered, but not in a way this window understands. Try again.", // WORDING: Usopp to confirm
   /** `413` without a problem body (the import cap). */
   REQUEST_TOO_LARGE: 'The request is too large.', // WORDING: Usopp to confirm
-  /** An unsent TAKE whose bounded preparation expired. */
-  TAKE_NOT_SENT: "TAKE not sent: the cue didn't answer in time", // WORDING: Usopp to confirm
+  /** An unsent TAKE whose bounded preparation expired. Final (m4-wording §5.1). */
+  TAKE_NOT_SENT: "TAKE not sent: noPlayout wasn't ready in time. Press TAKE again.",
+  /** The Transport status line for a `held` refusal on a transport route (m4-wording §5.2):
+   *  composed here from the press's channel, never from the engine title (W1). */
+  TRANSPORT_HELD: (channel: string) => `Not sent: settings for ${channel} are being applied. Try again in a moment.`,
+  /** The same line for a press with no single channel: CLEAR ALL, Undo, Redo (Usopp, t_0b5dd061 C). */
+  TRANSPORT_HELD_ANY: 'Not sent: settings are being applied. Try again in a moment.',
   /** Settings 428 without a body (If-Match missing: a client bug, shown plainly). */
   READ_SETTINGS_FIRST: 'Read the settings before applying changes.', // WORDING: Usopp to confirm
 } as const;

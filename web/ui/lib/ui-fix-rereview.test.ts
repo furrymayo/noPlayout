@@ -5,7 +5,7 @@ import { ALTERNATES, DEFAULT_BINDINGS, displayChord, resolve } from './hotkeys.t
 import { ACTION_ROWS } from '../settings/hotkeys-edit.ts';
 
 afterEach(resetApi);
-const held = () => new Response(JSON.stringify({ title: 'Main is being changed.', kind: 'held' }),
+const held = () => new Response(JSON.stringify({ title: 'Settings for Main are being applied. Try again in a moment.', kind: 'held' }),
   { status: 409, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' } });
 const ok = () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
 
