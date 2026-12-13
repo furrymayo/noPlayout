@@ -166,8 +166,15 @@ pub struct Judgement {
     pub actual_us: u64,
     pub distance_us: u64,
     pub decoded: Patch,
-    /// No combined NDI verdict until Caleb selects absolute vs differential.
+    /// D-063: differential is binding at NDI; absolute stays informational there.
+    /// This does not replace the separate lossless preview/program comparison.
     pub ndi_verdict: &'static str,
+}
+impl Judgement {
+    /// Use only with a lossless program paint as `received`, not an NDI capture.
+    pub fn lossless_passed(&self) -> bool {
+        self.absolute.passed && self.identity_matches && self.time_matches
+    }
 }
 pub fn judge(
     editor: Pixels<'_>,
@@ -198,17 +205,23 @@ pub fn judge(
     } else {
         None
     };
+    let time_matches =
+        u128::from(distance_us) * u128::from(rate_num) <= u128::from(rate_den) * 1_000_000;
+    let ndi_verdict = match &differential {
+        Some(comparison) if comparison.passed && identity_matches && time_matches => "PASS",
+        Some(_) => "FAIL",
+        None => "NOT_YET_EXERCISED",
+    };
     Ok(Judgement {
         absolute: compare(editor, received)?,
         differential,
         identity_matches,
-        time_matches: u128::from(distance_us) * u128::from(rate_num)
-            <= u128::from(rate_den) * 1_000_000,
+        time_matches,
         target_us,
         actual_us: decoded.time_us,
         distance_us,
         decoded,
-        ndi_verdict: "pending Caleb absolute/differential decision",
+        ndi_verdict,
     })
 }
 /// Pair separate KEY by exact timecode, then use its grey channel as alpha. Never invent KEY.

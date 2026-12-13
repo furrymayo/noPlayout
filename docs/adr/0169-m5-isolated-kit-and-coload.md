@@ -1,0 +1,64 @@
+# 0169. Fail-closed M5 sandbox kit and cited co-load measurements
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-13
+- **Deciders:** franky (t_832ef315, package K); Caleb (D-063)
+- **Related:** ADRs 0145, 0148, 0166–0168; D-020, D-021, D-053, D-063
+
+## Context
+
+M4/S1 are on air. M5 tooling must not inherit their profile, launcher or environment.
+A memory reading from development hardware is not the8GB M2 co-air verdict. A passing
+Rust test process with zero selected cases is not proof that recovery was exercised.
+
+## Decision
+
+`cargo xtask kit-m5` is separate from old `kit`. It rebuilds web and checks R's exact
+source/output-digest verifier with requirePlayable=true before native builds. It builds
+the editor-feature app only after acceptance-mode UI, bundles CEF, retains R's actual
+CEF/recovery executables, then packages an explicit source inventory. No implicit
+installation. `--dry-run` is read-only inventory inspection and exits nonzero if any
+required binary/runtime/script/scenario inventory is missing. A TODO runtime is refused.
+
+Five RUN-M5 launchers invoke only the fixed M5 sandbox, never current-directory fallback.
+Installation is only into the separate M5 root named in the package brief, refuses an
+existing destination, and rejects symlink escape. Profiles/work/results are created
+inside it, with inherited NOPLAYOUT settings stripped. No live directory/token copied.
+Inventory records SHA256 of each file and exact source head; archives exclude profiles,
+credentials, dotfiles and parent/absolute entries. Tests cover launcher targets and
+symlink/parent escape. First failures and each run's unique timestamp+PID directory
+are retained. These rails do not certify that yet-missing fixtures/renderer evidence
+are ready; incomplete kit/author modes deliberately fail rather than claim KIT READY.
+
+`co-load.py` uses Python3.9 stdlib, samples at1Hz, tracks process membership by PID+birth,
+records per-process RSS/nice, summed sampled peak RSS, compressor use, swap and pressure.
+It never kills/reprioritizes anything and leaves noComms unchanged. A caller-supplied
+local observer supplies a strict bounded sanitized set of engine/receiver facts; no
+credentials/raw Health dump enters these results. Missing observer facts fail, never
+become zero counters. The observer adapter remains an E/R integration seam.
+
+The workload is ten minutes baseline, ten visible Edit, ten after leaving Edit, with
+2×1080p59.94 and four program/standby renderers, playout previews off, noComms present.
+The authoritative fail lines are ADR0145 §Measurement and acceptance (fail paragraph):
+editor tree >768MiB twice at1Hz; sustained combined RSS >6144MiB; ANY swap growth or
+memory-pressure warning; new on-air recovery, unexpected child restart, existing oracle
+failure; editor failure/self-stop also fails co-air usability. Counter reset or changed
+head fails, not a new baseline. Soft640MiB remains descriptive, not an invented fail
+line. Two consecutive1Hz combined-over observations operationalize sustained for this
+sampler; no averaging or allowance hides them. Parent review must confirm this
+conservative interpretation before binding hardware use. D-063 failure prints FAIL and
+“Edit not allowed on an on-air machine”; M5 stays open. No extra256MiB swap allowance.
+
+## Verification and limits
+
+Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,
+PID reuse, memory units and missing OS observations. Real development --dry-run samples
+actual host swap/compressor/pressure and prints NOT_YET_EXERCISED, no app/noComms/NDI
+measurements synthesized. Full30minute M2 measurement remains mandatory. Sampled RSS
+is not a claimed OS-enforced physical-memory quota or a measured kernel high-water mark.
+
+TODO(M5-K): full author registry/native picker, R recovery receipt and independent
+receiver capture/reference sender, E sanitized observer and all required assets/tests
+must be integrated before a complete archive/launcher run; see STATUS.md. No M2 SSH,
+staging, release, deployment or CI policy change. Rollback: do not install this separate
+kit; retain all existing operator profiles and M4/S1 launchers unchanged.
