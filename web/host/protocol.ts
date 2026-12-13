@@ -39,7 +39,10 @@ export type HostUp =
   | { type: 'Synced'; seq: number }
   | { type: 'PageError'; text: string }
   | { type: 'CheckpointResult'; instanceId: string; generation: number; frontierSeq: number; cutTs: Timestamp; state: unknown }
-  | { type: 'CheckpointDeferred'; instanceId: string };
+  | { type: 'CheckpointDeferred'; instanceId: string }
+  /** ADR 0149 §5: the fed checkpoint could not be restored; the engine validates it against the cut it fed this page. */
+  | { type: 'CheckpointRefused'; instanceId: string; generation: number; frontierSeq: number; reasonCode: CheckpointRefusalReason };
+export type CheckpointRefusalReason = 'invalid_frontier' | 'restore_refused';
 export interface LoadParams extends Params {
   graphicUrl: string; layer: number; data: Params; renderCharacteristics: RenderCharacteristics; cued?: boolean;
 }

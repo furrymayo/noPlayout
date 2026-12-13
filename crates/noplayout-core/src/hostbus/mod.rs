@@ -537,7 +537,11 @@ impl Actor {
                 },
                 _ = sync.tick() => { let out = self.state.time_sync(); self.apply(out); }
                 _ = deadlines.tick() => {
-                    let out = self.state.expire(std::time::Instant::now());
+                    let now = std::time::Instant::now();
+                    let out = self.state.expire(now);
+                    self.apply(out);
+                    // ADR 0149 §2: periodic checkpoint requests ride the same tick; they never hold an action.
+                    let out = self.state.schedule_checkpoints(now);
                     self.apply(out);
                 }
             }

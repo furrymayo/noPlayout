@@ -8,19 +8,19 @@ const action = (seq: number, method: Action['method'], params = {}): Action =>
   ({ type: 'Action', revision: seq, seq, ts: ts(seq * 1000), instanceId: 'i', generation: 1, method, params });
 const load = (seq = 1) => action(seq, 'load', { graphicUrl: '/graphics/test/manifest.ograf.json', data: {}, renderCharacteristics: format, layer: 2 });
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
-function setup() {
+function setup(customAction: (p: { id: string }) => Promise<{ statusCode: number }> = async () => ({ statusCode: 200 })) {
   const calls: Record<string, unknown>[] = [];
   const graphic: Graphic = {
     load: vi.fn(async () => ({ statusCode: 200 })),
     playAction: vi.fn(async (p: Record<string, unknown>) => { calls.push(p); return { statusCode: 200, currentStep: 0 }; }),
     updateAction: vi.fn(async (p: Record<string, unknown>) => { calls.push(p); return undefined; }),
     stopAction: vi.fn(async (p: Record<string, unknown>) => { calls.push(p); return undefined; }),
-    customAction: vi.fn(async () => ({ statusCode: 200 })), dispose: vi.fn(async () => undefined),
+    customAction: vi.fn(customAction), dispose: vi.fn(async () => undefined),
   } as unknown as Graphic;
   const sent: HostUp[] = [];
   const create = vi.fn<RuntimeAdapters['create']>(async () => ({ graphic, surface: { show: vi.fn(), remove: vi.fn() }, manifest: { stepCount: 2, v_noplayout: { recovery: 'checkpoint' } } }));
   const host = new HostRuntime({ send: (m) => sent.push(m), create, now: () => performance.now() });
-  return { host, calls, sent, create };
+  return { host, calls, sent, create, graphic };
 }
 beforeEach(() => vi.useFakeTimers()); afterEach(() => vi.useRealTimers());
 
@@ -48,5 +48,28 @@ describe('HostRuntime per-call editor/runtime metadata (ADR 0144 §7)', () => {
     await host.receive(snapshot); await flush();
     expect(calls[0]).toMatchObject({ skipAnimation: true, v_noplayout: expect.objectContaining({ ts: ts(2000), replay: true, skipAnimationRequested: false }) });
     expect(calls[1]).toMatchObject({ skipAnimation: true, v_noplayout: expect.objectContaining({ ts: ts(3000), replay: true, skipAnimationRequested: true }) });
+  });
+});
+
+describe('HostRuntime checkpoint refusal (ADR 0149 §5)', () => {
+  const snapshotWith = (checkpoint: { state: unknown; frontierSeq: number; cutTs: Timestamp }): Snapshot => ({
+    type: 'Snapshot', revision: 3, lastSeq: 4, serverNow: ts(9_000_000), flags: [], layers: [{
+      layer: 2, instanceId: 'i', generation: 1, graphicUrl: '/graphics/test/manifest.ograf.json', dataAtLoad: {}, renderCharacteristics: format, loadTs: ts(1000),
+      journal: [{ seq: 4, ts: ts(4000), method: 'playAction', params: {} }], checkpoint,
+    }],
+  });
+  it('reports a restore the graphic refused as a structured CheckpointRefused naming exactly the fed cut, then the diagnostic PageError, and stays unsynced', async () => {
+    const { host, sent, calls } = setup(async (p) => ({ statusCode: p.id === 'v_noplayout_restore' ? 500 : 200 }));
+    await host.receive(snapshotWith({ state: { v: 1 }, frontierSeq: 3, cutTs: ts(3000) })); await flush();
+    expect(sent.at(-2)).toEqual({ type: 'CheckpointRefused', instanceId: 'i', generation: 1, frontierSeq: 3, reasonCode: 'restore_refused' });
+    expect(sent.at(-1)).toMatchObject({ type: 'PageError', text: expect.stringContaining('restore_refused') });
+    expect(sent.some((m) => m.type === 'Synced')).toBe(false);
+    expect(calls).toEqual([]);
+  });
+  it('refuses a cut whose frontier is not ahead of the fed journal with reasonCode invalid_frontier, without calling the graphic', async () => {
+    const { host, sent, graphic } = setup();
+    await host.receive(snapshotWith({ state: {}, frontierSeq: 4, cutTs: ts(4000) })); await flush();
+    expect(sent.at(-2)).toEqual({ type: 'CheckpointRefused', instanceId: 'i', generation: 1, frontierSeq: 4, reasonCode: 'invalid_frontier' });
+    expect(graphic.customAction).not.toHaveBeenCalled();
   });
 });
