@@ -157,6 +157,7 @@ pub fn private_router(
 fn base_router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/library/{hash}/{*asset}", get(library_asset))
+        .route("/media/{file}", get(media_file))
         .route("/host/{*asset}", get(host_asset))
         .route("/out/{channel}/preview", get(preview_page))
         .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
@@ -639,6 +640,45 @@ async fn library_asset(
         bytes,
     )
         .into_response())
+}
+
+/// `GET` / `HEAD /media/{sha256}.{ext}` (ADR 0177 §7): a pinned image from the store, served
+/// wherever `/library/` is served and ungated like other renderer assets (ADR 0125). The name
+/// must be 64 lowercase hex digits plus one of the sniffed extensions; anything else, and any
+/// name without a store file, is 404. Hashes are not secrets, and serving them grants no fetch
+/// capability (there is no "fetch this URL" route, §4.8). `get` also answers `HEAD`.
+async fn media_file(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(file): axum::extract::Path<String>,
+) -> Result<axum::response::Response, StatusCode> {
+    use axum::response::IntoResponse;
+    let (sha, media_type) =
+        crate::media::store::parse_file_name(&file).ok_or(StatusCode::NOT_FOUND)?;
+    let data = state.data.clone().ok_or(StatusCode::NOT_FOUND)?;
+    let path = crate::media::store::MediaStore::new(Arc::new(crate::settings::fs::RealFs), &data)
+        .path(&sha, media_type);
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let mut response = (
+        [
+            ("content-type", media_type.mime()),
+            ("cache-control", "public, max-age=31536000, immutable"),
+            ("x-content-type-options", "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response();
+    if media_type == crate::media::MediaType::Svg {
+        // Inert even when a browser opens it as a document (§7).
+        response.headers_mut().insert(
+            "content-security-policy",
+            axum::http::HeaderValue::from_static(
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            ),
+        );
+    }
+    Ok(response)
 }
 
 fn asset_mime(path: &str) -> &'static str {
