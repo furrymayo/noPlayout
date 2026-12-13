@@ -327,11 +327,11 @@ impl RebindableServer {
             }
         }
         if local(config.scope) {
-            let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port)).await;
-            let v6 = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, config.port)).await;
+            let v4 = bind_tcp((Ipv4Addr::LOCALHOST, config.port).into()).await;
+            let v6 = bind_tcp((Ipv6Addr::LOCALHOST, config.port).into()).await;
             localhost_set(v4, v6)
         } else {
-            tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, config.port))
+            bind_tcp((Ipv4Addr::UNSPECIFIED, config.port).into())
                 .await
                 .map(|listener| vec![listener])
         }
@@ -389,6 +389,15 @@ impl RebindableServer {
 }
 fn local(scope: Scope) -> bool {
     scope == Scope::Localhost
+}
+/// The public listener's bind. Under `cfg(test)` a socket the test rig reserved for this exact
+/// address (`crate::test_ports`) is taken over instead, so no free-port gap opens.
+async fn bind_tcp(addr: SocketAddr) -> std::io::Result<tokio::net::TcpListener> {
+    #[cfg(test)]
+    if let Some(held) = crate::test_ports::take_tcp(addr) {
+        return held;
+    }
+    tokio::net::TcpListener::bind(addr).await
 }
 /// "This computer only" binds IPv4 and IPv6 loopback as one set. A host without IPv6
 /// (`AddrNotAvailable`/`Unsupported` on `::1`) still gets the scope on IPv4 alone, with a
