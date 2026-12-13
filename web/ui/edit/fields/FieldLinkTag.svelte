@@ -5,7 +5,7 @@
 </script>
 {#if uses.length}
   <details class="tag" data-testid={`u2-link-tag-${fieldId}`} onmouseenter={e=>e.currentTarget.open=true} onmouseleave={e=>{if(!e.currentTarget.contains(document.activeElement))e.currentTarget.open=false;}}>
-    <summary>{variables.length===1?`⇄ ${uses[0].variableName}`:`⇄ ${variables.length} variables`}</summary>
+    <summary onclick={e=>{e.preventDefault();const details=e.currentTarget.closest('details');if(details)details.open=true;}}>{variables.length===1?`⇄ ${uses[0].variableName}`:`⇄ ${variables.length} variables`}</summary>
     <div class="popover" data-testid={`u2-link-popover-${fieldId}`}><button class="close" data-testid={`u2-link-close-${fieldId}`} aria-label="Close" onclick={e=>{const details=e.currentTarget.closest('details');if(details)details.open=false;}}>✕</button><strong>Linked in this show</strong><p>{uses.length===1?'1 item links this field to a variable.':`${uses.length} items link this field to a variable.`}</p>
       {#each uses.slice(0,8) as use,i(i)}<p>{linkLine(use)}</p>{/each}{#if uses.length>8}<p>+{uses.length-8} more</p>{/if}
       <p>Links are set in Playout. They keep working if you change this field's name, default or limits. Changing its id, type or choices, or deleting it, can stop them.</p>

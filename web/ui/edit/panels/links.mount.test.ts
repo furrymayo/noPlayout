@@ -27,6 +27,10 @@ describe('U2 read-only linked-field warnings',()=>{
     click('u2-link-close-score');expect(tag.open).toBe(false);tag.dispatchEvent(new MouseEvent('mouseenter'));flushSync();
     tag.dispatchEvent(new MouseEvent('mouseleave'));flushSync();expect(tag.open).toBe(false);
   });
+  it('click keeps a hover-opened tag open instead of toggling away its read-only popover',()=>{
+    instances.push(mount(Tag,{target:document.body,props:{uses:[use],fieldId:'score'}}));flushSync();
+    const tag=document.querySelector('[data-testid="u2-link-tag-score"]')as HTMLDetailsElement;tag.dispatchEvent(new MouseEvent('mouseenter'));flushSync();tag.querySelector('summary')!.click();flushSync();expect(tag.open).toBe(true);
+  });
   it('Save confirm focuses Cancel, Enter is not Save anyway, Esc cancels; scope and unchanged on-air behaviour are explicit',async()=>{
     const onCancel=vi.fn(),onSaveAnyway=vi.fn();instances.push(mount(Confirm,{target:document.body,props:{breaks:[use],onCancel,onSaveAnyway}}));flushSync();await tick();
     expect(document.activeElement?.getAttribute('data-testid')).toBe('u2-link-save-cancel');
