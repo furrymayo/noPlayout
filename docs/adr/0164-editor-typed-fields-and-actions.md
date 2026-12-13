@@ -76,7 +76,7 @@ codes and facts. It does not copy S1's resolver or format table. LinkImpactServi
 `inspect(document, signal) -> EditorResult<LinkImpact>` and RegisterSaveGuard returns its
 unregister. U1 supplies a network adapter for E's exact route and invokes registered guards
 in order before Save. No frozen editor-ui.ts or S1 code is edited here. Export never checks
-links. Coded re-import's replacement branch awaits E's answer under recovery D3.
+links. E's D3 answer is no replacement in M5, so no Import-anyway branch is added.
 
 The guard refreshes engine facts before each Save, refuses stale/failed inspection, resolves
 Cancel on teardown/draft change, and never silently confirms. The inline query is cancellable
@@ -97,3 +97,10 @@ and pending notification for name/default data, leaving immutable code untouched
 accepts read-only linkedUses for its tags. Both refuse approval after teardown or identity
 changes. Regression tests cover simultaneous field/key edits, duration/key edits, invalid
 keys/defaults, Update/action flushes and guard unregister on close. No shared contract changed.
+
+Round 2 D8 makes bindField use a clock's dedicated scalar value/running references, never
+two bindings for the same property. Source and existing scalar units are preserved. An
+explicit List index converts to an ordinary binding and clears the corresponding dedicated
+reference; value List/unbind also removes valueUnit. Invalid selectors do not mutate the
+input. Existing referenced-field retyping still refuses incompatible references rather
+than inventing a List index; Rust remains authoritative for a data Source with no value.

@@ -78,3 +78,13 @@ previous valid value. Source-value fingerprints, not unrelated editSequence chan
 reset the local inputs; changing a duration cannot discard a pending key value. The guard
 stops on teardown or a changed document/base revision. Pending flags feed U1's dirty/export
 eligibility. This does not add an implicit Save or a renderer evaluator.
+
+## Round 2 scope (D3/D8)
+
+E confirms that M5 Coded re-import does not replace an existing graphic version. There is
+no Import-anyway link-warning branch; the W6 confirmation remains an explicit Save guard.
+Clock field binding uses the dedicated valueField/runningField for scalar references;
+explicitly indexed List bindings stay ordinary bindings. Scalar value binding preserves
+Source and the optional ms/s unit. Unbind or a List rebind removes valueField and valueUnit
+together, without manufacturing a new Source choice. Running references get the same
+duplicate-removal rule without changing the value unit. No timing/evaluation path changes.

@@ -77,8 +77,23 @@ export function bindField(d: Document, elementId: string, property: Property, fi
   const next = structuredClone(d), e = next.elements.find(e => e.id === elementId);
   insist(e && propertyKinds(e)[property]);
   const bindings = e.bindings as Partial<Record<Property, Binding>>;
-  if (!fieldId) delete bindings[property];
-  else { const b = { fieldId, ...(index !== undefined ? { index } : {}) }; insist(bindingValid(next, e, property, b)); bindings[property] = b; }
+  const field = fieldId ? next.fields.find(f => f.id === fieldId) : undefined;
+  const binding = fieldId ? { fieldId, ...(index !== undefined ? { index } : {}) } : undefined;
+  if (binding) insist(bindingValid(next, e, property, binding));
+  if (e.kind === 'clock' && (property === 'valueMs' || property === 'running')) {
+    // A scalar clock source has one dedicated reference. Explicit List selectors
+    // remain ordinary bindings (in ms); never retain a scalar unit alongside them.
+    delete bindings[property];
+    if (property === 'valueMs') {
+      if (field?.kind === 'number') e.properties.valueField = field.id;
+      else { delete e.properties.valueField; delete e.properties.valueUnit; }
+    } else {
+      if (field?.kind === 'boolean') e.properties.runningField = field.id;
+      else delete e.properties.runningField;
+    }
+    if (field?.kind === 'list' && binding) bindings[property] = binding;
+  } else if (binding) bindings[property] = binding;
+  else delete bindings[property];
   return next;
 }
 export function addField(d: Document, label: string, kind: Field['kind']): Document {

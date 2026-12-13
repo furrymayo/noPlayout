@@ -95,3 +95,10 @@ format, so New graphic is not silently fixed to HD on another format. Without it
 existing wizard default is 1080p59.94. This is a local composition adapter, not a frozen
 contract change or new format-picker UI. A 720p50 creation regression checks the exact
 request raster and private-document selection callback. The parent must wire the prop.
+
+## Coded re-import ruling (D3, round 2)
+
+E confirms M5 re-import never replaces an existing Coded graphic version; its content-addressed
+version is separate. The conditional Import-anyway link-impact branch is therefore omitted,
+not an unchecked replacement workflow. Export anyway remains solely the approved font
+fallback retry and is unrelated to import or show links.
