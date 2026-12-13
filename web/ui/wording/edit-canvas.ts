@@ -12,6 +12,7 @@ export const wordingNeeded = {
   requestFailed: '[wording:edit.requestFailed]', invalidValue: '[wording:edit.invalidValue]',
   selectGraphic: '[wording:edit.selectGraphic]', selectElement: '[wording:edit.selectElement]',
   unsavedSelection: '[wording:edit.unsavedSelection]', conflict: '[wording:edit.conflict]',
+  variableUnavailable: '[wording:edit.variableUnavailable]',
   undo: '[wording:edit.undo]', redo: '[wording:edit.redo]',
   show: '[wording:edit.eye]', lock: '[wording:edit.lock]', parent: '[wording:edit.parent]', root: '[wording:edit.root]',
   moveUp: '[wording:edit.moveUp]', moveDown: '[wording:edit.moveDown]',
@@ -20,8 +21,8 @@ export const wordingNeeded = {
   importFont: '[wording:edit.importFont]', fontLicence: '[wording:edit.fontLicence]',
   unsupportedFont: '[wording:edit.unsupportedFont]', fontRequired: '[wording:edit.fontRequired]',
   source: '[wording:edit.clockSource]', initialMs: '[wording:edit.clockInitialMs]',
-  // D1 supplied these placeholders verbatim; Usopp review is still required.
-  valueIn: 'Value in', milliseconds: 'Milliseconds', seconds: 'Seconds',
+  // D1 proposes Value in / Milliseconds / Seconds. Round 2 keeps unapproved copy bracketed.
+  valueIn: '[wording:edit.valueIn]', milliseconds: '[wording:edit.milliseconds]', seconds: '[wording:edit.seconds]',
   internal: '[wording:edit.clockInternal]', data: '[wording:edit.clockData]', running: '[wording:edit.clockRunning]',
   gradient: '[wording:edit.gradient]', solid: '[wording:edit.solid]', angle: '[wording:edit.gradientAngle]',
   offset: '[wording:edit.gradientOffset]', addStop: '[wording:edit.addGradientStop]', remove: '[wording:edit.remove]',

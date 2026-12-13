@@ -77,11 +77,15 @@ export const ROUTES = {
 } as const satisfies Record<string, RouteTemplate>;
 
 export type RouteKey = keyof typeof ROUTES;
+/** Published by E's branch; local composition seam until its OpenAPI is integrated. */
+export const EDITOR_LOCAL_ROUTES = {
+  linkImpact: r('POST','/api/v1/editor/documents/{id}/link-impact'),
+} as const;
 /** Editor descriptors are frozen intentions, not advertised as already served in M4 OpenAPI. */
 export type CallableRouteKey = RouteKey;
-export type ApiRouteKey = CallableRouteKey | `editor:${EditorRoute}`;
+export type ApiRouteKey = CallableRouteKey | `editor:${EditorRoute}` | `editor-local:${keyof typeof EDITOR_LOCAL_ROUTES}`;
 
-/** No UI routes are waiting on an engine implementation in this integrated build. */
+/** Ordinary UI routes are integrated; M5 editor declarations have separate namespaces. */
 export const PENDING_ROUTES = {} as const satisfies Record<string, RouteTemplate>;
 
 /** Paths outside the OpenAPI document (OGraf Server API, monitor sockets, the docs page). */
@@ -120,6 +124,7 @@ export function queryString(query?: Query): string {
 
 /** `http://127.0.0.1:8686` + the filled path + query. */
 export function routeTemplate(key: ApiRouteKey): RouteTemplate {
+  if(key.startsWith('editor-local:'))return EDITOR_LOCAL_ROUTES[key.slice('editor-local:'.length) as keyof typeof EDITOR_LOCAL_ROUTES];
   return key.startsWith('editor:') ? editorRoutes[key.slice('editor:'.length) as EditorRoute] : ROUTES[key as RouteKey];
 }
 

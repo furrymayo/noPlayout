@@ -12,6 +12,7 @@
   import { validateFontFile, validateReference, referenceMetadata, imageReference } from './model/media';
   import type { Zoom } from './canvas/geometry';
   import type {EvaluateTransforms} from './canvas/evaluation';
+  import {createLinkImpactService,type LinkImpactService} from './model/link-impact';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
   import Canvas from './Canvas.svelte';
   import Elements from './Elements.svelte';
@@ -19,7 +20,7 @@
   import Toolbar from './Toolbar.svelte';
   // TODO(M5-U2): real panel module is loaded when integrated; no successful production mock.
   const modules = import.meta.glob<Panels>('./panels/index.ts');
-  let { editor = workspace, referenceResources, components, evaluateTransforms }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources; components?: Panels; evaluateTransforms?:EvaluateTransforms } = $props();
+  let { editor = workspace, referenceResources, components, evaluateTransforms, linkService }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources; components?: Panels; evaluateTransforms?:EvaluateTransforms; linkService?:LinkImpactService } = $props();
   const registerSaveGuard: RegisterSaveGuard = guard => editor.registerSaveGuard(guard);
   setContext(SAVE_GUARD_CONTEXT,registerSaveGuard);
   let fieldsPending = $state(false);
@@ -32,6 +33,8 @@
     untrack(()=>{if(`${id}:${hash}:${epoch}`!==referenceIdentity){clearReference();if(id && hash && referenceResources)void restoreReference(id,hash,epoch);}});
   });
   let panels = $state.raw<Panels>(), safe = $state(true), grid = $state(false), reference = $state(true), zoom = $state<Zoom>('fit');
+  const unavailableLinks:LinkImpactService={inspect:async()=>({ok:false,error:{type:'about:blank',status:503,title:N.requestFailed}})};
+  const effectiveLinks=$derived(linkService??(panels?.formatLinkImpact?createLinkImpactService(panels.formatLinkImpact):unavailableLinks));
   let referenceUrl = $state<string>(), exportState = $state.raw<ExportState>();
   let epoch = store.generation;
   let imagePicker: HTMLInputElement, imageTarget: { id:string; epoch:number } | undefined;
@@ -121,7 +124,7 @@
   </section>
   <aside class="right">
     {#if editor.draft}<Properties document={editor.draft.document} elementId={editor.selection.elementIds[0]} fonts={editor.fonts} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onImageFile={image} onFontFile={font} />
-      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} {registerSaveGuard} onPendingChange={pending=>fieldsPending=pending} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
+      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} linkService={effectiveLinks} {registerSaveGuard} onPendingChange={pending=>fieldsPending=pending} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
     {:else if editor.coded&&panels?.CodedPane}{@const Coded=panels.CodedPane}<Coded graphic={editor.coded.row} metadata={editor.coded.metadata} detail={editor.coded.detail} service={editor.service} preview={editor.preview?.sourceKind==='coded'?editor.preview as CodedPaneProps['preview']:undefined} selection={editor.selection} onSelectionChange={select} onCodedMetadataChange={metadata=>editor.changeCoded(metadata)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
   </aside>
   {#if editor.draft&&panels?.TimelinePane}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} scrubPoint={editor.scrubPoint} onScrubPoint={point=>editor.setScrubPoint(point)} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}

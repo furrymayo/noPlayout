@@ -101,6 +101,26 @@ parity. This commit registers no server handler or native capability. E owns
 containment, byte/id limits and route implementation; R owns presentation filtering.
 No MonitorFrame geometry field is added: D4 geometry uses R's shared pure evaluator.
 
+## D2 published link-impact adapter
+
+E published POST documents/{id}/link-impact on its branch with body `{draft}` and
+machine-only showId/uses/breaks. U1 registers this local client descriptor alongside
+editor declarations, using the existing call()/cancellation/generation/error policy;
+it is not advertised in the ordinary served-route OpenAPI snapshot before E integration.
+It is a read-only inspection POST and is never automatically retried as a mutation.
+
+The shell accepts a typed linkService prop. Otherwise it composes E inspection with
+the integrated U2 module's formatLinkImpact export. Normalize/validate machine shapes,
+membership and break codes; never recompute S1 compatibility. U2 alone supplies break
+sentences. Missing formatter, unavailable endpoint, malformed response or cancellation
+is a failed inspection, NOT a successful empty report. A missing variable name uses
+the bracketed variableUnavailable key, not an internal variable id or invented copy.
+
+The local adapter types structurally match U2's published fields/links.ts while that
+package is absent; parent integration should import those canonical types directly.
+Mounted tests use an explicit test-only Fields probe; real W6 dialogs and live E/S1
+effects remain combined-branch acceptance work. Native remains undefined.
+
 ## Alternatives considered
 
 Borrowing a program/standby preview, optimistic publication, unbounded JPEG queues or a separate

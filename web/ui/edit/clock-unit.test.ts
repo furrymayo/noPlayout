@@ -11,7 +11,7 @@ let instance:ReturnType<typeof mount>|undefined;
 afterEach(async()=>{if(instance)await unmount(instance);instance=undefined;document.body.innerHTML='';});
 it('shows Value in only with a Value field, defaults omitted units to milliseconds and sends a seconds transaction',()=>{
   const d=doc(),change=vi.fn();instance=mount(Properties,{target:document.body,props:{document:d,elementId:'timer',onDocumentChange:change,onError:vi.fn()}});flushSync();
-  const input=document.querySelector('[data-testid="clock-value-unit"]') as HTMLSelectElement;expect(input).not.toBeNull();expect(input.value).toBe('ms');expect([...input.options].map(o=>o.textContent)).toEqual(['Milliseconds','Seconds']);
+  const input=document.querySelector('[data-testid="clock-value-unit"]') as HTMLSelectElement;expect(input).not.toBeNull();expect(input.value).toBe('ms');expect([...input.options].map(o=>o.textContent)).toEqual(['[wording:edit.milliseconds]','[wording:edit.seconds]']);
   input.value='s';input.dispatchEvent(new Event('change',{bubbles:true}));flushSync();expect(change).toHaveBeenCalledOnce();expect(clock(change.mock.calls[0][0]).properties).toMatchObject({valueField:'elapsed',valueUnit:'s'});expect(clock(d).properties.valueUnit).toBeUndefined();
 });
 it('does not offer a unit on an internal clock without a Value field',()=>{
