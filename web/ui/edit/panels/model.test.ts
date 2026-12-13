@@ -99,6 +99,7 @@ describe('U2 timeline commands', () => {
 
 describe('U2 transfer and request boundaries', () => {
   const pass = { manifestValid: 'pass', noExternalDependencies: 'pass', thumbnailRendered: 'pass', fontEmbedding: 'pass' } as const;
+  it('rejects missing checklist rows, not just explicit failures', () => { expect(exportAllowed({} as never)).toBe(false); });
   it('font fallback never bypasses any failed or pending blocking check', () => {
     expect(exportAllowed(pass)).toBe(true);
     expect(exportAllowed({ ...pass, fontEmbedding: 'warning' })).toBe(false);

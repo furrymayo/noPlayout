@@ -1,6 +1,6 @@
 import type { ExportChecklist, Issue, PortableFile } from '../../../shared/editor-api';
 import { insist } from '../fields/model';
-export function exportAllowed(c: ExportChecklist): boolean { return Object.values(c).every(s => s === 'pass'); }
+export function exportAllowed(c: ExportChecklist): boolean { return !!c && c.manifestValid === 'pass' && c.noExternalDependencies === 'pass' && c.thumbnailRendered === 'pass' && c.fontEmbedding === 'pass'; }
 export function fontFallbackAllowed(c: ExportChecklist): boolean { return c.manifestValid === 'pass' && c.noExternalDependencies === 'pass' && c.thumbnailRendered === 'pass' && c.fontEmbedding === 'warning'; }
 export function importReport(issues: Issue[]): string {
   return issues.map(i => `${i.where}: ${i.reason}${i.technical ? `\n${i.technical}` : ''}${i.schemaPath ? `\n${i.schemaPath}` : ''}`).join('\n\n');

@@ -1,24 +1,46 @@
-# M5-U2 paused checkpoint
+# M5-U2 panels and local integration adapters
 
-D-060 pauses M5 while S1 is built. This directory contains model tests only, not mounted
-panels. No `index.ts` exports exist yet, and U1 must not import these panels until the
-package resumes and the components are implemented, gated and reviewed.
+All five components are exported by `index.ts` against the frozen A0 props:
+LibraryPane, DataFieldsPane, TimelinePane, CodedPane and ImportExportDialogs.
+U1 owns their composition, the EditorService HTTP adapter, preview lifecycle and Save.
+Panels return unsaved transactions; no panel publishes or contacts a Program channel.
 
-Delivered helper coverage:
-- `../fields/model.ts`: typed fields, bindings, id/reference edits and actions.
-- `../timeline/model.ts`: Steps, base properties, keyframes/durations and Update filters.
-- `../library/operation.ts`: bounded cancellable operations.
-- `../transfer/model.ts`: checklist/report/portable-folder input guards.
+## Additional local props (do not edit frozen editor-ui.ts)
 
-TODO(M5-U2): implement all five frozen editor-ui.ts panel components and export them
-from this directory on resume. See STATUS.md for milestone status; this helper checkpoint
-is not M5 acceptance. Mount tests, every scripted control selector, screenshots, Usopp
-review and live E/R integration remain required. Callers must pass plain document snapshots
-into these pure helpers; reactive local drafts are not engine/publication state.
+- ImportExportDialogs: `exportContext: {dirty, revision}` and `onSaveFirst`.
+  Supply the actual saved revision and combine document dirty with pending panel typing.
+  Missing/dirty/private eligibility prompts Save and cannot prepare/download. The user's
+  Save button calls onSaveFirst; export never performs an implicit Save.
+- LibraryPane / ImportExportDialogs: optional `native: NativeEditorService` from interfaces.ts.
+  Leave absent until E's capability/bridge is explicitly approved. Reveal/folder controls
+  then remain disabled with a visible plain reason. Never pass resourceId to a host-path API.
+- DataFieldsPane: `linkService?: LinkImpactService`, `registerSaveGuard?: RegisterSaveGuard`,
+  `onPendingChange?(pending: boolean)`. The guard flushes valid local field text, waits for
+  parent reactivity, refreshes engine link impact and asks W6 only if something breaks.
+  U1 must run every guard, in registration order, BEFORE taking its explicit Save snapshot.
+  Any false cancels Save and keeps the draft. Store and invoke each unregister on teardown.
+- LinkImpactService produces display-ready facts through U2's `formatLinkImpact` wording
+  helper. E alone computes machine break codes. U1 maps E's exact network envelope into
+  the stable types in fields/links.ts; it must not recompute S1 compatibility in Svelte.
+- FontImport is separately exported for U1's font controls. onImported receives an
+  engine-validated FontRecord for one unsaved document transaction. No system-font list.
 
-TODO(M5-E): approved resource-id reveal and folder materialization still need E's native
-boundary. Do not pass resource ids into reveal_path's host-path argument. See STATUS.md.
+LibraryPane includes import controls. A parent-owned ImportExportDialogs instance supplies
+the global export workflow with saved eligibility; do not give the library's internal picker
+an invented saved state. Local and portable graphic ids are deliberately different.
 
-No existing importer, shared contract, parent/store, timing code or dependency changed.
-Unfinished UI drafts are retained outside the repository by the package worker; they are
-not completed controls or accepted screenshots.
+## Evidence and remaining boundaries
+
+`*.test.ts` exercise pure rules and mounted controls against typed service fakes. The
+`testing/review.html` entry and `testing/browser.mjs` are explicitly test-only; App.svelte
+never imports them. The foreground browser runner requires an evidence directory argument,
+uses installed Playwright Chromium/WebKit and captures 1920×1080 labelled component scenes.
+Its download contains explicitly labelled fixture bytes, NOT an OGraf package. It proves
+browser controls/cleanup, not export validity, a native picker, Tauri, CEF, NDI or F1–F7.
+Usopp owns visual approval; K owns full authoring/pixel/hardware acceptance.
+
+TODO(M5-E): approved resource-id reveal and folder materialization, exact read-only link
+impact route adapter and live endpoint integration. See STATUS.md. The native disabled
+state is explicitly required by the resume ruling; no successful placeholder is provided.
+
+No shared contract, parent/store, existing importer, S1, timing code or dependency changes.

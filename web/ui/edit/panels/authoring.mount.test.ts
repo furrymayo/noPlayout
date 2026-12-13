@@ -61,6 +61,12 @@ describe('U2 mounted fields and timeline', () => {
     for (const [command] of vi.mocked(p.onPreviewCommand).mock.calls) expect(command).toMatchObject({ leaseId:'lease', documentRevision:4, editSequence:9, draftHash:'a'.repeat(64) });
     expect(p.onPreviewCommand).toHaveBeenCalledWith(expect.objectContaining({ kind:'seek', timeMs:100 })); expect(p.onDocumentChange).not.toHaveBeenCalled();
   });
+  it('Save flushes a valid local field edit, refuses incomplete input, and exposes pending state to the parent',async()=>{
+    const p=props();p.selection.fieldId='elapsed';let guard:(()=>Promise<boolean>)|undefined;const pending=vi.fn();
+    instances.push(mount(DataFieldsPane,{target:document.body,props:{...p,registerSaveGuard:fn=>{guard=fn;return()=>{guard=undefined;};},onPendingChange:pending}}));flushSync();
+    input('u2-field-default','-');expect(pending).toHaveBeenLastCalledWith(true);expect(await guard!()).toBe(false);expect(p.onDocumentChange).not.toHaveBeenCalled();
+    input('u2-field-default','12');expect(await guard!()).toBe(true);expect(p.onDocumentChange).toHaveBeenCalledOnce();
+  });
   it('Update filters and jump/set actions are authored in the draft, listed in the footer, never sent to program', () => {
     const p = props(), changed = vi.fn(); instances.push(mount(Harness, { target: document.body, props:{ panel:TimelinePane, initial:p, changed } })); flushSync();
     input('u2-update-duration','200'); click('u2-update-apply'); expect(changed.mock.calls.at(-1)![0].next.updateTransitions.at(-1).durationMs).toBe(200);

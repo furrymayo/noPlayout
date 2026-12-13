@@ -89,4 +89,3 @@ capture mismatches, import details/full reports, saved-only export, fallback and
 cleanup. These are component tests against typed service fakes, not live E/CEF/NDI evidence.
 U1 composition, E's approved bridge and hardware qualification remain separate integration
 gates. Proposed extra words are inventoried; Usopp still owns final visual/wording review.
-

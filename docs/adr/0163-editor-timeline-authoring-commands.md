@@ -53,3 +53,18 @@ No evaluator, host clock, renderer pump/guard/lead, recovery threshold or tolera
 A stored stepCount can disagree with segment order. A frontend pixel evaluator can disagree
 with CEF. Implicitly dropping out-of-range keys destroys authored work. These are rejected.
 Rollback is to stop using this additive feature branch; no live state has been migrated.
+
+## Resume implementation (2026-12-13, D-063)
+
+`TimelinePane` and its track/action editors are now exported and mounted through the frozen
+DraftPanelProps callbacks. In/Steps/Out, per-property tracks, typed keys, preset/custom easing,
+Update filters and actions are real controls. Transport sends only the current isolated preview
+lease/base revision/editSequence/hash. Missing or stale preview identities disable it. Scrubbing
+is a preview request, not a field/default edit; U2 never draws substitute graphic pixels.
+
+Pure models use the existing proxy-safe copyJson helper so Svelte draft proxies do not fail
+structuredClone. Mounted tests cover reactive authoring and preview isolation. A separate
+foreground Chromium/WebKit fixture drives actual controls and produces labelled component
+screenshots, not Tauri/CEF/NDI or F6 acceptance. No renderer/timing/recovery path changed.
+R owns the additive clock input-unit contract authorized in the recovery brief; U2 does not
+change that contract or S1. The whole-seconds linked F4 remains K's real runtime gate.

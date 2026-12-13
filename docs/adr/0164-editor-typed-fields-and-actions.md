@@ -53,3 +53,39 @@ part of this checkpoint. No F5/real-window/CEF/NDI or Usopp approval claim.
 Renaming keys on every label keystroke breaks external data clients. Implicit conversion of
 numbers/lists to text hides binding errors. Cascading deletion silently destroys design intent.
 These are rejected. Rollback is to stop using the additive feature-branch helpers.
+
+## Resume implementation (2026-12-13, D-063 and recovery D2)
+
+DataFieldsPane now implements seven typed forms, Advanced, scalar/List property selection and
+custom-action footer commands through the frozen callback seam. Apply is one undo transaction;
+local incomplete numbers are never sent as defaults. Its optional RegisterSaveGuard flushes a
+valid pending field form before U1 takes its Save snapshot; invalid input cancels Save. The
+optional onPendingChange lets U1 include un-applied typing in dirty/export eligibility.
+
+UI.md rev 5.1 §3.6 W1–W7 is rendered from engine-computed facts: quiet tags/popover and Advanced
+id warning, inline W4, unsaved/deleted-field banner W5b and W6 Save confirmation with Cancel
+focused. W5's delete-dialog body is conditional in the design: field deletion has no confirm,
+so U2 adds no new dialog and names the deleted field only in the banner. The scope line W7
+states that only the open show was checked. Edit never links, unlinks, rewrites a show link or
+places variable/link data in the graphic. Rename aliases used to keep a note beside the same
+field until Save/undo are local presentation state only; they never enter the document.
+
+E owns whether each link resolves with saved versus draft definitions. U2's normalized
+MachineBrokenUse/formatLinkImpact is only a wording projection of already decided machine
+codes and facts. It does not copy S1's resolver or format table. LinkImpactService remains
+`inspect(document, signal) -> EditorResult<LinkImpact>` and RegisterSaveGuard returns its
+unregister. U1 supplies a network adapter for E's exact route and invokes registered guards
+in order before Save. No frozen editor-ui.ts or S1 code is edited here. Export never checks
+links. Coded re-import's replacement branch awaits E's answer under recovery D3.
+
+The guard refreshes engine facts before each Save, refuses stale/failed inspection, resolves
+Cancel on teardown/draft change, and never silently confirms. The inline query is cancellable
+and debounced, separate from the renderer/host clock. Plain unknown-machine-code refusal and
+Colour/Image-as-Text display cases have negative controls. Real Chromium/WebKit exercise the
+warning/confirmation through a clearly labelled typed fixture; live E/U1 integration remains
+an integration gate, not a mock promoted into hardware evidence.
+
+FontImport is an additional U1-composable control: explicit redistribution confirmation before
+TTF/OTF upload, WOFF2/TTC refused, and only an engine-allowed embedding verdict is accepted.
+It never lists system fonts or manufactures embedding permissions. Unknown/forbidden verdicts
+fail closed with provisional plain wording. Usopp still reviews every extra word and screen.

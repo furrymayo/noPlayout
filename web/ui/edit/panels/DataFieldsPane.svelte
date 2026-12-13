@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { gddSchema, propertyKinds, type DataValue, type Document, type Field, type Property, type ScalarSpec } from '../../../shared/designed';
   import type { DataFieldsPaneProps } from '../../../shared/editor-ui';
   import { panels as W } from '../../wording/edit-panels';
@@ -7,21 +7,46 @@
   import ValueEditor from '../fields/ValueEditor.svelte';
   import { Operation } from '../library/operation';
   import { previewIdentity } from '../timeline/preview';
-  let { draft, selection, service, data, preview, onSelectionChange, onDocumentChange, onPreviewData, onPreviewCommand }: DataFieldsPaneProps = $props();
+  import FieldLinkTag from '../fields/FieldLinkTag.svelte';
+  import LinkReview from '../fields/LinkReview.svelte';
+  import { inlineBreak, type LinkImpact, type LinkImpactService, type RegisterSaveGuard } from '../fields/links';
+  let { draft, selection, service, data, preview, onSelectionChange, onDocumentChange, onPreviewData, onPreviewCommand, linkService, registerSaveGuard, onPendingChange }: DataFieldsPaneProps & { linkService?: LinkImpactService; registerSaveGuard?: RegisterSaveGuard; onPendingChange?(pending: boolean): void } = $props();
+  let linkReport = $state<LinkImpact>();
+  let renamedFields = $state<Record<string, string>>({});
+  const savedIdentity = $derived(`${draft.document.id}:${draft.documentRevision}`);
+  $effect(() => { const _savedIdentity = savedIdentity; renamedFields = {}; });
+  function sourceField(id: string) { return Object.hasOwn(renamedFields, id) ? renamedFields[id] : id; }
   let edit = $state<Field>(); let error = $state(''); let kind = $state<Field['kind']>('text');
   let bindElement = $state(''); let bindProperty = $state<Property>('text'); let bindId = $state(''); let bindIndex = $state('0');
   let busy = $state(false); const operation = new Operation();
   const selected = $derived(draft.document.fields.find(f => f.id === selection.fieldId) ?? draft.document.fields[0]);
-  const element = $derived(draft.document.elements.find(e => e.id === (bindElement || selection.elementIds[0])));
+  const element = $derived(draft.document.elements.find(e => e.id === (bindElement || selection.elementIds[0])) ?? draft.document.elements[0]);
   const properties = $derived(element ? Object.keys(propertyKinds(element)) as Property[] : []);
   const property = $derived(properties.includes(bindProperty) ? bindProperty : properties[0]);
   const bindingFields = $derived(element && property ? compatibleFields(draft.document, element.id, property) : []);
   $effect(() => { const _identity = [draft.document.id, draft.editSequence, draft.documentRevision]; edit = selected ? structuredClone($state.snapshot(selected)) : undefined; error = ''; });
-  // TODO(M5-usopp-link-warning): E's read-only link-impact service and U1 Save hook
-  // are not in the frozen seam. Wire UI.md §3.6 via the reviewed local adapter;
-  // never infer show-link compatibility or persist show variables here.
-  onDestroy(() => operation.cancel());
-  function commit(next: Document) { onDocumentChange(next, { transactionId: freshId('fields') }); error = ''; }
+  const candidate = $derived.by(() => { if (!selected || !edit) return draft.document; try { return changeField(draft.document, selected.id, edit); } catch { return draft.document; } });
+  const fieldBreaks = $derived(linkReport?.breaks.filter(use => use.fieldId === sourceField(selected?.id ?? '')) ?? []);
+  const pending = $derived(!!edit && !!selected && JSON.stringify(edit) !== JSON.stringify(selected));
+  let linkGuard: (() => Promise<boolean>) | undefined;
+  const collectLinkGuard: RegisterSaveGuard = guard => { linkGuard = guard; return () => { if (linkGuard === guard) linkGuard = undefined; }; };
+  $effect(() => { onPendingChange?.(pending); });
+  $effect(() => registerSaveGuard?.(async () => {
+    if (pending && !applyField()) return false;
+    await tick();
+    return linkGuard ? linkGuard() : true;
+  }));
+  onDestroy(() => { operation.cancel(); onPendingChange?.(false); });
+  function applyField(): boolean { if (!edit || !selected) return true; try { commit(changeField(draft.document, selected.id, $state.snapshot(edit))); return true; } catch { error = W.invalid; return false; } }
+  function selectField(id: string) { if (!pending || applyField()) onSelectionChange({ ...selection, fieldId: id }); }
+  function commit(next: Document) {
+    const current = selected, replacement = edit;
+    const renamedTo = current && replacement && current.id !== replacement.id && !next.fields.some(f => f.id === current.id) && next.fields.some(f => f.id === replacement.id) ? replacement.id : undefined;
+    if (renamedTo && current) renamedFields = { ...renamedFields, [renamedTo]: sourceField(current.id) };
+    onDocumentChange(next, { transactionId: freshId('fields') });
+    if (renamedTo) onSelectionChange({ ...selection, fieldId: renamedTo });
+    error = '';
+  }
   function attempt(work: () => Document) { try { commit(work()); } catch { error = W.invalid; } }
   function setSpec(spec: ScalarSpec) {
     if (!edit) return;
@@ -45,9 +70,10 @@
 </script>
 <section class="panel" aria-label={W.fields} data-testid="u2-data-fields">
   <h2>{W.fields}</h2>
+  <LinkReview document={draft.document} {candidate} service={linkService} onReport={next => linkReport = next} registerSaveGuard={collectLinkGuard} />
   <ul class="fields">
     {#each draft.document.fields as f (f.id)}
-      <li><button class:chosen={selected?.id === f.id} data-testid={`u2-field-select-${f.id}`} onclick={() => onSelectionChange({ ...selection, fieldId: f.id })}>{f.label} <span>{W.kinds[f.kind]}</span></button></li>
+      <li><button class:chosen={selected?.id === f.id} data-testid={`u2-field-select-${f.id}`} onclick={() => selectField(f.id)}>{f.label} <span>{W.kinds[f.kind]}</span></button><FieldLinkTag uses={linkReport?.uses.filter(use => use.fieldId === sourceField(f.id)) ?? []} fieldId={f.id} /></li>
     {/each}
   </ul>
   <div class="row"><select aria-label={W.type} data-testid="u2-field-new-kind" bind:value={kind}>{#each Object.entries(W.kinds) as [value, label] (value)}<option {value}>{label}</option>{/each}</select>
@@ -57,9 +83,12 @@
     <div class="editor" data-testid="u2-field-editor">
       <label>{W.name}<input data-testid="u2-field-label" maxlength="256" bind:value={edit.label} /></label>
       <label>{W.type}<select data-testid="u2-field-kind" value={edit.kind} onchange={e => switchKind(e.currentTarget.value as Field['kind'])}>{#each Object.entries(W.kinds) as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>
+      {#if fieldBreaks.some(use => use.control === 'kind')}<p class="link-warning" data-testid="u2-link-inline-kind">{inlineBreak(fieldBreaks.filter(use => use.control === 'kind'))}</p>{/if}
       <ValueEditor field={edit} value={edit.default} document={draft.document} testId="u2-field-default" onChange={v => { if (edit) edit = { ...edit, default: v as DataValue } as Field; }} />
       <details data-testid="u2-field-advanced"><summary>{W.advanced}</summary>
         <label>{W.fieldId}<input data-testid="u2-field-id" maxlength="128" bind:value={edit.id} /></label>
+        <FieldLinkTag uses={linkReport?.uses.filter(use => use.fieldId === sourceField(selected?.id ?? '')) ?? []} fieldId={`${selected.id}-advanced`} advanced />
+        {#if fieldBreaks.some(use => use.control === 'id')}<p class="link-warning" data-testid="u2-link-inline-id">{inlineBreak(fieldBreaks.filter(use => use.control === 'id'))}</p>{/if}
         <label>{W.gddType}<output data-testid="u2-field-gdd">{gddSchema({ ...draft.document, fields: [edit] }).properties[edit.id]?.gddType ?? gddSchema({ ...draft.document, fields: [edit] }).properties[edit.id]?.items?.gddType ?? '—'}</output></label>
         <label class="row"><input type="checkbox" data-testid="u2-field-required" bind:checked={edit.required} />{W.required}</label>
         {#if edit.kind === 'list'}<label>{W.itemType}<select data-testid="u2-field-item-kind" value={edit.items.kind} onchange={e => setSpec(makeSpec(e.currentTarget.value as ScalarSpec['kind']))}>{#each Object.entries(W.kinds).filter(([k]) => k !== 'list') as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>{/if}
@@ -69,12 +98,13 @@
         {:else if spec.kind === 'text'}<label class="row"><input type="checkbox" data-testid="u2-field-multiline" checked={spec.multiline} onchange={e => setSpec({ ...spec, multiline: e.currentTarget.checked })} />{W.multiline}</label>
         {:else if spec.kind === 'choice'}
           <fieldset><legend>{W.choices}</legend>
+            {#if fieldBreaks.some(use => use.control === 'choices')}<p class="link-warning" data-testid="u2-link-inline-choices">{inlineBreak(fieldBreaks.filter(use => use.control === 'choices'))}</p>{/if}
             {#each spec.choices as c, i (i)}<div class="choice"><label>{W.value}<input data-testid={`u2-choice-value-${i}`} value={c.value} oninput={e => setSpec({ ...spec, choices: spec.choices.map((v, n) => n === i ? { ...v, value: e.currentTarget.value } : v) })} /></label><label>{W.label}<input data-testid={`u2-choice-label-${i}`} value={c.label} oninput={e => setSpec({ ...spec, choices: spec.choices.map((v, n) => n === i ? { ...v, label: e.currentTarget.value } : v) })} /></label><button data-testid={`u2-choice-remove-${i}`} onclick={() => setSpec({ ...spec, choices: spec.choices.filter((_v, n) => n !== i) })}>{W.remove}</button></div>{/each}
             <button data-testid="u2-choice-add" onclick={() => setSpec({ ...spec, choices: [...spec.choices, { value: `option${spec.choices.length + 1}`, label: `${spec.choices.length + 1}` }] })}>{W.add}</button>
           </fieldset>
         {/if}
       </details>
-      <div class="row"><button data-testid="u2-field-apply" onclick={() => edit && selected && attempt(() => changeField(draft.document, selected.id, $state.snapshot(edit!)))}>{W.apply}</button><button data-testid="u2-field-remove" onclick={() => selected && attempt(() => removeField(draft.document, selected.id))}>{W.remove}</button></div>
+      <div class="row"><button data-testid="u2-field-apply" onclick={applyField}>{W.apply}</button><button data-testid="u2-field-cancel" onclick={() => { edit = structuredClone($state.snapshot(selected!)); error = ''; }}>{W.cancel}</button><button data-testid="u2-field-remove" onclick={() => selected && attempt(() => removeField(draft.document, selected.id))}>{W.remove}</button></div>
     </div>
   {/if}
   <details data-testid="u2-bindings"><summary>🔗 {W.binding}</summary>
@@ -104,5 +134,6 @@
   fieldset { min-width: 0; border: 1px solid var(--border); padding: var(--space-2); }
   summary { cursor: pointer; color: var(--text-2); }
   .file { margin-top: var(--space-3); } .file input { height: auto; padding: var(--space-2); }
+  .link-warning { color: var(--warn); font-size: var(--size-small); }
   [role='alert'] { color: var(--error); font-size: var(--size-small); }
 </style>
