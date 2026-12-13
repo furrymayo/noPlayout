@@ -556,6 +556,19 @@ impl DiagLog {
     }
 }
 
+/// `<ms> ms ago` for the diag lines, or `none` before the first paint (`last_paint_ns` is 0
+/// then, and "since boot" would be nonsense).
+fn ago(now_ns: u64, last_paint_ns: u64) -> String {
+    if last_paint_ns == 0 {
+        "none".to_owned()
+    } else {
+        format!(
+            "{} ms ago",
+            now_ns.saturating_sub(last_paint_ns) / 1_000_000
+        )
+    }
+}
+
 /// A main-loop iteration that held the UI thread this long gets a diag line (ADR 0177); the
 /// existing [`UI_BUSY_LOG`] line is unchanged and takes over from there.
 const DIAG_BUSY_LOG: Duration = Duration::from_millis(50);
@@ -591,11 +604,7 @@ enum ProbeNote {
         probe_utc_ms: u128,
     },
     /// Open for [`ProbeDiag::UNANSWERED_NS`] (said once per record; before the 250 ms K2g).
-    Unanswered {
-        seq: u64,
-        open_ns: u64,
-        since_paint_ns: u64,
-    },
+    Unanswered { seq: u64, open_ns: u64 },
 }
 
 impl ProbeDiag {
@@ -637,7 +646,6 @@ impl ProbeDiag {
             return Some(ProbeNote::Unanswered {
                 seq: open.seq,
                 open_ns,
-                since_paint_ns: now_ns.saturating_sub(last_paint_ns),
             });
         }
         None
@@ -1310,16 +1318,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                         latency_ns / 1_000_000
                     ),
                 ),
-                Some(ProbeNote::Unanswered {
-                    seq,
-                    open_ns,
-                    since_paint_ns,
-                }) => d.write(
+                Some(ProbeNote::Unanswered { seq, open_ns }) => d.write(
                     is_active,
                     &format!(
-                        "probe {seq} unanswered for {} ms, last paint {} ms ago @{}",
+                        "probe {seq} unanswered for {} ms, last paint {} @{}",
                         open_ns / 1_000_000,
-                        since_paint_ns / 1_000_000,
+                        ago(now, last_paint),
                         utc_ms()
                     ),
                 ),
@@ -1334,11 +1338,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     is_active,
                     &format!(
                         "second paints {paints_delta} probes {probes} probe-paints {probe_paints} \
-                         content-paints {} probe-paint-max {} begin-frames {} last-paint {} ms ago @{}",
+                         content-paints {} probe-paint-max {} begin-frames {} last-paint {} @{}",
                         paints_delta.saturating_sub(probe_paints),
                         probe_paint_max_ns / 1_000_000,
                         issued.saturating_sub(diag_issued_prev),
-                        now.saturating_sub(last_paint) / 1_000_000,
+                        ago(now, last_paint),
                         utc_ms()
                     ),
                 );
@@ -1553,10 +1557,11 @@ mod tests {
             p.tick(551 * MS, 5, 390 * MS),
             Some(ProbeNote::Unanswered {
                 seq: 10,
-                open_ns: 151 * MS,
-                since_paint_ns: 161 * MS
+                open_ns: 151 * MS
             })
         );
+        assert_eq!(ago(551 * MS, 390 * MS), "161 ms ago");
+        assert_eq!(ago(551 * MS, 0), "none", "no paint yet");
         assert_eq!(p.tick(600 * MS, 5, 390 * MS), None, "said once");
         assert_eq!(
             p.tick(701 * MS, 6, 700 * MS),
