@@ -150,4 +150,21 @@ describe('checkpoint-probe: overlapping pair resolving out of order during a che
     expect(fresh.sent.at(-1)).toEqual({ type: 'Synced', seq: 3 });
     expect(fresh.probe().hooks.counters).toEqual({ a: 1, b: 1, c: 0 });
   });
+
+  it('a timed-out held call (504 Result) is still not quiescent: deferred until it settles, then one cut including its effect', async () => {
+    const live = page();
+    live.host.receive({ type: 'TimeSync', serverNow: ts(0) });
+    live.host.receive(load(1)); await flush();
+    live.host.receive(bump(2, 'a', true)); await flush();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(live.sent).toContainEqual(expect.objectContaining({ type: 'Result', seq: 2, statusCode: 504 }));
+    live.host.receive({ type: 'Checkpoint', instanceId: 'probe', generation: 1 }); await flush();
+    expect(live.sent.at(-1)).toEqual({ type: 'CheckpointDeferred', instanceId: 'probe' });
+    expect(results(live.sent)).toEqual([]);
+    live.probe().hooks.release('a'); await flush();
+    const [cut] = results(live.sent);
+    expect(cut.frontierSeq).toBe(2);
+    expect(state(cut).data).toEqual({ a: 1, b: 0, c: 0 });
+    expect(results(live.sent)).toHaveLength(1);
+  });
 });
