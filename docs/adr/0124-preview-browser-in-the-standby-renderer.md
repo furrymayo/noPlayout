@@ -261,7 +261,15 @@ default is Caleb's call after the mini evidence (`RUN-SHOW-API-PREVIEWS.command`
    the hide is not copied, and the monitor thread drops a slot taken while paused, as for
    `closing`) and calls `host.was_hidden(1 | 0)`: CEF stops compositing a hidden off-screen
    browser altogether. The 1 Hz `preview stats` line gains ` paused {0|1}`. An active renderer
-   never opens a preview, so nothing else changes.
+   never opens a preview, so nothing else changes. A hidden page is a hidden page to Chromium
+   too: its rAF stops and its timers may be throttled (the host runtime's `Beat` is a chained
+   100 ms `setTimeout`), so Health's `pages[]` row for the preview may show a larger
+   `sinceLastMs` while paused. Nothing on the engine acts on the preview page's beat age (the
+   K3a/standby deadlines and eligibility read the program pages; the bus drops a page only when
+   its socket closes), and actions still reach the page and are answered: the host runtime handles
+   them in WebSocket message handlers, not timers. The §2.14 rig tests that waited for the
+   preview state `ok` with no client now connect a viewer first: without one no frame flows, by
+   design.
    **Resume-paint finding:** `was_hidden(0)` alone repaints a static page. Measured with real
    CEF (test (f) below): a cued `bball-lower-third` at rest, viewer gone, preview paused (`paints`
    flat at 0 for over 2 s), viewer back → a non-black frame reached the new viewer **119 ms** after

@@ -27,6 +27,8 @@ async fn preview_switch_closes_and_reopens_only_the_standby_without_restarting_c
     fs::write(r.root.join("fake-pages"), "").unwrap();
     r.manager.set_preview_monitors(Some(false));
     r.manager.add(r.spec("1")).await.unwrap();
+    // D-056 option A: preview frames flow only while a preview monitor client is connected.
+    let _viewer = preview_client(r.port).await;
     assert!(
         until(15, || recovery(&r)
             .is_some_and(|h| h.standby.state == StandbyState::Ready))
@@ -485,6 +487,8 @@ async fn preview_url_reaches_the_standby_only_and_opens_once_its_page_is_synced(
     // The Settings switch turned on: the automatic default is off everywhere (D-058).
     r.manager.set_preview_monitors(Some(true));
     r.manager.add(r.spec("1")).await.unwrap();
+    // D-056 option A: preview frames flow only while a preview monitor client is connected.
+    let _viewer = preview_client(r.port).await;
     assert!(
         until(15, || r.log().iter().any(|v| v["openPreview"] == true)).await,
         "no OpenPreview within 15 s: {:?}",
@@ -618,6 +622,9 @@ async fn promotion_closes_the_preview_before_role_active_and_the_replacement_reo
     // The Settings switch turned on: the automatic default is off everywhere (D-058).
     r.manager.set_preview_monitors(Some(true));
     r.manager.add(r.spec("1")).await.unwrap();
+    // D-056 option A: preview frames flow only while a preview monitor client is connected
+    // (this one stays for the whole test; `client` below is the one whose frames are checked).
+    let _viewer = preview_client(r.port).await;
     assert!(
         until(15, || r.monitor.preview_state("1")
             == Some(PreviewState::Ok))
