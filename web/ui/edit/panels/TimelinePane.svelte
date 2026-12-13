@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onDestroy, tick } from 'svelte';
+  import type { GuardProps } from './interfaces';
+  import type { RegisterSaveGuard } from '../fields/links';
   import type { Document, Track } from '../../../shared/designed';
   import type { TimelinePaneProps } from '../../../shared/editor-ui';
   import { panels as W } from '../../wording/edit-panels';
@@ -7,17 +10,51 @@
   import { previewIdentity } from '../timeline/preview';
   import TrackEditor from '../timeline/TrackEditor.svelte';
   import ActionsEditor from '../timeline/ActionsEditor.svelte';
-  let { draft, selection, preview, onDocumentChange, onSelectionChange, onPreviewCommand }: TimelinePaneProps = $props();
+  let { draft, selection, preview, onDocumentChange, onSelectionChange, onPreviewCommand, registerSaveGuard, onPendingChange }: TimelinePaneProps & GuardProps = $props();
   const segment = $derived(draft.document.segments.find(s => s.id === selection.segmentId) ?? draft.document.segments[0]);
   const identity = $derived(previewIdentity(draft, preview));
   let error = $state(''), duration = $state('0'), scrub = $state(0);
   let updateField = $state(''), updateSegment = $state(''), updateDuration = $state('300'), updateTracks = $state<Track[]>([]);
   let editingUpdate = $state<{ fieldId: string; segmentId: string }>();
-  $effect(() => { duration = String(segment.durationMs); const _id = draft.editSequence; error = ''; });
+  let updateActive = $state(false), updateBaseline = $state('');
+  let parts = $state({ track: false, updateTrack: false, actions: false });
+  const children: Partial<Record<keyof typeof parts, () => Promise<boolean>>> = {};
+  function collect(key: keyof typeof parts): RegisterSaveGuard { return guard => { children[key] = guard; return () => { if (children[key] === guard) delete children[key]; }; }; }
+  const trackRegister = collect('track'), updateRegister = collect('updateTrack'), actionRegister = collect('actions');
+  const durationPending = $derived(duration !== String(segment.durationMs));
+  const updateSignature = $derived(JSON.stringify([updateField || draft.document.fields[0]?.id || '', updateSegment || segment.id, updateDuration, updateTracks]));
+  const updatePending = $derived(updateActive && updateSignature !== updateBaseline);
+  const pending = $derived(durationPending || updatePending || parts.track || parts.updateTrack || parts.actions);
+  const durationIdentity = $derived(JSON.stringify([draft.document.id, segment.id, segment.durationMs]));
+  const documentId = $derived(draft.document.id);
+  let durationBasis = '', disposed = false;
+  $effect(() => { const basis = durationIdentity; if (durationBasis === basis) return; durationBasis = basis; duration = String(segment.durationMs); error = ''; });
+  $effect(() => { onPendingChange?.(pending); });
+  $effect(() => registerSaveGuard?.(async () => {
+    const id = draft.document.id, revision = draft.documentRevision;
+    const current = () => !disposed && draft.document.id === id && draft.documentRevision === revision;
+    if (durationPending && !attempt(() => setDuration(draft.document, segment.id, finite(duration)))) return false;
+    await tick();
+    if (!current()) return false;
+    if (children.track && !await children.track()) return false;
+    if (children.updateTrack && !await children.updateTrack()) return false;
+    if (!current()) return false;
+    if (updatePending && !applyUpdate()) return false;
+    await tick();
+    if (!current()) return false;
+    if (children.actions && !await children.actions()) return false;
+    return current();
+  }));
+  onDestroy(() => { disposed = true; onPendingChange?.(false); });
   $effect(() => { if (preview?.state === 'running' && preview.segmentId === segment.id && identity) scrub = preview.timeMs; else scrub = 0; });
-  $effect(() => { const _document = draft.document.id; updateField = ''; updateSegment = ''; updateDuration = '300'; updateTracks = []; editingUpdate = undefined; });
+  $effect(() => { const _document = documentId; updateField = ''; updateSegment = ''; updateDuration = '300'; updateTracks = []; editingUpdate = undefined; updateActive = false; updateBaseline = ''; });
   function commit(next: Document) { onDocumentChange(next, { transactionId: freshId('timeline') }); error = ''; }
-  function attempt(work: () => Document) { try { commit(work()); } catch { error = W.invalid; } }
+  function attempt(work: () => Document): boolean { try { commit(work()); return true; } catch { error = W.invalid; return false; } }
+  function applyUpdate(): boolean {
+    const fieldId = updateField || draft.document.fields[0]?.id || '', segmentId = updateSegment || segment.id;
+    if (!attempt(() => setUpdate(draft.document, { fieldId, segmentId, durationMs: finite(updateDuration), tracks: $state.snapshot(updateTracks) }, editingUpdate))) return false;
+    editingUpdate = { fieldId, segmentId }; updateBaseline = updateSignature; updateActive = false; return true;
+  }
   function seek(raw: string) { if (!identity) return; const value = Number(raw); if (!Number.isFinite(value)) return; scrub = Math.min(segment.durationMs, Math.max(0, value)); onPreviewCommand({ ...identity, requestId: freshId('seek'), kind: 'seek', segmentId: segment.id, timeMs: scrub }); }
   function choose(id: string) { onSelectionChange({ ...selection, segmentId: id }); scrub = 0; }
 </script>
@@ -38,20 +75,20 @@
   </div>
   <label class="scrub">{W.timeline}<input data-testid="u2-scrub" type="range" min="0" max={segment.durationMs} step="1" value={scrub} disabled={!identity} oninput={e => seek(e.currentTarget.value)} /></label>
   <div class="duration"><label>{W.duration}<input data-testid="u2-duration" bind:value={duration} /></label><button data-testid="u2-duration-apply" onclick={() => attempt(() => setDuration(draft.document, segment.id, finite(duration)))}>{W.apply}</button></div>
-  <TrackEditor document={draft.document} tracks={segment.tracks} durationMs={segment.durationMs} timeMs={scrub} onChange={tracks => commit({ ...draft.document, segments: draft.document.segments.map(s => s.id === segment.id ? { ...s, tracks } : s) })} />
+  <TrackEditor document={draft.document} tracks={segment.tracks} durationMs={segment.durationMs} timeMs={scrub} registerSaveGuard={trackRegister} onPendingChange={next => parts.track = next} onChange={tracks => commit({ ...draft.document, segments: draft.document.segments.map(s => s.id === segment.id ? { ...s, tracks } : s) })} />
   <details data-testid="u2-update"><summary>{W.updates}</summary>
     <div class="row">
-      {#each draft.document.updateTransitions as u, i (`${u.fieldId}-${u.segmentId}`)}<button data-testid={`u2-update-select-${i}`} onclick={() => { editingUpdate = { fieldId: u.fieldId, segmentId: u.segmentId }; updateField = u.fieldId; updateSegment = u.segmentId; updateDuration = String(u.durationMs); updateTracks = structuredClone($state.snapshot(u.tracks)); }}>{draft.document.fields.find(f => f.id === u.fieldId)?.label} · {draft.document.segments.findIndex(s => s.id === u.segmentId) + 1}</button>{/each}
-      <button data-testid="u2-update-add" onclick={() => { editingUpdate = undefined; updateField = ''; updateSegment = ''; updateDuration = '300'; updateTracks = []; }}>{W.add}</button>
-      <label>{W.fields}<select data-testid="u2-update-field" bind:value={updateField}>{#each draft.document.fields as f (f.id)}<option value={f.id}>{f.label}</option>{/each}</select></label>
-      <label>{W.timeline}<select data-testid="u2-update-segment" bind:value={updateSegment}>{#each draft.document.segments as s, i (s.id)}<option value={s.id}>{s.kind === 'in' ? W.in : s.kind === 'out' ? W.out : W.step(i)}</option>{/each}</select></label>
-      <label>{W.duration}<input data-testid="u2-update-duration" bind:value={updateDuration} /></label>
-      <button data-testid="u2-update-apply" onclick={() => attempt(() => setUpdate(draft.document, { fieldId: updateField || draft.document.fields[0]?.id || '', segmentId: updateSegment || segment.id, durationMs: finite(updateDuration), tracks: $state.snapshot(updateTracks) }, editingUpdate))}>{W.apply}</button>
+      {#each draft.document.updateTransitions as u, i (`${u.fieldId}-${u.segmentId}`)}<button data-testid={`u2-update-select-${i}`} onclick={() => { editingUpdate = { fieldId: u.fieldId, segmentId: u.segmentId }; updateField = u.fieldId; updateSegment = u.segmentId; updateDuration = String(u.durationMs); updateTracks = structuredClone($state.snapshot(u.tracks)); updateBaseline = JSON.stringify([u.fieldId, u.segmentId, String(u.durationMs), u.tracks]); updateActive = false; }}>{draft.document.fields.find(f => f.id === u.fieldId)?.label} · {draft.document.segments.findIndex(s => s.id === u.segmentId) + 1}</button>{/each}
+      <button data-testid="u2-update-add" onclick={() => { editingUpdate = undefined; updateField = ''; updateSegment = ''; updateDuration = '300'; updateTracks = []; updateBaseline = ''; updateActive = true; }}>{W.add}</button>
+      <label>{W.fields}<select data-testid="u2-update-field" bind:value={updateField} onchange={() => updateActive = true}>{#each draft.document.fields as f (f.id)}<option value={f.id}>{f.label}</option>{/each}</select></label>
+      <label>{W.timeline}<select data-testid="u2-update-segment" bind:value={updateSegment} onchange={() => updateActive = true}>{#each draft.document.segments as s, i (s.id)}<option value={s.id}>{s.kind === 'in' ? W.in : s.kind === 'out' ? W.out : W.step(i)}</option>{/each}</select></label>
+      <label>{W.duration}<input data-testid="u2-update-duration" bind:value={updateDuration} oninput={() => updateActive = true} /></label>
+      <button data-testid="u2-update-apply" onclick={applyUpdate}>{W.apply}</button>
       {#if editingUpdate}<button data-testid="u2-update-remove" onclick={() => { commit({ ...draft.document, updateTransitions: draft.document.updateTransitions.filter(u => !(u.fieldId === editingUpdate?.fieldId && u.segmentId === editingUpdate?.segmentId)) }); editingUpdate = undefined; }}>{W.remove}</button>{/if}
     </div>
-    <TrackEditor document={draft.document} tracks={updateTracks} durationMs={Number(updateDuration)} prefix="u2-update" onChange={tracks => updateTracks = tracks} />
+    <TrackEditor document={draft.document} tracks={updateTracks} durationMs={Number(updateDuration)} prefix="u2-update" registerSaveGuard={updateRegister} onPendingChange={next => parts.updateTrack = next} onChange={tracks => { updateTracks = tracks; updateActive = true; }} />
   </details>
-  <ActionsEditor document={draft.document} onChange={commit} />
+  <ActionsEditor document={draft.document} onChange={commit} registerSaveGuard={actionRegister} onPendingChange={next => parts.actions = next} />
   {#if error}<p role="alert">{error}</p>{/if}
 </section>
 <style>

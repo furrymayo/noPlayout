@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { onDestroy, tick } from 'svelte';
+  import type { GuardProps } from '../panels/interfaces';
   import { propertyKinds, type Document, type Easing, type Keyframe, type Property, type ScalarSpec, type Track } from '../../../shared/designed';
   import { panels as W } from '../../wording/edit-panels';
   import ScalarInput from '../fields/ScalarInput.svelte';
   import { enumValues, finite, propertyValid } from '../fields/model';
   import { putKeyframe, trackValue } from './model';
-  let { document: design, tracks, durationMs, timeMs = 0, prefix = 'u2', onChange }: {
+  let { document: design, tracks, durationMs, timeMs = 0, prefix = 'u2', onChange, registerSaveGuard, onPendingChange }: GuardProps & {
     document: Document; tracks: Track[]; durationMs: number; timeMs?: number; prefix?: string; onChange(tracks: Track[]): void;
   } = $props();
   let elementId = $state(''), property = $state<Property>('x'), selected = $state(0), keyIndex = $state(0), error = $state('');
@@ -17,23 +19,37 @@
   const kind = $derived(trackElement && track && propertyKinds(trackElement)[track.property]);
   const spec = $derived(kind === 'text' ? { kind: 'text' as const, multiline: true } : { kind: kind ?? 'number' } as ScalarSpec | { kind: keyof typeof enumValues });
   const key = $derived(track?.keyframes[keyIndex]);
-  $effect(() => { if (key) { time = String(key.timeMs); value = key.value; easing = key.easing.kind; curve = key.easing.kind === 'cubic-bezier' ? key.easing.controlPoints.map(String) : ['0.25', '0.1', '0.25', '1']; } error = ''; });
+  let sourceBasis = '', baseline = $state('');
+  const pending = $derived(!!track && JSON.stringify([time, value, easing, curve]) !== baseline);
+  $effect(() => {
+    const nextBasis = JSON.stringify([design.id, track?.elementId, track?.property, keyIndex, key]);
+    if (sourceBasis === nextBasis) return;
+    sourceBasis = nextBasis;
+    const nextTime = String(key?.timeMs ?? 0), nextValue = key?.value ?? (track && trackElement ? trackValue(trackElement, track.property) : 0);
+    const nextEasing = key?.easing.kind ?? (kind === 'number' || kind === 'colour' ? 'linear' : 'snap');
+    const nextCurve = key?.easing.kind === 'cubic-bezier' ? key.easing.controlPoints.map(String) : ['0.25', '0.1', '0.25', '1'];
+    time = nextTime; value = nextValue; easing = nextEasing; curve = nextCurve;
+    baseline = JSON.stringify([nextTime, nextValue, nextEasing, nextCurve]); error = '';
+  });
+  $effect(() => { onPendingChange?.(pending); });
+  $effect(() => registerSaveGuard?.(async () => { if (pending && !applyKey()) return false; await tick(); return true; }));
+  onDestroy(() => onPendingChange?.(false));
   function addTrack() {
     if (!element || !chosenProperty || tracks.some(t => t.elementId === element.id && t.property === chosenProperty)) return;
     const k = propertyKinds(element)[chosenProperty];
     const t = { elementId: element.id, property: chosenProperty, keyframes: [{ timeMs: 0, value: trackValue(element, chosenProperty), easing: { kind: k === 'number' || k === 'colour' ? 'linear' : 'snap' } }] } as Track;
     selected = tracks.length; keyIndex = 0; onChange([...tracks, t]);
   }
-  function applyKey(add = false, at = timeMs) {
-    if (!track || !trackElement) return;
+  function applyKey(add = false, at = timeMs): boolean {
+    if (!track || !trackElement) return false;
     try {
       const timing: Easing = easing === 'cubic-bezier' ? { kind: easing, controlPoints: curve.map(finite) as [number, number, number, number] } : { kind: easing };
       const newKey = { timeMs: add ? at : finite(time), value: add ? trackValue(trackElement, track.property) : value, easing: timing } as Keyframe;
       if (!propertyValid(trackElement, track.property, newKey.value, design)) throw new Error();
       const updated = putKeyframe(design, $state.snapshot(track), durationMs, newKey, add ? undefined : key?.timeMs);
       keyIndex = updated.keyframes.findIndex(k => k.timeMs === newKey.timeMs);
-      onChange(tracks.map((t, i) => i === selected ? updated : t)); error = '';
-    } catch { error = W.invalid; }
+      onChange(tracks.map((t, i) => i === selected ? updated : t)); error = ''; return true;
+    } catch { error = W.invalid; return false; }
   }
 </script>
 <div class="tracks" data-testid={`${prefix}-tracks`}>

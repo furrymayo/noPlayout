@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
+  import type { GuardProps } from './interfaces';
+  import FieldLinkTag from '../fields/FieldLinkTag.svelte';
+  import type { LinkedUse } from '../fields/links';
   import type { CodedMetadata } from '../../../shared/editor-api';
   import type { CodedPaneProps } from '../../../shared/editor-ui';
   import { panels as W } from '../../wording/edit-panels';
@@ -8,17 +11,22 @@
   import { defaultsOf, fieldsOf, validateAll } from '../../playout/data/schema-form/model';
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
-  let { graphic, metadata, detail, preview, service, onCodedMetadataChange, onPreviewCommand }: CodedPaneProps = $props();
+  let { graphic, metadata, detail, preview, service, onCodedMetadataChange, onPreviewCommand, registerSaveGuard, onPendingChange, linkedUses = [] }: CodedPaneProps & GuardProps & { linkedUses?: LinkedUse[] } = $props();
   let name=$state(''),values=$state<Record<string,unknown>>({}),error=$state(''),busy=$state(false),pendingSequence=$state(-1);
-  let errors=$state<Record<string,string>>({}); const operation=new Operation();
+  let errors=$state<Record<string,string>>({}); const operation=new Operation(); let disposed=false;
   const fields=$derived(fieldsOf(detail.manifest.schema));
   const steps=$derived(Number.isInteger(detail.manifest.stepCount)&&detail.manifest.stepCount!>=1&&detail.manifest.stepCount!<=128?detail.manifest.stepCount!:1);
   const running=$derived(preview?.state==='running'&&preview.documentRevision===graphic.revision&&preview.editSequence>pendingSequence?preview:undefined);
-  $effect(()=>{name=metadata.name;values={...defaultsOf(detail.manifest.schema),...copyJson(metadata.defaults)};errors={};error='';});
+  const canonicalValues=$derived({...defaultsOf(detail.manifest.schema),...copyJson(metadata.defaults)});
+  const pending=$derived(name!==metadata.name||JSON.stringify(values)!==JSON.stringify(canonicalValues));
+  let metadataBasis='';
+  $effect(()=>{const basis=JSON.stringify([graphic.id,metadata.name,canonicalValues]);if(metadataBasis===basis)return;metadataBasis=basis;name=metadata.name;values=copyJson(canonicalValues);errors={};error='';});
+  $effect(()=>{onPendingChange?.(pending);});
+  $effect(()=>registerSaveGuard?.(async()=>{const id=graphic.id,revision=graphic.revision;if(disposed||busy)return false;if(pending&&!apply())return false;await tick();return !disposed&&graphic.id===id&&graphic.revision===revision;}));
   $effect(()=>{const _graphic=graphic.id;operation.cancel();busy=false;pendingSequence=-1;});
-  onDestroy(()=>operation.cancel());
+  onDestroy(()=>{disposed=true;operation.cancel();onPendingChange?.(false);});
   function publish(next:CodedMetadata){pendingSequence=preview?.editSequence??-1;onCodedMetadataChange(next,{transactionId:freshId('coded')});}
-  function apply(){errors=validateAll(fields,values);if(!name.trim()||name.length>256||Object.keys(errors).length){error=W.invalid;return;}publish({...copyJson(metadata),name:name.trim(),defaults:copyJson(values)});error='';}
+  function apply():boolean{errors=validateAll(fields,values);if(!name.trim()||name.length>256||Object.keys(errors).length){error=W.invalid;return false;}publish({...copyJson(metadata),name:name.trim(),defaults:copyJson(values)});error='';return true;}
   async function upload(file:File|undefined){
     if(!file||busy)return;if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>16777216){error=W.uploadFailed;return;}
     const id=graphic.id,revision=graphic.revision;busy=true;error='';
@@ -39,7 +47,7 @@
   <p class="banner" data-testid="u2-coded-banner">{W.codedBanner}</p>
   <label>{W.name}<input data-testid="u2-coded-name" bind:value={name} maxlength="256" /></label>
   <fieldset><legend>{W.thumbnail}</legend><div class="row"><button data-testid="u2-coded-capture" disabled={!running||busy} onclick={capture}>{W.capture}</button><label>{W.chooseImage}<input type="file" data-testid="u2-coded-thumbnail-file" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={e=>{void upload(e.currentTarget.files?.[0]);e.currentTarget.value='';}} /></label></div></fieldset>
-  <div data-testid="u2-coded-defaults"><SchemaForm {fields} {errors} bind:values /></div>
+  <div data-testid="u2-coded-defaults">{#each fields as field (field.key)}<SchemaForm fields={[field]} {errors} bind:values /><FieldLinkTag uses={linkedUses.filter(use=>use.fieldId===field.key)} fieldId={`coded-${field.key}`} />{/each}</div>
   <button data-testid="u2-coded-apply" disabled={busy} onclick={apply}>{W.apply}</button>
   <div class="segments" data-testid="u2-coded-segments"><button data-testid="u2-coded-in" disabled={!running} onclick={()=>play({segment:'in'})}>▶ {W.in}</button>{#each Array.from({length:steps-1},(_,i)=>i+1) as step(step)}<button data-testid={`u2-coded-step-${step}`} disabled={!running} onclick={()=>play({segment:'step',step})}>▶ {W.step(step)}</button>{/each}<button data-testid="u2-coded-out" disabled={!running} onclick={()=>play({segment:'out'})}>▶ {W.out}</button></div>
   {#if graphic.usedInRundownItems>0}<p class="usage">{W.usage(graphic.usedInRundownItems)}</p>{/if}

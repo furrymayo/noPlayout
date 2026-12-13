@@ -68,3 +68,13 @@ foreground Chromium/WebKit fixture drives actual controls and produces labelled 
 screenshots, not Tauri/CEF/NDI or F6 acceptance. No renderer/timing/recovery path changed.
 R owns the additive clock input-unit contract authorized in the recovery brief; U2 does not
 change that contract or S1. The whole-seconds linked F4 remains K's real runtime gate.
+
+## Ordered Save input flush
+
+TimelinePane registers one local GuardProps guard with U1, then flushes its duration,
+track/key, Update and action editors in order, awaiting parent reactivity between
+replacement-document transactions. Invalid text refuses Save instead of publishing the
+previous valid value. Source-value fingerprints, not unrelated editSequence changes,
+reset the local inputs; changing a duration cannot discard a pending key value. The guard
+stops on teardown or a changed document/base revision. Pending flags feed U1's dirty/export
+eligibility. This does not add an implicit Save or a renderer evaluator.

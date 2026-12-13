@@ -2,6 +2,11 @@
 // these explicitly. No approved native capability is assumed by an absent adapter.
 import type { FolderExportIntent, RevealIntent } from '../../../shared/editor-api';
 import type { EditorResult, ImportExportDialogsProps, LibraryPaneProps } from '../../../shared/editor-ui';
+import type { RegisterSaveGuard } from '../fields/links';
+export interface GuardProps {
+  registerSaveGuard?: RegisterSaveGuard;
+  onPendingChange?(pending: boolean): void;
+}
 export interface NativeEditorService {
   available: boolean;
   reveal(intent: RevealIntent, signal: AbortSignal): Promise<EditorResult<void>>;

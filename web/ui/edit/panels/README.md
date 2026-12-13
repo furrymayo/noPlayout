@@ -24,6 +24,13 @@ Panels return unsaved transactions; no panel publishes or contacts a Program cha
   the stable types in fields/links.ts; it must not recompute S1 compatibility in Svelte.
 - FontImport is separately exported for U1's font controls. onImported receives an
   engine-validated FontRecord for one unsaved document transaction. No system-font list.
+- TimelinePane and CodedPane also accept GuardProps (registerSaveGuard/onPendingChange).
+  Supply the same ordered registry, and combine all pending flags with the parent's dirty
+  state. Timeline flushes duration, keys, Update and actions before the Save snapshot;
+  Coded flushes name/defaults only. Invalid input cancels Save. Sibling transactions do
+  not reset another panel's pending text; teardown/revision changes cannot approve Save.
+- CodedPane accepts linkedUses?: LinkedUse[] from E's read-only show facts. It displays
+  tags beside the existing schema form, never field-definition or show-link controls.
 
 LibraryPane includes import controls. A parent-owned ImportExportDialogs instance supplies
 the global export workflow with saved eligibility; do not give the library's internal picker

@@ -9,4 +9,4 @@ export { default as LinkSaveConfirm } from '../fields/LinkSaveConfirm.svelte';
 export { default as FontImport } from '../fields/FontImport.svelte';
 export { formatLinkImpact } from '../fields/links';
 export type { MachineBrokenUse, LinkImpact, LinkedUse, BrokenUse, LinkImpactService, RegisterSaveGuard } from '../fields/links';
-export type { TransferProps, LibraryProps, NativeEditorService, ExportContext } from './interfaces';
+export type { GuardProps, TransferProps, LibraryProps, NativeEditorService, ExportContext } from './interfaces';

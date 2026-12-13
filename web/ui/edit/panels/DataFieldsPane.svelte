@@ -18,13 +18,18 @@
   function sourceField(id: string) { return Object.hasOwn(renamedFields, id) ? renamedFields[id] : id; }
   let edit = $state<Field>(); let error = $state(''); let kind = $state<Field['kind']>('text');
   let bindElement = $state(''); let bindProperty = $state<Property>('text'); let bindId = $state(''); let bindIndex = $state('0');
-  let busy = $state(false); const operation = new Operation();
+  let busy = $state(false); const operation = new Operation(); let disposed = false;
   const selected = $derived(draft.document.fields.find(f => f.id === selection.fieldId) ?? draft.document.fields[0]);
   const element = $derived(draft.document.elements.find(e => e.id === (bindElement || selection.elementIds[0])) ?? draft.document.elements[0]);
   const properties = $derived(element ? Object.keys(propertyKinds(element)) as Property[] : []);
   const property = $derived(properties.includes(bindProperty) ? bindProperty : properties[0]);
   const bindingFields = $derived(element && property ? compatibleFields(draft.document, element.id, property) : []);
-  $effect(() => { const _identity = [draft.document.id, draft.editSequence, draft.documentRevision]; edit = selected ? structuredClone($state.snapshot(selected)) : undefined; error = ''; });
+  let fieldBasis = '';
+  $effect(() => {
+    const basis = JSON.stringify([draft.document.id, draft.documentRevision, selected]);
+    if (fieldBasis === basis) return;
+    fieldBasis = basis; edit = selected ? structuredClone($state.snapshot(selected)) : undefined; error = '';
+  });
   const candidate = $derived.by(() => { if (!selected || !edit) return draft.document; try { return changeField(draft.document, selected.id, edit); } catch { return draft.document; } });
   const fieldBreaks = $derived(linkReport?.breaks.filter(use => use.fieldId === sourceField(selected?.id ?? '')) ?? []);
   const pending = $derived(!!edit && !!selected && JSON.stringify(edit) !== JSON.stringify(selected));
@@ -32,11 +37,14 @@
   const collectLinkGuard: RegisterSaveGuard = guard => { linkGuard = guard; return () => { if (linkGuard === guard) linkGuard = undefined; }; };
   $effect(() => { onPendingChange?.(pending); });
   $effect(() => registerSaveGuard?.(async () => {
+    const identity = savedIdentity;
     if (pending && !applyField()) return false;
     await tick();
-    return linkGuard ? linkGuard() : true;
+    if (disposed || savedIdentity !== identity) return false;
+    const confirmed = linkGuard ? await linkGuard() : true;
+    return confirmed && !disposed && savedIdentity === identity;
   }));
-  onDestroy(() => { operation.cancel(); onPendingChange?.(false); });
+  onDestroy(() => { disposed = true; operation.cancel(); onPendingChange?.(false); });
   function applyField(): boolean { if (!edit || !selected) return true; try { commit(changeField(draft.document, selected.id, $state.snapshot(edit))); return true; } catch { error = W.invalid; return false; } }
   function selectField(id: string) { if (!pending || applyField()) onSelectionChange({ ...selection, fieldId: id }); }
   function commit(next: Document) {

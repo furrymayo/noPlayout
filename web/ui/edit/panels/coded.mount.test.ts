@@ -8,6 +8,9 @@ const props=():CodedPaneProps=>({graphic:{id:'coded',kind:'coded',name:'Example'
 const el=(id:string)=>document.querySelector(`[data-testid="${id}"]`) as HTMLInputElement;
 const click=(id:string)=>{el(id).click();flushSync();};const tick=async()=>{await new Promise(r=>setTimeout(r,0));flushSync();};
 describe('U2 coded lock',()=>{
+  it('shows Coded field links as read-only tags without adding any field-definition editor',()=>{
+    const p=props();instances.push(mount(CodedPane,{target:document.body,props:{...p,linkedUses:[{fieldId:'score',fieldLabel:'Score',itemId:'item',itemName:'Scorebug',takeId:10,variableId:'v',variableName:'Home score'}]}}));flushSync();expect(document.body.textContent).toContain('⇄ Home score');expect(document.querySelector('[data-testid="u2-field-id"]')).toBeNull();
+  });
   it('uses real manifest stepCount, exact banner and schema form, without design tree/toolbar/seek/pause/loop',()=>{
     const p=props();instances.push(mount(CodedPane,{target:document.body,props:p}));flushSync();
     expect(document.body.textContent).toContain('Coded graphic: built outside noPlayout. You can change its name, thumbnail and default data. The design is locked.');

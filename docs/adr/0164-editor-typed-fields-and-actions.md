@@ -89,3 +89,11 @@ FontImport is an additional U1-composable control: explicit redistribution confi
 TTF/OTF upload, WOFF2/TTC refused, and only an engine-allowed embedding verdict is accepted.
 It never lists system fonts or manufactures embedding permissions. Unknown/forbidden verdicts
 fail closed with provisional plain wording. Usopp still reviews every extra word and screen.
+
+Sibling Save guards may replace a Document without changing this field. DataFieldsPane
+therefore keys its local text reset to the selected saved field, document id and base
+revision rather than every document editSequence. CodedPane uses the same optional guard
+and pending notification for name/default data, leaving immutable code untouched, and
+accepts read-only linkedUses for its tags. Both refuse approval after teardown or identity
+changes. Regression tests cover simultaneous field/key edits, duration/key edits, invalid
+keys/defaults, Update/action flushes and guard unregister on close. No shared contract changed.
