@@ -1,6 +1,11 @@
 // UI.md rev3 §3.2–3.4 supplies approved words. Extra controls/errors are provisional:
 // every entry in wording_needed is an explicit request to Usopp, not approved copy.
 export const wording_needed = {
+  saveFirst: 'Save this graphic before exporting.', save: 'Save',
+  importAt: 'Import', copyFailed: 'The report could not be copied. Try again.',
+  exportFailed: 'The package could not be exported. Try again.',
+  downloadFailed: 'The package could not be downloaded. Try again.',
+  exported: 'The package is ready.',
   name: 'Name', defaultValue: 'Default value', apply: 'Apply', remove: 'Remove', add: 'Add',
   type: 'Type', required: 'Required', min: 'Minimum', max: 'Maximum', multiline: 'Multiple lines',
   fieldId: 'Field id', gddType: 'GDD type', choices: 'Choices', value: 'Value', label: 'Label',

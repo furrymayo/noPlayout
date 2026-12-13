@@ -3,7 +3,7 @@ import { insist } from '../fields/model';
 export function exportAllowed(c: ExportChecklist): boolean { return Object.values(c).every(s => s === 'pass'); }
 export function fontFallbackAllowed(c: ExportChecklist): boolean { return c.manifestValid === 'pass' && c.noExternalDependencies === 'pass' && c.thumbnailRendered === 'pass' && c.fontEmbedding === 'warning'; }
 export function importReport(issues: Issue[]): string {
-  return issues.slice(0, 256).map(i => `${i.where}: ${i.reason}${i.technical ? `\n${i.technical}` : ''}${i.schemaPath ? `\n${i.schemaPath}` : ''}`).join('\n\n').slice(0, 131072);
+  return issues.map(i => `${i.where}: ${i.reason}${i.technical ? `\n${i.technical}` : ''}${i.schemaPath ? `\n${i.schemaPath}` : ''}`).join('\n\n');
 }
 export const MAX_TRANSFER_BYTES = 64 * 1024 * 1024;
 export async function portableFiles(files: File[], signal?: AbortSignal): Promise<PortableFile[]> {

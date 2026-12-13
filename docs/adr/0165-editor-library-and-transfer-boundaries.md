@@ -60,3 +60,33 @@ An unbounded request or optimistic library mutation can report an operation that
 happened. Arbitrary host paths and invented shell commands extend authority. Treating every
 warning as Export anyway can publish a broken package. These are rejected. Rollback is to
 stop using the additive helper branch; no publication, live-profile or shell change occurred.
+
+## Resume implementation (2026-12-13, D-063)
+
+The pause is over. U2 now exports all five frozen-prop panels from `edit/panels/index.ts`.
+Library mutations use quoted If-Match and only apply acknowledged rows, preserving a newer
+visible revision over a late response. Coded editing reuses the existing schema form; Apply
+changes only metadata, and thumbnail capture verifies the complete lease/draft/frame identity.
+
+Transfer dialogs consume structured issues (not raw problem titles), preserve the entire
+report and display technical/schema details only in the import context. This supersedes the
+checkpoint's truncating 256-issue/128-KiB report policy: a bounded scrolling dialog and the
+transport's response-byte limit must not silently drop reasons. A 257-issue regression covers
+both the complete list and Copy report.
+
+`panels/interfaces.ts` supplies optional local adapters without editing frozen contracts.
+ExportContext `{dirty, revision}` is explicit; missing/dirty/private eligibility prompts Save
+and cannot prepare/download. Export always sends the saved revision with If-Match. It never
+performs an implicit Save. U1 supplies `onSaveFirst` for the user's explicit Save button.
+Prepared/polled jobs must match source/revision/request identity; PNG/ZIP transfers use the
+frozen binary service routes, not an untrusted downloadUrl. Blob lengths/types are checked,
+and temporary object URLs are retired. Font fallback retries explicitly and cannot override
+manifest/dependency/thumbnail checks. NativeEditorService remains absent until E's bridge is
+approved; reveal/folder controls are disabled with a visible plain reason in its absence.
+
+Mounted tests exercise positive/refused library operations, coded lock/default edits and
+capture mismatches, import details/full reports, saved-only export, fallback and download
+cleanup. These are component tests against typed service fakes, not live E/CEF/NDI evidence.
+U1 composition, E's approved bridge and hardware qualification remain separate integration
+gates. Proposed extra words are inventoried; Usopp still owns final visual/wording review.
+
