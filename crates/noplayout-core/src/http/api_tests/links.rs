@@ -1,5 +1,6 @@
 //! Actual linked-field HTTP routes; real actor, sockets, shipped preset and manifest.
 use super::rig::*;
+use crate::playout::tests::links as playout_links;
 use crate::playout::tests::links::preset;
 use crate::playout::tests::rig::{MapGraphics, Rig, RigOptions, hash};
 use serde_json::{Value, json};
@@ -483,12 +484,21 @@ async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() 
         .iter()
         .filter(|a| a.params["data"].get("gameClock").is_some())
         .collect();
-    let ideal = (clocks.last().unwrap().ts.utc_us - anchor) / 100_000;
     assert!(
-        (ideal * 8 / 10..=ideal * 12 / 10 + 1).contains(&(clocks.len() as i64)),
+        clocks.len() >= playout_links::MIN_CLOCK_KEYS,
+        "only {} clock keys in 5.2 s",
+        clocks.len()
+    );
+    let ideal = (clocks.last().unwrap().ts.utc_us - anchor) / 100_000;
+    // Upper bound only: starvation can never add clock keys. The floor is the boundary check
+    // shared with the playout gate test (t_0f21e604).
+    assert!(
+        clocks.len() as i64 <= ideal * 12 / 10 + 1,
         "{} clock keys / {ideal} ideal",
         clocks.len()
     );
+    let checked =
+        playout_links::assert_no_clock_boundary_skipped(&updates, "gameClock", anchor, value_ms);
     for action in &clocks {
         let value = i128::from(value_ms) * 1000 - i128::from(action.ts.utc_us - anchor);
         assert!(
@@ -502,7 +512,7 @@ async fn basketball_api_clock_and_twenty_ms_score_presses_share_fifty_ms_gate() 
         );
     }
     println!(
-        "preset HTTP gate: {} Updates, {} clock keys / {ideal} ideal, minimum gap {} us",
+        "preset HTTP gate: {} Updates, {} clock keys / {ideal} wall ideal, {checked} post-boundary Updates checked, minimum gap {} us",
         updates.len(),
         clocks.len(),
         gaps.iter().min().unwrap()
