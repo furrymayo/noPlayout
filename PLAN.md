@@ -78,7 +78,10 @@ Build order is IDEA §11's milestones plus **M4.5 Data sources** (D-008), in the
 (D-031, replacing D-018's order), as amended by D-060 and D-062: **M0 → M1 → M2 → M4 → M5 A0 (contract freeze) →
 M4.5-S1 Show variables → rest of M5 → M6-Mac (first air)**, then **M3 Web outputs → M3-R Tablet remote page →
 M4.5-S2…S4 Data sources (the rest of M4.5) → M6
-Windows/Linux**. The first show therefore has NDI output, Playout and Edit mode and Show variables with linked fields
+Windows/Linux**. **Proposed, pending Caleb (D-066 (4)):** a new milestone, **M4.6 Data integration, rosters and
+replication**, after M4.5-S4 and either before M6 Windows/Linux (**"M4.6 first"**, this plan's proposal) or after it
+(**"M6 first"**); until Caleb picks, the approved chain above stands and M4.6 is not scheduled (§7 "Order").
+The first show therefore has NDI output, Playout and Edit mode and Show variables with linked fields
 (score, period and a game clock that live in the engine, not in the on-air graphic), but no web outputs and no
 scoreboard feed. Its game clock is a linked Show clock variable or is run from the operator screen or the API
 (§2.13.3a, "Game clocks at first air"). D-062 adds **M3-R, a tablet remote page** (status/tally, touch TAKE/NEXT/OUT
@@ -353,6 +356,16 @@ Caleb's `unc-virtual-score-server` (MIT; `website/protocol.py` OES framing and f
 serial/TCP/UDP readers including a Lantronix-style serial-to-UDP bridge, and its lesson on per-sender UDP framing) and, for
 later, `daktronics-allsport-5000` 0.5.0 (MIT). No product naming, venue names, addresses or captures from either go into
 noPlayout.
+**D-066 (2026-12-14): clockBurn's source layer is shared, not ported a second time.** Caleb's own clockBurn already has
+a Rust OES parser checked against real controller captures (`crates/cb-clock-proto`), serial/TCP/UDP/replay transports
+and a timestamped capture format (`crates/cb-clock-source`, `.cbclk`), with its protocol reference in
+`docs/reference/oes-protocol.md` (clockBurn origin/main ab12284). Caleb approved sharing that code with noPlayout under
+noPlayout's Apache-2.0, knowing it becomes public open source, "for now": the shared part is the scoreboard source layer
+only (transports, framing, decoders, capture/replay), the rest of clockBurn stays private, and future code can stop
+being shared. How it is shared is **ADR 0182** (proposed in the D-066 plan PR); M4.5-S2 builds on it. The OES
+facts below follow clockBurn's verified reference (**ADR 0181**), which corrects what rev 1 took from `protocol.py`.
+clockBurn's real controller captures are the one exception to "no captures" above: Caleb's own recordings, brought in
+for S2's tests under neutral names with host names and addresses removed ("Test corpus" below).
 
 ```text
 Transport (bytes in)            Framer+Decoder (plug-in)          Variable store         Links (per item)
@@ -364,6 +377,7 @@ replay   ─┘ (capture file; Advanced, labelled "Replay", tests + rehearsal)
 
 Also into the variable store (same Update path, same links, override and health):
   file pollers   (S3: JSON, XML, CSV, XLSX; trait Poller, on a timer)
+  network feed   (S3: subscribes to a publisher of {field, value, t_capture, state}, e.g. OCR on the clockBurn box; D-066)
   Show variables (S1: built-in, writable over the API: set, +N, clock ops; saved with the show)
 ```
 
@@ -386,6 +400,14 @@ Also into the variable store (same Update path, same links, override and health)
   accept-from address, one framer per connection); `udp` receive (port, interface, optional multicast group and accept-from
   address). UDP covers serial-to-network bridges that push datagrams (the Lantronix case): a datagram is not a frame
   boundary, so bytes go through the same framer as serial. UDP can be Quiet but never Lost (there is no connection).
+  **Shared source layer (D-066 (2), home per ADR 0182):** these transports come from the shared source layer, not a
+  new tokio-serial
+  implementation: clockBurn's model is one blocking I/O thread per source that stamps each `read()`/`recv_from()` with
+  a monotonic clock where the bytes arrive (ADR 0182 makes that the consumer's own clock), then hands bytes to the
+  framer; noPlayout bridges that thread
+  into its async runtime with a channel. The behaviours above (by-name serial, reconnect/backoff, per-sender UDP, reaping)
+  are requirements on the shared code, and S2 adds whatever it lacks (at ab12284: `tcp-listen`, UDP multicast and the
+  accept-from filter).
 - **Per-peer framing state** (Caleb's lesson): one framer instance per TCP connection and per UDP sender address, never
   shared. Idle UDP peers are reaped after 300 s. Test: two interleaved senders with frames split across datagrams must decode
   both streams exactly (a shared parser splices bytes between devices).
@@ -397,6 +419,11 @@ Also into the variable store (same Update path, same links, override and health)
   transports, the variable store, links, the API or the UI (they all work from `fields()`). A shared conformance test runs
   every registered decoder against its own captures, so a new decoder cannot be listed without one. Decoders run inside
   `catch_unwind`; a panicking decoder marks its source DecodeErrors and never takes the engine down.
+  **D-066 / ADR 0182:** `feed` also takes the chunk's arrival time (`feed(&mut self, &[u8], t_arrival_ns)`), so a
+  field's capture time is the arrival of its frame's last byte, as in clockBurn. `noplayout-decoder-oes` becomes a thin
+  adapter over the shared OES decoder: the shared crate frames, checks the checksum and decodes; the adapter maps its
+  field-oriented output to `DecodedUpdate`s and declares `fields()`. The registry, the feature line and the conformance
+  test are unchanged.
 - **States:** Off, Waiting (connected, nothing yet), Receiving, Quiet (no data for N s, default 5), Lost (port gone, TCP
   closed/refused, bind error), DecodeErrors (receiving but >0 undecodable in the last minute), Paused. Usopp §5.3 wording.
 - **Links ("mapping") and override (ADR 0174 for S1):** any variable may feed any field, and one variable may feed many
@@ -408,6 +435,14 @@ Also into the variable store (same Update path, same links, override and health)
   overridden field from a source message. **Show variables (S1):** typing into a linked field sets the variable itself,
   through the format's inverse, so every field linked to it changes (UI rev 5, Caleb's Q2 (a)); there is no MANUAL state
   to clear. **Unlink** keeps the current value as typed data. S1 links top-level scalar schema fields only.
+- **Source switching and fallback (M4.5-S4, D-066):** S4 adds a **switched variable**: one variable whose value comes
+  from a chosen source variable (e.g. `Shot clock` from `Scoreboard.Shot clock` (OES) or from the OCR feed's shot clock),
+  with an optional **auto-fallback** to a second source once the first has been Lost for a hold time the operator sets,
+  and a forced **Manual** position that holds the value for typing. Items link to the switched variable as to any other,
+  so the effective-data function, formats, the coalescer and recovery are unchanged. The choice, the fallback state and
+  which source is live are store state owned by the Playout actor (D-059), saved with the show; connections stay per
+  computer. Wherever the value is shown it carries a source badge saying which source is live (wording and look are
+  Usopp's).
 - **Formats:** rev 4's formatters were as sent, `M:SS`, `SS.t` under a minute, ordinal (1st/2nd…), upper case.
   **M4.5-S1** builds: clock → text `M:SS` with tenths under a minute, `M:SS` always, whole seconds, seconds with tenths;
   clock → number whole seconds, tenths; number → text as is, ordinal, upper case; number → number identity (clamped to
@@ -423,10 +458,14 @@ Also into the variable store (same Update path, same links, override and health)
   value**, and the source's light goes amber "source lost" (UI.md wording). No local free-running clock for a feed:
   OES sends only the displayed value, so an OES clock is a feed variable, not a running clock. When data returns,
   fields update on the next message. Show variables cannot be lost.
-- **Capture and replay:** `noplayout-capture` records raw chunks with monotonic timestamps and peer ids into a `.npcap` file
-  (magic, version, then length-prefixed records `{t_ns, peer, transport, bytes}`). The `replay` transport plays one back at
-  real speed or as fast as possible, through the real framer. Captures are how decoders are tested (E-023), and they let an
-  operator rehearse a show without the console.
+- **Capture and replay:** captures record raw chunks with monotonic timestamps and peer ids. The replay transport plays one
+  back at real speed or as fast as possible, through the real framer. Captures are how decoders are tested (E-023), and
+  they let an operator rehearse a show without the console. **D-066 / ADR 0182:** rev 4's planned `.npcap` format is
+  dropped in favour of clockBurn's existing **`.cbclk` v1** (magic `CBCLK\0\0\x01`, a JSON header, then
+  `{t_ns u64, sender u16, len u32, bytes}` records per `read()`/`recv_from()`, and a trailer naming UDP senders), so every
+  capture either product records replays in both. Its header and trailer can carry a host name and addresses, so the
+  shared recorder gains a redaction step, and committed fixtures are always redacted (AGENTS.md: no addresses or host names
+  in tracked files). The capture CLI is `noplayout-capture` (S4).
 - **Storage (D-009, D-060):** the show stores what it expects (`dataSources[] {key, name, decoderId, layout}`), every
   item's links, and its **Show variables with their current values** (a running clock as its anchor, never per tick;
   show schema version bumped with a migration, ADR 0171). The connection (serial port, host, port, interface, and a file
@@ -435,13 +474,92 @@ Also into the variable store (same Update path, same links, override and health)
   this computer" with the Add dialog prefilled with the decoder; a saved serial port that isn't present shows "Port not
   found" with a picker. Links survive either way.
 
-**OES in v1 (D-011, E-023):** ported from Caleb's MIT-licensed `protocol.py`, keeping its framing (STX, sport type byte, printable
-payload, CR; sport identified by type byte and length; the protocol has no checksum, so a length or field-range mismatch
-counts as a decode error) and its nine sport layouts, with its test vectors carried over. It runs over serial, TCP (dial and listen) and UDP. **Rev 2 (D-013):**
-the gate is a test corpus ported from `unc-virtual-score-server` (`tests/test_protocol.py`, `tests/test_ingestion.py`
-incl. per-sender UDP framing, and the `simulators/` per-sport streams, recorded once into `.npcap` files), byte-for-byte over
-serial loopback, TCP and UDP. No venue recording is needed. STATUS.md states the limitation D-013 names: the simulators were
-written from the same protocol knowledge as the decoder, so a live console check is recommended (not a gate) at the first game.
+**OES in v1 (D-011, E-023; corrected by D-066 and ADR 0181).** Rev 1 said OES "has no checksum", from
+`protocol.py`, which never checks one. That was wrong. clockBurn's reference (`docs/reference/oes-protocol.md` §0–§2,
+clockBurn ab12284) and its parser (`crates/cb-clock-proto/src/oes.rs`) establish, from real controller output:
+
+- **Frame:** `STX (0x02) · type · data (fixed offsets, bytes 0x20..0xFF) · Outputs · Checksum · CR (0x0D)`. Sport is
+  the exact `(type, total length)` pair: `'t'` 23 basketball, 52 baseball, 75 softball, 45 ice hockey, 117 baseball
+  long; `'f'` 25 football; `'v'` 45 volleyball; `'l'` 47 lacrosse, 51 field hockey; `'w'` 49 wrestling; `'s'` 32
+  soccer (any other `'s'` length is the stats packet and is dropped). Anything else is an unknown frame, counted.
+- **Checksum:** `s = sum(frame[STX..=Outputs]) & 0x7F`, plus `0x20` if `s < 0x20`; it must equal the byte before CR.
+  It matched all 52,387 captured baseball frames and the real football frame (1,901 of them need the `+0x20` branch;
+  excluding STX matches none), and all 1,196 frames of the live field-hockey capture. Bad-checksum frames are dropped
+  and counted (DecodeErrors). The 7-bit sum is **blind to bit 7** and to byte swaps, so bit-7 flags have no link
+  protection: a value derived from one (below) is debounced across frames.
+- **Outputs** byte is `0x30 | bits`; `0x38` in every captured frame, meaning unknown. **Digits** are ASCII, `0x3A` is a
+  blank (suppressed zero); bit 7 on both digits of a score marks ≥ 100, but on a clock field it is a flag.
+- **Game clock** `[2..5]`: `MM:SS`, or `SS.t` under a minute when `[5]` is blank (tenths mode: code only, never yet
+  captured). **Bit 7 of `[2]` is the clock-stop bit: set = stopped, clear = running**, settled on the live field-hockey
+  capture (2026-09-20); bits 7 of `[3]`/`[4]` (colon bits) stayed set through run and stop in that capture and are not
+  an indicator. The decoder exposes a debounced
+  `Clock running` yes/no field from it; the clock stays a feed variable (D-009), never a local free-running clock.
+- **Cadence:** a continuous 10 frames/s stream (measured over TCP: p50 100.1 ms, p99 104 ms), running or stopped.
+  Serial: 9600 baud **8N1** (8 data bits are required: data uses bit 7).
+
+It runs over serial, TCP (dial and listen) and UDP. **Field coverage gap:** clockBurn decodes only the clock fields
+(`ClockState`: game clock, play/shot clock, period, running, raw flags). noPlayout needs **every field** of every
+layout (scores, fouls, timeouts, bonus, possession, down/distance/ball-on, innings and line score, wrestling timers,
+penalties…). S2 adds those to the shared decoder, from `protocol.py`'s field offsets (prior art, D-013) checked against
+clockBurn's per-sport maps (§2 of its reference) and the real captures; where they disagree the real capture decides,
+and the disagreement is listed in `fixtures/oes/README.md`.
+
+**Where the Python simulator differs** (`unc-virtual-score-server` `simulators/`, ported byte-identical into
+`fixtures/oes/reference/` in M0, and the M0 vectors generated from it): it writes **no Outputs byte and no checksum**
+(`build_packet` is STX + type + data + CR); it builds football at 24 bytes (real: 25), volleyball 42 (45), wrestling 42
+(49) and soccer 28 (32); its `encode_clock` sets bit 7 of `[2]` on every frame, so every simulated clock reads
+**stopped** under the verified rule; it streams once a second (real: 10/s); and its "Hockey" is field hockey (no ice
+hockey). A checksum-checking decoder therefore rejects almost every M0 vector as it stands. Counted 2026-12-14 over
+`fixtures/oes/vectors/*.jsonl` with clockBurn's layout table and checksum rule, keeping three counts apart:
+- **Checksum-valid: 19** of 2,160, by coincidence of their filler byte: basketball 2, field hockey 8, lacrosse 1,
+  softball 3 and **volleyball 5** (`volleyball.jsonl` lines 25, 26, 27, 172, 173).
+- **Supported layout: 1,200**; the other 960 (all of football, soccer, volleyball and wrestling) have a length no real
+  layout uses.
+- **Accepted (checksum-valid and supported layout): 14**: the basketball, field-hockey, lacrosse and softball passes.
+  The five volleyball passes are 42 bytes (real: 45), so they are not accepted.
+
+clockBurn checks the checksum **before** the layout (`OesParser::complete`), so the parser's counters over this corpus
+are **2,141 `frames_bad_checksum`, 5 `frames_unknown`, 14 `frames_ok`**, not 960 unknown: a packet of an unsupported
+length is counted as bad checksum unless its checksum happens to pass.
+
+**Test corpus (D-013, extended by D-066).** D-013's corpus stays, but it is not enough on its own: the simulators were
+written from the same protocol knowledge as the decoder, so they cannot catch a shared wrong assumption (the missing
+checksum is exactly such a case). S2's gate is both:
+1. **Real captures** from clockBurn's `fixtures/oes/` (clockBurn ab12284): the three baseball streams (52,387 frames, recorded
+   by the earlier C# tool), the real football frame (already in noPlayout's corpus as its one real datagram), and the
+   timestamped 120 s field-hockey `.cbclk` with a running and stopping clock. They come over with the shared crate
+   (ADR 0182's shared home), under neutral file names, with the
+   `.cbclk` header's host name and address redacted (records unchanged, original MD5 kept in the README). Expected
+   counts are clockBurn's (e.g. baseball `frames_ok = 52,387`, `frames_bad_checksum = 0`; field hockey 1,196 frames
+   ok, none bad, `bytes_discarded = 49` because the capture starts mid-frame), plus golden field timelines for every
+   field noPlayout decodes from them.
+2. **The ported simulator corpus, regenerated** by `fixtures/oes/tools/gen_vectors.py` (a corrected packet builder in
+   the tool; the byte-identical `reference/` files stay untouched) at the vendor lengths with an
+   Outputs byte and a valid checksum and an explicit stop-bit policy (both running and stopped), and labelled synthetic.
+   It covers the layouts no capture has yet (basketball, volleyball, lacrosse, wrestling, soccer, softball, ice hockey,
+   tenths mode). The M0 vectors stay in place, unchanged, as a negative case with exact expected counts per file,
+   asserted as separate counters under the parser's checksum-before-layout order (table below). The test lists the 19
+   checksum-valid lines and asserts which 14 are accepted; it never infers one count from another.
+
+   | File | Packets | Checksum-valid | Supported layout | Accepted (`frames_ok`) | `frames_bad_checksum` | `frames_unknown` |
+   |---|---|---|---|---|---|---|
+   | baseball | 240 | 0 | 240 | 0 | 240 | 0 |
+   | basketball | 240 | 2 (lines 235, 240) | 240 | 2 | 238 | 0 |
+   | football | 240 | 0 | 0 | 0 | 240 | 0 |
+   | hockey (field hockey) | 240 | 8 (lines 50, 59, 82, 91, 123, 132, 141, 182) | 240 | 8 | 232 | 0 |
+   | lacrosse | 240 | 1 (line 2) | 240 | 1 | 239 | 0 |
+   | soccer | 240 | 0 | 0 | 0 | 240 | 0 |
+   | softball | 240 | 3 (lines 10, 13, 40) | 240 | 3 | 237 | 0 |
+   | volleyball | 240 | 5 (lines 25, 26, 27, 172, 173) | 0 | 0 | 235 | 5 |
+   | wrestling | 240 | 0 | 0 | 0 | 240 | 0 |
+   | **Total** | **2,160** | **19** | **1,200** | **14** | **2,141** | **5** |
+
+   Each packet is fed as its own frame (no packet crosses `MAX_FRAME_LEN` or carries a stray STX/CR, so none is lost to
+   resync). The counts depend on that check order, so reordering the shared decoder's checks is a design change: it gets
+   its own ADR and a recount, never a silent edit of this table.
+
+STATUS.md states the remaining limitation: real captures cover baseball, one football frame and field hockey only, so a
+live console check is still recommended (not a gate) at the first game of each other sport.
 
 **File sources (M4.5-S3; D-059 moves them into scope).** Rev 4 left JSON/HTTP poll and CSV/Sheets (IDEA §7, D-006) for
 later. D-059 names file sources as variable sources, so the **JSON, XML, CSV and XLSX file pollers** are now in v1 as
@@ -450,6 +568,32 @@ M4.5-S3. They are not byte streams, so they are not `Decoder`s. They use the sec
 variable store, links, override and health paths. M4.5-S3 ships the trait, its docs page, the in-repo test poller (a
 local-file JSON poller) and the four real file pollers. HTTP JSON poll and Google Sheets are not named by D-059; they stay
 deferred by D-006/D-011 unless Caleb adds them.
+
+**Network variable feed (M4.5-S3; D-066).** A third plug-in kind beside `Decoder` and `Poller`: a source that
+**subscribes** to another process publishing field updates `{field, value, t_capture, state}`. Its first publisher is
+clockBurn's OCR decoder (its P7.6) on the clockBurn box, which already captures the venue camera on SDI, so OCR never
+runs on the show machine (D-056/D-058 showed how little headroom the 8 GB M2 has). It is also the shape a standalone hub
+would speak if one is ever built (deferred, D-066 (2)). Engineering positions the S3 ADR starts from:
+- **Connection:** the noPlayout engine dials the publisher (host and port stored **per computer**, like a serial port,
+  D-009) and reconnects with the same backoff as `tcp-dial`. A connection makes Lost meaningful (closed, refused);
+  Quiet is no frame for the source's Quiet timeout; the publisher sends a heartbeat every 1 s when idle. Wire: one
+  JSON object per line over TCP (no HTTP stack needed on the clockBurn side), versioned by a hello line that also lists
+  the publisher's fields so the Add dialog can offer them, as `fields()` does for a decoder.
+- **Time:** `t_capture` is in the publisher's own monotonic clock, meaningless on another machine, so every message
+  also carries `t_sent` in the same clock and the engine sets the field's capture time to its local arrival minus
+  `(t_sent − t_capture)`. No wall-clock sync is needed; the one-way LAN delay is left out and stated as the bound.
+- **State per field:** `ok`, or `absent` (the publisher withholds a reading it does not trust; clockBurn's OCR rule is
+  "right or absent"). Absent holds the field at its last value with the source's amber light, exactly as Quiet does
+  (D-009); it never blanks a graphic.
+- **Trust:** a publisher can put values on air, so the engine only connects out to the configured address (never
+  listens for publishers), logs every connect/refusal with the address and field count, and refuses unknown field ids
+  and values that do not fit the field's kind. Whether a shared token is needed on a production VLAN is the ADR's call
+  (production rail 4).
+
+**Data integration, rosters and replication (milestone M4.6; D-066 (4); ingest after M4.5-S3, completion after S4;
+placement against M6 Windows/Linux proposed, pending Caleb).** Entity data (teams → players by
+jersey) from any stats source, context-keyed link paths, Take-ID replication and slot-instance graphics. It reuses
+S3's file reading, timers, states and parser crates rather than adding a second ingest path; §7 "M4.6" says what it adds.
 
 ### 2.9 Control API
 
@@ -1594,19 +1738,31 @@ Every design choice in a milestone lands with its ADR in the same PR (org ADR ru
 approval; build-tier routing follows `model-routing` (flash-next lane first, frontier review). The clock, NDI conversion
 and recovery code deserve frontier attention because they are timing- and on-air-critical.
 
-**Order (D-031, amended by D-060 and D-062).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 A0
+**Order (D-031, amended by D-060, D-062 and D-066).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 A0
 (contract freeze) → M4.5-S1 → the rest of M5 → M6-Mac (first air)**, then **M3 → M3-R (tablet remote page, D-062) →
 M4.5-S2…S4 (the rest of M4.5) → M6 Windows/Linux**, unless Caleb re-orders S2–S4. M5 and M6-Mac slip by the length of
-M4.5-S1 (D-060); nothing before M3 moves for M3-R, and S2–S4 slip by its length (D-062). Milestone names and
+M4.5-S1 (D-060); nothing before M3 moves for M3-R, and S2–S4 slip by its length (D-062).
+**D-066 (2026-12-14)** adds a milestone, **M4.6 Data integration, rosters and replication**. Its prerequisites are
+split: its **ingest** work (tasks 1–3: ADRs, entities in the store, mapping profiles) needs only M4.5-S3's pollers, but
+its **completion** needs M4.5-S4, because task 4 and its Done-when extend S4's resolved-values view and pre-air check.
+So it starts no earlier than S3 and closes no earlier than S4. Its place is **proposed, pending Caleb**, and not part
+of the approved order until he answers:
+- **"M4.6 first"** (this plan's proposal): **… → M4.5-S2 → S3 → S4 → M4.6 → M6 Windows/Linux**; M4.5 closes as one
+  unit with its OES soak, and M6 Windows/Linux would then slip by M4.6's length.
+- **"M6 first":** **… → M4.5-S2 → S3 → S4 → M6 Windows/Linux → M4.6**; nothing already approved moves, and M4.6's
+  own Done-when must then cover Windows and Linux, since M6 would not re-run it.
+
+Until Caleb picks one, the approved chain above stands unchanged (no M4.6 build card is created), and the for/against
+is in §7 "M4.6", "Order against M6 Windows/Linux". Milestone names and
 tags keep their numbers (`m3`, `m4.5`, `m5`); only the order changed. M4.5-S1 is tagged **`m4.5-s1`** when its PR
 merges and its Done-when holds; S2 and S3 take `m4.5-s2` / `m4.5-s3` if they merge on their own, and `m4.5` marks the
 end of S4 (all of M4.5). M5 is tagged `m5` once, at its end; A0 gets no tag. M3-R is tagged **`m3-r`** when its PR
-merges and its Done-when holds.
+merges and its Done-when holds; M4.6 is tagged **`m4.6`** at its end.
 A milestone may use only what is built before it in this order. Where rev 4 had put something an earlier milestone now
 needs into M3 or M4.5, it has moved to the earliest milestone that needs it, and both sections say so. Items D-031 moves
 out of M4 and M5 into M3 are listed in M3 under "Moved here by D-031" and are run there unchanged. M4.5-S1 has its own
 section, between M4 and M5 below; M3-R has its own section right after M3; the M4.5 section after M3-R now covers
-S2–S4. "M5 A0" is M5's first package, the
+S2–S4, and M4.6 has its own section after it. "M5 A0" is M5's first package, the
 Edit-mode contracts and package boundaries; the rest of M5 builds on it after S1.
 
 ### M0: Workspace skeleton, CI green
@@ -2070,13 +2226,22 @@ Caleb's explicit OK before package B starts**); remote device credentials, class
 gate rules (amends §2.12); the remote page's serving, browser storage, the 1 s device-socket heartbeat (amends ADR
 0137's 5 s for device-token sockets only), stale/reload behaviour and selection semantics; the HTTPS option if Caleb
 picks it.
+**Show-variable group and display order (D-066; ADR 0183, proposed in the D-066 plan PR, amends ADR 0171).** Each Show
+variable gets a `group`, **Game**, **Home** or **Away** (default Game), so the remote lays out a clock/game block and
+two mirrored team panels by itself, with no hand-built page. Display order already exists: the variable list's order
+(ADR 0171; reordered through ADR 0172's PATCH), so no second order field is added. Within Home and Away, the n-th
+variable of one group sits opposite the n-th of the other. The field, its migration (the next show schema version), the
+API and the desk's group picker are built in package B/C; how the panels look is Usopp's mockup. Usopp's input for the
+mockup round also includes Robin's layout notes and stills 06/07 from `2026-12-14-vizrt-trio-webinar-fit` (Viz Arc's
+scorebug panel as the comparable).
 
 Tasks:
 1. **Package A, ADRs** (above), plus the open decisions put to Caleb in plain words with the mockups: whether a remote
    Take-ID TAKE moves the desk's selection (today's `takeid/{n}/take` does, like Companion and RossTalk `FOCUS`; a take
    that leaves the selection alone is a small selector change, and if the remote gets it, Companion either changes too
    or the difference is documented), and HTTP-only or the HTTPS option (below).
-2. **Package B, engine:** device-token store, classes and gate rules; pairing grants (issue, exchange, expiry, burn on
+2. **Package B, engine:** the Show-variable `group` field (ADR 0183: schema migration with every existing variable in
+   Game, API create/PATCH and events, a refused unknown group); device-token store, classes and gate rules; pairing grants (issue, exchange, expiry, burn on
    wrong tries, rate limit per source); revoke and sign-out with socket close; program-monitor admission and the cap;
    the 1 s idle heartbeat on device-token `/ws/events` sockets (a per-socket interval; others keep 5 s); the host-name
    re-read; serving the built remote page from the engine (one new entry under `web/`, built with the existing vite
@@ -2085,7 +2250,7 @@ Tasks:
    token or code: pairing, every refused pairing (wrong, expired, reused), revoke, and every device-token refusal by
    route. OpenAPI and wire fixtures for the new routes.
 3. **Package C, page and Settings (to Usopp's approved mockups):** the remote page (tally and cued per channel, Take-ID
-   buttons, clear layer, variable buttons and clock, program monitor with its measured-latency caption, sign-in by code,
+   buttons, clear layer, variable buttons and clock laid out by the variables' groups (ADR 0183), program monitor with its measured-latency caption, sign-in by code,
    the disconnected and signed-out states, reload recovery), reusing the UI's revision-ordered store and wire types
    rather than a second client; Settings → Remote control (on/off, Pair a device with QR and code, device list with
    class/last seen/revoke, sign out all, a plain-words note on plain HTTP and on the API's own access setting, and the
@@ -2148,18 +2313,32 @@ below. The M5-F4 data-driven clock check is split: its OES half ("Main Clock" li
 Show-variable version is now in M5's acceptance (M5-F4), because S1 lands before the rest of M5. S2–S4
 build on S1's store, links, coalescer and effective-data function; they do not rebuild them.
 
-#### M4.5-S2: OES, native (D-011, D-013)
+#### M4.5-S2: OES, native (D-011, D-013, D-066)
+**Before S2 (D-066):** the shared source layer is extracted first as its own card (task 0), into the home ADR 0182
+settles, and S2's tasks 1, 2 and 4 then build on it instead of writing those parts from scratch. D-066 (2) rules out a
+second, independent port: if Caleb rejects ADR 0182's home, S2 pauses until a superseding ADR gives another shared
+mechanism or Caleb decides otherwise (ADR 0182 "Rollback").
 Tasks:
+0. (D-066, ADR 0182) **Shared source layer extraction:** move clockBurn's framing, OES decoder, transports and `.cbclk`
+   capture/replay into the shared crates (ADR 0182's home, Apache-2.0), with clockBurn switched over to them in the same
+   step and its own gates green (its OES tests and real-capture counts unchanged, its frame-accurate arrival timestamps
+   still taken in-process). Adds the common field-update type and the injectable clock (ADR 0182). One build card in
+   the shared home plus one in clockBurn, each with a review card.
 1. (rev 4 task 1) `noplayout-datasource`: transports (serial, tcp-dial, tcp-listen, udp receive incl. multicast and
    serial-to-UDP bridges, replay), per-peer framers, states and backoff, raw ring (200 messages), health counters; unit
-   tests incl. the two-sender interleaved-UDP test with frames split across datagrams.
-2. (rev 4 task 2, first half) The `.npcap` capture format and the `replay` transport (§2.8), which the decoder
-   conformance test and the corpus need. The `noplayout-capture` CLI is S4.
-3. (rev 4 task 3) Decoder plug-in contract: `trait Decoder`, static registry with one cargo feature per decoder, the
-   shared decoder conformance test (every registered decoder must ship captures + a golden timeline), `catch_unwind`
-   isolation, and `docs/how-to/add-a-decoder.md` (the checklist from §2.8).
-4. (rev 4 task 4) `noplayout-decoder-oes`: ported from Caleb's `protocol.py` (all nine sport layouts it covers), its test
-   vectors carried over, capture-based timeline tests.
+   tests incl. the two-sender interleaved-UDP test with frames split across datagrams. From the shared layer: its
+   transports plus what they lack (`tcp-listen`, multicast, accept-from), bridged into the engine's runtime.
+2. (rev 4 task 2, first half) The capture format and the `replay` transport (§2.8), which the decoder conformance test
+   and the corpus need: the shared `.cbclk` v1 (ADR 0182) instead of rev 4's `.npcap`, with the recorder's redaction
+   step. The `noplayout-capture` CLI is S4.
+3. (rev 4 task 3) Decoder plug-in contract: `trait Decoder` (with the arrival time, §2.8), static registry with one cargo
+   feature per decoder, the shared decoder conformance test (every registered decoder must ship captures + a golden
+   timeline), `catch_unwind` isolation, and `docs/how-to/add-a-decoder.md` (the checklist from §2.8).
+4. (rev 4 task 4, corrected by D-066) `noplayout-decoder-oes`: an adapter over the shared OES decoder (§2.8 "OES in
+   v1": checksum checked and failures counted, the verified `(type, length)` table, the stop bit as a debounced `Clock
+   running` field). S2 extends the shared decoder from clock fields to **every field** of every layout (the gap in §2.8),
+   from `protocol.py`'s offsets checked against clockBurn's reference and the real captures, so clockBurn gets the same
+   fields for free. Capture-based timeline tests.
 5. (rev 4 task 5, the part S1 did not build) Feed variables in the variable store (a decoder's fields become
    `<source>.<field>` variables); override semantics for feed links (MANUAL until "Back to live"); hold-on-loss with the
    amber "source lost" light (D-009); per-computer connection settings vs show-saved links (D-009); data-source API
@@ -2167,31 +2346,41 @@ Tasks:
 6. (rev 4 task 6, the part S2 needs to be usable) UI: the Add data source dialog for OES with its live check and the
    source's card in Data sources; linked/manual fields (Live from, MANUAL, ↺ Back to live), source banners and DATA
    lights (UI.md §2.8 and rev 5); Health data section; the "Not set up on this computer" flow. The rest of UI.md §5 is S4.
-7. (rev 4 task 7) Fixture (D-013): the OES corpus ported in M0 from `unc-virtual-score-server` (`tests/test_protocol.py`,
-   `tests/test_ingestion.py` incl. per-sender UDP framing, and the `simulators/` per-sport streams recorded once into
-   `.npcap` captures, each with a golden field timeline generated from the ported vectors). Committed in `fixtures/oes/`
-   (Caleb's MIT code, protocol data only). STATUS.md states D-013's limitation: the simulators share the decoder's protocol
-   knowledge, so a live console check is recommended (not a gate) at the first game.
+7. (rev 4 task 7, extended by D-066) Fixtures (§2.8 "Test corpus"): clockBurn's real captures (three baseball streams,
+   the football frame, the field-hockey `.cbclk`; neutral names, `.cbclk` header redacted) with clockBurn's expected
+   counts and golden field timelines; the D-013 simulator corpus **regenerated** with Outputs, a valid checksum, the
+   vendor lengths and both stop-bit states, labelled synthetic; the unchanged M0 vectors as a negative case with
+   §2.8's per-file table asserted as separate counters (19 checksum-valid lines listed, 14 accepted, and under the
+   parser's checksum-first order 2,141 bad checksum and 5 unknown layout: the five 42-byte volleyball checksum passes).
+   `fixtures/oes/README.md` updated to match (its "byte for byte against every vector here" line now means
+   the regenerated vectors and the real captures). STATUS.md states the remaining limitation (§2.8).
 8. (rev 4 task 9) Designed graphics (M5) on data: links apply to any graphic's schema, so a Designed graphic's fields
    link to OES variables with no editor change, as they already link to Show variables from S1.
 
-Done when: the ported OES corpus, replayed through **each transport** (serial over a pty pair on Linux, TCP dial and
-listen, UDP including a two-sender interleave with frames split across datagrams), produces exactly the golden field
-timelines, byte-for-byte as D-013 requires; with a capture driving a scorebug, "Main Clock → Game clock" updates the
+Done when: the **real captures** and the regenerated corpus, replayed through **each transport** (serial over a pty pair
+on Linux, TCP dial and listen, UDP including a two-sender interleave with frames split across datagrams), produce exactly
+the golden field timelines and the expected frame counts (real baseball `frames_ok = 52,387` with no bad checksum; field
+hockey 1,196 frames; the M0 vectors' exact per-file counters from §2.8's table, totals 2,141 bad checksum, 5 unknown
+layout, 14 ok), and the field-hockey capture's `Clock
+running` field follows clockBurn's asserted stop/run timeline (stopped at 11:58, running, stopped at 11:43, running); with a capture driving a scorebug, "Main Clock → Game clock" updates the
 on-air graphic within 100 ms plus one frame of the message, and the same holds for M5-F4's data-driven clock linked to
 "Main Clock"; a manual override survives the next 100 source messages and "Back to live" restores it; stopping the
 stream holds every field at its last value and turns the light amber within the Quiet timeout; on real hardware, pulling
 the USB serial adapter shows Lost within 1 s and replugging it recovers without a restart; a show saved on one computer
 opens on another with its links intact and its source marked "Not set up on this computer"; the OES PR's diff outside
-`crates/noplayout-decoder-oes/` is limited to the registry line, the feature line, docs and STATUS.md (the plug-in
-boundary holds); OES scores arriving as space-padded text reach an integer field through **to number**, and a value map
+`crates/noplayout-decoder-oes/` and the shared crates is limited to the registry line, the feature line, docs and
+STATUS.md (the plug-in boundary holds); clockBurn's gates are green on the shared-crate revision noPlayout pins; OES
+scores arriving as space-padded text reach an integer field through **to number**, and a value map
 turns OES possession and bonus values into the values the scorebug's fields expect. Tag `m4.5-s2` if S2 merges on its
 own.
 
 Size: about 2–3 build cards (transports + capture format + plug-in contract, OES decoder, feed/override + its UI) plus a
-review card. A later decoder (Daktronics AS5000 next, D-010) is one card plus its capture.
+review card, plus task 0's two build cards and their reviews. With the shared layer, the transport and capture card
+shrinks to the missing pieces and the bridge; extending the decoder to every field is new work either way, so S2 as a
+whole is about the same size, and clockBurn stops carrying a second copy. A later decoder (Daktronics AS5000 next,
+D-010) is one card plus its capture.
 
-#### M4.5-S3: File sources (D-059 moves them from "later" into scope)
+#### M4.5-S3: File sources (D-059 moves them from "later" into scope) and the network variable feed (D-066)
 Tasks:
 1. `trait Poller` (§2.8, "File sources"), run on a timer by the same framework, feeding the variable store, links,
    override, hold-on-loss and health paths; its docs page and the in-repo test poller (a local-file JSON poller).
@@ -2201,15 +2390,26 @@ Tasks:
 3. States for a file source in the existing words (Waiting, Receiving, Quiet, Lost for a missing or unreadable file,
    DecodeErrors for a file that no longer parses), holding every linked field at its last value (D-009).
 4. UI: file sources in the Add data source dialog and their cards in Data sources (UI.md rev 5 §5.6/§5.7).
+5. (D-066) **Network variable feed** source kind (§2.8 "Network variable feed"): the third plug-in kind, its ADR (wire,
+   hello/version, time handling, `absent`, trust; production rail 4), a per-computer connection, the same states and
+   hold rules, a test publisher in-repo, and a reference publisher spec page clockBurn implements against (clockBurn's
+   OCR publisher itself is clockBurn work, D-066 (5)). UI: the feed in the Add data source dialog and its card, to
+   Usopp's wording.
 
 Done when: each of the four pollers reads a committed fixture file into the expected variables; changing the file
 updates a linked on-air field within its poll interval plus 100 ms and one frame; deleting, locking or corrupting the
 file holds every linked field at its last value and shows the source state in plain words, and restoring the file
 recovers without a restart; a show opened on a computer without the file's path shows "Not set up on this computer";
 adding the four pollers changes nothing in transports, decoders, the store, links or the API (the plug-in boundary
-holds). Tag `m4.5-s3` if S3 merges on its own. HTTP JSON poll and Google Sheets stay deferred (§2.8).
+holds). **Feed:** the test publisher's value reaches a linked on-air field within 100 ms plus one frame of its arrival,
+with the field's capture time equal to arrival minus the publisher's stated age; stopping the publisher's frames gives
+Quiet within the timeout, closing its socket gives Lost within 1 s, and an `absent` field holds its last value, each
+with every linked field held and the light amber; restarting the publisher recovers without an engine restart; an
+unknown field id or a value of the wrong kind is refused and logged, never shown; adding the feed kind changes nothing
+in decoders, pollers, the store or links. Tag `m4.5-s3` if S3 merges on its own. HTTP JSON poll and Google Sheets stay
+deferred (§2.8).
 
-Size: about 1–2 build cards plus a review card.
+Size: about 1–2 build cards plus a review card for the pollers, and one build card plus a review card for the feed (S–M).
 
 #### M4.5-S4: The rest of Data sources
 Tasks:
@@ -2218,20 +2418,126 @@ Tasks:
 2. (rev 4 task 2, second half) `noplayout-capture` CLI (record from any transport; `--info` summary).
 3. (rev 4 task 8) **OES soak (D-031 (2)).** M6-Mac's 2-hour soak runs before any feed exists, so M4.5 adds its own
    shorter soak with live OES data: 30 minutes at 1080p59.94 on the M2 mini with the Basketball on-air set, the
-   scorebug's `gameClock` (and shot clock) fed live from OES (the D-013 simulator streaming in real time through the
-   serial and the UDP transport, or a real console when one is connected), the ticker cycling and the frame-oracle
+   scorebug's `gameClock` (and shot clock) fed live from OES (the regenerated synthetic basketball stream, §2.8, streaming
+   in real time through the serial and the UDP transport, or a real console when one is connected), the ticker cycling and the frame-oracle
    fixture on a top layer, recording Health, data-source counters and RSS as M6-Mac's soak does.
+4. (D-066) **Source switching with optional auto-fallback** (§2.8 "Source switching and fallback"): switched variables,
+   their ADR (state machine: primary live → primary Lost for the hold time → fallback live; forced Manual; the engine's
+   position starts from **no automatic return** to the primary, so two sources that disagree by a second cannot make
+   the graphic flap: the operator returns it, or the ADR adds an opt-in return after the primary has been Receiving for
+   a hold time), API routes and events for the choice and the live source, saved with the show, and the source badge on
+   the desk and the M3-R remote (Usopp's wording and look).
+5. (D-066) **"What will this item show"** (Vizrt's resolved preview / Playout Resolver): for a selected item, every
+   linked field with the value the effective-data function would send now, its variable, format and live source, read
+   from the one effective-data function (never a second resolver). Plus a **pre-air check** (on demand, and on show
+   open), judged **per linked field from that field's own availability**, never from connection or socket health
+   alone. It lists, by item and field, in plain words, two kinds kept apart:
+   - **No live value** (a problem): the source is Not set up on this computer, Waiting, Quiet or Lost; **or** the
+     source is connected and heartbeating but the linked field itself is `absent` (a network-feed publisher
+     withholding a reading, §2.8 "State per field"); or a switched variable whose currently selected source has no
+     live value by these rules.
+   - **Live, but not from the primary** (an advisory): a switched variable on its fallback while that fallback is
+     live, or on forced Manual. It names the source actually in use; it is not reported as a missing value.
+   It warns; it never blocks a TAKE. Layout and words are Usopp's.
 
 Done when: the screens pass Usopp's review against UI.md §5 and rev 5 with no open blocking findings; a capture recorded
 with `noplayout-capture` from each transport replays to the same field timeline; the 30-minute OES soak (task 3) on the
 M2 mini meets the soak bar of M6-Mac (the mode A row of §5.5, RSS growth under 5 % after the first 10 minutes, no swap
 growth, D-021) with no data-source drop or decode error and the on-air clock never later than the OES stream by more
-than S2's 100 ms plus one frame bound. Tag `m4.5` (M4.5 complete).
+than S2's 100 ms plus one frame bound; with `Shot clock` switched to OES and falling back to the S3 test feed after a
+2 s Lost hold, unplugging the OES transport moves the on-air shot clock to the feed within the hold time plus 100 ms and
+one frame, the badge shows the feed, and nothing returns to OES until the operator does it; forced Manual holds the
+value against both sources; the switched state survives an engine restart and a show reopen; the resolved-values view
+matches, field for field, what the next TAKE sends (checked against the effective-data function's output in a test);
+and in a fixture show the pre-air check lists as **no live value** exactly the unplugged and not-set-up sources'
+fields **and** a field the S3 test publisher marks `absent` while its connection stays up and its heartbeat keeps
+arriving (socket healthy, so a socket-level check would pass it), lists the fallen-back (on a live fallback) and
+forced-Manual switched variables separately as **advisories** naming the source in use, and drops the absent field
+from the list once the publisher sends it `ok` again. Tag `m4.5`
+(M4.5 complete).
 
-Size: about 2 build cards (UI, capture CLI + soak) plus a review card.
+Size: about 2 build cards (UI, capture CLI + soak) plus a review card, plus one build card for switching and fallback
+(M) and one for the resolved view and pre-air check (S), each with a review card.
 
-### M6 Windows/Linux: the rest of M6 (after M3, M3-R and M4.5; D-018, D-019, D-031, D-062)
-Rev 4's M6, for every platform, once web outputs (M3), the tablet remote page (M3-R) and data sources (M4.5) exist.
+### M4.6: Data integration, rosters and replication (D-066 (4); after M4.5, order against M6 Windows/Linux open)
+Caleb (D-066): noPlayout ingests from **any** data source: StatCrew XML (in use today), Sidearm, Excel, CSV and others.
+M4.5 makes a value from a source into a **scalar variable** (`Stats.Home score`); a graphic about *a player* needs a
+**record** (name, number, position, stats) picked by context (which jersey, which team). M4.6 adds that layer, the
+equivalent of Viz Trio's college-sports middleware and Ross DataLinq Keys / `%relid%` (Robin,
+`2026-12-14-vizrt-trio-webinar-fit` P6), inside the engine. The store stays the engine's (D-059); no hub service
+(deferred, D-066 (2)).
+
+**What S3 already covers, so nothing is built twice.** S3 owns reading: the `Poller` framework and timer, file paths per
+computer, JSON/XML/CSV/XLSX parsing with the crates its ADR pins, the file states (Waiting…DecodeErrors), hold-on-loss
+and the Add dialog's path picker. M4.6 builds on those and adds no second file reader, parser, timer or state model. What
+M4.6 adds: (1) **entity output** from a poller: a poller may return records (`Vec<EntityUpdate>` beside its
+`FieldUpdate`s) through the same framework; (2) **mapping profiles** that turn one vendor's file layout into entities
+and fields (StatCrew game XML, Sidearm, a generic CSV/XLSX column map), each a plug-in with a committed sample file and
+golden output, like a decoder; (3) the roster store, links, replication, slots and the data desk below. A source like
+OES stays scalar-only; the network feed (S3) can carry entities later if a publisher needs it (not in scope).
+
+**Prerequisites (split).** Ingest, tasks 1–3 (ADRs, entities in the store, mapping profiles), needs only M4.5-S3's
+`Poller` framework and parsers; tasks 5–7 build on task 2's entities. Task 4 and the Done-when need M4.5-S4 as well:
+task 4's link paths must show in S4's resolved-values view and pre-air check, and the Done-when checks both. M4.6
+therefore cannot close before S4 does, whatever its order against M6 Windows/Linux.
+
+Tasks:
+1. **ADRs (first card):** the entity model (team → roster of players keyed by provider id, with jersey as the
+   operator-facing key and its fallback; officials and standings left out until a show needs them), how a show stores
+   rosters (imported records saved with the show so a show opens offline, refreshed from the source while connected,
+   manual edits kept as overrides with "Back to source", as feed overrides are); context-keyed link paths; Take-ID
+   replication; slot instances; and the mapping-profile plug-in contract. Plus Robin's confirmation of which StatCrew
+   and Sidearm outputs Caleb's venues actually produce, from sample files Caleb supplies (D-066; Robin's P6 caveat). No
+   vendor sample, licensed schema or venue data is committed without Caleb's OK; samples are scrubbed to fixture names.
+2. **Entities in the store:** roster entities beside variables, owned by the Playout actor (D-059), with revisions,
+   API routes and `/ws/events` events; the importer path from a poller; the "no live source" rules of D-009 apply per
+   roster (hold last records, amber light).
+3. **Mapping profiles:** StatCrew game XML (in use today; rosters and live game stats), CSV and XLSX by column map
+   (S3's parsers; Excel exports and hand-kept lists), and Sidearm once task 1 has its format; each with committed sample
+   files, golden entity output and the "unknown layout" path. Adding a profile is one plug-in plus its sample, like a
+   decoder.
+4. **Context-keyed link paths:** a link may name a record field through a context variable, e.g.
+   `Roster.Home.player[Show.Home.Selected jersey].Name`, resolved by the one effective-data function, so S4's resolved
+   view and pre-air check show it (a missing jersey is listed, never sent as blank by surprise).
+5. **Take-ID replication** (Trio "page = base + jersey", Ross `%relid%`): one template item with a base Take ID
+   (e.g. 6800) answers Take IDs `base + jersey` (6807 = Home #7) by cueing that item with the record keyed to the jersey
+   bound. It keeps D-005's uniqueness: the engine reserves the replicated range against other items, refuses (409) an
+   overlap, and `takeId → item` resolves the range. The ADR settles the gotchas: `0` and `00` are different jerseys in
+   college sports but the same in `base + 2 digits`, three-digit jerseys, the `u16` ceiling, and what Companion's
+   buttons show.
+6. **Slot-instance graphics** (lineups, subs): a graphic declares slots (TEAM, PLAYER×5); an **instance** binds each
+   slot to a record and is saved with the show, can be cued and taken like an item, and follows the record when the
+   roster refreshes (Trio's "instance is up to date").
+7. **Data desk page** (a second browser page class, beside M3-R's remote): roster lists, slot binding, stored instances,
+   run by a stats person or producer without touching the cue. Content edits go through the same revisioned API
+   (`If-Match`), so it cannot fight the operator. **Usopp designs it first**; this task is built to his approved mockup
+   and waits for it (his design round comes later, not now).
+
+Done when: each mapping profile turns its committed sample into exactly the golden entities; a changed StatCrew file
+updates a linked on-air player field within its poll interval plus 100 ms and one frame; with the source removed every
+roster holds its last records and shows amber, and a show opened offline still has them; a manual edit survives the next
+refresh and "Back to source" restores it; `6807` cues the Home #7 record through the template item while Take ID
+uniqueness still holds (an overlapping item is refused with the clash named), and `0`/`00` follow the ADR; a lineup
+instance with six slots bound takes to air and follows a roster refresh; the resolved view and pre-air check list a
+missing jersey; the data desk passes Usopp's review; adding a mapping profile changes nothing outside its crate but the
+registry and feature lines. Tag `m4.6`.
+
+Size (Franky's estimate): **L, about 9 build cards plus reviews**: ADRs 1, entities in the store 1, mapping profiles 2
+(StatCrew + CSV/XLSX, then Sidearm), context links 1, replication 1, slot instances 1, data desk 2 (after Usopp's
+mockups). Roughly the size of M4.5-S2…S4 together. Usopp's mockup round and Robin's feed confirmation run in
+parallel with M4.5, so neither gates M4.6's first card.
+
+**Order against M6 Windows/Linux (open, for Caleb: "M4.6 first" or "M6 first").** This plan **proposes** M4.6
+**before** M6 Windows/Linux; nothing is scheduled until Caleb picks. For: the M2 mini
+on macOS is the only air machine (M6-Mac); M4.6 is what shows use next (rosters and player graphics from StatCrew today),
+and M6 Windows/Linux can then test everything once, rosters and data desk included, instead of re-running its checks
+after M4.6. Against: M6 Windows/Linux is the gate for any Windows or Linux deployment (D-019), and every milestone
+added before it makes that platform pass larger. If a Windows or Linux machine is meant to air a show before M4.6 would
+finish, M6 Windows/Linux should go first.
+
+### M6 Windows/Linux: the rest of M6 (after M3, M3-R, M4.5, and M4.6 if "M4.6 first"; D-018, D-019, D-031, D-062, D-066)
+Rev 4's M6, for every platform, once web outputs (M3), the tablet remote page (M3-R) and data sources (M4.5) exist; if
+Caleb picks "M4.6 first", its rosters, replication and data desk are re-run here like M3's and M4.5's additions.
 Everything M6-Mac proved on the M2 mini stays proven; this milestone adds the Windows 11, Linux and macOS x86_64 halves
 and re-runs on macOS what M3, M3-R and M4.5 added (M3-R's Done-when rows 2–5 on each engine). It must pass before any
 Windows or Linux deployment (D-019). Tag `m6`.
@@ -2606,11 +2912,14 @@ Rev 1 process note (t_95b8a2c9), kept for the record:
   exact versions; axum/tower-http/utoipa-axum/tokio-serial/jsonschema dependency ranges via the crates.io dependencies API;
   the OGraf HEAD commit (945f8bb), its nine examples and the Server API paths and RenderTarget shape in `server-api.yaml` at that
   commit; npm latest versions and the svelte-check TypeScript peer range; Rust stable 1.100.0; CEF #4311 still open; OES framing
-  (STX/type/CR, no checksum), nine sport parsers and 9600 baud in `unc-virtual-score-server` (MIT).
+  (STX/type/CR as `protocol.py` builds it; its "no checksum" was wrong, corrected by D-066, §2.8 and ADR 0181), nine
+  sport parsers and 9600 baud in `unc-virtual-score-server` (MIT).
 - Taken from Robin without re-checking: CEF behaviour quotes (#4166, #4357, premultiplied OSR output), the NDI alpha documentation
   and receiver behaviour, CI runner labels and pricing, the CasparCG/OBS code findings, RossTalk/XPression command semantics.
 - New findings beyond Robin's report: `daktronics-allsport-5000` 0.5.0 has zero tests and skips the packet checksum;
   `jsonschema`'s default features enable HTTP schema resolution; `serialport` is MPL-2.0; TypeScript 7 is outside svelte-check's
-  supported range; OES has no checksum, so decode-error detection relies on length and field ranges.
+  supported range. (Rev 1 also listed "OES has no checksum" here; **corrected by D-066**: OES frames carry a 7-bit
+  checksum over STX..Outputs that clockBurn verified on real captures, so a bad checksum, not only length and field
+  ranges, marks a decode error; §2.8, ADR 0181.)
 - Not done: no code compiled or run. S1–S6 are the first measurements. No build cards were created (Rayleigh creates them after
   Caleb approves). Nothing pushed; no GitHub repo created.
