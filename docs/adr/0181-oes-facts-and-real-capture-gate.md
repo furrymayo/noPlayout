@@ -22,8 +22,12 @@ what the Python simulators build.
 
 D-013 made the simulator-generated corpus noPlayout's S2 gate. Those simulators write no Outputs byte and no checksum,
 build four sports at the wrong length and set the stop bit on every frame. Counted over the committed M0 vectors
-(2,160 packets): 960 have a length no real layout uses, and only 14 pass the checksum, by coincidence. A corpus written
-from the same assumptions as the decoder could not have caught this.
+(2,160 packets) with clockBurn's layout table and checksum rule: **19** pass the checksum, by coincidence of their filler
+byte; 960 have a length no real layout uses (all of football, soccer, volleyball and wrestling); and **14** are
+accepted, because five of the 19 checksum passes are volleyball packets at the unsupported length 42 (real: 45).
+clockBurn's parser checks the checksum before the layout, so its counters over the corpus are 2,141 bad checksum,
+5 unknown layout and 14 ok (per-file table in PLAN §2.8 "Test corpus"). A corpus written from the same assumptions as
+the decoder could not have caught this.
 
 ## Options considered
 
@@ -46,7 +50,9 @@ Option 3.
 - S2's decoder gate is (1) clockBurn's real captures with clockBurn's expected counts and golden timelines for every
   field noPlayout decodes, and (2) the D-013 simulator corpus **regenerated** with the vendor lengths, an Outputs byte,
   a valid checksum and both stop-bit states, labelled synthetic, for the layouts no capture covers yet. The M0 vectors
-  stay byte-identical as a negative case with exact expected reject counts.
+  stay byte-identical as a negative case with exact expected counts per file, kept as separate counters (checksum-valid,
+  supported layout, accepted, and the parser's bad-checksum and unknown-layout rejections under its checksum-first
+  order); no count is inferred from another.
 - The decoder covers every field of every layout, not only clock fields (clockBurn's decoder today), using
   `protocol.py`'s offsets checked against clockBurn's per-sport maps and the captures; a real capture wins any
   disagreement, and each disagreement is listed in `fixtures/oes/README.md`.
@@ -57,4 +63,5 @@ Option 3.
 - The S2 decoder rejects the current M0 vectors; tests that assumed they decode change in S2, not before.
 - A first-game live console check stays recommended (not a gate) for sports with no real capture yet (all but baseball,
   football and field hockey).
-- If ADR 0182 is accepted, the decoder and the captures live in the shared repo and clockBurn gets the full field set too.
+- The decoder and the captures live in the shared home ADR 0182 settles (D-066 (2)), so clockBurn gets the full field
+  set too.

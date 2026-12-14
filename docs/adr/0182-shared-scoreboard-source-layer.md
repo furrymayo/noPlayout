@@ -139,5 +139,9 @@ If Caleb prefers option (a), the same rules apply except the crates live under n
 - Caleb approves: the PR (this ADR), creating the public repo (name and settings), and the first public push of the
   extracted code. The `allow-git` entries are ordinary reviewed changes in each repo.
 - A future Daktronics decoder (D-010) is written once, in the shared protocol crate, for both products.
-- Rollback before extraction: drop task 0 and build S2 as rev 5 planned (option 1). After extraction: as under
-  "Reversibility".
+- Rollback. Before extraction: existing consumers stay pinned at their current revisions (clockBurn keeps its own
+  crates; noPlayout has no OES code yet) and S2 is **paused**, pending either a revised shared mechanism (option (a),
+  or another home that still gives one shared copy) in a superseding ADR, or an explicit decision by Caleb. Rejecting
+  this ADR's choice of home does not reopen option 1: D-066 (2) rules out a second, independent port, and only Caleb
+  can change that. After extraction: both consumers stay on their pinned revisions, and stopping the arrangement
+  follows "Reversibility" above.
