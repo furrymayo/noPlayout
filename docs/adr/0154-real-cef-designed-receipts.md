@@ -172,6 +172,32 @@ whole run also writes `m5-item7-observations.json` with the allow-listed three-r
 and the compile-time build stamp. This remains development-host functional evidence, not
 M2 co-load, NDI receiver pixels or a first-air qualification.
 
+### CR1: private resume at the current canonical editor seek
+
+Franky's approved CR1 adds `EditorController.resume(): void` and the private editor command
+`{kind: 'resume'}`. The runtime validates loaded/not-disposed state and the presence of an
+editor seek before mutation. It resumes that seek by anchoring receipt time and enabling
+editor playback, without calling `seek(segmentId, 0)`. A repeat while already playing does
+not reset the anchor. Segment, seek time, loop, data, presentation and OGraf/checkpoint state
+remain unchanged by the operation. Existing `play` still starts at zero; no program method,
+public preview/HTTP shape, timing path or recovery threshold changes.
+
+The page validates the existing instance/generation/request target and dispatches under its
+unchanged role, instance presence, refusal, after-paint result and close-cancellation rules.
+The shared fixture appends one resume command, its correlated no-instance refusal, and a
+successful playing-at-nonzero result; all previous entries retain their order and contents.
+The authorized narrow Rust mirror appends `CommandKind::Resume` (wire `resume`) and extends
+the fixture round-trip/count/correlation assertions. E owns coordinator support and capture
+restoration; this additive contract does not enable or qualify the capture route.
+
+Runtime tests cover immediate same-position playing, later advancement, receipt re-anchoring,
+repeat resume, loop on/off, unchanged editor data/eye filtering and byte-identical original
+checkpoints, plus unloaded/reset/disposed refusal. Page tests cover parser/target/state/role
+refusal and an own correlated after-paint result. The runtime artifact is rebuilt from source
+by the normal web build, never patched. E must separately prove playing and paused capture
+restoration and the PNG's own paint identity before capture acceptance. Revert this additive
+contract/implementation and any dependent capture restoration together; keep TimeSync/Beat.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to

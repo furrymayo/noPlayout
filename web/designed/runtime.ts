@@ -81,6 +81,12 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
     seek,
     play(segmentId) { seek(segmentId, 0); editorPlaying = true; editorReceipt = performance.now(); draw(); },
     pause() { if (editorPlaying) editorTime += Math.max(0, performance.now() - editorReceipt); editorPlaying = false; draw(); },
+    resume() {
+      required();
+      if (!editorState?.currentSegment) throw new Error('editor seek is not set');
+      if (!editorPlaying) { editorReceipt = performance.now(); editorPlaying = true; }
+      draw();
+    },
     loop(enabled) { editorLoop = enabled; draw(); },
     setData(data) {
       const prior = editorState?.currentSegment?.segmentId ?? document.segments[0].id;

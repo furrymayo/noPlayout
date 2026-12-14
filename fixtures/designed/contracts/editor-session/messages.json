@@ -9,7 +9,8 @@
     {"type": "EditorCommand", "command": {"instanceId": "i-1", "generation": 1, "requestId": "r-pres", "kind": "setPresentation", "leaseId": "lease-1", "documentRevision": 2, "editSequence": 4, "draftHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "hiddenElementIds": ["title", "logo"]}},
     {"type": "Snapshot", "revision": 0, "lastSeq": 0, "serverNow": {"utcUs": 1765670400000000, "mono": {"run": "0193f6a0-0000-7000-8000-000000000001", "us": 1000}}, "layers": [], "flags": []},
     {"type": "Action", "revision": 0, "seq": 1, "ts": {"utcUs": 1765670400000000, "mono": {"run": "0193f6a0-0000-7000-8000-000000000001", "us": 2000}}, "instanceId": "i-1", "generation": 1, "method": "load", "params": {"graphicUrl": "http://127.0.0.1:1/api/v1/editor/documents/doc/revisions/2/module.js", "layer": 1, "data": {}, "renderCharacteristics": {"resolution": {"width": 1920, "height": 1080}, "frameRate": 60}}},
-    {"type": "TimeSync", "serverNow": {"utcUs": 1765670400000000, "mono": {"run": "0193f6a0-0000-7000-8000-000000000001", "us": 3000}}}
+    {"type": "TimeSync", "serverNow": {"utcUs": 1765670400000000, "mono": {"run": "0193f6a0-0000-7000-8000-000000000001", "us": 3000}}},
+    {"type": "EditorCommand", "command": {"instanceId": "i-1", "generation": 1, "requestId": "r-resume", "kind": "resume"}}
   ],
   "results": [
     {"type": "EditorCommandResult", "requestId": "r-seek", "instanceId": "i-1", "generation": 1, "statusCode": 404, "statusMessage": "Editor instance is not present", "painted": false},
@@ -17,7 +18,8 @@
     {"type": "EditorCommandResult", "requestId": "r-pause", "instanceId": "i-1", "generation": 1, "statusCode": 404, "statusMessage": "Editor instance is not present", "painted": false},
     {"type": "EditorCommandResult", "requestId": "r-loop", "instanceId": "i-1", "generation": 1, "statusCode": 404, "statusMessage": "Editor instance is not present", "painted": false},
     {"type": "EditorCommandResult", "requestId": "r-data", "instanceId": "i-1", "generation": 1, "statusCode": 404, "statusMessage": "Editor instance is not present", "painted": false},
-    {"type": "EditorCommandResult", "requestId": "r-pres", "instanceId": "i-1", "generation": 1, "statusCode": 404, "statusMessage": "Editor instance is not present", "painted": false}
+    {"type": "EditorCommandResult", "requestId": "r-pres", "instanceId": "i-1", "generation": 1, "statusCode": 404, "statusMessage": "Editor instance is not present", "painted": false},
+    {"type": "EditorCommandResult", "requestId": "r-resume", "instanceId": "i-1", "generation": 1, "statusCode": 404, "statusMessage": "Editor instance is not present", "painted": false}
   ],
   "up": [
     {"type": "Register", "channel": "lease-1", "role": "editor", "hostVersion": "0.0.1", "inc": 7, "token": "t0k3n"},
@@ -27,6 +29,7 @@
     {"type": "EditorObservation", "instanceId": "i-1", "generation": 1, "timeMs": 0, "paused": true, "loop": false},
     {"type": "Result", "seq": 1, "instanceId": "i-1", "generation": 1, "statusCode": 200},
     {"type": "PageError", "text": "Editor page error"},
-    {"type": "Beat", "n": 3, "rafCount": 30, "lagMs": 1.5, "lastAppliedSeq": 1}
+    {"type": "Beat", "n": 3, "rafCount": 30, "lagMs": 1.5, "lastAppliedSeq": 1},
+    {"type": "EditorCommandResult", "requestId": "r-resume", "instanceId": "i-1", "generation": 1, "statusCode": 200, "painted": true, "observation": {"segmentId": "in", "timeMs": 250, "paused": false, "loop": false}}
   ]
 }

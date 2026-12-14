@@ -76,6 +76,7 @@ export class EditorPage {
         case 'seek': controller.seek(command.segmentId, command.timeMs); break;
         case 'play': controller.play(command.segmentId); break;
         case 'pause': controller.pause(); break;
+        case 'resume': controller.resume(); break;
         case 'loop': controller.loop(command.enabled); break;
         case 'setData': controller.setData(command.data); break;
         case 'setPresentation':

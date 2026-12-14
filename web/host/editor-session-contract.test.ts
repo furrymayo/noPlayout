@@ -9,13 +9,13 @@ import { EditorPage } from './editor-session';
  */
 it('every engine→page frame in the shared fixture parses as the page would receive it', () => {
   const downs = fixture.down as unknown[];
-  expect(downs).toHaveLength(9);
+  expect(downs).toHaveLength(10);
   for (const frame of downs) {
     const parsed: EditorDown = parseEditorMessage(JSON.stringify(frame));
     expect(parsed).toEqual(frame);
   }
   const kinds = downs.flatMap((d) => (d as { command?: { kind: string } }).command?.kind ?? []);
-  expect(kinds).toEqual(['seek', 'play', 'pause', 'loop', 'setData', 'setPresentation']);
+  expect(kinds).toEqual(['seek', 'play', 'pause', 'loop', 'setData', 'setPresentation', 'resume']);
 });
 
 it('the page answers every fixture command with the recorded result when no instance is loaded', async () => {
@@ -46,6 +46,7 @@ it('every page→engine frame in the shared fixture is a well-typed EditorUp', (
     { type: 'Result', seq: 1, instanceId: 'i-1', generation: 1, statusCode: 200 },
     { type: 'PageError', text: 'Editor page error' },
     { type: 'Beat', n: 3, rafCount: 30, lagMs: 1.5, lastAppliedSeq: 1 },
+    { type: 'EditorCommandResult', requestId: 'r-resume', instanceId: 'i-1', generation: 1, statusCode: 200, painted: true, observation: { segmentId: 'in', timeMs: 250, paused: false, loop: false } },
   ];
   expect(ups).toEqual(fixture.up);
 });

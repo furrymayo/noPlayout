@@ -206,7 +206,7 @@ describe('Designed A0 contracts', () => {
     const row = { kind: 'designed', id: 'local-library-uuid', documentId: example.id, name: example.name, revision: 1, warnings: [], usedInRundownItems: 0 } satisfies LibraryRow;
     const resource = { id: example.id, document: example, revision: 0 } satisfies EditorResponse<'documentGet'>;
     let hidden: readonly string[] = [];
-    const controller: import('../designed/runtime-contract').EditorController = { seek() {}, play() {}, pause() {}, loop() {}, setData() {}, setPresentation(presentation) { hidden = presentation.hiddenElementIds; } };
+    const controller: import('../designed/runtime-contract').EditorController = { seek() {}, play() {}, pause() {}, resume() {}, loop() {}, setData() {}, setPresentation(presentation) { hidden = presentation.hiddenElementIds; } };
     controller.setPresentation({ hiddenElementIds: ['title'] });
     expect(hidden).toEqual(['title']); expect(forRuntime(example).elements).toEqual(example.elements);
     expect(load.document.id).toBe(resource.id); expect(row.id).not.toBe(resource.id);

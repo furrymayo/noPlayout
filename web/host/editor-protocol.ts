@@ -21,7 +21,8 @@ export type EditorCommand = EditorTarget & (
   | { kind: 'setData'; data: Data }
   /** Private eye filtering only (D4.2): draft-identified, last-wins per lease on the page, never in
    * a clean capture, checkpoint or program restore; a clean capture asks for an empty list first. */
-  | (PresentationIdentity & { kind: 'setPresentation'; hiddenElementIds: string[] }));
+  | (PresentationIdentity & { kind: 'setPresentation'; hiddenElementIds: string[] })
+  | { kind: 'resume' });
 export type EditorDown = HostDown | { type: 'EditorCommand'; command: EditorCommand };
 export type EditorUp = HostUp
   /** Sent after the command applied and the next animation frame ran, so a capture after it sees the new paint. */
@@ -41,6 +42,7 @@ function command(v: unknown): v is EditorCommand {
     case 'seek': return text(v.segmentId) && time(v.timeMs);
     case 'play': return text(v.segmentId);
     case 'pause': return true;
+    case 'resume': return true;
     case 'loop': return typeof v.enabled === 'boolean';
     case 'setData': return object(v.data);
     case 'setPresentation': return text(v.leaseId) && counter(v.documentRevision) && counter(v.editSequence) && contentHash(v.draftHash) && hiddenIds(v.hiddenElementIds);

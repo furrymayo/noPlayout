@@ -131,7 +131,7 @@ impl Request {
         match self.kind {
             CommandKind::Seek { .. } => 0,
             CommandKind::SetData { .. } => 1,
-            CommandKind::Play { .. } | CommandKind::Pause => 2,
+            CommandKind::Play { .. } | CommandKind::Pause | CommandKind::Resume => 2,
             CommandKind::Loop { .. } => 3,
             CommandKind::SetPresentation { .. } => 4,
         }
@@ -187,7 +187,7 @@ fn validate_kind(loaded: &load::Loaded, kind: &CommandKind) -> Result<(), Previe
             let bytes = serde_json::to_vec(&candidate).map_err(|_| invalid())?;
             crate::designed::parse_document(&bytes).map_err(|_| invalid())?;
         }
-        CommandKind::Pause | CommandKind::Loop { .. } => {}
+        CommandKind::Pause | CommandKind::Loop { .. } | CommandKind::Resume => {}
     }
     Ok(())
 }
