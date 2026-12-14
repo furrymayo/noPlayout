@@ -7,10 +7,10 @@ import example from '../../../../fixtures/designed/contract-example/document.jso
 import Transfer from './ImportExportDialogs.svelte';
 import Fields from './DataFieldsPane.svelte';
 import Coded from './CodedPane.svelte';
-import Fonts from '../fields/FontImport.svelte';
+import Fonts from '../FontImportDialog.svelte';
 const instances:ReturnType<typeof mount>[]=[];afterEach(async()=>{for(const instance of instances.splice(0))await unmount(instance);document.body.innerHTML='';vi.restoreAllMocks();});
 const kinds=['zip','folder','image','font','thumbnail']as const;
-function select(input:HTMLInputElement,files:File[]){Object.defineProperty(input,'files',{configurable:true,value:files});input.dispatchEvent(new Event('change',{bubbles:true}));flushSync();}
+function select(input:HTMLInputElement,files:File[]){Object.defineProperty(input,'files',{configurable:true,value:files});input.dispatchEvent(new Event('change',{bubbles:true}));flushSync();if(files.length&&input.dataset.testid==='import-font-file'){(document.querySelector('[data-testid="import-font-permission"]')as HTMLInputElement).click();flushSync();(document.querySelector('[data-testid="import-font-confirm"]')as HTMLButtonElement).click();flushSync();}}
 function rig(kind:typeof kinds[number]){
  const changed=vi.fn(),upload=vi.fn(async()=>({ok:true as const,value:{hash:'a'.repeat(64),asset:{mediaType:'image/png',extension:'png'}}})),font=vi.fn(async()=>({ok:true as const,value:structuredClone(example.fonts[0])}));
  const zip=vi.fn(async()=>({ok:true as const,value:{rows:[],issues:[]}})),folder=vi.fn(async()=>({ok:true as const,value:{rows:[],issues:[]}}));
@@ -23,7 +23,7 @@ function rig(kind:typeof kinds[number]){
  }else if(kind==='image'){
    const props:DraftPanelProps={draft:{document:structuredClone(example)as Document,documentRevision:4,editSequence:9,dirty:false},selection:{elementIds:[]},service,data:{},preview:undefined,onDocumentChange:changed,onSelectionChange:vi.fn(),onPreviewData:vi.fn(),onPreviewCommand:vi.fn()};instances.push(mount(Fields,{target:document.body,props}));id='u2-field-image-upload';file=new File(['image fixture'],'review.png',{type:'image/png'});name=file.name;request=upload;
  }else if(kind==='font'){
-   instances.push(mount(Fonts,{target:document.body,props:{service,onImported:changed}}));flushSync();(document.querySelector('[data-testid="u2-font-permission"]')as HTMLInputElement).click();id='u2-font-file';file=new File(['font fixture'],'Review.ttf',{type:'font/ttf'});name=file.name;request=font;
+   instances.push(mount(Fonts,{target:document.body,props:{service,onImported:changed,onClose:vi.fn()}}));id='import-font-file';file=new File(['font fixture'],'Review.ttf',{type:'font/ttf'});name=file.name;request=font;
  }else{
    const props:CodedPaneProps={graphic:{id:'coded',kind:'coded',name:'Coded',revision:4,warnings:[],usedInRundownItems:0},metadata:{name:'Coded',defaults:{}},detail:{id:'coded',name:'Coded',manifestId:'portable',current:'b'.repeat(64),manifestUrl:'/library/coded.json',versions:[],thumbnails:[],manifest:{id:'portable',name:'Coded'}},selection:{elementIds:[]},service,preview:undefined,onSelectionChange:vi.fn(),onCodedMetadataChange:changed,onPreviewCommand:vi.fn()};instances.push(mount(Coded,{target:document.body,props}));id='u2-coded-thumbnail-file';file=new File(['thumbnail fixture'],'thumbnail.png',{type:'image/png'});name=file.name;request=upload;
  }

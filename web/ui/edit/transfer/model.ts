@@ -1,9 +1,10 @@
 import type { ExportChecklist, Issue, PortableFile } from '../../../shared/editor-api';
+import {panels as W} from '../../wording/edit-panels';
 import { insist } from '../fields/model';
 export function exportAllowed(c: ExportChecklist): boolean { return !!c && c.manifestValid === 'pass' && c.noExternalDependencies === 'pass' && c.thumbnailRendered === 'pass' && c.fontEmbedding === 'pass'; }
 export function fontFallbackAllowed(c: ExportChecklist): boolean { return c.manifestValid === 'pass' && c.noExternalDependencies === 'pass' && c.thumbnailRendered === 'pass' && c.fontEmbedding === 'warning'; }
 export function importReport(issues: Issue[]): string {
-  return issues.map(i => `${i.where}: ${i.reason}${i.technical ? `\n${i.technical}` : ''}${i.schemaPath ? `\n${i.schemaPath}` : ''}`).join('\n\n');
+  return issues.map(i => `${i.where}: ${i.reason}${i.technical ? `\n${i.technical}` : ''}${i.schemaPath !== undefined ? `\n${i.schemaPath || W.wholeManifest}` : ''}`).join('\n\n');
 }
 export const MAX_TRANSFER_BYTES = 64 * 1024 * 1024;
 export async function portableFiles(files: File[], signal?: AbortSignal): Promise<PortableFile[]> {
