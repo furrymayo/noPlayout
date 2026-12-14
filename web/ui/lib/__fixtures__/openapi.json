@@ -386,6 +386,21 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "ErrorCategory": {
+        "description": "What the API, events and the UI learn about a failed fetch: a category only, never a body\nor a resolved address (§4.7).",
+        "enum": [
+          "unreachable",
+          "timeout",
+          "blockedAddress",
+          "lanNotApproved",
+          "notAnImage",
+          "tooLarge",
+          "unsafeSvg",
+          "tls",
+          "httpStatus"
+        ],
+        "type": "string"
+      },
       "EventFrame": {
         "description": "One frame on `/ws/events`.",
         "properties": {
@@ -467,6 +482,34 @@
         },
         "required": [
           "variableId"
+        ],
+        "type": "object"
+      },
+      "LanHostBody": {
+        "additionalProperties": false,
+        "description": "A LAN image host to approve on this machine: `host:port`, or a link whose host and port\nare taken (the scheme default when the link names none).",
+        "properties": {
+          "host": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
+      },
+      "LanImageHosts": {
+        "description": "The approved list after the write.",
+        "properties": {
+          "lanImageHosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lanImageHosts"
         ],
         "type": "object"
       },
@@ -600,6 +643,214 @@
             "type": "object"
           }
         ]
+      },
+      "MediaEntry": {
+        "properties": {
+          "checkedAt": {
+            "description": "UTC ms of the last successful check (a 304 or a fetch) this session; not saved.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "items": {
+            "description": "Items whose image fields use the link.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lastError": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "description": "Soft notes: `largeImage`, `changedSinceSaved`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaPin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/MediaState"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "state",
+          "items",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "MediaList": {
+        "properties": {
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/MediaEntry"
+            },
+            "type": "array"
+          },
+          "notSaved": {
+            "description": "Linked images not saved for offline (the Health count).",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "media",
+          "notSaved"
+        ],
+        "type": "object"
+      },
+      "MediaPin": {
+        "additionalProperties": false,
+        "description": "One pinned link (ADR 0177 §2.1). The bytes live in the engine's store under `sha256`.",
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "etag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fetchedAt": {
+            "description": "UTC milliseconds of the fetch that produced these bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "height": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lastModified": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mediaType": {
+            "$ref": "#/components/schemas/MediaType"
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviousPin",
+                "description": "The pin this one replaced, one level deep, for \"Use previous image\" (§2.3)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "width": {
+            "description": "`0` when the document does not say (an SVG without a size).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "mediaType",
+          "bytes",
+          "width",
+          "height",
+          "fetchedAt"
+        ],
+        "type": "object"
+      },
+      "MediaRefreshBody": {
+        "additionalProperties": false,
+        "description": "`{url?}`: one link of the show, or every link when absent.",
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "MediaRefreshOutcome": {
+        "properties": {
+          "queued": {
+            "description": "Links queued for a fetch.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "type": "object"
+      },
+      "MediaState": {
+        "description": "One link's state on the API (§8).",
+        "enum": [
+          "saved",
+          "fetching",
+          "notSaved",
+          "unreachableUsingCopy",
+          "refused"
+        ],
+        "type": "string"
+      },
+      "MediaType": {
+        "description": "The image types the store accepts (§4.5), sniffed from magic bytes; `Content-Type` is never\nconsulted. The serialized name is the pin's `mediaType`; the extension names the store file.",
+        "enum": [
+          "png",
+          "jpeg",
+          "gif",
+          "webp",
+          "avif",
+          "svg"
+        ],
+        "type": "string"
+      },
+      "MediaUrlBody": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
       },
       "Mono": {
         "description": "Monotonic part of a timestamp: the engine run and microseconds since it started.",
@@ -816,6 +1067,45 @@
           "channels",
           "pending",
           "autosave"
+        ],
+        "type": "object"
+      },
+      "PreviousPin": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fetchedAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "height": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mediaType": {
+            "$ref": "#/components/schemas/MediaType"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "width": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "mediaType",
+          "bytes",
+          "width",
+          "height",
+          "fetchedAt"
         ],
         "type": "object"
       },
@@ -2456,6 +2746,73 @@
         ]
       }
     },
+    "/api/v1/media/lan-hosts": {
+      "post": {
+        "operationId": "lan_hosts_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanHostBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanImageHosts"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "not the launch token from this computer"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve a LAN image host on this machine (ADR 0177 §5.3): a settings write to\n`media.lanImageHosts` that accepts **only the launch token** from loopback (the app on this\ncomputer). A remote scope or access-token client gets 403 with a plain message. The\napproval lets the resolver return private-range addresses for that exact `host:port`;\nloopback, link-local and the other always-refused classes stay refused (§5.2). Links the\napproval unblocks are fetched (§5.4).",
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/api/v1/outputs/ndi/check": {
       "post": {
         "operationId": "ndi_check",
@@ -3365,6 +3722,155 @@
         "summary": "Send an item's pending changes (Live updates off) to its on-air instances.",
         "tags": [
           "rundown"
+        ]
+      }
+    },
+    "/api/v1/rundown/media": {
+      "get": {
+        "operationId": "media_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaList"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Every linked image of the open show: `state` (`saved`, `fetching`, `notSaved`,\n`unreachableUsingCopy`, `refused`), the last error category, the pin (no bytes) and the\nin-memory `checkedAt`.",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/v1/rundown/media/refresh": {
+      "post": {
+        "operationId": "media_refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MediaRefreshBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRefreshOutcome"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "\"Refresh from link\" (`{url}`) or \"Check all links\" (empty body or `{}`): an unconditional\nfetch of links already in the show; a failure keeps the last good copy. A URL no item uses\nis 404: this is not a fetch endpoint.",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/v1/rundown/media/use-previous": {
+      "post": {
+        "operationId": "media_use_previous",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaUrlBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaEntry"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "\"Use previous image\": swap a link's current copy with the one it replaced (reversible the\nsame way). 409 without a previous copy or when that copy is not on this computer.",
+        "tags": [
+          "media"
         ]
       }
     },
@@ -5291,6 +5797,10 @@
     {
       "description": "Show variables and frozen linked-field contracts (S1)",
       "name": "variables"
+    },
+    {
+      "description": "Web-linked images pinned to a local copy (ADR 0177, D-064)",
+      "name": "media"
     },
     {
       "description": "Show files",

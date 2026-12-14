@@ -522,10 +522,12 @@ pub fn validate(doc: &Settings) -> Vec<FieldError> {
     }
     let mut hosts = HashSet::new();
     for (i, host) in doc.media.lan_image_hosts.iter().enumerate() {
-        // Stored normalised (lower-cased `host:port`), so a stored entry parses to itself.
-        if crate::media::address::parse_lan_host(host).as_deref() != Some(host.as_str())
-            || !hosts.insert(host)
-        {
+        // Stored normalised (lower-cased `host:port`), so a stored entry parses to itself; a
+        // repeat in any case is a duplicate.
+        let normalised =
+            crate::media::address::parse_lan_host(host).as_deref() == Some(host.as_str());
+        let duplicate = !hosts.insert(host.to_ascii_lowercase());
+        if !normalised || duplicate {
             err(
                 &format!("/media/lanImageHosts/{i}"),
                 crate::playout::wording::media::LAN_HOST_INVALID,

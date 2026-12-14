@@ -1866,3 +1866,41 @@ export const linkNonScalar422 = {
   "title": "Lists and groups can't be linked yet.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
+
+export const mediaList = {
+  "media": [
+    {
+      "items": [
+        "00000000-0000-7000-8000-000000000011"
+      ],
+      "notes": [],
+      "state": "refused",
+      "url": "http://localhost/logo.png"
+    }
+  ],
+  "notSaved": 1
+} satisfies Wire.MediaList;
+
+export const mediaRefresh = {
+  "queued": []
+} satisfies Wire.MediaRefreshOutcome;
+
+export const mediaRefresh404 = {
+  "kind": "notFound",
+  "status": 404,
+  "title": "That link isn't in this show.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const mediaUsePrevious409 = {
+  "kind": "conflict",
+  "status": 409,
+  "title": "There is no previous image to use.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const lanHosts403 = {
+  "status": 403,
+  "title": "Approve this network address on the playout computer.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;

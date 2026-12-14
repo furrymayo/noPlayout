@@ -400,6 +400,7 @@ async fn variable_samples() -> Vec<(&'static str, &'static str, Value)> {
         samples.push((name, ty, r.body));
     }
     samples.extend(super::links::samples().await);
+    samples.extend(super::media::samples().await);
     // No 409 fixture: an actor always has an open (at least Untitled) show; there is no close.
     samples
 }

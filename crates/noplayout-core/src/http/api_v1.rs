@@ -4,6 +4,8 @@
 //! from the router. Bodies are capped at 1 MiB except the library import (512 MiB, streamed to
 //! a temp file). Errors are [`ApiProblem`]s; nothing above the handle matches strings.
 
+#[path = "media_routes.rs"]
+mod media_routes;
 #[path = "variable_routes.rs"]
 mod variable_routes;
 use super::problem::wording;
@@ -20,6 +22,7 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+pub use media_routes::{LanHostBody, LanImageHosts, MediaRefreshBody, MediaUrlBody};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
@@ -97,6 +100,10 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
             variable_routes::item_link_delete
         ))
         .routes(routes!(variable_routes::item_hidden_actions))
+        .routes(routes!(media_routes::media_list))
+        .routes(routes!(media_routes::media_refresh))
+        .routes(routes!(media_routes::media_use_previous))
+        .routes(routes!(media_routes::lan_hosts_approve))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer_body));
     rest.merge(import).with_state(state)

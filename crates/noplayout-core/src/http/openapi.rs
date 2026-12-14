@@ -30,6 +30,7 @@ use utoipa::OpenApi;
         (name = "takeid", description = "Take ID routes (D-005, D-032)"),
         (name = "library", description = "The graphics library"),
         (name = "variables", description = "Show variables and frozen linked-field contracts (S1)"),
+        (name = "media", description = "Web-linked images pinned to a local copy (ADR 0177, D-064)"),
         (name = "shows", description = "Show files"),
         (name = "restore", description = "The cold-start restore offer"),
         (name = "settings", description = "Per-computer settings (ADR 0115)"),
