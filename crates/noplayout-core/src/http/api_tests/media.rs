@@ -265,6 +265,20 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn approval_denials_use_known_and_unknown_host_wording() {
+    let (h,_,_) = media_http_rig("media.local",AddressClass::Lan).await;
+    for (host,expected) in [
+        ("media.local:80","Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image."),
+        ("not a host",media_wording::APPROVE_ON_PLAYOUT_COMPUTER),
+    ] {
+        let r = h.post("/api/v1/media/lan-hosts",Some(json!({"host":host}))).await;
+        assert_eq!(r.status,403);
+        assert_eq!(r.title(),expected);
+    }
+    assert!(h.settings.snapshot().document.media.lan_image_hosts.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fetches() {
     let (h, server, url) = media_http_rig("media.local", AddressClass::Lan).await;
     let added = h
@@ -275,6 +289,7 @@ async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fe
     let entry = wait_state(&h, &url, "refused").await;
     let key = format!("media.local:{}", server.addr.port());
     assert_eq!(entry["category"], "lanNotApproved");
+    let denied = crate::playout::wording::fill(media_wording::APPROVE_HOST_ON_PLAYOUT_COMPUTER,&[("host",&media_wording::display_host(&key))]);
     assert_eq!(entry["approvalHost"], key, "the host to approve, as typed");
     assert_eq!(entry["blanked"], true);
     assert!(entry["copy"].is_null());
@@ -285,7 +300,7 @@ async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fe
         .await;
     assert_eq!(r.status, 403, "{r:?}");
     assert!(r.is_problem());
-    assert_eq!(r.title(), media_wording::APPROVE_ON_PLAYOUT_COMPUTER);
+    assert_eq!(r.title(), denied);
     // The real gated listener: the access token (a remote scope client) is refused with the
     // plain message; the launch token from loopback approves and the fetch follows.
     let (mut gated, addr) = gated_listener(&h).await;
@@ -298,7 +313,7 @@ async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fe
     )
     .await;
     assert_eq!(r.status, 403, "{r:?}");
-    assert_eq!(r.title(), media_wording::APPROVE_ON_PLAYOUT_COMPUTER);
+    assert_eq!(r.title(), denied);
     assert_eq!(
         h.settings.snapshot().document.media.lan_image_hosts,
         Vec::<String>::new()
@@ -458,6 +473,7 @@ async fn lan_host_removal_is_launch_only_and_refuses_later_fetches_but_keeps_cop
     let on_air = h.rig.page("1").instance_on(1).unwrap().data["logo"].clone();
     assert!(on_air.as_str().unwrap().starts_with("/media/"), "{on_air}");
     let encoded = key.replace(':', "%3A");
+    let denied = crate::playout::wording::fill(media_wording::APPROVE_HOST_ON_PLAYOUT_COMPUTER,&[("host",&media_wording::display_host(&key))]);
     // A remote client (access token) cannot remove; neither can the ungated router.
     let r = request(
         addr,
@@ -469,7 +485,7 @@ async fn lan_host_removal_is_launch_only_and_refuses_later_fetches_but_keeps_cop
     .await;
     assert_eq!(
         (r.status, r.title()),
-        (403, media_wording::APPROVE_ON_PLAYOUT_COMPUTER),
+        (403, denied.as_str()),
         "{r:?}"
     );
     let r = h
