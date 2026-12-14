@@ -201,7 +201,15 @@ pub fn run_against(
             browser.close();
         }
     };
-    browser.shutdown();
+    browser.shutdown(|| {
+        send(
+            &mut tx,
+            Event::Console {
+                error: false,
+                text: "editor CEF shutdown begins".into(),
+            },
+        )
+    });
     Ok(exit)
 }
 
@@ -397,13 +405,14 @@ impl EditorBrowser {
             .map_or(Ok(()), |editor| editor.drive_frame())
     }
 
-    fn shutdown(mut self) {
+    fn shutdown(mut self, began: impl FnOnce()) {
         self.shared.stop();
         let Some(cef) = self.cef.take() else { return };
         if let Some(editor) = self.open.take() {
             editor.close_and_wait(|| cef.pump());
         }
         eprintln!("noplayout-renderer: editor CEF shutdown begins");
+        began();
         cef.shutdown();
         eprintln!("noplayout-renderer: editor CEF shutdown complete");
     }

@@ -24,6 +24,8 @@ use noplayout_core::{
 };
 use noplayout_proto::{Down, EditorConfig, Event, MonitorConfig, MonitorSource};
 use serde_json::{Value, json};
+#[path = "editor_cef/shutdown.rs"]
+mod shutdown;
 use std::{
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
@@ -303,24 +305,7 @@ impl Rig {
     async fn finish(mut self) {
         self.tree.send(Down::CloseEditor).await.unwrap();
         self.event(|e| matches!(e, Event::EditorClosed)).await;
-        // Read-only diagnostics if shutdown stalls; the supervisor's existing 10 s deadline
-        // and success assertion remain unchanged. Keep native stacks out of tracked output.
-        let diagnostic = async {
-            tokio::select! {
-                _ = self.tree.wait_exit() => {},
-                _ = tokio::time::sleep(Duration::from_secs(3)) => {
-                    if let Some(pid) = self.tree.pid {
-                        let path = self.root.join("shutdown-sample.txt");
-                        let result = tokio::time::timeout(Duration::from_secs(6), tokio::process::Command::new("sample")
-                            .kill_on_drop(true).args([pid.to_string(), "1".into(), "10".into(), "-mayDie".into(), "-file".into()]).arg(&path).output()).await;
-                        match result {
-                            Ok(Ok(output)) => eprintln!("editor shutdown diagnostic: status={} exists={} file={} stderr={}", output.status, path.is_file(), path.display(), String::from_utf8_lossy(&output.stderr)),
-                            result => eprintln!("editor shutdown diagnostic unavailable: {result:?}"),
-                        }
-                    }
-                }
-            }
-        };
+        let diagnostic = shutdown::diagnose(&self.tree, &mut self.events);
         let (status, ()) = tokio::join!(self.tree.shutdown(), diagnostic);
         let status = status.unwrap();
         assert!(status.success(), "editor must close cleanly: {status}");
