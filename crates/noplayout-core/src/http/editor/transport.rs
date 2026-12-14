@@ -317,6 +317,44 @@ mod tests {
             assert_eq!(base64(bytes.as_bytes()), expected);
         }
     }
+    #[test]
+    fn transient_sources_resolve_uploads_and_immutable_versions_without_publishing() {
+        use crate::editor::{package, runtime::RuntimeArtifact, testing, uploads::Uploads};
+        let root = testing::temp_dir("preview-source");
+        let doc = testing::example_document();
+        let library = crate::library::Library::open(root.join("library")).unwrap();
+        assert!(
+            build_draft(&doc, 0, &root, Some(&library)).is_err(),
+            "missing image must be refused"
+        );
+        let uploads = Uploads::open(&root.join("editor")).unwrap();
+        uploads.put_image(&testing::example_asset()).unwrap();
+        let from_upload = build_draft(&doc, 0, &root, Some(&library)).unwrap();
+        assert_eq!(from_upload.document().id, doc.id);
+        assert!(
+            library.graphics().unwrap().is_empty(),
+            "preview never publishes"
+        );
+        let runtime = RuntimeArtifact::embedded();
+        let built = package::build(&package::Sources {
+            document: &doc,
+            revision: 1,
+            runtime: &runtime,
+            thumbnail_png: &testing::solid_png(doc.raster.width, doc.raster.height, [0, 0, 0]),
+            asset: &|hash| uploads.asset(hash).ok().flatten(),
+            font: &|hash| uploads.font(hash).ok().flatten(),
+            allow_font_fallback: false,
+        })
+        .unwrap();
+        package::publish(&built, &root.join("staging"), &library).unwrap();
+        let before = library.graphics().unwrap();
+        drop(uploads);
+        std::fs::remove_dir_all(root.join("editor/uploads")).unwrap();
+        let from_library = build_draft(&doc, 0, &root, Some(&library)).unwrap();
+        assert_eq!(from_library.hash(), from_upload.hash());
+        assert_eq!(library.graphics().unwrap(), before);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     fn identity() -> FrameIdentity {
         FrameIdentity {
             frame_seq: 7,
