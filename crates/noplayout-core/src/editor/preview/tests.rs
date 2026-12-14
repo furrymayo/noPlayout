@@ -217,6 +217,66 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
         !args.contains("--channel") && !args.contains("--slot"),
         "{args}"
     );
+    // The browser opened on the lease's private page at the document's raster, with the
+    // page identity the session checks registrations against, hidden (cap 0) while no one
+    // watches the frame route, relaying 960×540 q80 every paint (franky round 5 Q3 (a)).
+    let opened = tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            if let Some(l) = fx.log().into_iter().find(|l| l["openEditor"].is_object()) {
+                return l["openEditor"].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        opened["url"],
+        format!("http://127.0.0.1:0/host/editor.html?session={lease}")
+    );
+    assert_eq!(opened["width"], 1920);
+    assert_eq!(opened["height"], 1080);
+    assert_eq!(opened["pageInc"], 1);
+    assert!(opened["pageToken"].as_str().is_some_and(|t| !t.is_empty()));
+    assert_eq!(opened["capFps"], 0);
+    assert_eq!(opened["monitor"], serde_json::json!([960, 540, 80, 1]));
+    // A frame-route viewer: the cap goes to 10 and the tree's paints reach the route
+    // (ADR 0145 §4, §8). No identity yet: no draft is loaded (that is Load, the D4.2 slice).
+    let mut frames = handle.frames(&lease).expect("the lease has a frame route");
+    assert!(handle.frames("nope").is_none());
+    let latest = tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            if let Some(f) = frames.latest.borrow_and_update().clone() {
+                return f;
+            }
+            frames.latest.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("a relayed paint");
+    assert_eq!((latest.frame.width, latest.frame.height), (480, 270));
+    assert!(frames.identity.borrow().is_none());
+    let caps = |fx: &Fx| -> Vec<u64> {
+        fx.log()
+            .into_iter()
+            .filter_map(|l| l["editorCap"].as_u64())
+            .collect()
+    };
+    tokio::time::timeout(Duration::from_secs(40), async {
+        while caps(&fx) != vec![10] {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the cap follows the viewer");
+    drop(frames);
+    tokio::time::timeout(Duration::from_secs(40), async {
+        while caps(&fx) != vec![10, 0] {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the last viewer gone pauses the browser");
     // Samples arrive; the lease stays active while renewed.
     tokio::time::sleep(Duration::from_millis(200)).await;
     let renewed = handle.renew(lease.clone()).await.unwrap();
