@@ -161,6 +161,14 @@ pub const PROBE_URL_SUFFIX: &str = "checkpoint-probe.ograf.json";
 /// then the one default export a Designed export ends with, delegating to the wrapped graphic.
 /// The manifest is the editor's own (`package::manifest`) plus the two probe custom actions.
 pub fn write_probe_package(dir: &Path) -> Result<(), String> {
+    // Embedded inputs also work in the standalone M5 kit, without a checkout.
+    write_probe_document_package(
+        dir,
+        include_bytes!("../../../../fixtures/designed/checkpoint-probe/document.json"),
+    )
+}
+
+pub fn write_probe_document_package(dir: &Path, document_bytes: &[u8]) -> Result<(), String> {
     let runtime = noplayout_core::editor::runtime::RuntimeArtifact::embedded();
     if !runtime.is_playable() {
         return Err(format!(
@@ -168,9 +176,6 @@ pub fn write_probe_package(dir: &Path) -> Result<(), String> {
             runtime.status()
         ));
     }
-    // Embed probe inputs so the kit executable never reaches back into the builder's checkout.
-    let document_bytes =
-        include_bytes!("../../../../fixtures/designed/checkpoint-probe/document.json");
     let document = noplayout_core::designed::parse_document(document_bytes)
         .map_err(|e| format!("checkpoint-probe document: {e:?}"))?;
     let runtime_document = document.for_runtime();
@@ -191,10 +196,19 @@ pub fn write_probe_package(dir: &Path) -> Result<(), String> {
     let module = instrumented.graphic_module(&document_json, &document_hash);
     let mut manifest =
         noplayout_core::editor::package::manifest(&runtime_document, 1, &document_hash);
+    let declared_actions = manifest["customActions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     manifest["customActions"] = json!([
         {"id": "probe_bump", "name": "Bump a counter (test only)", "schema": null},
-        {"id": "probe_arm_reject", "name": "Reject later restores (test only)", "schema": null}
+        {"id": "probe_arm_reject", "name": "Reject later restores (test only)", "schema": null},
+        {"id": "probe_observe_clock", "name": "Observe a clock (test only)", "schema": null}
     ]);
+    manifest["customActions"]
+        .as_array_mut()
+        .unwrap()
+        .extend(declared_actions);
     // No thumbnail is rendered for the test package.
     manifest.as_object_mut().unwrap().remove("thumbnails");
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -301,6 +315,14 @@ impl Engine {
             PathBuf::from(env!("CARGO_BIN_EXE_noplayout-engine"))
         };
         let mut command = tokio::process::Command::new(engine);
+        if options.checkpoint_interval_ms == 0 {
+            command.env_remove(noplayout_core::hostbus::state::ENV_CHECKPOINT_INTERVAL_MS);
+        } else {
+            command.env(
+                noplayout_core::hostbus::state::ENV_CHECKPOINT_INTERVAL_MS,
+                options.checkpoint_interval_ms.to_string(),
+            );
+        }
         for key in [
             "NOPLAYOUT_RATE",
             "NOPLAYOUT_SIZE",
@@ -327,10 +349,6 @@ impl Engine {
             .env(children::ENV_RENDERER, renderer)
             .env("NOPLAYOUT_NDI", "0")
             .env("NOPLAYOUT_STANDBY", if options.standby { "1" } else { "0" })
-            .env(
-                noplayout_core::hostbus::state::ENV_CHECKPOINT_INTERVAL_MS,
-                options.checkpoint_interval_ms.to_string(),
-            )
             .env(noplayout_core::ENV_UI_TOKEN, TOKEN)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

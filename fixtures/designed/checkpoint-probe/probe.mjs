@@ -54,6 +54,32 @@ const probeCountersOf = (data) => ({ a: Number(data?.a ?? 0), b: Number(data?.b 
  */
 export function createCheckpointProbe(factory, injection, probeDocument) {
   const inner = factory(probeDocument, injection);
+  // Read-only clock evidence for edge 1. This fixture is never bundled into normal exports.
+  // Forward every native textContent write and every serverNow result unchanged. Capturing
+  // the timestamp used by the paint (not the later observation request) permits an exact
+  // displayed-unit assertion without adding a timing tolerance or changing frame pacing.
+  const clock = probeDocument.elements.find(element => element.kind === 'clock');
+  const clockNode = clock && [...(injection.mount?.querySelectorAll('[data-designed-id]') ?? [])]
+    .find(node => node.dataset.designedId === clock.id);
+  let paintTs, clockObservation;
+  if (clockNode) {
+    const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+    Object.defineProperty(clockNode, 'textContent', {
+      configurable: true,
+      get() { return text.get.call(this); },
+      set(value) {
+        text.set.call(this, value);
+        if (paintTs) clockObservation = { text: text.get.call(this), paintTs: structuredClone(paintTs) };
+      },
+    });
+  }
+  const observedInput = input => {
+    if (!clockNode || !input.v_noplayout) return input;
+    const context = input.v_noplayout;
+    return { ...input, v_noplayout: { ...context, serverNow: () => {
+      paintTs = context.serverNow(); return paintTs;
+    } } };
+  };
   let counters = { a: 0, b: 0, c: 0 };
   const latches = new Map();
   let rejectRemaining = 0, resolved = 0, rejectArmed = false;
@@ -69,7 +95,7 @@ export function createCheckpointProbe(factory, injection, probeDocument) {
   const timed = (input) => (input.v_noplayout ? { v_noplayout: input.v_noplayout } : {});
   const graphic = {
     async load(input) {
-      const outcome = await inner.load(input);
+      const outcome = await inner.load(observedInput(input));
       counters = probeCountersOf(input.data);
       if (injection.mount && typeof injection.mount.ownerDocument?.createElement === 'function') {
         canvas = injection.mount.ownerDocument.createElement('canvas');
@@ -80,11 +106,17 @@ export function createCheckpointProbe(factory, injection, probeDocument) {
       draw();
       return outcome;
     },
-    playAction: (input) => inner.playAction(input),
-    stopAction: (input) => inner.stopAction(input),
-    updateAction: (input) => inner.updateAction(input),
+    playAction: (input) => inner.playAction(observedInput(input)),
+    stopAction: (input) => inner.stopAction(observedInput(input)),
+    updateAction: (input) => inner.updateAction(observedInput(input)),
     async dispose(input) { for (const key of [...latches.keys()]) hooks.release(key); canvas?.remove(); return inner.dispose(input); },
     customAction(input) {
+      input = observedInput(input);
+      if (input.id === 'probe_observe_clock') {
+        return Promise.resolve(clockObservation
+          ? { statusCode: 200, result: { ...structuredClone(clockObservation), fontStatus: clockNode.ownerDocument.fonts.status } }
+          : { statusCode: 422, statusMessage: 'probe: no clock paint observed' });
+      }
       if (input.id === PROBE_BUMP) {
         const payload = input.payload;
         if (!payload || !probeIsKey(payload.key)) return Promise.resolve({ statusCode: 422, statusMessage: 'probe_bump needs key a|b|c' });

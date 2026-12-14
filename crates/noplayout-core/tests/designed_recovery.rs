@@ -12,6 +12,8 @@
 //! Edge tests 2 and 3 and item 7 live in `cef_designed_protocol.rs`.
 
 mod cef_designed;
+#[path = "cef_designed/clocks.rs"]
+mod clocks;
 
 use cef_designed::{
     Engine, EngineOptions, INTERVAL_OUT_OF_REACH_MS, case, check, counters_of, one_result_each,

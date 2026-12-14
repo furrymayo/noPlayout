@@ -77,6 +77,26 @@ calls `RuntimeArtifact::graphic_module` for the entire generated class. A new RE
 assertion requires its generated suffix to be byte-identical to production. All prior module
 integrity and import-free assertions are retained. No E-owned source was edited by R.
 
+### Countdown continuation
+
+`designed_recovery` adds five real-CEF countdown cases in `cef_designed/clocks.rs`: warm/cold
+K1 and second K1 without any cut, warm/cold with the unchanged default checkpoint interval,
+and pre-cut K7 across engine runs. The document is an internal-clock derivative of frozen
+contract/probe inputs; reviewed Barlow font/notice bytes are embedded and hash-checked. It is
+not editor authoring or NDI pixel evidence. The test-only probe forwards the native clock
+node's textContent setter and its serverNow results unchanged, recording actual text with the
+exact timestamp used by that paint. Rust compares it with an independent original-start-time
+countdown reference using exact displayed-unit equality, never a widened tolerance. No
+production runtime hook or renderer change is needed; normal exports never include the probe.
+
+The default-interval lanes remove the override entirely. The cold second restore promotes a
+checkpointExact copy; the warm second kill promotes the replayedTimed standby rebuilt before
+the first cut. A third warm kill promotes its now-checkpointExact replacement, proving both
+classes without pretending that a pre-cut copy upgrades in place. Standby eligibility is Exact
+before every warm kill and the on-air clock has no timer flag after every restore. The earlier
+clock TODO above is fulfilled for functional CEF coverage; the overlapping-C variant and full
+three-role protocol/presentation matrix remain open. M2/NDI acceptance remains unexercised.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to

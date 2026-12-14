@@ -68,9 +68,14 @@ Remaining blockers
   R's targets exist; functional CEF coverage is partial (ADR0154). `cef_designed_protocol`
   runs restore-500 fallback, forged persisted-frontier fallback (older cut and load frontier),
   held A/B/C overlap, checkpoint-state shape, AND an unwrapped production-export load test.
-  `designed_recovery` runs counter-based before-first-cut rebuild/K7 and keeps fixture validation
-  in the ordinary suite. The clock edge matrix and full three-role protocol/presentation matrix
-  are TODO(M5-R), not passed by counter tests. E's reviewed shared generator fix makes the
+  `designed_recovery` runs counter-based before-first-cut rebuild/K7 plus five real-CEF internal
+  countdown cases: warm/cold second kill without cuts, warm/cold default-interval second kill,
+  and K7 before the first cut. The clock is an F4-semantics derivative using reviewed font bytes,
+  not editor-authored F4/NDI proof. Actual clock text equals the independent reference at the
+  timestamp used for its paint, with no added tolerance. Warm default-interval adds a third
+  promotion because its pre-cut rebuilt standby does not upgrade in place; this proves both
+  replayedTimed and checkpointExact copies. Fixture validation stays in the ordinary suite.
+  The full three-role protocol/presentation matrix remains TODO(M5-R). E's shared fix makes the
   unwrapped production export load successfully on real CEF. The probe now uses E's exact
   generated class with only a test factory decorator; it has no separate mounting adapter.
   Recovery mode selects each target's ignored cases plus empty-receipt initialization. Every
