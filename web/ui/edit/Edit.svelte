@@ -124,7 +124,7 @@
     {#if editor.draft}
       <Toolbar {safe} {grid} {reference} {zoom} canUndo={editor.canUndo} canRedo={editor.canRedo} referenceAvailable={!!referenceResources} onAdd={add} onSafe={value=>safe=value} onGrid={value=>grid=value} onZoom={value=>zoom=value} onReferenceToggle={value=>reference=value} onReference={ref} onUndo={()=>editor.undo()} onRedo={()=>editor.redo()} onError={error} />
       <Canvas document={editor.draft.document} selectedIds={editor.selection.elementIds} data={editor.data} scrubPoint={editor.scrubPoint??{segmentId:editor.selection.segmentId??editor.draft.document.segments[0]?.id??'',timeMs:0}} {evaluateTransforms} frame={editor.frame} preview={editor.preview} previewFailed={editor.previewFailed} {safe} {grid} {zoom} referenceUrl={reference?referenceUrl:undefined} onSelect={ids=>editor.selection={...editor.selection,elementIds:ids}} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onRetry={()=>editor.startPreview()} />
-    {:else if editor.coded}<p class="coded-banner">{W.CODED}</p><div class="coded-frame">{#if editor.frame}<img src={editor.frame.frameUrl} alt="Preview renderer" />{:else}<p>{editor.preview?.state==='failed'?W.FAILED:W.STARTING}</p>{/if}</div>
+    {:else if editor.coded}<p class="coded-banner">{W.CODED}</p><div class="coded-frame">{#if editor.frame}<img src={editor.frame.frameUrl} alt="Preview renderer" />{:else}<p>{editor.previewFailed||editor.preview?.state==='failed'?W.FAILED:W.STARTING}</p>{/if}</div>
     {:else}<div class="empty">{N.selectGraphic}</div>{/if}
   </section>
   <aside class="right">

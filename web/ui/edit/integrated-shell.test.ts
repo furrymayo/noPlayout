@@ -45,4 +45,5 @@ it('D10 header Save invokes the real Coded panel guard and flushes pending metad
   const service={codedMetadataSave:save,libraryList:async()=>({ok:true,value:[]}),fontsList:async()=>({ok:true,value:[]})}as unknown as EditorService;
   const editor=new EditorWorkspace(service,()=>1);editor.coded={row,metadata:{name:'Coded',defaults:{}},detail:{id:'coded',manifestId:'coded',name:'Coded',current:'a'.repeat(64),manifestUrl:'graphic/manifest.json',versions:[],thumbnails:[],manifest:{id:'coded',name:'Coded'}},editSequence:0,dirty:false};
   instance=mount(Edit,{target:document.body,props:{editor}});await turns();input('u2-coded-name','Updated coded name');await turns();await editor.save();await turns();expect(save).toHaveBeenCalledOnce();expect(save.mock.calls[0][0].body.name).toBe('Updated coded name');expect(editor.coded?.dirty).toBe(false);
+  editor.previewFailed=true;flushSync();expect(document.querySelector('.coded-frame')?.textContent).toContain("Preview renderer didn't start.");
 });
