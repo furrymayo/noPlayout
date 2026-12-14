@@ -119,6 +119,10 @@ to equal the first n+1 cut and its fidelity to be checkpointExact. The second ki
 that exact incarnation, whose next cut proves A/B/C once. A later cut containing C now fails
 the test instead of passing from equal final counters. The initial strengthened CEF test was
 RED because the observation was absent, then GREEN with actual fed=3 and Synced=4.
+The stronger incarnation check also exposed the old test's immediate second K1 taking the
+existing loop-guard cold path instead of promoting that replacement. The test now waits 20 s
+before the second kill and retains the exact-incarnation and unchanged-feed assertions. No
+loop-guard threshold or recovery policy is changed; the failed run is retained in the report.
 
 ## Rollback
 
