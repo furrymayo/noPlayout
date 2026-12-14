@@ -64,6 +64,19 @@ that fetches on its own still reaches any address through CEF). Also not here: "
 bundles with images, video URLs. The LAN "refused until approved, then fetched" test stands a loopback server in for
 a LAN host through the test-only exact-address exemption; a real LAN fetch has not been run.
 
+Round 2 (franky's changes after Usopp's wording handoff, same branch): bytes the fetcher rejected (`notAnImage`,
+`tooLarge`, `unsafeSvg`) blank the field when there is no saved copy (ADR 0177 §3.1/§5.4 amended; with a copy every
+failure keeps it); `GET /api/v1/rundown/media` entries carry `category`, `copy`, `checkedAt`, `previous`,
+`approvalHost`, `blanked` and `changedAtOpen` (engine memory, cleared by an explicit save or "Use previous image");
+`DELETE /api/v1/media/lan-hosts/{host}` removes an approval under the same launch-token-only gate (later fetches
+refused again, saved copies stay in use); `PUT /api/v1/settings` keeps the stored `media.lanImageHosts` unless the
+request carries the launch token (franky review finding; a remote client can still read the list); engine placeholder
+strings say "web image", never "linked image" (Usopp's §0 vocabulary; the final strings in `design/d064-wording.md`
+are **not applied**, Caleb hasn't approved them); fetch log lines name `scheme://host[:port]/path` only; a
+concurrency test proves 4 in flight / 2 per host; three `#[ignore]` real-network tests (public https PNG, badssl
+expired and self-signed → `tls`, `localhost` / `localtest.me` / `lvh.me` → `blockedAddress`) pass with the production
+fetcher on the Studio (run with `-- --ignored`).
+
 **M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
 are integrated with main's timing/harness resolutions retained. The shared keyboard/click
 transport chain releases on answer, 25 ms after dispatch, or 500 ms; CLEAR ALL preempts
