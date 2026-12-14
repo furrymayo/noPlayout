@@ -1012,6 +1012,9 @@ impl Actor {
                 schema_path: None,
             }]);
             self.sessions.close(&lease.id);
+            // Some failures (launch/priority/exit) bypass teardown. Close every frame
+            // watcher here too, so a failed client cannot keep a viewer slot indefinitely.
+            self.hub.remove_channel(&lease.id);
         }
         self.publish_identity();
     }

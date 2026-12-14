@@ -1,4 +1,24 @@
 use super::*;
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_preview_closes_its_frame_watchers_without_waiting_for_the_client() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let fx = Fx::new();
+    let handle = fx.handle(meter(&Arc::new(AtomicU64::new(100)), 1000), priority(true));
+    let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    let frames = handle.frames(&lease).unwrap();
+    wait_for(&handle, &lease, |s| {
+        matches!(s, PreviewStatus::Failed { .. })
+    })
+    .await;
+    assert!(
+        frames.latest.has_changed().is_err(),
+        "failure must close the frame cell even when the client does not close its socket"
+    );
+    assert!(handle.frames(&lease).is_none());
+    drop(frames);
+    assert_eq!(*handle.viewers.borrow(), 0);
+    handle.shutdown().await;
+}
 #[test]
 fn frame_viewers_are_bounded_and_released_on_drop() {
     let (tx, _rx) = mpsc::channel(1);
