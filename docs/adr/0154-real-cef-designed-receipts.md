@@ -108,6 +108,18 @@ order; always-on negative vectors reject a cut overtaking A or C. This fulfills 
 overlapping-C TODO for functional CEF coverage, without changing host/renderer guards or timing.
 The full three-role protocol/presentation matrix and M2/NDI run are still not claimed.
 
+### Specific-cut identity observation
+
+Round 3 closes the n+1 case's older-cut/tail identity gap. Under the existing build-time
+M5 opt-in AND harness-mode gate, PageView exposes checkpointFeeds projected from Conn.fed,
+the existing LAST-snapshot refusal-validation map. Ordinary builds omit it. This reads the
+actual selected frontier/instance/generation; it changes no selection, storage or scheduling.
+After the real replacement is Synced through C (n+2), the CEF test requires its fed frontier
+to equal the first n+1 cut and its fidelity to be checkpointExact. The second kill must promote
+that exact incarnation, whose next cut proves A/B/C once. A later cut containing C now fails
+the test instead of passing from equal final counters. The initial strengthened CEF test was
+RED because the observation was absent, then GREEN with actual fed=3 and Synced=4.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to
