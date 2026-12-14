@@ -169,6 +169,65 @@ async fn a_take_without_a_preload_resolves_the_publication_and_a_missing_version
     );
 }
 
+/// franky's review of 84ec90c: the publication map is process memory. A show saved before the
+/// Save and opened only after an engine restart must still re-pin, so "newest publication"
+/// is derived from the persisted library (what Save writes), the map being only a cache.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_show_opened_after_a_restart_repins_to_a_publication_made_before_it() {
+    let dir = temp_dir("publication-restart");
+    let graphics = two_versions();
+    // Before: a show pinned to the old version, written, and closed with the engine.
+    let (show_id, item, graphic_id) = {
+        let rig = Rig::start(RigOptions {
+            dir: Some(dir.clone()),
+            graphics: Some(graphics.clone()),
+            ..Default::default()
+        })
+        .await;
+        let a = rig
+            .add("Scorebug", &hash('a'), "1", 1, json!({"homeScore": 0}))
+            .await;
+        let doc = rig.handle.document().await.unwrap();
+        let graphic_id = doc.items.iter().find(|i| i.id == a).unwrap().graphic.id;
+        rig.handle.save_now().await.unwrap();
+        let id = rig.handle.snapshot().await.unwrap().show.id;
+        rig.handle.shutdown().await;
+        std::mem::forget(rig);
+        (id, a, graphic_id)
+    };
+    // The Save happens while no engine runs the show: only the store knows about it.
+    graphics.publish(graphic_id, &hash('d'));
+    // After the restart nothing was announced to this process; opening the show re-pins.
+    let rig = Rig::start(RigOptions {
+        dir: Some(dir),
+        graphics: Some(graphics),
+        options: PlayoutOptions {
+            open_last_show: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .await;
+    rig.handle.open_show(show_id).await.unwrap();
+    let doc = rig.handle.document().await.unwrap();
+    let pinned = &doc.items.iter().find(|i| i.id == item).unwrap().graphic;
+    assert_eq!(pinned.id, graphic_id);
+    assert_eq!(pinned.version_hash, hash('d'), "re-pinned from the store");
+    // And the next TAKE plays the publication.
+    rig.handle
+        .take(Selector::Item { item_id: item })
+        .await
+        .unwrap();
+    rig.settle().await;
+    assert!(
+        rig.on_layer("1", 1)
+            .await
+            .unwrap()
+            .graphic_url
+            .contains(&hash('d'))
+    );
+}
+
 #[test]
 fn store_graphic_version_is_a_non_journalled_change() {
     let mut show = crate::show::Rundown::new(crate::show::Show::new("t")).unwrap();

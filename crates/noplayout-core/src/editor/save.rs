@@ -249,6 +249,13 @@ impl Saver {
             })?;
             let version = package::publish(&built, &staging, &library)
                 .map_err(|e| SaveError::Publish(e.to_string()))?;
+            // The publication marker lives in the library index (ADR 0146 §4): playout derives
+            // "newest publication of this graphic" from it on every show open, so a show
+            // opened after an engine restart re-pins too. Failing to mark is a failed Save:
+            // the version stays in the library unused, like a conflict at the commit point.
+            library
+                .mark_publication(&version.content_hash)
+                .map_err(|e| SaveError::Publish(e.to_string()))?;
             let graphic_id = library.graphic_id_of(&version.content_hash).ok().flatten();
             Ok::<_, SaveError>((version.content_hash, graphic_id, built.issues))
         })

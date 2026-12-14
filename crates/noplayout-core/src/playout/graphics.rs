@@ -87,6 +87,12 @@ pub trait GraphicSource: Send + Sync + 'static {
         graphic: &ResolvedGraphic,
         action: &ActionSpec,
     ) -> Result<jsonschema::Validator, GraphicError>;
+    /// The editor's newest publication of stable graphic `graphic` (ADR 0146 §4), from the
+    /// persisted store: `None` when it was never published by a Save (imports do not count).
+    fn published_version(&self, graphic: uuid::Uuid) -> Option<String> {
+        let _ = graphic;
+        None
+    }
 }
 
 /// The library-backed source. `versionHash` is the library's content hash; the manifest URL is
@@ -157,6 +163,9 @@ impl GraphicSource for LibraryGraphics {
         self.library
             .schema_validator(&version, schema)
             .map_err(|e| GraphicError::Invalid(e.to_string()))
+    }
+    fn published_version(&self, graphic: uuid::Uuid) -> Option<String> {
+        self.library.newest_publication_of(graphic)
     }
 }
 
