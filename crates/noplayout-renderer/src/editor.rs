@@ -926,8 +926,13 @@ mod browser {
                     gate.diagnostic()
                 );
                 // Drain the cancelled ticket before allowing any successor: a late paint
-                // must never be joined to a later rAF. Invalidation here is discard-only.
+                // must never be joined to a later rAF. Invalidation alone cannot produce
+                // an OSR paint on an externally driven browser. This extra BeginFrame is
+                // discard-only: the cancelled ticket remains occupied until its drain.
+                drop(gate);
                 host.invalidate(PaintElementType::VIEW);
+                host.send_external_begin_frame();
+                return Ok(());
             }
             if gate.stalled(now) {
                 return Err(
@@ -1505,6 +1510,26 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("cannot reach the engine"), "{err}");
+    }
+
+    #[test]
+    fn expired_ticket_drives_discard_only_paint_on_external_begin_frame_browser() {
+        let src = include_str!("editor.rs");
+        let drain = src
+            .split("if gate.expire(now) {")
+            .nth(1)
+            .unwrap()
+            .split("if gate.stalled(now)")
+            .next()
+            .unwrap();
+        assert!(
+            drain.contains("drop(gate)"),
+            "CEF calls must run outside the pairing lock"
+        );
+        assert!(
+            drain.contains("host.send_external_begin_frame()"),
+            "invalidate alone cannot commit a paint when external frames own the browser"
+        );
     }
 
     /// Structural separation (ADR 0145 §1): the editor module cannot name the paint ring, the

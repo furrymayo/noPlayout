@@ -181,7 +181,11 @@ The program/standby clients, pump/guard/lead, channel clocks and recovery thresh
   A command that lands between an rAF and its paint therefore discards that prior pairing.
 - Duplicate, unsolicited, empty, cancelled and mismatched parts are discarded. A missing part
   after one second cancels that ticket and requests a discard-only drain; it does not open a
-  new ticket over an orphan. Failure to drain by three seconds fails only the editor browser.
+  new ticket over an orphan. The drain invalidates and issues one discard-only external
+  BeginFrame: invalidation alone cannot commit a paint on an externally driven browser (caught
+  by the capture regression on the full gate rerun). The cancelled ticket still occupies the
+  gate and none of its pixels can be published. Failure to drain by three seconds fails only
+  the editor browser; neither bound changes.
   Hidden/capture work cancels display attribution rather than labelling unrelated invalidations.
   `Event::EditorFramesDropped` reports the cumulative count to editor Health's `droppedFrames`;
   the supervisor never reduces the count on a stale smaller sample and resets it for a new tree.
