@@ -1,5 +1,58 @@
 use super::*;
 #[tokio::test(flavor = "multi_thread")]
+async fn replacing_or_stopping_a_draft_cancels_its_queued_controls() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let fx = Fx::new();
+    let handle = fx.handle(meter(&Arc::new(AtomicU64::new(100)), 1000), priority(false));
+    let draft = super::drafts::inventory("Queued controls");
+    let mut start = designed_start();
+    if let PreviewStart::Designed { document_id, .. } = &mut start {
+        *document_id = draft.document().id.clone();
+    }
+    let lease = lease_id(&handle.start_preview(start).await.unwrap());
+    let mut identity = crate::designed::api::PreviewIdentity {
+        lease_id: lease.clone(),
+        document_revision: 3,
+        request_id: "load".into(),
+        edit_sequence: 8,
+    };
+    handle
+        .load_draft(identity.clone(), draft.clone())
+        .await
+        .unwrap();
+    let make = |sequence| {
+        control::Request::parse(crate::designed::api::PreviewCommand::Pause {
+            lease_id: lease.clone(),
+            document_revision: 3,
+            request_id: "queued".into(),
+            edit_sequence: sequence,
+            draft_hash: draft.hash().into(),
+        })
+        .unwrap()
+    };
+    let (reply, mut rx) = oneshot::channel();
+    handle.tx.send(Msg::Control(make(8), reply)).await.unwrap();
+    handle.state(lease.clone()).await.unwrap(); // Actor FIFO barrier, not a sleep.
+    assert!(matches!(
+        rx.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    identity.edit_sequence = 9;
+    identity.request_id = "replacement".into();
+    handle.load_draft(identity, draft.clone()).await.unwrap();
+    assert_eq!(rx.await.unwrap(), Err(PreviewError::Stale));
+    let (reply, mut rx) = oneshot::channel();
+    handle.tx.send(Msg::Control(make(9), reply)).await.unwrap();
+    handle.state(lease.clone()).await.unwrap();
+    assert!(matches!(
+        rx.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    handle.stop(lease).await.unwrap();
+    assert_eq!(rx.await.unwrap(), Err(PreviewError::LeaseGone));
+    handle.shutdown().await;
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn failed_preview_closes_its_frame_watchers_without_waiting_for_the_client() {
     let _fork = crate::FORK_GUARD.read().await;
     let fx = Fx::new();

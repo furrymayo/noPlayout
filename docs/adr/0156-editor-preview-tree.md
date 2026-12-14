@@ -398,7 +398,57 @@ still a CI requirement. No CI loader-path workaround or workflow change is part 
 Rollback: revert the wrapper/interface/test separation only. There is no protocol, dependency,
 data migration, program lifecycle or native browser configuration change to roll back.
 
+## Designed command coordinator and frozen controls — round 5
+
+The supervisor now admits frozen Designed seek/play/pause/loop/data controls through the
+existing preview route factory. Path/body lease and command discriminant are checked before
+actor admission. The actor checks the exact loaded base revision, edit sequence and draft hash;
+Coded leases cannot use these controls. Invalid segment/time/data inputs leave the draft and
+runtime untouched. Field value validation reuses the frozen document/default validation rules,
+including bounds, choices, image membership and list items, without changing that contract.
+
+Only one command is executing on the editor page. There is at most one pending seek and one
+pending data update; transport, loop and presentation each have one bounded pending slot too.
+Newer pending commands replace their same-kind predecessor, which receives a stale refusal,
+not fake success. Cancelled reply receivers are dropped before replacing live intent or before
+dispatch. Replacement and Stop cancel the old pending work. No unbounded history is retained.
+
+Dispatch revokes the prior frame identity and advances the private successful-command counter
+expected on the new load-bound paint. The HTTP response completes only after both the page's
+successful result and that identified native paint, in either arrival order. The page's result
+observation is never used as a substitute paint identity. An explicit atomic page refusal rolls
+back the expected command count; disconnect or missing result/paint fails only the editor tree.
+The existing editor session command bound is reused, not a changed on-air timeout or tolerance.
+
+Unit coverage exercises validation, exact identity, newest-wins queue bounds, abandoned intent
+and cancellation on replacement/Stop. A real-CEF test drives all five frozen routes and proves
+running responses, exact seek time, loop/pause state, atomic invalid/stale refusals and an
+unchanged stored document. PNG/download/Coded coordination, public presentation and production
+Save thumbnails remain separate incomplete slices; no successful capture/Save is advertised.
+
+Rollback: remove these five route mounts and their coordinator; retain the prior Load/frames
+checkpoint. Controls change no saved document, Library version, on-air instance or data format.
+
 ## Alternatives considered
+
+### Round 6: private-session time sync and diagnostics
+
+`SessionBus::serve_socket` sends the existing host `TimeSync` from its existing `TimeSource`
+every five seconds, after registration. The interval skips missed ticks and sends directly to
+the socket: no sync history, extra task, or channel host-bus modification. The initial Snapshot
+remains the first frame and provides the initial server time. Socket teardown drops the timer.
+
+`SessionBus::on_up` retains one latest finite Beat and one peak lag per registered connection;
+old connections/non-increasing beat counters cannot overwrite it. Accepted reconnection resets
+the diagnostics. `SessionBus::diagnostics` returns a read-only in-process snapshot with engine
+receipt time, reported lag, beat/RAF/applied counters and successful sync count/latest timestamp.
+There are no credentials, wire/HTTP contract additions, recovery decisions or timing thresholds.
+R can obtain it from `PreviewHandle::sessions().diagnostics(lease)` for the real editor matrix.
+
+Paused-time tests cover missed-tick bounds; connection tests cover latest-only retention and
+fencing. A new ignored real-CEF test proves periodic sends and actual page Beat/RAF progress.
+It is not R's complete three-role matrix or a capture-reliability verdict. Rollback removes the
+private timer/diagnostic fields and accessor; no stored state or on-air path requires rollback.
 
 Running the preview in a channel's standby renderer (rejected by 0145: it would share CEF
 memory and the recovery thresholds with air). Restarting the tree automatically after a crash
