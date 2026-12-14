@@ -257,14 +257,27 @@ async fn coded_prepare(
                     .any(|e| p.to_ascii_lowercase().ends_with(&format!(".{e}")))
             })
             .all(|(_, bytes)| {
-                fonts::bundled_by_hash(&fonts::sha256(bytes)).is_some_and(|f| {
-                    f.record.embedding.verdict == crate::designed::EmbeddingVerdict::Allowed
-                })
+                let hash = fonts::sha256(bytes);
+                if let Some(f) = fonts::bundled_by_hash(&hash) {
+                    return f.record.embedding.verdict
+                        == crate::designed::EmbeddingVerdict::Allowed;
+                }
+                crate::editor::uploads::Uploads::open(&data.join("editor"))
+                    .and_then(|uploads| uploads.font(&hash))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|font| {
+                        font.record.embedding.verdict == crate::designed::EmbeddingVerdict::Allowed
+                    })
             });
         checklist.font_embedding = if font_ok {
             ChecklistStatus::Pass
         } else {
-            issues.push(issue("fontUnknown", package::wording::FONT_MISSING));
+            // WORDING_NEEDED: codedFontPermission (export checklist issue).
+            issues.push(issue(
+                "fontUnknown",
+                "A font in this package has no verified redistribution permission.",
+            ));
             ChecklistStatus::Fail
         };
         // Coded font fallback cannot rewrite arbitrary code/CSS safely: unknown files fail closed.

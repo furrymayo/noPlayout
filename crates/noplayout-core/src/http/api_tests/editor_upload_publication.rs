@@ -6,7 +6,7 @@ use crate::editor::{
     testing::*,
 };
 use std::sync::{Arc, OnceLock};
-struct Capture;
+pub(super) struct Capture;
 #[tokio::test(flavor = "multi_thread")]
 async fn attested_uploaded_font_remains_permitted_through_save_and_http_export() {
     let h = HttpRig::with_library_graphics(&[]).await;

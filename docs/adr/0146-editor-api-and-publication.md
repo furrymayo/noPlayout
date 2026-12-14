@@ -213,6 +213,13 @@ existing streamed/extractor byte limits. Real HTTP tests exercise the existing a
 every E2 method/path and refuse renderer-origin writes without the launch credential; policy
 itself is unchanged.
 
+The round-two HTTP matrix covers absent/invalid/duplicate/stale revision headers for every
+revisioned E2 route, plus missing resources, request caps, saved Designed rename/duplicate,
+nonempty coded defaults and real rundown use/refusal. Invalid UTF-8 path parameters are
+normalized from Axum's plain-text extractor rejection to a safe 422 problem at `/params`.
+Bodyless collection reads have no revision or missing-resource case; multipart collection
+uploads have no stale-revision or missing-id case. Those cases are inapplicable, not waived.
+
 Known incomplete paths in this library slice: Designed deletion (fails closed pending
 coordinated document tombstones) and capture-id thumbnail sources. These are not acceptance
 passes. No auth/origin/capability or timing policy changes.

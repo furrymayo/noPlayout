@@ -143,6 +143,11 @@ already prepared bytes. Tests cover strict multipart input, false/true/revoked c
 read-back/reopen, and upload -> Save -> HTTP export with no injected font resolver. Capture in
 that test is explicitly fake; it is not CEF/NDI acceptance evidence.
 
+Coded export uses the same local hash-bound permission source for raw project fonts, in
+addition to reviewed bundled hashes. It copies the exact original font/code files when
+permission passes; unknown/forbidden fonts still fail, and it never rewrites arbitrary code
+to implement fallback. The new coded-font permission issue text is a wording placeholder.
+
 ## Alternatives considered
 
 Relying on installed system families makes exports machine-dependent. Trusting document

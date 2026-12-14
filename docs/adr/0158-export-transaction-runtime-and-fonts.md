@@ -65,7 +65,7 @@ library importer, renderer and show code are untouched.
 Preparation resolves the exact saved authoring revision and its publication hash, never a later
 `latest` lookup. Designed output uses `package::build`/`publish`/`zip_version`; Coded output
 archives the bounded immutable inventory without editing source code. Both run the existing
-conservative dependency scan; unknown Coded font files fail closed rather than rewriting code
+conservative dependency scan; unapproved Coded font files fail closed rather than rewriting code
 for a fallback the engine cannot prove safe. Jobs persist their request/revision and source hash.
 
 Cache policy: `<data>/editor/exports`, 10-minute TTL, at most 16 jobs, 64 MiB per ZIP and
