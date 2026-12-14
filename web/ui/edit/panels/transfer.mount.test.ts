@@ -23,7 +23,7 @@ describe('U2 library and transfers', () => {
     const selected=vi.fn(); mounts.push(mount(LibraryPane,{target:document.body,props:{rows:[row],selection:{elementIds:[]},service:svc(),onSelectionChange:selected}})); flushSync(); click('u2-library-select-local');
     expect(selected).toHaveBeenCalledWith(expect.objectContaining({libraryGraphicId:'local',documentId:example.id}));
     expect(document.body.textContent).toContain('Designed'); expect(document.body.textContent).toContain('Updated: used in 3 rundown items');
-    expect(selector('u2-library-reveal-local').disabled).toBe(true); expect(document.body.textContent).toContain('This file operation is not available in this build.');
+    expect(selector('u2-library-reveal-local').disabled).toBe(true); expect(document.body.textContent).toContain('Only available in the noPlayout desktop app.');
   });
   it.each(['rename','duplicate','delete'] as const)('server refusal leaves %s unchanged; errors never reveal raw paths', async action => {
     const method = action === 'rename' ? 'libraryRename' : action === 'duplicate' ? 'libraryDuplicate' : 'libraryDelete';
@@ -55,7 +55,7 @@ describe('U2 library and transfers', () => {
   });
   it('dirty or missing export eligibility prompts Save first and never prepares/downloads', () => {
     const prepare=vi.fn();const save=vi.fn();mounts.push(mount(ImportExportDialogs,{target:document.body,props:{...base(),service:svc({exportPrepare:prepare}),exportContext:{dirty:true,revision:4},onSaveFirst:save}}));flushSync();click('u2-export-open');
-    expect(document.body.textContent).toContain('Save this graphic before exporting.');click('u2-export-save-first');expect(save).toHaveBeenCalledOnce();expect(prepare).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Save this graphic before you export it.');click('u2-export-save-first');expect(save).toHaveBeenCalledOnce();expect(prepare).not.toHaveBeenCalled();
   });
   it.each(['manifestValid','noExternalDependencies','thumbnailRendered'] as const)('a failed %s blocks ordinary download and Export anyway', key => {
     mounts.push(mount(ImportExportDialogs,{target:document.body,props:{...base(),exportState:{...state,checklist:{...checklist,[key]:'fail',fontEmbedding:'warning'}}}}));flushSync();

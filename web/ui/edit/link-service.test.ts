@@ -24,7 +24,7 @@ it('D11 malformed or cancelled source-derived inspection never becomes empty suc
 });
 it('D11 source-derived missing-variable body uses canonical wording, not an internal id',async()=>{
   const result=await createLinkImpactService(async()=>response(wireBodies.links)).inspect(document,new AbortController().signal);
-  expect(result.ok&&result.value.uses[1].variableName).toBe('Missing variable');
+  expect(result.ok&&result.value.uses[1].variableName).toBe('Variable not found');
 });
 it('D11 source-derived empty body uses exact draft wrapper, encoded path, linked cancellation and no mutation retry',async()=>{
   const fetch=vi.fn(async()=>response(wireBodies.empty));configureApi({origin:()=> 'test:',fetch});const abort=new AbortController(),draft={...document,id:'graphic / one'};

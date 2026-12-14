@@ -5,6 +5,7 @@
   import { bindProperty, changeClockValueUnit, changeProperty, compatible, DOMAINS, propertyBinding, propertyValue } from './model/draft';
   import { editorFlag } from './canvas/geometry';
   import { editWords as W, wordingNeeded as N, propertyLabels, choiceLabel } from '../wording/edit-canvas';
+  import FilePicker from './FilePicker.svelte';
   interface Props { document: Document; elementId?: string; fonts?: FontRecord[]; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onImageFile?(file: File, elementId: string): void; onFontFile?(file: File): void }
   let { document: doc, elementId, fonts = [], onDocumentChange, onError, onImageFile, onFontFile }: Props = $props();
   const e = $derived(doc.elements.find(e => e.id === elementId));
@@ -61,9 +62,9 @@
       {/if}
       {#if 'style' in e.properties}
         <label>Font<select data-testid="property-font" value={e.properties.style.font.hash} onchange={ev => font(ev.currentTarget.value)}>{#each [...doc.fonts, ...fonts.filter(f => !doc.fonts.some(n => n.hash === f.hash))] as f (f.hash)}<option value={f.hash}>{f.family} · {f.weight}</option>{/each}</select></label>
-        {#if onFontFile}<label class="licence"><input data-testid="font-licence" type="checkbox" bind:checked={licence} />{N.fontLicence}</label><label>{N.importFont}<input data-testid="font-file" type="file" accept=".ttf,.otf" disabled={!licence} onchange={ev => { const f = ev.currentTarget.files?.[0]; if (f && licence && !locked) onFontFile?.(f); ev.currentTarget.value = ''; licence = false; }} /></label>{/if}
+        {#if onFontFile}<label class="licence"><input data-testid="font-licence" type="checkbox" bind:checked={licence} />{N.fontLicence}</label>{#key e.id}<FilePicker testId="font-file" label={N.importFont} accept=".ttf,.otf" disabled={!licence} onFiles={files=>{if(licence&&!locked)onFontFile?.(files[0]);licence=false;}} />{/key}{/if}
       {/if}
-      {#if e.kind === 'image' && onImageFile}<label>{W.CHOOSE}<input data-testid="image-file" type="file" accept="image/png,image/jpeg,image/webp" onchange={ev => { const f = ev.currentTarget.files?.[0]; if (f) onImageFile?.(f, e!.id); ev.currentTarget.value = ''; }} /></label>{/if}
+      {#if e.kind === 'image' && onImageFile}{#key e.id}<FilePicker testId="image-file" label={W.CHOOSE} accept="image/png,image/jpeg,image/webp" onFiles={files=>{if(e&&!locked)onImageFile?.(files[0],e.id);}} />{/key}{/if}
       {#if e.kind === 'clock'}
         <label>{N.source}<select data-testid="clock-source" value={e.properties.source} onchange={ev => { const source = ev.currentTarget.value as 'internal' | 'data'; attempt(() => { const next = structuredClone(doc), clock = next.elements.find(n => n.id === e!.id); if (clock?.kind === 'clock') clock.properties.source = source; return next; }); }}><option value="internal">{N.internal}</option><option value="data">{N.data}</option></select></label>
         {#if e.properties.valueField}<label>{N.valueIn}<select data-testid="clock-value-unit" value={e.properties.valueUnit ?? 'ms'} onchange={ev => attempt(() => changeClockValueUnit(doc,e!.id,ev.currentTarget.value))}><option value="ms">{N.milliseconds}</option><option value="s">{N.seconds}</option></select></label>{/if}
@@ -79,7 +80,7 @@
     {@const value = propertyValue(e, p)}
     {@const binding = bound(p)}
     <div class="property-row">
-      <label for="prop-{e.id}-{p}">{propertyLabels[p]}</label><button class="bind" data-testid="bind-{p}" title={N.binding} aria-label="{N.binding} {propertyLabels[p]}" aria-expanded={bindingOpen === p} onclick={() => bindingOpen = bindingOpen === p ? undefined : p}>🔗</button>
+      <label for="prop-{e.id}-{p}" title={p === 'anchorX' ? '0 = left edge, 0.5 = centre, 1 = right edge. The element rotates and scales around this point.' : p === 'anchorY' ? '0 = top edge, 0.5 = centre, 1 = bottom edge. The element rotates and scales around this point.' : undefined}>{propertyLabels[p]}</label><button class="bind" data-testid="bind-{p}" title={N.binding} aria-label="{N.binding} {propertyLabels[p]}" aria-expanded={bindingOpen === p} onclick={() => bindingOpen = bindingOpen === p ? undefined : p}>🔗</button>
       {#if kind === 'boolean'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="checkbox" checked={value === true} onchange={ev => set(p, ev.currentTarget.checked)} />
       {:else if kind === 'number'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="number" step={p === 'opacity' || p === 'anchorX' || p === 'anchorY' ? '0.01' : 'any'} value={value as number} onchange={ev => set(p, ev.currentTarget.valueAsNumber)} />
       {:else if kind && kind in DOMAINS}<select id="prop-{e.id}-{p}" data-testid="property-{p}" value={String(value)} onchange={ev => set(p, ev.currentTarget.value)}>{#each DOMAINS[kind as keyof typeof DOMAINS] as option}<option value={option}>{choiceLabel(option)}</option>{/each}</select>

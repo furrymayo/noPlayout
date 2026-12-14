@@ -5,10 +5,11 @@ import { fillPath, queryString, wsOrigin } from '../lib/routes';
 import { store } from '../lib/store.svelte';
 import type { SocketLike } from '../lib/events';
 import { framesFromSocket } from './preview-client';
+import { wordingNeeded } from '../wording/edit-canvas';
 
 export function editorProblem(error: unknown): EditorProblem {
   if (error instanceof ApiError) return { type: 'about:blank', title: error.title, status: error.status, errors: error.errors, ...error.problem } as EditorProblem;
-  return { type: 'about:blank', title: '[wording:edit.requestFailed]', status: 0 };
+  return { type: 'about:blank', title: wordingNeeded.requestFailed, status: 0 };
 }
 export function createEditorService(): EditorService {
   async function invoke<R extends EditorRoute>(route: R, input: EditorServiceInput<R>): Promise<EditorResult<unknown>> {
@@ -16,7 +17,7 @@ export function createEditorService(): EditorService {
       const descriptor = editorRoutes[route];
       if (descriptor.transport === 'websocket') {
         const origin = store.engine.origin;
-        if (!origin) return { ok: false, error: { type: 'about:blank', status: 0, title: '[wording:edit.requestFailed]' } };
+        if (!origin) return { ok: false, error: { type: 'about:blank', status: 0, title: wordingNeeded.requestFailed } };
         const signal = input.signal;
         if (!signal) throw new Error('Editor picture consumer requires cancellation');
         const url = `${wsOrigin(origin)}${fillPath(descriptor.path, input.params)}${queryString({ token: store.engine.token ?? store.engine.accessToken })}`;

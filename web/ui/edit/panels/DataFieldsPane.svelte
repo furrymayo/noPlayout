@@ -3,12 +3,14 @@
   import { gddSchema, propertyKinds, type DataValue, type Document, type Field, type Property, type ScalarSpec } from '../../../shared/designed';
   import type { FieldsProps } from './interfaces';
   import { panels as W } from '../../wording/edit-panels';
+  import { propertyLabels } from '../../wording/edit-canvas';
   import { addField, bindField, changeField, compatibleFields, fieldSpec, freshId, makeSpec, removeField, scalarDefault } from '../fields/model';
   import ValueEditor from '../fields/ValueEditor.svelte';
   import { Operation } from '../library/operation';
   import { previewIdentity } from '../timeline/preview';
   import FieldLinkTag from '../fields/FieldLinkTag.svelte';
   import LinkReview from '../fields/LinkReview.svelte';
+  import FilePicker from '../FilePicker.svelte';
   import { inlineBreak, type LinkImpact, type RegisterSaveGuard } from '../fields/links';
   let { draft, selection, service, data, preview, onSelectionChange, onDocumentChange, onPreviewData, onPreviewCommand, linkService, registerSaveGuard, onPendingChange }: FieldsProps = $props();
   let linkReport = $state<LinkImpact>();
@@ -22,6 +24,7 @@
   const selected = $derived(draft.document.fields.find(f => f.id === selection.fieldId) ?? draft.document.fields[0]);
   const element = $derived(draft.document.elements.find(e => e.id === (bindElement || selection.elementIds[0])) ?? draft.document.elements[0]);
   const properties = $derived(element ? Object.keys(propertyKinds(element)) as Property[] : []);
+  function propertyLabel(p: Property) { return p === 'width' ? 'Width' : p === 'height' ? 'Height' : propertyLabels[p] ?? p; }
   const property = $derived(properties.includes(bindProperty) ? bindProperty : properties[0]);
   const bindingFields = $derived(element && property ? compatibleFields(draft.document, element.id, property) : []);
   let fieldBasis = '';
@@ -117,12 +120,12 @@
   {/if}
   <details data-testid="u2-bindings"><summary>🔗 {W.binding}</summary>
     <label>{W.element}<select data-testid="u2-binding-element" value={element?.id ?? ''} onchange={e => bindElement = e.currentTarget.value}>{#each draft.document.elements as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></label>
-    <label>{W.property}<select data-testid="u2-binding-property" value={property} onchange={e => bindProperty = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{p}</option>{/each}</select></label>
+    <label>{W.property}<select data-testid="u2-binding-property" value={property} onchange={e => bindProperty = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{propertyLabel(p)}</option>{/each}</select></label>
     <label>{W.fields}<select data-testid="u2-binding-field" bind:value={bindId}><option value="">{W.none}</option>{#each draft.document.fields.filter(f => bindingFields.includes(f.id)) as f (f.id)}<option value={f.id}>{f.label}</option>{/each}</select></label>
     {#if draft.document.fields.find(f => f.id === bindId)?.kind === 'list'}<label>{W.itemIndex}<input data-testid="u2-binding-index" bind:value={bindIndex} /></label>{/if}
     <button data-testid="u2-binding-apply" disabled={!element || !property} onclick={() => element && property && attempt(() => bindField(draft.document, element.id, property, bindId || undefined, draft.document.fields.find(f => f.id === bindId)?.kind === 'list' ? Number(bindIndex) : undefined))}>{W.apply}</button>
   </details>
-  <label class="file">{W.chooseImage}<input data-testid="u2-field-image-upload" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={e => { void upload(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label>
+  <div class="file"><FilePicker testId="u2-field-image-upload" label={W.chooseImage} accept="image/png,image/jpeg,image/webp" disabled={busy} onFiles={files=>{void upload(files[0]);}} /></div>
   {#if draft.document.actions.length}<footer data-testid="u2-field-actions">{#each draft.document.actions as a (a.id)}<button data-testid={`u2-field-action-${a.id}`} disabled={!previewIdentity(draft, preview)} onclick={() => { const identity = previewIdentity(draft, preview); if (!identity) return; if (a.kind === 'jumpToSegment') onPreviewCommand({ ...identity, kind: 'play', segmentId: a.segmentId }); else onPreviewData({ ...data, [a.fieldId]: a.value }); }}>{a.name}</button>{/each}</footer>{/if}
   {#if error}<p role="alert" data-testid="u2-fields-error">{error}</p>{/if}
 </section>
@@ -141,7 +144,7 @@
   .choice { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
   fieldset { min-width: 0; border: 1px solid var(--border); padding: var(--space-2); }
   summary { cursor: pointer; color: var(--text-2); }
-  .file { margin-top: var(--space-3); } .file input { height: auto; padding: var(--space-2); }
+  .file { margin-top: var(--space-3); }
   .link-warning { color: var(--warn); font-size: var(--size-small); }
   [role='alert'] { color: var(--error); font-size: var(--size-small); }
 </style>

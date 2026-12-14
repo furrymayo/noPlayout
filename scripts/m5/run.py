@@ -28,7 +28,7 @@ def respond_manual(request,inputs,record,prompt=input):
     if INPUTS.get(body['asset'])!=body['filename']:raise ValueError('unknown manual picker input')
     selected=inputs/body['filename']
     if selected.is_symlink() or not selected.is_file():raise ValueError('manual picker input missing')
-    answer=prompt('Automatic file selection failed. In noPlayout, choose '+str(selected)+'. Then press Enter here, or type cancel: ')
+    answer=prompt("Couldn't choose the file automatically. In noPlayout, choose this file:\n  "+str(selected)+"\nThen press Enter here. To stop, type cancel and press Enter:")
     reply=dict(requestId=body['requestId'],confirmed=answer.strip()=='')
     record(dict(path='manual',asset=body['asset'],**reply))
     response=request.with_name('manual-response-'+str(body['requestId'])+'.json')

@@ -4,6 +4,7 @@
   import type {EditorService} from '../../../shared/editor-ui';
   import {panels as W} from '../../wording/edit-panels';
   import {Operation} from '../library/operation';
+  import FilePicker from '../FilePicker.svelte';
   let {service,onImported}:{service:EditorService;onImported(font:FontRecord):void}=$props();
   let permission=$state(false),busy=$state(false),error=$state('');const operation=new Operation();
   onDestroy(()=>operation.cancel());
@@ -17,7 +18,7 @@
 </script>
 <fieldset data-testid="u2-font-import"><legend>{W.importFont}</legend>
   <label class="permission"><input data-testid="u2-font-permission" type="checkbox" checked={permission} onchange={e=>{permission=e.currentTarget.checked;if(!permission){operation.cancel();busy=false;}}} />{W.fontConfirmation}</label>
-  <label>{W.importFont}<input data-testid="u2-font-file" type="file" accept=".ttf,.otf" disabled={!permission||busy} onchange={e=>{void upload(e.currentTarget.files?.[0]);e.currentTarget.value='';}} /></label>
+  <FilePicker testId="u2-font-file" label={W.importFont} accept=".ttf,.otf" disabled={!permission||busy} onFiles={files=>{void upload(files[0]);}} />
   {#if error}<p role="alert">{error}</p>{/if}
 </fieldset>
-<style>fieldset{border:1px solid var(--border);min-width:0;}label{display:flex;gap:var(--space-2);font-size:var(--size-small);color:var(--text-2);margin:var(--space-2) 0;}.permission{align-items:center;}input[type='file']{height:auto;padding:var(--space-2);max-width:100%;}[role='alert']{color:var(--warn);}</style>
+<style>fieldset{border:1px solid var(--border);min-width:0;}label{display:flex;gap:var(--space-2);font-size:var(--size-small);color:var(--text-2);margin:var(--space-2) 0;}.permission{align-items:center;}[role='alert']{color:var(--warn);}</style>

@@ -158,6 +158,7 @@
     align-items: center;
     gap: var(--space-4);
     height: var(--topbar-height);
+    flex: 0 0 var(--topbar-height);
     padding: 0 var(--space-4);
     background: var(--surface-1);
     border-bottom: 1px solid var(--border);
