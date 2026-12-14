@@ -307,6 +307,14 @@ pub struct Counters {
     /// counted once per target restore attempt.
     #[serde(default)]
     pub checkpoint_discarded: u64,
+    /// ADR 0149 §2/§3 observations (no policy): cut requests sent to the authoritative page,
+    /// `CheckpointDeferred` answers (an action of the instance was unresolved), cuts recorded.
+    #[serde(default)]
+    pub checkpoint_requested: u64,
+    #[serde(default)]
+    pub checkpoint_deferred: u64,
+    #[serde(default)]
+    pub checkpoint_recorded: u64,
 }
 
 /// A read-only view for Health and tests.
@@ -329,6 +337,9 @@ pub struct InstanceView {
     /// Journal seqs left out of every replay: they froze every replica (K3b, §2.13.3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<u64>,
+    /// ADR 0149 §4: the stored cuts' frontiers, newest first (at most [`CHECKPOINT_HISTORY`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoint_frontiers: Vec<u64>,
 }
 
 /// What the playout engine mirrors per channel (M4-D1, ADR 0123 §13): every occupancy with its
@@ -406,6 +417,28 @@ pub struct ChannelState {
     /// live standby may still be running one of these without being behind.
     committed: std::collections::VecDeque<(u64, std::time::Instant)>,
     pub counters: Counters,
+    /// ADR 0149 §2 periodic request interval: [`CHECKPOINT_INTERVAL`] on air; the harness-only
+    /// [`test_checkpoint_interval`] setting changes it for the load-frontier edge tests.
+    checkpoint_interval: std::time::Duration,
+}
+
+/// `NOPLAYOUT_CHECKPOINT_INTERVAL_MS`: the PLAN's test-only engine setting for the periodic
+/// checkpoint interval (load-frontier edge tests: out of reach so no cut exists, or short so a
+/// request lands inside a held action). Read ONLY in harness mode (`channels::harness_mode()`:
+/// an M2 environment input such as `NOPLAYOUT_NDI` is set, which the app's on-air launch never
+/// sets), so a release engine started by the app keeps [`CHECKPOINT_INTERVAL`] whatever the
+/// environment holds. `0` or an unparsable value is ignored.
+pub const ENV_CHECKPOINT_INTERVAL_MS: &str = "NOPLAYOUT_CHECKPOINT_INTERVAL_MS";
+pub fn test_checkpoint_interval() -> Option<std::time::Duration> {
+    if !crate::channels::harness_mode() {
+        return None;
+    }
+    std::env::var(ENV_CHECKPOINT_INTERVAL_MS)
+        .ok()?
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| *ms > 0)
+        .map(std::time::Duration::from_millis)
 }
 
 /// How long a live standby has to report a dispatched seq applied before it counts as behind
@@ -475,7 +508,13 @@ impl ChannelState {
             settled_floor: 0,
             committed: std::collections::VecDeque::new(),
             counters: Counters::default(),
+            checkpoint_interval: test_checkpoint_interval().unwrap_or(CHECKPOINT_INTERVAL),
         }
+    }
+
+    /// The periodic checkpoint request interval this channel runs with (tests).
+    pub fn checkpoint_interval(&self) -> std::time::Duration {
+        self.checkpoint_interval
     }
 
     /// Before children start, rebind every retained load to the page's current format.
@@ -603,6 +642,12 @@ impl ChannelState {
                     .iter()
                     .filter(|e| e.entry.quarantined)
                     .map(|e| e.entry.seq)
+                    .collect(),
+                checkpoint_frontiers: i
+                    .checkpoint
+                    .iter()
+                    .chain(i.older_checkpoints.iter())
+                    .map(|c| c.frontier_seq)
                     .collect(),
             })
             .collect()
@@ -1578,6 +1623,7 @@ impl ChannelState {
             i.actions_since_cut = 0;
             i.cut_clock = now;
             i.awaiting_cut_since.get_or_insert(now);
+            self.counters.checkpoint_requested += 1;
             out.sends.push((
                 c,
                 HostDown::Checkpoint {
@@ -1605,7 +1651,7 @@ impl ChannelState {
             .filter(|i| i.recovery.declaration.checkpoint() && i.phase == Phase::Loaded)
             .filter(|i| {
                 i.actions_since_cut >= CHECKPOINT_ACTIONS
-                    || now.saturating_duration_since(i.cut_clock) >= CHECKPOINT_INTERVAL
+                    || now.saturating_duration_since(i.cut_clock) >= self.checkpoint_interval
             })
             .map(|i| i.id.clone())
             .collect();
@@ -1691,6 +1737,7 @@ impl ChannelState {
         i.actions_since_cut = 0;
         i.awaiting_cut_since = None;
         i.overdue_warned = false;
+        self.counters.checkpoint_recorded += 1;
         out.log.push(OnAirRecord::Checkpoint {
             channel: self.channel.clone(),
             instance_id: instance_id.to_owned(),
@@ -1784,7 +1831,11 @@ impl ChannelState {
             HostUp::PageError { text } => {
                 tracing::warn!(channel = %self.channel, ?role, "page error: {text}");
             }
-            HostUp::CheckpointDeferred { .. } => {}
+            HostUp::CheckpointDeferred { .. } => {
+                if authoritative {
+                    self.counters.checkpoint_deferred += 1;
+                }
+            }
             HostUp::CheckpointResult {
                 instance_id,
                 generation,

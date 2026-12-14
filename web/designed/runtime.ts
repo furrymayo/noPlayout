@@ -1,7 +1,7 @@
 import type { ReturnPayload } from 'ograf';
 import type { Data, Document } from '../shared/designed';
 import type { Timestamp } from '../host/protocol';
-import type { CustomActionInput, DesignedRuntime, DesignedState, EditorController, HostTiming, PlayInput, RestorePayload, RuntimeInjection, TimedInput } from './runtime-contract';
+import type { CustomActionInput, DesignedRuntime, DesignedState, EditorController, EditorPresentation, HostTiming, PlayInput, RestorePayload, RuntimeInjection, TimedInput } from './runtime-contract';
 import { advance, canonicalState, elapsedMs, enterSegment, evaluate, initialState, updateData, validateState, validTimestamp } from './evaluator';
 import { EDITOR_HOOK, type EditorMount, type EditorMountHook } from './editor-hook';
 import { DesignedSurface } from './surface';
@@ -18,7 +18,16 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
   if (document.formatVersion !== 1 || !Array.isArray(document.elements) || !Array.isArray(document.segments) || !/^[0-9a-f]{64}$/.test(injection.documentHash)) throw new Error('Invalid Designed runtime input');
   // Engine validation is normative. Clone the validated playback document so an editor cannot mutate it under a running instance.
   document = structuredClone(document);
-  const surface = injection.mount ? new DesignedSurface(document, injection.mount) : undefined;
+  // The export's mount is a custom element the host creates with `document.createElement`: a
+  // custom-element constructor must not give the element children, so the surface is attached
+  // on `load` (the host's first call), never when the runtime is constructed (real CEF refuses
+  // the element otherwise). A presentation set before `load` is applied when the surface exists.
+  let surface: DesignedSurface | undefined;
+  let pendingPresentation: EditorPresentation | undefined;
+  const mounted = () => {
+    if (!surface && injection.mount) { surface = new DesignedSurface(document, injection.mount); if (pendingPresentation) surface.presentation(pendingPresentation); }
+    return surface;
+  };
   let state: DesignedState | undefined;
   let disposed = false;
   let now: () => Timestamp = () => { const us = Math.round(performance.now() * 1000); return { utcUs: us, mono: { run: 'designed-local', us } }; };
@@ -87,7 +96,7 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
       const updated = updateData(document, editorState ?? required(), data, now(), true);
       editorState = canonical(prior, updated.data); editorReceipt = performance.now(); draw();
     },
-    setPresentation(presentation) { surface?.presentation(presentation); draw(); },
+    setPresentation(presentation) { pendingPresentation = presentation; surface?.presentation(presentation); draw(); },
   };
   injection.editor?.attachController(controller);
   const runtime = {
@@ -98,7 +107,7 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
         state = next; editorState = undefined;
         // The private editor page set this on the element it constructed, before load (editor-hook.ts).
         if (!injection.editor && !hook) { hook = (injection.mount as EditorMount | undefined)?.[EDITOR_HOOK]; hook?.attachController(controller); }
-        draw(); await surface?.ready(); draw(); return { statusCode: 200 };
+        mounted(); draw(); await surface?.ready(); draw(); return { statusCode: 200 };
       } catch (cause) { return refuse('load', cause); }
     },
     playAction(input) {

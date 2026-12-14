@@ -65,7 +65,13 @@ Remaining blockers
   D6: no Studio picker probe. First exercise is Caleb's M2 run; the launcher offers a
   plain manual native-picker fallback and retains the path/confirmation in run logs.
   Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
-  R real CEF/recovery executable targets and exercised-case receipts; E sanitized co-load observer.
+  R real CEF/recovery executable targets exist: `cef_designed_protocol` (PLAN Load-frontier
+  edge tests 2 and 3 plus item 7) and `designed_recovery` (edge test 1 K1/K7 plus fixture
+  validation). Recovery mode runs exactly those `#[ignore]` real-CEF cases; each executable
+  writes `$NOPLAYOUT_DATA_DIR/m5-recovery-<target>.json` with one entry per executed case and
+  `head` = `NOPLAYOUT_BUILD_HEAD` at compile time (kit-m5 must export it = the VERSION stamp).
+  Item 11 (M2 kill/rebuild/second kill with NDI evidence) remains the M2 run. E sanitized
+  co-load observer.
   Editor preview browser/frame/lossless capture integration (E, ADR0156).
   F4 linked variant uses D1 valueUnit='s'; K's activation/selectors need integration verification.
   AUTHOR orchestrates isolated F1-F7/linked-F4 runs and real export schema read-back;

@@ -11,12 +11,15 @@
     { "kind": "rectangle", "id": "bar-b", "name": "B effects (width = count × 1 px)", "transform": { "x": 200, "y": 400, "width": 0, "height": 120, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": { "width": { "fieldId": "b" } },
       "properties": { "fill": { "kind": "solid", "colour": "#40ff40" }, "border": { "colour": "#000000", "width": 0 }, "radius": 0 } },
     { "kind": "rectangle", "id": "bar-c", "name": "C effects (width = count × 1 px)", "transform": { "x": 200, "y": 600, "width": 0, "height": 120, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": { "width": { "fieldId": "c" } },
-      "properties": { "fill": { "kind": "solid", "colour": "#4040ff" }, "border": { "colour": "#000000", "width": 0 }, "radius": 0 } }
+      "properties": { "fill": { "kind": "solid", "colour": "#4040ff" }, "border": { "colour": "#000000", "width": 0 }, "radius": 0 } },
+    { "kind": "rectangle", "id": "bar-reject", "name": "Restore rejection armed (width = reject × 1 px)", "transform": { "x": 200, "y": 800, "width": 0, "height": 120, "opacity": 1, "rotation": 0, "anchorX": 0, "anchorY": 0, "blend": "normal" }, "bindings": { "width": { "fieldId": "reject" } },
+      "properties": { "fill": { "kind": "solid", "colour": "#ffff40" }, "border": { "colour": "#000000", "width": 0 }, "radius": 0 } }
   ],
   "fields": [
     { "id": "a", "label": "A effects", "kind": "number", "required": false, "default": 0, "min": 0 },
     { "id": "b", "label": "B effects", "kind": "number", "required": false, "default": 0, "min": 0 },
-    { "id": "c", "label": "C effects", "kind": "number", "required": false, "default": 0, "min": 0 }
+    { "id": "c", "label": "C effects", "kind": "number", "required": false, "default": 0, "min": 0 },
+    { "id": "reject", "label": "Reject restores while > 0 (probe_arm_reject)", "kind": "number", "required": false, "default": 0, "min": 0 }
   ],
   "segments": [
     { "id": "in", "kind": "in", "durationMs": 0, "tracks": [] },
