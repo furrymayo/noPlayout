@@ -151,6 +151,55 @@ and every lease ends `failed` with the UI's plain wording.
       `NoThumbnailer`. The separate frame/identity watch cells are internal scaffolding, not a
       claim that arbitrary last-observed page time identifies a JPEG's actual rendered time.
 
+## Editor-owned causal BeginFrames (D13)
+
+2026-12-14 — implements franky's D13 ruling in the editor role only, superseding the
+timer-only editor statements in §12 and its old structural no-external-frame assertion.
+The program/standby clients, pump/guard/lead, channel clocks and recovery thresholds are unchanged.
+
+- `editor.rs` sets `external_begin_frame_enabled` on its own CPU OSR browser. Its own driver
+  queues a ticketed page rAF and waits for the ready rendezvous before issuing one native
+  BeginFrame. No second BeginFrame is issued while that ticket still lacks its observation or
+  paint. Caps remain 10 editing, 30 segment playback, zero hidden. Before the page and a
+  segment-bearing graphic are ready, bounded preflight probes issue no BeginFrame at all.
+- E's generated element installs a local adapter only when R's existing editor mount hook is
+  already present. It does not change the frozen runtime factory arguments or R's runtime.
+  The private page's rAF wrapper records the browser-provided rAF timestamp around each callback;
+  the adapter retains each uncoalesced observation with that timestamp. Playing samples must
+  belong to the current rAF, never a previous observation. A paused graphic is refreshed within
+  that rAF through its existing controller and current presentation. Ordinary OGraf hosts get
+  no wrapper, controller exposure or sampler; preview/export still use the one generator.
+- The editor console rendezvous carries the ticket, exact runtime document hash, draft inventory
+  hash from the module URL, segment, finite nonnegative time and playback flags. Segment bytes
+  are UTF-8 hex; the bounded parser introduces no renderer dependency. Full source raster and
+  monotonic `frameSeq` are attached only when the ticket's observation and OSR paint meet.
+  The metadata travels in appended `Event::EditorFrame` with the JPEG's exact monitor `k`;
+  the JPEG wire shape and two-credit newest-cell relay are unchanged. This is private renderer
+  metadata, not yet the frozen HTTP frame envelope's lease/revision/request binding.
+- Page controls cancel the current ticket through a private console marker before changing
+  runtime state; the internal paused refresh bypasses that proxy so it does not cancel itself.
+  A command that lands between an rAF and its paint therefore discards that prior pairing.
+- Duplicate, unsolicited, empty, cancelled and mismatched parts are discarded. A missing part
+  after one second cancels that ticket and requests a discard-only drain; it does not open a
+  new ticket over an orphan. Failure to drain by three seconds fails only the editor browser.
+  Hidden/capture work cancels display attribution rather than labelling unrelated invalidations.
+  `Event::EditorFramesDropped` reports the cumulative count to editor Health's `droppedFrames`;
+  the supervisor never reduces the count on a stale smaller sample and resets it for a new tree.
+- The real-CEF regression first caught a bootstrap deadlock: an empty pre-load rAF has no paint.
+  Page readiness plus the segment-source preflight prevents issuing that unpairable ticket.
+  The sustained-playback test uses a 10-second derivative segment, keeping five samples and the
+  unchanged event deadline; original capture fixtures remain 500 ms and the frozen fixture is
+  never edited. It verifies the first identified seek frame is exactly the target and five
+  playing samples have strictly increasing time and sequence. This proves local functional
+  progression, not 30 fps throughput, M2 co-load, pixel equality or the later HTTP/Save flow.
+
+Tests: `editor::frame::tests`, standalone `editor-element-adapter.test.cjs`, the editor supervisor
+drop-counter regression and the three explicitly ignored `tests/editor_cef` tests. The original
+CPU/transparent checks remain; the obsolete external-frame absence check becomes a positive
+editor-only external-frame check. All program-path exclusions remain, with explicit checks for
+the editor's own host and gate. Rollback this section's frame driver/adapter/events together;
+it does not require any program-renderer, credential, origin or app-capability change.
+
 ## Transient draft assets (D14)
 
 2026-12-13 — franky's round-2 ruling approves a renderer-readable transient inventory under

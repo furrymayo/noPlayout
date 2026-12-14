@@ -20,6 +20,8 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+mod frame;
+
 /// What the control reader, CEF's pump scheduler and the browser's handlers hand the main loop.
 enum Wake {
     Down(Down),
@@ -194,6 +196,10 @@ pub fn run_against(
             );
         }
         browser.pump_if_due();
+        if let Err(why) = browser.drive_frame() {
+            send(&mut tx, Event::EditorFailed { why });
+            browser.close();
+        }
     };
     browser.shutdown();
     Ok(exit)
@@ -385,6 +391,12 @@ impl EditorBrowser {
         }
     }
 
+    fn drive_frame(&self) -> Result<(), String> {
+        self.open
+            .as_ref()
+            .map_or(Ok(()), |editor| editor.drive_frame())
+    }
+
     fn shutdown(mut self) {
         self.shared.stop();
         let Some(cef) = self.cef.take() else { return };
@@ -404,7 +416,7 @@ impl EditorBrowser {
 /// `EditorLoaded`/`EditorTerminated` events, the paint cap / hidden switch, and the lossless
 /// capture of one paint at full raster.
 mod browser {
-    use super::Wake;
+    use super::{Wake, frame};
     use cef::rc::Rc as _;
     use cef::*;
     use noplayout_pixels::monitor::Monitor;
@@ -428,6 +440,7 @@ mod browser {
         pub height: u32,
         /// `on_paint` count at this paint (the monitor frame's `k`).
         pub seq: u64,
+        pub observation: Option<noplayout_proto::EditorPaint>,
     }
 
     /// What the relay thread takes: the newest display paint, or a capture's full paint.
@@ -443,6 +456,10 @@ mod browser {
         /// Paints not relayed: no relay client, no credit, closing or hidden.
         pub skipped: AtomicU64,
         pub sent: AtomicU64,
+        frame_gate: Mutex<frame::Gate<Slot>>,
+        frame_fps: AtomicU32,
+        page_ready: AtomicBool,
+        dropped_sent: AtomicU64,
         width: AtomicU32,
         height: AtomicU32,
         slot: Mutex<Option<Slot>>,
@@ -472,6 +489,10 @@ mod browser {
                 paints: AtomicU64::new(0),
                 skipped: AtomicU64::new(0),
                 sent: AtomicU64::new(0),
+                frame_gate: Mutex::new(frame::Gate::default()),
+                frame_fps: AtomicU32::new(10),
+                page_ready: AtomicBool::new(false),
+                dropped_sent: AtomicU64::new(0),
                 width: AtomicU32::new(1920),
                 height: AtomicU32::new(1080),
                 slot: Mutex::new(None),
@@ -523,6 +544,7 @@ mod browser {
                 && self.credits.load(Ordering::Acquire) > 0
         }
 
+        #[cfg(test)]
         fn offer(&self, pixels: &[u8], width: u32, height: u32, seq: u64) {
             let mut g = self.slot.lock().unwrap_or_else(|p| p.into_inner());
             let slot = g.get_or_insert_with(|| Slot {
@@ -530,6 +552,7 @@ mod browser {
                 width,
                 height,
                 seq,
+                observation: None,
             });
             slot.pixels.clear();
             slot.pixels.extend_from_slice(pixels);
@@ -548,6 +571,7 @@ mod browser {
                     width,
                     height,
                     seq,
+                    observation: None,
                 },
             ));
             self.cv.notify_one();
@@ -575,6 +599,33 @@ mod browser {
                     .wait_timeout(g, Duration::from_millis(200))
                     .unwrap_or_else(|p| p.into_inner())
                     .0;
+            }
+        }
+
+        fn matched(&self, matched: Option<(noplayout_proto::EditorPaint, Slot)>) {
+            let Some((mut observation, mut slot)) = matched else {
+                return;
+            };
+            observation.width = slot.width;
+            observation.height = slot.height;
+            slot.seq = observation.frame_seq;
+            slot.observation = Some(observation);
+            if self.wants() {
+                *self.slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(slot);
+                self.cv.notify_one();
+            }
+        }
+
+        fn report_dropped(&self) {
+            let total = self
+                .frame_gate
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .dropped;
+            if total != self.dropped_sent.swap(total, Ordering::Relaxed) {
+                let _ = self
+                    .wake
+                    .send(Wake::Event(Event::EditorFramesDropped { total }));
             }
         }
 
@@ -749,17 +800,21 @@ mod browser {
                 relay_on = false;
                 continue;
             }
+            if let Some(observation) = slot.observation {
+                let _ = shared
+                    .wake
+                    .send(Wake::Event(Event::EditorFrame { frame: observation }));
+            }
             shared.sent.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    /// Off-screen, CPU paints, no external begin-frames: the editor browser free-runs on CEF's
-    /// timer at the cap (ADR 0145 §4), never on a channel's clock.
+    /// D13: CPU OSR driven by this editor's own external BeginFrame, never a channel clock.
     pub fn window_info() -> WindowInfo {
         WindowInfo {
             windowless_rendering_enabled: 1,
             shared_texture_enabled: 0,
-            external_begin_frame_enabled: 0,
+            external_begin_frame_enabled: 1,
             ..Default::default()
         }
     }
@@ -778,6 +833,7 @@ mod browser {
         browser: Browser,
         shared: Arc<EditorShared>,
         closed: Arc<AtomicBool>,
+        last_begin: std::cell::Cell<Option<Instant>>,
     }
 
     impl Editor {
@@ -791,6 +847,7 @@ mod browser {
             shared.width.store(width, Ordering::Relaxed);
             shared.height.store(height, Ordering::Relaxed);
             shared.closing.store(false, Ordering::Release);
+            shared.page_ready.store(false, Ordering::Release);
             let closed = Arc::new(AtomicBool::new(false));
             let mut client = EditorClientBuilder::build(shared.clone(), closed.clone());
             let browser = browser_host_create_browser_sync(
@@ -809,6 +866,7 @@ mod browser {
                 browser,
                 shared,
                 closed,
+                last_begin: std::cell::Cell::new(None),
             })
         }
 
@@ -816,6 +874,21 @@ mod browser {
         /// relayed), anything else shows it at that windowless frame rate.
         pub fn cap(&self, fps: u8) {
             self.shared.hidden.store(fps == 0, Ordering::Release);
+            self.shared
+                .frame_fps
+                .store(u32::from(fps), Ordering::Release);
+            {
+                let mut gate = self
+                    .shared
+                    .frame_gate
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                if fps == 0 {
+                    gate.cancel();
+                } else {
+                    gate.resume(Instant::now());
+                }
+            }
             let Some(host) = self.browser.host() else {
                 return;
             };
@@ -827,10 +900,76 @@ mod browser {
             }
         }
 
+        /// DUPLICATE-OF preview.rs (fold after PR #25): editor-only BeginFrame plumbing.
+        /// Ready is a page acknowledgement that its rAF is queued, not a rendering claim.
+        pub fn drive_frame(&self) -> Result<(), String> {
+            self.shared.report_dropped();
+            let fps = self.shared.frame_fps.load(Ordering::Acquire);
+            if fps == 0
+                || self.shared.closing.load(Ordering::Acquire)
+                || !self.shared.page_ready.load(Ordering::Acquire)
+            {
+                return Ok(());
+            }
+            let Some(host) = self.browser.host() else {
+                return Ok(());
+            };
+            let now = Instant::now();
+            let mut gate = self
+                .shared
+                .frame_gate
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if gate.expire(now) {
+                eprintln!(
+                    "noplayout-renderer: editor pair expired: {}",
+                    gate.diagnostic()
+                );
+                // Drain the cancelled ticket before allowing any successor: a late paint
+                // must never be joined to a later rAF. Invalidation here is discard-only.
+                host.invalidate(PaintElementType::VIEW);
+            }
+            if gate.stalled(now) {
+                return Err(
+                    "editor BeginFrame observation/paint pair did not drain within 3 s".into(),
+                );
+            }
+            if gate.begin() {
+                drop(gate);
+                self.last_begin.set(Some(now));
+                host.send_external_begin_frame();
+                return Ok(());
+            }
+            let interval = Duration::from_secs_f64(1.0 / f64::from(fps));
+            if gate.waiting()
+                || self
+                    .last_begin
+                    .get()
+                    .is_some_and(|at| now.duration_since(at) < interval)
+            {
+                return Ok(());
+            }
+            let Some(seq) = gate.prepare(now) else {
+                return Ok(());
+            };
+            self.last_begin.set(Some(now));
+            drop(gate);
+            if let Some(frame) = self.browser.main_frame() {
+                let script = format!("{}('{seq}')", include_str!("editor/begin-frame.js"));
+                frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+            }
+            Ok(())
+        }
+
         /// Take a full paint only after a page turn and its following rendering opportunity.
         /// Arming immediately here can capture an already queued pre-command paint: the
         /// editor protocol's `painted` result is a rAF acknowledgement, not an OSR callback.
         pub fn capture(&self, request: u64) {
+            self.shared
+                .frame_gate
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .cancel();
             self.shared.capture_arming.store(request, Ordering::Release);
             if let Some(frame) = self.browser.main_frame() {
                 let script = format!(
@@ -861,6 +1000,12 @@ mod browser {
             if !self.is_closed() {
                 eprintln!("noplayout-renderer: editor browser did not close within 3 s");
             }
+            self.shared
+                .frame_gate
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .reset();
+            *self.shared.slot.lock().unwrap_or_else(|p| p.into_inner()) = None;
         }
     }
 
@@ -902,11 +1047,12 @@ mod browser {
                 if capture != 0 {
                     s.offer_capture(capture, src, w, h, seq);
                 }
-                if !s.wants() {
-                    s.skipped.fetch_add(1, Ordering::Relaxed);
-                    return;
-                }
-                s.offer(src, w, h, seq);
+                let matched = {
+                    let mut gate = s.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
+                    if capture != 0 || s.capture_arming.load(Ordering::Acquire) != 0 { gate.cancel(); }
+                    gate.paint(Slot { pixels: src.to_vec(), width: w, height: h, seq, observation: None })
+                };
+                s.matched(matched);
             }
         }
     }
@@ -951,6 +1097,7 @@ mod browser {
                 let _ = self.shared.wake.send(Wake::Event(Event::EditorLoaded {
                     http_status: http_status_code,
                 }));
+                self.shared.page_ready.store(true, Ordering::Release);
             }
         }
     }
@@ -970,6 +1117,38 @@ mod browser {
                 _line: ::std::os::raw::c_int,
             ) -> ::std::os::raw::c_int {
                 let text = message.map(|m| m.to_string()).unwrap_or_default();
+                if text == "noplayout-editor-frame-command" {
+                    let waiting = {
+                        let mut gate = self.shared.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
+                        gate.cancel(); gate.waiting()
+                    };
+                    if waiting && let Some(host) = browser.and_then(|b| b.host()) { host.invalidate(PaintElementType::VIEW); }
+                    return 1;
+                }
+                if let Some(seq) = text.strip_prefix("noplayout-editor-frame-waiting:").and_then(|s| s.parse().ok()) {
+                    self.shared.frame_gate.lock().unwrap_or_else(|p| p.into_inner()).abandon_prepared(seq);
+                    return 1;
+                }
+                if let Some(seq) = text.strip_prefix("noplayout-editor-frame-ready:").and_then(|s| s.parse().ok()) {
+                    self.shared.frame_gate.lock().unwrap_or_else(|p| p.into_inner()).ready(seq);
+                    let _ = self.shared.wake.send(Wake::Pump(0, Instant::now()));
+                    return 1;
+                }
+                let observation = text.strip_prefix("noplayout-editor-frame:").and_then(frame::parse);
+                let empty = text.strip_prefix("noplayout-editor-frame-none:").and_then(|s| s.parse::<u64>().ok());
+                if observation.is_some() || empty.is_some() {
+                    let seq = observation.as_ref().map_or_else(|| empty.expect("checked"), |o| o.frame_seq);
+                    let (matched, needs_paint) = {
+                        let mut gate = self.shared.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
+                        let matched = gate.observe(seq, observation);
+                        (matched, gate.needs_paint())
+                    };
+                    self.shared.matched(matched);
+                    if needs_paint && let Some(host) = browser.and_then(|b| b.host()) {
+                        host.invalidate(PaintElementType::VIEW);
+                    }
+                    return 1;
+                }
                 if let Some(request) = text.strip_prefix("noplayout-editor-capture:").and_then(|r| r.parse::<u64>().ok()) {
                     if request != 0 && self.shared.capture_arming.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
                         self.shared.capture_pending.store(request, Ordering::Release);
@@ -1150,16 +1329,16 @@ mod browser {
             assert_eq!(straight_rgba(&[64, 0, 0, 128]), [0, 0, 128, 128]);
         }
 
-        /// ADR 0145 §4: the editor browser free-runs on CEF's timer at the cap and never takes
-        /// an external begin-frame; CPU paints, transparent. macOS only: building the CEF
+        /// D13 supersedes the timer-only editor: its own external BeginFrame, CPU paints,
+        /// transparent. macOS only: building the CEF
         /// structs links libcef's string functions (see preview.rs's twin test).
         #[cfg(target_os = "macos")]
         #[test]
-        fn editor_browser_is_cpu_paint_without_external_begin_frames() {
+        fn editor_browser_is_cpu_paint_with_its_own_external_begin_frames() {
             let w = window_info();
             assert_eq!(w.windowless_rendering_enabled, 1);
             assert_eq!(w.shared_texture_enabled, 0);
-            assert_eq!(w.external_begin_frame_enabled, 0);
+            assert_eq!(w.external_begin_frame_enabled, 1);
             let b = browser_settings(10);
             assert_eq!(b.windowless_frame_rate, 10);
             assert_eq!(b.background_color, 0);
@@ -1329,12 +1508,27 @@ mod tests {
     }
 
     /// Structural separation (ADR 0145 §1): the editor module cannot name the paint ring, the
-    /// begin-frame path, the program browser's frame-rate switch or its shared state. It names
+    /// program begin-frame path, the program browser's frame-rate switch or its shared state. It names
     /// `cef_host::Cef` only to start CEF and pump it; `open_program` is never called.
     #[test]
     fn editor_module_cannot_name_the_timing_path() {
         let src = include_str!("editor.rs");
-        let code = src.split("#[cfg(test)]").next().unwrap();
+        let code = format!(
+            "{}\n{}",
+            src.split("pub(super) mod tests").next().unwrap(),
+            include_str!("editor/frame.rs")
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap()
+        );
+        assert!(
+            code.contains("host.send_external_begin_frame()"),
+            "D13 uses its own browser host"
+        );
+        assert!(
+            code.contains("frame_gate: Mutex<frame::Gate<Slot>>"),
+            "one editor-only pairing gate"
+        );
         assert!(
             code.contains("wrap_render_handler!"),
             "the editor's own handlers are here"
@@ -1342,7 +1536,7 @@ mod tests {
         for forbidden in [
             "noplayout_frames",
             "Writer",
-            "send_external_begin_frame",
+            "crate::begin_frame",
             "open_program",
             "BeginFrameDue",
             "cef.shared",

@@ -78,6 +78,9 @@ struct Rig {
 }
 impl Rig {
     async fn new() -> Self {
+        Self::with_playback_duration(500.0).await
+    }
+    async fn with_playback_duration(duration_ms: f64) -> Self {
         let root =
             std::env::temp_dir().join(format!("np-editor-cef-{}", noplayout_core::new_token()));
         std::fs::create_dir_all(&root).unwrap();
@@ -104,6 +107,8 @@ impl Rig {
             .as_array_mut()
             .unwrap()
             .truncate(1);
+        doc["segments"][1]["durationMs"] = json!(duration_ms);
+        doc["segments"][1]["tracks"][0]["keyframes"][1]["timeMs"] = json!(duration_ms);
         let document: noplayout_core::designed::Document = serde_json::from_value(doc).unwrap();
         document.validate().unwrap();
         let bytes = serde_json::to_string(&document.for_runtime()).unwrap();
@@ -221,6 +226,12 @@ impl Rig {
         tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 let e = self.events.recv().await.expect("renderer events ended");
+                if matches!(
+                    &e,
+                    Event::EditorFrame { .. } | Event::EditorFramesDropped { .. }
+                ) {
+                    eprintln!("editor frame diagnostic: {e:?}");
+                }
                 match &e {
                     Event::EditorFailed { why } | Event::EditorCaptureFailed { why, .. } => {
                         panic!("editor failed: {why}")
@@ -237,7 +248,7 @@ impl Rig {
         .expect("editor event deadline")
     }
     async fn command(
-        &self,
+        &mut self,
         kind: CommandKind,
     ) -> noplayout_core::editor::session::wire::EditorCommandResult {
         let r = self
@@ -252,7 +263,12 @@ impl Rig {
                 },
             )
             .await
-            .unwrap();
+            .unwrap_or_else(|error| {
+                while let Ok(event) = self.events.try_recv() {
+                    eprintln!("editor command diagnostic: {event:?}");
+                }
+                panic!("editor command failed: {error:?}");
+            });
         assert_eq!(r.status_code, 200, "{r:?}");
         assert!(r.painted);
         r
@@ -300,6 +316,56 @@ impl Drop for Rig {
         self.server.abort();
         self.hub.remove_channel("fixture-lease");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real CEF: build web and renderer bundle first"]
+async fn editor_cef_begin_frame_identity_tracks_playback_and_first_seek_paint() {
+    // A sustained, non-looping segment: sampling five frames must not depend on draining a
+    // 500 ms fixture on a host concurrently building other worktrees. No deadline changes.
+    let mut rig = Rig::with_playback_duration(10_000.0).await;
+    rig.command(CommandKind::Seek {
+        segment_id: "in".into(),
+        time_ms: 250.0,
+    })
+    .await;
+    let Event::EditorFrame { frame: first } =
+        rig.event(|e| matches!(e, Event::EditorFrame { .. })).await
+    else {
+        unreachable!()
+    };
+    assert_eq!(first.segment_id, "in");
+    assert_eq!(
+        f64::from_bits(first.time_ms_bits),
+        250.0,
+        "first identified paint is the seek target"
+    );
+    rig.tree.send(Down::EditorCap { fps: 30 }).await.unwrap();
+    rig.command(CommandKind::Play {
+        segment_id: "step-1".into(),
+    })
+    .await;
+    let mut sequence = first.frame_seq;
+    let mut prior = None;
+    for _ in 0..5 {
+        let Event::EditorFrame { frame } = rig.event(|e| matches!(e, Event::EditorFrame { frame } if frame.segment_id == "step-1" && !frame.paused)).await else { unreachable!() };
+        assert!(
+            frame.frame_seq > sequence,
+            "monotonic matched frame sequence"
+        );
+        sequence = frame.frame_seq;
+        let time = f64::from_bits(frame.time_ms_bits);
+        assert!(time.is_finite() && time >= 0.0);
+        if let Some(prior) = prior {
+            assert!(
+                time > prior,
+                "sampled playback time must strictly increase: {prior} -> {time}"
+            );
+        }
+        prior = Some(time);
+        assert_eq!((frame.width, frame.height), (1920, 1080));
+    }
+    rig.finish().await;
 }
 
 #[cfg(target_os = "macos")]

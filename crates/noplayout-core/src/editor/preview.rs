@@ -240,6 +240,8 @@ pub struct EditorPreviewHealth {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<String>,
     pub cap_fps: u32,
+    /// Cumulative unmatched editor BeginFrame pairs in the current renderer tree.
+    pub dropped_frames: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cef_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -396,6 +398,7 @@ impl PreviewHandle {
             identity: identity.clone(),
             viewers: viewers_rx,
             cap_sent: None,
+            dropped_frames: 0,
         };
         // Health shows `idle` from the moment the supervisor exists.
         actor.publish_health();
@@ -527,6 +530,7 @@ struct Actor {
     viewers: watch::Receiver<usize>,
     /// The last `EditorCap` sent to the tree; `None` before `OpenEditor`.
     cap_sent: Option<u8>,
+    dropped_frames: u64,
 }
 
 impl Actor {
@@ -746,6 +750,7 @@ impl Actor {
             priority: self.priority_label.clone(),
             cap_fps: self.cap_sent.map_or(0, u32::from),
             cef_version: self.cef_version.clone(),
+            dropped_frames: self.dropped_frames,
             last_failure: self.last_failure.clone(),
         });
     }
@@ -852,6 +857,7 @@ impl Actor {
             draft: None,
         });
         self.last_failure = None;
+        self.dropped_frames = 0;
         self.over_stop = 0;
         self.last_sample = None;
         self.priority_label = None;
@@ -1006,6 +1012,10 @@ impl Actor {
     /// An event from the tree (ADR 0156 §10). Program-renderer events have no meaning here.
     async fn on_event(&mut self, event: Event) {
         match event {
+            Event::EditorFramesDropped { total } => {
+                self.dropped_frames = self.dropped_frames.max(total);
+                self.publish_health();
+            }
             Event::EditorLoaded { http_status } => {
                 if (200..400).contains(&http_status) {
                     tracing::info!(http_status, "editor page loaded");

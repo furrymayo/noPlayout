@@ -65,6 +65,7 @@ export const starting = {
     "admission": true,
     "capFps": 0,
     "combinedLimitMib": 6144,
+    "droppedFrames": 0,
     "softMib": 640,
     "state": "idle",
     "stopMib": 768
@@ -216,6 +217,7 @@ export const listening = {
     "admission": true,
     "capFps": 0,
     "combinedLimitMib": 6144,
+    "droppedFrames": 0,
     "softMib": 640,
     "state": "idle",
     "stopMib": 768
@@ -369,6 +371,7 @@ export const failed = {
     "admission": true,
     "capFps": 0,
     "combinedLimitMib": 6144,
+    "droppedFrames": 0,
     "softMib": 640,
     "state": "idle",
     "stopMib": 768
