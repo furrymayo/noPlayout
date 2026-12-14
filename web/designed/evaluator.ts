@@ -1,4 +1,4 @@
-import { propertyKinds, type Blend, type Data, type DataValue, type Document, type Easing, type Element, type Property, type ScalarSpec, type ScalarValue, type Segment, type Track, type Transform } from '../shared/designed';
+import { propertyKinds, type Blend, type Data, type DataValue, type Document, type Easing, type Element, type Mask, type Property, type ScalarSpec, type ScalarValue, type Segment, type Track, type Transform } from '../shared/designed';
 import type { Timestamp } from '../host/protocol';
 import type { ClockAnchor, DesignedState, PropertyState, TransitionAnchor } from './runtime-contract';
 
@@ -238,6 +238,8 @@ export function canonicalState(document: Document, documentHash: string, data: u
 export type Matrix = readonly [a: number, b: number, c: number, d: number, e: number, f: number];
 export type Point = readonly [x: number, y: number];
 export interface ElementTransforms {
+  /** Group clipping from this same evaluated frame (D9); absent on other elements. */
+  mask?: Mask;
   /** Evaluated parent-local transform: exactly the values the DOM projection sets (left/top, width/height,
    * rotate about the anchor, opacity, blend). Width/height are the raw evaluated values; the projection
    * clamps them at 0 and opacity to [0, 1] when painting, which `world` already applies. */
@@ -282,7 +284,7 @@ export function frameTransforms(document: Document, frame: Evaluation): Record<s
     const parent = element.parentId ? out[element.parentId].world : undefined;
     const own = localMatrix(local, width, height);
     const matrix = parent ? multiply(parent.matrix, own) : own;
-    out[element.id] = { local, world: {
+    out[element.id] = { local, ...(element.kind === 'group' ? { mask: p.mask as Mask } : {}), world: {
       matrix, width, height,
       corners: [apply(matrix, [0, 0]), apply(matrix, [width, 0]), apply(matrix, [width, height]), apply(matrix, [0, height])],
       anchor: apply(matrix, [local.anchorX * width, local.anchorY * height]),
