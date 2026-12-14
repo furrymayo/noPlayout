@@ -159,8 +159,9 @@ The program/standby clients, pump/guard/lead, channel clocks and recovery thresh
 
 - `editor.rs` sets `external_begin_frame_enabled` on its own CPU OSR browser. Its own driver
   queues a ticketed page rAF and waits for the ready rendezvous before issuing one native
-  BeginFrame. No second BeginFrame is issued while that ticket still lacks its observation or
-  paint. Caps remain 10 editing, 30 segment playback, zero hidden. Before the page and a
+  BeginFrame. No successor identified BeginFrame is issued while that ticket still lacks its
+  observation or paint; the cancelled-ticket discard-only drain is described below.
+  Caps remain 10 editing, 30 segment playback, zero hidden. Before the page and a
   segment-bearing graphic are ready, bounded preflight probes issue no BeginFrame at all.
 - E's generated element installs a local adapter only when R's existing editor mount hook is
   already present. It does not change the frozen runtime factory arguments or R's runtime.
@@ -198,11 +199,26 @@ The program/standby clients, pump/guard/lead, channel clocks and recovery thresh
   progression, not 30 fps throughput, M2 co-load, pixel equality or the later HTTP/Save flow.
 
 Tests: `editor::frame::tests`, standalone `editor-element-adapter.test.cjs`, the editor supervisor
-drop-counter regression and the three explicitly ignored `tests/editor_cef` tests. The original
+drop-counter regression and four explicitly ignored `tests/editor_cef` tests (including the
+transparent first seek at zero, which must have its own identified paint). The original
 CPU/transparent checks remain; the obsolete external-frame absence check becomes a positive
 editor-only external-frame check. All program-path exclusions remain, with explicit checks for
 the editor's own host and gate. Rollback this section's frame driver/adapter/events together;
 it does not require any program-renderer, credential, origin or app-capability change.
+
+### D13 reliability hold — 2026-12-14
+
+Do not interpret passing functional samples as stable lifecycle acceptance. Full reruns and
+a repeated capture/control test intermittently completed all pixel/control assertions and
+Close, then failed the unchanged supervisor's ten-second Shutdown deadline. With boundary
+logging, the last line was the editor's "CEF shutdown begins", without "complete". That
+narrows non-progress to the call into the existing shared CEF shutdown helper, not its cause.
+Subsequent repeats passed, including two ten-run batches; they do not erase the failures.
+The first native sample attempt produced no file and did not retain its result. The diagnostic now starts earlier,
+has a bounded kill-on-drop collector and reports whether its output actually exists. No
+native stack was captured in those later passing batches, and no root-cause fix is claimed.
+The shared helper, all existing deadlines and the program/standby paths remain untouched.
+The engine draft-load/running, frozen transport, D4.2 and Save-thumbnail slices remain pending.
 
 ## Transient draft assets (D14)
 

@@ -308,12 +308,15 @@ impl Rig {
         let diagnostic = async {
             tokio::select! {
                 _ = self.tree.wait_exit() => {},
-                _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                _ = tokio::time::sleep(Duration::from_secs(3)) => {
                     if let Some(pid) = self.tree.pid {
                         let path = self.root.join("shutdown-sample.txt");
-                        let _ = tokio::time::timeout(Duration::from_secs(2), tokio::process::Command::new("sample")
-                            .args([pid.to_string(), "1".into(), "-file".into()]).arg(&path).output()).await;
-                        eprintln!("editor shutdown diagnostic: {}", path.display());
+                        let result = tokio::time::timeout(Duration::from_secs(6), tokio::process::Command::new("sample")
+                            .kill_on_drop(true).args([pid.to_string(), "1".into(), "10".into(), "-mayDie".into(), "-file".into()]).arg(&path).output()).await;
+                        match result {
+                            Ok(Ok(output)) => eprintln!("editor shutdown diagnostic: status={} exists={} file={} stderr={}", output.status, path.is_file(), path.display(), String::from_utf8_lossy(&output.stderr)),
+                            result => eprintln!("editor shutdown diagnostic unavailable: {result:?}"),
+                        }
                     }
                 }
             }
@@ -381,6 +384,29 @@ async fn editor_cef_begin_frame_identity_tracks_playback_and_first_seek_paint() 
         prior = Some(time);
         assert_eq!((frame.width, frame.height), (1920, 1080));
     }
+    rig.finish().await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real CEF: build web and renderer bundle first"]
+async fn editor_cef_transparent_first_seek_has_its_own_identified_paint() {
+    let mut rig = Rig::new().await;
+    rig.command(CommandKind::Seek {
+        segment_id: "in".into(),
+        time_ms: 0.0,
+    })
+    .await;
+    let Event::EditorFrame { frame } = rig.event(|e| matches!(e, Event::EditorFrame { .. })).await
+    else {
+        unreachable!()
+    };
+    assert_eq!(frame.segment_id, "in");
+    assert_eq!(
+        f64::from_bits(frame.time_ms_bits),
+        0.0,
+        "transparent In start must not borrow a previous paint"
+    );
     rig.finish().await;
 }
 
