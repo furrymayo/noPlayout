@@ -3,6 +3,65 @@ use super::*;
 use crate::designed::api::Issue;
 const MAX_ISSUES: usize = 256;
 const MAX_SCHEMAS: usize = 256;
+const IMPORT_SCHEMA: &str = "The manifest doesn't follow OGraf v1 here. Details shows where.";
+const IMPORT_REFERENCE: &str = "The manifest refers to a schema file that isn't in the package (it's online or in another folder). noPlayout works offline, so every file it needs must be inside the package.";
+fn expected_type(kind: &str) -> String {
+    let plain = match kind {
+        "string" => "text",
+        "number" => "a number",
+        "integer" => "a whole number",
+        "boolean" => "true or false",
+        "array" => "a list",
+        "object" => "a group of settings",
+        "null" => "empty",
+        _ => return IMPORT_SCHEMA.into(),
+    };
+    format!("A manifest setting has the wrong type: it must be {plain}. Details shows which one.")
+}
+// Reuse the existing offline-reference rule, adding only location collection here.
+fn reference_issues(
+    value: &Value,
+    manifest_root: bool,
+    pointer: &str,
+    path: &str,
+    issues: &mut Vec<Issue>,
+) {
+    if issues.len() > MAX_ISSUES {
+        return;
+    }
+    match value {
+        Value::Object(map) => {
+            for (key, value) in map {
+                let at = format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1"));
+                if matches!(
+                    key.as_str(),
+                    "$ref" | "$dynamicRef" | "$recursiveRef" | "$schema"
+                ) && check_references(&serde_json::json!({key:value}), manifest_root).is_err()
+                {
+                    issues.push(issue(
+                        "offlineReference",
+                        IMPORT_REFERENCE,
+                        path,
+                        Some(at.clone()),
+                    ));
+                }
+                if issues.len() > MAX_ISSUES {
+                    break;
+                }
+                reference_issues(value, false, &at, path, issues);
+            }
+        }
+        Value::Array(values) => {
+            for (index, value) in values.iter().enumerate() {
+                reference_issues(value, false, &format!("{pointer}/{index}"), path, issues);
+                if issues.len() > MAX_ISSUES {
+                    break;
+                }
+            }
+        }
+        _ => {}
+    }
+}
 #[derive(Debug)]
 pub(crate) struct ImportIssues(pub Vec<Issue>);
 impl std::fmt::Display for ImportIssues {
@@ -38,13 +97,14 @@ pub(super) fn validate(root: &Path, path: &str, manifest: &Value) -> Result<()> 
     let mut issues = Vec::new();
     for error in validator.iter_errors(manifest).take(MAX_ISSUES + 1) {
         use jsonschema::error::{TypeKind, ValidationErrorKind};
-        // WORDING_NEEDED: importExpectedType / importRequired / importSchema. Never echo values.
         let reason = match error.kind() {
             ValidationErrorKind::Type {
                 kind: TypeKind::Single(kind),
-            } => format!("Expected {kind}."),
-            ValidationErrorKind::Required { .. } => "A required setting is missing.".into(),
-            _ => "The package settings are invalid.".into(),
+            } => expected_type(&kind.to_string()),
+            ValidationErrorKind::Required { .. } => {
+                "A required manifest setting is missing. Details shows which one.".into()
+            }
+            _ => IMPORT_SCHEMA.into(),
         };
         let mut pointer = error.instance_path().to_string();
         if let ValidationErrorKind::Required { property } = error.kind()
@@ -56,23 +116,14 @@ pub(super) fn validate(root: &Path, path: &str, manifest: &Value) -> Result<()> 
         issues.push(issue("manifestSchema", reason, path, Some(pointer)));
     }
     if manifest["supportsRealTime"] == false {
-        // WORDING_NEEDED: importRealtime.
         issues.push(issue(
             "realTimeUnsupported",
-            "The graphic does not support real-time playout.",
+            "This graphic is marked as not for live playout. noPlayout only plays graphics live.",
             path,
             Some("/supportsRealTime".into()),
         ));
     }
-    if check_references(manifest, true).is_err() {
-        // WORDING_NEEDED: importReference.
-        issues.push(issue(
-            "offlineReference",
-            "A file reference is not available inside the package.",
-            path,
-            None,
-        ));
-    }
+    reference_issues(manifest, true, "", path, &mut issues);
     if let Some(main) = manifest["main"].as_str() {
         let present = safe_relative(main).and_then(|main| {
             let parent = Path::new(path).parent().context("manifest has no parent")?;
@@ -82,10 +133,9 @@ pub(super) fn validate(root: &Path, path: &str, manifest: &Value) -> Result<()> 
             )
         });
         if present.is_err() {
-            // WORDING_NEEDED: importMain.
             issues.push(issue(
                 "mainMissing",
-                "The main module is missing or outside the package.",
+                "The graphic's main file (main module) is missing, or is outside the package.",
                 path,
                 Some("/main".into()),
             ));
@@ -97,10 +147,9 @@ pub(super) fn validate(root: &Path, path: &str, manifest: &Value) -> Result<()> 
     }
     if let Some(actions) = manifest["customActions"].as_array() {
         if actions.len() > MAX_SCHEMAS {
-            // WORDING_NEEDED: importSchemaLimit. Reject rather than partially validating.
             issues.push(issue(
                 "schemaLimit",
-                "The package contains too many data schemas.",
+                format!("The graphic has more than {MAX_SCHEMAS} custom actions. noPlayout accepts up to {MAX_SCHEMAS}."),
                 path,
                 Some("/customActions".into()),
             ));
@@ -113,10 +162,9 @@ pub(super) fn validate(root: &Path, path: &str, manifest: &Value) -> Result<()> 
     }
     for (pointer, schema) in schemas {
         if compile_package_schema(root, path, schema).is_err() {
-            // WORDING_NEEDED: importDataSchema.
             issues.push(issue(
                 "dataSchemaInvalid",
-                "The data schema is invalid or is not available offline.",
+                "A data schema (the description of the graphic's fields or of an action's inputs) isn't valid, or refers to something that isn't in the package. Details shows which one.",
                 path,
                 Some(pointer),
             ));
@@ -131,10 +179,9 @@ pub(super) fn validate(root: &Path, path: &str, manifest: &Value) -> Result<()> 
     });
     if issues.len() > MAX_ISSUES {
         issues.truncate(MAX_ISSUES - 1);
-        // WORDING_NEEDED: importMoreErrors.
         issues.push(issue(
             "issuesTruncated",
-            "More package errors were found.",
+            format!("Only the first {} problems are listed. Fix these, then import again to see the rest.", MAX_ISSUES - 1),
             path,
             None,
         ));
@@ -143,5 +190,101 @@ pub(super) fn validate(root: &Path, path: &str, manifest: &Value) -> Result<()> 
         Ok(())
     } else {
         Err(ImportIssues(issues).into())
+    }
+}
+
+#[cfg(test)]
+mod uf_tests {
+    use super::*;
+    fn diagnostics(manifest: Value) -> Vec<Issue> {
+        let error = validate(Path::new("."), "manifest.ograf.json", &manifest).unwrap_err();
+        error.downcast::<ImportIssues>().unwrap().0
+    }
+    #[test]
+    fn uf_n3_offline_references_carry_escaped_pointers_without_values() {
+        let issues = diagnostics(
+            serde_json::json!({"schema":{"properties":{"a~/b":{"$ref":"../private-schema"}},"allOf":[{"$dynamicRef":"../other-schema"}]}}),
+        );
+        let refs: Vec<_> = issues
+            .iter()
+            .filter(|i| i.reason_code == "offlineReference")
+            .collect();
+        assert_eq!(refs.len(), 2);
+        assert_eq!(
+            refs[0].schema_path.as_deref(),
+            Some("/schema/allOf/0/$dynamicRef")
+        );
+        assert_eq!(
+            refs[1].schema_path.as_deref(),
+            Some("/schema/properties/a~0~1b/$ref")
+        );
+        assert!(refs.iter().all(|i| i.reason == "The manifest refers to a schema file that isn't in the package (it's online or in another folder). noPlayout works offline, so every file it needs must be inside the package."));
+        assert!(
+            !serde_json::to_string(&issues)
+                .unwrap()
+                .contains("private-schema")
+        );
+    }
+    #[test]
+    fn uf_schema_type_required_root_and_realtime_words_are_exact() {
+        let issues =
+            diagnostics(serde_json::json!({"stepCount":"private-value","supportsRealTime":false}));
+        assert!(issues.iter().any(|i| i.schema_path.as_deref() == Some("/stepCount") && i.reason == "A manifest setting has the wrong type: it must be a number. Details shows which one."));
+        assert!(issues.iter().any(
+            |i| i.reason == "A required manifest setting is missing. Details shows which one."
+        ));
+        assert!(issues.iter().any(|i| i.reason == "This graphic is marked as not for live playout. noPlayout only plays graphics live."));
+        assert!(
+            !serde_json::to_string(&issues)
+                .unwrap()
+                .contains("private-value")
+        );
+        let root = diagnostics(serde_json::json!(42));
+        assert!(root.iter().any(|i| i.schema_path.as_deref()==Some("") && i.reason == "A manifest setting has the wrong type: it must be a group of settings. Details shows which one."));
+    }
+    #[test]
+    fn uf_primitive_types_use_plain_words_and_unknown_types_use_schema_reason() {
+        for (kind, plain) in [
+            ("string", "text"),
+            ("number", "a number"),
+            ("integer", "a whole number"),
+            ("boolean", "true or false"),
+            ("array", "a list"),
+            ("object", "a group of settings"),
+            ("null", "empty"),
+        ] {
+            assert_eq!(
+                expected_type(kind),
+                format!(
+                    "A manifest setting has the wrong type: it must be {plain}. Details shows which one."
+                )
+            );
+        }
+        assert_eq!(expected_type("unknown"), IMPORT_SCHEMA);
+    }
+    #[test]
+    fn uf_main_data_schema_and_generic_schema_reasons_are_exact() {
+        let issues = diagnostics(
+            serde_json::json!({"main":"absent.mjs","schema":{"type":"not-a-type"},"stepCount":-2}),
+        );
+        assert!(issues.iter().any(|i| i.reason
+            == "The graphic's main file (main module) is missing, or is outside the package."));
+        assert!(issues.iter().any(|i| i.reason=="A data schema (the description of the graphic's fields or of an action's inputs) isn't valid, or refers to something that isn't in the package. Details shows which one."));
+        assert!(issues.iter().any(|i| i.reason == IMPORT_SCHEMA));
+    }
+    #[test]
+    fn uf_issue_budget_and_action_limit_explain_the_actual_caps() {
+        let actions = vec![serde_json::json!({"name":42,"schema":42}); 300];
+        let issues = diagnostics(serde_json::json!({"customActions":actions}));
+        assert_eq!(issues.len(), MAX_ISSUES);
+        assert_eq!(
+            issues.last().unwrap().reason,
+            "Only the first 255 problems are listed. Fix these, then import again to see the rest."
+        );
+        let issues = diagnostics(
+            serde_json::json!({"customActions":vec![serde_json::json!({"name":"Action"});257]}),
+        );
+        assert!(issues.iter().any(|i| i.reason
+            == "The graphic has more than 256 custom actions. noPlayout accepts up to 256."));
     }
 }

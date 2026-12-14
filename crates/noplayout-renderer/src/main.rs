@@ -1505,7 +1505,7 @@ mod tests {
         // Without the engine's socket env the role stops before any renderer setup; it never
         // falls through to the program path.
         unsafe { std::env::remove_var(proto::ENV_IPC_NAME) };
-        let err = run(&args(&["--role", "editor", "--cache-dir", "/e"])).unwrap_err();
+        let err = editor::engine_environment().unwrap_err();
         assert!(err.contains("started by noplayout-engine"), "{err}");
     }
 

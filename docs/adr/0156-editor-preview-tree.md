@@ -151,6 +151,155 @@ and every lease ends `failed` with the UI's plain wording.
       `NoThumbnailer`. The separate frame/identity watch cells are internal scaffolding, not a
       claim that arbitrary last-observed page time identifies a JPEG's actual rendered time.
 
+## Editor-owned causal BeginFrames (D13)
+
+2026-12-14 — implements franky's D13 ruling in the editor role only, superseding the
+timer-only editor statements in §12 and its old structural no-external-frame assertion.
+The program/standby clients, pump/guard/lead, channel clocks and recovery thresholds are unchanged.
+
+- `editor.rs` sets `external_begin_frame_enabled` on its own CPU OSR browser. Its own driver
+  queues a ticketed page rAF and waits for the ready rendezvous before issuing one native
+  BeginFrame. No successor identified BeginFrame is issued while that ticket still lacks its
+  observation or paint; the cancelled-ticket discard-only drain is described below.
+  Caps remain 10 editing, 30 segment playback, zero hidden. Before the page and a
+  segment-bearing graphic are ready, bounded preflight probes issue no BeginFrame at all.
+- E's generated element installs a local adapter only when R's existing editor mount hook is
+  already present. It does not change the frozen runtime factory arguments or R's runtime.
+  The private page's rAF wrapper records the browser-provided rAF timestamp around each callback;
+  the adapter retains each uncoalesced observation with that timestamp. Playing samples must
+  belong to the current rAF, never a previous observation. A paused graphic is refreshed within
+  that rAF through its existing controller and current presentation. Ordinary OGraf hosts get
+  no wrapper, controller exposure or sampler; preview/export still use the one generator.
+- The editor console rendezvous carries the ticket, exact runtime document hash, draft inventory
+  hash from the module URL, segment, finite nonnegative time and playback flags. Segment bytes
+  are UTF-8 hex; the bounded parser introduces no renderer dependency. Full source raster and
+  monotonic `frameSeq` are attached only when the ticket's observation and OSR paint meet.
+  The metadata travels in appended `Event::EditorFrame` with the JPEG's exact monitor `k`;
+  the JPEG wire shape and two-credit newest-cell relay are unchanged. This is private renderer
+  metadata, not yet the frozen HTTP frame envelope's lease/revision/request binding.
+- Page controls cancel the current ticket through a private console marker before changing
+  runtime state; the internal paused refresh bypasses that proxy so it does not cancel itself.
+  A command that lands between an rAF and its paint therefore discards that prior pairing.
+- Duplicate, unsolicited, empty, cancelled and mismatched parts are discarded. A missing part
+  after one second cancels that ticket and requests a discard-only drain; it does not open a
+  new ticket over an orphan. The drain invalidates and issues one discard-only external
+  BeginFrame: invalidation alone cannot commit a paint on an externally driven browser (caught
+  by the capture regression on the full gate rerun). The cancelled ticket still occupies the
+  gate and none of its pixels can be published. Failure to drain by three seconds fails only
+  the editor browser; neither bound changes.
+  Hidden/capture work cancels display attribution rather than labelling unrelated invalidations.
+  `Event::EditorFramesDropped` reports the cumulative count to editor Health's `droppedFrames`;
+  the supervisor never reduces the count on a stale smaller sample and resets it for a new tree.
+- The real-CEF regression first caught a bootstrap deadlock: an empty pre-load rAF has no paint.
+  Page readiness plus the segment-source preflight prevents issuing that unpairable ticket.
+  The sustained-playback test uses a 10-second derivative segment, keeping five samples and the
+  unchanged event deadline; original capture fixtures remain 500 ms and the frozen fixture is
+  never edited. It verifies the first identified seek frame is exactly the target and five
+  playing samples have strictly increasing time and sequence. This proves local functional
+  progression, not 30 fps throughput, M2 co-load, pixel equality or the later HTTP/Save flow.
+
+Tests: `editor::frame::tests`, standalone `editor-element-adapter.test.cjs`, the editor supervisor
+drop-counter regression and four explicitly ignored `tests/editor_cef` tests (including the
+transparent first seek at zero, which must have its own identified paint). The original
+CPU/transparent checks remain; the obsolete external-frame absence check becomes a positive
+editor-only external-frame check. All program-path exclusions remain, with explicit checks for
+the editor's own host and gate. Rollback this section's frame driver/adapter/events together;
+it does not require any program-renderer, credential, origin or app-capability change.
+
+### D13 reliability hold — 2026-12-14
+
+Do not interpret passing functional samples as stable lifecycle acceptance. Full reruns and
+a repeated capture/control test intermittently completed all pixel/control assertions and
+Close, then failed the unchanged supervisor's ten-second Shutdown deadline. With boundary
+logging, the last line was the editor's "CEF shutdown begins", without "complete". That
+narrows non-progress to the call into the existing shared CEF shutdown helper, not its cause.
+Subsequent repeats passed, including two ten-run batches; they do not erase the failures.
+The first native sample attempt produced no file and did not retain its result. The diagnostic now starts earlier,
+has a bounded kill-on-drop collector and reports whether its output actually exists. No
+native stack was captured in those later passing batches, and no root-cause fix is claimed.
+The shared helper, all existing deadlines and the program/standby paths remain untouched.
+The engine draft-load/running, frozen transport, D4.2 and Save-thumbnail slices remain pending.
+
+## Transient loads and exact load-bound identity — 2026-12-14
+
+Round 4 accepts D13 as a functional checkpoint and permits the higher slices to continue;
+the intermittent shutdown is tracked, not an integration blocker. The real-CEF harness now
+receives the exact editor-owned shutdown boundary as an existing Console event. Three seconds
+later, if still alive, it discovers descendants with `pgrep -P` and starts concurrent two-second
+native samples with explicit evidence files and bounded collectors. Thirty foreground close
+repetitions did not reproduce the hang; no stack or root-cause fix is claimed.
+
+The transient Load adapter accepts a validated sealed inventory plus the frozen PreviewIdentity.
+It rejects a different lease, saved base, document/raster or non-monotonic edit sequence before
+installation. JavaScript-unsafe revision/sequence values and unbounded/empty request IDs are
+refused. Load installs the private bytes and returns Starting with their hash, never a Library
+publication. No viewer means no page load work. When visible and registered, the actor queues
+the ordinary host Load, then the editor's initial In seek at zero. The page's asynchronous
+results run outside the actor so its own asset reads cannot deadlock behind Load.
+
+The element adapter retains the original host Load's existing monotonic run/microsecond stamp
+from `input.v_noplayout.ts`; it changes neither the clock nor frozen factory arguments. It also
+counts successfully applied editor commands locally (private paused refresh does not count;
+a refused command changes neither that count nor the last valid presentation). This provenance
+travels with the same ticketed rAF/OSR pairing in an appended private `EditorFrameBound` event.
+The accepted D13 `EditorFrame` encoding remains unchanged and is still emitted for its existing
+observer; only bound events can promote the engine lease. No existing protocol variant moves.
+Final protocol-version integration remains the parent's responsibility alongside PR #25.
+
+Running requires the exact load stamp, expected command count, draft inventory/document hashes,
+full source raster, valid segment/time and a newer frame sequence. This fences identical-hash
+reloads as well as different drafts, rather than borrowing a cached picture's new request ID.
+The core identity carries that exact sequence: the later frame route must match it to JPEG `k`,
+not stamp the latest independently observed identity onto any cached JPEG. Replacement revokes
+the identity immediately, disposes the prior private instance and assigns a new Load generation.
+Stop/failure/expiry discard both inventory references and pending work; lifecycle status retains
+only the last hash. No program instance, journal or authority changes.
+
+Tests: Node adapter load-stamp/command-count/refusal regressions; pure bound-frame negative
+controls; actor edge/Hello-not-paint regression; proto round trips; explicitly ignored real CEF
+`editor_load_cef` exercises actual transient reads, hidden queue -> first identified zero paint,
+same-hash reload, exact JPEG/identity sequence agreement, stale rejection and Stop revocation.
+The earlier Stop-hash assertion first failed, then passed after identity was separated from
+byte retention. This remains the internal load slice: HTTP commands/frame/download routes,
+D4.2 server verification and real-renderer Save thumbnails are still pending.
+
+## Transient draft assets (D14)
+
+2026-12-13 — franky's round-2 ruling approves a renderer-readable transient inventory under
+ADR 0146 §10. This reuses the existing private listener/loopback boundary unchanged; no auth,
+credential, origin-policy or app-capability code is added. Only `http::private_router` mounts
+`GET /editor/drafts/{leaseId}/{draftHash}/{*asset}`; neither the public nor shared base router does.
+
+- `editor::drafts::Inventory` is sealed: construction goes through the same sanitized playback
+  builder as export, never an arbitrary file map. The runtime module and sidecar remain identical
+  to export. The transient manifest has no thumbnail, makes no thumbnail-rendered claim, and can
+  represent revision zero. Export's full-raster thumbnail and nonzero saved-revision checks remain.
+- Collection is capped at 64 MiB total, checked on each insertion, including modules, fonts and
+  licence notices; it stops on the first over-bound entry. Inventory identity is SHA-256 over
+  sorted, length-prefixed exact keys and bytes; replacing a draft cannot change bytes at an old URL.
+- Reads are exact inventory-key matches, never host-path resolution. Allowed media are generated
+  JSON/JavaScript, hash-named PNG/JPEG/WebP/GIF/AVIF/BMP assets, TTF/OTF/bundled WOFF2 fonts and their
+  licence text. Claimed asset media types must match this allowlist. No HTML/SVG, reference-image,
+  editor-state or arbitrary text path is admitted. References stay in the separate editor store.
+- The preview actor owns one inventory on the lease. Every read and install checks the live lease
+  and its deadline, even between metering ticks. Unknown, stopped, failed, expired and replaced
+  identities read as 404. Teardown discards the bytes before waiting for the child. Both success
+  and not-found replies are `Cache-Control: no-store`. There is no Library publication or on-air
+  mutation, and no new upload/control endpoint. The later Load operation supplies this inventory.
+
+Health correction in the same continuation: both status Health and the engine's editor Health
+block report the last cap actually sent to the editor, or zero when no browser cap has been sent.
+The supervisor regression checks hidden → viewed → hidden as 0 → 10 → 0, not a fixed 10 fps label.
+
+Regression coverage uses the real private/public routers over TCP, exact module/image read-back,
+unknown/traversal keys, immediate replacement/stop revocation and expiry with the supervisor tick
+held beyond the deadline. A running fake program's show/on-air facts, command sequence and page
+method inventory remain unchanged, and the real Library remains empty. Portable builder tests
+cover sanitization, media allowlisting, immutable identity, module parity and incremental quota.
+
+Rollback: remove the private route, `draft_asset`, `Inventory` and the lease's draft slot; the
+published-package builder retains its original checks. No channel or program renderer is involved.
+
 ## Verification and rollback
 
 `editor::preview::tests` drive the supervisor against the channel tests' fake child (the same
@@ -183,6 +332,71 @@ Rollback: remove `editor::preview`, `editor::references`, `preview_router`, `ref
 `ApiState::preview`, `ApiState::references`, the `editor` health block, the `editorPreview`
 event and the renderer's `Options::Editor` arm. Channels, playout and the timing path are
 untouched by this slice.
+
+## Frozen Load and frame transport continuation — 2026-12-14
+
+The preview route factory now mounts the frozen `previewLoad` and `previewFrames` operations
+inside the existing user route gate. E2's mounts are unchanged. Load parses the frozen command,
+matches body/path lease identity, checks the saved base and builds the same sanitized private
+inventory off the async executor. One builder is admitted at a time (busy is refused, not an
+unbounded queue). Its asset sources are content-hashed editor uploads and this document's
+immutable Library versions; source bytes still pass the shared package validator. Uploaded
+fonts retain local C1 consent; a package sidecar's own permission claim is not accepted.
+
+Frame sockets consume the exact TEXT `next` credit and emit one frozen `MonitorFrame` JSON
+TEXT per credit. Both independently arriving watch values must have the same sequence:
+`EditorFrameBound.frameSeq == JPEG.k`. Missing/mismatched values are dropped, never relabelled.
+Identity is checked again after off-executor base64/JSON encoding so a concurrent reload or
+Stop cannot revive its revoked picture. The full source raster is metadata; the JPEG remains
+960×540 q80. JPEG and total TEXT byte ceilings are the frozen A0 constants. There is no second
+binary message, fetch URL, listener, auth rule or on-air path involved.
+
+At most four frame viewers can hold encoding/send state; dropping a viewer releases its slot.
+Each viewer holds a newest cell and one in-flight message, not a frame queue. Invalid/duplicate
+credit closes the socket; a send stalled for two seconds closes that viewer. Monitor cell
+closure on Stop/failure also closes the viewer, dropping its cap lease. These editor-only
+resource bounds do not change any renderer pacing, program timeout or recovery test tolerance.
+
+`frozen_http_load_and_credit_socket_relay_real_identified_paints` runs the real CEF renderer
+through HTTP Load and the actual WebSocket, including no-credit silence, single-credit delivery,
+monotonic exact identities, stale/mismatched Load refusal and Stop closing the socket. Unit
+tests reject cross-lease/sequence/raster/size mismatches and bound viewers/builders. The old
+OpenAPI assertion that Load was absent is replaced with positive Load/frames route assertions.
+This is not completion of the remaining controls, Coded transport, capture downloads, D4.2
+server verification, Save thumbnails or the M2/NDI co-load acceptance.
+
+Rollback of this continuation: remove the two transport route mounts and module and the frame
+viewer ceiling; retain the preceding load-bound actor checkpoint. No Library publication or
+document record is created by Load, so no migration or stored-data rollback is needed.
+
+## CEF-free control-loop unit seam — round 5
+
+Linux and Windows link the pinned native CEF library directly. Unit tests that merely
+return before browser startup still retain those imports if they reference `run_against`,
+`main::run` or a value with native browser drop glue; their test process can fail at the
+loader before executing any assertion. This is not a browser-open test failure.
+
+`run_against` is now a thin production wrapper supplying the unchanged real browser to a
+backend-parameterized control loop. The interface contains only protocol and standard-library
+types. Socket connection, Hello/Ping/Shutdown, token validation, event forwarding, capture
+timeout dispatch and editor loop control stay common. The production adapter forwards each
+browser operation to its existing implementation; no pump or frame-pairing policy changes.
+
+The unit backend is a `cfg(test)` zero-field type. Valid browser opens are explicitly refused,
+capture without a browser remains a failure, and no paint/capture success is fabricated.
+Malformed page tokens still fail through the same validation rule before backend admission.
+The parse test preserves its option/error assertions but uses an extracted CEF-free environment
+helper instead of production `run`. The real missing-framework assertion remains in a separate
+macOS-only test of the production wrapper. Real browser acceptance stays in the packaged CEF
+integration suite, not in this backend double.
+
+Verification: a structural regression fails on the original direct production-loop references,
+then passes with the seam; the renderer unit binary runs without staging CEF. Inspect that exact
+unit executable with `otool -L` on macOS (no CEF framework); Linux/Windows loader/import proof is
+still a CI requirement. No CI loader-path workaround or workflow change is part of this fix.
+
+Rollback: revert the wrapper/interface/test separation only. There is no protocol, dependency,
+data migration, program lifecycle or native browser configuration change to roll back.
 
 ## Alternatives considered
 

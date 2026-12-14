@@ -3,6 +3,8 @@ export const wording_needed = {
   missingVariable: 'Variable not found',
   fontNotEmbeddable: "noPlayout can't use this font: its licence doesn't allow embedding, or doesn't say. Choose another font.",
   saveFirst: 'Save this graphic before you export it.', save: 'Save',
+  importIssuesHint: 'Most of these can only be fixed in the package itself. Copy the report and send it to whoever made the package.',
+  wholeManifest: '(whole manifest)',
   importAt: 'Package', copyFailed: "Couldn't copy. Try again.",
   exportFailed: "The package couldn't be exported. Try again.",
   downloadFailed: "The package couldn't be saved to this computer. Try again.",

@@ -2,6 +2,7 @@
 import {flushSync,mount,unmount} from 'svelte';
 import {afterEach,expect,it,vi} from 'vitest';
 import Properties from './Properties.svelte';
+import FontImportDialog from './FontImportDialog.svelte';
 import Edit from './Edit.svelte';
 import {EditorWorkspace} from './store.svelte';
 import type {EditorService} from '../../shared/editor-ui';
@@ -26,9 +27,11 @@ it('clock dedicated value/running references are visible and unbind clears both 
   expect(el.properties.valueField).toBeUndefined();expect(el.bindings.valueMs).toBeUndefined();
 });
 it('a forged font file change without licence confirmation does not call upload',()=>{
-  const d=doc(),text=d.elements.find(e=>e.kind==='text')!,upload=vi.fn();instance=mount(Properties,{target:document.body,props:{document:d,elementId:text.id,onDocumentChange:vi.fn(),onError:vi.fn(),onFontFile:upload}});flushSync();
-  const input=document.querySelector('[data-testid="font-file"]') as HTMLInputElement;
-  Object.defineProperty(input,'files',{value:[new File(['x'],'Font.ttf')]});input.dispatchEvent(new Event('change',{bubbles:true}));flushSync();expect(upload).not.toHaveBeenCalled();
+  const upload=vi.fn();instance=mount(FontImportDialog,{target:document.body,props:{service:{fontUpload:upload}as unknown as EditorService,onImported:vi.fn(),onClose:vi.fn()}});flushSync();
+  const input=document.querySelector('[data-testid="import-font-file"]') as HTMLInputElement;
+  Object.defineProperty(input,'files',{value:[new File(['x'],'Font.ttf')]});input.dispatchEvent(new Event('change',{bubbles:true}));flushSync();
+  // Even a forged click on the confirm handler cannot imply missing consent.
+  document.querySelector('[data-testid="import-font-confirm"]')!.dispatchEvent(new MouseEvent('click',{bubbles:true}));flushSync();expect(upload).not.toHaveBeenCalled();
 });
 it('adding the first image waits for an uploaded declared asset, then creates one undo transaction',async()=>{
   const d=doc();d.assets={};d.elements=d.elements.filter(e=>e.kind!=='image');

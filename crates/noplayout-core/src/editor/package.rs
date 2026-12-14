@@ -21,6 +21,8 @@ pub const THUMBNAIL_FILE: &str = "thumbnail.png";
 /// sibling of `v_noplayout`, whose shape the recovery declaration parser fixes.
 pub const DESIGNED_MARKER: &str = "v_noplayout_designed";
 pub const MAX_ASSET_BYTES: usize = 64 * 1024 * 1024;
+/// Total transient playback bytes, collected incrementally (ADR 0156 D14).
+pub const MAX_PREVIEW_BYTES: usize = 64 * 1024 * 1024;
 
 /// Wire name of a contract font extension (the contract enums expose serde names only).
 pub fn extension_str(extension: crate::designed::FontExtension) -> &'static str {
@@ -205,10 +207,44 @@ fn used_font_hashes(document: &Document) -> Vec<String> {
 
 /// Build the package in memory. Fails closed; nothing is written anywhere.
 pub fn build(sources: &Sources<'_>) -> Result<Built, BuildError> {
+    build_inner(sources, None)
+}
+
+/// Export-identical playback document/module/media, no fabricated thumbnail or publication.
+pub fn build_preview(sources: &Sources<'_>) -> Result<Built, BuildError> {
+    build_inner(sources, Some(MAX_PREVIEW_BYTES))
+}
+
+fn insert(
+    files: &mut BTreeMap<String, Vec<u8>>,
+    path: String,
+    bytes: Vec<u8>,
+    limit: Option<usize>,
+) -> Result<(), BuildError> {
+    if let Some(limit) = limit {
+        let total: usize = files.values().map(Vec::len).sum();
+        let replaced = files.get(&path).map_or(0, Vec::len);
+        if total.saturating_sub(replaced).saturating_add(bytes.len()) > limit {
+            return Err(BuildError {
+                checklist: pending(),
+                issues: vec![issue(
+                    "previewInventoryFull",
+                    super::preview::wording::STOPPED_OVER_BUDGET,
+                    Some("transient playback inventory exceeds its byte bound".into()),
+                    None,
+                )],
+            });
+        }
+    }
+    files.insert(path, bytes);
+    Ok(())
+}
+
+fn build_inner(sources: &Sources<'_>, limit: Option<usize>) -> Result<Built, BuildError> {
     let mut checklist = pending();
     let mut issues = Vec::new();
     let fail = |checklist: ExportChecklist, issues: Vec<Issue>| BuildError { checklist, issues };
-    if sources.document.validate().is_err() || sources.revision == 0 {
+    if sources.document.validate().is_err() || (sources.revision == 0 && limit.is_none()) {
         checklist.manifest_valid = ChecklistStatus::Fail;
         return Err(fail(
             checklist,
@@ -238,6 +274,7 @@ pub fn build(sources: &Sources<'_>) -> Result<Built, BuildError> {
     // Thumbnail: a PNG of the document's full raster (ADR 0145: fresh full raster).
     let raster = &sources.document.raster;
     match png_dimensions(sources.thumbnail_png) {
+        _ if limit.is_some() => {} // No thumbnail in a transient playback inventory.
         Some((w, h)) if w == raster.width && h == raster.height => {
             checklist.thumbnail_rendered = ChecklistStatus::Pass;
         }
@@ -287,7 +324,12 @@ pub fn build(sources: &Sources<'_>) -> Result<Built, BuildError> {
                 )],
             ));
         }
-        files.insert(format!("assets/{hash}.{}", asset.extension), bytes);
+        insert(
+            &mut files,
+            format!("assets/{hash}.{}", asset.extension),
+            bytes,
+            limit,
+        )?;
     }
     // Fonts: the sanitized document carries the EFFECTIVE mapping after fallback.
     let mut document = sources.document.for_runtime();
@@ -313,12 +355,19 @@ pub fn build(sources: &Sources<'_>) -> Result<Built, BuildError> {
             .cloned();
         match allowed {
             Some(font) => {
-                files.insert(
+                insert(
+                    &mut files,
                     format!("fonts/{hash}.{}", extension_str(font.record.extension)),
                     font.bytes,
-                );
+                    limit,
+                )?;
                 if let Some(licence) = font.licence {
-                    files.insert(format!("fonts/{hash}.LICENSE.txt"), licence);
+                    insert(
+                        &mut files,
+                        format!("fonts/{hash}.LICENSE.txt"),
+                        licence,
+                        limit,
+                    )?;
                 }
                 remap.insert(hash, font.record);
             }
@@ -350,16 +399,23 @@ pub fn build(sources: &Sources<'_>) -> Result<Built, BuildError> {
                 font_status = ChecklistStatus::Warning;
                 issues.push(issue("fontFallback", &reason, Some(technical), None));
                 let font = ResolvedFont::from(fallback);
-                files.insert(
+                insert(
+                    &mut files,
                     format!(
                         "fonts/{}.{}",
                         font.record.hash,
                         extension_str(font.record.extension)
                     ),
                     font.bytes,
-                );
+                    limit,
+                )?;
                 if let Some(licence) = font.licence {
-                    files.insert(format!("fonts/{}.LICENSE.txt", font.record.hash), licence);
+                    insert(
+                        &mut files,
+                        format!("fonts/{}.LICENSE.txt", font.record.hash),
+                        licence,
+                        limit,
+                    )?;
                 }
                 remap.insert(hash, font.record);
             }
@@ -404,20 +460,38 @@ pub fn build(sources: &Sources<'_>) -> Result<Built, BuildError> {
     }
     let document_json = serde_json::to_string(&document).expect("Document serializes");
     let document_hash = hex_sha256(document_json.as_bytes());
-    files.insert(DOCUMENT_FILE.into(), document_json.clone().into_bytes());
-    files.insert(
+    insert(
+        &mut files,
+        DOCUMENT_FILE.into(),
+        document_json.clone().into_bytes(),
+        limit,
+    )?;
+    insert(
+        &mut files,
         MAIN_FILE.into(),
         sources
             .runtime
             .graphic_module(&document_json, &document_hash)
             .into_bytes(),
-    );
-    files.insert(THUMBNAIL_FILE.into(), sources.thumbnail_png.to_vec());
-    let manifest = manifest(&document, sources.revision, &document_hash);
-    files.insert(
+        limit,
+    )?;
+    let mut manifest = manifest(&document, sources.revision, &document_hash);
+    if limit.is_none() {
+        insert(
+            &mut files,
+            THUMBNAIL_FILE.into(),
+            sources.thumbnail_png.to_vec(),
+            limit,
+        )?;
+    } else {
+        manifest["thumbnails"] = json!([]);
+    }
+    insert(
+        &mut files,
         MANIFEST_FILE.into(),
         serde_json::to_vec_pretty(&manifest).expect("manifest serializes"),
-    );
+        limit,
+    )?;
     // No external dependencies, including the runtime bytes R shipped.
     let external = scan_external(&files);
     if !external.is_empty() {
