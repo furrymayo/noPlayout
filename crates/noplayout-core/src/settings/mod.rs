@@ -1,6 +1,8 @@
 //! Transactional per-computer settings (PLAN §2.11; ADRs 0115–0116).
 mod api;
-pub use api::{keep_stored_token, openapi, pending_routes, routes, snapshot_for_peer};
+pub use api::{
+    keep_stored_lan_hosts, keep_stored_token, openapi, pending_routes, routes, snapshot_for_peer,
+};
 #[cfg(test)]
 mod api_tests;
 #[cfg(test)]

@@ -191,32 +191,38 @@ pub mod wording {
         s
     }
 
-    /// Pinned-link images (D-064, ADR 0177). Plain placeholders until Usopp's approved copy
-    /// is applied verbatim; none of them ever carries an address or a response body (§4.7).
+    /// Web images (D-064, ADR 0177). Plain placeholders until Usopp's approved copy is applied
+    /// verbatim; none of them ever carries an address or a response body (§4.7). Vocabulary:
+    /// the thing is a "web image" and what was typed is a "web address"; "linked" means a
+    /// variable link (S1), never this.
     pub mod media {
         /// Amber delivery warning; `{label}` is the field's label (quoted when it is the key).
         // TODO(D-064 wording: Usopp t_47902514)
-        pub const NOT_SAVED: &str = "{label}: this image isn't saved for offline use yet.";
-        /// Red delivery warning: the link's address is refused and the field was blanked.
+        pub const NOT_SAVED: &str = "{label}: this web image isn't saved for offline use yet.";
+        /// Red delivery warning: the web address isn't allowed and the field was blanked.
         // TODO(D-064 wording: Usopp t_47902514)
         pub const REFUSED: &str =
-            "{label}: this image's address isn't allowed, so it shows nothing.";
-        /// Soft warning on a pin above 2048 × 2048 (§4.5).
+            "{label}: this web image's address isn't allowed, so it shows nothing.";
+        /// Red delivery warning: the website's answer wasn't a usable image (wrong type, too
+        /// large, unsafe SVG) and there is no saved copy, so the field was blanked.
         // TODO(D-064 wording: Usopp t_47902514)
-        pub const LARGE_IMAGE: &str = "This image is large; the show computer may slow down.";
-        /// Show open found different bytes behind a pinned link (§6.2a).
+        pub const REJECTED: &str = "{label}: this web image can't be used, so it shows nothing.";
+        /// Soft warning on a saved copy above 2048 × 2048 (§4.5).
         // TODO(D-064 wording: Usopp t_47902514)
-        pub const CHANGED_SINCE_SAVED: &str = "The image changed since the show was saved.";
+        pub const LARGE_IMAGE: &str = "This web image is large; the show computer may slow down.";
+        /// Show open found different bytes behind a saved copy (§6.2a).
+        // TODO(D-064 wording: Usopp t_47902514)
+        pub const CHANGED_SINCE_SAVED: &str = "The web image changed since the show was saved.";
         /// The preflight line at show open (§6.2d); `{saved}` and `{total}` are counts.
         // TODO(D-064 wording: Usopp t_47902514)
-        pub const PREFLIGHT: &str = "{saved} of {total} linked images are saved for offline use.";
-        /// 403 on the LAN approval route for a remote scope client (§5.3).
+        pub const PREFLIGHT: &str = "{saved} of {total} web images are saved for offline use.";
+        /// 403 on the LAN approval routes for a remote scope client (§5.3).
         // TODO(D-064 wording: Usopp t_47902514)
         pub const APPROVE_ON_PLAYOUT_COMPUTER: &str =
-            "Approve this network address on the playout computer.";
-        /// 404: refresh / use-previous for a link no item uses (§4.8).
+            "Allow this local-network device on the playout computer.";
+        /// 404: refresh / use-previous for a web address no item uses (§4.8).
         // TODO(D-064 wording: Usopp t_47902514)
-        pub const LINK_NOT_IN_SHOW: &str = "That link isn't in this show.";
+        pub const ADDRESS_NOT_IN_SHOW: &str = "That web address isn't in this show.";
         /// 409: "Use previous image" without a previous copy.
         // TODO(D-064 wording: Usopp t_47902514)
         pub const NO_PREVIOUS_IMAGE: &str = "There is no previous image to use.";
@@ -224,16 +230,13 @@ pub mod wording {
         // TODO(D-064 wording: Usopp t_47902514)
         pub const PREVIOUS_COPY_MISSING: &str =
             "The previous image isn't on this computer anymore.";
-        /// 422: a LAN approval entry that is not `host:port`.
+        /// 422: a local-network device entry that is not `host:port`.
         // TODO(D-064 wording: Usopp t_47902514)
-        pub const LAN_HOST_INVALID: &str = "Enter the network address as host:port.";
+        pub const LAN_HOST_INVALID: &str = "Enter the device as host:port.";
         /// Settings validation for `media.lanImageHosts`.
         // TODO(D-064 wording: Usopp t_47902514)
         pub const LAN_HOSTS_TOO_MANY: &str =
-            "Too many approved network addresses (the limit is 64).";
-        /// 409: the link's host is not a LAN address, so there is nothing to approve.
-        // TODO(D-064 wording: Usopp t_47902514)
-        pub const NOT_A_LAN_LINK: &str = "This link doesn't point at the local network.";
+            "Too many allowed local-network devices (the limit is 64).";
     }
 }
 

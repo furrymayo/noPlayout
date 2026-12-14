@@ -25,6 +25,7 @@ const EXPECTED: &[(&str, &str)] = &[
     ("post", "/api/v1/rundown/media/refresh"),
     ("post", "/api/v1/rundown/media/use-previous"),
     ("post", "/api/v1/media/lan-hosts"),
+    ("delete", "/api/v1/media/lan-hosts/{host}"),
     ("post", "/api/v1/rundown/take"),
     ("post", "/api/v1/rundown/next-step"),
     ("post", "/api/v1/rundown/take-and-advance"),

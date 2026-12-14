@@ -142,14 +142,45 @@ impl ErrorCategory {
             ErrorCategory::HttpStatus => "httpStatus",
         }
     }
-    /// A refusal the resolver or the classifier made: the URL's field is blanked at delivery
-    /// until the address is approved or the link changes (§5.4).
+    /// A refusal the resolver or the classifier made (§5.4): the address itself is the problem,
+    /// and approving the host (for `lanNotApproved`) is what clears it.
     pub fn is_refusal(self) -> bool {
         matches!(
             self,
             ErrorCategory::BlockedAddress | ErrorCategory::LanNotApproved
         )
     }
+    /// Without a saved copy, these blank the field at delivery (§3.1, §5.4): a refused address,
+    /// and bytes the fetcher just rejected, which must not reach CEF either (a pixel bomb is an
+    /// air risk on the 8 GB M2). `unreachable`, `timeout`, `tls` and `httpStatus` keep passing
+    /// the URL through: the website may still answer the renderer.
+    pub fn blanks_without_copy(self) -> bool {
+        matches!(
+            self,
+            ErrorCategory::BlockedAddress
+                | ErrorCategory::LanNotApproved
+                | ErrorCategory::NotAnImage
+                | ErrorCategory::TooLarge
+                | ErrorCategory::UnsafeSvg
+        )
+    }
+}
+
+/// What a log line may say about a link (§4.7): `scheme://host[:port]/path`, never the
+/// userinfo, the query string or the fragment. The port only when the link spells one.
+pub fn log_target(url: &url::Url) -> String {
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    format!(
+        "{}://{}{port}{}",
+        url.scheme(),
+        url.host_str().unwrap_or_default(),
+        url.path()
+    )
+}
+
+/// [`log_target`] for a pin key (a serialized link); anything else is named as such.
+pub fn loggable(url_key: &str) -> String {
+    parse_link(url_key).map_or_else(|| "<not a link>".to_owned(), |u| log_target(&u))
 }
 
 impl std::fmt::Display for ErrorCategory {

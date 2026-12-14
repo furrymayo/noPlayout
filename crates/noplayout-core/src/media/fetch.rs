@@ -13,7 +13,7 @@ use super::address::{self, AddressClass};
 use super::sniff::{self, Sniff, UNDECIDED_LIMIT};
 use super::{
     CONNECT_TIMEOUT, ErrorCategory, MAX_BYTES, MAX_PIXELS, MAX_REDIRECTS, MAX_SVG_BYTES, MediaType,
-    TOTAL_TIMEOUT, svg,
+    TOTAL_TIMEOUT, log_target, svg,
 };
 use reqwest::StatusCode;
 use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED, LOCATION};
@@ -125,6 +125,9 @@ pub struct FetchError {
     pub category: ErrorCategory,
     pub status: Option<u16>,
     pub hops: u32,
+    /// For `lanNotApproved`: the `host:port` that needs approval, as typed in the URL or in the
+    /// redirect hop that was refused (§5.1). Never a resolved address.
+    pub approval_host: Option<String>,
 }
 
 fn fail(hops: u32, category: ErrorCategory, status: Option<u16>) -> FetchError {
@@ -132,6 +135,16 @@ fn fail(hops: u32, category: ErrorCategory, status: Option<u16>) -> FetchError {
         category,
         status,
         hops,
+        approval_host: None,
+    }
+}
+
+fn fail_lan(hops: u32, key: String) -> FetchError {
+    FetchError {
+        category: ErrorCategory::LanNotApproved,
+        status: None,
+        hops,
+        approval_host: Some(key),
     }
 }
 
@@ -427,7 +440,8 @@ impl Fetcher {
             if address::is_localhost_name(&host) {
                 return Err(fail(hops, ErrorCategory::BlockedAddress, None));
             }
-            let lan_allowed = address::approved(&request.lan_hosts, &address::lan_key(&host, port));
+            let lan_key = address::lan_key(&host, port);
+            let lan_allowed = address::approved(&request.lan_hosts, &lan_key);
             // A literal-IP host never reaches the resolver: the same classes apply here,
             // without any test exemption.
             if let Some(ip) = address::literal_ip(&host) {
@@ -443,9 +457,7 @@ impl Fetcher {
                     Verdict::Blocked => {
                         return Err(fail(hops, ErrorCategory::BlockedAddress, None));
                     }
-                    Verdict::LanNotApproved => {
-                        return Err(fail(hops, ErrorCategory::LanNotApproved, None));
-                    }
+                    Verdict::LanNotApproved => return Err(fail_lan(hops, lan_key)),
                 }
             }
             let verdict = Arc::new(Mutex::new(None));
@@ -478,7 +490,10 @@ impl Fetcher {
                 Err(e) => {
                     let verdict = verdict.lock().unwrap_or_else(|p| p.into_inner()).take();
                     let category = categorize(&e, verdict);
-                    tracing::info!(url = %url, hops, %category, "image fetch failed");
+                    tracing::info!(url = %log_target(&url), hops, %category, "web image fetch failed");
+                    if category == ErrorCategory::LanNotApproved {
+                        return Err(fail_lan(hops, lan_key));
+                    }
                     return Err(fail(hops, category, None));
                 }
             };
@@ -496,7 +511,7 @@ impl Fetcher {
                     .map_err(|category| fail(hops, category, Some(status.as_u16())))?;
                 hops += 1;
                 if hops > MAX_REDIRECTS {
-                    tracing::info!(url = %url, hops, "image fetch failed: too many redirects");
+                    tracing::info!(url = %log_target(&url), hops, "web image fetch failed: too many redirects");
                     return Err(fail(hops, ErrorCategory::HttpStatus, Some(status.as_u16())));
                 }
                 url = next;
@@ -506,7 +521,7 @@ impl Fetcher {
                 return Ok(Outcome::NotModified);
             }
             if status != StatusCode::OK {
-                tracing::info!(url = %url, hops, status = status.as_u16(), "image fetch failed");
+                tracing::info!(url = %log_target(&url), hops, status = status.as_u16(), "web image fetch failed");
                 return Err(fail(hops, ErrorCategory::HttpStatus, Some(status.as_u16())));
             }
             let header = |name: &reqwest::header::HeaderName| {
@@ -519,7 +534,7 @@ impl Fetcher {
             let etag = header(&ETAG);
             let last_modified = header(&LAST_MODIFIED);
             let (bytes, decided) = read_body(response).await.map_err(|category| {
-                tracing::info!(url = %url, hops, %category, "image fetch refused");
+                tracing::info!(url = %log_target(&url), hops, %category, "web image refused");
                 fail(hops, category, Some(200))
             })?;
             let (media_type, (width, height)) = match decided {
@@ -533,14 +548,14 @@ impl Fetcher {
                     svg::check(&bytes).map_err(|reject| match reject {
                         svg::SvgReject::NotSvg => fail(hops, ErrorCategory::NotAnImage, Some(200)),
                         svg::SvgReject::Unsafe(reason) => {
-                            tracing::info!(url = %url, reason, "unsafe SVG refused");
+                            tracing::info!(url = %log_target(&url), reason, "unsafe SVG refused");
                             fail(hops, ErrorCategory::UnsafeSvg, Some(200))
                         }
                     })?,
                 ),
             };
             if u64::from(width) * u64::from(height) > MAX_PIXELS {
-                tracing::info!(url = %url, width, height, "image refused: over the pixel cap");
+                tracing::info!(url = %log_target(&url), width, height, "web image refused: over the pixel cap");
                 return Err(fail(hops, ErrorCategory::TooLarge, Some(200)));
             }
             return Ok(Outcome::Fetched(Fetched {

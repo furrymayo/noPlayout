@@ -1,14 +1,14 @@
-//! Pinned-link images (ADR 0177 §8): the media list, refresh and use-previous routes over
-//! `PlayoutHandle` (user routes, the existing gate), and the LAN approval route of §5.3, which
-//! accepts only the launch token (the app on this machine). There is no "fetch this URL"
-//! route (§4.8): refresh and use-previous name links already in the show.
+//! Web images (ADR 0177 §8): the media list, refresh and use-previous routes over
+//! `PlayoutHandle` (user routes, the existing gate), and the LAN approval and removal routes
+//! of §5.3, which accept only the launch token (the app on this machine). There is no "fetch
+//! this URL" route (§4.8): refresh and use-previous name links already in the show.
 use super::wording;
 use super::{ApiProblem, ApiResult, ApiState, body, playout};
 use crate::playout::{MediaEntry, MediaList, MediaRefreshOutcome, wording as playout_wording};
 use axum::{
     Json,
     body::Bytes,
-    extract::{State, rejection::BytesRejection},
+    extract::{Path, State, rejection::BytesRejection},
     http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
@@ -58,9 +58,10 @@ pub struct LanImageHosts {
     pub lan_image_hosts: Vec<String>,
 }
 
-/// Every linked image of the open show: `state` (`saved`, `fetching`, `notSaved`,
-/// `unreachableUsingCopy`, `refused`), the last error category, the pin (no bytes) and the
-/// in-memory `checkedAt`.
+/// Every web image of the open show: `state` (`saved`, `fetching`, `notSaved`,
+/// `unreachableUsingCopy`, `refused`), `category`, the saved `copy` (no bytes, no hash),
+/// `checkedAt`, `previous`, `approvalHost` for `lanNotApproved`, `blanked` (what delivery does
+/// right now) and `changedAtOpen`.
 #[utoipa::path(get, path = "/api/v1/rundown/media", tag = "media",
     responses((status = 200, body = MediaList), (status = 503, body = ApiProblem)))]
 pub(super) async fn media_list(State(s): State<Arc<ApiState>>) -> ApiResult<Json<MediaList>> {
@@ -112,35 +113,26 @@ fn lan_key_of(input: &str) -> Option<String> {
     Some(crate::media::address::lan_key(host, port))
 }
 
-/// Approve a LAN image host on this machine (ADR 0177 §5.3): a settings write to
-/// `media.lanImageHosts` that accepts **only the launch token** from loopback (the app on this
-/// computer). A remote scope or access-token client gets 403 with a plain message. The
-/// approval lets the resolver return private-range addresses for that exact `host:port`;
-/// loopback, link-local and the other always-refused classes stay refused (§5.2). Links the
-/// approval unblocks are fetched (§5.4).
-#[utoipa::path(post, path = "/api/v1/media/lan-hosts", tag = "media",
-    request_body = LanHostBody,
-    responses((status = 200, body = LanImageHosts),
-        (status = 403, description = "not the launch token from this computer", body = ApiProblem),
-        (status = 409, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
-pub(super) async fn lan_hosts_approve(
-    State(s): State<Arc<ApiState>>,
-    credential: Option<axum::Extension<super::super::SocketCredential>>,
-    b: Result<Bytes, BytesRejection>,
-) -> ApiResult<Json<LanImageHosts>> {
-    // Fail closed: no credential at all (an ungated router) is not the launch token either.
-    if !matches!(
-        credential.as_deref(),
-        Some(super::super::SocketCredential::Launch(_))
-    ) {
-        return Err(ApiProblem::new(
+/// The §5.3 gate: only the launch token from loopback (the app on this computer). A remote
+/// scope or access-token client, and a request with no credential at all (an ungated router),
+/// get 403 with a plain message.
+fn launch_only(credential: Option<&super::super::SocketCredential>) -> ApiResult<()> {
+    if matches!(credential, Some(super::super::SocketCredential::Launch(_))) {
+        Ok(())
+    } else {
+        Err(ApiProblem::new(
             StatusCode::FORBIDDEN,
             playout_wording::media::APPROVE_ON_PLAYOUT_COMPUTER,
-        ));
+        ))
     }
-    let request: LanHostBody = parse(&body(b)?)?;
-    let key = lan_key_of(&request.host)
-        .ok_or_else(|| ApiProblem::invalid(playout_wording::media::LAN_HOST_INVALID))?;
+}
+
+/// Write `media.lanImageHosts` through the settings store and hand the list to the actor (the
+/// engine's settings loop forwards it too; telling the actor here starts the fetches now).
+async fn write_lan_hosts(
+    s: &ApiState,
+    change: impl FnOnce(&mut Vec<String>) -> bool,
+) -> ApiResult<Json<LanImageHosts>> {
     let settings = s
         .settings
         .get()
@@ -148,8 +140,7 @@ pub(super) async fn lan_hosts_approve(
         .ok_or_else(|| ApiProblem::unavailable(wording::SETTINGS_UNAVAILABLE))?;
     let snapshot = settings.snapshot();
     let mut hosts = snapshot.document.media.lan_image_hosts.clone();
-    if !crate::media::address::approved(&hosts, &key) {
-        hosts.push(key);
+    if change(&mut hosts) {
         let mut document = snapshot.document.clone();
         document.media.lan_image_hosts = hosts.clone();
         let value = serde_json::to_value(&document).map_err(|_| {
@@ -166,12 +157,65 @@ pub(super) async fn lan_hosts_approve(
                 ApiProblem::new(status, p.detail)
             })?;
     }
-    // The engine's settings loop forwards the list too; telling the actor here makes the
-    // fetch start now rather than on the next revision frame.
     if let Some(playout) = s.playout.get() {
         playout.set_lan_image_hosts(hosts.clone()).await;
     }
     Ok(Json(LanImageHosts {
         lan_image_hosts: hosts,
     }))
+}
+
+/// Approve a LAN image host on this machine (ADR 0177 §5.3): a settings write to
+/// `media.lanImageHosts` that accepts **only the launch token** from loopback (the app on this
+/// computer). A remote scope or access-token client gets 403 with a plain message. The
+/// approval lets the resolver return private-range addresses for that exact `host:port`;
+/// loopback, link-local and the other always-refused classes stay refused (§5.2). Links the
+/// approval unblocks are fetched (§5.4).
+#[utoipa::path(post, path = "/api/v1/media/lan-hosts", tag = "media",
+    request_body = LanHostBody,
+    responses((status = 200, body = LanImageHosts),
+        (status = 403, description = "not the launch token from this computer", body = ApiProblem),
+        (status = 409, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
+pub(super) async fn lan_hosts_approve(
+    State(s): State<Arc<ApiState>>,
+    credential: Option<axum::Extension<super::super::SocketCredential>>,
+    b: Result<Bytes, BytesRejection>,
+) -> ApiResult<Json<LanImageHosts>> {
+    launch_only(credential.as_deref())?;
+    let request: LanHostBody = parse(&body(b)?)?;
+    let key = lan_key_of(&request.host)
+        .ok_or_else(|| ApiProblem::invalid(playout_wording::media::LAN_HOST_INVALID))?;
+    write_lan_hosts(&s, |hosts| {
+        if crate::media::address::approved(hosts, &key) {
+            return false;
+        }
+        hosts.push(key);
+        true
+    })
+    .await
+}
+
+/// Remove an approved LAN image host (`host:port`, percent-encoded) on this machine: the same
+/// launch-token-only gate as approval (§5.3). Later fetches of that host are refused again;
+/// copies already saved stay in use and nothing on air changes. Removing a host that is not in
+/// the list answers the list unchanged.
+#[utoipa::path(delete, path = "/api/v1/media/lan-hosts/{host}", tag = "media",
+    params(("host" = String, Path, description = "The approved `host:port`, percent-encoded")),
+    responses((status = 200, body = LanImageHosts),
+        (status = 403, description = "not the launch token from this computer", body = ApiProblem),
+        (status = 409, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
+pub(super) async fn lan_hosts_remove(
+    State(s): State<Arc<ApiState>>,
+    credential: Option<axum::Extension<super::super::SocketCredential>>,
+    Path(host): Path<String>,
+) -> ApiResult<Json<LanImageHosts>> {
+    launch_only(credential.as_deref())?;
+    let key = lan_key_of(&host)
+        .ok_or_else(|| ApiProblem::invalid(playout_wording::media::LAN_HOST_INVALID))?;
+    write_lan_hosts(&s, |hosts| {
+        let before = hosts.len();
+        hosts.retain(|h| !h.eq_ignore_ascii_case(&key));
+        hosts.len() != before
+    })
+    .await
 }

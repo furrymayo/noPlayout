@@ -160,11 +160,17 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
     let item = added.body["insertedItems"][0].clone();
     let entry = wait_state(&h, &url, "saved").await;
     assert_eq!(entry["items"], json!([item]));
-    assert_eq!(entry["pin"]["mediaType"], "png");
-    assert_eq!(entry["pin"]["width"], 16);
-    assert!(entry["pin"].get("bytes").is_some() && entry["pin"].get("sha256").is_some());
+    assert_eq!(entry["copy"]["mediaType"], "png");
+    assert_eq!(entry["copy"]["width"], 16);
+    assert!(entry["copy"].get("bytes").is_some() && entry["copy"].get("sha256").is_none());
+    assert!(entry["copy"]["fetchedAt"].is_number());
     assert!(entry["checkedAt"].is_number());
-    assert!(entry.get("lastError").is_none());
+    assert!(entry["category"].is_null() && entry["previous"].is_null());
+    assert!(entry["approvalHost"].is_null());
+    assert_eq!(
+        (&entry["blanked"], &entry["changedAtOpen"], &entry["large"]),
+        (&json!(false), &json!(false), &json!(false))
+    );
     let list = h.get("/api/v1/rundown/media").await;
     assert_eq!(list.body["notSaved"], 0);
     // Health carries the count.
@@ -202,7 +208,7 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
         .await;
     assert_eq!(r.status, 404, "{r:?}");
     assert!(r.is_problem());
-    assert_eq!(r.title(), media_wording::LINK_NOT_IN_SHOW);
+    assert_eq!(r.title(), media_wording::ADDRESS_NOT_IN_SHOW);
     assert!(server.hits("/other.png").is_empty());
     let r = h
         .post("/api/v1/rundown/media/refresh", Some(json!({"url": 7})))
@@ -236,7 +242,7 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
         .await;
     for _ in 0..500 {
         let list = h.get("/api/v1/rundown/media").await;
-        if list.body["media"][0]["pin"]["width"] == 24 {
+        if list.body["media"][0]["copy"]["width"] == 24 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -248,8 +254,8 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
         )
         .await;
     assert_eq!(r.status, 200, "{r:?}");
-    assert_eq!(r.body["pin"]["width"], 16);
-    assert_eq!(r.body["pin"]["previous"]["width"], 24);
+    assert_eq!(r.body["copy"]["width"], 16);
+    assert!(r.body["previous"]["fetchedAt"].is_number());
     assert_eq!(r.body["state"], "saved");
 }
 
@@ -262,9 +268,12 @@ async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fe
     assert_eq!(added.status, 200, "{added:?}");
     // The LAN host is refused until approved (§5.1): the field is blanked, nothing fetched.
     let entry = wait_state(&h, &url, "refused").await;
-    assert_eq!(entry["lastError"], "lanNotApproved");
-    assert_eq!(server.total_hits(), 0);
     let key = format!("media.local:{}", server.addr.port());
+    assert_eq!(entry["category"], "lanNotApproved");
+    assert_eq!(entry["approvalHost"], key, "the host to approve, as typed");
+    assert_eq!(entry["blanked"], true);
+    assert!(entry["copy"].is_null());
+    assert_eq!(server.total_hits(), 0);
     // The plain (ungated) rig carries no credential: fail closed.
     let r = h
         .post("/api/v1/media/lan-hosts", Some(json!({"host": key})))
@@ -274,26 +283,7 @@ async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fe
     assert_eq!(r.title(), media_wording::APPROVE_ON_PLAYOUT_COMPUTER);
     // The real gated listener: the access token (a remote scope client) is refused with the
     // plain message; the launch token from loopback approves and the fetch follows.
-    let (mut gated, publisher) = crate::http::RebindableServer::with_token(
-        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
-    );
-    publisher.set_router(crate::http::router_with_settings(h.state.clone()));
-    let port = {
-        let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .unwrap();
-        l.local_addr().unwrap().port()
-    };
-    let lease = gated
-        .apply(server_config(
-            port,
-            crate::settings::Scope::Lan,
-            Some("user_token_000000"),
-        ))
-        .await
-        .unwrap();
-    gated.commit(lease);
-    let addr: std::net::SocketAddr = (Ipv4Addr::LOCALHOST, port).into();
+    let (mut gated, addr) = gated_listener(&h).await;
     let r = request(
         addr,
         "POST",
@@ -355,7 +345,8 @@ async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fe
     );
     // §5.4: the approval cleared `lanNotApproved` and the link was fetched.
     let entry = wait_state(&h, &url, "saved").await;
-    assert_eq!(entry["pin"]["width"], 16);
+    assert_eq!(entry["copy"]["width"], 16);
+    assert!(entry["approvalHost"].is_null() && entry["category"].is_null());
     assert_eq!(server.total_hits(), 1);
     gated.shutdown().await;
     // A data PATCH never approves anything: a second LAN host stays refused.
@@ -387,21 +378,268 @@ fn server_config(
     }
 }
 
+const LAUNCH: (&str, &str) = (crate::TOKEN_HEADER, "launch_token_111");
+const BEARER: (&str, &str) = ("authorization", "Bearer user_token_000000");
+
+/// The real gate in front of the rig's router: LAN scope with an access token, the launch token
+/// `launch_token_111` from loopback.
+async fn gated_listener(h: &HttpRig) -> (crate::http::RebindableServer, std::net::SocketAddr) {
+    let (mut gated, publisher) = crate::http::RebindableServer::with_token(
+        crate::token::LaunchToken::fixed(Some("launch_token_111".into())),
+    );
+    publisher.set_router(crate::http::router_with_settings(h.state.clone()));
+    let port = {
+        let l = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let lease = gated
+        .apply(server_config(
+            port,
+            crate::settings::Scope::Lan,
+            Some("user_token_000000"),
+        ))
+        .await
+        .unwrap();
+    gated.commit(lease);
+    (gated, (Ipv4Addr::LOCALHOST, port).into())
+}
+
+async fn put_settings(
+    addr: std::net::SocketAddr,
+    credential: Option<(&str, &str)>,
+    document: Value,
+    rev: u64,
+) -> Reply {
+    let if_match = format!("\"{rev}\"");
+    let mut headers = vec![("if-match", if_match.as_str())];
+    if let Some(c) = credential {
+        headers.push(c);
+    }
+    request(addr, "PUT", "/api/v1/settings", &headers, Some(document)).await
+}
+
+/// Round 2: removing an approval is launch-token-only too; later fetches of the host are
+/// refused again, saved copies stay in use and nothing on air changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn lan_host_removal_is_launch_only_and_refuses_later_fetches_but_keeps_copies() {
+    let (h, server, url) = media_http_rig("media.local", AddressClass::Lan).await;
+    server.image("/second.png", png(5, 5), "image/png");
+    let key = format!("media.local:{}", server.addr.port());
+    let added = h
+        .post("/api/v1/rundown/edits", Some(add_item_body(&url)))
+        .await;
+    let item = added.body["insertedItems"][0].as_str().unwrap().to_owned();
+    let (mut gated, addr) = gated_listener(&h).await;
+    let r = request(
+        addr,
+        "POST",
+        "/api/v1/media/lan-hosts",
+        &[LAUNCH],
+        Some(json!({"host": key})),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    wait_state(&h, &url, "saved").await;
+    h.rig
+        .handle
+        .take(crate::playout::Selector::Item {
+            item_id: item.parse().unwrap(),
+        })
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    let on_air = h.rig.page("1").instance_on(1).unwrap().data["logo"].clone();
+    assert!(on_air.as_str().unwrap().starts_with("/media/"), "{on_air}");
+    let encoded = key.replace(':', "%3A");
+    // A remote client (access token) cannot remove; neither can the ungated router.
+    let r = request(
+        addr,
+        "DELETE",
+        &format!("/api/v1/media/lan-hosts/{encoded}"),
+        &[BEARER],
+        None,
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.title()),
+        (403, media_wording::APPROVE_ON_PLAYOUT_COMPUTER),
+        "{r:?}"
+    );
+    let r = h
+        .req(
+            "DELETE",
+            &format!("/api/v1/media/lan-hosts/{encoded}"),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 403, "{r:?}");
+    assert_eq!(
+        h.settings.snapshot().document.media.lan_image_hosts,
+        vec![key.clone()]
+    );
+    // The launch token removes it (idempotent); the settings and the list agree.
+    let r = request(
+        addr,
+        "DELETE",
+        &format!("/api/v1/media/lan-hosts/{encoded}"),
+        &[LAUNCH],
+        None,
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["lanImageHosts"].clone()),
+        (200, json!([])),
+        "{r:?}"
+    );
+    let r = request(
+        addr,
+        "DELETE",
+        &format!("/api/v1/media/lan-hosts/{encoded}"),
+        &[LAUNCH],
+        None,
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["lanImageHosts"].clone()),
+        (200, json!([]))
+    );
+    assert!(
+        h.settings
+            .snapshot()
+            .document
+            .media
+            .lan_image_hosts
+            .is_empty()
+    );
+    let r = request(
+        addr,
+        "DELETE",
+        "/api/v1/media/lan-hosts/not%20a%20host",
+        &[LAUNCH],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 422, "{r:?}");
+    gated.shutdown().await;
+    // The saved copy stays in use: the list says so and air is untouched.
+    let entry = wait_state(&h, &url, "saved").await;
+    assert_eq!(entry["blanked"], false);
+    assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["logo"], on_air);
+    // A later fetch of that host is refused again, keeping the copy.
+    let hits = server.total_hits();
+    let r = h
+        .post("/api/v1/rundown/media/refresh", Some(json!({"url": url})))
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let entry = wait_state(&h, &url, "unreachableUsingCopy").await;
+    assert_eq!(entry["category"], "lanNotApproved");
+    assert_eq!(entry["approvalHost"], key);
+    assert_eq!(entry["blanked"], false);
+    assert_eq!(entry["copy"]["width"], 16);
+    assert_eq!(
+        server.total_hits(),
+        hits,
+        "nothing was fetched after the removal"
+    );
+    assert_eq!(h.rig.page("1").instance_on(1).unwrap().data["logo"], on_air);
+    // A new link on the same host has no copy: refused and blanked, never fetched.
+    let second = format!("http://media.local:{}/second.png", server.addr.port());
+    let r = h
+        .post("/api/v1/rundown/edits", Some(add_item_body(&second)))
+        .await;
+    assert_eq!(r.status, 200);
+    let entry = wait_state(&h, &second, "refused").await;
+    assert_eq!(
+        (entry["blanked"].clone(), entry["approvalHost"].clone()),
+        (json!(true), json!(key))
+    );
+    assert!(server.hits("/second.png").is_empty());
+}
+
+/// franky review finding: `PUT /api/v1/settings` is a user route, so a remote client must not
+/// be able to write `media.lanImageHosts` past the launch-token-only rule (ADR 0177 §5.3). The
+/// stored list is kept silently; the launch token may change it.
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_put_keeps_lan_hosts_unless_it_carries_the_launch_token() {
+    let (h, server, url) = media_http_rig("media.local", AddressClass::Lan).await;
+    let key = format!("media.local:{}", server.addr.port());
+    h.post("/api/v1/rundown/edits", Some(add_item_body(&url)))
+        .await;
+    wait_state(&h, &url, "refused").await;
+    let (mut gated, addr) = gated_listener(&h).await;
+    let snapshot = h.get("/api/v1/settings").await;
+    let mut rev = snapshot.body["rev"].as_u64().unwrap();
+    let mut document = snapshot.body["document"].clone();
+    document["media"]["lanImageHosts"] = json!([key]);
+    // The ungated router (no credential) and a remote access-token client: 200, nothing changes.
+    for credential in [None, Some(BEARER)] {
+        let r = match credential {
+            None => put_settings(h.addr(), None, document.clone(), rev).await,
+            Some(c) => put_settings(addr, Some(c), document.clone(), rev).await,
+        };
+        assert_eq!(r.status, 200, "{credential:?}: {r:?}");
+        rev = r.body["rev"].as_u64().unwrap_or(rev);
+        assert!(
+            h.settings
+                .snapshot()
+                .document
+                .media
+                .lan_image_hosts
+                .is_empty(),
+            "{credential:?} wrote the list"
+        );
+    }
+    // The host is still refused; nothing was fetched.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let entry = wait_state(&h, &url, "refused").await;
+    assert_eq!(entry["category"], "lanNotApproved");
+    assert_eq!(server.total_hits(), 0);
+    // A document from a client that omits `media` keeps the stored list too (any credential).
+    let mut without = h.get("/api/v1/settings").await.body["document"].clone();
+    without.as_object_mut().unwrap().remove("media");
+    let r = put_settings(addr, Some(LAUNCH), without, rev).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    rev = r.body["rev"].as_u64().unwrap();
+    // The launch token may change the list; the approval then fetches the link (§5.4).
+    let r = put_settings(addr, Some(LAUNCH), document.clone(), rev).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(
+        h.settings.snapshot().document.media.lan_image_hosts,
+        vec![key.clone()]
+    );
+    // The engine binary forwards settings revisions to the actor; the rig has no such loop, so
+    // hand the list over as the binary would.
+    h.rig.handle.set_lan_image_hosts(vec![key.clone()]).await;
+    let entry = wait_state(&h, &url, "saved").await;
+    assert_eq!(entry["copy"]["width"], 16);
+    // A remote client can still read the list (acceptable: host names, not secrets).
+    let r = request(addr, "GET", "/api/v1/settings", &[BEARER], None).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body["document"]["media"]["lanImageHosts"], json!([key]));
+    // And a remote PUT that would clear it keeps it.
+    let mut clear = r.body["document"].clone();
+    clear["media"]["lanImageHosts"] = json!([]);
+    clear["server"]["accessToken"] = json!({"set": true});
+    let r = put_settings(addr, Some(BEARER), clear, r.body["rev"].as_u64().unwrap()).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(
+        h.settings.snapshot().document.media.lan_image_hosts,
+        vec![key]
+    );
+    gated.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_media_section_is_additive_and_validated() {
     let h = HttpRig::start().await;
+    let (mut gated, addr) = gated_listener(&h).await;
     let snapshot = h.get("/api/v1/settings").await;
     let rev = snapshot.body["rev"].as_u64().unwrap();
     let mut without = snapshot.body["document"].clone();
     without.as_object_mut().unwrap().remove("media");
-    let r = request(
-        h.addr(),
-        "PUT",
-        "/api/v1/settings",
-        &[("if-match", &format!("\"{rev}\""))],
-        Some(without),
-    )
-    .await;
+    let r = put_settings(addr, Some(LAUNCH), without, rev).await;
     assert_eq!(
         r.status, 200,
         "an older document without `media` applies: {r:?}"
@@ -409,14 +647,7 @@ async fn settings_media_section_is_additive_and_validated() {
     let rev = r.body["rev"].as_u64().unwrap();
     let mut bad = h.get("/api/v1/settings").await.body["document"].clone();
     bad["media"]["lanImageHosts"] = json!(["Media.Local:80", "bad host", "media.local:80"]);
-    let r = request(
-        h.addr(),
-        "PUT",
-        "/api/v1/settings",
-        &[("if-match", &format!("\"{rev}\""))],
-        Some(bad),
-    )
-    .await;
+    let r = put_settings(addr, Some(LAUNCH), bad, rev).await;
     assert_eq!(r.status, 422, "{r:?}");
     let paths: Vec<&str> = r.body["errors"]
         .as_array()
@@ -435,19 +666,13 @@ async fn settings_media_section_is_additive_and_validated() {
     );
     let mut good = h.get("/api/v1/settings").await.body["document"].clone();
     good["media"]["lanImageHosts"] = json!(["media.local:80", "[fd00::1]:8080"]);
-    let r = request(
-        h.addr(),
-        "PUT",
-        "/api/v1/settings",
-        &[("if-match", &format!("\"{rev}\""))],
-        Some(good),
-    )
-    .await;
+    let r = put_settings(addr, Some(LAUNCH), good, rev).await;
     assert_eq!(r.status, 200, "{r:?}");
     assert_eq!(
         h.settings.snapshot().document.media.lan_image_hosts,
         vec!["media.local:80".to_owned(), "[fd00::1]:8080".to_owned()]
     );
+    gated.shutdown().await;
 }
 
 /// Wire fixtures (`openapi_wire_fixtures_match_real_handlers`): a refused-by-name link gives
@@ -504,6 +729,14 @@ pub(super) async fn samples() -> Vec<(&'static str, &'static str, Value)> {
             "POST",
             "/api/v1/media/lan-hosts",
             Some(json!({"host": "media.local:80"})),
+            403,
+        ),
+        (
+            "lanHostRemove403",
+            "ApiProblem",
+            "DELETE",
+            "/api/v1/media/lan-hosts/media.local%3A80",
+            None,
             403,
         ),
     ] {

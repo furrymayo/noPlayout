@@ -288,16 +288,33 @@ export type MediaErrorCategory =
   | 'tls'
   | 'httpStatus';
 
-/** One linked URL of `GET /api/v1/rundown/media`. */
+/** The saved copy air uses (the pin without its hash). */
+export interface MediaCopy {
+  mediaType: MediaType;
+  bytes: number;
+  width: number;
+  height: number;
+  fetchedAt: UtcMs;
+}
+
+/** One web image of `GET /api/v1/rundown/media`; every optional value is present as `null`. */
 export interface MediaEntry {
   url: string;
   state: MediaState;
-  lastError?: MediaErrorCategory;
-  pin?: MediaPin;
-  checkedAt?: UtcMs;
+  /** The latest attempt's error category, or the literal refusal. */
+  category: MediaErrorCategory | null;
+  copy: MediaCopy | null;
+  checkedAt: UtcMs | null;
+  previous: { fetchedAt: UtcMs } | null;
+  /** For `lanNotApproved`: the `host:port` to approve, as typed. */
+  approvalHost: string | null;
+  /** What delivery does right now: the field is sent as `""`. */
+  blanked: boolean;
+  /** The show-open pass replaced the copy with different bytes; cleared by an explicit save. */
+  changedAtOpen: boolean;
+  /** The copy is above 2048 × 2048. */
+  large: boolean;
   items: ItemId[];
-  /** `largeImage`, `changedSinceSaved`. */
-  notes: string[];
 }
 
 export interface MediaList {
@@ -309,7 +326,7 @@ export interface MediaRefreshOutcome {
   queued: string[];
 }
 
-/** `POST /api/v1/media/lan-hosts` answer: the approved `host:port` list. */
+/** `POST /api/v1/media/lan-hosts` and `DELETE /api/v1/media/lan-hosts/{host}` answer. */
 export interface LanImageHosts {
   lanImageHosts: string[];
 }

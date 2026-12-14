@@ -55,9 +55,9 @@ Choose option 4. The rules below are numbered so code, tests and review can cite
 
 3.1 `effective_data` gains a media view argument. For each image field whose typed value is a link:
 - **pinned and the file verified present** → the value becomes the root-relative path `/media/<sha256>.<ext>`. It resolves against the graphic's module URL or the host page to the engine origin that served the page, so no port or host is baked in and web outputs (M3) get the same value;
-- **refused** (rule 5.4) → the value becomes the empty string, with a red warning;
-- **otherwise** (no pin yet, fetch running or failed with no copy) → the URL passes through unchanged (today's behaviour), with the amber "not saved for offline" warning.
-Media warnings are a separate list from link warnings; they don't make the field "refused" in the ADR 0174 sense.
+- **blanked** (rule 5.4: a refused address, or bytes the fetcher rejected with no saved copy) → the value becomes the empty string, with a red warning. Bytes the fetcher just rejected must not reach CEF either: a pixel bomb is an air risk on the 8 GB M2;
+- **otherwise** (no attempt yet, a fetch running, or the latest attempt ended `unreachable`, `timeout`, `tls` or `httpStatus` with no copy) → the URL passes through unchanged (today's behaviour), with the amber "not saved for offline" warning.
+With a saved copy, every failure keeps the copy. Media warnings are a separate list from link warnings; they don't make the field "refused" in the ADR 0174 sense.
 
 3.2 Linked fields (ADR 0174) resolve first; a linked value that is itself a link is then substituted the same way.
 
@@ -99,9 +99,9 @@ Media warnings are a separate list from link warnings; they don't make the field
 
 5.2 Approving a host only lets the resolver return private-range addresses for that exact `host:port`. Loopback, link-local, multicast and the other always-refused classes stay refused even for an approved host.
 
-5.3 Approving is a settings write through a dedicated route that accepts **only the launch token** (the app on this machine; `SocketCredential::Launch`). Remote scope-token clients get 403 with a plain message telling the operator to approve it on the playout computer. A data PATCH never approves anything.
+5.3 Approving is a settings write through a dedicated route that accepts **only the launch token** (the app on this machine; `SocketCredential::Launch`). Remote scope-token clients get 403 with a plain message telling the operator to approve it on the playout computer. A data PATCH never approves anything, and neither does `PUT /api/v1/settings` from anything but the launch token: that route keeps the stored `media.lanImageHosts` silently for any other credential, so a LAN Settings page round-trips without harm. Removing an approval is a route with the same gate; once a host is removed, later fetches of it are refused again, while copies already saved stay in use and nothing on air changes.
 
-5.4 Refused at delivery (3.1) means: the URL's host is a literal always-refused address or `localhost`, or a literal unapproved LAN address, or the URL's latest fetch attempt on this machine ended in `blockedAddress` or `lanNotApproved`. Approving the host clears `lanNotApproved` and fetches it.
+5.4 Blanked at delivery (3.1) means, when there is **no saved copy**: the URL's host is a literal always-refused address or `localhost`, or a literal unapproved LAN address, or the URL's latest fetch attempt on this machine ended in `blockedAddress`, `lanNotApproved`, `notAnImage`, `tooLarge` or `unsafeSvg`. `unreachable`, `timeout`, `tls` and `httpStatus` pass the URL through with the amber warning. Approving the host clears `lanNotApproved` and fetches it.
 
 ### 6. When the engine fetches
 
@@ -120,9 +120,9 @@ Media warnings are a separate list from link warnings; they don't make the field
 ### 8. API
 
 - `PATCH /api/v1/rundown/items/{itemId}/data` and the edits route behave exactly as the UI (rule 6.1); the existing origin/token gate is unchanged.
-- `GET /api/v1/rundown/media` lists each linked URL with `state` (`saved`, `fetching`, `notSaved`, `unreachableUsingCopy`, `refused`), the last error category, the pin (no bytes) and `checkedAt`.
+- `GET /api/v1/rundown/media` lists each linked URL with `state` (`saved`, `fetching`, `notSaved`, `unreachableUsingCopy`, `refused`), `category` (the latest attempt's, 4.7), `copy` (`{mediaType, bytes, width, height, fetchedAt}` or null: the saved copy air uses), `checkedAt`, `previous` (`{fetchedAt}` or null), `approvalHost` (the `host:port` to approve when the category is `lanNotApproved`: the typed URL's host, or the refused redirect hop's host; as typed, never a resolved address), `blanked` (what delivery does right now) and `changedAtOpen` (the show-open pass replaced the copy with different bytes, 6.2 a/c; engine memory only, never saved, cleared by the next explicit show save or by "Use previous image").
 - `POST /api/v1/rundown/media/refresh` with `{ "url"?: string }` (absent = all links in the show); `POST /api/v1/rundown/media/use-previous` with `{ "url": string }`. User routes, existing gate. They never take a URL that isn't already in the show (4.8).
-- The LAN approval route of rule 5.3.
+- The LAN approval route of rule 5.3 and its removal counterpart, both launch-token-only.
 - Health adds the count of linked images not saved for offline. On-air Health appends media warnings after link warnings, as ADR 0174 does.
 All in the OpenAPI document with fixtures, as the other routes.
 
@@ -167,6 +167,8 @@ Details the rules leave open, settled in code; none of the numbered rules change
 - **Header dimensions (4.5)** are read by a small in-crate reader (PNG, JPEG, GIF, WebP VP8/VP8L/
   VP8X, AVIF `ispe`) rather than a dimension crate, to add no dependency; an SVG without `width`
   / `height` or `viewBox` is recorded as 0 × 0 and the pixel cap does not apply to it.
+- **Blanked set (3.1, 5.4; round 2).** Blanking without a copy covers rejected bytes as well as refused addresses; the two blank reasons differ only in their warning words, both red. `state` keeps the ADR's five values: a rejected-bytes link with no copy is `notSaved` with `blanked: true`, an address refusal is `refused`.
+- **`changedAtOpen` (8; round 2)** is cleared by `POST /api/v1/shows/save` (an explicit save) and by "Use previous image", not by the autosave debounce, which would clear it a second after the open pass set it.
 - **Redirect categories (4.4, 4.7).** An https → http downgrade is `blockedAddress`; a sixth
   redirect, a redirect without `Location` or to a non-http(s) scheme is `httpStatus`. A mixed
   answer whose remaining addresses are all unapproved LAN ones is `lanNotApproved`, so the
@@ -184,8 +186,13 @@ Details the rules leave open, settled in code; none of the numbered rules change
 - **Pin cap (2.4).** `show::limits::MAX_MEDIA_PINS = 512` is refused at load and by
   `store_media_pins`; a 513th fetch result is dropped with a log line and the link stays "not
   saved".
-- **Settings shape (5.1).** `media.lanImageHosts` is an additive settings section: a document
+- **Settings shape (5.1, 5.3).** `media.lanImageHosts` is an additive settings section: a document
   without it applies; entries are stored lower-cased `host:port` (IPv6 literals in brackets), at
-  most 64, no duplicates. The approval route accepts `host:port` or a link and derives the key.
+  most 64, no duplicates. The approval and removal routes accept `host:port` or a link and derive
+  the key. `PUT /api/v1/settings` keeps the stored list unless the request carries the launch
+  token; a document that omits `media.lanImageHosts` keeps it for any credential, so the only way
+  to clear approvals is an explicit empty list from the launch token. `replace-newer` and
+  `reapply` take no document from the client. A remote client can read the list through
+  `GET /api/v1/settings` (host names, not secrets).
 - **Not here (9):** the web UI (waits on Usopp's wording, card t_47902514), the renderer egress
   policy, garbage collection of the store, "Choose file…", export bundles.

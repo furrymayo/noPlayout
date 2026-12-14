@@ -132,12 +132,14 @@ async fn cue_uses_the_url_before_the_pin_and_take_uses_the_copy_after_it() {
     );
     assert_eq!(m.entry().await.unwrap().state, MediaState::Fetching);
     let saved = m.wait_state(MediaState::Saved).await;
-    let pin = saved.pin.clone().expect("a pin");
-    assert_eq!(pin.sha256, sha256_hex(&png(32, 32)));
+    let copy = saved.copy.clone().expect("a copy");
     assert_eq!(
-        (pin.media_type, pin.width, pin.height, pin.bytes),
+        (copy.media_type, copy.width, copy.height, copy.bytes),
         (MediaType::Png, 32, 32, png(32, 32).len() as u64)
     );
+    assert!(!saved.blanked && saved.category.is_none() && saved.previous.is_none());
+    let pin = m.rig.handle.document().await.unwrap().media_pins[&m.url].clone();
+    assert_eq!(pin.sha256, sha256_hex(&png(32, 32)));
     assert_eq!(pin.etag.as_deref(), Some("\"v1\""));
     assert_eq!(saved.items, vec![id]);
     assert_eq!(m.server.hits("/logo.png").len(), 1);
@@ -227,7 +229,7 @@ async fn an_on_air_instance_never_swaps_and_the_next_take_uses_the_new_copy() {
         if m.entry()
             .await
             .unwrap()
-            .pin
+            .copy
             .as_ref()
             .is_some_and(|p| p.width == 64)
         {
@@ -235,11 +237,11 @@ async fn an_on_air_instance_never_swaps_and_the_next_take_uses_the_new_copy() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let pin = m.entry().await.unwrap().pin.unwrap();
-    assert_eq!(
-        (pin.width, pin.previous.as_ref().map(|p| p.width)),
-        (64, Some(32))
-    );
+    let entry = m.entry().await.unwrap();
+    assert_eq!(entry.copy.as_ref().unwrap().width, 64);
+    assert!(entry.previous.is_some(), "the replaced copy is remembered");
+    let pin = m.rig.handle.document().await.unwrap().media_pins[&m.url].clone();
+    assert_eq!(pin.previous.as_ref().map(|p| p.width), Some(32));
     let second = MediaRig::media_path(&png(64, 64));
     // (a) A live typed edit to another field: only that key is sent.
     let before = m.rig.page("1").methods().len();
@@ -372,11 +374,10 @@ async fn an_on_air_instance_never_swaps_and_the_next_take_uses_the_new_copy() {
     );
     // "Use previous image" swaps; the next TAKE goes back to the first copy (§2.3).
     let entry = m.rig.handle.media_use_previous(&m.url).await.unwrap();
-    assert_eq!(entry.pin.as_ref().unwrap().width, 32);
-    assert_eq!(
-        entry.pin.as_ref().unwrap().previous.as_ref().unwrap().width,
-        64
-    );
+    assert_eq!(entry.copy.as_ref().unwrap().width, 32);
+    assert!(entry.previous.is_some());
+    let pin = m.rig.handle.document().await.unwrap().media_pins[&m.url].clone();
+    assert_eq!(pin.previous.as_ref().map(|p| p.width), Some(64));
     assert_eq!(
         page.instance_on(1).unwrap().data["logo"],
         second,
@@ -400,7 +401,7 @@ async fn an_on_air_instance_never_swaps_and_the_next_take_uses_the_new_copy() {
             .media_use_previous(&m.url)
             .await
             .unwrap()
-            .pin
+            .copy
             .unwrap()
             .width,
         64
@@ -536,10 +537,15 @@ async fn recovery_replay_uses_the_copy_with_the_network_off() {
         .unwrap();
     assert_eq!(entry.state, MediaState::UnreachableUsingCopy);
     assert_eq!(
-        entry.last_error,
+        entry.category,
         Some(crate::media::ErrorCategory::Unreachable)
     );
-    assert_eq!(entry.pin.unwrap().sha256, sha256_hex(&png(32, 32)));
+    assert!(!entry.blanked, "a failure with a saved copy never blanks");
+    assert_eq!(entry.copy.unwrap().width, 32);
+    assert_eq!(
+        rig.handle.document().await.unwrap().media_pins[&url].sha256,
+        sha256_hex(&png(32, 32))
+    );
     // A fresh TAKE still delivers the copy.
     let id = rig.handle.document().await.unwrap().items[0].id;
     rig.handle
@@ -745,7 +751,7 @@ async fn a_moved_show_refetches_missing_files_at_open_and_changed_bytes_warn() {
     for _ in 0..1000 {
         let list = rig.handle.media_list().await.unwrap();
         if let Some(entry) = list.media.iter().find(|e| e.url == m.url)
-            && entry.pin.as_ref().is_some_and(|p| p.width == 48)
+            && entry.copy.as_ref().is_some_and(|p| p.width == 48)
         {
             events = Some(entry.clone());
             break;
@@ -754,17 +760,29 @@ async fn a_moved_show_refetches_missing_files_at_open_and_changed_bytes_warn() {
     }
     let entry = events.expect("the missing file was fetched again");
     assert_eq!(entry.state, MediaState::Saved);
-    let pin = entry.pin.unwrap();
+    let pin = rig.handle.document().await.unwrap().media_pins[&m.url].clone();
     assert_eq!(pin.sha256, sha256_hex(&png(48, 48)));
     assert_eq!(
         pin.previous.as_ref().map(|p| p.sha256.as_str()),
         Some(sha256_hex(&png(32, 32)).as_str())
     );
-    assert!(
-        entry.notes.iter().any(|n| n == "changedSinceSaved"),
-        "{:?}",
-        entry.notes
+    assert!(entry.changed_at_open, "§6.2a: different bytes at open");
+    assert_eq!(
+        entry.previous.map(|p| p.fetched_at),
+        pin.previous.as_ref().map(|p| p.fetched_at)
     );
+    // The flag is engine memory: an explicit save acknowledges it; autosave never does.
+    rig.handle.save_now().await.unwrap();
+    let entry = rig
+        .handle
+        .media_list()
+        .await
+        .unwrap()
+        .media
+        .into_iter()
+        .find(|e| e.url == m.url)
+        .unwrap();
+    assert!(!entry.changed_at_open);
     assert!(
         moved
             .join("media")
@@ -903,4 +921,314 @@ async fn show_open_verifies_pins_revalidates_quietly_and_reports_the_preflight()
     assert_eq!(list.not_saved, 1);
     assert_eq!(rig.health.snapshot().playout.unwrap().media_not_saved, 1);
     let _ = id;
+}
+
+async fn wait_category(m: &MediaRig, url: &str) -> MediaEntry {
+    for _ in 0..1000 {
+        let entry = m
+            .rig
+            .handle
+            .media_list()
+            .await
+            .unwrap()
+            .media
+            .into_iter()
+            .find(|e| e.url == url);
+        if let Some(entry) = entry
+            && entry.category.is_some()
+        {
+            return entry;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{url} never reported a category");
+}
+
+/// ADR 0177 §3.1 / §5.4 (round 2): bytes the fetcher rejected never reach CEF. Without a saved
+/// copy the field is blanked (red); with one, every failure keeps the copy.
+#[tokio::test(flavor = "multi_thread")]
+async fn rejected_bytes_blank_without_a_copy_and_keep_the_copy_with_one() {
+    let m = MediaRig::start(None).await;
+    m.server.image(
+        "/page.png",
+        b"<html><body>not an image</body></html>".to_vec(),
+        "image/png",
+    );
+    m.server.image("/bomb.png", png(65535, 65535), "image/png");
+    m.server.image(
+        "/bad.svg",
+        crate::media::sniff::fixtures::svg(10, 10, "<script>1</script>"),
+        "image/svg+xml",
+    );
+    m.server.image("/gone.png", png(4, 4), "image/png");
+    m.server.route("/gone.png", |_| {
+        axum::response::Response::builder()
+            .status(404)
+            .body(axum::body::Body::empty())
+            .unwrap()
+    });
+    let base = format!("http://img.test:{}", m.server.addr.port());
+    let mut items = vec![];
+    for (layer, path) in [
+        (1, "/page.png"),
+        (2, "/bomb.png"),
+        (3, "/bad.svg"),
+        (4, "/gone.png"),
+    ] {
+        let url = format!("{base}{path}");
+        let id = m
+            .rig
+            .add(
+                "Logo",
+                &hash('m'),
+                "1",
+                layer,
+                json!({"logo": url, "text": "a"}),
+            )
+            .await;
+        items.push((id, url, path));
+    }
+    use crate::media::ErrorCategory::*;
+    for (id, url, path) in &items {
+        let entry = wait_category(&m, url).await;
+        let expected = match *path {
+            "/page.png" => NotAnImage,
+            "/bomb.png" => TooLarge,
+            "/bad.svg" => UnsafeSvg,
+            _ => HttpStatus,
+        };
+        assert_eq!(entry.category, Some(expected), "{path}");
+        assert_eq!(
+            entry.blanked,
+            expected != HttpStatus,
+            "{path}: blanked only for rejected bytes"
+        );
+        assert_eq!(entry.state, MediaState::NotSaved, "{path}");
+        assert!(entry.copy.is_none());
+        m.rig
+            .handle
+            .take(Selector::Item { item_id: *id })
+            .await
+            .unwrap();
+        m.rig.settle().await;
+        let layer = m
+            .rig
+            .handle
+            .document()
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .find(|i| i.id == *id)
+            .unwrap()
+            .target
+            .layer;
+        let sent = m.page_logo(layer);
+        if expected == HttpStatus {
+            assert_eq!(sent, *url, "an HTTP error passes the URL through (amber)");
+        } else {
+            assert_eq!(sent, "", "{path}: rejected bytes are blanked");
+        }
+    }
+    let health = m.rig.health.snapshot().playout.unwrap();
+    let rejected = wording::fill(wording::media::REJECTED, &[("label", "Team logo")]);
+    let not_saved = wording::fill(wording::media::NOT_SAVED, &[("label", "Team logo")]);
+    let warnings: Vec<String> = health
+        .instances
+        .iter()
+        .filter_map(|i| i.warning.clone())
+        .collect();
+    assert_eq!(
+        warnings.iter().filter(|w| **w == rejected).count(),
+        3,
+        "{warnings:?}"
+    );
+    assert_eq!(
+        warnings.iter().filter(|w| **w == not_saved).count(),
+        1,
+        "{warnings:?}"
+    );
+    assert!(warnings.iter().all(|w| !w.contains("img.test")));
+    // With a saved copy, every failure keeps the copy: delivery and the list agree.
+    let good = m.add_logo().await;
+    m.wait_state(MediaState::Saved).await;
+    m.server.image(
+        "/logo.png",
+        b"<html>now a page</html>".to_vec(),
+        "image/png",
+    );
+    m.rig
+        .handle
+        .media_refresh(Some(m.url.clone()))
+        .await
+        .unwrap();
+    let entry = wait_category(&m, &m.url).await;
+    assert_eq!(entry.category, Some(NotAnImage));
+    assert_eq!(entry.state, MediaState::UnreachableUsingCopy);
+    assert!(!entry.blanked && entry.copy.is_some());
+    m.rig
+        .handle
+        .take(Selector::Item { item_id: good })
+        .await
+        .unwrap();
+    m.rig.settle().await;
+    assert_eq!(m.page_logo(1), MediaRig::media_path(&png(32, 32)));
+}
+
+/// ADR 0177 §4.6: at most 4 fetches in flight, 2 per host, measured at a server that holds its
+/// responses until released. Three hosts, so the total cap shows beside the per-host cap.
+#[tokio::test(flavor = "multi_thread")]
+async fn fetches_are_capped_at_four_in_flight_and_two_per_host() {
+    let m = MediaRig::start(None).await;
+    m.lookup.set("cdn.test", vec![vec![LO]]);
+    m.lookup.set("pic.test", vec![vec![LO]]);
+    let port = m.server.addr.port();
+    let mut releases = Vec::new();
+    let mut urls = vec![];
+    for (host, prefix, count) in [
+        ("img.test", "a", 4),
+        ("cdn.test", "b", 3),
+        ("pic.test", "c", 3),
+    ] {
+        for i in 1..=count {
+            releases.push(
+                m.server
+                    .held_image(&format!("/{prefix}/{i}.png"), png(i, i)),
+            );
+            urls.push(format!("http://{host}:{port}/{prefix}/{i}.png"));
+        }
+    }
+    for (layer, url) in urls.iter().enumerate() {
+        m.rig
+            .add(
+                "Logo",
+                &hash('m'),
+                "1",
+                layer as u32 + 1,
+                json!({"logo": url}),
+            )
+            .await;
+    }
+    // The debounce elapses, the scheduler starts what the caps allow and no more: two for the
+    // first host, two for the second, none for the third (four in flight).
+    tokio::time::sleep(MEDIA_FETCH_DEBOUNCE + Duration::from_millis(600)).await;
+    assert_eq!(m.server.hits_under("/a/"), 2, "two per host");
+    assert_eq!(m.server.hits_under("/b/"), 2, "two per host");
+    assert_eq!(
+        m.server.hits_under("/c/"),
+        0,
+        "the total cap holds the third host back"
+    );
+    assert_eq!(m.server.total_hits(), 4, "four in flight");
+    // Releasing one on the first host frees one slot overall and one on that host: exactly one
+    // more fetch starts.
+    releases[0].release();
+    for _ in 0..300 {
+        if m.server.total_hits() == 5 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(m.server.total_hits(), 5, "one slot, one fetch");
+    assert!(m.server.hits_under("/a/") <= 3 && m.server.hits_under("/b/") <= 2);
+    for release in &releases {
+        release.release();
+    }
+    for _ in 0..1000 {
+        let list = m.rig.handle.media_list().await.unwrap();
+        if list.media.len() == urls.len() && list.media.iter().all(|e| e.state == MediaState::Saved)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let list = m.rig.handle.media_list().await.unwrap();
+    assert!(
+        list.media.iter().all(|e| e.state == MediaState::Saved),
+        "{list:?}"
+    );
+    assert_eq!(m.server.total_hits(), urls.len(), "each link fetched once");
+}
+
+/// §6.2c at open: a revalidation that answers 200 with different bytes replaces the copy
+/// (under the no-swap rule) and marks `changedAtOpen`; "Use previous image" clears it.
+#[tokio::test(flavor = "multi_thread")]
+async fn revalidation_with_changed_bytes_marks_changed_at_open_until_use_previous() {
+    let dir = temp_dir("media-revalidate");
+    let m = MediaRig::start(Some(dir.clone())).await;
+    let id = m.add_logo().await;
+    m.wait_state(MediaState::Saved).await;
+    m.rig.handle.save_now().await.unwrap();
+    for _ in 0..500 {
+        if m.rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    m.rig.handle.shutdown().await;
+    let MediaRig {
+        rig,
+        server,
+        lookup,
+        url,
+    } = m;
+    std::mem::forget(rig);
+    // The image changed on the website: the conditional request gets a 200 with new bytes.
+    server.image("/logo.png", png(40, 40), "image/png");
+    let fetcher = Arc::new(Fetcher::for_test(
+        lookup,
+        Some(TestAddress {
+            addr: server.addr,
+            class: AddressClass::Public,
+        }),
+    ));
+    let rig = Rig::start(RigOptions {
+        graphics: Some(media_graphics()),
+        fetcher: Some(fetcher),
+        dir: Some(dir),
+        ..RigOptions::default()
+    })
+    .await;
+    let entry = loop {
+        let entry = rig
+            .handle
+            .media_list()
+            .await
+            .unwrap()
+            .media
+            .into_iter()
+            .find(|e| e.url == url)
+            .unwrap();
+        if entry.copy.as_ref().is_some_and(|c| c.width == 40) {
+            break entry;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert!(
+        entry.changed_at_open,
+        "§6.2c: a 200 with different bytes at open"
+    );
+    assert!(entry.previous.is_some());
+    assert!(
+        server
+            .hits("/logo.png")
+            .last()
+            .unwrap()
+            .get("if-none-match")
+            .is_some(),
+        "the revalidation was conditional"
+    );
+    let entry = rig.handle.media_use_previous(&url).await.unwrap();
+    assert_eq!(entry.copy.as_ref().unwrap().width, 32);
+    assert!(!entry.changed_at_open, "use-previous clears the note");
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    assert_eq!(
+        rig.page("1").instance_on(1).unwrap().data["logo"],
+        MediaRig::media_path(&png(32, 32))
+    );
 }

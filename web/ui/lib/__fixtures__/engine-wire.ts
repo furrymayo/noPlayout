@@ -1870,10 +1870,17 @@ export const linkNonScalar422 = {
 export const mediaList = {
   "media": [
     {
+      "approvalHost": null,
+      "blanked": true,
+      "category": "blockedAddress",
+      "changedAtOpen": false,
+      "checkedAt": null,
+      "copy": null,
       "items": [
         "00000000-0000-7000-8000-000000000011"
       ],
-      "notes": [],
+      "large": false,
+      "previous": null,
       "state": "refused",
       "url": "http://localhost/logo.png"
     }
@@ -1888,7 +1895,7 @@ export const mediaRefresh = {
 export const mediaRefresh404 = {
   "kind": "notFound",
   "status": 404,
-  "title": "That link isn't in this show.",
+  "title": "That web address isn't in this show.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 
@@ -1901,6 +1908,12 @@ export const mediaUsePrevious409 = {
 
 export const lanHosts403 = {
   "status": 403,
-  "title": "Approve this network address on the playout computer.",
+  "title": "Allow this local-network device on the playout computer.",
+  "type": "about:blank"
+} satisfies Wire.ApiProblem;
+
+export const lanHostRemove403 = {
+  "status": 403,
+  "title": "Allow this local-network device on the playout computer.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;

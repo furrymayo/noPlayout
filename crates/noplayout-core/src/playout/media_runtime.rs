@@ -6,8 +6,8 @@ use super::*;
 use crate::media::address::{self, AddressClass};
 use crate::media::fetch::{FetchError, FetchRequest, Fetcher, Outcome, Validators};
 use crate::media::store::{MediaStore, route_path};
-use crate::media::{ErrorCategory, LARGE_SIDE, MAX_IN_FLIGHT, MAX_IN_FLIGHT_PER_HOST};
-use crate::playout::effective::{MediaResolution, MediaView, NoMedia};
+use crate::media::{ErrorCategory, LARGE_SIDE, MAX_IN_FLIGHT, MAX_IN_FLIGHT_PER_HOST, loggable};
+use crate::playout::effective::{BlankReason, MediaResolution, MediaView, NoMedia};
 use crate::show::MediaPin;
 use serde::{Deserialize, Serialize};
 
@@ -58,29 +58,77 @@ pub enum MediaState {
     Refused,
 }
 
+/// The saved copy on this computer (the pin without its hash).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaCopy {
+    pub media_type: crate::media::MediaType,
+    pub bytes: u64,
+    pub width: u32,
+    pub height: u32,
+    /// UTC ms of the fetch that produced the copy.
+    pub fetched_at: i64,
+}
+
+impl From<&MediaPin> for MediaCopy {
+    fn from(pin: &MediaPin) -> Self {
+        Self {
+            media_type: pin.media_type,
+            bytes: pin.bytes,
+            width: pin.width,
+            height: pin.height,
+            fetched_at: pin.fetched_at,
+        }
+    }
+}
+
+/// The copy "Use previous image" would bring back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaPrevious {
+    pub fetched_at: i64,
+}
+
+/// One web image of the open show (§8). Every optional field is present (`null` when absent)
+/// so the UI composes reason × consequence from a stable shape; nothing here is a resolved
+/// address or a response body (§4.7).
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaEntry {
     pub url: String,
     pub state: MediaState,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<ErrorCategory>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pin: Option<MediaPin>,
+    /// The latest attempt's error category this session, or the literal refusal.
+    #[schema(required = true, nullable = true)]
+    pub category: Option<ErrorCategory>,
+    /// The saved copy air uses, verified present on this computer.
+    #[schema(required = true, nullable = true)]
+    pub copy: Option<MediaCopy>,
     /// UTC ms of the last successful check (a 304 or a fetch) this session; not saved.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = true, nullable = true)]
     pub checked_at: Option<i64>,
+    /// The copy this one replaced, when there is one.
+    #[schema(required = true, nullable = true)]
+    pub previous: Option<MediaPrevious>,
+    /// For `lanNotApproved`: the `host:port` to approve, as typed in the URL or in the refused
+    /// redirect hop; never a resolved address.
+    #[schema(required = true, nullable = true)]
+    pub approval_host: Option<String>,
+    /// What delivery does right now: `true` when the field is sent as `""` (§3.1, §5.4).
+    pub blanked: bool,
+    /// The show-open pass replaced the copy with different bytes (§6.2 a/c); engine memory,
+    /// cleared by the next explicit show save or by "Use previous image".
+    pub changed_at_open: bool,
+    /// The copy is above 2048 × 2048 (§4.5).
+    pub large: bool,
     /// Items whose image fields use the link.
     pub items: Vec<Uuid>,
-    /// Soft notes: `largeImage`, `changedSinceSaved`.
-    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaList {
     pub media: Vec<MediaEntry>,
-    /// Linked images not saved for offline (the Health count).
+    /// Web images not saved for offline (the Health count).
     pub not_saved: usize,
 }
 
@@ -103,6 +151,14 @@ struct InFlight {
     task: tokio::task::JoinHandle<()>,
 }
 
+/// The latest failed attempt on a link this session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FailedAttempt {
+    category: ErrorCategory,
+    /// For `lanNotApproved`: the `host:port` of the refused hop, as typed.
+    approval_host: Option<String>,
+}
+
 pub(super) struct Runtime {
     store: MediaStore,
     fetcher: Arc<Fetcher>,
@@ -110,11 +166,12 @@ pub(super) struct Runtime {
     /// Hashes verified present this session (hashed at open or written by us).
     verified: BTreeSet<String>,
     /// The last failed attempt per link this session (not retried automatically, §6.1).
-    failed: BTreeMap<String, ErrorCategory>,
+    failed: BTreeMap<String, FailedAttempt>,
     /// Last successful check this session (not saved: it would dirty the show on every open).
     checked_at: BTreeMap<String, i64>,
-    /// Soft notes per link: large image, changed since saved.
-    notes: BTreeMap<String, BTreeSet<&'static str>>,
+    /// Links whose copy the show-open pass replaced with different bytes (§6.2 a/c); engine
+    /// memory only, cleared by an explicit save or by "Use previous image".
+    changed_at_open: BTreeSet<String>,
     /// §6.1 per-field debounce: (item, field) → (link, due).
     pending: BTreeMap<(Uuid, String), (String, Instant)>,
     /// Fetches waiting for a concurrency slot.
@@ -136,7 +193,7 @@ impl Runtime {
             verified: BTreeSet::new(),
             failed: BTreeMap::new(),
             checked_at: BTreeMap::new(),
-            notes: BTreeMap::new(),
+            changed_at_open: BTreeSet::new(),
             pending: BTreeMap::new(),
             queue: VecDeque::new(),
             in_flight: BTreeMap::new(),
@@ -147,7 +204,7 @@ impl Runtime {
     pub(super) fn reset(&mut self) {
         self.failed.clear();
         self.checked_at.clear();
-        self.notes.clear();
+        self.changed_at_open.clear();
         self.pending.clear();
         self.queue.clear();
         for (_, flight) in std::mem::take(&mut self.in_flight) {
@@ -158,33 +215,76 @@ impl Runtime {
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.pending.values().map(|(_, due)| *due).min()
     }
-}
 
-/// §5.4: a literal always-refused address, `localhost`, or a literal unapproved LAN address.
-fn refused_by_literal(url_key: &str, lan_hosts: &[String]) -> bool {
-    let Some(url) = crate::media::parse_link(url_key) else {
-        return false;
-    };
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    if address::is_localhost_name(host) {
-        return true;
+    /// An explicit show save (`POST /api/v1/shows/save`): the "changed at open" notes are
+    /// acknowledged. The autosave debounce never clears them, or they would last a second.
+    pub(super) fn note_explicit_save(&mut self) {
+        self.changed_at_open.clear();
     }
-    let Some(ip) = address::literal_ip(host) else {
-        return false;
-    };
-    match address::classify(ip) {
-        AddressClass::Refused => true,
-        AddressClass::Lan => {
-            let port = url.port_or_known_default().unwrap_or(0);
-            !address::approved(lan_hosts, &address::lan_key(host, port))
+
+    /// The latest attempt that counts for a link: the literal refusal first (it needs no
+    /// fetch), else the last failed fetch this session.
+    fn attempt(&self, url_key: &str) -> Option<FailedAttempt> {
+        literal_refusal(url_key, &self.lan_hosts).or_else(|| self.failed.get(url_key).cloned())
+    }
+
+    /// The copy air uses: the pin, when its file is verified present (§3.1).
+    fn saved_copy<'p>(
+        &self,
+        pins: &'p BTreeMap<String, MediaPin>,
+        url_key: &str,
+    ) -> Option<&'p MediaPin> {
+        pins.get(url_key)
+            .filter(|pin| self.verified.contains(&pin.sha256))
+    }
+
+    /// What delivery does without a saved copy (§3.1, §5.4): a refused address or rejected bytes
+    /// blank the field; anything else passes the URL through.
+    fn blank_reason(&self, url_key: &str) -> Option<BlankReason> {
+        let attempt = self.attempt(url_key)?;
+        if !attempt.category.blanks_without_copy() {
+            return None;
         }
-        AddressClass::Public => false,
+        Some(if attempt.category.is_refusal() {
+            BlankReason::Address
+        } else {
+            BlankReason::Rejected
+        })
     }
 }
 
-/// The delivery view (§3.1): pins whose copy is verified present, then refusals.
+/// §5.4: a literal always-refused address or `localhost` (`BlockedAddress`), or a literal
+/// unapproved LAN address (`LanNotApproved` with its `host:port`), before any fetch.
+fn literal_refusal(url_key: &str, lan_hosts: &[String]) -> Option<FailedAttempt> {
+    let url = crate::media::parse_link(url_key)?;
+    let host = url.host_str()?;
+    let blocked = Some(FailedAttempt {
+        category: ErrorCategory::BlockedAddress,
+        approval_host: None,
+    });
+    if address::is_localhost_name(host) {
+        return blocked;
+    }
+    let ip = address::literal_ip(host)?;
+    match address::classify(ip) {
+        AddressClass::Refused => blocked,
+        AddressClass::Lan => {
+            let key = address::lan_key(host, url.port_or_known_default().unwrap_or(0));
+            (!address::approved(lan_hosts, &key)).then_some(FailedAttempt {
+                category: ErrorCategory::LanNotApproved,
+                approval_host: Some(key),
+            })
+        }
+        AddressClass::Public => None,
+    }
+}
+
+fn refused_by_literal(url_key: &str, lan_hosts: &[String]) -> bool {
+    literal_refusal(url_key, lan_hosts).is_some()
+}
+
+/// The delivery view (§3.1): the saved copy, else a blank for a refused address or rejected
+/// bytes, else passthrough.
 pub(super) struct View<'a> {
     pins: &'a BTreeMap<String, MediaPin>,
     runtime: &'a Runtime,
@@ -192,21 +292,13 @@ pub(super) struct View<'a> {
 
 impl MediaView for View<'_> {
     fn resolve(&self, url_key: &str) -> MediaResolution {
-        if let Some(pin) = self.pins.get(url_key)
-            && self.runtime.verified.contains(&pin.sha256)
-        {
+        if let Some(pin) = self.runtime.saved_copy(self.pins, url_key) {
             return MediaResolution::Pinned(route_path(&pin.sha256, pin.media_type));
         }
-        if refused_by_literal(url_key, &self.runtime.lan_hosts)
-            || self
-                .runtime
-                .failed
-                .get(url_key)
-                .is_some_and(|c| c.is_refusal())
-        {
-            return MediaResolution::Refused;
+        match self.runtime.blank_reason(url_key) {
+            Some(reason) => MediaResolution::Blanked(reason),
+            None => MediaResolution::Passthrough,
         }
-        MediaResolution::Passthrough
     }
 }
 
@@ -268,17 +360,15 @@ impl Actor {
         links
     }
 
-    fn media_state(&self, url: &str, pin: Option<&MediaPin>) -> MediaState {
-        let refused = refused_by_literal(url, &self.media.lan_hosts)
-            || self.media.failed.get(url).is_some_and(|c| c.is_refusal());
-        let saved = pin.is_some_and(|p| self.media.verified.contains(&p.sha256));
+    fn media_state(&self, url: &str, saved: bool) -> MediaState {
+        let attempt = self.media.attempt(url);
         if saved {
-            if self.media.failed.contains_key(url) {
+            if attempt.is_some() {
                 MediaState::UnreachableUsingCopy
             } else {
                 MediaState::Saved
             }
-        } else if refused {
+        } else if attempt.as_ref().is_some_and(|a| a.category.is_refusal()) {
             MediaState::Refused
         } else if self.media.in_flight.contains_key(url)
             || self.media.queue.iter().any(|(u, _)| u == url)
@@ -298,40 +388,52 @@ impl Actor {
 
     fn media_list_cached(&self) -> MediaList {
         let links = self.linked_images();
-        let pins = self.show.document().media_pins.clone();
+        let pins = &self.show.document().media_pins;
         let mut media = vec![];
         let mut not_saved = 0;
         for (url, items) in links {
-            let pin = pins.get(&url);
-            let state = self.media_state(&url, pin);
+            let copy = self.media.saved_copy(pins, &url);
+            let state = self.media_state(&url, copy.is_some());
             if state != MediaState::Saved && state != MediaState::UnreachableUsingCopy {
                 not_saved += 1;
             }
-            let mut notes: Vec<String> = self
-                .media
-                .notes
-                .get(&url)
-                .map(|n| n.iter().map(|s| (*s).to_owned()).collect())
-                .unwrap_or_default();
-            if pin.is_some_and(|p| p.width > LARGE_SIDE || p.height > LARGE_SIDE)
-                && !notes.iter().any(|n| n == "largeImage")
-            {
-                notes.push("largeImage".into());
-            }
+            let attempt = self.media.attempt(&url);
+            let approval_host = attempt
+                .as_ref()
+                .filter(|a| a.category == ErrorCategory::LanNotApproved)
+                .map(|a| {
+                    a.approval_host.clone().unwrap_or_else(|| {
+                        // The typed URL's own host:port when no hop named another.
+                        crate::media::parse_link(&url)
+                            .and_then(|u| {
+                                Some(address::lan_key(u.host_str()?, u.port_or_known_default()?))
+                            })
+                            .unwrap_or_default()
+                    })
+                });
             media.push(MediaEntry {
                 state,
-                last_error: self.media.failed.get(&url).copied(),
-                pin: pin.cloned(),
+                category: attempt.as_ref().map(|a| a.category),
+                copy: copy.map(MediaCopy::from),
                 checked_at: self.media.checked_at.get(&url).copied(),
+                previous: pins
+                    .get(&url)
+                    .and_then(|p| p.previous.as_ref())
+                    .map(|p| MediaPrevious {
+                        fetched_at: p.fetched_at,
+                    }),
+                approval_host,
+                blanked: copy.is_none() && self.media.blank_reason(&url).is_some(),
+                changed_at_open: self.media.changed_at_open.contains(&url),
+                large: copy.is_some_and(|p| p.width > LARGE_SIDE || p.height > LARGE_SIDE),
                 items,
-                notes,
                 url,
             });
         }
         MediaList { media, not_saved }
     }
 
-    /// The Health count (§8): linked images not saved for offline.
+    /// The Health count (§8): web images not saved for offline.
     pub(super) fn media_not_saved(&self) -> usize {
         self.media_list_cached().not_saved
     }
@@ -477,7 +579,7 @@ impl Actor {
             Some(url) => {
                 let key = crate::media::link_key(&url).unwrap_or(url);
                 if !links.contains_key(&key) {
-                    return Err(PlayoutError::not_found(wording::media::LINK_NOT_IN_SHOW));
+                    return Err(PlayoutError::not_found(wording::media::ADDRESS_NOT_IN_SHOW));
                 }
                 vec![key]
             }
@@ -511,7 +613,7 @@ impl Actor {
         self.warm_graphics();
         let key = crate::media::link_key(&url).unwrap_or(url);
         if !self.linked_images().contains_key(&key) {
-            return Err(PlayoutError::not_found(wording::media::LINK_NOT_IN_SHOW));
+            return Err(PlayoutError::not_found(wording::media::ADDRESS_NOT_IN_SHOW));
         }
         let Some(pin) = self.show.document().media_pins.get(&key).cloned() else {
             return Err(PlayoutError::conflict(wording::media::NO_PREVIOUS_IMAGE));
@@ -535,6 +637,7 @@ impl Actor {
             self.media.verified.insert(swapped.sha256.clone());
         }
         self.store_pin(key.clone(), swapped)?;
+        self.media.changed_at_open.remove(&key);
         let entry = self
             .media_list_cached()
             .media
@@ -544,7 +647,9 @@ impl Actor {
         Ok(entry)
     }
 
-    /// The settings list changed (§5): refused-for-approval links are fetched again.
+    /// The settings list changed (§5): links refused for approval whose host is now approved are
+    /// fetched again. A removed host is refused again on its next fetch; its saved copies stay
+    /// in use and nothing on air changes (the view reads the copy first).
     pub(super) fn set_lan_hosts(&mut self, hosts: Vec<String>) {
         if self.media.lan_hosts == hosts {
             return;
@@ -555,8 +660,11 @@ impl Actor {
             .media
             .failed
             .iter()
-            .filter(|(url, c)| {
-                **c == ErrorCategory::LanNotApproved
+            .filter(|(url, a)| {
+                a.category == ErrorCategory::LanNotApproved
+                    && a.approval_host
+                        .as_deref()
+                        .is_none_or(|key| address::approved(&self.media.lan_hosts, key))
                     && !refused_by_literal(url, &self.media.lan_hosts)
             })
             .map(|(url, _)| url.clone())
@@ -678,34 +786,41 @@ impl Actor {
                     last_modified,
                     previous: old.as_ref().map(MediaPin::as_previous),
                 };
-                if changed && kind == FetchKind::VerifyThenFetch {
-                    self.media
-                        .notes
-                        .entry(url.clone())
-                        .or_default()
-                        .insert("changedSinceSaved");
+                if changed && matches!(kind, FetchKind::VerifyThenFetch | FetchKind::Revalidate) {
+                    // §6.2 a/c: the show-open pass found a different image behind the link.
+                    self.media.changed_at_open.insert(url.clone());
                 }
                 if width > LARGE_SIDE || height > LARGE_SIDE {
-                    tracing::info!(url = %url, width, height, "large linked image pinned");
+                    tracing::info!(url = %loggable(&url), width, height, "large web image saved");
                 }
                 if let Err(e) = self.store_pin(url.clone(), pin) {
                     // Past the 512 cap (§2.4): the link stays "not saved".
-                    tracing::warn!(url = %url, "pin not stored: {}", e.message);
+                    tracing::warn!(url = %loggable(&url), "copy not pinned: {}", e.message);
                 }
                 self.emit_media(&url);
             }
             FetchResult::Failed(error) => {
-                tracing::info!(url = %url, category = %error.category, status = ?error.status, hops = error.hops, "image fetch failed");
+                tracing::info!(url = %loggable(&url), category = %error.category, status = ?error.status, hops = error.hops, "web image fetch failed");
                 // A verify that found the file missing and then failed to fetch keeps the pin
                 // (nothing to show offline), and the state says why.
-                self.media.failed.insert(url.clone(), error.category);
+                self.media.failed.insert(
+                    url.clone(),
+                    FailedAttempt {
+                        category: error.category,
+                        approval_host: error.approval_host,
+                    },
+                );
                 self.emit_media(&url);
             }
             FetchResult::StoreFailed => {
-                tracing::error!(url = %url, "pinned image could not be written to the store");
-                self.media
-                    .failed
-                    .insert(url.clone(), ErrorCategory::Unreachable);
+                tracing::error!(url = %loggable(&url), "web image could not be written to the store");
+                self.media.failed.insert(
+                    url.clone(),
+                    FailedAttempt {
+                        category: ErrorCategory::Unreachable,
+                        approval_host: None,
+                    },
+                );
                 self.emit_media(&url);
             }
         }
@@ -766,6 +881,7 @@ async fn fetch_task(
             category: ErrorCategory::BlockedAddress,
             status: None,
             hops: 0,
+            approval_host: None,
         });
     };
     let mut validators = None;

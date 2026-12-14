@@ -196,7 +196,8 @@ async fn unreachable_hosts_and_refused_connections_are_categories() {
         Err(FetchError {
             category: ErrorCategory::HttpStatus,
             status: Some(404),
-            hops: 0
+            hops: 0,
+            approval_host: None,
         })
     );
 }
@@ -437,7 +438,8 @@ async fn six_redirects_are_refused_and_five_are_followed() {
         Err(FetchError {
             category: ErrorCategory::HttpStatus,
             status: Some(302),
-            hops: 6
+            hops: 6,
+            approval_host: None,
         })
     );
     assert!(
@@ -626,4 +628,133 @@ async fn no_cookie_or_referer_is_sent_and_the_user_agent_is_ours() {
     // Fetch twice: still no cookie from the first exchange (no cookie store at all).
     fetched(fetch(&fetcher, &format!("{base}/a.png"), &[]).await);
     assert!(server.hits("/a.png")[1].get(header::COOKIE).is_none());
+}
+
+/// §4.7 log hygiene: a log line names `scheme://host[:port]/path`, never the userinfo, the
+/// query string or the fragment.
+#[test]
+fn log_lines_name_scheme_host_port_and_path_only() {
+    use super::{log_target, loggable};
+    let url =
+        url::Url::parse("https://user:secret@img.test:8443/logos/home.png?token=abc&x=1#frag")
+            .unwrap();
+    assert_eq!(log_target(&url), "https://img.test:8443/logos/home.png");
+    assert_eq!(
+        loggable("http://alice:pw@cdn.test/a.png?sig=zzz"),
+        "http://cdn.test/a.png"
+    );
+    assert_eq!(loggable("https://img.test/a.png"), "https://img.test/a.png");
+    assert_eq!(loggable("not a url"), "<not a link>");
+    for text in [
+        log_target(&url),
+        loggable("http://alice:pw@cdn.test/a.png?sig=zzz"),
+    ] {
+        assert!(!text.contains("secret") && !text.contains("pw@"), "{text}");
+        assert!(
+            !text.contains("token") && !text.contains("sig=") && !text.contains('?'),
+            "{text}"
+        );
+        assert!(!text.contains('#'), "{text}");
+    }
+}
+
+/// §5.1: a `lanNotApproved` failure names the host:port to approve as typed in the URL, or in
+/// the redirect hop that was refused, never a resolved address.
+#[tokio::test(flavor = "multi_thread")]
+async fn lan_refusals_name_the_host_to_approve_as_typed() {
+    let server = Server::start().await;
+    let lookup = MapLookup::with("img.test", vec![vec![LO]]);
+    lookup.set("Lan.Test", vec![vec!["10.0.0.5".parse().unwrap()]]);
+    lookup.set("lan.test", vec![vec!["10.0.0.5".parse().unwrap()]]);
+    server.redirect("/to-lan", "http://Lan.Test:8080/x.png");
+    let fetcher = Fetcher::for_test(lookup, exempt(&server, AddressClass::Public));
+    let r = fetch(
+        &fetcher,
+        &format!("http://img.test:{}/to-lan", server.addr.port()),
+        &[],
+    )
+    .await;
+    let error = r.unwrap_err();
+    assert_eq!(error.category, ErrorCategory::LanNotApproved);
+    assert_eq!(
+        error.approval_host.as_deref(),
+        Some("lan.test:8080"),
+        "the hop's host, lower-cased"
+    );
+    let r = fetch(&fetcher, "http://lan.test/x.png", &[]).await;
+    assert_eq!(r.unwrap_err().approval_host.as_deref(), Some("lan.test:80"));
+    let r = fetch(&fetcher, "http://10.0.0.5:9000/x.png", &[]).await;
+    assert_eq!(
+        r.unwrap_err().approval_host.as_deref(),
+        Some("10.0.0.5:9000")
+    );
+    let r = fetch(&fetcher, "http://localhost/x.png", &[]).await;
+    assert_eq!(
+        r.unwrap_err().approval_host,
+        None,
+        "a blocked address has nothing to approve"
+    );
+}
+
+// ---- real network (run with `-- --ignored`): the production fetcher, system resolver, no
+// exemption. These need internet access and the public hosts' availability.
+
+fn real_fetcher() -> Fetcher {
+    Fetcher::new()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the internet: a public https PNG on upload.wikimedia.org"]
+async fn real_network_public_https_png_fetches_with_type_and_size() {
+    let image = fetched(
+        fetch(
+            &real_fetcher(),
+            "https://upload.wikimedia.org/wikipedia/commons/c/ca/1x1.png",
+            &[],
+        )
+        .await,
+    );
+    assert_eq!(
+        (image.media_type, image.width, image.height),
+        (MediaType::Png, 1, 1)
+    );
+    assert_eq!(
+        super::sniff::sniff(&image.bytes),
+        super::sniff::Sniff::Image(MediaType::Png)
+    );
+    println!(
+        "real network: 1x1.png {} bytes, {} hops",
+        image.bytes.len(),
+        image.hops
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the internet: expired.badssl.com and self-signed.badssl.com"]
+async fn real_network_bad_certificates_are_the_tls_category() {
+    for host in ["expired.badssl.com", "self-signed.badssl.com"] {
+        let r = fetch(&real_fetcher(), &format!("https://{host}/"), &[]).await;
+        assert_eq!(category(&r), Some(ErrorCategory::Tls), "{host}: {r:?}");
+        println!("real network: {host} -> {:?}", r.unwrap_err().category);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the internet: a public name that resolves to loopback (localtest.me)"]
+async fn real_network_loopback_names_are_refused_by_the_production_resolver() {
+    // `localhost` is refused by name before any lookup; `localtest.me` is a public name whose
+    // A record is 127.0.0.1 (no network traffic follows the lookup: the resolver refuses it).
+    for url in [
+        "http://localhost/",
+        "http://localtest.me/x.png",
+        "http://lvh.me/x.png",
+    ] {
+        let r = fetch(&real_fetcher(), url, &[]).await;
+        assert_eq!(
+            category(&r),
+            Some(ErrorCategory::BlockedAddress),
+            "{url}: {r:?}"
+        );
+        println!("real network: {url} -> {:?}", r.unwrap_err().category);
+    }
 }

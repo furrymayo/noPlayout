@@ -104,6 +104,7 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(media_routes::media_refresh))
         .routes(routes!(media_routes::media_use_previous))
         .routes(routes!(media_routes::lan_hosts_approve))
+        .routes(routes!(media_routes::lan_hosts_remove))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer_body));
     rest.merge(import).with_state(state)

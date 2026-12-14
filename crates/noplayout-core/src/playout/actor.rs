@@ -1232,6 +1232,8 @@ impl Actor {
                 let _ = reply.send(Ok(self.snapshot()));
             }
             Msg::SaveNow(reply) => {
+                // An explicit save acknowledges the "changed at open" notes (ADR 0177 §8).
+                self.media.note_explicit_save();
                 self.save_now();
                 let _ = reply.send(Ok(self.autosave_status()));
             }

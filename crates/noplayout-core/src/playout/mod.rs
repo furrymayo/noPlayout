@@ -21,7 +21,8 @@ mod restore;
 pub(crate) mod tests;
 
 pub use actor::media_runtime::{
-    MEDIA_FETCH_DEBOUNCE, MediaEntry, MediaList, MediaPreflight, MediaRefreshOutcome, MediaState,
+    MEDIA_FETCH_DEBOUNCE, MediaCopy, MediaEntry, MediaList, MediaPreflight, MediaPrevious,
+    MediaRefreshOutcome, MediaState,
 };
 pub use actor::variables::{
     UnlinkedField, VariableAdded, VariableChanged, VariableDeleted, VariableView, VariableViewData,

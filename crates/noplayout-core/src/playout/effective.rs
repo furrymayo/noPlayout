@@ -148,10 +148,20 @@ fn display_value(value: Option<&Value>, field: Option<&Field>) -> String {
 pub enum MediaResolution {
     /// Pinned and the copy verified present: the root-relative `/media/<sha>.<ext>` path.
     Pinned(String),
-    /// Refused (§5.4): the field is blanked, with a red warning.
-    Refused,
+    /// Blanked (§3.1, §5.4): the field becomes `""` with a red warning, because the address is
+    /// refused or because the website's bytes were rejected and there is no saved copy.
+    Blanked(BlankReason),
     /// No pin yet, a fetch running, or failed with no copy: the URL passes through unchanged.
     Passthrough,
+}
+
+/// Why a field is blanked; decides the warning's words, never its colour (always red).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlankReason {
+    /// Loopback, link-local, an unapproved LAN host, …: the address itself (§5.4).
+    Address,
+    /// Not an image, too large or an unsafe SVG, and no saved copy to fall back on (§3.1).
+    Rejected,
 }
 
 /// The media service's view of pinned links, as seen by the one builder.
@@ -173,6 +183,9 @@ pub enum MediaWarningKind {
     NotSaved,
     /// Red: the address is refused; the field was blanked.
     Refused,
+    /// Red: the website's answer was rejected (wrong type, too large, unsafe SVG) and there is
+    /// no saved copy; the field was blanked.
+    Rejected,
 }
 
 /// A media warning is a separate list from link warnings (§3.1); it never makes a field
@@ -191,7 +204,7 @@ impl MediaWarning {
     pub fn tone(&self) -> &'static str {
         match self.kind {
             MediaWarningKind::NotSaved => "amber",
-            MediaWarningKind::Refused => "red",
+            MediaWarningKind::Refused | MediaWarningKind::Rejected => "red",
         }
     }
     pub fn message(&self) -> String {
@@ -204,6 +217,7 @@ impl MediaWarning {
         let template = match self.kind {
             MediaWarningKind::NotSaved => media::NOT_SAVED,
             MediaWarningKind::Refused => media::REFUSED,
+            MediaWarningKind::Rejected => media::REJECTED,
         };
         super::error::wording::fill(template, &[("label", &label)])
     }
@@ -303,13 +317,14 @@ pub fn effective_data(
             MediaResolution::Pinned(path) => {
                 result.data.insert(key.clone(), Value::String(path));
             }
-            MediaResolution::Refused => {
+            MediaResolution::Blanked(reason) => {
                 result
                     .data
                     .insert(key.clone(), Value::String(String::new()));
-                result
-                    .media_warnings
-                    .push(warning(MediaWarningKind::Refused));
+                result.media_warnings.push(warning(match reason {
+                    BlankReason::Address => MediaWarningKind::Refused,
+                    BlankReason::Rejected => MediaWarningKind::Rejected,
+                }));
             }
             MediaResolution::Passthrough => {
                 result
@@ -577,7 +592,7 @@ mod tests {
                 ),
                 (
                     "http://127.0.0.1:8686/api/v1/health".to_owned(),
-                    MediaResolution::Refused,
+                    MediaResolution::Blanked(BlankReason::Address),
                 ),
                 (
                     "https://cdn.test/linked.png".to_owned(),

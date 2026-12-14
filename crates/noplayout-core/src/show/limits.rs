@@ -23,7 +23,7 @@ pub const TOO_MANY_GROUPS: &str = "This show has too many groups (the limit is 2
 // WORDING: Usopp to confirm. `{item}` is "12 Scorebug".
 pub const ITEM_DATA_TOO_LARGE: &str = "{item} has too much data.";
 // TODO(D-064 wording: Usopp t_47902514)
-pub const TOO_MANY_PINS: &str = "This show has too many linked images (the limit is 512).";
+pub const TOO_MANY_PINS: &str = "This show has too many web images (the limit is 512).";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LimitError {

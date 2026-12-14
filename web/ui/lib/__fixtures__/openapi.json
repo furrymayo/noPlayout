@@ -644,14 +644,88 @@
           }
         ]
       },
-      "MediaEntry": {
+      "MediaCopy": {
+        "description": "The saved copy on this computer (the pin without its hash).",
         "properties": {
+          "bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fetchedAt": {
+            "description": "UTC ms of the fetch that produced the copy.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "height": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mediaType": {
+            "$ref": "#/components/schemas/MediaType"
+          },
+          "width": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mediaType",
+          "bytes",
+          "width",
+          "height",
+          "fetchedAt"
+        ],
+        "type": "object"
+      },
+      "MediaEntry": {
+        "description": "One web image of the open show (§8). Every optional field is present (`null` when absent)\nso the UI composes reason × consequence from a stable shape; nothing here is a resolved\naddress or a response body (§4.7).",
+        "properties": {
+          "approvalHost": {
+            "description": "For `lanNotApproved`: the `host:port` to approve, as typed in the URL or in the refused\nredirect hop; never a resolved address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blanked": {
+            "description": "What delivery does right now: `true` when the field is sent as `\"\"` (§3.1, §5.4).",
+            "type": "boolean"
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCategory",
+                "description": "The latest attempt's error category this session, or the literal refusal."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changedAtOpen": {
+            "description": "The show-open pass replaced the copy with different bytes (§6.2 a/c); engine memory,\ncleared by the next explicit show save or by \"Use previous image\".",
+            "type": "boolean"
+          },
           "checkedAt": {
             "description": "UTC ms of the last successful check (a 304 or a fetch) this session; not saved.",
             "format": "int64",
             "type": [
               "integer",
               "null"
+            ]
+          },
+          "copy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaCopy",
+                "description": "The saved copy air uses, verified present on this computer."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "items": {
@@ -662,27 +736,15 @@
             },
             "type": "array"
           },
-          "lastError": {
+          "large": {
+            "description": "The copy is above 2048 × 2048 (§4.5).",
+            "type": "boolean"
+          },
+          "previous": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ErrorCategory"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "notes": {
-            "description": "Soft notes: `largeImage`, `changedSinceSaved`.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "pin": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/MediaPin"
+                "$ref": "#/components/schemas/MediaPrevious",
+                "description": "The copy this one replaced, when there is one."
               },
               {
                 "type": "null"
@@ -699,8 +761,15 @@
         "required": [
           "url",
           "state",
-          "items",
-          "notes"
+          "category",
+          "copy",
+          "checkedAt",
+          "previous",
+          "approvalHost",
+          "blanked",
+          "changedAtOpen",
+          "large",
+          "items"
         ],
         "type": "object"
       },
@@ -713,7 +782,7 @@
             "type": "array"
           },
           "notSaved": {
-            "description": "Linked images not saved for offline (the Health count).",
+            "description": "Web images not saved for offline (the Health count).",
             "minimum": 0,
             "type": "integer"
           }
@@ -724,67 +793,15 @@
         ],
         "type": "object"
       },
-      "MediaPin": {
-        "additionalProperties": false,
-        "description": "One pinned link (ADR 0177 §2.1). The bytes live in the engine's store under `sha256`.",
+      "MediaPrevious": {
+        "description": "The copy \"Use previous image\" would bring back.",
         "properties": {
-          "bytes": {
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "etag": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "fetchedAt": {
-            "description": "UTC milliseconds of the fetch that produced these bytes.",
             "format": "int64",
-            "type": "integer"
-          },
-          "height": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "lastModified": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "mediaType": {
-            "$ref": "#/components/schemas/MediaType"
-          },
-          "previous": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PreviousPin",
-                "description": "The pin this one replaced, one level deep, for \"Use previous image\" (§2.3)."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sha256": {
-            "type": "string"
-          },
-          "width": {
-            "description": "`0` when the document does not say (an SVG without a size).",
-            "format": "int32",
-            "minimum": 0,
             "type": "integer"
           }
         },
         "required": [
-          "sha256",
-          "mediaType",
-          "bytes",
-          "width",
-          "height",
           "fetchedAt"
         ],
         "type": "object"
@@ -1067,45 +1084,6 @@
           "channels",
           "pending",
           "autosave"
-        ],
-        "type": "object"
-      },
-      "PreviousPin": {
-        "additionalProperties": false,
-        "properties": {
-          "bytes": {
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "fetchedAt": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "height": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "mediaType": {
-            "$ref": "#/components/schemas/MediaType"
-          },
-          "sha256": {
-            "type": "string"
-          },
-          "width": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "sha256",
-          "mediaType",
-          "bytes",
-          "width",
-          "height",
-          "fetchedAt"
         ],
         "type": "object"
       },
@@ -2813,6 +2791,74 @@
         ]
       }
     },
+    "/api/v1/media/lan-hosts/{host}": {
+      "delete": {
+        "operationId": "lan_hosts_remove",
+        "parameters": [
+          {
+            "description": "The approved `host:port`, percent-encoded",
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanImageHosts"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            },
+            "description": "not the launch token from this computer"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove an approved LAN image host (`host:port`, percent-encoded) on this machine: the same\nlaunch-token-only gate as approval (§5.3). Later fetches of that host are refused again;\ncopies already saved stay in use and nothing on air changes. Removing a host that is not in\nthe list answers the list unchanged.",
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/api/v1/outputs/ndi/check": {
       "post": {
         "operationId": "ndi_check",
@@ -3748,7 +3794,7 @@
             }
           }
         },
-        "summary": "Every linked image of the open show: `state` (`saved`, `fetching`, `notSaved`,\n`unreachableUsingCopy`, `refused`), the last error category, the pin (no bytes) and the\nin-memory `checkedAt`.",
+        "summary": "Every web image of the open show: `state` (`saved`, `fetching`, `notSaved`,\n`unreachableUsingCopy`, `refused`), `category`, the saved `copy` (no bytes, no hash),\n`checkedAt`, `previous`, `approvalHost` for `lanNotApproved`, `blanked` (what delivery does\nright now) and `changedAtOpen`.",
         "tags": [
           "media"
         ]

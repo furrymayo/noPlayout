@@ -13,12 +13,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 type Responder = Arc<dyn Fn(&HeaderMap) -> Response + Send + Sync>;
+type Held = Arc<tokio::sync::watch::Sender<bool>>;
 
 /// A loopback HTTP server whose routes the test fills in; it records every request's headers.
 pub(crate) struct Server {
     pub(crate) addr: SocketAddr,
     hits: Arc<Mutex<Vec<(String, HeaderMap)>>>,
     routes: Arc<Mutex<HashMap<String, Responder>>>,
+    /// Routes whose response waits until the test releases them (concurrency tests).
+    holds: Arc<Mutex<HashMap<String, Held>>>,
+}
+
+/// Releases one held route.
+pub(crate) struct Release(Held);
+impl Release {
+    pub(crate) fn release(&self) {
+        // `send_replace`, not `send`: a release before the request arrives must still stick
+        // (`send` drops the value when no receiver exists yet).
+        self.0.send_replace(true);
+    }
 }
 
 impl Server {
@@ -29,13 +42,23 @@ impl Server {
         let addr = listener.local_addr().unwrap();
         let hits: Arc<Mutex<Vec<(String, HeaderMap)>>> = Arc::default();
         let routes: Arc<Mutex<HashMap<String, Responder>>> = Arc::default();
-        let (h, r) = (hits.clone(), routes.clone());
+        let holds: Arc<Mutex<HashMap<String, Held>>> = Arc::default();
+        let (h, r, held) = (hits.clone(), routes.clone(), holds.clone());
         let app = axum::Router::new().fallback(move |request: axum::extract::Request| {
-            let (h, r) = (h.clone(), r.clone());
+            let (h, r, held) = (h.clone(), r.clone(), held.clone());
             async move {
                 let path = request.uri().path().to_owned();
                 let headers = request.headers().clone();
                 h.lock().unwrap().push((path.clone(), headers.clone()));
+                let hold = held.lock().unwrap().get(&path).cloned();
+                if let Some(hold) = hold {
+                    let mut rx = hold.subscribe();
+                    while !*rx.borrow() {
+                        if rx.changed().await.is_err() {
+                            break;
+                        }
+                    }
+                }
                 let responder = r.lock().unwrap().get(&path).cloned();
                 match responder {
                     Some(f) => f(&headers),
@@ -49,7 +72,33 @@ impl Server {
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        Self { addr, hits, routes }
+        Self {
+            addr,
+            hits,
+            routes,
+            holds,
+        }
+    }
+    /// An image route whose response waits until `release()`; the request is still recorded in
+    /// `hits` the moment it arrives.
+    pub(crate) fn held_image(&self, path: &str, bytes: Vec<u8>) -> Release {
+        self.image(path, bytes, "image/png");
+        let (tx, _rx) = tokio::sync::watch::channel(false);
+        let tx = Arc::new(tx);
+        self.holds
+            .lock()
+            .unwrap()
+            .insert(path.to_owned(), tx.clone());
+        Release(tx)
+    }
+    /// Requests recorded for paths starting with `prefix`.
+    pub(crate) fn hits_under(&self, prefix: &str) -> usize {
+        self.hits
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(p, _)| p.starts_with(prefix))
+            .count()
     }
     pub(crate) fn route(
         &self,
