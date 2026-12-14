@@ -112,3 +112,10 @@ permission/busy gates and existing upload/import handlers are unchanged. An empt
 or picker cancellation never invokes a handler or clears the prior displayed choice.
 Mounted regressions exercise all five handlers and cancellation before/after selection.
 They are handler fixtures, not native picker or file-format decoder qualification.
+
+The compact regression mounts the real integrated Edit shell at 1280x800 with typed
+services, long spaced/unbroken Library names and a long selected basename. It measures
+Timeline strip, Library rows, import controls and export dialog containment and asserts
+all native file inputs remain hidden. Shared FilePicker adoption already contains the
+requested regions, so no speculative panel redesign or extra CSS change is introduced.
+Screenshots/measurements are fixture evidence, not live renderer or native picker proof.

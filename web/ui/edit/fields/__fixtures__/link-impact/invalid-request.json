@@ -1,0 +1,17 @@
+{
+  "case": "invalid-request",
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/api/v1/editor/documents/contract-example/link-impact"
+  },
+  "response": {
+    "body": {
+      "kind": "invalid",
+      "status": 422,
+      "title": "This graphic has invalid settings.",
+      "type": "about:blank"
+    },
+    "status": 422
+  }
+}

@@ -1,6 +1,7 @@
 // Source-derived regression bodies, NOT captures of a running engine. Shapes and
 // nullable members follow dec20b5 editor/links.rs and its Rust wire tests.
-// Live recordings supplied by E can be replayed by the same decoder unchanged.
+// Covered adapter cases now replay fields/__fixtures__/link-impact recordings.
+// These legacy exports remain for U1-owned interaction tests and uncovered edge cases.
 const linked={itemId:'019b0000-0000-7000-8000-000000000201',itemName:'Scorebug',takeId:10,fieldId:'headline',fieldLabel:'Saved headline',variableId:'019b0000-0000-7000-8000-000000000105',variableName:'Period',variableType:'text',format:'identity',resolves:true};
 export const wireBodies={
   empty:{showId:null,uses:[],breaks:[]},
