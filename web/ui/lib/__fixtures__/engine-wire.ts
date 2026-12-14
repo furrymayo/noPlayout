@@ -1303,7 +1303,7 @@ export const channels = {
         "journalLen": 0,
         "label": "API: Basketball – Scorebug",
         "layer": 1,
-        "phase": "loading",
+        "phase": "loaded",
         "step": null,
         "stepCount": 1,
         "takeSeq": 1
