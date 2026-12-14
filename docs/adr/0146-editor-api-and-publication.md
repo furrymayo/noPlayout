@@ -175,8 +175,14 @@ Portable imports are wired in `http/editor_transfer.rs`: ZIP uploads stream into
 RAII upload file; FolderImport entries are decoded with strict canonical RFC 4648 base64 into
 private staging via `Library::import_portable_files`, then validated by `Library::import_folder`.
 The existing count/per-file/total/path/case-collision rules apply. Unknown fields and malformed
-multipart are problem responses; import validation reports a structured generic package issue
-(the importer does not yet expose an exhaustive structured diagnostic inventory). Valid own
+multipart are problem responses. Round two moves the existing official offline manifest
+validator into a diagnostic module (not a second validator): schema type/required errors,
+missing main module, offline reference and invalid data-schema failures return structured
+issues in deterministic file/pointer/code order without echoing invalid values. At most 256
+issues are returned, including an explicit truncation sentinel; at most 256 custom-action
+schemas are checked before a schema-budget refusal. Archive/staging failures without typed
+manifest diagnostics keep a generic safe package issue. New diagnostic text is placeholder
+wording pending Usopp. Valid own
 exports hydrate the authoring actor without marking a new playout publication. Re-import is
 idempotent for identical package bytes; changed bytes retain the prior immutable version.
 
