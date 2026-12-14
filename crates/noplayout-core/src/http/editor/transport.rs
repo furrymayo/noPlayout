@@ -12,7 +12,8 @@ use axum::{
 };
 use std::{sync::Arc, time::Duration};
 
-fn load_permit() -> Result<tokio::sync::SemaphorePermit<'static>, crate::http::ApiProblem> {
+pub(super) fn load_permit() -> Result<tokio::sync::SemaphorePermit<'static>, crate::http::ApiProblem>
+{
     static BUILD: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     BUILD
         .try_acquire()
