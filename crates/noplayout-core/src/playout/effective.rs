@@ -136,9 +136,14 @@ fn display_value(value: Option<&Value>, field: Option<&Field>) -> String {
         None | Some(Value::Null) => "(empty)".into(),
         Some(Value::Bool(true)) => "Yes".into(),
         Some(Value::Bool(false)) => "No".into(),
-        Some(Value::String(value)) => field
-            .and_then(|f| f.choices.iter().find(|c| c.value == *value))
-            .map_or_else(|| value.clone(), |c| c.label.clone()),
+        Some(Value::String(value)) => {
+            let displayed = field
+                .and_then(|f| f.choices.iter().find(|c| c.value == *value))
+                .map_or_else(|| value.clone(), |c| c.label.clone());
+            if crate::media::parse_link(&displayed).is_some() {
+                crate::media::loggable(&displayed)
+            } else { displayed }
+        }
         Some(Value::Number(value)) => value.to_string(),
         Some(value) => value.to_string(),
     }
@@ -167,6 +172,8 @@ pub enum BlankReason {
 /// The media service's view of pinned links, as seen by the one builder.
 pub trait MediaView {
     fn resolve(&self, url_key: &str) -> MediaResolution;
+    fn inspect_images(&self) -> bool { true }
+    fn failure_reason(&self, _url_key: &str) -> Option<String> { None }
 }
 
 /// No media service: every link passes through (tests, definition-only resolution).
@@ -198,6 +205,7 @@ pub struct MediaWarning {
     pub label_is_key: bool,
     /// The link's pin key, for the API; never part of `message()`.
     pub url: String,
+    pub reason: Option<String>,
 }
 
 impl MediaWarning {
@@ -219,7 +227,9 @@ impl MediaWarning {
             MediaWarningKind::Refused => media::REFUSED,
             MediaWarningKind::Rejected => media::REJECTED,
         };
-        super::error::wording::fill(template, &[("label", &label)])
+        let reason = self.reason.clone().unwrap_or_else(|| media::reason(
+            if self.kind == MediaWarningKind::Rejected {crate::media::ErrorCategory::NotAnImage} else {crate::media::ErrorCategory::BlockedAddress}, None));
+        super::error::wording::fill(template, &[("field", &label), ("reason", &reason)])
     }
 }
 
@@ -297,6 +307,8 @@ pub fn effective_data(
             }),
         }
     }
+    // Link warnings can change without any image key changing (e.g. a clock control).
+    if !media.inspect_images() { return result; }
     // Linked fields resolved first (§3.2); a value that is a link is substituted the same way.
     for (key, spec) in fields.iter().filter(|(_, spec)| spec.image) {
         let Some(Value::String(value)) = result.data.get(key) else {
@@ -312,6 +324,7 @@ pub fn effective_data(
             label: spec.label.clone(),
             label_is_key: spec.label_is_key,
             url: url_key.clone(),
+            reason: media.failure_reason(&url_key),
         };
         match media.resolve(&url_key) {
             MediaResolution::Pinned(path) => {
@@ -661,7 +674,7 @@ mod tests {
         let refused = &resolved.media_warnings[0];
         assert_eq!(refused.tone(), "red");
         assert!(
-            refused.message().starts_with("“bad”:"),
+            refused.message().starts_with("“bad” won't show on air:"),
             "{}",
             refused.message()
         );
