@@ -17,7 +17,7 @@ pub(super) async fn binary(h: &HttpRig, path: &str) -> (u16, Vec<u8>, String) {
     let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
     (status, bytes[at + 4..].to_vec(), head)
 }
-async fn coded() -> (HttpRig, String, String) {
+pub(super) async fn coded() -> (HttpRig, String, String) {
     let h = HttpRig::with_library_graphics(&[]).await;
     let dir = h.rig.dir.join("coded-source");
     std::fs::create_dir(&dir).unwrap();
@@ -147,4 +147,48 @@ async fn editor_exports_enforce_revisions_missing_jobs_and_strict_bodies() {
     )
     .await;
     assert_eq!(r.status, 422, "{r:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn coded_export_rechecks_hash_bound_font_attestation_without_rewriting_source() {
+    let (h, id, _) = coded().await;
+    let source = crate::editor::fonts::bundled()
+        .iter()
+        .find(|f| f.record.extension == crate::designed::FontExtension::Ttf)
+        .unwrap();
+    let mut bytes = source.bytes.to_vec();
+    bytes.push(0);
+    std::fs::write(h.rig.dir.join("coded-source/font.ttf"), &bytes).unwrap();
+    h.state
+        .library
+        .as_ref()
+        .unwrap()
+        .import_folder(&h.rig.dir.join("coded-source"))
+        .unwrap();
+    let refused = prepare(&h, &id, 2).await;
+    assert_eq!(refused.status, 200, "{refused:?}");
+    assert_eq!(refused.body["checklist"]["fontEmbedding"], "fail");
+    let (ct, body) = super::editor_assets::font_multipart(&bytes, &["true"]);
+    assert_eq!(
+        request_raw(h.addr(), "POST", "/api/v1/editor/fonts", &ct, &body)
+            .await
+            .status,
+        200
+    );
+    let allowed = prepare(&h, &id, 2).await;
+    assert_eq!(allowed.status, 200, "{allowed:?}");
+    assert_eq!(
+        allowed.body["checklist"]["fontEmbedding"], "pass",
+        "{allowed:?}"
+    );
+    let (status, zip, _) = binary(
+        &h,
+        allowed.body["artifact"]["downloadUrl"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+    let mut packed = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name("font.ttf").unwrap(), &mut packed).unwrap();
+    assert_eq!(packed, bytes);
 }

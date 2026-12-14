@@ -77,10 +77,10 @@
       editor.change(doc,{transactionId:crypto.randomUUID()});editor.selection={...editor.selection,elementIds:[id]};
     }catch{error(N.invalidValue);}
   }
-  async function font(file:File){
-    try{validateFontFile(file,true);}catch{error(N.unsupportedFont);return;}
+  async function font(file:File,redistributionConfirmed:boolean){
+    try{validateFontFile(file,redistributionConfirmed);}catch{error(N.unsupportedFont);return;}
     const epoch=store.generation,documentId=editor.draft?.document.id;
-    const result=await editor.service.fontUpload({body:{file}});if(epoch!==store.generation||documentId!==editor.draft?.document.id)return;
+    const result=await editor.service.fontUpload({body:{file,redistributionConfirmed}});if(epoch!==store.generation||documentId!==editor.draft?.document.id)return;
     if(!result.ok){editor.problem=result.error;return;}editor.fonts=[...editor.fonts.filter(f=>f.hash!==result.value.hash),result.value];
   }
   async function ref(blob:Blob,width:number,height:number){

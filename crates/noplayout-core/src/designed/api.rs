@@ -135,6 +135,12 @@ pub enum FolderImport {
 pub struct MultipartFile {
     pub file: Vec<u8>,
 }
+/// Multipart, NOT JSON: file plus one explicit true/false redistributionConfirmed text part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontUpload {
+    pub file: Vec<u8>,
+    pub redistribution_confirmed: bool,
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportResult {
@@ -877,7 +883,7 @@ pub const ROUTES: &[RouteDescriptor] = routes![
         "/api/v1/editor/fonts",
         false,
         "multipart/form-data",
-        "MultipartFile",
+        "FontUpload",
         "FontRecord"
     ),
     (

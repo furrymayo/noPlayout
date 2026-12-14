@@ -6,6 +6,9 @@
 
 #[path = "library_editor.rs"]
 mod editor_adapter;
+#[path = "library_import_diagnostics.rs"]
+mod import_diagnostics;
+pub(crate) use import_diagnostics::ImportIssues;
 
 use anyhow::{Context, Result, bail, ensure};
 use jsonschema::{Retrieve, Uri};
@@ -1222,34 +1225,7 @@ fn check_references(value: &Value, manifest_root: bool) -> Result<()> {
 }
 
 fn validate_manifest(root: &Path, path: &str, manifest: &Value) -> Result<()> {
-    let schema: Value = serde_json::from_str(SCHEMAS[0].1)?;
-    let validator = jsonschema::options()
-        .with_retriever(OfflineSchemas { package: None })
-        .build(&schema)
-        .map_err(|e| anyhow::anyhow!("vendored manifest schema: {e}"))?;
-    if let Some(error) = validator.iter_errors(manifest).next() {
-        bail!("manifest {}: {}", error.instance_path(), error);
-    }
-    ensure!(
-        manifest["supportsRealTime"] == true,
-        "supportsRealTime must be true; non-real-time-only graphics are not supported"
-    );
-    check_references(manifest, true)?;
-    let parent = Path::new(path).parent().unwrap();
-    let main = safe_relative(manifest["main"].as_str().unwrap())?;
-    let main = parent.join(main).to_string_lossy().replace('\\', "/");
-    contained_file(root, &main).context("main module is missing or outside the package")?;
-    if let Some(schema) = manifest.get("schema") {
-        compile_package_schema(root, path, schema)?;
-    }
-    if let Some(actions) = manifest["customActions"].as_array() {
-        for action in actions {
-            if let Some(schema) = action.get("schema").filter(|s| !s.is_null()) {
-                compile_package_schema(root, path, schema)?;
-            }
-        }
-    }
-    Ok(())
+    import_diagnostics::validate(root, path, manifest)
 }
 
 fn compile_package_schema(

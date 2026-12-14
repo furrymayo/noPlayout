@@ -7,6 +7,7 @@ mod editor_designed_export;
 mod editor_exports;
 mod editor_library;
 mod editor_links;
+mod editor_matrix;
 mod editor_transfer;
 mod editor_upload_publication;
 mod events;
