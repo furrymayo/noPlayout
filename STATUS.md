@@ -44,6 +44,26 @@ editing and drag reorder. Cued previews get no live pushes (TAKE refreshes them)
 unproven. Formatted-clock pushes grow the on-air journal (about 3,500 Updates for a two-half game clock, under the
 50,000 warning; no compaction).
 
+**D-064 pinned-link images, engine half (ADR 0177; card t_8fc1ca06, branch `d064/pinned-links`, not merged).**
+Shipped on the branch: an http(s) link in an OGraf Image field is fetched off the air path by a guarded reqwest
+client (destinations checked in the resolver, loopback/link-local/multicast/reserved always refused, LAN only for a
+`host:port` approved per machine in settings `media.lanImageHosts`, 5 redirect hops re-checked, no https→http, byte
+and pixel caps on the stream, magic-byte types, SVG rejected on DOCTYPE/ENTITY/script/handlers/external hrefs) into
+`<data>/media/<sha256>.<ext>`; the show (schema v3, `mediaPins`, v1/v2 migrate on open) records the pin outside undo;
+`effective_data` substitutes `/media/<sha>.<ext>` at CUE/TAKE/update/recovery, blanks refused links with a red
+warning and passes an unpinned link through with the amber one; an on-air instance never swaps (the next TAKE
+does); show open verifies every copy by hash, re-fetches missing files, revalidates quietly and reports one
+preflight line; `GET /api/v1/rundown/media`, `POST …/media/refresh`, `POST …/media/use-previous`, the launch-token-
+only `POST /api/v1/media/lan-hosts`, `GET /media/{sha}.{ext}`, Health `playout.mediaNotSaved` and media warnings
+after link warnings, all in OpenAPI with wire fixtures. Deliberate limits, each `TODO(D-064)` in the code or here:
+**no garbage collection** of the media store (ADR 0177 §2.6: a later "clean unused images" action; the store grows
+with operator activity, bounded by the fetch caps); **the web UI waits on Usopp's wording** (card t_47902514; every
+operator-visible string sits in `playout::wording::media` marked `TODO(D-064 wording)`, no screen reads the new
+routes yet); **the renderer egress policy is a follow-up ADR** (ADR 0177 §9: a URL in a non-image field or a graphic
+that fetches on its own still reaches any address through CEF). Also not here: "Choose file…" into the store, export
+bundles with images, video URLs. The LAN "refused until approved, then fetched" test stands a loopback server in for
+a LAN host through the test-only exact-address exemption; a real LAN fetch has not been run.
+
 **M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
 are integrated with main's timing/harness resolutions retained. The shared keyboard/click
 transport chain releases on answer, 25 ms after dispatch, or 500 ms; CLEAR ALL preempts

@@ -151,3 +151,41 @@ Source invariant: `effective_data` stays the only OGraf item-data builder (ADR 0
 - The store grows until the "clean unused images" follow-up lands.
 - Image fields no longer reach loopback or link-local through the renderer. Other renderer egress stays as today until the follow-up ADR.
 - Wording (states, the approval prompt, refresh, "Use previous image", failures, the preflight line) comes from Usopp's approved copy.
+
+## Implementation notes (engine half, card t_8fc1ca06)
+
+Details the rules leave open, settled in code; none of the numbered rules changed.
+
+- **"Verified present" (3.1)** is a session fact: a pin's hash is in the verified set once the
+  show-open pass hashed its file (6.2a) or the engine wrote it. Delivery reads that set and never
+  stats a file, so no I/O runs on a delivery path (3.4). A file deleted mid-session 404s on the
+  route until the next open re-fetches it.
+- **Held value for restored instances (3.3, 3.5).** The journal holds the data as dispatched, not
+  the typed URL, so a restored instance takes the item's current typed URLs as the ones it went
+  on with: it never swaps either. A frozen item's recovery re-push lists a held image key as
+  pending for nothing; it is excluded there too.
+- **Header dimensions (4.5)** are read by a small in-crate reader (PNG, JPEG, GIF, WebP VP8/VP8L/
+  VP8X, AVIF `ispe`) rather than a dimension crate, to add no dependency; an SVG without `width`
+  / `height` or `viewBox` is recorded as 0 × 0 and the pixel cap does not apply to it.
+- **Redirect categories (4.4, 4.7).** An https → http downgrade is `blockedAddress`; a sixth
+  redirect, a redirect without `Location` or to a non-http(s) scheme is `httpStatus`. A mixed
+  answer whose remaining addresses are all unapproved LAN ones is `lanNotApproved`, so the
+  operator sees what to approve; a mix with none left is `blockedAddress`.
+- **Fetcher context per hop (4.3).** Each hop builds its own client with a fresh guard resolver,
+  so the port, approval and verdict of one hop never leak into another or into a concurrent
+  fetch.
+- **Test exemption.** Tests run their servers on loopback, which the guard refuses, so a
+  `#[cfg(test)]` exemption treats one exact `SocketAddr` as a chosen class (public or LAN). It
+  applies only through the injected resolver, never to a literal-IP URL, and does not exist in
+  release builds.
+- **Pin changes and events (6.4)** go out as a `media` event kind (`{url, entry}`; the preflight
+  as `{preflight: {saved, total}}`), not as a `show` frame, so clients that apply `show` frames
+  as rundown changes are not confused; a 304 never dirties the show.
+- **Pin cap (2.4).** `show::limits::MAX_MEDIA_PINS = 512` is refused at load and by
+  `store_media_pins`; a 513th fetch result is dropped with a log line and the link stays "not
+  saved".
+- **Settings shape (5.1).** `media.lanImageHosts` is an additive settings section: a document
+  without it applies; entries are stored lower-cased `host:port` (IPv6 literals in brackets), at
+  most 64, no duplicates. The approval route accepts `host:port` or a link and derives the key.
+- **Not here (9):** the web UI (waits on Usopp's wording, card t_47902514), the renderer egress
+  policy, garbage collection of the store, "Choose file…", export bundles.
