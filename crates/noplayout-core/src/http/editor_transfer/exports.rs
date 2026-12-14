@@ -46,6 +46,39 @@ fn issue(code: &str, reason: &str) -> Issue {
         schema_path: None,
     }
 }
+fn coded_font_issues(files: &BTreeMap<String, Vec<u8>>, data: &std::path::Path) -> Vec<Issue> {
+    files
+        .iter()
+        .filter(|(path, _)| {
+            ["ttf", "otf", "woff", "woff2", "ttc"]
+                .iter()
+                .any(|extension| path.to_ascii_lowercase().ends_with(&format!(".{extension}")))
+        })
+        .filter_map(|(path, bytes)| {
+            let hash = fonts::sha256(bytes);
+            let allowed = if let Some(font) = fonts::bundled_by_hash(&hash) {
+                font.record.embedding.verdict == crate::designed::EmbeddingVerdict::Allowed
+            } else {
+                crate::editor::uploads::Uploads::open(&data.join("editor"))
+                    .and_then(|uploads| uploads.font(&hash))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|font| {
+                        font.record.embedding.verdict == crate::designed::EmbeddingVerdict::Allowed
+                    })
+            };
+            if allowed {
+                return None;
+            }
+            let reason = format!(
+                "The font {path} hasn't been imported with redistribution permission, so this graphic can't be exported. Import it with Import font in the Library's Fonts list, then export again."
+            );
+            let mut problem = issue("fontUnknown", &reason);
+            problem.r#where = path.clone();
+            Some(problem)
+        })
+        .collect()
+}
 fn pending() -> ExportChecklist {
     ExportChecklist {
         manifest_valid: ChecklistStatus::Pending,
@@ -249,35 +282,11 @@ async fn coded_prepare(
             ));
             ChecklistStatus::Fail
         };
-        let font_ok = files
-            .iter()
-            .filter(|(p, _)| {
-                ["ttf", "otf", "woff", "woff2", "ttc"]
-                    .iter()
-                    .any(|e| p.to_ascii_lowercase().ends_with(&format!(".{e}")))
-            })
-            .all(|(_, bytes)| {
-                let hash = fonts::sha256(bytes);
-                if let Some(f) = fonts::bundled_by_hash(&hash) {
-                    return f.record.embedding.verdict
-                        == crate::designed::EmbeddingVerdict::Allowed;
-                }
-                crate::editor::uploads::Uploads::open(&data.join("editor"))
-                    .and_then(|uploads| uploads.font(&hash))
-                    .ok()
-                    .flatten()
-                    .is_some_and(|font| {
-                        font.record.embedding.verdict == crate::designed::EmbeddingVerdict::Allowed
-                    })
-            });
-        checklist.font_embedding = if font_ok {
+        let font_issues = coded_font_issues(&files, &data);
+        checklist.font_embedding = if font_issues.is_empty() {
             ChecklistStatus::Pass
         } else {
-            // WORDING_NEEDED: codedFontPermission (export checklist issue).
-            issues.push(issue(
-                "fontUnknown",
-                "A font in this package has no verified redistribution permission.",
-            ));
+            issues.extend(font_issues);
             ChecklistStatus::Fail
         };
         // Coded font fallback cannot rewrite arbitrary code/CSS safely: unknown files fail closed.
@@ -354,4 +363,35 @@ async fn download(
         axum::body::Body::from_stream(download.into_stream()),
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod uf_tests {
+    use super::*;
+    #[test]
+    fn uf_n4_each_unknown_font_names_its_file_but_known_hashes_pass() {
+        let data = crate::editor::testing::temp_dir("uf-font-issues");
+        let files = BTreeMap::from([
+            ("fonts/First.ttf".into(), b"unknown one".to_vec()),
+            ("fonts/Second.OTF".into(), b"unknown two".to_vec()),
+            (
+                "fonts/Known.woff2".into(),
+                fonts::bundled()[0].bytes.to_vec(),
+            ),
+            ("graphic.mjs".into(), b"// code, not a font".to_vec()),
+        ]);
+        let issues = coded_font_issues(&files, &data);
+        assert_eq!(issues.len(), 2);
+        for (issue, file) in issues.iter().zip(["fonts/First.ttf", "fonts/Second.OTF"]) {
+            assert_eq!(issue.reason_code, "fontUnknown");
+            assert_eq!(issue.r#where, file);
+            assert_eq!(
+                issue.reason,
+                format!(
+                    "The font {file} hasn't been imported with redistribution permission, so this graphic can't be exported. Import it with Import font in the Library's Fonts list, then export again."
+                )
+            );
+        }
+        std::fs::remove_dir_all(data).unwrap();
+    }
 }
