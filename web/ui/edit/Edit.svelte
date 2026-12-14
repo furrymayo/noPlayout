@@ -67,7 +67,7 @@
   }
   async function image(file:File,id?:string){
     const target=editor.draft?.document.id,epoch=store.generation,ticket=++imageTicket;if(!target)return;
-    try{if(validateReference(file)!=='image')throw new Error();}catch{error(N.unsupportedMedia);return;}
+    try{if(validateReference(file)!=='image')throw new Error();}catch{error(N.unsupportedImage);return;}
     const result=await editor.service.assetUpload({body:{file}});if(!mounted || ticket!==imageTicket || epoch!==store.generation||target!==editor.draft?.document.id)return;
     if(!result.ok){editor.problem=result.error;return;}
     try{
@@ -85,12 +85,12 @@
   }
   async function ref(blob:Blob,width:number,height:number){
     const id=editor.draft?.document.id,epoch=store.generation;if(!id || !resources){error(N.referenceUnavailable);return;}
-    if(blob.type!=='image/png'||blob.size<=0||blob.size>16*1024*1024){error(N.unsupportedMedia);return;}
+    if(blob.type!=='image/png'||blob.size<=0||blob.size>16*1024*1024){error(N.unsupportedImage);return;}
     clearReference();const signal=referenceAbort.signal;
     const result=await resources.upload(blob,signal);
     if(signal.aborted || !mounted || epoch!==store.generation || id!==editor.draft?.document.id)return;
     if(!result.ok){editor.problem=result.error;return;}
-    if(result.value.asset.mediaType!=='image/png' || result.value.asset.extension!=='png'){error(N.unsupportedMedia);return;}
+    if(result.value.asset.mediaType!=='image/png' || result.value.asset.extension!=='png'){error(N.unsupportedImage);return;}
     const doc=structuredClone(editor.draft.document);doc.editor??={elements:{}};doc.editor.referenceImage=referenceMetadata(result.value.hash,width,height);
     referenceIdentity=`${id}:${result.value.hash}:${epoch}`;
     editor.change(doc,{transactionId:crypto.randomUUID()});referenceUrl=URL.createObjectURL(blob);reference=true;
@@ -105,7 +105,7 @@
       // Decode/bound a resource before exposing its local object URL. No remote img URL.
       const decoded=await imageReference(new File([result.value],'reference.png',{type:'image/png'}),signal);
       if(!signal.aborted && mounted && epoch===store.generation && id===editor.draft?.document.id)referenceUrl=URL.createObjectURL(decoded.blob);
-    } catch {if(!signal.aborted && mounted)error(N.unsupportedMedia);}
+    } catch {if(!signal.aborted && mounted)error(N.unsupportedImage);}
   }
   async function exportGraphic(){
     const draft=editor.draft,coded=editor.coded,epoch=store.generation;

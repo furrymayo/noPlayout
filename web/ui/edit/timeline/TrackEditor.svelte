@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import type { GuardProps } from '../panels/interfaces';
+  import { propertyLabels } from '../../wording/edit-canvas';
   import { propertyKinds, type Document, type Easing, type Keyframe, type Property, type ScalarSpec, type Track } from '../../../shared/designed';
   import { panels as W } from '../../wording/edit-panels';
   import ScalarInput from '../fields/ScalarInput.svelte';
@@ -34,6 +35,8 @@
   $effect(() => { onPendingChange?.(pending); });
   $effect(() => registerSaveGuard?.(async () => { if (pending && !applyKey()) return false; await tick(); return true; }));
   onDestroy(() => onPendingChange?.(false));
+  function propertyLabel(p: Property) { return p === 'width' ? 'Width' : p === 'height' ? 'Height' : propertyLabels[p] ?? p; }
+  function trackCaption(elementName: string, p: Property) { return `${elementName} · ${propertyLabel(p)}`; }
   function addTrack() {
     if (!element || !chosenProperty || tracks.some(t => t.elementId === element.id && t.property === chosenProperty)) return;
     const k = propertyKinds(element)[chosenProperty];
@@ -55,32 +58,32 @@
 <div class="tracks" data-testid={`${prefix}-tracks`}>
   {#each tracks as t, i (`${t.elementId}-${t.property}`)}
     <div class="track-row">
-      <button data-testid={`${prefix}-track-select-${i}`} class:chosen={selected === i} onclick={() => { selected = i; keyIndex = 0; }}>{design.elements.find(e => e.id === t.elementId)?.name} · {t.property}</button>
+      <button data-testid={`${prefix}-track-select-${i}`} class:chosen={selected === i} onclick={() => { selected = i; keyIndex = 0; }}>{trackCaption(design.elements.find(e => e.id === t.elementId)?.name ?? '', t.property)}</button>
       <div class="lane" role="group" aria-label={W.timeline}>
-        {#each t.keyframes as k, n (k.timeMs)}<button class="key" style:left={`${durationMs === 0 ? 0 : k.timeMs / durationMs * 100}%`} data-testid={`${prefix}-key-select-${i}-${n}`} aria-label={`${W.time} ${k.timeMs}`} onclick={() => { selected = i; keyIndex = n; }}>◆</button>{/each}
+        {#each t.keyframes as k, n (k.timeMs)}<button class="key" style:left={`${durationMs === 0 ? 0 : k.timeMs / durationMs * 100}%`} data-testid={`${prefix}-key-select-${i}-${n}`} aria-label={W.keyAccessible(k.timeMs)} onclick={() => { selected = i; keyIndex = n; }}>◆</button>{/each}
       </div>
     </div>
   {/each}
   <div class="row">
     <label>{W.element}<select data-testid={`${prefix}-track-element`} value={element?.id} onchange={e => elementId = e.currentTarget.value}>{#each design.elements as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></label>
-    <label>{W.property}<select data-testid={`${prefix}-track-property`} value={chosenProperty} onchange={e => property = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{p}</option>{/each}</select></label>
+    <label>{W.property}<select data-testid={`${prefix}-track-property`} value={chosenProperty} onchange={e => property = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{propertyLabel(p)}</option>{/each}</select></label>
     <button data-testid={`${prefix}-track-add`} disabled={!element} onclick={addTrack}>{W.addTrack}</button>
   </div>
   {#if track && trackElement}
     <div class="row">
       <button data-testid={`${prefix}-key-add`} onclick={() => applyKey(true)}>{W.addKey}</button>
-      <button data-testid={`${prefix}-track-remove`} onclick={() => { const removed = selected; selected = 0; keyIndex = 0; onChange(tracks.filter((_t, i) => i !== removed)); }}>{W.remove} · {W.property}</button>
+      <button data-testid={`${prefix}-track-remove`} onclick={() => { const removed = selected; selected = 0; keyIndex = 0; onChange(tracks.filter((_t, i) => i !== removed)); }}>{W.removeTrack}</button>
       <ScalarInput {spec} {value} document={design} label={W.value} testId={`${prefix}-key-value`} onChange={v => value = v} />
       <label>{W.easing}<select data-testid={`${prefix}-key-easing`} bind:value={easing}>
         {#each Object.entries(W.presets).filter(([k]) => kind === 'number' || kind === 'colour' || k === 'snap') as [value, label] (value)}<option {value}>{label}</option>{/each}
         {#if kind === 'number' || kind === 'colour'}<option value="cubic-bezier">{W.curve}</option>{/if}
       </select></label>
       <button data-testid={`${prefix}-key-apply`} onclick={() => applyKey()}>{W.apply}</button>
-      <button data-testid={`${prefix}-key-remove`} disabled={!key} onclick={() => { onChange(tracks.map((t, i) => i === selected ? { ...t, keyframes: t.keyframes.filter((_k, n) => n !== keyIndex) } as Track : t)); keyIndex = 0; }}>{W.remove} · ◆</button>
+      <button data-testid={`${prefix}-key-remove`} disabled={!key} onclick={() => { onChange(tracks.map((t, i) => i === selected ? { ...t, keyframes: t.keyframes.filter((_k, n) => n !== keyIndex) } as Track : t)); keyIndex = 0; }}>{W.removeKey}</button>
     </div>
     <details data-testid={`${prefix}-key-advanced`}><summary>{W.advanced}</summary>
       <label>{W.time}<input data-testid={`${prefix}-key-time`} bind:value={time} /></label>
-      {#if easing === 'cubic-bezier'}<fieldset><legend>{W.curve}</legend>{#each curve as coordinate, i (i)}<label>{i + 1}<input data-testid={`${prefix}-key-curve-${i}`} value={coordinate} oninput={e => curve[i] = e.currentTarget.value} /></label>{/each}</fieldset>{/if}
+      {#if easing === 'cubic-bezier'}<fieldset><legend>{W.curve}</legend>{#each curve as coordinate, i (i)}<label>{W.curveCoordinates[i]}<input data-testid={`${prefix}-key-curve-${i}`} value={coordinate} oninput={e => curve[i] = e.currentTarget.value} /></label>{/each}</fieldset>{/if}
     </details>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
