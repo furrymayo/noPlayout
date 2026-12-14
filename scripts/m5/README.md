@@ -65,13 +65,14 @@ Remaining blockers
   D6: no Studio picker probe. First exercise is Caleb's M2 run; the launcher offers a
   plain manual native-picker fallback and retains the path/confirmation in run logs.
   Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
-  R's targets exist, but recovery acceptance is BLOCKED (ADR0154). `cef_designed_protocol`
+  R's targets exist; functional CEF coverage is partial (ADR0154). `cef_designed_protocol`
   runs restore-500 fallback, forged persisted-frontier fallback (older cut and load frontier),
   held A/B/C overlap, checkpoint-state shape, AND an unwrapped production-export load test.
   `designed_recovery` runs counter-based before-first-cut rebuild/K7 and keeps fixture validation
   in the ordinary suite. The clock edge matrix and full three-role protocol/presentation matrix
-  are TODO(M5-R), not passed by counter tests. The unwrapped generated export currently returns
-  500 on real CEF; the probe's test-only lazy-load adapter is not proof that exports work.
+  are TODO(M5-R), not passed by counter tests. E's reviewed shared generator fix makes the
+  unwrapped production export load successfully on real CEF. The probe now uses E's exact
+  generated class with only a test factory decorator; it has no separate mounting adapter.
   Recovery mode selects each target's ignored cases plus empty-receipt initialization. Every
   executed case writes PASS/FAIL to `$NOPLAYOUT_DATA_DIR/m5-recovery-<target>.json`; initialization
   writes an empty list, never a case pass. HEAD is compile-time `NOPLAYOUT_BUILD_HEAD`.

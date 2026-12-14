@@ -67,6 +67,16 @@ and the full program/replacement/editor received-ts/TimeSync/serverNow/lag/prese
 The explicit latch and overlapping-C variant remain covered by unchanged unit assertions only.
 The M2/NDI second-kill run remains required; no acceptance bar or scope is deferred by this ADR.
 
+### Reviewed E integration continuation
+
+Franky's resume ruling authorizes merging E's `4e9b763`. E's sole generator now constructs the
+runtime in `load`, fixing the custom-element error above for both preview and export. The
+unwrapped CEF regression now passes. The probe's hand-written element/mounting adapter is
+removed: the harness adds only a test factory decorator to the unchanged runtime bytes and
+calls `RuntimeArtifact::graphic_module` for the entire generated class. A new RED→GREEN
+assertion requires its generated suffix to be byte-identical to production. All prior module
+integrity and import-free assertions are retained. No E-owned source was edited by R.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to

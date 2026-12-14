@@ -180,23 +180,15 @@ pub fn write_probe_package(dir: &Path) -> Result<(), String> {
     if wrapper.contains("\nimport ") || wrapper.starts_with("import ") {
         return Err("probe.mjs must stay import-free to be appended to the runtime bytes".into());
     }
-    let literal = serde_json::to_string(&document_json).unwrap();
-    let module = format!(
-        "{code}\n{wrapper}\n\
-         // noPlayout checkpoint-probe package (test only): the probe wraps the runtime above.\n\
-         const v_noplayout_document = JSON.parse({literal});\n\
-         const v_noplayout_document_hash = \"{document_hash}\";\n\
-         export default class extends HTMLElement {{\n\
-         \x20 #probe;\n\
-         \x20 load(input) {{ this.#probe = createCheckpointProbe(createDesignedRuntime, {{ mount: this, documentHash: v_noplayout_document_hash }}, v_noplayout_document); return this.#probe.graphic.load(input); }}\n\
-         \x20 playAction(input) {{ return this.#probe.graphic.playAction(input); }}\n\
-         \x20 stopAction(input) {{ return this.#probe.graphic.stopAction(input); }}\n\
-         \x20 updateAction(input) {{ return this.#probe.graphic.updateAction(input); }}\n\
-         \x20 customAction(input) {{ return this.#probe.graphic.customAction(input); }}\n\
-         \x20 dispose(input) {{ return this.#probe.graphic.dispose(input); }}\n\
-         }}\n",
-        code = runtime.code()
-    );
+    // Decorate only the test factory. E's generator still supplies the entire default class,
+    // including construction/mounting; never maintain a second lazy-load adapter here.
+    let instrumented = noplayout_core::editor::runtime::RuntimeArtifact::from_code(&format!(
+        "{}\n{wrapper}\n\
+         createDesignedRuntime = ((createDesignedRuntime) => (document, injection) => \
+         createCheckpointProbe(createDesignedRuntime, injection, document).graphic)(createDesignedRuntime);\n",
+        runtime.code()
+    ));
+    let module = instrumented.graphic_module(&document_json, &document_hash);
     let mut manifest =
         noplayout_core::editor::package::manifest(&runtime_document, 1, &document_hash);
     manifest["customActions"] = json!([

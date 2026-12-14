@@ -89,6 +89,13 @@ fn probe_package_is_the_embedded_runtime_plus_the_wrapper_and_one_default_export
     assert_eq!(module.matches("export default").count(), 1);
     assert!(module.contains("createCheckpointProbe(createDesignedRuntime"));
     assert!(!module.contains("\nimport "));
+    let document = std::fs::read_to_string(dir.join("document.json")).unwrap();
+    let hash = noplayout_core::editor::runtime::hex_sha256(document.as_bytes());
+    let production = runtime.graphic_module(&document, &hash);
+    assert!(
+        module.ends_with(production.strip_prefix(runtime.code()).unwrap()),
+        "the probe must use E's exact production-generated element, not a mounting adapter"
+    );
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join(cef_designed::PROBE_URL_SUFFIX)).unwrap())
             .unwrap();
