@@ -440,6 +440,24 @@ fn m5_observation_disabled(_: &u64) -> bool {
     !m5_test_hooks_enabled()
 }
 
+fn observed_checkpoint_feeds(
+    enabled: bool,
+    fed: &BTreeMap<(String, u64), u64>,
+) -> Vec<CheckpointFeedView> {
+    if !enabled {
+        return Vec::new();
+    }
+    fed.iter()
+        .map(
+            |((instance_id, generation), frontier_seq)| CheckpointFeedView {
+                instance_id: instance_id.clone(),
+                generation: *generation,
+                frontier_seq: *frontier_seq,
+            },
+        )
+        .collect()
+}
+
 /// Test-only periodic checkpoint interval. Ignored unless the binary was explicitly compiled
 /// with `NOPLAYOUT_M5_TEST_HOOKS=1` AND launched in harness mode. Zero/invalid input is ignored.
 pub const ENV_CHECKPOINT_INTERVAL_MS: &str = "NOPLAYOUT_CHECKPOINT_INTERVAL_MS";
@@ -457,6 +475,23 @@ pub fn test_checkpoint_interval() -> Option<std::time::Duration> {
 
 #[cfg(test)]
 mod m5_hook_tests {
+    #[test]
+    fn checkpoint_feed_observation_is_exact_and_absent_without_opt_in() {
+        let fed = std::collections::BTreeMap::from([(("probe".into(), 2), 7)]);
+        assert!(super::observed_checkpoint_feeds(false, &fed).is_empty());
+        let observed = super::observed_checkpoint_feeds(true, &fed);
+        assert_eq!(
+            serde_json::to_value(observed).unwrap(),
+            serde_json::json!([
+                {"instanceId":"probe", "generation":2, "frontierSeq":7}
+            ])
+        );
+        assert_eq!(
+            fed[&("probe".into(), 2)],
+            7,
+            "observation never changes selection state"
+        );
+    }
     #[test]
     fn checkpoint_hooks_require_build_time_opt_in_and_harness_mode() {
         assert!(!super::m5_hooks_allowed(None, true));
@@ -2108,6 +2143,7 @@ impl ChannelState {
                 outstanding: c.progress.as_ref().map(|p| p.1.clone()),
                 beat_age_ms: c.beat_at.elapsed().as_millis() as u64,
                 held: c.held.len(),
+                checkpoint_feeds: observed_checkpoint_feeds(m5_test_hooks_enabled(), &c.fed),
             })
             .collect()
     }
@@ -2153,6 +2189,15 @@ fn lost(seq: u64, instance_id: String, generation: u64) -> PageResult {
     }
 }
 
+/// Read-only observation of the existing refusal-validation map, not a new recovery record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckpointFeedView {
+    pub instance_id: String,
+    pub generation: u64,
+    pub frontier_seq: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageView {
@@ -2178,4 +2223,7 @@ pub struct PageView {
     pub beat_age_ms: u64,
     /// A standby program page's results kept for promotion (pruned as the active commits).
     pub held: usize,
+    /// LAST snapshot's actual checkpoint identities. Omitted without the build/harness opt-in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checkpoint_feeds: Vec<CheckpointFeedView>,
 }

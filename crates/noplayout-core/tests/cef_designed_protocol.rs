@@ -231,9 +231,32 @@ async fn edge3_held_pair_defers_the_cut_until_a_resolves_then_frontier_n_plus_1(
             standby == CopyFidelity::CheckpointExact,
             format!("the standby fed from the cut reads {standby:?}"),
         )?;
+        let view = e.ctl(&["inspect"]).await?;
+        let replacement = view["pages"].as_array().ok_or("inspect pages missing")?
+            .iter().find(|p| p["role"] == "program" && p["inc"] != view["activeInc"])
+            .ok_or("replacement program page missing")?;
+        check(replacement["syncedSeq"].as_u64().is_some_and(|seq| seq >= n+2),
+            format!("replacement did not finish replaying C: {replacement}"))?;
+        let fed = replacement["checkpointFeeds"].as_array().ok_or("build-gated checkpoint feed observations missing")?;
+        check(fed.len() == 1 && fed[0]["frontierSeq"] == frontier,
+            format!("replacement must restore the specific n+1 cut ({frontier}), not a later cut: {fed:?}"))?;
+        check(fed[0]["instanceId"] == view["instances"][0]["instanceId"]
+            && fed[0]["generation"] == view["instances"][0]["generation"], "fed cut instance identity mismatch")?;
+        // The unmodified loop guard sends repeat failures within 10 s cold. Wait 20 s,
+        // as in the countdown matrix, so this kill actually promotes the observed page.
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        e.wait_standby_ready().await?;
         let cuts_at_second_kill = e.journal_checkpoints().len();
         e.kill_renderer().await?;
         let on_air = on_air_fidelity(&e);
+        check(on_air == Some(CopyFidelity::CheckpointExact), "the specifically observed replacement must promote checkpointExact")?;
+        let promoted_view = e.ctl(&["inspect"]).await?;
+        check(promoted_view["activeInc"] == replacement["inc"],
+            format!("second kill must promote observed replacement: active={} expected={} initialActive={}", promoted_view["activeInc"], replacement["inc"], view["activeInc"]))?;
+        let promoted_page = promoted_view["pages"].as_array().ok_or("promoted pages missing")?
+            .iter().find(|p| p["inc"] == replacement["inc"]).ok_or("promoted page missing")?;
+        check(promoted_page["checkpointFeeds"] == replacement["checkpointFeeds"],
+            "the promoted page's specific fed-cut identity must remain unchanged")?;
         check(
             e.until(30, |e| e.journal_checkpoints().len() > cuts_at_second_kill).await,
             "the restored page took no new cut",
@@ -248,7 +271,7 @@ async fn edge3_held_pair_defers_the_cut_until_a_resolves_then_frontier_n_plus_1(
         check(f2 == last_seq, format!("last cut frontier {f2} != lastSeq {last_seq}"))?;
         one_result_each(&e.journal_results(), last_seq)?;
         let detail = format!(
-            "n={n} firstCutFrontier={frontier} checkpointDeferred={deferred} storedFrontiersAtKill={frontiers_at_kill} standby={standby:?} onAirAfterSecondKill={on_air:?} lastSeq={last_seq} restored=(a={ra},b={rb},c={rc})"
+            "n={n} firstCutFrontier={frontier} replacementFedFrontier={} replacementSynced={} checkpointDeferred={deferred} storedFrontiersAtKill={frontiers_at_kill} standby={standby:?} onAirAfterSecondKill={on_air:?} lastSeq={last_seq} restored=(a={ra},b={rb},c={rc})", fed[0]["frontierSeq"], replacement["syncedSeq"]
         );
         e.ctl(&["dispose", cef_designed::LAYER]).await?;
         e.stop().await?;

@@ -180,6 +180,9 @@ async fn openapi_wire_fixtures_match_real_handlers() {
         add(name, ty, r.body);
     }
     // Consume an actual channels frame after an OGraf load (not a client-authored fake).
+    // The fake page acknowledges load; with no later action the sole instance on layer 1
+    // stays loaded. The events stream may coalesce away loading before it is sampled, so
+    // wait for loaded rather than whichever non-empty frame wins that scheduling race.
     // Its non-empty channel map must compile against precisely the snapshot slice type.
     use futures_util::StreamExt;
     let (mut socket, _) =
@@ -199,7 +202,9 @@ async fn openapi_wire_fixtures_match_real_handlers() {
             if frame["kind"] == "channels"
                 && frame["payload"]["channels"]["1"]["onAir"]
                     .as_array()
-                    .is_some_and(|a| !a.is_empty())
+                    .is_some_and(|a| {
+                        a.len() == 1 && a[0]["layer"] == 1 && a[0]["phase"] == "loaded"
+                    })
             {
                 return frame["payload"]["channels"].clone();
             }
