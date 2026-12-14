@@ -249,6 +249,33 @@ mod tests {
         })
     }
     #[test]
+    fn cache_total_byte_cap_evicts_oldest_artifacts() {
+        let data = crate::editor::testing::temp_dir("artifact-bytes");
+        let store = Store::open(&data, 100).unwrap();
+        let mut ids = Vec::new();
+        for i in 0..=MAX_CACHE_BYTES / MAX_ARTIFACT_BYTES {
+            let prepared = store
+                .put(
+                    state(),
+                    "a".repeat(64),
+                    "bounded",
+                    Some(vec![i as u8; MAX_ARTIFACT_BYTES as usize]),
+                )
+                .unwrap();
+            ids.push(artifact(&prepared).unwrap().artifact_id.clone());
+        }
+        assert!(store.download(&ids[0]).unwrap().is_none());
+        assert!(store.download(ids.last().unwrap()).unwrap().is_some());
+        let bytes: u64 = fs::read_dir(&store.root)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "zip"))
+            .map(|p| fs::metadata(p).unwrap().len())
+            .sum();
+        assert!(bytes <= MAX_CACHE_BYTES);
+        let _ = fs::remove_dir_all(data);
+    }
+    #[test]
     fn cache_expires_and_evicts_jobs_and_orphan_archives() {
         let data = crate::editor::testing::temp_dir("artifacts");
         let store = Store::open(&data, 100).unwrap();

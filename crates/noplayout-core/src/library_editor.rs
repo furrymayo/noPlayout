@@ -73,6 +73,29 @@ fn decode(input: &str) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     #[test]
+    fn editor_copy_additions_cannot_overwrite_code_or_escape_staging() {
+        let data = crate::editor::testing::temp_dir("editor-copy");
+        let lib = Library::open(data.join("library")).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/basketball-ograf-package/bball-lower-third");
+        let version = lib.import_folder(&fixture).unwrap();
+        let files = lib.editor_inventory(&version.content_hash).unwrap();
+        let main = version.manifest["main"].as_str().unwrap();
+        for path in [main, "../escape", version.manifest_path.as_str()] {
+            assert!(
+                lib.editor_copy_with_files(
+                    &version.content_hash,
+                    version.manifest.clone(),
+                    [(path.to_owned(), b"different".to_vec())].into()
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(lib.editor_inventory(&version.content_hash).unwrap(), files);
+        assert_eq!(lib.graphics().unwrap()[0].versions.len(), 1);
+        let _ = std::fs::remove_dir_all(data);
+    }
+    #[test]
     fn portable_base64_vectors_and_padding_fail_closed() {
         for (encoded, plain) in [
             ("", ""),

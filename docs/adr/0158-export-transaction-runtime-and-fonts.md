@@ -83,7 +83,8 @@ not a streaming file body. Those are explicit remaining integration items, not c
 fresh-capture/streaming requirements passed. Coded unknown-font fallback remains a refusal.
 Real-route tests cover Coded code identity, prepare/state/download/reimport and immutable bytes
 after a rename; Designed HTTP export/reimport compares the saved playback document and all
-exported schema values. Unit tests exercise TTL, count eviction and per-artifact size refusal.
+exported schema values, then changes the saved document and re-downloads the original bytes.
+Unit tests exercise TTL, count eviction, total-byte eviction and per-artifact size refusal.
 No CEF/NDI/M2 evidence is implied by those tests.
 
 ## Alternatives considered

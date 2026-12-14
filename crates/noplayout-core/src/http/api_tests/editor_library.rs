@@ -161,6 +161,45 @@ async fn editor_library_mutations_enforce_preconditions_validation_and_missing_r
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn coded_metadata_thumbnail_embeds_uploaded_png_without_overwriting_source_files() {
+    let h = library().await;
+    let r = row(&h).await;
+    let id = r["id"].as_str().unwrap();
+    let lib = h.state.library.as_ref().unwrap();
+    let original = lib
+        .graphic(uuid::Uuid::parse_str(id).unwrap())
+        .unwrap()
+        .unwrap();
+    let before = lib.editor_inventory(&original.current).unwrap();
+    let png = crate::editor::testing::solid_png(32, 18, [10, 20, 30]);
+    let (ct, body) = multipart("thumbnail.png", &png);
+    let upload = request_raw(h.addr(), "POST", "/api/v1/editor/assets", &ct, &body).await;
+    assert_eq!(upload.status, 200, "{upload:?}");
+    let path = format!("/api/v1/editor/library/{id}/metadata");
+    let metadata = json!({"name":"With thumbnail","defaults":{},"thumbnail":{"kind":"asset","hash":upload.body["hash"]}});
+    let result = change(&h, "PUT", &path, 1, Some(metadata.clone())).await;
+    assert_eq!(result.status, 200, "{result:?}");
+    assert_eq!(result.body["revision"], 2);
+    let current = lib.graphic(original.id).unwrap().unwrap();
+    let version = lib.version(&current.current).unwrap();
+    let thumbnail = version.manifest["thumbnails"][0]["file"].as_str().unwrap();
+    assert_eq!(lib.read_asset(&current.current, thumbnail).unwrap(), png);
+    for (file, bytes) in before {
+        assert_eq!(lib.read_asset(&original.current, &file).unwrap(), bytes);
+        if file != version.manifest_path {
+            assert_eq!(lib.read_asset(&current.current, &file).unwrap(), bytes);
+        }
+    }
+    assert_eq!(
+        change(&h, "PUT", &path, 1, Some(metadata)).await.status,
+        409
+    );
+    let missing = change(&h,"PUT",&path,2,Some(json!({"name":"Missing","defaults":{},"thumbnail":{"kind":"asset","hash":"a".repeat(64)}}))).await;
+    assert_eq!(missing.status, 422, "{missing:?}");
+    assert_eq!(missing.body["errors"][0]["path"], "/thumbnail");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn editor_document_rename_keeps_private_draft_unpublished_and_checks_revision() {
     let h = library().await;
     let doc = crate::editor::testing::example_document();
@@ -194,4 +233,109 @@ async fn editor_document_rename_keeps_private_draft_unpublished_and_checks_revis
     )
     .await;
     assert_eq!(missing.status, 404, "{missing:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_e2_route_uses_the_existing_engine_access_gate_over_http() {
+    use std::sync::{Arc, RwLock};
+    let h = library().await;
+    let socket = crate::http::bind(0).await.unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let user_token = uuid::Uuid::now_v7().to_string();
+    let policy = Arc::new(RwLock::new(server(
+        h.port,
+        crate::settings::Scope::Anyone,
+        Some(&user_token),
+    )));
+    let stop = Arc::new(tokio::sync::Notify::new());
+    tokio::spawn(crate::http::serve_router(
+        socket,
+        crate::http::private_router(h.state.clone(), policy, port),
+        stop.clone(),
+    ));
+    let addr = (std::net::Ipv4Addr::LOCALHOST, port).into();
+    let origin = format!("http://{}:{port}", std::net::Ipv4Addr::LOCALHOST);
+    let (launch, _) = h.state.token.admission();
+    let launch = launch.unwrap();
+    for (method, path) in [
+        ("PATCH", "/api/v1/editor/documents/missing/name"),
+        ("GET", "/api/v1/editor/library"),
+        ("POST", "/api/v1/editor/library/missing/duplicate"),
+        ("PATCH", "/api/v1/editor/library/missing/name"),
+        ("DELETE", "/api/v1/editor/library/missing"),
+        ("PUT", "/api/v1/editor/library/missing/metadata"),
+        ("GET", "/api/v1/editor/library/missing/location"),
+        ("POST", "/api/v1/editor/import/zip"),
+        ("POST", "/api/v1/editor/import/folder"),
+        ("POST", "/api/v1/editor/documents/missing/export"),
+        ("POST", "/api/v1/editor/library/missing/export"),
+        ("GET", "/api/v1/editor/exports/missing"),
+        ("GET", "/api/v1/editor/artifacts/missing"),
+        ("GET", "/api/v1/editor/fonts"),
+        ("POST", "/api/v1/editor/fonts"),
+        ("POST", "/api/v1/editor/assets"),
+    ] {
+        let denied = request(addr, method, path, &[], None).await;
+        assert_eq!(denied.status, 401, "{method} {path}: {denied:?}");
+        assert!(denied.is_problem());
+        if method != "GET" {
+            let denied = request(
+                addr,
+                method,
+                path,
+                &[
+                    ("Origin", &origin),
+                    ("Authorization", &format!("Bearer {user_token}")),
+                ],
+                None,
+            )
+            .await;
+            assert_eq!(
+                denied.status, 403,
+                "renderer-origin {method} {path}: {denied:?}"
+            );
+            assert!(denied.is_problem());
+        }
+        let admitted = request(
+            addr,
+            method,
+            path,
+            &[("x-noplayout-token", &launch), ("Origin", &origin)],
+            None,
+        )
+        .await;
+        assert!(
+            ![401, 403, 405].contains(&admitted.status),
+            "{method} {path}: {admitted:?}"
+        );
+    }
+    stop.notify_one();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn e2_json_mutations_refuse_malformed_and_oversize_bodies_as_problems() {
+    let h = library().await;
+    let body = vec![b'x'; crate::http::editor::BODY_LIMIT + 1];
+    for (method, path) in [
+        ("PATCH", "/api/v1/editor/documents/missing/name"),
+        ("PATCH", "/api/v1/editor/library/missing/name"),
+        ("POST", "/api/v1/editor/library/missing/duplicate"),
+        ("PUT", "/api/v1/editor/library/missing/metadata"),
+        ("POST", "/api/v1/editor/documents/missing/export"),
+        ("POST", "/api/v1/editor/library/missing/export"),
+    ] {
+        let malformed = request(
+            h.addr(),
+            method,
+            path,
+            &[("If-Match", "\"1\"")],
+            Some(json!({"extra":true})),
+        )
+        .await;
+        assert_eq!(malformed.status, 422, "{method} {path}: {malformed:?}");
+        assert!(malformed.is_problem());
+        let oversize = request_raw(h.addr(), method, path, "application/json", &body).await;
+        assert_eq!(oversize.status, 413, "{method} {path}: {oversize:?}");
+        assert!(oversize.is_problem());
+    }
 }

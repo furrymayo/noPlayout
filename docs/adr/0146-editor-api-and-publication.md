@@ -195,9 +195,18 @@ only exact reviewed bundled hashes get their verified record. WOFF2/TTC/malforme
 are refused. The UI's checkbox does not yet cross the transport; a coordinated contract amendment
 is needed for server-recorded explicit attestation. No silent trust of a client-only checkbox.
 
-Known incomplete paths in this initial library slice: Designed deletion (fails closed pending
-coordinated document tombstones), and coded thumbnail replacement (refused, never silently
-ignored). These are not acceptance passes. No auth/origin/capability or timing policy changes.
+Uploaded PNGs can replace a coded thumbnail through the frozen `ThumbnailSource::Asset`.
+The new immutable version adds a hash-named file and manifest thumbnail metadata. Additions
+cannot overwrite any original code/asset file; traversal and collisions fail before publication.
+Capture-id thumbnail sources still need E's capture-store integration and are refused meanwhile.
+Declared oversize imports are rejected before reading payload bytes, in addition to the
+existing streamed/extractor byte limits. Real HTTP tests exercise the existing access gate on
+every E2 method/path and refuse renderer-origin writes without the launch credential; policy
+itself is unchanged.
+
+Known incomplete paths in this library slice: Designed deletion (fails closed pending
+coordinated document tombstones) and capture-id thumbnail sources. These are not acceptance
+passes. No auth/origin/capability or timing policy changes.
 Rollback is to stop merging this additive feature branch; no existing package bytes are migrated.
 
 ## Alternatives considered

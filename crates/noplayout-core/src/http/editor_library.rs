@@ -340,15 +340,35 @@ async fn coded_copy(
     duplicate: bool,
 ) -> Result<LibraryRow, ApiProblem> {
     valid_name(&metadata.name)?;
-    // Capture/asset thumbnails require E's hash-resolved image store; never accept a host path.
-    if metadata.thumbnail.is_some() {
-        return Err(invalid("/thumbnail"));
-    }
+    let data = state.data.clone();
     let worker = lib.clone();
     let version = tokio::task::spawn_blocking(move || {
         let mut v = worker.version(&g.current).map_err(storage)?;
         if designed(&worker, &v).is_some() {
             return Err(invalid(""));
+        }
+        let mut additions = std::collections::BTreeMap::new();
+        if let Some(source) = metadata.thumbnail {
+            let hash = match source {
+                ThumbnailSource::Asset { hash } => hash,
+                // TODO(M5-E2): resolve capture ids through E's preview capture store at integration.
+                ThumbnailSource::Capture { .. } => return Err(invalid("/thumbnail")),
+            };
+            let root = data.ok_or_else(unavailable)?.join("editor");
+            let png = crate::editor::uploads::Uploads::open(&root)
+                .map_err(storage)?
+                .asset(&hash)
+                .map_err(storage)?
+                .ok_or_else(|| invalid("/thumbnail"))?;
+            let (width, height) = crate::editor::references::png_dimensions(&png)
+                .map_err(|_| invalid("/thumbnail"))?;
+            let file = format!("editor-thumbnails/{hash}.png");
+            let parent = std::path::Path::new(&v.manifest_path)
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new(""));
+            additions.insert(parent.join(&file).to_string_lossy().replace('\\', "/"), png);
+            v.manifest["thumbnails"] =
+                json!([{"file":file,"resolution":{"width":width,"height":height}}]);
         }
         if !v.manifest["schema"].is_null() {
             let validator = worker
@@ -384,7 +404,7 @@ async fn coded_copy(
             base.checked_add(1).ok_or_else(|| invalid(""))?
         });
         worker
-            .editor_copy(&g.current, v.manifest)
+            .editor_copy_with_files(&g.current, v.manifest, additions)
             .map_err(|_| invalid(""))
     })
     .await

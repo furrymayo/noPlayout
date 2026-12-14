@@ -82,7 +82,31 @@ async fn designed_export_download_reimport_preserves_the_saved_playback_document
         .await;
     assert_eq!(
         saved.body["document"],
-        serde_json::to_value(document).unwrap()
+        serde_json::to_value(&document).unwrap()
+    );
+    let mut changed = document.clone();
+    changed.name = "Changed after preparation".into();
+    let base = saved.body["revision"].as_u64().unwrap();
+    let next = package::build(&Sources {
+        document: &changed,
+        revision: base + 1,
+        runtime: &runtime,
+        thumbnail_png: &thumb,
+        asset: &asset,
+        font: &font,
+        allow_font_fallback: false,
+    })
+    .unwrap();
+    let next = package::publish(&next, &h.rig.dir.join("staging"), lib).unwrap();
+    editor
+        .commit(document.id.clone(), base, changed, next.content_hash)
+        .await
+        .unwrap();
+    assert_eq!(
+        h.get(&format!("/api/v1/editor/documents/{}", document.id))
+            .await
+            .body["revision"],
+        base + 1
     );
     assert_eq!(super::editor_exports::binary(&h, url).await.1, bytes);
 }

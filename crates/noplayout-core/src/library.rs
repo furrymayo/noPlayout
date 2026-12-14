@@ -732,8 +732,37 @@ impl Library {
     /// Create a new validated version, never modifying any source file. The caller owns the
     /// editor write guard and checks its revision before preparing this candidate.
     pub fn editor_copy(&self, hash: &str, manifest: Value) -> Result<PackageVersion> {
+        self.editor_copy_with_files(hash, manifest, BTreeMap::new())
+    }
+
+    /// Additional content may only add files or repeat byte-identical ones. In particular,
+    /// a thumbnail can never overwrite the original code, even at a colliding filename.
+    pub fn editor_copy_with_files(
+        &self,
+        hash: &str,
+        manifest: Value,
+        additions: BTreeMap<String, Vec<u8>>,
+    ) -> Result<PackageVersion> {
         let version = self.version(hash)?;
-        let files = self.editor_inventory(hash)?;
+        let mut files = self.editor_inventory(hash)?;
+        for (path, bytes) in additions {
+            safe_relative(&path)?;
+            ensure!(
+                path != version.manifest_path,
+                "cannot replace manifest with asset"
+            );
+            if let Some(original) = files.get(&path) {
+                ensure!(original == &bytes, "cannot overwrite original package file");
+            } else {
+                files.insert(path, bytes);
+            }
+        }
+        let mut budget = Budget::default();
+        for (path, bytes) in &files {
+            budget.entry()?;
+            budget.path(path)?;
+            budget.bytes(bytes.len() as u64)?;
+        }
         let stage = self.stage()?;
         for (path, bytes) in files {
             let target = stage.0.join(&path);

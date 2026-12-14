@@ -31,6 +31,25 @@ fn encode(bytes: &[u8]) -> String {
     out
 }
 #[tokio::test(flavor = "multi_thread")]
+async fn editor_import_declared_oversize_is_a_problem_before_reading_payload_bytes() {
+    let h = HttpRig::with_library_graphics(&[]).await;
+    for path in ["/api/v1/editor/import/zip", "/api/v1/editor/import/folder"] {
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            crate::http::api_v1::IMPORT_LIMIT + 1
+        );
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            exchange(h.addr(), &head, &[]),
+        )
+        .await
+        .expect("oversize length must not wait for payload")
+        .unwrap();
+        assert_eq!(reply.status, 413, "{reply:?}");
+        assert!(reply.is_problem());
+    }
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn editor_import_portable_folder_is_content_addressed_and_reimport_keeps_old_version() {
     let h = HttpRig::with_library_graphics(&[]).await;
     let files = package();

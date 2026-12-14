@@ -20,8 +20,25 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(import_zip))
         .routes(routes!(import_folder))
         .layer(DefaultBodyLimit::max(super::api_v1::IMPORT_LIMIT))
+        .layer(axum::middleware::from_fn(import_length))
         .with_state(state.clone())
         .merge(exports::router(state))
+}
+async fn import_length(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if request
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|n| n > super::api_v1::IMPORT_LIMIT as u64)
+    {
+        return common::too_large().into_response();
+    }
+    next.run(request).await
 }
 fn rejected() -> ApiProblem {
     tracing::info!(operation = "editor import", "package validation refused");
