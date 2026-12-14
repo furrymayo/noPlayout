@@ -88,3 +88,15 @@ explicitly indexed List bindings stay ordinary bindings. Scalar value binding pr
 Source and the optional ms/s unit. Unbind or a List rebind removes valueField and valueUnit
 together, without manufacturing a new Source choice. Running references get the same
 duplicate-removal rule without changing the value unit. No timing/evaluation path changes.
+
+## Integrated offline cursor (D10, round 3)
+
+TimelineProps consumes U1's canonical CanvasPoint/EditorScrubPoint types. Cursor input
+emits document id/base revision/edit sequence plus segment/time through onScrubPoint even
+with preview off or unavailable. This changes only UI evaluation position, never defaults
+or renderer state. Live seek is still gated by the existing exact preview identity; play,
+pause and loop remain disabled without it. Incoming identified points are refused when
+stale or out of range. Segment selection emits its zero point. Without either a cursor
+consumer or valid preview the range remains disabled, preserving the standalone boundary.
+Tests include the actual U1 workspace receiver, no local structural cursor copy. R's
+shared evaluator remains the sole interpolation implementation; U2 adds no geometry math.

@@ -12,7 +12,7 @@ export const wordingNeeded = {
   requestFailed: '[wording:edit.requestFailed]', invalidValue: '[wording:edit.invalidValue]',
   selectGraphic: '[wording:edit.selectGraphic]', selectElement: '[wording:edit.selectElement]',
   unsavedSelection: '[wording:edit.unsavedSelection]', conflict: '[wording:edit.conflict]',
-  variableUnavailable: '[wording:edit.variableUnavailable]',
+
   undo: '[wording:edit.undo]', redo: '[wording:edit.redo]',
   show: '[wording:edit.eye]', lock: '[wording:edit.lock]', parent: '[wording:edit.parent]', root: '[wording:edit.root]',
   moveUp: '[wording:edit.moveUp]', moveDown: '[wording:edit.moveDown]',

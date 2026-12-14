@@ -43,7 +43,8 @@ export interface LinkedUse { fieldId:string; fieldLabel:string; itemId:string; i
 export interface BrokenUse extends LinkedUse { reason:string; control:'id'|'kind'|'choices'|'deleted' }
 export interface LinkImpact { uses:LinkedUse[]; breaks:BrokenUse[]; showId?:string|null }
 export interface LinkImpactService { inspect(document:Document,signal:AbortSignal):Promise<EditorResult<LinkImpact>> }
-export type RegisterSaveGuard = (guard:()=>Promise<boolean>)=>(()=>void);
+export type { RegisterSaveGuard } from '../composition';
+export type FormatLinkImpact = typeof formatLinkImpact;
 export function itemName(use:LinkedUse):string{return `${use.takeId===undefined?'':`${use.takeId} `}${use.itemName}`;}
 export function linkLine(use:LinkedUse):string{return `${itemName(use)} · ${use.fieldLabel} ⇄ ${use.variableName}`;}
 export function inlineBreak(uses:BrokenUse[]):string {

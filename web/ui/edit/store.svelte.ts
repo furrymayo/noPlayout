@@ -28,12 +28,17 @@ export class EditorWorkspace {
   canUndo = $state(false); canRedo = $state(false);
   previewFailed = $state(false);
   private history?: DraftHistory;
-  private saveGuards: { guard: SaveGuard }[] = [];
+  private saveGuards: { guard: SaveGuard; owner?:'fields'|'timeline' }[] = [];
   private guardVersion = 0;
-  readonly registerSaveGuard: RegisterSaveGuard = guard => {
-    const entry = { guard }; this.saveGuards.push(entry); this.guardVersion++;
+  private activePanel?:'fields'|'timeline';
+  private activeForeignVersion=0;
+  private externalEditVersion=0;
+  readonly registerSaveGuard: RegisterSaveGuard = guard => this.addSaveGuard(guard);
+  registerPanelSaveGuard(owner:'fields'|'timeline',guard:SaveGuard):()=>void{return this.addSaveGuard(guard,owner);}
+  private addSaveGuard(guard:SaveGuard,owner?:'fields'|'timeline'):()=>void {
+    const entry = { guard,owner }; this.saveGuards.push(entry); this.guardVersion++;
     return () => { const index = this.saveGuards.indexOf(entry); if (index >= 0) { this.saveGuards.splice(index,1); this.guardVersion++; } };
-  };
+  }
   private expectedRequestId?: string;
   private commandRunning = false;
   private commands: { command: PreviewCommand; ticket: number; done(): void }[] = [];
@@ -81,38 +86,43 @@ export class EditorWorkspace {
     this.history = new DraftHistory(resource.document,resource.revision); this.sync();
     this.data = Object.fromEntries(resource.document.fields.map(f=>[f.id,structuredClone(f.default)]));
   }
-  change(next: Document, transaction: DocumentChange): void {
+  change(next: Document, transaction: DocumentChange,owner?:'fields'|'timeline'): void {
     if (!this.history) return;
+    if(this.saving&&owner===this.activePanel&&owner&&this.externalEditVersion!==this.activeForeignVersion)return;
     // Show variables/links stay in the show. U2 composes link-impact checks through
     // the local Save-guard seam, never by putting show data in this document.
-    try { this.history.change(next,transaction); this.sync(); this.scheduleLoad(); }
+    try { const before=this.history.editSequence;this.history.change(next,transaction);if(before!==this.history.editSequence&&(!owner||owner!==this.activePanel))this.externalEditVersion++;this.sync(); this.scheduleLoad(); }
     catch { this.problem = {type:'about:blank',status:422,title:N.invalidValue}; }
   }
-  undo(): void { if (this.history?.undo()) { this.sync(); this.scheduleLoad(); } }
-  redo(): void { if (this.history?.redo()) { this.sync(); this.scheduleLoad(); } }
+  undo(): void { if (this.history?.undo()) { this.externalEditVersion++;this.sync(); this.scheduleLoad(); } }
+  redo(): void { if (this.history?.redo()) { this.externalEditVersion++;this.sync(); this.scheduleLoad(); } }
   setScrubPoint(point:EditorScrubPoint):void {
     const draft=this.draft,segment=draft?.document.segments.find(s=>s.id===point.segmentId);
     if(!draft||point.documentId!==draft.document.id||point.documentRevision!==draft.documentRevision||point.editSequence!==draft.editSequence||!segment||!Number.isFinite(point.timeMs)||point.timeMs<0||point.timeMs>segment.durationMs)return;
     this.scrubPoint={documentId:point.documentId,documentRevision:point.documentRevision,editSequence:point.editSequence,segmentId:point.segmentId,timeMs:point.timeMs};this.selection={...this.selection,segmentId:point.segmentId};
   }
-  changeCoded(metadata: CodedMetadata): void { if (this.coded) { this.coded = {...this.coded,metadata,dirty:true,editSequence:this.coded.editSequence+1}; this.scheduleLoad(); } }
+  changeCoded(metadata: CodedMetadata): void { if (this.coded) { this.externalEditVersion++;this.coded = {...this.coded,metadata,dirty:true,editSequence:this.coded.editSequence+1}; this.scheduleLoad(); } }
   async save(): Promise<void> {
     if (this.saving) return;
     const sourceDraft = this.draft, sourceCoded = this.coded, history = this.history, epoch = this.epoch(), selection = this.selectionVersion;
     const guards = [...this.saveGuards], guardVersion = this.guardVersion;
     this.saving = true; this.problem = undefined;
     try {
-      let approvedDraft = this.draft, approvedCoded = this.coded;
+      let approvedDraft = this.draft, approvedCoded = this.coded,approvedFields=JSON.stringify(this.draft?.document.fields),onlyPanels=true;
       for (const [index,entry] of guards.entries()) {
-        // U2 flushes valid pending field text synchronously, then awaits tick and
-        // inspects that document. Snapshot AFTER this flush, never before it.
-        const permission = entry.guard(), candidateDraft = this.draft, candidateCoded = this.coded;
-        const invalidatesEarlierGuard = index > 0 && (approvedDraft?.editSequence !== candidateDraft?.editSequence || approvedCoded?.editSequence !== candidateCoded?.editSequence);
-        if (await permission !== true || invalidatesEarlierGuard) return;
-        // Changes during asynchronous inspection/confirmation must be inspected
-        // again. A later guard may not invalidate an earlier guard's approval.
-        if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history || guardVersion !== this.guardVersion || candidateDraft?.editSequence !== this.draft?.editSequence || candidateCoded?.editSequence !== this.coded?.editSequence || sourceDraft?.document.id !== this.draft?.document.id || sourceCoded?.row.id !== this.coded?.row.id) return;
-        approvedDraft = candidateDraft; approvedCoded = candidateCoded;
+        const foreign=this.externalEditVersion;this.activePanel=entry.owner;this.activeForeignVersion=foreign;
+        try{
+          const permission=entry.guard(),candidateDraft=this.draft,candidateCoded=this.coded;
+          if(await permission!==true)return;
+          const changed=approvedDraft?.editSequence!==this.draft?.editSequence||approvedCoded?.editSequence!==this.coded?.editSequence;
+          if(entry.owner){
+            // Canonical panel guards may flush their nested editors after tick.
+            // Permit only their tagged writes; Timeline may not invalidate W6's fields.
+            if(foreign!==this.externalEditVersion||index>0&&changed&&(!onlyPanels||entry.owner!=='timeline'||approvedFields!==JSON.stringify(this.draft?.document.fields)))return;
+          }else if(index>0&&changed||candidateDraft?.editSequence!==this.draft?.editSequence||candidateCoded?.editSequence!==this.coded?.editSequence)return;
+          if(epoch!==this.epoch()||selection!==this.selectionVersion||history!==this.history||guardVersion!==this.guardVersion||sourceDraft?.document.id!==this.draft?.document.id||sourceCoded?.row.id!==this.coded?.row.id)return;
+          approvedDraft=this.draft;approvedCoded=this.coded;approvedFields=JSON.stringify(this.draft?.document.fields);onlyPanels&&=entry.owner!==undefined;
+        }finally{this.activePanel=undefined;}
       }
       const draft = this.draft, coded = this.coded;
       if (draft) {

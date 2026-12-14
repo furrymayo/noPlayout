@@ -6,19 +6,22 @@
   import {gddSchema,type Data,type Document} from '../../../../shared/designed';
   import type {EditorService,EditorSelection,DraftContext} from '../../../../shared/editor-ui';
   import type {CodedMetadata,ExportState,LibraryRow,PreviewStatus} from '../../../../shared/editor-api';
-  import {DataFieldsPane,TimelinePane,LibraryPane,CodedPane,ImportExportDialogs,FontImport} from '../index';
+  import {editorPanels} from '../index';
+  import type {EditorScrubPoint} from '../../canvas/evaluation';
+  const {DataFieldsPane,TimelinePane,LibraryPane,CodedPane,ImportExportDialogs,FontImport}=editorPanels;
   import {createLinkImpactService} from '../../fields/link-service';
   import type {RegisterSaveGuard} from '../../fields/links';
   const mode=untrack(()=>new URLSearchParams(location.search).get('state')??'fields');
   let draft=$state<DraftContext>({document:structuredClone(example) as Document,documentRevision:4,editSequence:9,dirty:false});
   let selection=$state<EditorSelection>({libraryGraphicId:'local',documentId:example.id,elementIds:['title'],fieldId:'headline'}),data=$state<Data>({});
   let coded=$state<CodedMetadata>({name:'Example coded',defaults:{headline:'Home'}});
+  let cursor=$state<EditorScrubPoint>();
   const commands:unknown[]=[],calls:unknown[]=[];const guards:Array<()=>Promise<boolean>>=[];let saves=0;
   let pending=$state({fields:false,timeline:false,coded:false});
   const dirty=$derived(draft.dirty||Object.values(pending).some(Boolean));
   const register:RegisterSaveGuard=fn=>{guards.push(fn);return()=>{const index=guards.indexOf(fn);if(index>=0)guards.splice(index,1);};};
   async function save(){for(const guard of [...guards])if(!await guard())return;saves++;draft={...draft,dirty:false};}
-  const preview=$derived<PreviewStatus>({sourceKind:'designed',state:'running',leaseId:'test-lease',documentRevision:draft.documentRevision,editSequence:draft.editSequence,requestId:'test-load',draftHash:'a'.repeat(64),segmentId:'in',timeMs:0,paused:true,loop:false});
+  const preview=$derived<PreviewStatus|undefined>(mode==='offline'?undefined:{sourceKind:'designed',state:'running',leaseId:'test-lease',documentRevision:draft.documentRevision,editSequence:draft.editSequence,requestId:'test-load',draftHash:'a'.repeat(64),segmentId:'in',timeMs:0,paused:true,loop:false});
   const rows:LibraryRow[]=[{id:'local',documentId:example.id,kind:'designed',name:'Lower third',revision:4,warnings:[],thumbnailUrl:'/api/v1/u2-test-thumbnail',usedInRundownItems:3},{id:'coded',kind:'coded',name:'Example coded',revision:4,warnings:[{reasonCode:'thumbnail',where:'Thumbnail',reason:'No thumbnail'}],usedInRundownItems:1}];
   const bytes=new Blob(['U2 component fixture; NOT an OGraf package'],{type:'application/zip'});
   const checks={manifestValid:'pass',noExternalDependencies:'pass',thumbnailRendered:'pass',fontEmbedding:mode==='font-warning'?'warning':'pass'}as const;
@@ -42,7 +45,7 @@
     return new Response(JSON.stringify({showId:'019b0000-0000-7000-8000-000000000001',uses:[linked],breaks:document.fields.some(f=>f.id==='headline')?[]:[{...linked,control:'id',detail:'headlineChanged',fieldKind:null}]}),{headers:{'content-type':'application/json'}});
   });
   const props=$derived({draft,selection,service,data,preview,onSelectionChange:(next:EditorSelection)=>selection=next,onDocumentChange:(document:Document)=>{draft={...draft,document,dirty:true,editSequence:draft.editSequence+1};},onPreviewData:(next:Data)=>data=next,onPreviewCommand:(command:unknown)=>commands.push(command)});
-  $effect(()=>{(window as unknown as {__u2Review:unknown}).__u2Review={snapshot:()=>({document:$state.snapshot(draft.document),coded:$state.snapshot(coded),dirty,calls,commands,saves}),save};});
+  $effect(()=>{(window as unknown as {__u2Review:unknown}).__u2Review={snapshot:()=>({document:$state.snapshot(draft.document),coded:$state.snapshot(coded),cursor:$state.snapshot(cursor),dirty,calls,commands,saves}),save};});
 </script>
 <div class="review-label">U2 component review fixture · typed mock services · no live engine, CEF or NDI</div>
 <div class="layout">
@@ -50,10 +53,10 @@
   <main>
     <header><strong>{mode==='coded'?'Example coded':'Lower third'}</strong><span>{mode==='coded'?'Coded':'Designed'}</span><button data-testid="review-save" onclick={save}>Save</button><ImportExportDialogs {service} {selection} onSelectionChange={next=>selection=next} onLibraryChange={()=>{}} exportContext={{dirty,revision:draft.documentRevision}} onSaveFirst={()=>{void save();}} issues={mode==='import-errors'?[{reasonCode:'schema',where:'Manifest',reason:"'stepCount' must be a number — found text",technical:'Found text',schemaPath:'/stepCount'},{reasonCode:'missing',where:'Module',reason:'The module file is missing.'}]:[]} exportState={['export','font-warning'].includes(mode)?exportState:undefined} /></header>
     <div class="canvas"><span>{mode==='starting'?'⟳ Preview renderer starting… Usually a second or two. Outputs are not affected.':mode==='failed'?"Preview renderer didn't start. [ Try again ] · Details in Health":'No renderer in this component fixture. Graphic pixels are not simulated.'}</span></div>
-    {#if mode!=='coded'}<div class="timeline"><TimelinePane {...props} registerSaveGuard={register} onPendingChange={next=>pending.timeline=next} /></div>{/if}
+    {#if mode!=='coded'}<div class="timeline"><TimelinePane {...props} scrubPoint={cursor} onScrubPoint={next=>cursor=next} registerSaveGuard={register} onPendingChange={next=>pending.timeline=next} /></div>{/if}
   </main>
   <aside class="fields">
-    {#if mode==='coded'}<CodedPane graphic={{...rows[1],kind:'coded'}} metadata={coded} detail={{id:'coded',name:'Example coded',manifestId:'coded-portable',thumbnails:[],current:'b'.repeat(64),manifestUrl:'/library/coded.json',versions:[],manifest:{id:'coded-portable',name:'Example coded',stepCount:3,schema:gddSchema(draft.document)}}} {selection} {service} preview={{...preview,sourceKind:'coded'}} onSelectionChange={next=>selection=next} onCodedMetadataChange={next=>{coded=next;draft={...draft,dirty:true};}} onPreviewCommand={command=>commands.push(command)} registerSaveGuard={register} onPendingChange={next=>pending.coded=next} linkedUses={[linked]} />
+    {#if mode==='coded'}<CodedPane graphic={{...rows[1],kind:'coded'}} metadata={coded} detail={{id:'coded',name:'Example coded',manifestId:'coded-portable',thumbnails:[],current:'b'.repeat(64),manifestUrl:'/library/coded.json',versions:[],manifest:{id:'coded-portable',name:'Example coded',stepCount:3,schema:gddSchema(draft.document)}}} {selection} {service} preview={preview?{...preview,sourceKind:'coded'}:undefined} onSelectionChange={next=>selection=next} onCodedMetadataChange={next=>{coded=next;draft={...draft,dirty:true};}} onPreviewCommand={command=>commands.push(command)} registerSaveGuard={register} onPendingChange={next=>pending.coded=next} linkedUses={[linked]} />
     {:else}<DataFieldsPane {...props} linkService={mode==='links'?linkService:undefined} registerSaveGuard={register} onPendingChange={next=>pending.fields=next} />{/if}
   </aside>
 </div>

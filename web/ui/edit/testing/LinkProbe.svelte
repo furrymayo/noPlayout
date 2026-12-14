@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onMount} from 'svelte';
   import type {FieldsCompositionProps} from '../composition';
-  import type {LinkImpactService} from '../model/link-impact';
+  import type {LinkImpactService} from '../fields/links';
   let {draft,registerSaveGuard,linkService}:FieldsCompositionProps & {linkService?:LinkImpactService}=$props();
   onMount(()=>{
     const abort=new AbortController();

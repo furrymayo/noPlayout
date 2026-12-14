@@ -125,3 +125,12 @@ wording for Usopp. No new HTTP listener, route/auth policy or frozen contract is
 Source-derived Rust-wire body fixtures and negative controls exercise this boundary.
 They are not represented as recordings of a running E service; recorded-body replay and
 U1's actual configured transport remain separate integration checks.
+
+D10 removes U2's structural Save registrar definition: RegisterSaveGuard is imported
+from U1 composition, with a compatibility type re-export. U2's canonical FieldsProps,
+TimelineProps and CodedProps extend frozen props with the actual local seams; the shell
+derives its component types from editorPanels/EditorPanels instead of parallel copies.
+Deleting U1-owned structural copies and composing its configured transport stays U1's
+change. D11 accepts clearly named source-derived fixtures for this slice; actual E-body
+recording/replay is an integration gate after E reaches m5/edit, not a remaining U2 build
+block. Test suite names explicitly state source-derived, not live recordings.

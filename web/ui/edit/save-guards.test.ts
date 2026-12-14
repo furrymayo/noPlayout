@@ -62,4 +62,14 @@ describe('D2 ordered shell Save guards',()=>{
     });await w.save();
     expect(save).toHaveBeenCalledOnce();expect(save.mock.calls[0][0].body.elements.find(e=>e.id==='bar')?.transform.x).toBe(99);expect(w.draft?.dirty).toBe(false);
   });
+  it('panel async flushes cannot overwrite or publish an operator edit made while the guard waited',async()=>{
+    const {workspace:w,save}=await rig();let allow!:()=>void;
+    w.registerPanelSaveGuard('timeline',async()=>{await new Promise<void>(resolve=>allow=resolve);w.change(changeProperty(w.draft!.document,'bar','x',55),{transactionId:'panel'},'timeline');return true;});
+    const pending=w.save();w.change(changeProperty(w.draft!.document,'bar','x',88),{transactionId:'operator'});allow();await pending;
+    expect(save).not.toHaveBeenCalled();expect(w.draft?.document.elements.find(e=>e.id==='bar')?.transform.x).toBe(88);expect(w.draft?.dirty).toBe(true);
+  });
+  it('a later Timeline guard may not change the fields approved by the Fields link guard',async()=>{
+    const {workspace:w,save}=await rig();w.registerPanelSaveGuard('fields',async()=>true);
+    w.registerPanelSaveGuard('timeline',async()=>{await Promise.resolve();const next=structuredClone(w.draft!.document);next.fields[0].label='Unexpected field change';w.change(next,{transactionId:'wrong-owner'},'timeline');return true;});await w.save();expect(save).not.toHaveBeenCalled();expect(w.draft?.dirty).toBe(true);
+  });
 });

@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import type { GuardProps } from './interfaces';
+  import type { TimelineProps } from './interfaces';
   import type { RegisterSaveGuard } from '../fields/links';
   import type { Document, Track } from '../../../shared/designed';
-  import type { TimelinePaneProps } from '../../../shared/editor-ui';
+
   import { panels as W } from '../../wording/edit-panels';
   import { finite, freshId } from '../fields/model';
   import { addStep, removeSegment, setDuration, setUpdate } from '../timeline/model';
   import { previewIdentity } from '../timeline/preview';
   import TrackEditor from '../timeline/TrackEditor.svelte';
   import ActionsEditor from '../timeline/ActionsEditor.svelte';
-  let { draft, selection, preview, onDocumentChange, onSelectionChange, onPreviewCommand, registerSaveGuard, onPendingChange }: TimelinePaneProps & GuardProps = $props();
+  let { draft, selection, preview, onDocumentChange, onSelectionChange, onPreviewCommand, registerSaveGuard, onPendingChange, scrubPoint, onScrubPoint }: TimelineProps = $props();
   const segment = $derived(draft.document.segments.find(s => s.id === selection.segmentId) ?? draft.document.segments[0]);
   const identity = $derived(previewIdentity(draft, preview));
   let error = $state(''), duration = $state('0'), scrub = $state(0);
@@ -46,7 +46,16 @@
     return current();
   }));
   onDestroy(() => { disposed = true; onPendingChange?.(false); });
-  $effect(() => { if (preview?.state === 'running' && preview.segmentId === segment.id && identity) scrub = preview.timeMs; else scrub = 0; });
+  $effect(() => {
+    const point = scrubPoint;
+    const current = point && point.segmentId === segment.id && Number.isFinite(point.timeMs) && point.timeMs >= 0 && point.timeMs <= segment.durationMs
+      && (!('documentId' in point) || point.documentId === draft.document.id)
+      && (!('documentRevision' in point) || point.documentRevision === draft.documentRevision)
+      && (!('editSequence' in point) || point.editSequence === draft.editSequence);
+    if (current) scrub = point.timeMs;
+    else if (preview?.state === 'running' && preview.segmentId === segment.id && identity) scrub = preview.timeMs;
+    else scrub = 0;
+  });
   $effect(() => { const _document = documentId; updateField = ''; updateSegment = ''; updateDuration = '300'; updateTracks = []; editingUpdate = undefined; updateActive = false; updateBaseline = ''; });
   function commit(next: Document) { onDocumentChange(next, { transactionId: freshId('timeline') }); error = ''; }
   function attempt(work: () => Document): boolean { try { commit(work()); return true; } catch { error = W.invalid; return false; } }
@@ -55,8 +64,14 @@
     if (!attempt(() => setUpdate(draft.document, { fieldId, segmentId, durationMs: finite(updateDuration), tracks: $state.snapshot(updateTracks) }, editingUpdate))) return false;
     editingUpdate = { fieldId, segmentId }; updateBaseline = updateSignature; updateActive = false; return true;
   }
-  function seek(raw: string) { if (!identity) return; const value = Number(raw); if (!Number.isFinite(value)) return; scrub = Math.min(segment.durationMs, Math.max(0, value)); onPreviewCommand({ ...identity, requestId: freshId('seek'), kind: 'seek', segmentId: segment.id, timeMs: scrub }); }
-  function choose(id: string) { onSelectionChange({ ...selection, segmentId: id }); scrub = 0; }
+  function cursor(segmentId: string, timeMs: number) { onScrubPoint?.({ documentId: draft.document.id, documentRevision: draft.documentRevision, editSequence: draft.editSequence, segmentId, timeMs }); }
+  function seek(raw: string) {
+    if (!identity && !onScrubPoint) return;
+    const value = Number(raw); if (!Number.isFinite(value)) return;
+    scrub = Math.min(segment.durationMs, Math.max(0, value)); cursor(segment.id, scrub);
+    if (identity) onPreviewCommand({ ...identity, requestId: freshId('seek'), kind: 'seek', segmentId: segment.id, timeMs: scrub });
+  }
+  function choose(id: string) { onSelectionChange({ ...selection, segmentId: id }); scrub = 0; cursor(id, 0); }
 </script>
 <section class="timeline" aria-label={W.timeline} data-testid="u2-timeline">
   <div class="strip">
@@ -73,7 +88,7 @@
     <label class="row"><input data-testid="u2-loop" type="checkbox" disabled={!identity} checked={preview?.state === 'running' && preview.loop} onchange={e => identity && onPreviewCommand({ ...identity, requestId: freshId('loop'), kind: 'loop', enabled: e.currentTarget.checked })} />{W.loop}</label>
     <output class="num" data-testid="u2-time">{scrub.toFixed(0)} ms</output>
   </div>
-  <label class="scrub">{W.timeline}<input data-testid="u2-scrub" type="range" min="0" max={segment.durationMs} step="1" value={scrub} disabled={!identity} oninput={e => seek(e.currentTarget.value)} /></label>
+  <label class="scrub">{W.timeline}<input data-testid="u2-scrub" type="range" min="0" max={segment.durationMs} step="1" value={scrub} disabled={!identity && !onScrubPoint} oninput={e => seek(e.currentTarget.value)} /></label>
   <div class="duration"><label>{W.duration}<input data-testid="u2-duration" bind:value={duration} /></label><button data-testid="u2-duration-apply" onclick={() => attempt(() => setDuration(draft.document, segment.id, finite(duration)))}>{W.apply}</button></div>
   <TrackEditor document={draft.document} tracks={segment.tracks} durationMs={segment.durationMs} timeMs={scrub} registerSaveGuard={trackRegister} onPendingChange={next => parts.track = next} onChange={tracks => commit({ ...draft.document, segments: draft.document.segments.map(s => s.id === segment.id ? { ...s, tracks } : s) })} />
   <details data-testid="u2-update"><summary>{W.updates}</summary>

@@ -34,9 +34,9 @@ describe('U1 mounted authoring controls', () => {
     (document.querySelector('[data-testid="eye-title"]') as HTMLButtonElement).click(); expect(changes.mock.calls.at(-1)?.[0].elements).toEqual(d.elements);
     expect(changes.mock.calls.at(-1)?.[0].editor.elements.title.hidden).toBe(true);
   });
-  it('canvas never draws substitute graphic DOM and suppresses handles without a matching frame', () => {
+  it('canvas never draws substitute graphic DOM and uses the real evaluator for offline handles (D9)', () => {
     instances.push(mount(Canvas, { target: document.body, props: { document: doc(), selectedIds: ['title'], frame: undefined, zoom: 'fit', safe: true, grid: true, referenceUrl: undefined, onSelect: vi.fn(), onDocumentChange: vi.fn(), onError: vi.fn() } })); flushSync();
-    expect(document.body.textContent).toContain('Preview renderer starting'); expect(document.querySelector('[data-testid="canvas-selection"]')).toBeNull();
+    expect(document.body.textContent).toContain('Preview renderer starting'); expect(document.querySelector('[data-testid="canvas-selection"]')).not.toBeNull();
     expect(document.querySelector('canvas')).toBeNull(); expect(document.querySelector('svg text')).toBeNull();
   });
 });
