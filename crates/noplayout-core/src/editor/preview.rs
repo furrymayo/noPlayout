@@ -9,7 +9,7 @@
 //! JPEGs. No viewers means cap 0; a viewer means cap 10. The existing 1 Hz tree guard and
 //! self-only teardown remain in force.
 //!
-//! TODO(M5-E): remaining HTTP command/capture consumers and Save thumbnails remain;
+//! TODO(M5-E): Coded/capture/presentation HTTP consumers and Save thumbnails remain;
 //! see STATUS.md and ADR 0156. Transient loads enter running only on a load-bound paint. Do not expose
 //! the raw frame/identity watches as a finished transport by stamping a cached JPEG with a
 //! newer observation. The HTTP frame route pairs exact sequences, never independent latest values.
@@ -26,6 +26,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+mod control;
 mod load;
 
 /// UI.md / ADR 0145 §12 wording. Resource refusals go to Usopp for review (`wording_needed`).
@@ -339,6 +340,10 @@ impl Drop for ViewerGuard {
 }
 
 enum Msg {
+    Control(
+        control::Request,
+        oneshot::Sender<Result<PreviewStatus, PreviewError>>,
+    ),
     LoadDraft(
         crate::designed::api::PreviewIdentity,
         super::drafts::Inventory,
@@ -420,6 +425,7 @@ impl PreviewHandle {
             cap_sent: None,
             dropped_frames: 0,
             loading: None,
+            controls: control::Controls::default(),
         };
         // Health shows `idle` from the moment the supervisor exists.
         actor.publish_health();
@@ -462,6 +468,15 @@ impl PreviewHandle {
             .await
             .map_err(|_| PreviewError::Unavailable)?;
         rx.await.map_err(|_| PreviewError::Unavailable)?
+    }
+
+    /// Frozen Designed controls; completes only after the page result AND its load-bound paint.
+    pub async fn command(
+        &self,
+        command: crate::designed::api::PreviewCommand,
+    ) -> Result<PreviewStatus, PreviewError> {
+        let request = control::Request::parse(command)?;
+        self.ask(|reply| Msg::Control(request, reply)).await
     }
 
     pub async fn draft_asset(
@@ -571,6 +586,7 @@ struct Actor {
     cap_sent: Option<u8>,
     dropped_frames: u64,
     loading: Option<tokio::task::JoinHandle<Result<(), String>>>,
+    controls: control::Controls,
 }
 
 impl Actor {
@@ -579,6 +595,8 @@ impl Actor {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             self.drive_load();
+            self.drive_controls();
+            let control_deadline = self.controls.deadline();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     None => { self.teardown().await; return; }
@@ -588,6 +606,7 @@ impl Actor {
                         return;
                     }
                     Some(Msg::Start(start, reply)) => { let _ = reply.send(self.start(start)); }
+                    Some(Msg::Control(request, reply)) => self.queue_control(request, reply),
                     Some(Msg::LoadDraft(identity, draft, reply)) => { let _ = reply.send(self.load_draft(identity, draft)); }
                     Some(Msg::Renew(id, reply)) => { let _ = reply.send(self.renew(&id)); }
                     Some(Msg::Stop(id, reply)) => { let _ = reply.send(self.stop(&id).await); }
@@ -612,6 +631,16 @@ impl Actor {
                             .and_then(|draft| draft.asset(&key));
                         let _ = reply.send(asset);
                     }
+                },
+                result = self.controls.result() => self.control_result(result).await,
+                _ = async {
+                    match control_deadline {
+                        Some(at) => tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    self.teardown().await;
+                    self.fail("editorCommand", wording::CRASHED, Some("editor command did not obtain its identified paint before the command deadline".into())); self.announce();
                 },
                 loaded = async {
                     match &mut self.loading { Some(job) => job.await, None => std::future::pending().await }
@@ -868,6 +897,7 @@ impl Actor {
         }
         // A previous lease (failed/stopped/expired) gives way; its tree is already gone or
         // is torn down with it.
+        self.controls.cancel(PreviewError::LeaseGone);
         self.abort_launch();
         if let Some(job) = self.loading.take() {
             job.abort();
@@ -988,6 +1018,7 @@ impl Actor {
     }
 
     fn fail(&mut self, reason_code: &str, reason: &str, technical: Option<String>) {
+        self.controls.cancel(PreviewError::LeaseGone);
         if let Some(t) = &technical {
             tracing::warn!(reason_code, "{reason} ({t})");
         } else {
@@ -1111,9 +1142,7 @@ impl Actor {
                     .and_then(|lease| lease.loaded.as_mut())
                     .and_then(|loaded| loaded.accept(&frame, &load_id, command_seq));
                 if let Some(live) = live {
-                    self.lease.as_mut().expect("checked").phase = Phase::Running(live);
-                    self.publish_identity();
-                    self.announce();
+                    self.control_paint(live);
                     self.send_cap().await;
                 }
             }
@@ -1163,6 +1192,7 @@ impl Actor {
     }
 
     async fn on_exit(&mut self) {
+        self.controls.cancel(PreviewError::LeaseGone);
         if let Some(job) = self.loading.take() {
             job.abort();
         }
@@ -1178,6 +1208,7 @@ impl Actor {
     }
 
     async fn teardown(&mut self) {
+        self.controls.cancel(PreviewError::LeaseGone);
         if let Some(job) = self.loading.take() {
             job.abort();
         }

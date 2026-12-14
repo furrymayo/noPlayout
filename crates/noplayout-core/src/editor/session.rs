@@ -140,6 +140,17 @@ enum Outbound {
 
 const PAGE_QUEUE: usize = 1024;
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(5);
+/// PLAN §4.3's cadence, independent of the channel host bus.
+const PRIVATE_TIME_SYNC: Duration = Duration::from_secs(5);
+
+fn private_sync_interval() -> tokio::time::Interval {
+    let mut interval = tokio::time::interval_at(
+        tokio::time::Instant::now() + PRIVATE_TIME_SYNC,
+        PRIVATE_TIME_SYNC,
+    );
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    interval
+}
 /// The page answers a command after its next animation frame; well under this at 10 fps.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 /// Close code for a page whose lease ended (the session closed under it).
@@ -189,6 +200,7 @@ struct Session {
     errors: Vec<String>,
     /// Registrations refused for this session, for Health/diagnostics.
     refused: u32,
+    diagnostics: SessionDiagnostics,
 }
 
 impl Session {
@@ -208,6 +220,26 @@ pub struct SessionInfo {
     pub page_connected: bool,
     pub refused_registrations: u32,
     pub page_errors: Vec<String>,
+}
+
+/// Read-only in-process diagnostics, not a new HTTP/wire contract. One latest sample and
+/// one high-water value per connected page; no beat history, credentials or recovery effects.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SessionDiagnostics {
+    pub last_beat: Option<PageBeat>,
+    pub peak_lag_ms: f64,
+    pub sync_sent: u64,
+    pub last_sync: Option<crate::time::Ts>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageBeat {
+    pub n: u64,
+    pub raf_count: u64,
+    pub lag_ms: f64,
+    pub last_applied_seq: u64,
+    /// Engine receipt time, not a substitute for the page's reported lag.
+    pub received_at: crate::time::Ts,
 }
 
 /// All editor sessions of this engine. Cheap to clone; one per preview supervisor.
@@ -260,6 +292,7 @@ impl SessionBus {
                 observations,
                 errors: Vec::new(),
                 refused: 0,
+                diagnostics: SessionDiagnostics::default(),
             },
         );
         if let Some(s) = old.as_mut() {
@@ -294,6 +327,21 @@ impl SessionBus {
             refused_registrations: s.refused,
             page_errors: s.errors.clone(),
         })
+    }
+
+    /// R's private-page observation seam. Fixed-size snapshot, no commands or credentials.
+    /// Reset on accepted reconnection. The public Health/session contracts are unchanged.
+    pub fn diagnostics(&self, session: &str) -> Option<SessionDiagnostics> {
+        self.lock().get(session).map(|s| s.diagnostics.clone())
+    }
+
+    fn sync_sent(&self, session: &str, conn: u64, stamp: crate::time::Ts) {
+        if let Some(s) = self.lock().get_mut(session)
+            && s.page.as_ref().is_some_and(|p| p.conn == conn)
+        {
+            s.diagnostics.sync_sent = s.diagnostics.sync_sent.saturating_add(1);
+            s.diagnostics.last_sync = Some(stamp);
+        }
     }
 
     /// Observations the page sends (seek/play/pause state); `None` without a session.
@@ -357,11 +405,12 @@ impl SessionBus {
         let text = serde_json::to_string(&EditorDown::Host(snapshot)).expect("serialises");
         let _ = tx.try_send(Outbound::Text(text.into()));
         s.page = Some(Page { conn, tx });
+        s.diagnostics = SessionDiagnostics::default();
         Ok((conn, rx))
     }
 
     /// A frame from the page: results answer outstanding commands/actions, observations fan
-    /// out, page errors are kept for Health. Anything else (beats, synced) is accepted quietly.
+    /// out, page errors are kept for Health and Beats update bounded read-only diagnostics.
     fn on_up(&self, session: &str, conn: u64, up: EditorUp) {
         let mut sessions = self.lock();
         let Some(s) = sessions.get_mut(session) else {
@@ -390,6 +439,24 @@ impl SessionBus {
                     s.errors.remove(0);
                 }
                 s.errors.push(text);
+            }
+            EditorUp::Host(HostUp::Beat {
+                n,
+                raf_count,
+                lag_ms,
+                last_applied_seq,
+                ..
+            }) => {
+                if lag_ms.is_finite() && s.diagnostics.last_beat.as_ref().is_none_or(|b| n > b.n) {
+                    s.diagnostics.peak_lag_ms = s.diagnostics.peak_lag_ms.max(lag_ms);
+                    s.diagnostics.last_beat = Some(PageBeat {
+                        n,
+                        raf_count,
+                        lag_ms,
+                        last_applied_seq,
+                        received_at: self.time.now(),
+                    });
+                }
             }
             EditorUp::Host(_) => {}
         }
@@ -527,8 +594,19 @@ impl SessionBus {
                 return close_socket(socket, code, &why).await;
             }
         };
+        let mut sync = private_sync_interval();
         loop {
             tokio::select! {
+                _ = sync.tick() => {
+                    // Direct send: no queued sync history or per-session task. Skip, not
+                    // Burst, bounds catch-up after a slow socket. No channel timing effect.
+                    let stamp = self.time.now();
+                    let text = serde_json::to_string(&EditorDown::Host(HostDown::TimeSync {
+                        server_now: stamp.clone(),
+                    })).expect("serialises");
+                    if socket.send(Message::Text(text.into())).await.is_err() { break; }
+                    self.sync_sent(&session, conn, stamp);
+                }
                 out = rx.recv() => match out {
                     Some(Outbound::Text(text)) => {
                         if socket.send(Message::Text(text.as_ref().into())).await.is_err() { break; }

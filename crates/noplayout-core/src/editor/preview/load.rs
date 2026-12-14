@@ -114,6 +114,7 @@ impl Actor {
         if let Some(job) = self.loading.take() {
             job.abort();
         }
+        self.controls.cancel(PreviewError::Stale);
         self.publish_identity();
         self.announce();
         Ok(self.status(self.lease.as_ref().expect("checked")))
