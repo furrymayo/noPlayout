@@ -45,6 +45,19 @@ pub fn run(
     cef_version: String,
     chromium_version: String,
 ) -> Result<ExitCode, String> {
+    let (name, token, monitor) = engine_environment()?;
+    run_against(
+        &name,
+        token,
+        monitor,
+        &cache_dir,
+        cef_version,
+        chromium_version,
+    )
+}
+
+/// CEF-free launch validation: parsing tests must not retain the real browser or its drop glue.
+pub(crate) fn engine_environment() -> Result<(String, String, Option<String>), String> {
     let name = std::env::var(proto::ENV_IPC_NAME).map_err(|_| {
         format!(
             "{} is not set: the editor renderer is started by noplayout-engine",
@@ -54,14 +67,7 @@ pub fn run(
     let token = std::env::var(proto::ENV_IPC_TOKEN)
         .map_err(|_| format!("{} is not set", proto::ENV_IPC_TOKEN))?;
     let monitor = std::env::var(proto::ENV_MONITOR_NAME).ok();
-    run_against(
-        &name,
-        token,
-        monitor,
-        &cache_dir,
-        cef_version,
-        chromium_version,
-    )
+    Ok((name, token, monitor))
 }
 
 /// The role against a named engine socket (tests give a fake engine). `monitor` is the tree's
@@ -73,6 +79,46 @@ pub fn run_against(
     cache_dir: &Path,
     cef_version: String,
     chromium_version: String,
+) -> Result<ExitCode, String> {
+    let cache_dir = cache_dir.to_path_buf();
+    let browser_token = token.clone();
+    run_against_with_browser(name, token, cef_version, chromium_version, move |wake| {
+        EditorBrowser::new(cache_dir, browser_token, monitor, wake)
+    })
+}
+
+/// Only the production backend knows CEF. Test backends refuse opens and contain no CEF
+/// values, so retaining the protocol loop cannot retain native-library imports through drop.
+trait BrowserBackend {
+    fn next_deadline(&self) -> Option<Instant>;
+    fn open(&mut self, cfg: &EditorConfig) -> Result<(), String>;
+    fn close(&mut self);
+    fn cap(&mut self, fps: u8);
+    fn capture(&mut self, request: u64) -> Result<(), String>;
+    fn pump_hint(&mut self, ms: i64, asked: Instant);
+    fn capture_timed_out(&mut self) -> Option<u64>;
+    fn pump_if_due(&mut self);
+    fn drive_frame(&self) -> Result<(), String>;
+    fn shutdown(self, began: impl FnOnce());
+}
+
+fn validate_page_token(cfg: &EditorConfig) -> Result<(), String> {
+    if !cfg
+        .page_token
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("page token has characters outside [A-Za-z0-9_-]".into());
+    }
+    Ok(())
+}
+
+fn run_against_with_browser<B: BrowserBackend>(
+    name: &str,
+    token: String,
+    cef_version: String,
+    chromium_version: String,
+    make_browser: impl FnOnce(mpsc::Sender<Wake>) -> B,
 ) -> Result<ExitCode, String> {
     use interprocess::local_socket::{Stream, prelude::*};
     let socket = proto::socket_name(name).map_err(|e| format!("bad socket name {name}: {e}"))?;
@@ -134,7 +180,7 @@ pub fn run_against(
         })
         .map_err(|e| format!("cannot start the editor control reader: {e}"))?;
 
-    let mut browser = EditorBrowser::new(cache_dir.to_path_buf(), token, monitor, wake_tx);
+    let mut browser = make_browser(wake_tx);
     let send = |tx: &mut &Stream, ev: Event| {
         let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
         if let Err(e) = proto::write_frame(tx, &Up::Event(ev)) {
@@ -151,7 +197,7 @@ pub fn run_against(
                 break ExitCode::SUCCESS;
             }
             Ok(Wake::Down(Down::OpenEditor(cfg))) => {
-                if let Err(why) = browser.open(&cfg) {
+                if let Err(why) = validate_page_token(&cfg).and_then(|_| browser.open(&cfg)) {
                     eprintln!("noplayout-renderer: editor browser did not open: {why}");
                     send(&mut tx, Event::EditorFailed { why });
                 }
@@ -278,13 +324,7 @@ impl EditorBrowser {
     }
 
     fn open(&mut self, cfg: &EditorConfig) -> Result<(), String> {
-        if !cfg
-            .page_token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            return Err("page token has characters outside [A-Za-z0-9_-]".into());
-        }
+        validate_page_token(cfg)?;
         if self.cef.is_none() {
             // CEF's pump requests arrive on the program renderer's `Wake` type; a bridge turns
             // them into this loop's. Nothing else of that type is ever sent here: no program
@@ -415,6 +455,39 @@ impl EditorBrowser {
         began();
         cef.shutdown();
         eprintln!("noplayout-renderer: editor CEF shutdown complete");
+    }
+}
+
+impl BrowserBackend for EditorBrowser {
+    fn next_deadline(&self) -> Option<Instant> {
+        EditorBrowser::next_deadline(self)
+    }
+    fn open(&mut self, cfg: &EditorConfig) -> Result<(), String> {
+        EditorBrowser::open(self, cfg)
+    }
+    fn close(&mut self) {
+        EditorBrowser::close(self);
+    }
+    fn cap(&mut self, fps: u8) {
+        EditorBrowser::cap(self, fps);
+    }
+    fn capture(&mut self, request: u64) -> Result<(), String> {
+        EditorBrowser::capture(self, request)
+    }
+    fn pump_hint(&mut self, ms: i64, asked: Instant) {
+        EditorBrowser::pump_hint(self, ms, asked);
+    }
+    fn capture_timed_out(&mut self) -> Option<u64> {
+        EditorBrowser::capture_timed_out(self)
+    }
+    fn pump_if_due(&mut self) {
+        EditorBrowser::pump_if_due(self);
+    }
+    fn drive_frame(&self) -> Result<(), String> {
+        EditorBrowser::drive_frame(self)
+    }
+    fn shutdown(self, began: impl FnOnce()) {
+        EditorBrowser::shutdown(self, began);
     }
 }
 
@@ -1400,6 +1473,34 @@ mod tests {
     use super::*;
     use interprocess::local_socket::{GenericNamespaced, ListenerOptions, prelude::*};
 
+    // Deliberately contains no native browser values, even through drop glue.
+    struct RefusingBrowser;
+    impl BrowserBackend for RefusingBrowser {
+        fn next_deadline(&self) -> Option<Instant> {
+            None
+        }
+        fn open(&mut self, _: &EditorConfig) -> Result<(), String> {
+            Err(
+                "unit backend refuses editor browser opens; use the real CEF integration suite"
+                    .into(),
+            )
+        }
+        fn close(&mut self) {}
+        fn cap(&mut self, _: u8) {}
+        fn capture(&mut self, _: u64) -> Result<(), String> {
+            Err("no editor browser is open (unit backend)".into())
+        }
+        fn pump_hint(&mut self, _: i64, _: Instant) {}
+        fn capture_timed_out(&mut self) -> Option<u64> {
+            None
+        }
+        fn pump_if_due(&mut self) {}
+        fn drive_frame(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn shutdown(self, _: impl FnOnce()) {}
+    }
+
     fn fake_engine() -> (String, interprocess::local_socket::Listener) {
         let name = format!(
             "np-editor-role-{}-{}",
@@ -1416,18 +1517,55 @@ mod tests {
         (name, listener)
     }
 
+    #[test]
+    fn control_unit_tests_use_the_cef_free_backend_not_the_real_wrapper() {
+        let src = include_str!("editor.rs")
+            .split("\nmod tests {\n")
+            .last()
+            .unwrap();
+        let start = src
+            .split("\n    fn start(")
+            .nth(1)
+            .unwrap()
+            .split("\n    fn accept(")
+            .next()
+            .unwrap();
+        assert!(
+            start.contains("run_against_with_browser("),
+            "the test loop must use the CEF-free backend seam"
+        );
+        assert!(!start.contains("EditorBrowser"));
+        let no_socket = src
+            .split("\n    fn no_engine_socket_is_a_plain_error_before_anything_starts()")
+            .nth(1)
+            .unwrap()
+            .split("#[test]")
+            .next()
+            .unwrap();
+        assert!(no_socket.contains("run_against_with_browser("));
+        let main = include_str!("main.rs")
+            .split("fn parses_the_editor_role_without_channel_or_slot()")
+            .nth(1)
+            .unwrap()
+            .split("#[test]")
+            .next()
+            .unwrap();
+        assert!(
+            !main.contains("let err = run("),
+            "parse coverage must not retain production run and CEF"
+        );
+        assert!(main.contains("editor::engine_environment()"));
+    }
+
     fn start(name: &str, token: &str) -> std::thread::JoinHandle<Result<ExitCode, String>> {
         let (name, token) = (name.to_owned(), token.to_owned());
-        let cache =
-            std::env::temp_dir().join(format!("np-editor-role-cache-{}", std::process::id()));
         std::thread::spawn(move || {
-            run_against(
+            run_against_with_browser(
                 &name,
                 token,
-                None,
-                &cache,
                 "156.0.31".into(),
                 "156.0.8078.100".into(),
+                |_| RefusingBrowser,
             )
         })
     }
@@ -1500,9 +1638,8 @@ mod tests {
             matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("page token")),
             "{up:?}"
         );
-        // A test binary has no CEF framework beside it: OpenEditor fails plainly before CEF
-        // is touched, naming the bundle. (macOS only: the framework check is the loader's.)
-        #[cfg(target_os = "macos")]
+        // Valid opens are explicitly refused by the unit backend, on every OS. This never
+        // stands in for real browser startup or a successful paint/capture.
         {
             let cfg = proto::EditorConfig {
                 url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
@@ -1516,7 +1653,7 @@ mod tests {
             proto::write_frame(&mut &conn, &Down::OpenEditor(cfg)).unwrap();
             let up: Up = proto::read_frame(&mut &conn).unwrap();
             assert!(
-                matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("CEF framework")),
+                matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("unit backend refuses")),
                 "{up:?}"
             );
         }
@@ -1539,16 +1676,54 @@ mod tests {
 
     #[test]
     fn no_engine_socket_is_a_plain_error_before_anything_starts() {
-        let err = run_against(
+        let err = run_against_with_browser(
             "np-editor-role-nobody-listens",
             "t".into(),
-            None,
-            Path::new("/nonexistent"),
             "1".into(),
             "2".into(),
+            |_| RefusingBrowser,
         )
         .unwrap_err();
         assert!(err.contains("cannot reach the engine"), "{err}");
+    }
+
+    /// The actual wrapper retains its real loader refusal test, only on the dynamic-loading
+    /// platform. Linux/Windows protocol unit coverage above never references this wrapper.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_real_wrapper_refuses_missing_framework() {
+        let (name, listener) = fake_engine();
+        let role = std::thread::spawn(move || {
+            run_against(
+                &name,
+                "tok-mac".into(),
+                None,
+                &std::env::temp_dir().join("np-editor-missing-framework"),
+                "156.0.31".into(),
+                "156.0.8078.100".into(),
+            )
+        });
+        let conn = accept(&listener, "tok-mac");
+        proto::write_frame(
+            &mut &conn,
+            &Down::OpenEditor(proto::EditorConfig {
+                url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
+                width: 1920,
+                height: 1080,
+                page_inc: 1,
+                page_token: "t".into(),
+                cap_fps: 10,
+                monitor: proto::MonitorConfig::default(),
+            }),
+        )
+        .unwrap();
+        let up: Up = proto::read_frame(&mut &conn).unwrap();
+        assert!(
+            matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("CEF framework")),
+            "{up:?}"
+        );
+        proto::write_frame(&mut &conn, &Down::Shutdown).unwrap();
+        assert_eq!(role.join().unwrap().unwrap(), ExitCode::SUCCESS);
     }
 
     #[test]

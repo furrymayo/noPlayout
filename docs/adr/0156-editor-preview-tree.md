@@ -369,6 +369,35 @@ Rollback of this continuation: remove the two transport route mounts and module 
 viewer ceiling; retain the preceding load-bound actor checkpoint. No Library publication or
 document record is created by Load, so no migration or stored-data rollback is needed.
 
+## CEF-free control-loop unit seam — round 5
+
+Linux and Windows link the pinned native CEF library directly. Unit tests that merely
+return before browser startup still retain those imports if they reference `run_against`,
+`main::run` or a value with native browser drop glue; their test process can fail at the
+loader before executing any assertion. This is not a browser-open test failure.
+
+`run_against` is now a thin production wrapper supplying the unchanged real browser to a
+backend-parameterized control loop. The interface contains only protocol and standard-library
+types. Socket connection, Hello/Ping/Shutdown, token validation, event forwarding, capture
+timeout dispatch and editor loop control stay common. The production adapter forwards each
+browser operation to its existing implementation; no pump or frame-pairing policy changes.
+
+The unit backend is a `cfg(test)` zero-field type. Valid browser opens are explicitly refused,
+capture without a browser remains a failure, and no paint/capture success is fabricated.
+Malformed page tokens still fail through the same validation rule before backend admission.
+The parse test preserves its option/error assertions but uses an extracted CEF-free environment
+helper instead of production `run`. The real missing-framework assertion remains in a separate
+macOS-only test of the production wrapper. Real browser acceptance stays in the packaged CEF
+integration suite, not in this backend double.
+
+Verification: a structural regression fails on the original direct production-loop references,
+then passes with the seam; the renderer unit binary runs without staging CEF. Inspect that exact
+unit executable with `otool -L` on macOS (no CEF framework); Linux/Windows loader/import proof is
+still a CI requirement. No CI loader-path workaround or workflow change is part of this fix.
+
+Rollback: revert the wrapper/interface/test separation only. There is no protocol, dependency,
+data migration, program lifecycle or native browser configuration change to roll back.
+
 ## Alternatives considered
 
 Running the preview in a channel's standby renderer (rejected by 0145: it would share CEF
