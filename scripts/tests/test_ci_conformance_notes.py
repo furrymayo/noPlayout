@@ -272,7 +272,12 @@ class NotesTest(unittest.TestCase):
         # process's write (as in CI's real logs).
         cut = ("noplayout-renderer: channel 1 slot 2026-12-14T16:05:17.329798Z  INFO "
                "noplayout_core::monitor: monitor source connected channel=\"1\" source=Preview\n")
-        for marker in [LAUNCHED, "noplayout-renderer: channel 1 slot a up on CEF 156.0.31\n", cut]:
+        # The engine's launch line as CI keeps it: tracing's ANSI colours inside the line.
+        coloured = ("\x1b[2m2026-12-14T16:06:14.097568Z\x1b[0m \x1b[32m INFO\x1b[0m "
+                    "\x1b[2mnoplayout_core::children\x1b[0m\x1b[2m:\x1b[0m launched "
+                    "\x1b[3mkind\x1b[0m\x1b[2m=\x1b[0m\"renderer\" \x1b[3mpid\x1b[0m\x1b[2m=\x1b[0m43433\n")
+        markers = [LAUNCHED, coloured, "noplayout-renderer: channel 1 slot a up on CEF 156.0.31\n", cut]
+        for marker in markers:
             for first in [(10, 60), (20, 120)]:
                 c = self.case()
                 c.log("a-000.log", NTSC + block(T0, "a", "active", 10, 60, 100) + marker
