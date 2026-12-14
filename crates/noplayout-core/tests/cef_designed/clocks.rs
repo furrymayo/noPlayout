@@ -105,6 +105,10 @@ async fn setup(standby: bool, default_interval: bool) -> Result<(Engine, Instant
         outcome["result"]["statusCode"] == 200,
         format!("startClock: {outcome}"),
     )?;
+    // Sample at load +2 s, after the startClock boundary at +1 s, not in its dispatch
+    // microtask (the host clock can still be just before the action's timestamp there).
+    // The +4 s kill and exact comparison below are unchanged; this is not a tolerance.
+    tokio::time::sleep_until(loaded + Duration::from_secs(2)).await;
     let start = e
         .journal()
         .iter()
