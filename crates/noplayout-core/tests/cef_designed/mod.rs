@@ -203,7 +203,9 @@ pub fn write_probe_document_package(dir: &Path, document_bytes: &[u8]) -> Result
     manifest["customActions"] = json!([
         {"id": "probe_bump", "name": "Bump a counter (test only)", "schema": null},
         {"id": "probe_arm_reject", "name": "Reject later restores (test only)", "schema": null},
-        {"id": "probe_observe_clock", "name": "Observe a clock (test only)", "schema": null}
+        {"id": "probe_observe_clock", "name": "Observe a clock (test only)", "schema": null},
+        {"id": "probe_observe_protocol", "name": "Observe protocol (test only)", "schema": null},
+        {"id": "probe_block", "name": "Throttle page (test only)", "schema": null}
     ]);
     manifest["customActions"]
         .as_array_mut()
@@ -275,6 +277,14 @@ pub struct Engine {
 
 impl Engine {
     pub async fn start(tag: &str, options: EngineOptions) -> Result<Engine, String> {
+        Self::start_with_host(tag, options, None).await
+    }
+
+    pub async fn start_with_host(
+        tag: &str,
+        options: EngineOptions,
+        host_override: Option<PathBuf>,
+    ) -> Result<Engine, String> {
         let repo = repo();
         let root = options.root.clone().unwrap_or_else(|| {
             std::env::temp_dir().join(format!(
@@ -305,8 +315,8 @@ impl Engine {
             });
         check(renderer.is_file(), "build the renderer bundle first")?;
         check(output.is_file(), "build the output process first")?;
-        let host = std::env::var_os(noplayout_core::paths::ENV_HOST_DIR)
-            .map(PathBuf::from)
+        let host = host_override
+            .or_else(|| std::env::var_os(noplayout_core::paths::ENV_HOST_DIR).map(PathBuf::from))
             .unwrap_or_else(|| repo.join("web/dist/host"));
         check_host_dist(&host, &repo.join("web/host"))?;
         let engine = if std::env::var_os("NOPLAYOUT_BIN").is_some() {

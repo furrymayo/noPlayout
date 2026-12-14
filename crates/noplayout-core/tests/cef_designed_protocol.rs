@@ -15,8 +15,12 @@ mod cef_designed;
 mod forged;
 #[path = "cef_designed/generated.rs"]
 mod generated;
+#[path = "cef_designed/observations.rs"]
+mod observations;
 #[path = "cef_designed/overlap.rs"]
 mod overlap;
+#[path = "cef_designed/private_observations.rs"]
+mod private_observations;
 
 use cef_designed::{Engine, EngineOptions, case, check, counters_of, one_result_each};
 use noplayout_core::health::CopyFidelity;
