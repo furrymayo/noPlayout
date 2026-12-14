@@ -30,6 +30,16 @@ symlink/parent escape. First failures and each run's unique timestamp+PID direct
 are retained. These rails do not certify that yet-missing fixtures/renderer evidence
 are ready; incomplete kit/author modes deliberately fail rather than claim KIT READY.
 
+The integrated-head dry run reports source build products, the canonical playable-runtime
+verifier, and stage inventory separately. Its default stage is the builder's exact
+`m5-<head>` directory, not an unrelated `m5` directory. Declared integration blockers name
+the unfinished editor browser/frame/lossless-capture work (ADR 0156); these declarations
+are not proof of preview operation. A successful runtime verifier cannot make missing
+recovery executables or unfinished authoring pass. The feature-app build restores the
+ordinary production web output on both success and failure, before any later packaging
+error can leave the workspace accidentally in acceptance mode. Original build errors
+remain errors; restoration failure cannot be reported as a successful build.
+
 AUTHOR now orchestrates F1–F7 plus the linked F4 variant in separate fresh M5 profiles,
 retaining logs and native picker paths per fixture. Initial settings reuse only the
 canonical pure `settings` factory from the inventory-hashed legacy helper, without
