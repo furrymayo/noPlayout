@@ -2,6 +2,8 @@
 #![cfg(target_os = "macos")]
 #[path = "editor_load_cef/controls.rs"]
 mod controls;
+#[path = "editor_load_cef/presentation.rs"]
+mod presentation;
 use axum::{
     Router,
     extract::{ConnectInfo, Path, State, WebSocketUpgrade},

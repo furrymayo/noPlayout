@@ -263,7 +263,7 @@ async fn save(
 /// The editor preview lease lifecycle (ADR 0145 §2, §12) on the frozen `previewStart` /
 /// `previewState` / `previewRenew` / `previewStop` entries. Mounted only when the engine
 /// runs the preview supervisor. Load and exact credit-driven frames use the real editor role.
-/// TODO(M5-E): Coded/capture/presentation routes and production Save thumbnails; see STATUS.md.
+/// TODO(M5-E): Coded/capture routes and production Save thumbnails; see STATUS.md.
 pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
     if !available {
         return OpenApiRouter::new();
@@ -280,6 +280,7 @@ pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::Ap
         .routes(routes!(controls::pause))
         .routes(routes!(controls::looping))
         .routes(routes!(controls::data))
+        .routes(routes!(controls::presentation))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer))
 }
