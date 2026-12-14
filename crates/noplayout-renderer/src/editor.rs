@@ -403,7 +403,9 @@ impl EditorBrowser {
         if let Some(editor) = self.open.take() {
             editor.close_and_wait(|| cef.pump());
         }
+        eprintln!("noplayout-renderer: editor CEF shutdown begins");
         cef.shutdown();
+        eprintln!("noplayout-renderer: editor CEF shutdown complete");
     }
 }
 

@@ -303,7 +303,23 @@ impl Rig {
     async fn finish(mut self) {
         self.tree.send(Down::CloseEditor).await.unwrap();
         self.event(|e| matches!(e, Event::EditorClosed)).await;
-        let status = self.tree.shutdown().await.unwrap();
+        // Read-only diagnostics if shutdown stalls; the supervisor's existing 10 s deadline
+        // and success assertion remain unchanged. Keep native stacks out of tracked output.
+        let diagnostic = async {
+            tokio::select! {
+                _ = self.tree.wait_exit() => {},
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                    if let Some(pid) = self.tree.pid {
+                        let path = self.root.join("shutdown-sample.txt");
+                        let _ = tokio::time::timeout(Duration::from_secs(2), tokio::process::Command::new("sample")
+                            .args([pid.to_string(), "1".into(), "-file".into()]).arg(&path).output()).await;
+                        eprintln!("editor shutdown diagnostic: {}", path.display());
+                    }
+                }
+            }
+        };
+        let (status, ()) = tokio::join!(self.tree.shutdown(), diagnostic);
+        let status = status.unwrap();
         assert!(status.success(), "editor must close cleanly: {status}");
         self.bus.close("fixture-lease");
         self.hub.remove_channel("fixture-lease");
