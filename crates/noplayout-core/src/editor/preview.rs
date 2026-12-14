@@ -612,7 +612,7 @@ impl Actor {
                 .last_sample
                 .map(|s| s.tree_mib * 1024 * 1024)
                 .unwrap_or(0),
-            cap_fps: self.cap_sent.map_or(CAP_FPS, u32::from),
+            cap_fps: self.cap_sent.map_or(0, u32::from),
             cef_version: self.cef_version.clone().unwrap_or_default(),
             gpu: None,
             priority: self
@@ -744,7 +744,7 @@ impl Actor {
             combined_limit_mib: self.config.combined_mib,
             admission: self.admission(),
             priority: self.priority_label.clone(),
-            cap_fps: CAP_FPS,
+            cap_fps: self.cap_sent.map_or(0, u32::from),
             cef_version: self.cef_version.clone(),
             last_failure: self.last_failure.clone(),
         });

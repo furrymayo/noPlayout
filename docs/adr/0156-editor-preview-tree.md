@@ -175,6 +175,10 @@ credential, origin-policy or app-capability code is added. Only `http::private_r
   and not-found replies are `Cache-Control: no-store`. There is no Library publication or on-air
   mutation, and no new upload/control endpoint. The later Load operation supplies this inventory.
 
+Health correction in the same continuation: both status Health and the engine's editor Health
+block report the last cap actually sent to the editor, or zero when no browser cap has been sent.
+The supervisor regression checks hidden → viewed → hidden as 0 → 10 → 0, not a fixed 10 fps label.
+
 Regression coverage uses the real private/public routers over TCP, exact module/image read-back,
 unknown/traversal keys, immediate replacement/stop revocation and expiry with the supervisor tick
 held beyond the deadline. A running fake program's show/on-air facts, command sequence and page

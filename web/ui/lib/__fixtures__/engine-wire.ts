@@ -63,7 +63,7 @@ export const starting = {
   ],
   "editor": {
     "admission": true,
-    "capFps": 10,
+    "capFps": 0,
     "combinedLimitMib": 6144,
     "softMib": 640,
     "state": "idle",
@@ -214,7 +214,7 @@ export const listening = {
   ],
   "editor": {
     "admission": true,
-    "capFps": 10,
+    "capFps": 0,
     "combinedLimitMib": 6144,
     "softMib": 640,
     "state": "idle",
@@ -367,7 +367,7 @@ export const failed = {
   ],
   "editor": {
     "admission": true,
-    "capFps": 10,
+    "capFps": 0,
     "combinedLimitMib": 6144,
     "softMib": 640,
     "state": "idle",

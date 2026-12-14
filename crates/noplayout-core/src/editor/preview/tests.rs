@@ -207,7 +207,7 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     assert_eq!(health["softMib"], SOFT_MIB);
     assert_eq!(health["stopMib"], STOP_MIB);
     assert_eq!(health["combinedLimitMib"], COMBINED_MIB);
-    assert_eq!(health["capFps"], CAP_FPS);
+    assert_eq!(health["capFps"], 0, "hidden editor reports its actual cap");
     let pid = health["pid"].as_u64().unwrap() as u32;
     assert_eq!(*prio.lowered.lock().unwrap(), vec![pid]);
     // The child was launched as the editor role with its own cache dir, never a channel/slot.
@@ -271,6 +271,7 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     })
     .await
     .expect("the cap follows the viewer");
+    assert_eq!(fx.editor_health()["capFps"], 10);
     drop(frames);
     tokio::time::timeout(Duration::from_secs(40), async {
         while caps(&fx) != vec![10, 0] {
@@ -279,6 +280,7 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     })
     .await
     .expect("the last viewer gone pauses the browser");
+    assert_eq!(fx.editor_health()["capFps"], 0);
     // Samples arrive; the lease stays active while renewed.
     tokio::time::sleep(Duration::from_millis(200)).await;
     let renewed = handle.renew(lease.clone()).await.unwrap();
