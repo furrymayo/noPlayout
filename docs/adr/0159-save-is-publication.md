@@ -90,11 +90,16 @@ import must never move a rundown item, ADR 0146 §4 and D3; only an editor publi
 Journalling the re-pin (rejected: undo would bring a stale version back on air). Publishing a
 placeholder thumbnail when no renderer is available (rejected: ADR 0147 fails closed).
 
-## Native transfer (U2, D12b) — PROPOSED, awaiting Caleb approval
+## Native transfer (U2, D12b) — capability approved; PR remains proposed
 
-Date: 2026-12-13. Proposal branch only; ADR 0146 §2 requires Caleb's explicit approval
-before integration. D12/D12b engineering instructions did not grant that approval.
-This section does not alter the Save/publication decision above.
+Original proposal: 2026-12-13. Caleb explicitly approved the ADR 0146 §2 native
+Reveal/export-folder capability and rfd picker on 2026-12-14, relayed by Rayleigh
+on card t_832ef315. D12/D12b engineering instructions alone had not approved it.
+Approval is conditional on the picker not hanging the app: harden against the
+app-modal NSOpenPanel suspect in the show-mini import freeze (ADR 0170, PR 17).
+This is not PR acceptance or permission to integrate the current unhardened code.
+The ADR's status remains `proposed (accepted when Caleb approves the PR)`.
+The Save/publication decision above is unchanged.
 
 1. `export_to_folder { artifactId, fileName, zip }` is one new Tauri command. It gets the
    managed engine connection from shell state, performs one bounded loopback
@@ -137,3 +142,60 @@ Blast radius: proposed desktop app bridge/dependencies plus editor transfer avai
 no renderer, output, engine route, on-air control or permission/configuration changes.
 Rollback: do not merge `m5/u2-native`; `m5/u2-panels` and the integration branch keep native
 controls disabled and retain browser ZIP export.
+
+### 2026-12-14 round 9 source preflight — implementation blocked, not qualified
+
+Read the installed rfd 0.17.2 source before replacing the picker. Source references
+below are relative to that crate, not changes to its registry copy:
+
+- `src/backend/macos/file_dialog.rs`,
+  `AsyncFolderPickerDialogImpl::pick_folder_async` (lines 160–176), forwards the
+  explicit parent to `ModalFuture::new`.
+- `src/backend/macos/modal_future.rs`, `ModalFuture::new` (lines 77–103), takes
+  the sheet branch only when `NSApplication.isRunning()` and a parent window
+  exists. It dispatches `inner.begin_modal` on the main thread without waiting
+  for panel completion. `InnerModal for NSSavePanel::begin_modal` in
+  `src/backend/macos/file_dialog/panel_ffi.rs` (lines 37–44) calls
+  `beginSheetModalForWindow_completionHandler`. This is the supported non-app-modal
+  path for a live Edit window. Async alone is not an unconditional sheet-only
+  guarantee: `ModalFuture::new` also retains its synchronous `run_modal` fallback
+  at lines 104–118 if its application/window precondition is not met. The sync
+  `Panel::run_modal` calls `runModal` even when a parent was supplied (lines 66–76).
+- Windows `src/backend/win_cid/file_dialog.rs`,
+  `AsyncFolderPickerDialogImpl::pick_folder_async` (lines 104–107), uses
+  `async_thread` (lines 14–29): a separate `std::thread` runs the common-item
+  dialog and returns via oneshot. `IDialog::show` / `DialogInner::show` in
+  `src/backend/win_cid/file_dialog/dialog_ffi.rs` calls COM `IFileDialog::Show`
+  with the parent HWND. This does not run Show on the app's main thread.
+
+Two public-API gaps prevent claiming the full round-9 condition is closed by
+changing just FileDialog to AsyncFileDialog:
+
+1. `AsyncFileDialog::pick_folder` returns `Option<FileHandle>`, not
+   `Result<Option<FileHandle>, error>`. The Windows folder implementation ends in
+   `run(self).ok()` (file_dialog.rs lines 79–88), so actual COM creation/show/result
+   failures and user Cancel are both None. Treating all None as Cancel would hide
+   picker failures, contrary to the cause-specific reporting requirement. A fake
+   trait test returning Err would not prove real picker errors can reach the UI.
+2. The public future has no cancellation/dismiss handle. `ModalFuture` has no
+   panel-closing Drop; its completion holds shared modal state until the user
+   finishes. Windows' spawned dialog thread similarly continues if its receiver
+   is dropped. Racing either future against a timer ends the caller's wait, not
+   the native dialog. The current blocking filesystem worker is likewise not
+   interrupted by dropping its join future. Do not claim timer-only changes fix
+   the prior UI-abort disclosure, or release single-flight while native work lives.
+
+Decision required before new hardening implementation/tests:
+
+1. Recommended: explicitly scope a reviewed local rfd patch with sheet-only
+   fail-closed startup, distinguishable Cancel/error, and native cancellation/
+   dismissal. Pair with supervised export I/O and publication cancellation; retain
+   the pinned crate identity/licence checks and add real backend error-path tests.
+2. Approve a scoped platform adapter (AppKit sheet and Windows COM with explicit
+   completion/error/cancel handles), with dependency/unsafe-code review. This is
+   larger than substituting the current rfd API and is not silently introduced.
+3. Keep native folder export disabled and use browser ZIP until that scope is
+   decided. This does not qualify or complete round 9.
+
+No new picker implementation, deadline-cancellation claim or operational evidence
+is accepted by this source preflight. Native branch must not be integrated yet.
