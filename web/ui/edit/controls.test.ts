@@ -18,7 +18,7 @@ describe('U1 mounted authoring controls', () => {
     input('gradient-angle', '45'); expect(changes.mock.calls.at(-1)?.[0].elements.find((e: { id: string }) => e.id === 'bar').properties.fill.angle).toBe(45);
     expect((document.querySelector('[data-testid="properties-advanced"]') as HTMLDetailsElement).open).toBe(false);
     input('property-rotation', '30'); expect(changes.mock.calls.at(-1)?.[0].elements.find((e: { id: string }) => e.id === 'bar').transform.rotation).toBe(30);
-    input('property-opacity', '2'); expect(document.querySelector('[role="alert"]')?.textContent).toContain('wording:edit.invalidValue');
+    input('property-opacity', '2'); expect(document.querySelector('[role="alert"]')?.textContent).toContain("That value can't be used here. The last good value is kept.");
   });
   it('text and clock properties expose all supported bindings, including scalar-list items', () => {
     const d = doc(), changes = vi.fn();

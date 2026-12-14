@@ -2,6 +2,7 @@
   import type { Document, ScalarSpec } from '../../../shared/designed';
   import { enumValues } from './model';
   import { panels as W } from '../../wording/edit-panels';
+  import { choiceLabel } from '../../wording/edit-canvas';
   let { spec, value, document: design, testId, label = W.defaultValue, onChange }: {
     spec: ScalarSpec | { kind: keyof typeof enumValues }; value: unknown; document: Document;
     testId: string; label?: string; onChange(value: unknown): void;
@@ -22,7 +23,7 @@
     </select>
   {:else if spec.kind in enumValues}
     <select data-testid={testId} value={String(value ?? '')} onchange={e => onChange(e.currentTarget.value)}>
-      {#each enumValues[spec.kind as keyof typeof enumValues] as v (v)}<option value={v}>{v}</option>{/each}
+      {#each enumValues[spec.kind as keyof typeof enumValues] as v (v)}<option value={v}>{choiceLabel(v)}</option>{/each}
     </select>
   {:else if spec.kind === 'text' && spec.multiline}
     <textarea data-testid={testId} value={String(value ?? '')} maxlength="65536" oninput={e => onChange(e.currentTarget.value)}></textarea>

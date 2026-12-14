@@ -59,7 +59,7 @@
   {#if error&&!action}<p role="alert">{error}</p>{/if}
 </section>
 {#if action}
-  <Modal title={action==='new'?W.newGraphicButton:action==='rename'?W.rename:action==='delete'?W.deleteConfirm:W.duplicate} testId="u2-library-dialog" onClose={close}>
+  <Modal title={action==='new'?W.newGraphicButton:action==='rename'?W.rename:action==='delete'?W.deleteConfirm(target?.name ?? ''):W.duplicate} testId="u2-library-dialog" onClose={close}>
     {#if action!=='delete'}<label>{W.name}<input data-testid="u2-library-name" maxlength="256" bind:value={name} /></label>{:else}<p>{target?.name}</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     <div class="row"><button data-dialog-cancel data-testid="u2-library-cancel" onclick={close}>{W.cancel}</button><button data-testid="u2-library-confirm" disabled={busy} onclick={confirm}>{busy?W.working:action==='delete'?W.delete:W.apply}</button></div>

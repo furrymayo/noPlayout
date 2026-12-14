@@ -80,7 +80,7 @@
     {@const value = propertyValue(e, p)}
     {@const binding = bound(p)}
     <div class="property-row">
-      <label for="prop-{e.id}-{p}">{propertyLabels[p]}</label><button class="bind" data-testid="bind-{p}" title={N.binding} aria-label="{N.binding} {propertyLabels[p]}" aria-expanded={bindingOpen === p} onclick={() => bindingOpen = bindingOpen === p ? undefined : p}>🔗</button>
+      <label for="prop-{e.id}-{p}" title={p === 'anchorX' ? '0 = left edge, 0.5 = centre, 1 = right edge. The element rotates and scales around this point.' : p === 'anchorY' ? '0 = top edge, 0.5 = centre, 1 = bottom edge. The element rotates and scales around this point.' : undefined}>{propertyLabels[p]}</label><button class="bind" data-testid="bind-{p}" title={N.binding} aria-label="{N.binding} {propertyLabels[p]}" aria-expanded={bindingOpen === p} onclick={() => bindingOpen = bindingOpen === p ? undefined : p}>🔗</button>
       {#if kind === 'boolean'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="checkbox" checked={value === true} onchange={ev => set(p, ev.currentTarget.checked)} />
       {:else if kind === 'number'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="number" step={p === 'opacity' || p === 'anchorX' || p === 'anchorY' ? '0.01' : 'any'} value={value as number} onchange={ev => set(p, ev.currentTarget.valueAsNumber)} />
       {:else if kind && kind in DOMAINS}<select id="prop-{e.id}-{p}" data-testid="property-{p}" value={String(value)} onchange={ev => set(p, ev.currentTarget.value)}>{#each DOMAINS[kind as keyof typeof DOMAINS] as option}<option value={option}>{choiceLabel(option)}</option>{/each}</select>

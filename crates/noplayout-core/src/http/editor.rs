@@ -32,10 +32,12 @@ pub mod wording {
     pub const UNAVAILABLE: &str = "The editor isn't available. Try again.";
     pub const REJECTED: &str = "This graphic can't be published yet.";
     pub const PREVIEW_UNAVAILABLE: &str = "Preview isn't available. Try again.";
-    pub const REFERENCE_NOT_PNG: &str = "Choose a PNG image for the reference.";
-    pub const REFERENCE_TOO_LARGE: &str = "This reference image is too large (16 MB limit).";
-    pub const REFERENCE_FULL: &str = "There's no room for more reference images.";
-    pub const REFERENCE_MISSING: &str = "This reference image couldn't be found.";
+    pub const REFERENCE_NOT_PNG: &str =
+        "This reference image couldn't be used. Try another image or video still.";
+    pub const REFERENCE_TOO_LARGE: &str = "This reference image is too large: over 16 MB once saved as PNG. Use a smaller image, or one at the output size.";
+    pub const REFERENCE_FULL: &str =
+        "This reference image is too large to store. Use a smaller image.";
+    pub const REFERENCE_MISSING: &str = "This reference image is no longer stored. noPlayout clears older references to make room. Choose it again.";
 }
 fn problem(error: EditorError) -> ApiProblem {
     match error {
