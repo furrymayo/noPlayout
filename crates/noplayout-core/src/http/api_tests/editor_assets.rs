@@ -2,6 +2,34 @@
 use super::rig::*;
 use serde_json::json;
 #[tokio::test(flavor = "multi_thread")]
+async fn editor_asset_upload_decodes_png_and_refuses_truncation_crc_and_trailing_data() {
+    let h = HttpRig::with_library_graphics(&[]).await;
+    let png = crate::editor::testing::solid_png(16, 16, [3, 4, 5]);
+    let mut bad_crc = png.clone();
+    bad_crc[32] ^= 1;
+    let mut trailing = png.clone();
+    trailing.extend_from_slice(b"extra");
+    for bytes in [
+        png[..33].to_vec(),
+        png[..png.len() - 12].to_vec(),
+        bad_crc,
+        trailing,
+    ] {
+        let (ct, body) = multipart("image.png", &bytes);
+        let result = request_raw(h.addr(), "POST", "/api/v1/editor/assets", &ct, &body).await;
+        assert_eq!(result.status, 422, "{result:?}");
+        assert!(result.is_problem());
+        let hash = crate::editor::fonts::sha256(&bytes);
+        assert!(
+            !h.rig
+                .dir
+                .join("editor/uploads")
+                .join(format!("{hash}.bin"))
+                .exists()
+        );
+    }
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn editor_fonts_list_and_upload_use_bundled_verdicts_and_refuse_woff2_and_corruption() {
     let h = HttpRig::with_library_graphics(&[]).await;
     let fonts = h.get("/api/v1/editor/fonts").await;

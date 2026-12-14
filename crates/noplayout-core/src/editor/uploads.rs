@@ -97,14 +97,9 @@ impl Uploads {
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
         Ok(())
     }
-    /// PNG metadata gate matches references; no claim that this is a full image decoder.
+    /// Fully decode a bounded still PNG before recording any bytes.
     pub fn put_image(&self, bytes: &[u8]) -> Result<UploadedAsset> {
-        ensure!(bytes.len() <= MAX_BYTES, "upload exceeds byte limit");
-        let (w, h) = references::png_dimensions(bytes)?;
-        ensure!(
-            u64::from(w) * u64::from(h) <= 16_777_216,
-            "image exceeds pixel limit"
-        );
+        validate_png(bytes)?;
         let asset = UploadedAsset {
             hash: fonts::sha256(bytes),
             asset: Asset {
@@ -200,6 +195,53 @@ impl Uploads {
             _ => None,
         })
     }
+}
+/// Validate dimensions before decode, process rows without a full-raster allocation, and
+/// require a single complete PNG ending exactly at IEND. Browser inputs normalize to stills.
+pub fn validate_png(bytes: &[u8]) -> Result<(u32, u32)> {
+    ensure!(bytes.len() <= MAX_BYTES, "upload exceeds byte limit");
+    let (w, h) = references::png_dimensions(bytes)?;
+    ensure!(
+        u64::from(w) * u64::from(h) <= 16_777_216,
+        "image exceeds pixel limit"
+    );
+    let mut at = 8usize;
+    let mut ended = false;
+    while at < bytes.len() {
+        let header = bytes
+            .get(at..at + 8)
+            .ok_or_else(|| anyhow::anyhow!("truncated PNG chunk"))?;
+        let length = u32::from_be_bytes(header[..4].try_into()?) as usize;
+        let end = at
+            .checked_add(length)
+            .and_then(|n| n.checked_add(12))
+            .filter(|n| *n <= bytes.len())
+            .ok_or_else(|| anyhow::anyhow!("invalid PNG chunk"))?;
+        if &header[4..8] == b"IEND" {
+            ensure!(length == 0 && end == bytes.len(), "trailing PNG data");
+            ended = true;
+            break;
+        }
+        at = end;
+    }
+    ensure!(ended, "missing PNG end");
+    let mut decoder = png::Decoder::new_with_limits(
+        std::io::Cursor::new(bytes),
+        png::Limits {
+            bytes: 64 * 1024 * 1024,
+        },
+    );
+    decoder.ignore_checksums(false);
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    let mut reader = decoder.read_info()?;
+    ensure!(
+        reader.info().animation_control.is_none(),
+        "animated PNG must be normalized to a still"
+    );
+    while reader.next_row()?.is_some() {}
+    reader.finish()?;
+    Ok((w, h))
 }
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     ensure!(

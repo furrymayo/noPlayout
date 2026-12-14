@@ -6,6 +6,7 @@ import { store } from '../lib/store.svelte';
 import type { SocketLike } from '../lib/events';
 import { framesFromSocket } from './preview-client';
 import { wordingNeeded } from '../wording/edit-canvas';
+import { imageReference } from './model/media';
 
 export function editorProblem(error: unknown): EditorProblem {
   if (error instanceof ApiError) return { type: 'about:blank', title: error.title, status: error.status, errors: error.errors, ...error.problem } as EditorProblem;
@@ -27,7 +28,14 @@ export function createEditorService(): EditorService {
       if (descriptor.ifMatch && (!rev || !/^"\d+"$/.test(rev))) throw new Error('Quoted editor revision required');
       let body: unknown = input.body;
       if (descriptor.contentType === 'multipart/form-data') {
-        const form = new FormData(); form.append('file', (input.body as { file: Blob }).file); body = form;
+        let file = (input.body as {file:Blob}).file;
+        if(route==='assetUpload' && ['image/jpeg','image/webp'].includes(file.type)) {
+          const signal=input.signal??new AbortController().signal;
+          const decoded=await imageReference(new File([file],'asset',{type:file.type}),signal);
+          signal.throwIfAborted();
+          file=new File([decoded.blob],'asset.png',{type:'image/png'});
+        }
+        const form = new FormData(); form.append('file', file); body = form;
       }
       const response = await call<EditorResponse<R>>(`editor:${route}`, { params: input.params, body, signal: input.signal, ifMatch: rev?.slice(1,-1), retryHeld: false });
       return { ok: true, value: response.body };

@@ -186,8 +186,14 @@ SHA-256 with a 16 MiB file cap, 384-record cap and 1 GiB total-store cap. Save's
 read this store beside its staging directory; injected sources remain supported. The HTTP
 upload -> ordinary Saver -> immutable package test uses a fake capture, not a CEF pass.
 
-Known limitations: image upload currently accepts PNG using the existing references metadata
-gate plus the document pixel cap; JPEG/WebP and full decoded-image validation are not complete.
+Round two decodes still PNG assets row by row with bounded decoder memory, CRC/Adler checks,
+complete image data, exact IEND termination and the existing dimensions/pixel/file caps before
+any upload bytes are persisted. The approved workspace png pin adds no new package versions.
+The shared browser adapter normalizes JPEG/WebP runtime inputs through the existing image
+decode/canvas-to-PNG path; all editor image-upload entry points use that adapter. No new UI
+layout, words or server JPEG/WebP decoder stack is introduced.
+
+Known limitations:
 Unreviewed uploaded font records use a filename alias/normal/400 pending real name/style
 extraction. The frozen multipart contract contains no licence-confirmation field, so arbitrary
 user fonts retain Unknown licence and are never labelled Allowed solely because upload occurred;
