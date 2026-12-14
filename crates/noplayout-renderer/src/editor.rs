@@ -21,6 +21,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 mod frame;
+mod probe;
 
 /// What the control reader, CEF's pump scheduler and the browser's handlers hand the main loop.
 enum Wake {
@@ -500,7 +501,7 @@ impl BrowserBackend for EditorBrowser {
 /// `EditorLoaded`/`EditorTerminated` events, the paint cap / hidden switch, and the lossless
 /// capture of one paint at full raster.
 mod browser {
-    use super::{Wake, frame};
+    use super::{Wake, frame, probe};
     use cef::rc::Rc as _;
     use cef::*;
     use noplayout_pixels::monitor::Monitor;
@@ -542,7 +543,7 @@ mod browser {
         pub skipped: AtomicU64,
         pub sent: AtomicU64,
         frame_gate: Mutex<frame::Gate<Slot>>,
-        frame_origin: Mutex<Option<(u64, String)>>,
+        frame_origin: Mutex<std::collections::BTreeMap<u64, String>>,
         frame_fps: AtomicU32,
         page_ready: AtomicBool,
         dropped_sent: AtomicU64,
@@ -576,7 +577,7 @@ mod browser {
                 skipped: AtomicU64::new(0),
                 sent: AtomicU64::new(0),
                 frame_gate: Mutex::new(frame::Gate::default()),
-                frame_origin: Mutex::new(None),
+                frame_origin: Mutex::new(std::collections::BTreeMap::new()),
                 frame_fps: AtomicU32::new(10),
                 page_ready: AtomicBool::new(false),
                 dropped_sent: AtomicU64::new(0),
@@ -702,9 +703,7 @@ mod browser {
                 .frame_origin
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .take()
-                .filter(|(seq, _)| *seq == observation.frame_seq)
-                .map(|(_, origin)| origin);
+                .remove(&observation.frame_seq);
             slot.observation = Some(observation);
             if self.wants() {
                 *self.slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(slot);
@@ -1131,7 +1130,7 @@ mod browser {
                     rect.x = 0;
                     rect.y = 0;
                     rect.width = self.shared.width.load(Ordering::Relaxed) as i32;
-                    rect.height = self.shared.height.load(Ordering::Relaxed) as i32;
+                    rect.height = (self.shared.height.load(Ordering::Relaxed) + probe::ROWS) as i32;
                 }
             }
 
@@ -1149,11 +1148,16 @@ mod browser {
                 }
                 let s = &self.shared;
                 let seq = s.paints.fetch_add(1, Ordering::Relaxed) + 1;
-                let (w, h) = (width as u32, height as u32);
-                let len = w as usize * h as usize * 4;
+                let (w, physical_h) = (width as u32, height as u32);
+                let h = s.height.load(Ordering::Relaxed);
+                if w != s.width.load(Ordering::Relaxed) || physical_h != h + probe::ROWS { return; }
+                let len = w as usize * physical_h as usize * 4;
                 // CEF's BGRA buffer is only valid inside this callback: one copy per consumer.
                 // SAFETY: CEF guarantees `width * height * 4` readable bytes at `buffer`.
-                let src = unsafe { std::slice::from_raw_parts(buffer, len) };
+                let full = unsafe { std::slice::from_raw_parts(buffer, len) };
+                let tag = probe::ticket(full, w, h);
+                // The provenance strip never enters a monitor, PNG, or document raster.
+                let src = &full[..w as usize * h as usize * 4];
                 let capture = s.capture_pending.swap(0, Ordering::AcqRel);
                 if capture != 0 {
                     s.offer_capture(capture, src, w, h, seq);
@@ -1161,7 +1165,7 @@ mod browser {
                 let matched = {
                     let mut gate = s.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
                     if capture != 0 || s.capture_arming.load(Ordering::Acquire) != 0 { gate.cancel(); }
-                    gate.paint(Slot { pixels: src.to_vec(), width: w, height: h, seq, observation: None, origin: None })
+                    tag.and_then(|tag| gate.paint_tagged(tag, Slot { pixels: src.to_vec(), width: w, height: h, seq, observation: None, origin: None }))
                 };
                 s.matched(matched);
             }
@@ -1249,7 +1253,9 @@ mod browser {
                     let (marker, origin) = value.rsplit_once(':')?;
                     if origin.is_empty() || origin.len() > 128 || !origin.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'/')) { return None; }
                     let observation = frame::parse(marker)?;
-                    *self.shared.frame_origin.lock().unwrap_or_else(|p| p.into_inner()) = Some((observation.frame_seq, origin.to_owned()));
+                    let mut origins = self.shared.frame_origin.lock().unwrap_or_else(|p| p.into_inner());
+                    origins.insert(observation.frame_seq, origin.to_owned());
+                    while origins.len() > frame::MAX_FLIGHTS { origins.pop_first(); }
                     Some(observation)
                 });
                 let empty = text.strip_prefix("noplayout-editor-frame-none:").and_then(|s| s.parse::<u64>().ok());

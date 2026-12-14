@@ -429,6 +429,80 @@ Save thumbnails remain separate incomplete slices; no successful capture/Save is
 Rollback: remove these five route mounts and their coordinator; retain the prior Load/frames
 checkpoint. Controls change no saved document, Library version, on-air instance or data format.
 
+## Round 7: public D4.2 presentation and approved CR1
+
+The frozen `presentation` route now uses the same Designed command coordinator as seek/data.
+Before dispatch, path/body lease, the exact loaded saved base, edit sequence and draft hash
+must match. Element ids must exist and be unique. The private page receives that same lease
+identity with `setPresentation`; completion still requires its own load-bound native paint
+and command result. Filtering changes no saved document or OGraf/checkpoint state. A real-CEF
+route test checks identity refusals, changed native JPEGs for hide/show and checkpoint invariance.
+It is not the still-pending clean PNG capture/NDI pixel acceptance. Rollback removes the route
+mount; the existing coordinator and ordinary Designed controls remain intact.
+
+CR1 option 1 is approved by franky's round-7 ruling: a private `EditorController.resume()` and
+private `resume` command will restore capture's previous playing transport without restarting
+the segment. R owns runtime contract/implementation, page parser/dispatch and shared fixture.
+E appends the Rust mirror only after the reviewed R commit reaches `m5/edit`. No public preview
+command, program method, timing path or local frozen-contract fork is authorized by this ruling.
+
+The native hide/show regression exposed that console-ready plus the first CPU OSR callback
+can pair a new observation with the previous compositor frame. Round 7 therefore supersedes
+the earlier single-flight editor association, not the program pump or any deadline: the editor
+reserves eight physical rows below the document, writes a black/white 64-bit ticket plus
+signature in the sampling rAF, and decodes that ticket from the actual BGRA callback. All rows
+are cropped before JPEG/PNG; the public document raster and pixels are unchanged. The private
+host layer height remains the document height. No exported runtime or public contract changes.
+
+CEF can deliver paint N after BeginFrame N+1, so up to three independent tickets/observations
+are admitted. Each keeps the existing 1-second discard and 3-second failure rules. Pixel bytes
+join only their own ticket, not the current/latest observation. Commands cancel older tickets;
+ids are never reused, and out-of-order completions cannot reverse the published sequence.
+Empty samples release slots. Source-origin storage is bounded by the same three-ticket cap.
+This adds bounded editor-only buffers and a small off-raster strip; M2 co-load must measure
+its actual cost. There is no program/standby/output/shared-pump change, new dependency, widened
+test tolerance, arbitrary sleep, or delayed-success shortcut. Unit tests cover bounds,
+timeouts, cancellation, physical decoding and ordering. The native route test retains exact
+hide/show JPEG restoration and checkpoint invariance as its regression.
+
+### Round 7: Coded preview load/play
+
+The frozen load-coded/play-coded routes now drive only the lease's private editor session.
+Source membership in the local library and its metadata revision are checked before building;
+the lease also pins the exact graphic id/version. The hash covers immutable source version
+and canonical unsaved CodedMetadata. Defaults reuse the library's schema validator, with
+manifest defaults filled before validation. Invalid types, stale identities and Designed
+controls against a Coded lease are refused before effects. No Save/publication occurs.
+
+E serves a private manifest/main wrapper through the existing transient asset route. The
+wrapper subclasses the original default class and wraps its bound instance methods after
+construction, including class-field methods. The original module, relative imports and assets
+keep their immutable library URLs and bytes. The wrapper is not exported. No R-owned loader,
+runtime/page file, frozen wire contract, authentication policy or program renderer changes.
+
+Ordinary host Load/playAction(goto)/stopAction supply the source actions and original timestamp.
+Only successfully resolved actions enable sampling; pending/refused/disposed sources cannot
+supply a sample. Void OGraf success retains the existing host's meaning. The rAF sampler reports
+loaded/in/step:N/out and elapsed host-control time from the original command stamp through
+serverNow; this is explicitly not the arbitrary graphic's internal animation timeline. Native
+pixels still require the same physical provenance strip, exact load stamp, command count,
+version/draft hash, label, raster and increasing frame sequence. Commands invalidate older
+native tickets before invoking the source. Acknowledgement alone never promotes Running.
+
+The private coordinator admits one Coded action at a time (additional actions fail busy), with
+the existing private command deadline retained until both acknowledgement and own paint arrive.
+No deadline runs for a hidden not-yet-dispatched load. Same-hash reloads get new generations;
+Stop/failure/expiry drop the wrapper and pending work. Finite step counts retain the existing
+playout interpretation; missing means one, -1 means dynamic. No new timing/recovery thresholds.
+
+Tests: Coded inventory validation/immutability/default/dynamic-step cases, completion arrival
+orders/deadline lifetime, standalone JS delegation/void/pending/refusal tests and explicit real
+CEF HTTP load/defaults/In/Step/Out/identity/pixel/refusal checks. The native test source uses
+class-field methods. This is not a clean PNG or M2 co-load/NDI acceptance pass. Capture/download
+and production Saver thumbnails remain TODO(M5-E), gated on R's integrated private resume.
+Rollback removes the two route mounts and Coded coordinator/wrapper together; no stored bytes,
+on-air instance or public contract must be migrated.
+
 ## Alternatives considered
 
 ### Round 6: private-session time sync and diagnostics

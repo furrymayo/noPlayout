@@ -43,3 +43,8 @@ control_route!(
     "/api/v1/editor/preview/leases/{leaseId}/data",
     PreviewCommand::SetData { .. }
 );
+control_route!(
+    presentation,
+    "/api/v1/editor/preview/leases/{leaseId}/presentation",
+    PreviewCommand::SetPresentation { .. }
+);

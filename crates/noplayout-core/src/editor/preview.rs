@@ -9,7 +9,7 @@
 //! JPEGs. No viewers means cap 0; a viewer means cap 10. The existing 1 Hz tree guard and
 //! self-only teardown remain in force.
 //!
-//! TODO(M5-E): Coded/capture/presentation HTTP consumers and Save thumbnails remain;
+//! TODO(M5-E): capture/download HTTP consumers and Save thumbnails remain;
 //! see STATUS.md and ADR 0156. Transient loads enter running only on a load-bound paint. Do not expose
 //! the raw frame/identity watches as a finished transport by stamping a cached JPEG with a
 //! newer observation. The HTTP frame route pairs exact sequences, never independent latest values.
@@ -26,6 +26,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+mod coded;
+pub use coded::CodedDraft;
 mod control;
 mod load;
 
@@ -291,6 +293,8 @@ impl Phase {
 struct Lease {
     id: String,
     document_id: String,
+    graphic_version: Option<String>,
+    coded: Option<coded::Loaded>,
     loaded: Option<load::Loaded>,
     draft_hash: Option<String>,
     source_kind: PreviewSourceKind,
@@ -340,6 +344,15 @@ impl Drop for ViewerGuard {
 }
 
 enum Msg {
+    LoadCoded(
+        crate::designed::api::PreviewIdentity,
+        CodedDraft,
+        oneshot::Sender<Result<PreviewStatus, PreviewError>>,
+    ),
+    PlayCoded(
+        crate::designed::api::PreviewCommand,
+        oneshot::Sender<Result<PreviewStatus, PreviewError>>,
+    ),
     Control(
         control::Request,
         oneshot::Sender<Result<PreviewStatus, PreviewError>>,
@@ -443,6 +456,22 @@ impl PreviewHandle {
     /// The editor page sessions (`/ws/editor/{session}`), one per lease, named by lease id.
     pub fn sessions(&self) -> &SessionBus {
         &self.sessions
+    }
+
+    /// Validated immutable authoring draft; never a publication or an arbitrary URL.
+    pub async fn load_coded(
+        &self,
+        identity: crate::designed::api::PreviewIdentity,
+        draft: CodedDraft,
+    ) -> Result<PreviewStatus, PreviewError> {
+        self.ask(|r| Msg::LoadCoded(identity, draft, r)).await
+    }
+
+    pub async fn play_coded(
+        &self,
+        command: crate::designed::api::PreviewCommand,
+    ) -> Result<PreviewStatus, PreviewError> {
+        self.ask(|r| Msg::PlayCoded(command, r)).await
     }
 
     /// Validated immutable authoring draft; never a publication or an arbitrary URL.
@@ -594,9 +623,15 @@ impl Actor {
         let mut tick = tokio::time::interval(self.config.tick);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            self.drive_coded_load();
             self.drive_load();
             self.drive_controls();
-            let control_deadline = self.controls.deadline();
+            let control_deadline = self.controls.deadline().or_else(|| {
+                self.lease
+                    .as_ref()
+                    .and_then(|l| l.coded.as_ref())
+                    .and_then(coded::Loaded::deadline)
+            });
             tokio::select! {
                 msg = rx.recv() => match msg {
                     None => { self.teardown().await; return; }
@@ -606,6 +641,8 @@ impl Actor {
                         return;
                     }
                     Some(Msg::Start(start, reply)) => { let _ = reply.send(self.start(start)); }
+                    Some(Msg::LoadCoded(identity, draft, reply)) => { let _ = reply.send(self.load_coded(identity, draft)); }
+                    Some(Msg::PlayCoded(command, reply)) => self.play_coded(command, reply),
                     Some(Msg::Control(request, reply)) => self.queue_control(request, reply),
                     Some(Msg::LoadDraft(identity, draft, reply)) => { let _ = reply.send(self.load_draft(identity, draft)); }
                     Some(Msg::Renew(id, reply)) => { let _ = reply.send(self.renew(&id)); }
@@ -626,9 +663,10 @@ impl Actor {
                     Some(Msg::DraftAsset(id, hash, key, reply)) => {
                         let asset = self.lease.as_ref()
                             .filter(|lease| lease.id == id && self.lease_active(Instant::now()))
-                            .and_then(|lease| lease.draft.as_ref())
-                            .filter(|draft| draft.hash() == hash)
-                            .and_then(|draft| draft.asset(&key));
+                            .and_then(|lease| {
+                                lease.draft.as_ref().filter(|draft| draft.hash() == hash).and_then(|draft| draft.asset(&key))
+                                    .or_else(|| lease.coded.as_ref().filter(|c| c.draft.hash() == hash).and_then(|c| c.draft.asset(&key)))
+                            });
                         let _ = reply.send(asset);
                     }
                 },
@@ -649,6 +687,8 @@ impl Actor {
                     if let Err(why) = loaded.unwrap_or_else(|e| Err(e.to_string())) {
                         self.teardown().await;
                         self.fail("draftLoad", wording::DID_NOT_START, Some(why)); self.announce();
+                    } else {
+                        self.coded_acknowledged();
                     }
                 },
                 launched = async {
@@ -779,14 +819,18 @@ impl Actor {
     /// `running`, `None` otherwise (no picture without a draft to attribute it to).
     fn publish_identity(&self) {
         let identity = self.lease.as_ref().and_then(|l| {
-            let loaded = l.loaded.as_ref()?;
+            let identity = l
+                .loaded
+                .as_ref()
+                .map(|loaded| &loaded.identity)
+                .or_else(|| l.coded.as_ref().map(|loaded| &loaded.identity))?;
             l.phase.live().map(|live| FrameIdentity {
                 frame_seq: live.frame_seq,
                 source_kind: l.source_kind,
                 lease_id: l.id.clone(),
-                document_revision: loaded.identity.document_revision,
-                request_id: loaded.identity.request_id.clone(),
-                edit_sequence: loaded.identity.edit_sequence,
+                document_revision: identity.document_revision,
+                request_id: identity.request_id.clone(),
+                edit_sequence: identity.edit_sequence,
                 draft_hash: live.draft_hash.clone(),
                 raster: l.raster.clone(),
                 segment_id: live.segment_id.clone().unwrap_or_else(|| "in".into()),
@@ -954,6 +998,13 @@ impl Actor {
                 PreviewStart::Designed { document_id, .. } => document_id.clone(),
                 PreviewStart::Coded { graphic_id, .. } => graphic_id.clone(),
             },
+            graphic_version: match &start {
+                PreviewStart::Coded {
+                    graphic_version, ..
+                } => Some(graphic_version.clone()),
+                _ => None,
+            },
+            coded: None,
             loaded: None,
             draft_hash: None,
             source_kind,
@@ -1042,6 +1093,7 @@ impl Actor {
                 technical,
                 schema_path: None,
             }]);
+            lease.coded = None;
             self.sessions.close(&lease.id);
             // Some failures (launch/priority/exit) bypass teardown. Close every frame
             // watcher here too, so a failed client cannot keep a viewer slot indefinitely.
@@ -1145,6 +1197,15 @@ impl Actor {
                     self.control_paint(live);
                     self.send_cap().await;
                 }
+                let coded_live = self.lease.as_mut().and_then(|lease| {
+                    lease.coded.as_mut().and_then(|loaded| {
+                        loaded.accept(&frame, &load_id, command_seq, &lease.raster)
+                    })
+                });
+                if let Some(live) = coded_live {
+                    self.coded_paint(live);
+                    self.send_cap().await;
+                }
             }
             Event::EditorFramesDropped { total } => {
                 self.dropped_frames = self.dropped_frames.max(total);
@@ -1215,6 +1276,9 @@ impl Actor {
         if let Some(lease) = &mut self.lease {
             lease.draft = None;
             lease.loaded = None;
+        }
+        if let Some(lease) = &mut self.lease {
+            lease.coded = None;
         }
         self.abort_launch();
         self.events = None;

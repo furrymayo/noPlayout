@@ -1,7 +1,11 @@
 //! Real transient inventory -> isolated editor -> first identified paint. No publication.
 #![cfg(target_os = "macos")]
+#[path = "editor_load_cef/coded.rs"]
+mod coded;
 #[path = "editor_load_cef/controls.rs"]
 mod controls;
+#[path = "editor_load_cef/presentation.rs"]
+mod presentation;
 use axum::{
     Router,
     extract::{ConnectInfo, Path, State, WebSocketUpgrade},

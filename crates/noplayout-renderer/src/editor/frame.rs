@@ -1,8 +1,9 @@
-//! One editor BeginFrame in flight. A timeout never lets a late paint enter another frame.
+//! Bounded editor BeginFrames. A physical ticket never lets a late paint enter another frame.
 use noplayout_proto::EditorPaint;
 use std::time::{Duration, Instant};
 
 pub const WAIT: Duration = Duration::from_secs(1);
+pub const MAX_FLIGHTS: usize = 3;
 
 struct Flight<T> {
     seq: u64,
@@ -15,12 +16,12 @@ struct Flight<T> {
     draining: bool,
 }
 
-pub struct Gate<T> {
+pub struct Ticket<T> {
     sequence: u64,
     flight: Option<Flight<T>>,
     pub dropped: u64,
 }
-impl<T> Default for Gate<T> {
+impl<T> Default for Ticket<T> {
     fn default() -> Self {
         Self {
             sequence: 0,
@@ -29,7 +30,7 @@ impl<T> Default for Gate<T> {
         }
     }
 }
-impl<T> Gate<T> {
+impl<T> Ticket<T> {
     pub fn prepare(&mut self, now: Instant) -> Option<u64> {
         if self.flight.is_some() {
             return None;
@@ -151,6 +152,14 @@ impl<T> Gate<T> {
         f.observation = Some(observation);
         self.finish()
     }
+    /// A late compositor callback can arrive after the next BeginFrame began. Its own
+    /// physical ticket must match; it cannot consume that successor's paint cell.
+    pub fn paint_tagged(&mut self, seq: u64, paint: T) -> Option<(EditorPaint, T)> {
+        if self.flight.as_ref().is_none_or(|f| f.seq != seq) {
+            return None;
+        }
+        self.paint(paint)
+    }
     pub fn paint(&mut self, paint: T) -> Option<(EditorPaint, T)> {
         let Some(f) = &mut self.flight else {
             self.dropped = self.dropped.saturating_add(1);
@@ -183,6 +192,140 @@ impl<T> Gate<T> {
                 None
             }
         }
+    }
+}
+
+/// CEF may deliver paint N only after BeginFrame N+1. Keep at most three independently
+/// identified tickets, retaining the original single-ticket deadline/validation rules.
+pub struct Gate<T> {
+    sequence: u64,
+    flights: Vec<Ticket<T>>,
+    pub dropped: u64,
+    published: u64,
+}
+impl<T> Default for Gate<T> {
+    fn default() -> Self {
+        Self {
+            sequence: 0,
+            flights: Vec::new(),
+            dropped: 0,
+            published: 0,
+        }
+    }
+}
+impl<T> Gate<T> {
+    pub fn prepare(&mut self, now: Instant) -> Option<u64> {
+        if self.flights.len() == MAX_FLIGHTS {
+            return None;
+        }
+        let mut gate = Ticket {
+            sequence: self.sequence,
+            ..Ticket::default()
+        };
+        let seq = gate.prepare(now)?;
+        self.sequence = seq;
+        self.flights.push(gate);
+        Some(seq)
+    }
+    fn index(&self, seq: u64) -> Option<usize> {
+        self.flights
+            .iter()
+            .position(|g| g.flight.as_ref().is_some_and(|f| f.seq == seq))
+    }
+    pub fn ready(&mut self, seq: u64) {
+        if let Some(i) = self.index(seq) {
+            self.flights[i].ready(seq);
+        }
+    }
+    pub fn abandon_prepared(&mut self, seq: u64) {
+        if let Some(i) = self.index(seq) {
+            self.flights[i].abandon_prepared(seq);
+            self.collect();
+        }
+    }
+    pub fn begin(&mut self) -> bool {
+        self.flights.iter_mut().any(Ticket::begin)
+    }
+    /// Wait only for JS to install a callback, not for an older compositor callback.
+    pub fn waiting(&self) -> bool {
+        self.flights
+            .iter()
+            .any(|g| g.waiting() && g.flight.as_ref().is_some_and(|f| !f.begun))
+    }
+    pub fn needs_paint(&self) -> bool {
+        self.flights.iter().any(Ticket::needs_paint)
+    }
+    pub fn diagnostic(&self) -> String {
+        self.flights
+            .iter()
+            .map(Ticket::diagnostic)
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+    pub fn reset(&mut self) {
+        for g in &mut self.flights {
+            g.reset();
+        }
+        self.flights.clear();
+    }
+    pub fn cancel(&mut self) {
+        // Physical tickets are never reused. A cancelled callback cannot enter a successor.
+        self.dropped = self.dropped.saturating_add(self.flights.len() as u64);
+        self.flights.clear();
+    }
+    pub fn resume(&mut self, now: Instant) {
+        for g in &mut self.flights {
+            g.resume(now);
+        }
+    }
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let mut expired = false;
+        for g in &mut self.flights {
+            expired |= g.expire(now);
+        }
+        expired
+    }
+    pub fn stalled(&self, now: Instant) -> bool {
+        self.flights.iter().any(|g| g.stalled(now))
+    }
+    fn collect(&mut self) {
+        self.flights.retain_mut(|g| {
+            self.dropped = self.dropped.saturating_add(g.dropped);
+            g.dropped = 0;
+            g.flight.is_some()
+        });
+    }
+    fn finish(&mut self, matched: Option<(EditorPaint, T)>) -> Option<(EditorPaint, T)> {
+        self.collect();
+        let (paint, pixels) = matched?;
+        if paint.frame_seq <= self.published {
+            return None;
+        }
+        self.published = paint.frame_seq;
+        // Compositor coalescing can skip older tickets. Once a newer physical frame is
+        // published those tickets can never be emitted; do not leave dead deadline cells.
+        self.flights
+            .retain(|g| g.flight.as_ref().is_some_and(|f| f.seq > self.published));
+        Some((paint, pixels))
+    }
+    pub fn observe(
+        &mut self,
+        seq: u64,
+        observation: Option<EditorPaint>,
+    ) -> Option<(EditorPaint, T)> {
+        let i = self.index(seq)?;
+        if observation.is_none() {
+            self.flights.remove(i);
+            self.dropped = self.dropped.saturating_add(1);
+            return None;
+        }
+        let result = self.flights[i].observe(seq, observation);
+        self.finish(result)
+    }
+    pub fn paint_tagged(&mut self, seq: u64, pixels: T) -> Option<(EditorPaint, T)> {
+        let i = self.index(seq)?;
+        let result = self.flights[i].paint_tagged(seq, pixels);
+        self.finish(result)
     }
 }
 
@@ -246,6 +389,82 @@ pub fn parse(marker: &str) -> Option<EditorPaint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The original single-flight assertions still exercise the same implementation used
+    // inside every production gate ticket. New pipeline tests name super::Gate explicitly.
+    use super::Ticket as Gate;
+    #[test]
+    fn empty_pipeline_samples_release_slots_and_old_completions_cannot_reverse_sequence() {
+        let mut p = super::Gate::default();
+        let now = Instant::now();
+        for _ in 0..10 {
+            let seq = p.prepare(now).unwrap();
+            p.ready(seq);
+            assert!(p.begin());
+            assert!(p.observe(seq, None).is_none());
+        }
+        let first = p.prepare(now).unwrap();
+        p.ready(first);
+        p.begin();
+        p.observe(first, Some(observation(first)));
+        let second = p.prepare(now).unwrap();
+        p.ready(second);
+        p.begin();
+        p.observe(second, Some(observation(second)));
+        assert!(p.paint_tagged(second, "new").is_some());
+        assert!(
+            !p.expire(now + WAIT),
+            "older skipped compositor frames are already unpublishable"
+        );
+        assert!(p.paint_tagged(first, "old").is_none());
+        let seq = p.prepare(now).unwrap();
+        p.ready(seq);
+        p.begin();
+        assert!(p.expire(now + WAIT));
+        assert!(p.stalled(now + WAIT * 3));
+        p.resume(now + WAIT * 3);
+        assert!(!p.stalled(now + WAIT * 3));
+    }
+    #[test]
+    fn bounded_pipeline_pairs_delayed_pixels_by_physical_ticket_and_fences_commands() {
+        let mut p = super::Gate::default();
+        let now = Instant::now();
+        let first = p.prepare(now).unwrap();
+        p.ready(first);
+        assert!(p.begin());
+        assert!(p.observe(first, Some(observation(first))).is_none());
+        let second = p.prepare(now).unwrap();
+        p.ready(second);
+        assert!(p.begin());
+        assert!(p.observe(second, Some(observation(second))).is_none());
+        assert_eq!(
+            p.paint_tagged(first, "first pixels").unwrap().0.frame_seq,
+            first
+        );
+        p.cancel();
+        assert!(p.paint_tagged(second, "superseded pixels").is_none());
+        for _ in 0..3 {
+            let seq = p.prepare(now).unwrap();
+            p.ready(seq);
+            assert!(p.begin());
+        }
+        assert!(
+            p.prepare(now).is_none(),
+            "bounded native pipeline, never a history"
+        );
+    }
+    #[test]
+    fn old_physical_paint_cannot_take_the_successor_ticket() {
+        let mut gate = Gate::default();
+        let seq = gate.prepare(Instant::now()).unwrap();
+        gate.ready(seq);
+        assert!(gate.begin());
+        assert!(gate.observe(seq, Some(observation(seq))).is_none());
+        assert!(gate.paint_tagged(seq + 1, "old pixels").is_none());
+        assert_eq!(
+            gate.paint_tagged(seq, "own pixels").unwrap().1,
+            "own pixels"
+        );
+    }
     fn observation(seq: u64) -> noplayout_proto::EditorPaint {
         noplayout_proto::EditorPaint {
             frame_seq: seq,
