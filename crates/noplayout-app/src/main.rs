@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(feature = "m5-acceptance")]
 mod acceptance;
+mod editor_export;
 mod engine;
 mod shell;
 #[cfg(test)]
@@ -101,6 +102,7 @@ fn main() {
         shell::lan_addresses,
         shell::open_external,
         shell::reveal_path,
+        editor_export::export_to_folder,
         shell::copy_text,
         shell::open_window,
         shell::ui_trace_enabled,
