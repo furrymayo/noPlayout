@@ -8,7 +8,7 @@
 //! outlives its supervisor). The editor browser (page load, 10/30 fps cap, frame relay,
 //! lossless capture) is the next slice; until it exists the engine fails the lease plainly
 //! after the real tree is up, so the UI never waits on "starting…" for a page that cannot come.
-use noplayout_proto::{self as proto, Down, Hello, Pong, RendererHello, Up};
+use noplayout_proto::{self as proto, Down, Event, Hello, Pong, RendererHello, Up};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -66,6 +66,7 @@ pub fn run_against(
 
     let (wake_tx, wake) = mpsc::channel::<Wake>();
     let reader = stream.clone();
+    let mut tx = &*stream;
     // Both this loop and the reader write frames; one lock keeps them whole.
     let write_lock = Arc::new(std::sync::Mutex::new(()));
     let rx_lock = write_lock.clone();
@@ -108,6 +109,21 @@ pub fn run_against(
                 eprintln!("noplayout-renderer: editor role shutting down");
                 return Ok(ExitCode::SUCCESS);
             }
+            Ok(Wake::Down(down)) if editor_answer(&down).is_some() => {
+                // Editor-role messages (ADR 0156 §10). This build has no editor browser yet:
+                // the ones the engine waits on are answered with a truthful failure, so a
+                // lease never hangs on a silent `OpenEditor`.
+                eprintln!(
+                    "noplayout-renderer: editor role has no browser in this build; {} answered",
+                    message_name(&down)
+                );
+                if let Some(Some(ev)) = editor_answer(&down) {
+                    let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Err(e) = proto::write_frame(&mut tx, &Up::Event(ev)) {
+                        eprintln!("noplayout-renderer: editor send failed: {e}");
+                    }
+                }
+            }
             Ok(Wake::Down(other)) => {
                 // Program-renderer messages (Configure, Role, OpenPreview, hang injection) have
                 // no meaning here and are never acted on: this process has no program page.
@@ -143,6 +159,27 @@ fn message_name(down: &Down) -> &'static str {
         Down::NdiCheckAgain => "NdiCheckAgain",
         Down::OpenPreview => "OpenPreview",
         Down::ClosePreview => "ClosePreview",
+        Down::OpenEditor(_) => "OpenEditor",
+        Down::CloseEditor => "CloseEditor",
+        Down::EditorCap { .. } => "EditorCap",
+        Down::CaptureEditor { .. } => "CaptureEditor",
+    }
+}
+
+/// What this build answers to an editor-role message (ADR 0156 §10): no editor browser exists
+/// yet, so `OpenEditor` fails plainly, a capture fails with its request id, `CloseEditor` is
+/// acknowledged (nothing was open) and a cap is only logged. `None`: not an editor message.
+fn editor_answer(down: &Down) -> Option<Option<Event>> {
+    const WHY: &str = "this renderer build has no editor browser yet";
+    match down {
+        Down::OpenEditor(_) => Some(Some(Event::EditorFailed { why: WHY.into() })),
+        Down::CaptureEditor { request } => Some(Some(Event::EditorCaptureFailed {
+            request: *request,
+            why: WHY.into(),
+        })),
+        Down::CloseEditor => Some(Some(Event::EditorClosed)),
+        Down::EditorCap { .. } => Some(None),
+        _ => None,
     }
 }
 
@@ -214,6 +251,32 @@ mod tests {
         proto::write_frame(&mut &conn, &Down::Ping { seq: 9 }).unwrap();
         let up: Up = proto::read_frame(&mut &conn).unwrap();
         assert!(matches!(up, Up::Pong(Pong { seq: 9, .. })), "{up:?}");
+        // Editor-role messages (ADR 0156 §10) are answered truthfully: no browser in this build.
+        let cfg = proto::EditorConfig {
+            url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
+            width: 1920,
+            height: 1080,
+            page_inc: 1,
+            page_token: "t".into(),
+            cap_fps: 10,
+            monitor: proto::MonitorConfig::default(),
+        };
+        proto::write_frame(&mut &conn, &Down::OpenEditor(cfg)).unwrap();
+        let up: Up = proto::read_frame(&mut &conn).unwrap();
+        assert!(
+            matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("no editor browser")),
+            "{up:?}"
+        );
+        proto::write_frame(&mut &conn, &Down::EditorCap { fps: 30 }).unwrap();
+        proto::write_frame(&mut &conn, &Down::CaptureEditor { request: 4 }).unwrap();
+        let up: Up = proto::read_frame(&mut &conn).unwrap();
+        assert!(
+            matches!(up, Up::Event(Event::EditorCaptureFailed { request: 4, .. })),
+            "{up:?}"
+        );
+        proto::write_frame(&mut &conn, &Down::CloseEditor).unwrap();
+        let up: Up = proto::read_frame(&mut &conn).unwrap();
+        assert!(matches!(up, Up::Event(Event::EditorClosed)), "{up:?}");
         proto::write_frame(&mut &conn, &Down::Shutdown).unwrap();
         let code = role.join().unwrap().unwrap();
         assert_eq!(code, ExitCode::SUCCESS);
