@@ -376,7 +376,7 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
     throw new ApiError({ route: key, status: 0, title: W.ENGINE_NOT_ANSWERING, kind: 'unreachable' });
   }
   // Editor binary contracts only; existing JSON/error/retry handling stays shared.
-  const binary = key === 'editor:artifactDownload' || key === 'editor:captureDownload';
+  const binary = key === 'editor:artifactDownload' || key === 'editor:captureDownload' || key === 'editor:referenceDownload';
   const parsed = opts.rawResponse ? res.ok ? res : await rawProblem(res.clone(),opts.signal) : binary && res.ok ? await res.blob() : await parseBody(res);
   ensureCurrent();
   if (res.ok) {

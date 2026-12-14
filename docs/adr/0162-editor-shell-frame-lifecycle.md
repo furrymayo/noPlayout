@@ -149,6 +149,24 @@ and Coded Save, real offline geometry, and W6 Cancel/Save anyway through canonic
 transport/wording with source-derived bodies. Native capability and live E/CEF proof
 are still separate gates. No U2-owned file is edited by U1.
 
+## Round 4 layout and reference integration
+
+Keep the fixed-height top bar outside shrinkable content. Library and Elements have
+separate bounded scroll containers; the global transfer instance hosts dialogs only,
+leaving import controls in the Library rather than adding an implicit grid row.
+FilePicker renders the existing app button style and a wrapping chosen basename;
+native file inputs stay hidden. UI.md specifies Choose file but not every font/reference
+picker detail, so those controls reuse the app import pattern pending Usopp review.
+
+Use the approved referenceUpload/referenceDownload methods by default when present,
+never runtime assets. Image decoding and current-video-frame capture pass through
+canvas toBlob('image/png') before a named PNG upload. Downloads remain binary Blobs.
+A 404 is an evicted-reference state with an enabled chooser, not a document edit:
+preserve its metadata until the operator replaces it. referenceMissing remains a
+bracketed wording key pending Usopp's batch. Key the toolbar by document identity
+so a late source decode cannot attach to another graphic. No native capability or
+renderer timing change; preview-tree references use ADR 0156.
+
 ## Alternatives considered
 
 Borrowing a program/standby preview, optimistic publication, unbounded JPEG queues or a separate
