@@ -50,8 +50,17 @@ this starvation or something new.
   - timer lateness: the seconds whose `late max` was 50 ms or more, and the median;
   - harness host stalls in the window (`logs/host-stalls.log`).
 
-  A rate sample is two consecutive lines of the same renderer slot, both `active`, 0.5–5 s apart,
-  with counters that did not go down (a drop is a new renderer on that slot).
+  A rate sample is two consecutive lines of the same renderer process on one slot, both `active`,
+  0.5–5 s apart, with counters that did not go down. The stats lines carry no process identity
+  and a replacement's counters can catch up with the dead process's, so every renderer launch in
+  the log (the engine's `launched kind="renderer"` line, or the renderer's own `channel … slot …
+  up on CEF` line, matched by its prefix because other processes' writes can land inside it)
+  ends every slot's history: a renderer on another slot loses one sample, never gains a wrong
+  one. A counter drop is still treated as a new renderer too.
+  Each stats line reports the second since that renderer's previous line (a renderer's first
+  line: the 1 s before it). A second counts for a case only when all of it lies inside the
+  case's window, so a second straddling two cases counts for neither and no second counts for
+  two adjacent cases; a host stall counts for the case it ended in.
 - **The verdict is the frame clock alone.** A median below 90 % of the channel rate reads
   "renderer under real-time rate in this case: …; K2g and recoveries are expected on this runner".
   Otherwise the note reads "renderer kept real time in this case (…): not explained by runner

@@ -8,7 +8,7 @@ puts that measurement next to each FAIL, so nobody has to re-diagnose it per PR.
 
 For every FAIL row in `<dir>/report.json` it reads the renderer's own 1 Hz stats
 (`NOPLAYOUT_RENDERER_STATS=1`, which CI sets) out of the kept engine logs in `<dir>/logs/`,
-inside the row's `windowUtcMs`, and prints one Markdown line with:
+for the seconds wholly inside the row's `windowUtcMs`, and prints one Markdown line with:
 
   * the frame clock: begin-frames issued per second by the active renderer, against the
     channel's rate (the engine log's `channel format ... rate="N/D"` line);
@@ -54,12 +54,24 @@ STATS = re.compile(
 )
 TRIG = re.compile(r"noplayout-renderer: pump triggers \((\w+) (active|standby)\)")
 FORMAT = re.compile(r'channel format channel=(\S+) .*?rate="(\d+)/(\d+)"')
+# A new renderer process: the engine's launch line (one tracing event, so a whole line), or the
+# renderer's own startup line. The startup line is several write(2)s, so in a shared log another
+# process's line can land inside it; only its prefix is matched.
+LAUNCH = re.compile(r'noplayout_core::children: launched kind="renderer"')
+STARTUP = re.compile(r"noplayout-renderer: channel ")
 
 
 def read_log(path):
-    """Active-renderer seconds in one engine log: a list of dicts with `t` (UTC ms), `paints`
-    and `bf` (per second, None for a renderer's first line or a gap/restart), `late_ms` and
-    `nominal` (the channel rate in effect, None when the log has none)."""
+    """Active-renderer seconds in one engine log: a list of dicts with `t` (UTC ms, the line's
+    stamp, the end of the second it reports), `from` (UTC ms, when that second began: the same
+    renderer's previous line, or `t` - 1 s for a renderer's first line), `paints` and `bf` (per
+    second, None for a renderer's first line or a gap/restart), `late_ms` and `nominal` (the
+    channel rate in effect, None when the log has none).
+
+    A rate is only ever taken between two lines of one renderer process. The stats lines carry
+    no process identity and a replacement's counters can catch up with the dead process's, so
+    counters alone cannot tell; every renderer launch in the log ends every slot's history (a
+    live renderer on another slot loses one rate sample, never gains a wrong one)."""
     out = []
     prev = {}  # slot -> (paints, issued, t, role)
     nominal = None
@@ -67,6 +79,10 @@ def read_log(path):
     with open(path, errors="replace") as f:
         for raw in f:
             line = ANSI.sub("", raw)
+            if LAUNCH.search(line) or STARTUP.search(line):
+                prev.clear()
+                pending = None
+                continue
             m = FORMAT.search(line)
             if m:
                 # Channel 1 is the program channel; take another only while channel 1 is unknown.
@@ -88,14 +104,23 @@ def read_log(path):
             paints, issued, late_us, t = pending
             pending = None
             last = prev.get(slot)
+            # A counter that went down is a new renderer on the same slot.
+            if last and (paints < last[0] or issued < last[1] or t <= last[2]):
+                last = None
             prev[slot] = (paints, issued, t, role)
             if role != "active":
                 continue
-            s = {"t": t, "paints": None, "bf": None, "late_ms": late_us / 1000, "nominal": nominal}
+            s = {
+                "t": t,
+                "from": last[2] if last else t - 1000,
+                "paints": None,
+                "bf": None,
+                "late_ms": late_us / 1000,
+                "nominal": nominal,
+            }
             if last and last[3] == "active":
                 dt = (t - last[2]) / 1000
-                # A counter that went down is a new renderer on the same slot.
-                if PAIR_MIN_S <= dt <= PAIR_MAX_S and paints >= last[0] and issued >= last[1]:
+                if PAIR_MIN_S <= dt <= PAIR_MAX_S:
                     s["paints"] = (paints - last[0]) / dt
                     s["bf"] = (issued - last[1]) / dt
             out.append(s)
@@ -126,11 +151,16 @@ def load(directory):
 
 
 def measure(seconds, stalls, window=None):
-    """Summary of the active-renderer seconds (inside `window` [from, to] UTC ms if given)."""
+    """Summary of the active-renderer seconds (inside `window` [from, to] UTC ms if given).
+
+    A renderer second counts for a case only when all of it lies inside the case's window
+    (`from` >= the window's start and `t` <= its end): a second that straddles two cases belongs
+    to neither, and no second can count for two adjacent cases. A host stall counts for the case
+    in which it ended (from < t <= to)."""
     if window is not None:
         a, b = window
-        seconds = [s for s in seconds if a <= s["t"] <= b]
-        stalls = [g for t, g in stalls if a <= t <= b]
+        seconds = [s for s in seconds if a <= s["from"] and s["t"] <= b]
+        stalls = [g for t, g in stalls if a < t <= b]
     else:
         stalls = [g for _, g in stalls]
     rated = [s for s in seconds if s["bf"] is not None]
@@ -168,7 +198,7 @@ def verdict(m):
     """(kind, text) for one window's measurement."""
     if m["n"] < MIN_SECONDS:
         return "no-data", (
-            f"no note: {m['n']} renderer second(s) with stats in this case's window "
+            f"no note: {m['n']} renderer second(s) with stats wholly inside this case's window "
             f"(at least {MIN_SECONDS} needed)"
         )
     if m["ratio"] is None:

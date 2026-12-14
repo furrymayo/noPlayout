@@ -21,6 +21,9 @@ ROOT = HERE.parents[1]
 SCRIPT = HERE.parent / "ci-conformance-notes.py"
 T0 = 1797250000000
 NTSC = 'INFO noplayout_core::channels: channel format channel=1 width=1920 height=1080 rate="60000/1001"\n'
+# The engine's launch line for a renderer (`noplayout_core::children`, checked below).
+LAUNCHED = ('2026-12-14T16:06:23.522524Z  INFO noplayout_core::children: launched kind="renderer" '
+            'pid=43765 exe=/x/noplayout-renderer\n')
 
 
 def load():
@@ -117,6 +120,13 @@ class NotesTest(unittest.TestCase):
             r'spec\.format\.rate_den\),\s*"channel format"',
         )
         self.assertEqual(notes_mod.FORMAT.search(NTSC).groups(), ("1", "60000", "1001"))
+        # A renderer launch: the engine's tracing call and the renderer's startup line.
+        children = (ROOT / "crates/noplayout-core/src/children.rs").read_text()
+        self.assertIn('tracing::info!(kind, pid, exe = %spec.exe.display(), "launched");', children)
+        self.assertIn('Kind::Renderer => "renderer",', children)
+        self.assertIsNotNone(notes_mod.LAUNCH.search(LAUNCHED))
+        startup = rust_literal("noplayout-renderer: channel ").format(1, "a", "156.0.31")
+        self.assertIsNotNone(notes_mod.STARTUP.search(startup))
 
     def test_a_starved_case_is_labelled_and_stays_fail(self):
         c = self.case()
@@ -133,8 +143,9 @@ class NotesTest(unittest.TestCase):
         self.assertIn("renderer under real-time rate in this case", line)
         self.assertIn("frame clock median 18.0 of the channel's 59.94 begin-frames/s", line)
         self.assertIn("median 7.0 paints/s", line)
-        # Seconds T0+2000..T0+20000 are 19 stats lines; the timer is late in all of them.
-        self.assertIn("50 ms or more late in 19 of 19 s (median 120 ms)", line)
+        # Stats lines T0+3000..T0+20000 report the 18 seconds wholly inside the window (the
+        # T0+2000 line reports T0+1000..T0+2000); the timer is late in all of them.
+        self.assertIn("50 ms or more late in 18 of 18 s (median 120 ms)", line)
         self.assertIn("K2g and recoveries are expected on this runner", line)
         self.assertIn("`a renderer recovery in two runs in a row`", text)
         # Passing rows get no line; the FAIL still reads FAIL.
@@ -150,7 +161,8 @@ class NotesTest(unittest.TestCase):
         self.assertIn("renderer kept real time in this case", line)
         self.assertIn("not explained by runner starvation", line)
         self.assertNotIn("expected on this runner", line)
-        self.assertIn("in 0 of 11 s", line)
+        # 11 lines; the first reports the second before the window.
+        self.assertIn("in 0 of 10 s", line)
 
     def test_the_verdict_threshold_is_ninety_percent_of_the_channel_rate(self):
         for bf, kind in [(53, "starved"), (54, "realtime")]:
@@ -211,6 +223,75 @@ class NotesTest(unittest.TestCase):
         line = line_of(c.notes(), "negative/status")
         self.assertIn("no note: 0 renderer second(s)", line)
         self.assertNotIn("expected on this runner", line)
+
+    def test_one_rate_sample_gives_no_verdict_and_two_do(self):
+        # Review t_f6d3ec67 N-1: the two-sample minimum is enforced, not just the zero case.
+        c = self.case()
+        c.log("a-000.log", NTSC + renderer(T0, 1, 7, 18, 120_000)
+              + renderer(T0 + 10_000, 2, 7, 18, 120_000))
+        c.report([
+            row("one", ["f"], T0, T0 + 1000),
+            row("two", ["g"], T0 + 10_000, T0 + 12_000),
+        ])
+        text = c.notes()
+        self.assertIn("no note: 1 renderer second(s)", line_of(text, "one"))
+        self.assertNotIn("expected on this runner", line_of(text, "one"))
+        self.assertIn("under real-time rate", line_of(text, "two"))
+
+    def test_a_second_that_straddles_the_case_start_does_not_count(self):
+        # Review t_f6d3ec67 S-1: a slow predecessor, then a healthy 1.2 s case. The stats line at
+        # +100 ms reports -900..+100, mostly the previous case: only +100..+1100 is this case's.
+        c = self.case()
+        c.log("a-000.log", NTSC + block(T0 - 900, "a", "active", 0, 0, 120_000)
+              + block(T0 + 100, "a", "active", 7, 22, 100)
+              + block(T0 + 1100, "a", "active", 17, 82, 100))
+        c.report([row("short", ["f"], T0, T0 + 1200)])
+        m = notes_mod.measure(notes_mod.load(str(c.dir))[0], [], (T0, T0 + 1200))
+        self.assertEqual((m["n"], m["bf"]), (1, 60))
+        self.assertEqual(notes_mod.verdict(m)[0], "no-data")
+        self.assertNotIn("expected on this runner", line_of(c.notes(), "short"))
+
+    def test_adjacent_cases_never_share_a_second(self):
+        c = self.case()
+        c.log("a-000.log", NTSC + renderer(T0, 10, 10, 60, 100))
+        seconds = notes_mod.load(str(c.dir))[0]
+        first = notes_mod.measure(seconds, [], (T0, T0 + 5000))
+        second = notes_mod.measure(seconds, [], (T0 + 5000, T0 + 10_000))
+        # Ten rated seconds in all; the one ending at the shared boundary is the first case's.
+        self.assertEqual((first["n"], second["n"]), (5, 5))
+        self.assertEqual((first["late_n"], second["late_n"]), (5, 5))
+        # A host stall belongs to the case it ended in.
+        stalls = [(T0 + 5000, 300)]
+        self.assertEqual(notes_mod.measure(seconds, stalls, (T0, T0 + 5000))["stalls"], 1)
+        self.assertEqual(notes_mod.measure(seconds, stalls, (T0 + 5000, T0 + 10_000))["stalls"], 0)
+
+    def test_a_replacement_renderer_is_never_paired_with_the_dead_one(self):
+        # Review t_f6d3ec67 S-2: the replacement's counters equal or pass the dead process's, so
+        # counters alone can't see the restart. Every launch marker the log can carry ends it:
+        # the engine's launch line, the renderer's startup line, and that line cut by another
+        # process's write (as in CI's real logs).
+        cut = ("noplayout-renderer: channel 1 slot 2026-12-14T16:05:17.329798Z  INFO "
+               "noplayout_core::monitor: monitor source connected channel=\"1\" source=Preview\n")
+        for marker in [LAUNCHED, "noplayout-renderer: channel 1 slot a up on CEF 156.0.31\n", cut]:
+            for first in [(10, 60), (20, 120)]:
+                c = self.case()
+                c.log("a-000.log", NTSC + block(T0, "a", "active", 10, 60, 100) + marker
+                      + block(T0 + 2000, "a", "active", *first, 100)
+                      + block(T0 + 3000, "a", "active", first[0] + 10, first[1] + 60, 100))
+                c.report([row("recovery/x", ["f"], T0, T0 + 3000)])
+                m = notes_mod.measure(notes_mod.load(str(c.dir))[0], [], (T0, T0 + 3000))
+                self.assertEqual((m["n"], m["bf"]), (1, 60), (marker, first))
+                self.assertEqual(notes_mod.verdict(m)[0], "no-data", (marker, first))
+                self.assertNotIn("expected on this runner", line_of(c.notes(), "recovery/x"))
+
+    def test_a_launch_on_one_slot_costs_the_other_slot_one_sample_only(self):
+        c = self.case()
+        healthy = renderer(T0, 4, 10, 60, 100).splitlines(keepends=True)
+        # Slot a stays up; the engine launches a renderer (slot b) between its 2nd and 3rd lines.
+        c.log("a-000.log", NTSC + "".join(healthy[:4]) + LAUNCHED + "".join(healthy[4:]))
+        seconds = notes_mod.load(str(c.dir))[0]
+        self.assertEqual(len([s for s in seconds if s["bf"] is not None]), 3)
+        self.assertTrue(all(s["bf"] == 60 for s in seconds if s["bf"] is not None))
 
     def test_a_log_without_a_channel_rate_gives_no_verdict(self):
         c = self.case()
