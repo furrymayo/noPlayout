@@ -172,7 +172,7 @@ describe('call', () => {
   it('held → one retry after Retry-After, then the problem', async () => {
     const slept: number[] = [];
     const f = fakeFetch([
-      problem(409, { title: 'Main is being changed. Try again in a moment.', kind: 'held' }, { 'retry-after': '1' }),
+      problem(409, { title: 'Settings for Main are being applied. Try again in a moment.', kind: 'held' }, { 'retry-after': '1' }),
       json(200, { ok: true }),
     ]);
     configureApi({ origin: () => 'http://e', fetch: f.fetch, sleep: async (ms) => void slept.push(ms) });

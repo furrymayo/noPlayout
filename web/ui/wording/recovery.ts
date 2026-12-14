@@ -139,7 +139,10 @@ export const recovery = {
   // ---- Preview monitor ----------------------------------------------------------------------
   PREVIEW_RESTARTING: '⟳ Preview restarting…',
   PREVIEW_RESTARTING_NOTE: 'Usually a few seconds. Air is not affected; TAKE still works.',
-  PREVIEW_OFF: 'Preview is off. Turn it on in Settings → General.',
+  /** Final (Usopp, t_dbdb3595 #4769: "Preview is off · Air is not affected. Turn it on in Settings → General."),
+   *  shown on two lines as he asked when the overlay has room: the reassurance first, then the way back. */
+  PREVIEW_OFF: 'Preview is off · Air is not affected.',
+  PREVIEW_OFF_HOW: 'Turn it on in Settings → General.',
   PREVIEW_UNAVAILABLE: 'Preview unavailable',
 
   // ---- Renderer restarting badge (m4-wording: a 202 answer) --------------------------------

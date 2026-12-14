@@ -87,16 +87,17 @@ export const playout = {
   PICKER_EMPTY: 'No graphics in the library yet.',
   PICKER_IMPORT: 'Import OGraf package',
   PICKER_ADD: 'Add to rundown',
-  ADD_FAILED: (name: string) => `Couldn't add ${name} to the rundown`, // WORDING: Usopp to confirm
+  ADD_FAILED: (name: string) => `Couldn't add ${name} to the rundown`,
   IMPORTED: (name: string) => `Imported ${name}`,
   IMPORTED_ADDED: (name: string, takeId: number) => `Imported ${name} · added as ${takeId}`,
   IMPORT_FAILED_TITLE: "This package can't be used",
-  // t_f7999da5: proposed, pending Usopp review
+  // Final (m4-wording §5.4; ADR 0170: a timed-out import may still finish in the engine).
   IMPORTING: (name: string) => `Importing ${name}…`,
   IMPORT_STOPPED_TITLE: "The import didn't finish",
   IMPORT_UNREADABLE: (name: string) => `noPlayout couldn't read ${name}. Copy it to a folder you own, like Downloads, and import it from there.`,
-  IMPORT_ENGINE_SILENT: "The engine isn't answering, so the package wasn't imported. Try again.",
-  IMPORT_TIMED_OUT: (s: number) => `The import was stopped after ${s} seconds without an answer. The package wasn't imported.`,
+  IMPORT_ENGINE_SILENT: "noPlayout isn't answering, so the import couldn't finish. Try again.",
+  IMPORT_TIMED_OUT: (s: number) =>
+    `noPlayout didn't answer within ${s} seconds, so the import was stopped. If the package shows up in the library later, it did import; otherwise try again.`,
 
   // Transport (UI.md §2.1, §2.2; tokens; m4-wording §2 Transport)
   TAKE: 'TAKE',
@@ -123,7 +124,7 @@ export const playout = {
   CLEAR_ALL: 'CLEAR ALL',
   CLEAR_ALL_SUB: 'all layers · cut',
   HOTKEYS_PAUSED: 'Hotkeys paused while typing',
-  HOTKEYS_ICON: '⌨', // WORDING: Usopp to confirm (glyph previously inline)
+  HOTKEYS_ICON: '⌨',
   /** The strip badge on a 202 is U2's; the transport only toasts the engine's own sentence. */
 
   // Restore prompt (UI.md §2.6; visual mockup 06-restore-prompt)
