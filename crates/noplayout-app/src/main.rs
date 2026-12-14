@@ -103,6 +103,7 @@ fn main() {
         shell::open_external,
         shell::reveal_path,
         editor_export::export_to_folder,
+        editor_export::reveal::reveal_editor_resource,
         shell::copy_text,
         shell::open_window,
         shell::ui_trace_enabled,

@@ -8,9 +8,10 @@
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
   import { safeThumbnail } from '../transfer/model';
+  import { createNativeEditorService } from '../transfer/native';
   import ImportExportDialogs from './ImportExportDialogs.svelte';
   import Modal from '../transfer/Modal.svelte';
-  let { rows, selection, service, onSelectionChange, native, raster = {width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}} }: LibraryProps = $props();
+  let { rows, selection, service, onSelectionChange, native = createNativeEditorService(), raster = {width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}} }: LibraryProps = $props();
   let visible=$state<LibraryRow[]>([]), action=$state<'new'|'rename'|'duplicate'|'delete'>(), target=$state<LibraryRow>(), name=$state(''), busy=$state(false), error=$state('');
   const operation=new Operation();let generation=0;
   $effect(()=>{visible=rows;});onDestroy(()=>{generation++;operation.cancel();});

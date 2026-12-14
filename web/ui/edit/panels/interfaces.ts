@@ -16,7 +16,8 @@ export type CodedProps = CodedPaneProps & GuardProps & { linkedUses?: LinkedUse[
 export interface NativeEditorService {
   available: boolean;
   reveal(intent: RevealIntent, signal: AbortSignal): Promise<EditorResult<void>>;
-  materialize(intent: FolderExportIntent, signal: AbortSignal): Promise<EditorResult<void>>;
+  // D12b shell options extend the LOCAL adapter only; frozen A0 intent is unchanged.
+  materialize(intent: FolderExportIntent & { fileName: string; zip: boolean }, signal: AbortSignal): Promise<EditorResult<void>>;
 }
 export interface ExportContext { dirty: boolean; revision: number }
 export type TransferProps = ImportExportDialogsProps & {

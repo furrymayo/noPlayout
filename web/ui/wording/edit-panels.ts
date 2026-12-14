@@ -20,6 +20,7 @@ export const wording_needed = {
   invalid: 'This change cannot be used. Check the value and its linked fields or keyframes.',
   failed: 'That change was not made. Try again.', working: 'Working…',
   nativeNeeded: 'This file operation is not available in this build.',
+  nativeExists: (name: string) => `“${name}” already exists. Choose another name.`,
   chooseImage: 'Choose file', uploadFailed: 'The file could not be added. Try again.',
   importZip: 'Import zip', importFolder: 'Import folder', export: 'Export',
   exportTitle: 'Export OGraf', fileName: 'File name', folder: 'Folder', zip: 'Zip',

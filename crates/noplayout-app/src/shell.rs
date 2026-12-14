@@ -95,34 +95,38 @@ pub(super) async fn reveal_path(
         .map_err(|_| wording::SHELL_UNAVAILABLE)?
         .data
         .clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let path = reveal_target(&data, Path::new(&path)).ok_or(wording::REVEAL_REFUSED)?;
-        let mut cmd;
-        if cfg!(target_os = "macos") {
-            cmd = Command::new("open");
-            if !path.is_dir() {
-                cmd.arg("-R");
-            }
-            cmd.arg(path);
-        } else if cfg!(windows) {
-            cmd = Command::new("explorer.exe");
-            if path.is_dir() {
-                cmd.arg(path);
-            } else {
-                cmd.arg(format!("/select,{}", path.display()));
-            }
-        } else {
-            cmd = Command::new("xdg-open");
-            cmd.arg(if path.is_dir() {
-                path.as_path()
-            } else {
-                path.parent().ok_or(wording::REVEAL_REFUSED)?
-            });
+    tauri::async_runtime::spawn_blocking(move || reveal_in_data(&data, Path::new(&path)))
+        .await
+        .map_err(|_| wording::REVEAL_FAILED.to_owned())?
+}
+
+/// Shared existing confined OS reveal implementation. Editor callers resolve an
+/// opaque resource id locally before entering here; this adds no path permission.
+pub(super) fn reveal_in_data(data: &Path, path: &Path) -> Result<(), String> {
+    let path = reveal_target(data, path).ok_or(wording::REVEAL_REFUSED)?;
+    let mut cmd;
+    if cfg!(target_os = "macos") {
+        cmd = Command::new("open");
+        if !path.is_dir() {
+            cmd.arg("-R");
         }
-        run(cmd, wording::REVEAL_FAILED)
-    })
-    .await
-    .map_err(|_| wording::REVEAL_FAILED.to_owned())?
+        cmd.arg(path);
+    } else if cfg!(windows) {
+        cmd = Command::new("explorer.exe");
+        if path.is_dir() {
+            cmd.arg(path);
+        } else {
+            cmd.arg(format!("/select,{}", path.display()));
+        }
+    } else {
+        cmd = Command::new("xdg-open");
+        cmd.arg(if path.is_dir() {
+            path.as_path()
+        } else {
+            path.parent().ok_or(wording::REVEAL_REFUSED)?
+        });
+    }
+    run(cmd, wording::REVEAL_FAILED)
 }
 
 pub(super) fn usable_addresses(ips: impl IntoIterator<Item = IpAddr>) -> Vec<String> {

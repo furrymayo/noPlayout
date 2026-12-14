@@ -7,10 +7,11 @@
   import { copyText } from '../../lib/app';
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
+  import { createNativeEditorService } from '../transfer/native';
   import { exportAllowed, fontFallbackAllowed, importReport, MAX_TRANSFER_BYTES, portableFiles, safeFilename } from '../transfer/model';
   import Modal from '../transfer/Modal.svelte';
   import FilePicker from '../FilePicker.svelte';
-  let { service, selection, exportState, issues, onLibraryChange, exportContext, native, onSaveFirst }: TransferProps = $props();
+  let { service, selection, exportState, issues, onLibraryChange, exportContext, native = createNativeEditorService(), onSaveFirst }: TransferProps = $props();
   let view = $state<'errors'|'export'|'save'|undefined>(), localIssues = $state<Issue[]>([]), job = $state<ExportState>();
   let busy=$state(false), error=$state(''), fileName=$state('graphic'), zip=$state(true), fallback=$state(false);
   const operation=new Operation(); let downloadUrl:string|undefined;
@@ -69,7 +70,14 @@
   async function download(){
     if(!ready||busy||!job?.artifact||!eligible)return;busy=true;error='';const requested=identity(),artifact=job.artifact;
     try{
-      if(!zip){if(!native?.available)throw new Error();const result=await operation.run(signal=>native!.materialize({artifactId:artifact.artifactId},signal));if(!result.ok)throw new Error();return;}
+      if(native?.available){
+        const intent={artifactId:artifact.artifactId,fileName,zip},expected=zip?`${fileName}.zip`:fileName;
+        const result=await operation.run(signal=>native!.materialize(intent,signal));
+        if(identity()!==requested||view!=='export')return;
+        if(!result.ok&&!result.error.cancelled)error=result.error.nativeTarget===expected?W.nativeExists(expected):W.downloadFailed;
+        return;
+      }
+      if(!zip)throw new Error();
       const result=await operation.run(signal=>service.artifactDownload({params:{artifactId:artifact.artifactId},signal}));
       if(identity()!==requested||view!=='export')return;
       if(!result.ok||result.value.size!==artifact.byteLength||result.value.type!=='application/zip')throw new Error();

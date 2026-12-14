@@ -1,5 +1,6 @@
 //! D12 local-only export materialization. No destination is accepted from JavaScript.
 mod http;
+pub(crate) mod reveal;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::fs;

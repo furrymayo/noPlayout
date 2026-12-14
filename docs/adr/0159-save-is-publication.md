@@ -89,3 +89,51 @@ Comparing versions inside `cue`/`take` against the library's current version (re
 import must never move a rundown item, ADR 0146 §4 and D3; only an editor publication does).
 Journalling the re-pin (rejected: undo would bring a stale version back on air). Publishing a
 placeholder thumbnail when no renderer is available (rejected: ADR 0147 fails closed).
+
+## Native transfer (U2, D12b) — PROPOSED, awaiting Caleb approval
+
+Date: 2026-12-13. Proposal branch only; ADR 0146 §2 requires Caleb's explicit approval
+before integration. D12/D12b engineering instructions did not grant that approval.
+This section does not alter the Save/publication decision above.
+
+1. `export_to_folder { artifactId, fileName, zip }` is one new Tauri command. It gets the
+   managed engine connection from shell state, performs one bounded loopback
+   `GET /api/v1/editor/artifacts/{artifactId}` accepting `application/zip`, and uses the
+   existing session-header mechanism. The prepared artifact is authoritative for Designed
+   and Coded exports alike: no current/latest lookup, version-hash mapping, caller URL,
+   destination path, credential, or archive bytes are accepted from JavaScript.
+2. `rfd =0.17.2` is a direct app dependency, defaults off, `xdg-portal` enabled for Linux.
+   It opens the folder dialog inside the command. There is no Tauri dialog/filesystem/shell
+   plugin, generic capability, or engine destination-path route. Cancel performs no fetch
+   and no write. A filename is one portable component, at most 120 characters, no separators
+   or `..`. Existing targets, including symlinks and racing targets, are never overwritten.
+   Validate bounded ZIP entries (including local-header consistency, traversal, aliases and
+   special file types), then write a private temporary sibling and publish with an atomic
+   no-replace rename. Failure removes staging; returned errors name only a target basename.
+3. Reveal uses the frozen `libraryLocation` GET and `LocationResource { resourceId }`.
+   The new editor-only `reveal_editor_resource { resourceId }` command resolves that identity
+   locally, then enters the existing confined OS-reveal implementation shared with
+   `reveal_path`. The legacy command's data-directory restriction is unchanged. E2's actual
+   location handler uses `library-<64 lowercase hexadecimal version key>`; the shell checks
+   a bounded, read-only v1 library-index snapshot and a regular indexed version directory
+   under the local library/data roots. No open/rescan/rewrite of a second Library, arbitrary
+   path from JS, symlink directory, or unindexed version is allowed. An index over 64 MiB or
+   unknown schema fails closed. The resource string is never a filesystem path in the UI.
+4. The local `NativeEditorService` extends the frozen artifact-only intent with local
+   filename/mode options; frozen A0 types and engine routes are not modified. It is created
+   only with the app's existing Tauri detection. Plain browsers retain ZIP download and
+   disabled native controls. Native Cancel leaves the existing export dialog/job unchanged;
+   only an expected basename is shown on conflict, never raw native diagnostics. The new
+   conflict wording remains explicitly provisional in `wording_needed` for Usopp.
+5. Verification covers local HTTP artifact stubs, filesystem fixtures, no-replace races,
+   cancel-as-no-op, opaque-resource confinement and app-present/browser-absent UI paths.
+   Dependency deny and renderer licence gates apply to this proposal as to any dependency.
+   Not yet exercised: native dialog (M2 run, D6 manual fallback), actual OS Reveal, Windows
+   native execution, or end-to-end E2 route integration. UI abort/timeout suppresses late
+   results but cannot interrupt an already running native dialog/write; native Cancel is
+   the no-op path. This limitation must be reviewed before integrating the capability.
+
+Blast radius: proposed desktop app bridge/dependencies plus editor transfer availability;
+no renderer, output, engine route, on-air control or permission/configuration changes.
+Rollback: do not merge `m5/u2-native`; `m5/u2-panels` and the integration branch keep native
+controls disabled and retain browser ZIP export.

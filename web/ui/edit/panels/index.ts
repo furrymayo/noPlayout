@@ -6,6 +6,7 @@ import ImportExportDialogs from './ImportExportDialogs.svelte';
 import FontImport from '../fields/FontImport.svelte';
 import { formatLinkImpact } from '../fields/links';
 import { createLinkImpactService } from '../fields/link-service';
+export { createNativeEditorService } from '../transfer/native';
 export { DataFieldsPane, TimelinePane, LibraryPane, CodedPane, ImportExportDialogs, FontImport, formatLinkImpact, createLinkImpactService };
 export { default as FieldLinkTag } from '../fields/FieldLinkTag.svelte';
 export { default as LinkReview } from '../fields/LinkReview.svelte';
