@@ -43,7 +43,7 @@ evaluated projection below; it does not guess where a dynamic element was painte
 
 ## D4 shared evaluator composition
 
-The required helper signature is
+The round-2 proposed helper signature (superseded by D9 below) was
 `evaluateTransforms(document, data, segmentId, timeMs): Record<string, Transform & {mask?: Mask}>`.
 Entries are parent-local transforms for EVERY element. Group entries additionally carry the
 evaluated mask (required for a dynamically bound/tracked mask); static masks may use their
@@ -66,8 +66,24 @@ auto-keyframing or implicit unbinding of a bound/animated property.
 
 `evaluated-canvas.test.ts` and `scrub-point.test.ts` cover the offline/displayed-point selection,
 evaluated hit/drag bounds, invalid projection refusal and stale UI-position validation. The
-production module is discovered only when R is integrated. TODO(M5-R) remains until then;
-the only working stand-in is injected by tests. No interpolation logic is duplicated in U1.
+production module was discovered only when R was integrated; the only working stand-in
+before that was injected by tests. No interpolation logic is duplicated in U1.
+
+## D9 integrated canonical geometry
+
+R is now integrated. Import its actual evaluateTransforms directly; the U1 type is
+`typeof evaluateTransforms`, not a structural stand-in. Its entries are ElementTransforms
+with `local` and `world`. U1 maps `local`, applying the same nonnegative size and clamped
+opacity as the DOM projection; finite evaluated anchors may extend beyond authored bounds.
+The only R helper change adds optional `mask?: Mask` to ElementTransforms, populated for
+groups from that same frame.properties[id].mask. No existing field/arithmetic/runtime path
+is changed. World geometry remains R's existing output and is checked against U1 corners.
+
+group-mask-parity.test.ts checks mask bindings/tracks/carried entry against evaluate() and
+the actual DesignedSurface DOM clipping. evaluated-canvas.test.ts now covers real helper
+shape, offline handles and clamping parity as well as its retained negative cases. The old
+no-picture handle absence assertion becomes a positive real-evaluator offline assertion;
+the prohibition on substitute canvas/SVG text remains. CEF/NDI evidence remains separate.
 
 ## Alternatives considered
 

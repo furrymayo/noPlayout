@@ -7,10 +7,23 @@ import example from '../../../fixtures/designed/contract-example/document.json';
 import Canvas from './Canvas.svelte';
 import {selectionCorners} from './canvas/geometry';
 import {evaluatedDocument,type EvaluateTransforms} from './canvas/evaluation';
+import {evaluateTransforms as sharedTransforms,baseProperties,mergeData,frameTransforms} from '../../designed/evaluator';
 const doc=()=>{const d=structuredClone(example) as Document;d.editor={elements:{}};return d;};
-const stub:EvaluateTransforms=(d,data,_segment,time)=>Object.fromEntries(d.elements.map(e=>[e.id,{...e.transform,...(e.id==='title'?{x:Number(data.elapsed??101),y:time,width:100,height:50,rotation:0,anchorX:0,anchorY:0}:{}),...(e.kind==='group'?{mask:e.properties.mask}:{})}]));
+const stub:EvaluateTransforms=(d,data,segmentId,time)=>{const properties=baseProperties(d,mergeData(d,{},data));Object.assign(properties.title,{x:Number((data as Data).elapsed??101),y:time,width:100,height:50,rotation:0,anchorX:0,anchorY:0});return frameTransforms(d,{properties,clocks:{},segmentId,timeMs:time});};
 let instance:ReturnType<typeof mount>|undefined;
 afterEach(async()=>{if(instance)await unmount(instance);instance=undefined;document.body.innerHTML='';});
+it('D9 consumes the real shared local/world shape and matches its world corners with preview off',()=>{
+  const d=doc(),point={segmentId:'in',timeMs:125},view=evaluatedDocument(d,{},point,sharedTransforms);
+  expect(view).toBeDefined();const real=sharedTransforms(d,{},'in',125);
+  expect(selectionCorners(view!,'title').map(p=>[p.x,p.y])).toEqual(real.title.world.corners);
+  setup({evaluateTransforms:sharedTransforms,scrubPoint:point});expect(document.querySelector('[data-testid="canvas-selection"]')).not.toBeNull();
+});
+it('D9 maps runtime-clamped size/opacity instead of rejecting a valid projection',()=>{
+  const d=doc(),title=d.elements.find(e=>e.id==='title')!;title.transform.width=-10;title.transform.opacity=3;
+  const point={segmentId:'in',timeMs:0},view=evaluatedDocument(d,{},point,sharedTransforms)!;
+  expect(view.elements.find(e=>e.id==='title')?.transform).toMatchObject({width:0,opacity:1});
+  expect(selectionCorners(view,'title').map(p=>[p.x,p.y])).toEqual(sharedTransforms(d,{},'in',0).title.world.corners);
+});
 function setup(extra:Partial<{evaluateTransforms:EvaluateTransforms;data:Data;scrubPoint:{segmentId:string;timeMs:number};frame:MonitorFrame}>={}){
   const d=doc(),select=vi.fn(),change=vi.fn();
   instance=mount(Canvas,{target:document.body,props:{document:d,selectedIds:['title'],zoom:1,safe:false,grid:false,onSelect:select,onDocumentChange:change,onError:vi.fn(),...extra}});flushSync();return{d,select,change};
@@ -39,7 +52,7 @@ it('D4 hit testing and dragging use evaluated geometry, not authored hit bounds'
 it('rejects partial, invalid and missing dynamic-mask evaluator output rather than drawing inaccurate handles',()=>{
   const d=doc(),point={segmentId:'in',timeMs:0};
   expect(evaluatedDocument(d,{},point,()=>({}))).toBeUndefined();
-  expect(evaluatedDocument(d,{},point,(...args)=>{const values=stub(...args);values.title.x=NaN;return values;})).toBeUndefined();
+  expect(evaluatedDocument(d,{},point,(...args)=>{const values=stub(...args);values.title.local.x=NaN;return values;})).toBeUndefined();
   const root=d.elements.find(e=>e.id==='root')!;if(root.kind!=='group')throw new Error();root.bindings.mask={fieldId:'alignment'};
   expect(evaluatedDocument(d,{},point,(...args)=>{const values=stub(...args);delete values.root.mask;return values;})).toBeUndefined();
   expect(evaluatedDocument(d,{}, {segmentId:'missing',timeMs:0},stub)).toBeUndefined();expect(evaluatedDocument(d,{},point)).toBeUndefined();
