@@ -11,6 +11,7 @@ use crate::children::{self, ChildHandle, Kind, Launch};
 use crate::designed::api::{
     EditorFailure, EditorHealth, Issue, PreviewSourceKind, PreviewStart, PreviewStatus,
 };
+use crate::editor::session::SessionBus;
 use crate::health::{ChildHealth, HealthState};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -249,6 +250,7 @@ enum Msg {
 pub struct PreviewHandle {
     tx: mpsc::Sender<Msg>,
     status: broadcast::Sender<PreviewStatus>,
+    sessions: SessionBus,
 }
 
 impl std::fmt::Debug for PreviewHandle {
@@ -266,6 +268,7 @@ impl PreviewHandle {
     ) -> Self {
         let (tx, rx) = mpsc::channel(32);
         let (status, _) = broadcast::channel(64);
+        let sessions = SessionBus::default();
         let actor = Actor {
             config,
             meter: Some(meter),
@@ -280,11 +283,22 @@ impl PreviewHandle {
             over_stop: 0,
             last_failure: None,
             status: status.clone(),
+            sessions: sessions.clone(),
+            next_page_inc: 1,
         };
         // Health shows `idle` from the moment the supervisor exists.
         actor.publish_health();
         tokio::spawn(actor.run(rx));
-        Self { tx, status }
+        Self {
+            tx,
+            status,
+            sessions,
+        }
+    }
+
+    /// The editor page sessions (`/ws/editor/{session}`), one per lease, named by lease id.
+    pub fn sessions(&self) -> &SessionBus {
+        &self.sessions
     }
 
     /// Lifecycle frames for `/ws/events` (`editorPreview`).
@@ -344,6 +358,9 @@ struct Actor {
     over_stop: u32,
     last_failure: Option<EditorFailure>,
     status: broadcast::Sender<PreviewStatus>,
+    sessions: SessionBus,
+    /// Monotonic across leases of this supervisor, so a page from an older lease is `superseded`.
+    next_page_inc: u64,
 }
 
 impl Actor {
@@ -532,8 +549,14 @@ impl Actor {
                 *edit_sequence,
             ),
         };
+        // The editor page's registration identity (ADR 0156 §11): injected into the page by
+        // the renderer after load, checked by the session exactly as the program page's.
+        let page_inc = self.next_page_inc;
+        self.next_page_inc += 1;
+        let id = crate::new_token();
+        self.sessions.open(&id, page_inc, crate::new_token());
         self.lease = Some(Lease {
-            id: crate::new_token(),
+            id,
             source_kind,
             document_revision,
             request_id,
@@ -603,6 +626,7 @@ impl Actor {
                 technical,
                 schema_path: None,
             }]);
+            self.sessions.close(&lease.id);
         }
     }
 
@@ -669,6 +693,9 @@ impl Actor {
 
     async fn teardown(&mut self) {
         self.abort_launch();
+        if let Some(l) = &self.lease {
+            self.sessions.close(&l.id);
+        }
         if let Some(tree) = self.tree.take() {
             let _ = tree.shutdown().await;
         }

@@ -167,6 +167,11 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
 
     let started = handle.start_preview(designed_start()).await.unwrap();
     let lease = lease_id(&started);
+    // The lease's editor session is open (ADR 0156 §11), named by the lease id, no page yet.
+    assert_eq!(
+        handle.sessions().info(&lease),
+        Some(crate::editor::session::SessionInfo::default())
+    );
     assert!(matches!(
         &started,
         PreviewStatus::Starting {
@@ -234,6 +239,8 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     assert!(matches!(stopped, PreviewStatus::Stopped { .. }));
     assert_eq!(fx.editor_health()["state"], "stopped");
     assert!(fx.editor_health()["pid"].is_null());
+    // Stop closed the session with the tree.
+    assert!(!handle.sessions().exists(&lease));
     assert_eq!(
         handle.renew(lease.clone()).await,
         Err(PreviewError::LeaseGone)
@@ -252,7 +259,9 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     assert!(matches!(last, PreviewStatus::Stopped { .. }));
     let again = handle.start_preview(designed_start()).await.unwrap();
     assert_ne!(lease_id(&again), lease);
+    assert!(handle.sessions().exists(&lease_id(&again)));
     handle.shutdown().await;
+    assert!(!handle.sessions().exists(&lease_id(&again)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
