@@ -20,6 +20,8 @@
   import { setup as WSetup } from '../wording/setup.ts';
   import { baselineFor, countersSince, resetCounters, ring } from './ring.svelte.ts';
   import { eventsToShow } from './events.ts';
+  import { checkAllWebImages } from '../lib/media.svelte.ts';
+  import { mediaW as MW } from '../wording/media.ts';
   import { count, metricTiles, pageLagLine, recoveryNotes, recoveryRows, standbyLine } from './recovery.ts';
   let notice = $state<RuntimeNotice>(null);
   const list = $derived(store.health?.channels ?? []);
@@ -77,6 +79,16 @@
         {#if store.health?.listener?.state === 'failed'}<p class="error">{W.LISTENER_FAILED(store.health.listener.reason)}</p>{/if}
         {#if store.health?.rosstalk}{@const r = store.health.rosstalk}<p class:error={r.state === 'failed'}>{r.state === 'off' ? W.ROSSTALK_OFF : r.state === 'failed' ? W.ROSSTALK_FAILED(r.reason ?? '') : W.ROSSTALK_ON(r.port, r.tcpClients)}</p>{/if}
       </section>
+    {/if}
+    {#if (store.health?.playout?.mediaTotal ?? 0) > 0}
+      {@const total = store.health!.playout!.mediaTotal!}
+      {@const unsaved = store.health!.playout!.mediaNotSaved ?? 0}
+      {@const blanked = store.health!.playout!.mediaBlanked ?? 0}
+      <section class="remote" data-testid="health-media"><div class="title-row">
+        <h2>{MW.HEALTH_LABEL}</h2>
+        <span class:warn={unsaved > 0}>{unsaved > 0 ? '▲' : '●'} {unsaved > 0 ? MW.HEALTH_NOT_SAVED(unsaved, total) : MW.HEALTH_SAVED(total)}{#if blanked > 0} <span class="error">● ! {MW.HEALTH_BLANKED(blanked)}</span>{/if}</span>
+        <button type="button" onclick={() => void checkAllWebImages()}>{MW.CHECK_ALL}</button>
+      </div></section>
     {/if}
     <section><div class="title-row"><h2>{W.EVENTS} <span class="hint">{W.EVENTS_NEWEST_FIRST}</span></h2><button type="button" onclick={() => resetCounters()}>{W.RESET_COUNTERS}</button></div>
       <ol>{#each events as event}<li class={event.tone} data-testid="event"><time>{clockTime(event.atUtcMs)}</time><span>{event.text}</span></li>{/each}</ol>

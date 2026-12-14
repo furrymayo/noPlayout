@@ -2,6 +2,9 @@
   import type { Settings } from '../lib/types.ts';
   import { settings as W } from '../wording/settings.ts';
   import { store } from '../lib/store.svelte.ts';
+  import { mediaW as MW } from '../wording/media.ts';
+  import { displayHost } from '../lib/media.ts';
+  import { removeImageHost, removedImageHosts } from './draft.ts';
   import Disclosure from './Disclosure.svelte';
   import { UI_SCALES } from './hotkeys-edit.ts';
   let { doc, onedit }: { doc: Settings; onedit: (doc: Settings) => void } = $props();
@@ -23,4 +26,12 @@
       <label>{W.GENERAL_UI_SIZE}<select value={doc.ui.uiScale} onchange={(e) => ui({ uiScale: Number(e.currentTarget.value) })}>{#each UI_SCALES as scale}<option value={scale}>{W.UI_SIZE(scale * 100)}</option>{/each}</select></label>
     </div>
   </Disclosure>
+  <section class="section-block" data-testid="lan-image-hosts">
+    <h3>{MW.NETWORK_TITLE}</h3>
+    <p class="hint">{MW.NETWORK_HELP}</p>
+    {#each doc.media?.lanImageHosts ?? [] as host (host)}
+      <div class="actions" data-testid="lan-image-host"><span>{displayHost(host)}</span>{#if store.engine.token}<button type="button" onclick={() => onedit(removeImageHost(doc, host))}>{MW.REMOVE}</button>{/if}</div>
+    {:else}<p class="hint">{MW.NETWORK_EMPTY}</p>{/each}
+    {#each removedImageHosts(store.settings.document, doc) as host (host)}<p class="hint">{MW.REMOVED(displayHost(host))}</p>{/each}
+  </section>
 </div>

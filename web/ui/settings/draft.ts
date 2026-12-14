@@ -9,6 +9,14 @@ import { settings as W } from '../wording/settings.ts';
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
+/** D64-39/41: stage removal in the document; the ordinary launch-token PUT applies it. */
+export function removeImageHost(doc: Settings, host: string): Settings {
+  return { ...doc, media: { ...doc.media, lanImageHosts: (doc.media?.lanImageHosts ?? []).filter(h => h !== host) } };
+}
+export function removedImageHosts(base: Settings | null, draft: Settings): string[] {
+  return (base?.media?.lanImageHosts ?? []).filter(h => !draft.media?.lanImageHosts.includes(h));
+}
+
 /**
  * JSON pointers of the leaves that differ between `base` and `draft`. Arrays of primitives
  * (hotkey chords) compare whole; the channels array compares by index so a pointer matches
