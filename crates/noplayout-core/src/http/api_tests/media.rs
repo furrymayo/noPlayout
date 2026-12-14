@@ -8,6 +8,29 @@ use crate::media::store::MediaStore;
 use std::sync::Arc;
 
 #[tokio::test(flavor = "multi_thread")]
+async fn media_route_refuses_damaged_store_bytes() {
+    let h = HttpRig::start().await;
+    let store = MediaStore::new(Arc::new(crate::settings::fs::RealFs), &h.rig.dir);
+    let damaged = b"damaged stored image";
+    for (media_type, bytes) in [
+        (MediaType::Png, png(8, 8)),
+        (MediaType::Svg, svg(10, 10, "<rect/>")),
+    ] {
+        let sha = store.write(&bytes, media_type).unwrap();
+        let uri = format!("/media/{sha}.{}", media_type.ext());
+        assert_eq!(h.get(&uri).await.status, 200);
+        std::fs::write(store.path(&sha, media_type), damaged).unwrap();
+        let response = h.get(&uri).await;
+        assert_eq!(
+            response.status, 404,
+            "damaged content-addressed bytes must not be served"
+        );
+        assert!(!response.raw.contains("damaged stored image"));
+        assert_eq!(h.req("HEAD", &uri, None).await.status, 404);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn media_route_validates_the_name_and_serves_immutable_nosniff_files() {
     let h = HttpRig::start().await;
     let store = MediaStore::new(Arc::new(crate::settings::fs::RealFs), &h.rig.dir);
@@ -160,9 +183,15 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
     let item = added.body["insertedItems"][0].clone();
     let entry = wait_state(&h, &url, "saved").await;
     assert_eq!(entry["items"], json!([item]));
-    assert_eq!(entry["fields"], json!([{"item":item, "key":"logo", "onAir":null}]));
+    assert_eq!(
+        entry["fields"],
+        json!([{"item":item, "key":"logo", "onAir":null}])
+    );
     assert_eq!(entry["pinLimit"], false);
-    assert_eq!(entry["copy"]["src"], format!("/media/{}.png", crate::media::sha256_hex(&png(16, 16))));
+    assert_eq!(
+        entry["copy"]["src"],
+        format!("/media/{}.png", crate::media::sha256_hex(&png(16, 16)))
+    );
     assert_eq!(entry["copy"]["mediaType"], "png");
     assert_eq!(entry["copy"]["width"], 16);
     assert!(entry["copy"].get("bytes").is_some() && entry["copy"].get("sha256").is_none());
@@ -266,16 +295,28 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_denials_use_known_and_unknown_host_wording() {
-    let (h,_,_) = media_http_rig("media.local",AddressClass::Lan).await;
-    for (host,expected) in [
-        ("media.local:80","Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image."),
-        ("not a host",media_wording::APPROVE_ON_PLAYOUT_COMPUTER),
+    let (h, _, _) = media_http_rig("media.local", AddressClass::Lan).await;
+    for (host, expected) in [
+        (
+            "media.local:80",
+            "Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.",
+        ),
+        ("not a host", media_wording::APPROVE_ON_PLAYOUT_COMPUTER),
     ] {
-        let r = h.post("/api/v1/media/lan-hosts",Some(json!({"host":host}))).await;
-        assert_eq!(r.status,403);
-        assert_eq!(r.title(),expected);
+        let r = h
+            .post("/api/v1/media/lan-hosts", Some(json!({"host":host})))
+            .await;
+        assert_eq!(r.status, 403);
+        assert_eq!(r.title(), expected);
     }
-    assert!(h.settings.snapshot().document.media.lan_image_hosts.is_empty());
+    assert!(
+        h.settings
+            .snapshot()
+            .document
+            .media
+            .lan_image_hosts
+            .is_empty()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -289,7 +330,10 @@ async fn lan_approval_takes_only_the_launch_token_from_this_computer_and_then_fe
     let entry = wait_state(&h, &url, "refused").await;
     let key = format!("media.local:{}", server.addr.port());
     assert_eq!(entry["category"], "lanNotApproved");
-    let denied = crate::playout::wording::fill(media_wording::APPROVE_HOST_ON_PLAYOUT_COMPUTER,&[("host",&media_wording::display_host(&key))]);
+    let denied = crate::playout::wording::fill(
+        media_wording::APPROVE_HOST_ON_PLAYOUT_COMPUTER,
+        &[("host", &media_wording::display_host(&key))],
+    );
     assert_eq!(entry["approvalHost"], key, "the host to approve, as typed");
     assert_eq!(entry["blanked"], true);
     assert!(entry["copy"].is_null());
@@ -473,7 +517,10 @@ async fn lan_host_removal_is_launch_only_and_refuses_later_fetches_but_keeps_cop
     let on_air = h.rig.page("1").instance_on(1).unwrap().data["logo"].clone();
     assert!(on_air.as_str().unwrap().starts_with("/media/"), "{on_air}");
     let encoded = key.replace(':', "%3A");
-    let denied = crate::playout::wording::fill(media_wording::APPROVE_HOST_ON_PLAYOUT_COMPUTER,&[("host",&media_wording::display_host(&key))]);
+    let denied = crate::playout::wording::fill(
+        media_wording::APPROVE_HOST_ON_PLAYOUT_COMPUTER,
+        &[("host", &media_wording::display_host(&key))],
+    );
     // A remote client (access token) cannot remove; neither can the ungated router.
     let r = request(
         addr,
@@ -483,11 +530,7 @@ async fn lan_host_removal_is_launch_only_and_refuses_later_fetches_but_keeps_cop
         None,
     )
     .await;
-    assert_eq!(
-        (r.status, r.title()),
-        (403, denied.as_str()),
-        "{r:?}"
-    );
+    assert_eq!((r.status, r.title()), (403, denied.as_str()), "{r:?}");
     let r = h
         .req(
             "DELETE",

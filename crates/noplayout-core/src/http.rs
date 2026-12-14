@@ -660,6 +660,10 @@ async fn media_file(
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
+    // A damaged content-addressed file is not the copy this route names.
+    if crate::media::sha256_hex(&bytes) != sha {
+        return Err(StatusCode::NOT_FOUND);
+    }
     let mut response = (
         [
             ("content-type", media_type.mime()),
