@@ -3,6 +3,16 @@ use super::*;
 use crate::designed::api::PreviewIdentity;
 use std::io::Read;
 
+fn check_capture_token(current: Option<&str>, requested: &str) -> Result<(), PreviewError> {
+    match current {
+        Some(token) if token == requested => Ok(()),
+        Some(_) => Err(PreviewError::Stale),
+        // Launch failure/stop clears the reservation. That is loss of the renderer, not
+        // supersession by a different capture; all private saga steps use this distinction.
+        None => Err(PreviewError::Unavailable),
+    }
+}
+
 pub(in super::super) struct Pending {
     request: u64,
     reply: oneshot::Sender<Result<NativeReceipt, PreviewError>>,
@@ -21,18 +31,16 @@ impl Actor {
                 let _ = reply.send(self.begin_capture(token, command));
             }
             Message::Control(token, request, reply) => {
-                if self.capture_token.as_deref() == Some(&token) {
-                    self.queue_control(request, reply)
-                } else {
-                    let _ = reply.send(Err(PreviewError::Stale));
+                match check_capture_token(self.capture_token.as_deref(), &token) {
+                    Ok(()) => self.queue_control(request, reply),
+                    Err(error) => {
+                        let _ = reply.send(Err(error));
+                    }
                 }
             }
             Message::Start(token, start, reply) => {
-                let result = if self.capture_token.as_deref() == Some(&token) {
-                    self.start(start)
-                } else {
-                    Err(PreviewError::Stale)
-                };
+                let result = check_capture_token(self.capture_token.as_deref(), &token)
+                    .and_then(|()| self.start(start));
                 let _ = reply.send(result);
             }
             Message::Swap(token, draft, reply) => {
@@ -41,8 +49,10 @@ impl Actor {
             }
             Message::Native(token, reply) => self.capture_native(&token, reply).await,
             Message::End(token, identity, reply) => {
-                let result = if self.capture_token.as_deref() != Some(&token) {
-                    Err(PreviewError::Stale)
+                let result = if let Err(error) =
+                    check_capture_token(self.capture_token.as_deref(), &token)
+                {
+                    Err(error)
                 } else if let Some(identity) = identity {
                     if let Some(lease) = &mut self.lease {
                         if let Some(loaded) = &mut lease.loaded {
@@ -219,8 +229,9 @@ impl Actor {
         token: &str,
         draft: crate::editor::drafts::Inventory,
     ) -> Result<PreviewStatus, PreviewError> {
-        if self.capture_token.as_deref() != Some(token) || !self.lease_active(Instant::now()) {
-            return Err(PreviewError::Stale);
+        check_capture_token(self.capture_token.as_deref(), token)?;
+        if !self.lease_active(Instant::now()) {
+            return Err(PreviewError::Unavailable);
         }
         let lease = self.lease.as_mut().ok_or(PreviewError::LeaseGone)?;
         if lease.source_kind != PreviewSourceKind::Designed
@@ -254,8 +265,8 @@ impl Actor {
         reply: oneshot::Sender<Result<NativeReceipt, PreviewError>>,
     ) {
         let prepare = (|| {
-            if self.capture_token.as_deref() != Some(token)
-                || self.capture_pending.is_some()
+            check_capture_token(self.capture_token.as_deref(), token)?;
+            if self.capture_pending.is_some()
                 || !self.admission()
                 || !self.lease_active(Instant::now())
             {

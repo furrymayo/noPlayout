@@ -1,3 +1,16 @@
+#[test]
+fn renderer_failure_clears_capture_as_unavailable_not_as_a_different_capture() {
+    assert_eq!(check_capture_token(Some("current"), "current"), Ok(()));
+    assert_eq!(
+        check_capture_token(Some("replacement"), "old"),
+        Err(PreviewError::Stale)
+    );
+    assert_eq!(
+        check_capture_token(None, "old"),
+        Err(PreviewError::Unavailable)
+    );
+}
+
 fn expected_capture() -> Pending {
     let (reply, _) = oneshot::channel();
     Pending {
