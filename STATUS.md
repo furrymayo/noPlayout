@@ -69,9 +69,18 @@ remains only in the cross-process integration tests `tests/token_persistence.rs`
 engine process reads the port from `settings.json`) and the ignored real-CEF
 `tests/settings_startup.rs`. Loaded proof (core lib binary, 2 lanes × 10 per series, shared Mac):
 0 port-class failures in 60 branch runs (20 of them with 4 extra CPU burners) and 20 main runs.
-The full suite is not yet clean under load: `channels::process_tests` fake-child spawn
-deadlines and an events `lagged_socket` rev race (both on main too) and a diagnostics `"abc5"`
-random-content match still flake (card t_d7a50e5a).
+The three non-port flake classes (card t_d7a50e5a) are fixed in test code only, with no product
+timing change: `channels::process_tests` spawns symlink one pre-warmed fake-child wrapper, so the
+macOS first-exec assessment of freshly written scripts no longer runs inside the 5 s/10 s
+launch deadlines (option E, Caleb 2026-12-14); the events `lagged_socket` test samples revisions
+with autosave quiet (autosave's own un-awaited start-up and 1 s debounce writes bumped the rev);
+the diagnostics bundle test plants a non-hex secret (the random 32-hex `health.engine.epoch` held
+`"abc5"` about once in 2,260 runs). Loaded proof on the combined branch (commit 48fac50, core lib
+binary, 2 lanes × 10 full runs = 20 runs per series, shared 16-CPU Mac): **20/20 clean, 0 failures**
+with 8 CPU burners on ambient load (1-min load up to 79, median 66), and 20/20 clean at low ambient
+load (3.6–44). A third series with 16 burners peaked at load 169 (~10× oversubscribed): 18/20, its
+6 failures all a separate wall-clock class (links 10 Hz clock cadence, the 10 s engine handle
+timeout on 5,000-item edits), none in the fixed classes; triage card t_5bb39226.
 `TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the
