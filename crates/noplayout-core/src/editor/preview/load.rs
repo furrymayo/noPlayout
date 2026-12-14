@@ -11,6 +11,8 @@ pub(super) struct Loaded {
     pub load_id: Option<String>,
     pub command_seq: u64,
     pub prior: Option<(String, u64)>,
+    pub data: serde_json::Value,
+    pub hidden: Vec<String>,
     last_seq: u64,
 }
 impl Loaded {
@@ -26,6 +28,8 @@ impl Loaded {
             load_id: None,
             command_seq: 1,
             prior: None,
+            data: serde_json::json!({}),
+            hidden: Vec::new(),
             last_seq: 0,
         }
     }

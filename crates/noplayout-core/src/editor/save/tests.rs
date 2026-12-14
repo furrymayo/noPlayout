@@ -251,3 +251,34 @@ async fn save_fails_closed_without_a_thumbnail_or_a_playable_runtime_and_commits
     );
     fx.editor.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn production_thumbnailer_unavailable_refuses_save_and_changes_no_revision_or_library() {
+    let fx = Fixture::new().await;
+    let doc = example_document();
+    fx.editor.create(doc.clone()).await.unwrap();
+    let thumbnailer = super::ProductionThumbnailer::new(
+        None,
+        fx.root.join("editor"),
+        RuntimeArtifact::from_code(PLAYABLE_RUNTIME),
+    );
+    let saver = Saver::new(
+        fx.editor.clone(),
+        fx.library.clone(),
+        fx.root.join("staging"),
+        RuntimeArtifact::from_code(PLAYABLE_RUNTIME),
+        Arc::new(thumbnailer),
+        fx.playout.clone(),
+    );
+    match saver.save(doc.id.clone(), 0, doc.clone()).await {
+        Err(SaveError::Rejected { checklist, issues }) => {
+            assert_eq!(checklist.thumbnail_rendered, ChecklistStatus::Fail);
+            assert_eq!(issues[0].reason_code, "thumbnailUnavailable");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fx.editor.get(doc.id).await.unwrap().revision, 0);
+    assert!(fx.library.graphics().unwrap().is_empty());
+    assert!(fx.editor.publications().await.unwrap().is_empty());
+    fx.editor.close().await.unwrap();
+}

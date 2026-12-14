@@ -211,6 +211,9 @@ pub(super) struct Controls {
     active: Option<Active>,
 }
 impl Controls {
+    pub(super) fn idle(&self) -> bool {
+        self.active.is_none() && self.pending.is_empty()
+    }
     fn enqueue(&mut self, queued: Queued) {
         if queued.reply.is_closed() {
             return;
@@ -349,6 +352,21 @@ impl Actor {
         }
         let active = self.controls.active.take().expect("checked");
         let lease = self.lease.as_mut().expect("active command");
+        if let Some(loaded) = &mut lease.loaded {
+            match &active.queued.request.kind {
+                CommandKind::SetData { data } => {
+                    if let (Some(stored), Some(update)) =
+                        (loaded.data.as_object_mut(), data.as_object())
+                    {
+                        stored.extend(update.clone());
+                    }
+                }
+                CommandKind::SetPresentation {
+                    hidden_element_ids, ..
+                } => loaded.hidden = hidden_element_ids.clone(),
+                _ => {}
+            }
+        }
         lease.phase = Phase::Running(active.paint.expect("checked"));
         self.publish_identity();
         self.announce();

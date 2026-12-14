@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
+mod capture;
+pub use capture::ProductionThumbnailer;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

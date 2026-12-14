@@ -652,6 +652,7 @@ mod browser {
             self.cv.notify_one();
         }
 
+        #[cfg(test)]
         fn offer_capture(&self, request: u64, pixels: &[u8], width: u32, height: u32, seq: u64) {
             *self.capture_slot.lock().unwrap_or_else(|p| p.into_inner()) = Some((
                 request,
@@ -705,6 +706,15 @@ mod browser {
                 .unwrap_or_else(|p| p.into_inner())
                 .remove(&observation.frame_seq);
             slot.observation = Some(observation);
+            if slot.origin.is_some() {
+                let request = self.capture_pending.swap(0, Ordering::AcqRel);
+                if request != 0 {
+                    *self.capture_slot.lock().unwrap_or_else(|p| p.into_inner()) =
+                        Some((request, slot));
+                    self.cv.notify_one();
+                    return;
+                }
+            }
             if self.wants() {
                 *self.slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(slot);
                 self.cv.notify_one();
@@ -750,8 +760,20 @@ mod browser {
                         .write_image_data(&rgba)
                         .map_err(|e| format!("png data: {e}"))?;
                 }
-                std::fs::write(&path, &png)
-                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                std::io::Write::write_all(
+                    &mut create_capture_artifact(&path)
+                        .map_err(|e| format!("capture PNG creation failed ({:?})", e.kind()))?,
+                    &png,
+                )
+                .map_err(|e| format!("capture PNG write failed ({:?})", e.kind()))?;
+                if let (Some(observation), Some(origin)) = (&slot.observation, &slot.origin) {
+                    // Private artifact proof, using the existing bounded codec. These are
+                    // this Slot's physical-ticket fields, never a latest observation.
+                    let mut proof = create_capture_artifact(&path.with_extension("png.proof"))
+                        .map_err(|_| "capture provenance could not be written".to_owned())?;
+                    proto::write_frame(&mut proof, &(observation, origin))
+                        .map_err(|_| "capture provenance could not be encoded".to_owned())?;
+                }
                 let sha256 = hex(&Sha256::digest(&png));
                 Ok(Event::EditorCaptured {
                     request,
@@ -765,6 +787,18 @@ mod browser {
             let event = result.unwrap_or_else(|why| Event::EditorCaptureFailed { request, why });
             let _ = self.wake.send(Wake::Event(event));
         }
+    }
+
+    /// Fresh private artifacts only: never truncate an older result or follow a leaf symlink.
+    fn create_capture_artifact(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        options.open(path)
     }
 
     /// Lower-case hex of a digest (the engine compares it with the file it reads).
@@ -1158,13 +1192,8 @@ mod browser {
                 let tag = probe::ticket(full, w, h);
                 // The provenance strip never enters a monitor, PNG, or document raster.
                 let src = &full[..w as usize * h as usize * 4];
-                let capture = s.capture_pending.swap(0, Ordering::AcqRel);
-                if capture != 0 {
-                    s.offer_capture(capture, src, w, h, seq);
-                }
                 let matched = {
                     let mut gate = s.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
-                    if capture != 0 || s.capture_arming.load(Ordering::Acquire) != 0 { gate.cancel(); }
                     tag.and_then(|tag| gate.paint_tagged(tag, Slot { pixels: src.to_vec(), width: w, height: h, seq, observation: None, origin: None }))
                 };
                 s.matched(matched);
@@ -1358,6 +1387,7 @@ mod browser {
     #[cfg(test)]
     pub(super) mod tests {
         use super::*;
+        include!("editor/capture-tests.rs");
 
         #[test]
         fn hidden_editor_does_not_offer_display_paints() {

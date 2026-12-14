@@ -40,6 +40,13 @@ pub(in super::super) struct Loaded {
     reply: Option<Reply>,
 }
 impl Loaded {
+    pub(in super::super) fn binding(&self) -> Option<(String, u64, String)> {
+        Some((
+            self.load_id.clone()?,
+            self.command_seq,
+            self.draft.version.clone(),
+        ))
+    }
     pub(in super::super) fn deadline(&self) -> Option<Instant> {
         self.completion.deadline
     }

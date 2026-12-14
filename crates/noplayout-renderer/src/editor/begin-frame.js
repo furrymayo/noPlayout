@@ -1,6 +1,6 @@
 // Queued before the native BeginFrame: the ready marker confirms that the rAF is installed.
-// TODO(M5-E): coded-source observation adapter joins this bridge with its transport routes;
-// see STATUS.md. An unobserved page is never given a fabricated Designed timestamp.
+// Designed samples are deterministic; Coded samples label host-control time only.
+// An unobserved page is never given a fabricated timestamp.
 (seq => {
   const source = Array.from(document.querySelectorAll('#layers *')).find(node => typeof node.v_noplayoutEditorFrameSourceReady === 'function' && node.v_noplayoutEditorFrameSourceReady());
   if (!source) { console.debug('noplayout-editor-frame-waiting:' + seq); return; }

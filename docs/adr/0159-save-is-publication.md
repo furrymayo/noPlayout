@@ -83,6 +83,22 @@ Rollback: remove `editor::save`, `save_router`, `Msg::GraphicPublished`,
 `store_graphic_version` and `ChangeKind::VersionResolved`; the builder, library and renderer
 are untouched.
 
+### Round 8 production capture wiring
+
+The historical `NoThumbnailer` startup placeholder is replaced by `ProductionThumbnailer`
+using the existing isolated editor supervisor (ADR 0156, round 8). Decision 3 is unchanged:
+failure to obtain a fresh, clean, verified native PNG logs a bounded cause, answers the same
+422 rejection/checklist, and changes neither the saved revision nor the library. There is
+no placeholder image or reuse of an old thumbnail. Preparation is admitted once at a time
+and stays admitted through restoration even if the requesting HTTP waiter disappears.
+
+The real-CEF Save test compares the published terminal/default-data thumbnail with a fresh
+lossless public capture. The unavailable production adapter is tested both without a
+supervisor and with a supervisor whose renderer executable is absent. The latter exercises
+the public Save route and checks its 422 problem, unchanged revision and empty publication
+and library. Playing-preview restoration remains explicitly gated on R's private resume;
+this does not relax fail-closed publication. Rollback restores `NoThumbnailer` in startup.
+
 ## Alternatives considered
 
 Comparing versions inside `cue`/`take` against the library's current version (rejected: an

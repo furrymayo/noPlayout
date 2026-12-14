@@ -1,5 +1,9 @@
 //! Real transient inventory -> isolated editor -> first identified paint. No publication.
 #![cfg(target_os = "macos")]
+#[path = "editor_load_cef/capture.rs"]
+mod capture;
+#[path = "editor_load_cef/capture-coded.rs"]
+mod capture_coded;
 #[path = "editor_load_cef/coded.rs"]
 mod coded;
 #[path = "editor_load_cef/controls.rs"]

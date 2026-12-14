@@ -24,6 +24,8 @@ use noplayout_core::{
 };
 use noplayout_proto::{Down, EditorConfig, Event, MonitorConfig, MonitorSource};
 use serde_json::{Value, json};
+#[path = "editor_cef/memory.rs"]
+mod memory;
 #[path = "editor_cef/shutdown.rs"]
 mod shutdown;
 use std::{
@@ -280,15 +282,33 @@ impl Rig {
             .send(Down::CaptureEditor { request })
             .await
             .unwrap();
+        // Poll the original event/deadline concurrently: observing RSS must not extend it.
+        let pid = self.tree.pid.expect("editor process PID");
+        let ((event, received), memory) = tokio::join!(
+            async {
+                let event = self
+                    .event(|e| matches!(e, Event::EditorCaptured { .. }))
+                    .await;
+                (event, std::time::Instant::now())
+            },
+            memory::sample(pid),
+        );
+        match memory {
+            Some((root_bytes, tree_bytes, observed)) => {
+                let before_receipt = observed <= received;
+                eprintln!(
+                    "EDITOR_CAPTURE_RSS root_bytes={root_bytes} tree_bytes={tree_bytes} before_receipt={before_receipt}"
+                );
+            }
+            None => eprintln!("EDITOR_CAPTURE_RSS unavailable"),
+        }
         let Event::EditorCaptured {
             request: got,
             width,
             height,
             path,
             sha256,
-        } = self
-            .event(|e| matches!(e, Event::EditorCaptured { .. }))
-            .await
+        } = event
         else {
             unreachable!()
         };

@@ -503,6 +503,65 @@ and production Saver thumbnails remain TODO(M5-E), gated on R's integrated priva
 Rollback removes the two route mounts and Coded coordinator/wrapper together; no stored bytes,
 on-air instance or public contract must be migrated.
 
+### Round 8: capture-backed Save and the remaining frozen capture routes
+
+`preview/capture` serializes a private capture transaction on the existing editor actor. It
+reserves the loaded lease before mutation, verifies saved base/edit sequence/draft hash and
+the requested Designed segment/time, and excludes competing loads/controls until restoration
+finishes. Stop, expiry and resource failure still end only this editor tree. Cancellation of
+an HTTP waiter does not abandon the owned transaction; a failed restoration tears down the
+private preview rather than leaving a temporary pose or inventory visible.
+
+Designed capture seeks the requested pose, optionally removes private eye filtering, captures,
+then restores the previous paused pose, loop, data and eye filter. Save temporarily installs
+the candidate's default-data inventory, captures the first segment's terminal pose, and
+restores the original inventory before replying. An idle supervisor starts and stops one
+temporary lease instead. No extra editor tree or program/standby renderer is borrowed.
+An expired lease whose tree/launch has not yet drained is unavailable to an idle Save;
+capture admission refuses rather than asking Start to overlap its replacement tree.
+Playing Designed admission remains fail-closed until capture rollback via R's reviewed
+private `resume` is wired and qualified: `TODO(M5-E CR1)` marks the single restoration
+call site. R's private wire/runtime arrived with the final integration merge; this round's
+paused/paused-at-time scope does not claim playing rollback. It never substitutes
+`play`, which would restart the segment. Coded capture-current observes a fresh paint and its
+host-control label/time; it never seeks, pauses or otherwise calls the original graphic.
+
+Capture-current does not replay unchanged Designed transport or eye filtering. At-time
+capture likewise restores only the loop/filter settings it changed: loop is temporarily
+disabled only for the inclusive terminal pose, which the frozen runtime otherwise wraps;
+an already-empty eye filter needs no clear/restore pair. Each actual command still requires
+its own identified paint. No command deadline or existing test-client timeout is relaxed.
+
+The native PNG now consumes a physically matched ticket/Slot, not an unlabelled OSR callback.
+The existing one-time ticket cancellation when capture starts is retained; cancellation on
+every arming paint is removed, since it discards the very observations capture needs. A
+private bounded proof beside the PNG carries that Slot's observation and load/command origin.
+The supervisor checks origin, document/draft hashes, increasing sequence, raster, segment and
+transport; Designed paused time is exact. No latest-observation stamp, protocol variant,
+deadline/tolerance, shared pump, recovery, auth or capability policy is added or changed.
+
+PNG/proof files are newly created (no overwrite or leaf-symlink following), owner-only on
+Unix, and removed after verification or native failure. Tree teardown removes orphan spools
+only after the editor child exits. Reads have fixed byte limits and reject symlinks. Private
+download storage retains at most four PNGs, 64 MiB total, for five minutes; requests are opaque
+lookups, never caller paths. The three frozen capture/capture-current/download routes share
+the existing preview availability and user gates. Binary responses use `image/png` and
+`private, no-store`. The missing-capture wording is a reported Usopp placeholder.
+
+Production `Saver` now receives `ProductionThumbnailer` from engine startup. Asset preparation
+is on the blocking pool, with one admission slot retained through capture/restoration even
+after waiter cancellation. Failures log bounded causes and retain ADR 0159 Decision 3 exactly:
+422 rejected/checklist, no placeholder, no stale image, no revision or library publication.
+
+Verification includes provenance/old-paint/hash/pose negatives, artifact bounds/expiry and
+contained cleanup, production unavailable-renderer refusals, native Save/PNG download and
+paused restoration, and Coded capture without library mutation. Test-only RSS observation
+runs concurrently with the existing capture event deadline; the production 1 Hz guard is
+unchanged. Explicit CEF results, repeats and RSS samples belong to the round's evidence, not
+an M2 co-load or NDI acceptance claim. Rollback removes the three mounts and production
+thumbnail adapter together and restores `NoThumbnailer`; published immutable versions need
+no migration.
+
 ## Alternatives considered
 
 ### Round 6: private-session time sync and diagnostics
