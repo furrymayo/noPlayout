@@ -251,7 +251,6 @@ async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
         .collect();
     let span_us = clocks.last().unwrap().ts.utc_us - anchor;
     let ideal = span_us / 100_000;
-    eprintln!("shared gate: {} clock keys vs {ideal} ideal", clocks.len());
     assert!(
         (ideal * 8 / 10..=ideal * 12 / 10 + 1).contains(&(clocks.len() as i64)),
         "{} clock keys vs {ideal} ideal",
@@ -476,7 +475,6 @@ fn no_other_item_data_builder() {
         ("link_runtime", include_str!("../link_runtime.rs")),
         ("link_edits", include_str!("../link_edits.rs")),
         ("media_runtime", include_str!("../media_runtime.rs")),
-        ("media_cache", include_str!("../media_runtime/cache.rs")),
         ("graphics", include_str!("../graphics.rs")),
         ("restore", include_str!("../restore.rs")),
         ("mod", include_str!("../mod.rs")),
@@ -500,7 +498,6 @@ fn no_other_item_data_builder() {
             if (file == "actor" && name == "discard_pending")
                 || (file == "link_edits" && ["typed_fields", "edit_input"].contains(&name))
                 || (file == "media_runtime" && name == "linked_images")
-                || (file == "media_cache" && name == "media_cache_definition")
             {
                 assert!(!compact.contains("Command::Load") && !compact.contains("Command::Update"));
                 continue;
