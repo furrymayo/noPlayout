@@ -2,6 +2,7 @@
 //! playout test rig), real sockets, the OGraf conformance walk, the event socket, the access
 //! gate and the OpenAPI completeness check.
 
+mod editor_library;
 mod editor_links;
 mod events;
 mod gate;

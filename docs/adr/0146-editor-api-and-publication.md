@@ -149,6 +149,32 @@ No endpoint, authentication policy, persistent file store or application capabil
 by A0. U uses the existing client/error handling and only adds live actions after E provides
 the real service. A root-card decision, not a local mock, controls feature availability.
 
+## Routes (E2) — 2026-12-13
+
+The route implementation is split into `http/editor_library.rs` (and separate transfer/asset
+modules as they land). Registration merges at `api_v1::router`, where `Arc<ApiState>` is
+available; the existing document-only router keeps its public signature. This avoids changing
+E's preview router or breaking direct document-router callers. Contracts remain frozen:
+portable folder entries, opaque location resource ids, stale If-Match 409/currentRevision,
+missing 428 and invalid 422 with JSON-pointer errors.
+
+Coded metadata revisions are persisted in the immutable manifest's vendor key
+`v_noplayout_editor_revision` (first import defaults to indexed version count). Metadata updates
+copy the bounded package inventory through the existing schema validator/publication path;
+code is not edited. Editor metadata requests share a per-library async write lock. Source
+versions remain readable. A private document rename remains revision zero and does not publish;
+a published rename uses the existing Saver, including its real-thumbnail refusal.
+
+`Library::resolve_editor_location(resource_id)` resolves `library-<version-hash>` only for an
+indexed, regular version directory immediately within the canonical library root. This id is
+stable, non-path, and pins a version; it is not a secret or a credential. The HTTP reply contains
+only the id, never the path. Native bridge integration is not included and remains approval-gated.
+
+Known incomplete paths in this initial library slice: Designed deletion (fails closed pending
+coordinated document tombstones), and coded thumbnail replacement (refused, never silently
+ignored). These are not acceptance passes. No auth/origin/capability or timing policy changes.
+Rollback is to stop merging this additive feature branch; no existing package bytes are migrated.
+
 ## Alternatives considered
 
 Mutating library files alters active graphics. Re-cueing from the UI as a save side effect

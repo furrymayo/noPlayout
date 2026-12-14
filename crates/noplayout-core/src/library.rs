@@ -83,6 +83,8 @@ pub struct Library {
     writers: Arc<Mutex<()>>,
     /// Directory scans of the library root so far (tests assert reads do none).
     scans: Arc<AtomicUsize>,
+    /// Serializes editor metadata operations without holding an index lock across async work.
+    pub(crate) editor_writes: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -184,6 +186,7 @@ impl Library {
             index: Arc::new(RwLock::new(IndexFile::default())),
             writers: Arc::new(Mutex::new(())),
             scans: Arc::new(AtomicUsize::new(0)),
+            editor_writes: Arc::default(),
         };
         let stored = library.read_index_file()?;
         *library.index_write() = stored;
@@ -676,6 +679,74 @@ impl Library {
         );
         let manifest: Value = serde_json::from_slice(&self.read_asset(hash, &path)?)?;
         resolve_declaration(&self.root.join(hash), &path, &manifest)
+    }
+
+    /// Bounded immutable inventory for editor transfers; excludes the library's id sidecar.
+    pub fn editor_inventory(&self, hash: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+        self.version(hash)?;
+        let root = self
+            .resolve_editor_location(&format!("library-{hash}"))?
+            .context("version is outside library storage")?;
+        let files = inventory(&root)?;
+        let mut budget = Budget::default();
+        for (path, size) in &files {
+            budget.entry()?;
+            budget.path(path)?;
+            budget.bytes(*size)?;
+        }
+        files
+            .into_keys()
+            .map(|path| {
+                let bytes = self.read_asset(hash, &path)?;
+                Ok((path, bytes))
+            })
+            .collect()
+    }
+
+    /// Stable non-path resource id lookup for a future approved native reveal bridge.
+    /// Only indexed versions with a regular directory immediately inside the library qualify.
+    pub fn resolve_editor_location(&self, resource_id: &str) -> Result<Option<PathBuf>> {
+        let Some(hash) = resource_id
+            .strip_prefix("library-")
+            .filter(|h| valid_hash(h))
+        else {
+            return Ok(None);
+        };
+        if self.index_read().graphic_of(hash).is_none() {
+            return Ok(None);
+        }
+        let path = self.root.join(hash);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return Ok(None);
+        };
+        if !meta.file_type().is_dir() {
+            return Ok(None);
+        }
+        let resolved = path.canonicalize()?;
+        Ok((resolved.parent() == Some(self.root.as_path())).then_some(resolved))
+    }
+
+    /// Create a new validated version, never modifying any source file. The caller owns the
+    /// editor write guard and checks its revision before preparing this candidate.
+    pub fn editor_copy(&self, hash: &str, manifest: Value) -> Result<PackageVersion> {
+        let version = self.version(hash)?;
+        let files = self.editor_inventory(hash)?;
+        let stage = self.stage()?;
+        for (path, bytes) in files {
+            let target = stage.0.join(&path);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let bytes = if path == version.manifest_path {
+                serde_json::to_vec_pretty(&manifest)?
+            } else {
+                bytes
+            };
+            let mut file = fs::File::create_new(target)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+        self.publish(&stage)
     }
 
     /// A place for an upload that `import_zip` will read, beside the import staging
