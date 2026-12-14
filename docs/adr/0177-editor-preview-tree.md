@@ -1,4 +1,4 @@
-# 0160. The editor preview tree: one lease, one niced process tree, a 1 Hz guard, torn down whole
+# 0177. The editor preview tree: one lease, one niced process tree, a 1 Hz guard, torn down whole
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-13

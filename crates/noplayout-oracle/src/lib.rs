@@ -23,6 +23,7 @@ pub mod analyze;
 pub mod decode;
 pub mod dump;
 pub mod layout;
+pub mod m5;
 pub mod receiver;
 pub mod send_ref;
 pub mod watch;

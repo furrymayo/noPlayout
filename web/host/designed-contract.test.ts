@@ -232,11 +232,13 @@ describe('Designed A0 contracts', () => {
     const wrong: Parameters<CodedProps['onPreviewCommand']>[0] = { ...base, kind: 'seek', draftHash: 'd'.repeat(64), segmentId: 'in', timeMs: 25 };
     expect(wrong.kind).toBe('seek');
   });
-  it('factory is a truthful throwing stub and checkpoint shape matches the host normalizer', () => {
+  it('factory creates the runtime and checkpoint shape matches the host normalizer', () => {
     const factory: RuntimeFactory = createDesignedRuntime;
     const playback = forRuntime(example);
     const documentHash = createHash('sha256').update(JSON.stringify(playback), 'utf8').digest('hex');
-    expect(() => factory(playback, { documentHash })).toThrow('TODO(M5-R):');
+    const runtime = factory(playback, { documentHash });
+    expect(typeof runtime.load).toBe('function');
+    expect(typeof runtime.customAction).toBe('function');
     // @ts-expect-error E's exact appended playback-byte hash is mandatory, never inferred by R.
     const missingHash: import('../designed/runtime-contract').RuntimeInjection = {};
     expect(Object.keys(missingHash)).toEqual([]);

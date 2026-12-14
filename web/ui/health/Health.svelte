@@ -5,6 +5,8 @@
   startRing();
 </script>
 <script lang="ts">
+  import { editorHealth } from '../edit/store.svelte';
+  import { wordingNeeded as EditorW } from '../wording/edit-canvas';
   import { onMount, untrack } from 'svelte';
   import { call } from '../lib/api.ts';
   import { copyText, inTauri, openWindow } from '../lib/app.ts';
@@ -68,6 +70,7 @@
         {/if}
       </article>
     {/each}
+    {#if editorHealth.status}{@const editor=editorHealth.status}<article class="channel" data-testid="editor-health"><h2>Preview renderer</h2><p>{EditorW.healthState} · {EditorW.healthStates[editor.state]}</p>{#if editor.health}<p>CEF · {editor.health.cefVersion} · GPU · {editor.health.gpu ?? '—'}</p><p>{EditorW.healthMemory} · {Math.round(editor.health.rssBytes/1048576)} MiB · {editor.health.capFps} fps · {EditorW.healthPriority} · {editor.health.priority}</p>{#if editor.health.lagMs !== undefined}<p>{EditorW.healthLag} · {editor.health.lagMs} ms</p>{/if}{#if editor.health.lastFailure}<p class="warn">{EditorW.requestFailed}</p>{/if}{/if}</article>{/if}
     {#if store.settings.status?.degraded.length}<p class="error">● ! {W.EVENT_DEGRADED}</p>{/if}
     {#each store.settings.status?.warnings ?? [] as warning}<p class="warn">▲ {warning.message}</p>{/each}
     {#if store.health?.remote || store.health?.rosstalk || store.health?.listener || store.health?.playout?.unknownTakeIds.length}

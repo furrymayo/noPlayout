@@ -1,0 +1,59 @@
+# 0168. Apply D-063 pixel verdicts and Robin's executed third-party recipe
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-13
+- **Deciders:** Caleb (D-063), franky (t_832ef315, package K)
+- **Related:** ADRs 0148, 0166, 0167; D-036, D-063; PLAN §7 M5-F7
+
+## Context
+
+D-063 settles the previously pending NDI verdict in ADR0167: lossless editor/program
+comparison stays binding at ±2 LSB; receiver verdict is differential through the same
+codec. Absolute receiver error is still information, never an extra failure or a reason
+to widen the lossless bar. The frozen package plan's Docker digest differs from Robin's
+actually executed report and Dockerfile. The resume brief explicitly gives her recipe
+precedence over that prose.
+
+## Decision
+
+The additive M5 judge now emits PASS/FAIL from differential pixels plus decoded identity
+and rational-frame association. Missing reference is NOT_YET_EXERCISED, not PASS. A
+separate lossless comparison is mandatory. `m5-judge` requires four bounded, tightly
+packed premultiplied BGRA files and one strict sample.json: editor, program lossless,
+received NDI, plain-sender received reference. Combined PASS needs both binding lanes.
+Reject escaping/symlink/oversized paths, unknown JSON keys and undeclared encoding.
+Raw captures remain the source; converting a cached monitor JPEG is never acceptable.
+
+Third-party source is SuperFlyTV/ograf-server MIT commit
+7a5bc8876d434df1cc3d05624c865aa8dfab39d2. Both Docker stages use
+node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54.
+This is Robin's executed base, not the different digest in frozen plan §7. No new
+upstream investigation, dependency or CI authority is implied. `prepare.py` checks the
+actual detached HEAD and records git-archive, yarn.lock and LICENSE SHA256 values.
+Build uses upstream Yarn4.9.1 and the recipe's frozen-lockfile command unchanged.
+
+`smoke.mjs` accepts an actual F7 ZIP whose SHA matches its real-Tauri-authoring receipt,
+plus independent noPlayout reference PNGs for empty/load/play/step/update/action/stop/
+clear. It uploads through the documented multipart route, opens the actual browser
+renderer, waits for registration, asserts no noPlayout host extension, performs each
+API action, takes two fresh full-raster screenshots per stage, checks a declared
+content region against reference ±2 LSB and checks expected visibility and zero console/
+page errors. Hash-change alone cannot pass. Non-local browser requests are blocked.
+No controller UI or network CI lane is added; offline browser behavior remains a real
+unexercised gate, not inferred from route blocking.
+
+D-063 also selects System Events for native picker delivery ONLY. The driver must not
+substitute API fixture creation or full System Events authoring. Native picker proof
+awaits actual U transfer controls/approved E bridge and is not asserted by this ADR.
+
+## Verification and limits
+
+New executable synthetic control proves binding lossless plus differential success
+while absolute NDI fails, and missing reference fails. Two D-063 tests retain the
+literal2LSB limit. Recipe tests reject missing *.ograf.json and unsafe ZIP entries.
+Actual prepare verified the pin and hashes; actual Docker build succeeded on this Mac
+with image8c14200dad54afc18d3998774e5036e07818dc950b15170336867a8319daece3
+(cache reused). No F7 export or browser playback was exercised: authoring is not yet
+integrated. No container was started or stopped by K. amd64/offline CI are unexercised.
+No tolerance or program timing/recovery behavior changed. Rollback omits K's additive
+commits; no operator profile migration or deployed state exists.

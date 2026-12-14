@@ -10,6 +10,8 @@
 //! cargo xtask licences           E-032: nothing copyleft in noplayout-renderer's tree, on every target
 //! ```
 
+mod m5;
+
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -28,6 +30,7 @@ fn main() -> Result<()> {
         Some("web") => web(),
         Some("bundle") => bundle(release).map(|_| ()),
         Some("kit") => kit(),
+        Some("kit-m5") => m5::kit(&args[1..]),
         Some("self-test") => self_test(release).map(|_| ()),
         Some("conformance") => conformance(release, &args[1..]),
         Some("run") => run(release),

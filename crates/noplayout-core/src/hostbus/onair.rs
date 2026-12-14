@@ -96,7 +96,10 @@ pub struct RestoredInstance {
     pub load_seq: u64,
     pub load_ts: Ts,
     pub journal: Vec<(JournalEntry, Option<PageResult>)>,
+    /// The newest stored cut (ADR 0149 §4), then the older ones newest-first, bounded by
+    /// [`super::state::CHECKPOINT_HISTORY`] in total.
     pub checkpoint: Option<CheckpointRec>,
+    pub older_checkpoints: Vec<CheckpointRec>,
     /// The rundown item the load came from, when it did (ADR 0122 §5).
     pub origin: Option<super::state::LoadOrigin>,
 }
@@ -153,6 +156,7 @@ pub fn read(path: &Path) -> std::io::Result<Vec<RestoredInstance>> {
                         load_ts: ts,
                         journal: vec![],
                         checkpoint: None,
+                        older_checkpoints: vec![],
                         origin,
                     },
                 );
@@ -199,8 +203,11 @@ pub fn read(path: &Path) -> std::io::Result<Vec<RestoredInstance>> {
                 if let Some(i) = live
                     .get_mut(&instance_id)
                     .filter(|i| i.generation == generation)
+                    && let Some(newest) = i.checkpoint.replace(checkpoint)
                 {
-                    i.checkpoint = Some(checkpoint);
+                    i.older_checkpoints.insert(0, newest);
+                    i.older_checkpoints
+                        .truncate(super::state::CHECKPOINT_HISTORY - 1);
                 }
             }
             OnAirRecord::Dispose { instance_id, .. } => {

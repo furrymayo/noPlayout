@@ -428,5 +428,7 @@ fn the_sysinfo_meter_reads_this_process_tree() {
     let mut meter = SysinfoMeter::default();
     let sample = meter.sample(std::process::id()).expect("sysinfo available");
     assert!(sample.tree_mib > 0, "{sample:?}");
-    assert!(sample.combined_mib >= sample.tree_mib, "{sample:?}");
+    // The combined figure counts noPlayout-named processes machine-wide; this test binary is
+    // one. It is not bounded below by the tree: sibling tests' fake children are not so named.
+    assert!(sample.combined_mib > 0, "{sample:?}");
 }
