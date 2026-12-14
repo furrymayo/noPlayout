@@ -310,14 +310,17 @@ async fn download(
     let key = id.clone();
     let found = tokio::task::spawn_blocking(move || {
         let _guard = _guard;
-        cache(&data)?.download(&key).map_err(common::storage)
+        cache(&data)?.open_download(&key).map_err(common::storage)
     })
     .await
     .map_err(common::storage)??;
-    let (bytes, filename) = found.ok_or_else(common::missing)?;
+    let download = found.ok_or_else(common::missing)?;
+    let filename = download.filename.clone();
+    let length = download.byte_length;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_LENGTH, length.to_string()),
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{filename}\""),
@@ -326,7 +329,7 @@ async fn download(
             (header::CACHE_CONTROL, "private, no-store".into()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
         ],
-        bytes,
+        axum::body::Body::from_stream(download.into_stream()),
     )
         .into_response())
 }
