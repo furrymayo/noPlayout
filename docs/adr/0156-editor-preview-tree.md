@@ -465,6 +465,44 @@ test tolerance, arbitrary sleep, or delayed-success shortcut. Unit tests cover b
 timeouts, cancellation, physical decoding and ordering. The native route test retains exact
 hide/show JPEG restoration and checkpoint invariance as its regression.
 
+### Round 7: Coded preview load/play
+
+The frozen load-coded/play-coded routes now drive only the lease's private editor session.
+Source membership in the local library and its metadata revision are checked before building;
+the lease also pins the exact graphic id/version. The hash covers immutable source version
+and canonical unsaved CodedMetadata. Defaults reuse the library's schema validator, with
+manifest defaults filled before validation. Invalid types, stale identities and Designed
+controls against a Coded lease are refused before effects. No Save/publication occurs.
+
+E serves a private manifest/main wrapper through the existing transient asset route. The
+wrapper subclasses the original default class and wraps its bound instance methods after
+construction, including class-field methods. The original module, relative imports and assets
+keep their immutable library URLs and bytes. The wrapper is not exported. No R-owned loader,
+runtime/page file, frozen wire contract, authentication policy or program renderer changes.
+
+Ordinary host Load/playAction(goto)/stopAction supply the source actions and original timestamp.
+Only successfully resolved actions enable sampling; pending/refused/disposed sources cannot
+supply a sample. Void OGraf success retains the existing host's meaning. The rAF sampler reports
+loaded/in/step:N/out and elapsed host-control time from the original command stamp through
+serverNow; this is explicitly not the arbitrary graphic's internal animation timeline. Native
+pixels still require the same physical provenance strip, exact load stamp, command count,
+version/draft hash, label, raster and increasing frame sequence. Commands invalidate older
+native tickets before invoking the source. Acknowledgement alone never promotes Running.
+
+The private coordinator admits one Coded action at a time (additional actions fail busy), with
+the existing private command deadline retained until both acknowledgement and own paint arrive.
+No deadline runs for a hidden not-yet-dispatched load. Same-hash reloads get new generations;
+Stop/failure/expiry drop the wrapper and pending work. Finite step counts retain the existing
+playout interpretation; missing means one, -1 means dynamic. No new timing/recovery thresholds.
+
+Tests: Coded inventory validation/immutability/default/dynamic-step cases, completion arrival
+orders/deadline lifetime, standalone JS delegation/void/pending/refusal tests and explicit real
+CEF HTTP load/defaults/In/Step/Out/identity/pixel/refusal checks. The native test source uses
+class-field methods. This is not a clean PNG or M2 co-load/NDI acceptance pass. Capture/download
+and production Saver thumbnails remain TODO(M5-E), gated on R's integrated private resume.
+Rollback removes the two route mounts and Coded coordinator/wrapper together; no stored bytes,
+on-air instance or public contract must be migrated.
+
 ## Alternatives considered
 
 ### Round 6: private-session time sync and diagnostics

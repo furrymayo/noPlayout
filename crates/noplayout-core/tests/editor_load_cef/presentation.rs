@@ -67,6 +67,9 @@ async fn presentation_route_checks_loaded_identity_changes_pixels_and_preserves_
     else {
         panic!("starting");
     };
+    // A visible editor renews every two seconds (ADR 0145). Native startup/checkpoint
+    // work must not accidentally turn this pixel test into an unrenewed-lease test.
+    let renewal = renew_visible(p.clone(), lease_id.clone());
     let path = format!("/api/v1/editor/preview/leases/{lease_id}");
     let (status, load) = post(port, &format!("{path}/load"), &json!({"kind":"load", "leaseId":lease_id, "documentRevision":0, "requestId":"load", "editSequence":1, "document":doc})).await;
     assert_eq!(status, 200, "{load}");
@@ -128,9 +131,12 @@ async fn presentation_route_checks_loaded_identity_changes_pixels_and_preserves_
     let mut shown = base;
     shown["requestId"] = json!("shown");
     shown["hiddenElementIds"] = json!([]);
+    let (status, response) = post(port, &format!("{path}/presentation"), &shown).await;
     assert_eq!(
-        post(port, &format!("{path}/presentation"), &shown).await.0,
-        200
+        status,
+        200,
+        "show response {response}; lease {:?}",
+        p.state(lease_id.clone()).await
     );
     let restored = next_frame(&mut ws, "shown").await;
     if restored.frame_url != before.frame_url {
@@ -154,6 +160,7 @@ async fn presentation_route_checks_loaded_identity_changes_pixels_and_preserves_
     );
     assert_eq!(checkpoint(&p, &lease_id).await, baseline_checkpoint);
     assert_eq!(editor.get(doc.id.clone()).await.unwrap().document, doc);
+    drop(renewal);
     p.stop(lease_id).await.unwrap();
     p.shutdown().await;
     editor.close().await.unwrap();
@@ -176,7 +183,25 @@ async fn checkpoint(p: &PreviewHandle, lease: &str) -> Value {
     assert!(result.ok(), "{result:?}");
     result.payload.expect("checkpoint payload")
 }
-async fn next_frame(
+pub(super) struct Renewal(tokio::task::JoinHandle<()>);
+impl Drop for Renewal {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+pub(super) fn renew_visible(p: PreviewHandle, lease: String) -> Renewal {
+    Renewal(tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            if p.renew(lease.clone()).await.is_err() {
+                break;
+            }
+        }
+    }))
+}
+pub(super) async fn next_frame(
     ws: &mut tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
