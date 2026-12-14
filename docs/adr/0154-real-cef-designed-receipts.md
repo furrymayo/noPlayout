@@ -108,6 +108,45 @@ order; always-on negative vectors reject a cut overtaking A or C. This fulfills 
 overlapping-C TODO for functional CEF coverage, without changing host/renderer guards or timing.
 The full three-role protocol/presentation matrix and M2/NDI run are still not claimed.
 
+### Specific-cut identity observation
+
+Round 3 closes the n+1 case's older-cut/tail identity gap. Under the existing build-time
+M5 opt-in AND harness-mode gate, PageView exposes checkpointFeeds projected from Conn.fed,
+the existing LAST-snapshot refusal-validation map. Ordinary builds omit it. This reads the
+actual selected frontier/instance/generation; it changes no selection, storage or scheduling.
+After the real replacement is Synced through C (n+2), the CEF test requires its fed frontier
+to equal the first n+1 cut and its fidelity to be checkpointExact. The second kill must promote
+that exact incarnation, whose next cut proves A/B/C once. A later cut containing C now fails
+the test instead of passing from equal final counters. The initial strengthened CEF test was
+RED because the observation was absent, then GREEN with actual fed=3 and Synced=4.
+The stronger incarnation check also exposed the old test's immediate second K1 taking the
+existing loop-guard cold path instead of promoting that replacement. The test now waits 20 s
+before the second kill and retains the exact-incarnation and unchanged-feed assertions. No
+loop-guard threshold or recovery policy is changed; the failed run is retained in the report.
+
+### K receipt handoff
+
+The receipt-only xtask slice reads the source HEAD before building the two exact recovery
+executables and sets NOPLAYOUT_BUILD_HEAD on their shared build command; the same validated
+40-hex identity names the stage. Build arguments and other kit phases are unchanged. The
+recovery runner attempts both executables even after failure/timeout/launch error and reads
+both exact receipt filenames, not a glob that one target could satisfy. It retains both raw
+receipts and target errors in recoveryReceipts, then fails closed on any execution or receipt
+error (including absent, stale, empty, malformed, duplicate or failed cases). It never changes
+an executable failure into overall PASS. Unit vectors and actual executable runs are reported
+separately. A separately instrumented recovery engine remains an explicit K integration need.
+
+### Three-role observations remain blocked
+
+An unpublished R test-only observer draft reached E's real private editor browser after
+program/replacement timestamp and periodic-sync assertions. After rebuilding the matching
+renderer bundle, native lossless capture failed with the existing no-paint deadline. The
+failed draft/log are retained outside the build tree for E integration; the new test is not
+claimed as passed or weakened to suppress the failure. E's pending renderer-driven BeginFrame
+capture work is the dependency. Separately, SessionBus currently sends no periodic TimeSync,
+and on_up discards Beat diagnostics so SessionInfo has no lag observation. Those E-owned
+changes are requested explicitly rather than made by R. No full three-role matrix is claimed.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to
