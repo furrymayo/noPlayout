@@ -370,6 +370,29 @@ async fn connect_stalled_phase(h: &HttpRig, query: &str, phase: &str) -> Socket 
     socket
 }
 
+/// Wait until autosave is quiet (`Saved`: no write in flight, no debounce armed) and return the
+/// playout revision then. Autosave's own events are real product events that land on their
+/// own schedule: the start-up write is not awaited (`install` at start), and any edit's
+/// debounce writes later and emits again. Sampled anywhere else, a revision can include or
+/// miss one of them, so a test that counts one edit's revisions samples here. `kick` writes
+/// now (`save_now`) instead of waiting out the debounce of the test's last edit.
+async fn quiet_rev(h: &HttpRig, kick: bool) -> u64 {
+    if kick {
+        h.rig.handle.save_now().await.unwrap();
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let snapshot = h.rig.handle.snapshot().await.unwrap();
+            if snapshot.autosave.state == crate::playout::AutosaveState::Saved {
+                break snapshot.rev;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("autosave went quiet")
+}
+
 /// Review R-E finding 8, at socket level: (a) a subscriber that fell behind by more than the
 /// event buffer gets a `snapshot` frame and then only events above its revision; (b) with
 /// `since` equal to the revision at snapshot time, an event that landed between the server's
@@ -379,8 +402,10 @@ async fn lagged_socket_gets_a_snapshot_and_since_current_never_repeats_an_event(
     let _guard = crate::http::events::test_stall_lock().lock().await;
     let h = HttpRig::start().await;
     let stall = crate::http::events::test_stall();
-    // How many revisions one rename bumps (every emitted event is one revision).
-    let r0 = h.rig.handle.snapshot().await.unwrap().rev;
+    // How many revisions one rename bumps (every emitted event is one revision). Sampled with
+    // autosave quiet: the start-up write's `saved` event can otherwise land between r0 and
+    // the rename and be counted as the rename's.
+    let r0 = quiet_rev(&h, false).await;
     h.rig.handle.rename_show("Probe").await.unwrap();
     let per_rename = h.rig.handle.snapshot().await.unwrap().rev - r0;
     assert!(per_rename >= 1);
@@ -421,6 +446,8 @@ async fn lagged_socket_gets_a_snapshot_and_since_current_never_repeats_an_event(
         );
     }
     assert!(lagged_snapshot, "no snapshot after the lag: {kinds:?}");
+    // The lag's renames armed autosave; quiet it so `after` is exactly the rename's.
+    quiet_rev(&h, true).await;
     h.rig.handle.rename_show("After").await.unwrap();
     let after = h.rig.handle.snapshot().await.unwrap().rev;
     let f = frame_of(&mut ws, "show").await;
@@ -428,7 +455,8 @@ async fn lagged_socket_gets_a_snapshot_and_since_current_never_repeats_an_event(
     ws.close(None).await.unwrap();
 
     // (b) since == the revision the snapshot will have: the event that made it so is not sent.
-    let now = h.rig.handle.snapshot().await.unwrap().rev;
+    // `now` is sampled with autosave quiet, so only the rename moves it to `now + per_rename`.
+    let now = quiet_rev(&h, true).await;
     stall.send_replace(false);
     let mut ws = connect_stalled(&h, &format!("?since={}", now + per_rename)).await;
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -443,6 +471,9 @@ async fn lagged_socket_gets_a_snapshot_and_since_current_never_repeats_an_event(
     );
     let f = next_frame(&mut ws).await;
     assert_eq!(f["kind"], "settings");
+    // Quiet autosave again so `next` is exactly the rename's; its own frames (above `since`)
+    // are skipped by `frame_of`, and a repeated `Landed` show event would still come first.
+    quiet_rev(&h, true).await;
     h.rig.handle.rename_show("Next").await.unwrap();
     let next = h.rig.handle.snapshot().await.unwrap().rev;
     let f = frame_of(&mut ws, "show").await;
