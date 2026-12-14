@@ -37,7 +37,7 @@ it.each(['image/jpeg','image/webp','image/png'])('R4 %s reference is converted w
 });
 it('R4 an evicted reference 404 shows choose-again state, preserves metadata, and selecting a replacement clears it',async()=>{
  const {editor,referenceDownload,referenceUpload}=await rig(true);expect(referenceDownload).toHaveBeenCalledOnce();
- expect(document.querySelector('[data-testid="reference-missing"]')?.textContent).toContain('[wording:edit.referenceMissing]');expect(editor.draft?.dirty).toBe(false);expect(editor.draft?.document.editor?.referenceImage?.hash).toBe('c'.repeat(64));
+ expect(document.querySelector('[data-testid="reference-missing"]')?.textContent).toContain('This reference image is no longer stored. noPlayout clears older references to make room. Choose it again.');expect(editor.draft?.dirty).toBe(false);expect(editor.draft?.document.editor?.referenceImage?.hash).toBe('c'.repeat(64));
  expect((document.querySelector('[data-testid="reference-file-button"]')as HTMLButtonElement).disabled).toBe(false);
  choose('reference-file',new File(['unit replacement'],'replacement.jpg',{type:'image/jpeg'}));await turns();expect(referenceUpload).toHaveBeenCalledOnce();expect(document.querySelector('[data-testid="reference-missing"]')).toBeNull();expect(editor.draft?.document.editor?.referenceImage?.hash).toBe('d'.repeat(64));
 });
