@@ -568,15 +568,17 @@ async fn a_taken_ipv6_loopback_port_fails_the_step_and_leaves_no_ipv4_listener()
         "no IPv4 listener left behind"
     );
     assert!(UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok());
-    // The rest of the reservation (`::1` UDP) goes before the scope moves to the wildcard.
+    // Done with the failed port: drop the rest of its reservation (`::1` UDP) and the loan.
     crate::test_ports::release(port);
     drop(taken);
-    // Anyone binds the IPv4 wildcard only: `::1` stays free.
+    // Anyone binds the IPv4 wildcard only: `::1` stays free. The control gets its own complete
+    // wildcard reservation; the released port above is never bound again.
+    let anyone_port = crate::test_ports::reserve_rosstalk(Scope::Anyone);
     let lease = listener
         .apply(
             RossTalk {
                 enabled: true,
-                port,
+                port: anyone_port,
             },
             Scope::Anyone,
         )
@@ -584,7 +586,7 @@ async fn a_taken_ipv6_loopback_port_fails_the_step_and_leaves_no_ipv4_listener()
         .unwrap();
     listener.commit(lease);
     assert!(
-        tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port))
+        tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, anyone_port))
             .await
             .is_ok()
     );

@@ -49,7 +49,10 @@ Option 3: `crates/noplayout-core/src/test_ports.rs`, compiled only for `cfg(test
 ## Consequences
 
 - No core lib test reacquires a released free port; the remaining port-0 binds in lib tests keep
-  their socket (or the registry does) until the code under test owns it.
+  their socket (or the registry does) until the code under test owns it. A test that needs a
+  second port after a scope change reserves a fresh set rather than reusing a released one.
+  Assertions that an address is free (e.g. `::1` after an "Anyone" apply) bind it only to prove
+  nothing holds it; they never hand that port to the code under test.
 - Cross-process integration tests cannot hand a socket to a separately started engine without a
   product change: `tests/token_persistence.rs` still writes a free port into `settings.json`,
   and the ignored real-CEF `tests/settings_startup.rs` does the same. STATUS records both.
