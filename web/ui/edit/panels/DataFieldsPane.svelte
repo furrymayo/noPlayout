@@ -9,6 +9,7 @@
   import { previewIdentity } from '../timeline/preview';
   import FieldLinkTag from '../fields/FieldLinkTag.svelte';
   import LinkReview from '../fields/LinkReview.svelte';
+  import FilePicker from '../FilePicker.svelte';
   import { inlineBreak, type LinkImpact, type RegisterSaveGuard } from '../fields/links';
   let { draft, selection, service, data, preview, onSelectionChange, onDocumentChange, onPreviewData, onPreviewCommand, linkService, registerSaveGuard, onPendingChange }: FieldsProps = $props();
   let linkReport = $state<LinkImpact>();
@@ -122,7 +123,7 @@
     {#if draft.document.fields.find(f => f.id === bindId)?.kind === 'list'}<label>{W.itemIndex}<input data-testid="u2-binding-index" bind:value={bindIndex} /></label>{/if}
     <button data-testid="u2-binding-apply" disabled={!element || !property} onclick={() => element && property && attempt(() => bindField(draft.document, element.id, property, bindId || undefined, draft.document.fields.find(f => f.id === bindId)?.kind === 'list' ? Number(bindIndex) : undefined))}>{W.apply}</button>
   </details>
-  <label class="file">{W.chooseImage}<input data-testid="u2-field-image-upload" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={e => { void upload(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label>
+  <div class="file"><FilePicker testId="u2-field-image-upload" label={W.chooseImage} accept="image/png,image/jpeg,image/webp" disabled={busy} onFiles={files=>{void upload(files[0]);}} /></div>
   {#if draft.document.actions.length}<footer data-testid="u2-field-actions">{#each draft.document.actions as a (a.id)}<button data-testid={`u2-field-action-${a.id}`} disabled={!previewIdentity(draft, preview)} onclick={() => { const identity = previewIdentity(draft, preview); if (!identity) return; if (a.kind === 'jumpToSegment') onPreviewCommand({ ...identity, kind: 'play', segmentId: a.segmentId }); else onPreviewData({ ...data, [a.fieldId]: a.value }); }}>{a.name}</button>{/each}</footer>{/if}
   {#if error}<p role="alert" data-testid="u2-fields-error">{error}</p>{/if}
 </section>
@@ -141,7 +142,7 @@
   .choice { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
   fieldset { min-width: 0; border: 1px solid var(--border); padding: var(--space-2); }
   summary { cursor: pointer; color: var(--text-2); }
-  .file { margin-top: var(--space-3); } .file input { height: auto; padding: var(--space-2); }
+  .file { margin-top: var(--space-3); }
   .link-warning { color: var(--warn); font-size: var(--size-small); }
   [role='alert'] { color: var(--error); font-size: var(--size-small); }
 </style>

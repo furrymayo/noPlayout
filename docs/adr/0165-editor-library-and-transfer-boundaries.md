@@ -102,3 +102,13 @@ E confirms M5 re-import never replaces an existing Coded graphic version; its co
 version is separate. The conditional Import-anyway link-impact branch is therefore omitted,
 not an unchecked replacement workflow. Export anyway remains solely the approved font
 fallback retry and is unrelated to import or show links.
+
+## Shared file controls (round 5)
+
+All U2 import zip/folder, field image, font and Coded thumbnail controls reuse U1's
+FilePicker. The native input remains hidden with its existing test id; app buttons and
+chosen basenames come from the shared component. Accept filters, directory/multiple,
+permission/busy gates and existing upload/import handlers are unchanged. An empty change
+or picker cancellation never invokes a handler or clears the prior displayed choice.
+Mounted regressions exercise all five handlers and cancellation before/after selection.
+They are handler fixtures, not native picker or file-format decoder qualification.

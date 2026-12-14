@@ -9,6 +9,7 @@
   import { Operation } from '../library/operation';
   import { exportAllowed, fontFallbackAllowed, importReport, MAX_TRANSFER_BYTES, portableFiles, safeFilename } from '../transfer/model';
   import Modal from '../transfer/Modal.svelte';
+  import FilePicker from '../FilePicker.svelte';
   let { service, selection, exportState, issues, onLibraryChange, exportContext, native, onSaveFirst }: TransferProps = $props();
   let view = $state<'errors'|'export'|'save'|undefined>(), localIssues = $state<Issue[]>([]), job = $state<ExportState>();
   let busy=$state(false), error=$state(''), fileName=$state('graphic'), zip=$state(true), fallback=$state(false);
@@ -18,7 +19,7 @@
   const currentJob=$derived(job && exportContext?.revision===('documentRevision' in job?job.documentRevision:job.graphicRevision)
     && ('documentId' in job?job.documentId===selection.documentId:job.graphicId===selection.libraryGraphicId));
   const ready=$derived(!!currentJob && !!job?.artifact && (exportAllowed(job.checklist)||(fallback&&fontFallbackAllowed(job.checklist))));
-  const folderAttributes={webkitdirectory:true};
+
   $effect(()=>{const _identity=identity();operation.cancel();busy=false;job=undefined;fallback=false;error='';});
   $effect(()=>{if(issues.length){localIssues=issues;view='errors';}});
   $effect(()=>{if(exportState){job=exportState;view='export';}});
@@ -78,8 +79,8 @@
   }
 </script>
 <div class="transfer-buttons" data-testid="u2-transfer-controls">
-  <label class="file">{W.importZip}<input data-testid="u2-import-zip" type="file" accept=".zip,application/zip" disabled={busy} onchange={e=>{void importFiles([...e.currentTarget.files??[]],false);e.currentTarget.value='';}} /></label>
-  <label class="file">{W.importFolder}<input data-testid="u2-import-folder" type="file" multiple {...folderAttributes} disabled={busy} onchange={e=>{void importFiles([...e.currentTarget.files??[]],true);e.currentTarget.value='';}} /></label>
+  <FilePicker testId="u2-import-zip" label={W.importZip} accept=".zip,application/zip" disabled={busy} onFiles={files=>{void importFiles(files,false);}} />
+  <FilePicker testId="u2-import-folder" label={W.importFolder} multiple directory disabled={busy} onFiles={files=>{void importFiles(files,true);}} />
   <button data-testid="u2-export-open" disabled={!selection.documentId&&!selection.libraryGraphicId} onclick={openExport}>{W.exportButton}</button>
   {#if busy}<span role="status">{W.working}</span>{/if}
   {#if error&&!view}<p role="alert">{error}</p>{/if}
@@ -115,7 +116,7 @@
   .transfer-buttons { margin:var(--space-2) 0; }
   .buttons { justify-content:flex-end;margin-top:var(--space-5); } .buttons button { height:var(--control-height-dialog); }
   label { display:flex;flex-direction:column;gap:var(--space-1);margin:var(--space-2) 0;color:var(--text-2); }
-  label.row { flex-direction:row; } .file { max-width:100%;font-size:var(--size-small); } .file input { height:auto;width:100%;max-width:250px;padding:var(--space-1);font-size:var(--size-small); }
+  label.row { flex-direction:row; }
   ul { padding-left:var(--space-5); } li { margin:var(--space-2) 0;overflow-wrap:anywhere; } p { overflow-wrap:anywhere; }
   .checks { list-style:none;padding:0; } .technical { color:var(--text-2);font-size:var(--size-small); }
   .warning { color:var(--warn); } .failure,[role='alert'] { color:var(--error); } details { max-height:180px;overflow:auto; } summary { cursor:pointer; }
