@@ -75,12 +75,11 @@ by up to its replay age, and that is flagged on the On-air strip (Caleb, D-015).
 single failure while the standby is exact; the plan says precisely when that is (§2.13.3a).
 
 Build order is IDEA §11's milestones plus **M4.5 Data sources** (D-008), in the order Caleb set for first air on macOS
-(D-031, replacing D-018's order), as amended by D-060 and D-062: **M0 → M1 → M2 → M4 → M5 A0 (contract freeze) →
+(D-031, replacing D-018's order), as amended by D-060, D-062 and D-067: **M0 → M1 → M2 → M4 → M5 A0 (contract freeze) →
 M4.5-S1 Show variables → rest of M5 → M6-Mac (first air)**, then **M3 Web outputs → M3-R Tablet remote page →
-M4.5-S2…S4 Data sources (the rest of M4.5) → M6
-Windows/Linux**. **Proposed, pending Caleb (D-066 (4)):** a new milestone, **M4.6 Data integration, rosters and
-replication**, after M4.5-S4 and either before M6 Windows/Linux (**"M4.6 first"**, this plan's proposal) or after it
-(**"M6 first"**); until Caleb picks, the approved chain above stands and M4.6 is not scheduled (§7 "Order").
+M4.5-S2 → S3 → S4 Data sources (the rest of M4.5) → M4.6 Data integration, rosters and replication → M6
+Windows/Linux**. M4.6 is the milestone D-066 (4) added; Caleb placed it after M4.5-S4 and before M6 Windows/Linux
+(D-067, "M4.6 first"; §7 "Order").
 The first show therefore has NDI output, Playout and Edit mode and Show variables with linked fields
 (score, period and a game clock that live in the engine, not in the on-air graphic), but no web outputs and no
 scoreboard feed. Its game clock is a linked Show clock variable or is run from the operator screen or the API
@@ -591,7 +590,7 @@ would speak if one is ever built (deferred, D-066 (2)). Engineering positions th
   (production rail 4).
 
 **Data integration, rosters and replication (milestone M4.6; D-066 (4); ingest after M4.5-S3, completion after S4;
-placement against M6 Windows/Linux proposed, pending Caleb).** Entity data (teams → players by
+before M6 Windows/Linux, D-067).** Entity data (teams → players by
 jersey) from any stats source, context-keyed link paths, Take-ID replication and slot-instance graphics. It reuses
 S3's file reading, timers, states and parser crates rather than adding a second ingest path; §7 "M4.6" says what it adds.
 
@@ -1738,22 +1737,17 @@ Every design choice in a milestone lands with its ADR in the same PR (org ADR ru
 approval; build-tier routing follows `model-routing` (flash-next lane first, frontier review). The clock, NDI conversion
 and recovery code deserve frontier attention because they are timing- and on-air-critical.
 
-**Order (D-031, amended by D-060, D-062 and D-066).** The sections below are in build order: **M0 → M1 → M2 → M4 → M5 A0
-(contract freeze) → M4.5-S1 → the rest of M5 → M6-Mac (first air)**, then **M3 → M3-R (tablet remote page, D-062) →
-M4.5-S2…S4 (the rest of M4.5) → M6 Windows/Linux**, unless Caleb re-orders S2–S4. M5 and M6-Mac slip by the length of
-M4.5-S1 (D-060); nothing before M3 moves for M3-R, and S2–S4 slip by its length (D-062).
+**Order (D-031, amended by D-060, D-062, D-066 and D-067).** The sections below are in build order: **M0 → M1 → M2 → M4 →
+M5 A0 (contract freeze) → M4.5-S1 → the rest of M5 → M6-Mac (first air)**, then **M3 → M3-R (tablet remote page, D-062)
+→ M4.5-S2 → S3 → S4 (the rest of M4.5) → M4.6 → M6 Windows/Linux**, unless Caleb re-orders S2–S4. M5 and M6-Mac
+slip by the length of M4.5-S1 (D-060); nothing before M3 moves for M3-R, and S2–S4 slip by its length (D-062).
 **D-066 (2026-12-14)** adds a milestone, **M4.6 Data integration, rosters and replication**. Its prerequisites are
 split: its **ingest** work (tasks 1–3: ADRs, entities in the store, mapping profiles) needs only M4.5-S3's pollers, but
 its **completion** needs M4.5-S4, because task 4 and its Done-when extend S4's resolved-values view and pre-air check.
-So it starts no earlier than S3 and closes no earlier than S4. Its place is **proposed, pending Caleb**, and not part
-of the approved order until he answers:
-- **"M4.6 first"** (this plan's proposal): **… → M4.5-S2 → S3 → S4 → M4.6 → M6 Windows/Linux**; M4.5 closes as one
-  unit with its OES soak, and M6 Windows/Linux would then slip by M4.6's length.
-- **"M6 first":** **… → M4.5-S2 → S3 → S4 → M6 Windows/Linux → M4.6**; nothing already approved moves, and M4.6's
-  own Done-when must then cover Windows and Linux, since M6 would not re-run it.
-
-Until Caleb picks one, the approved chain above stands unchanged (no M4.6 build card is created), and the for/against
-is in §7 "M4.6", "Order against M6 Windows/Linux". Milestone names and
+So it starts no earlier than S3 and closes no earlier than S4. **D-067 (2026-12-14)** settles its place:
+**… → M4.5-S2 → S3 → S4 → M4.6 → M6 Windows/Linux** ("M4.6 first", chosen over the "M6 first" alternative D-066 had
+also offered). M4.5 closes as one unit with its OES soak, M6 Windows/Linux slips by M4.6's length, and M6 Windows/Linux
+re-runs M4.6's additions (§7 "M4.6", "Order against M6 Windows/Linux"). Milestone names and
 tags keep their numbers (`m3`, `m4.5`, `m5`); only the order changed. M4.5-S1 is tagged **`m4.5-s1`** when its PR
 merges and its Done-when holds; S2 and S3 take `m4.5-s2` / `m4.5-s3` if they merge on their own, and `m4.5` marks the
 end of S4 (all of M4.5). M5 is tagged `m5` once, at its end; A0 gets no tag. M3-R is tagged **`m3-r`** when its PR
@@ -2459,7 +2453,7 @@ from the list once the publisher sends it `ok` again. Tag `m4.5`
 Size: about 2 build cards (UI, capture CLI + soak) plus a review card, plus one build card for switching and fallback
 (M) and one for the resolved view and pre-air check (S), each with a review card.
 
-### M4.6: Data integration, rosters and replication (D-066 (4); after M4.5, order against M6 Windows/Linux open)
+### M4.6: Data integration, rosters and replication (D-066 (4); after M4.5, before M6 Windows/Linux, D-067)
 Caleb (D-066): noPlayout ingests from **any** data source: StatCrew XML (in use today), Sidearm, Excel, CSV and others.
 M4.5 makes a value from a source into a **scalar variable** (`Stats.Home score`); a graphic about *a player* needs a
 **record** (name, number, position, stats) picked by context (which jersey, which team). M4.6 adds that layer, the
@@ -2479,7 +2473,7 @@ OES stays scalar-only; the network feed (S3) can carry entities later if a publi
 **Prerequisites (split).** Ingest, tasks 1–3 (ADRs, entities in the store, mapping profiles), needs only M4.5-S3's
 `Poller` framework and parsers; tasks 5–7 build on task 2's entities. Task 4 and the Done-when need M4.5-S4 as well:
 task 4's link paths must show in S4's resolved-values view and pre-air check, and the Done-when checks both. M4.6
-therefore cannot close before S4 does, whatever its order against M6 Windows/Linux.
+therefore cannot close before S4 does.
 
 Tasks:
 1. **ADRs (first card):** the entity model (team → roster of players keyed by provider id, with jersey as the
@@ -2527,17 +2521,16 @@ Size (Franky's estimate): **L, about 9 build cards plus reviews**: ADRs 1, entit
 mockups). Roughly the size of M4.5-S2…S4 together. Usopp's mockup round and Robin's feed confirmation run in
 parallel with M4.5, so neither gates M4.6's first card.
 
-**Order against M6 Windows/Linux (open, for Caleb: "M4.6 first" or "M6 first").** This plan **proposes** M4.6
-**before** M6 Windows/Linux; nothing is scheduled until Caleb picks. For: the M2 mini
+**Order against M6 Windows/Linux (settled, D-067: "M4.6 first").** M4.6 comes **before** M6 Windows/Linux; Caleb
+chose this over the "M6 first" alternative D-066 had offered. Why: the M2 mini
 on macOS is the only air machine (M6-Mac); M4.6 is what shows use next (rosters and player graphics from StatCrew today),
 and M6 Windows/Linux can then test everything once, rosters and data desk included, instead of re-running its checks
-after M4.6. Against: M6 Windows/Linux is the gate for any Windows or Linux deployment (D-019), and every milestone
-added before it makes that platform pass larger. If a Windows or Linux machine is meant to air a show before M4.6 would
-finish, M6 Windows/Linux should go first.
+after M4.6. The cost: M6 Windows/Linux is the gate for any Windows or Linux deployment (D-019), and that platform pass
+is larger and later by M4.6's length.
 
-### M6 Windows/Linux: the rest of M6 (after M3, M3-R, M4.5, and M4.6 if "M4.6 first"; D-018, D-019, D-031, D-062, D-066)
-Rev 4's M6, for every platform, once web outputs (M3), the tablet remote page (M3-R) and data sources (M4.5) exist; if
-Caleb picks "M4.6 first", its rosters, replication and data desk are re-run here like M3's and M4.5's additions.
+### M6 Windows/Linux: the rest of M6 (after M3, M3-R, M4.5 and M4.6; D-018, D-019, D-031, D-062, D-066, D-067)
+Rev 4's M6, for every platform, once web outputs (M3), the tablet remote page (M3-R), data sources (M4.5) and data
+integration (M4.6, D-067) exist; M4.6's rosters, replication and data desk are re-run here like M3's and M4.5's additions.
 Everything M6-Mac proved on the M2 mini stays proven; this milestone adds the Windows 11, Linux and macOS x86_64 halves
 and re-runs on macOS what M3, M3-R and M4.5 added (M3-R's Done-when rows 2–5 on each engine). It must pass before any
 Windows or Linux deployment (D-019). Tag `m6`.

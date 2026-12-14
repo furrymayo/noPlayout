@@ -23,8 +23,8 @@ scoreboard source layer with clockBurn in its own public repo (ADR 0182, S2 task
 S3; per-variable source switching with fallback and a "what will this item show" view with a pre-air check in S4;
 Show-variable groups for the M3-R layout (ADR 0183). New milestone **M4.6 Data integration, rosters and replication**
 (StatCrew XML, Sidearm, Excel, CSV; rosters, Take-ID replication, lineups, data desk); ingest needs S3, completion needs
-S4. Its place is **proposed, pending Caleb**: "M4.6 first" (… → M4.5-S2 → S3 → S4 → **M4.6** → M6 Windows/Linux, the
-plan's proposal) or "M6 first" (… → S4 → M6 Windows/Linux → **M4.6**). Until he picks, the approved order is unchanged.
+S4. Its place is settled (D-067, "M4.6 first", chosen over "M6 first"): … → M4.5-S2 → S3 → S4 → **M4.6** → M6
+Windows/Linux.
 S2's M0-vector negative case: 19 checksum-valid, 14 accepted; parser counters 2,141 bad checksum / 5 unknown / 14 ok.
 
 ## M4 (in progress)
