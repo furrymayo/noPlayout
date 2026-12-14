@@ -343,7 +343,8 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
                 noplayout_core::editor::preview::PreviewConfig::new(
                     children::default_exe(Kind::Renderer),
                     data.join("cef-cache").join("editor"),
-                ),
+                )
+                .with_port(bound.port()),
                 Box::new(noplayout_core::editor::preview::SysinfoMeter::default()),
                 Arc::new(noplayout_core::editor::preview::OsPriority),
                 health.clone(),

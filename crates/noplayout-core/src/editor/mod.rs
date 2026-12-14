@@ -6,6 +6,7 @@ pub mod preview;
 pub mod references;
 pub mod runtime;
 pub mod save;
+pub mod session;
 mod store;
 #[cfg(test)]
 pub(crate) mod testing;

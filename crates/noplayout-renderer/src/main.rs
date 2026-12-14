@@ -646,10 +646,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     // `main` and before anything of the program renderer (ring, begin-frame thread, standby,
     // paint probe) is set up. `editor::run` never returns into the program path below.
     let (channel, slot, cache_dir) = match parse_options(args)? {
-        Options::Editor { cache_dir: _ } => {
-            // The cache dir is the editor browser's (next slice); this slice opens no browser.
+        Options::Editor { cache_dir } => {
+            // The cache dir is the editor browser's own CEF cache (ADR 0156 §3), never a
+            // channel's; `editor::run` opens the browser on `OpenEditor` and never returns here.
             let (cef_version, chromium_version) = split_cef_version(cef_host::CEF_VERSION_FULL);
-            return editor::run(cef_version, chromium_version);
+            return editor::run(cache_dir, cef_version, chromium_version);
         }
         Options::Channel {
             channel,

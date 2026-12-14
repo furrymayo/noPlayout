@@ -182,6 +182,7 @@ fn base_router(state: Arc<ApiState>) -> Router {
         .route("/out/{channel}/preview", get(preview_page))
         .route("/builtin/test-pattern/{*asset}", get(test_pattern_asset))
         .route("/ws/host/{channel}", get(host_ws))
+        .route("/ws/editor/{session}", get(editor_ws))
         .route("/ws/monitor/{channel}/{source}", get(monitor_ws))
         .route("/api/v1/outputs/ndi/check", post(ndi_check))
         .route("/api/v1/outputs/test-pattern", post(test_pattern))
@@ -454,6 +455,28 @@ async fn host_ws(
     Ok(ws
         .max_message_size(noplayout_proto::MAX_FRAME)
         .on_upgrade(move |socket| bus.serve_socket(channel, peer, socket)))
+}
+
+/// `/ws/editor/{session}` (ADR 0145 §11, ADR 0156 §11): the private editor page's socket, one
+/// session per preview lease. 404 without a preview supervisor or for a session that is not
+/// open; the registration itself (role, loopback, lease inc/token) is checked by the session.
+async fn editor_ws(
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(session): axum::extract::Path<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ws: axum::extract::ws::WebSocketUpgrade,
+) -> Result<axum::response::Response, StatusCode> {
+    let bus = state
+        .preview
+        .as_ref()
+        .map(|p| p.sessions().clone())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if !bus.exists(&session) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(ws
+        .max_message_size(noplayout_proto::MAX_FRAME)
+        .on_upgrade(move |socket| bus.serve_socket(session, peer, socket)))
 }
 
 async fn host_asset(

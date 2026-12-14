@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostRuntime, type RuntimeAdapters } from '../runtime';
 import type { Action, HostUp, Snapshot, Timestamp } from '../protocol';
 import { createDesignedRuntime } from '../../designed/runtime';
-import { createCheckpointProbe, PROBE_BUMP, type CheckpointProbe, type ProbeKey } from '../../../fixtures/designed/checkpoint-probe/probe';
+import { createCheckpointProbe, PROBE_BUMP, type CheckpointProbe, type ProbeKey } from '../../../fixtures/designed/checkpoint-probe/probe.mjs';
+import probeDocument from '../../../fixtures/designed/checkpoint-probe/document.json';
+import type { Document } from '../../shared/designed';
 
 const hash = 'c'.repeat(64);
 const ts = (ms: number): Timestamp => ({ utcUs: 1_000_000 + ms * 1000, mono: { run: 'run', us: ms * 1000 } });
@@ -24,7 +26,7 @@ function page(options: { rejectRestores?: number } = {}) {
   const probes: CheckpointProbe[] = [];
   const create = vi.fn<RuntimeAdapters['create']>(async () => {
     const mount = document.createElement('div'); document.body.appendChild(mount);
-    const probe = createCheckpointProbe(createDesignedRuntime, { documentHash: hash, mount });
+    const probe = createCheckpointProbe(createDesignedRuntime, { documentHash: hash, mount }, probeDocument as unknown as Document);
     // The failing-restore hook arms only the FIRST graphic this page creates: the engine's resend loads a new one.
     if (options.rejectRestores && probes.length === 0) probe.hooks.rejectNextRestore(options.rejectRestores);
     probes.push(probe);
@@ -89,6 +91,18 @@ describe('checkpoint-probe: overlapping pair resolving out of order during a che
     fresh.host.receive({ type: 'Checkpoint', instanceId: 'probe', generation: 1 }); await flush();
     expect(results(fresh.sent).at(-1)?.frontierSeq).toBe(4);
     expect(state(results(fresh.sent).at(-1)!).data).toEqual({ a: 1, b: 1, c: 1 });
+  });
+
+  it('test-only rejection marker survives a cut without changing the document data contract', async () => {
+    const live = page();
+    live.host.receive({ type: 'TimeSync', serverNow: ts(0) });
+    live.host.receive(load(1)); await flush();
+    live.host.receive({ ...bump(2, 'a'), params: { id: 'probe_arm_reject', payload: {} } }); await flush();
+    live.host.receive({ type: 'Checkpoint', instanceId: 'probe', generation: 1 }); await flush();
+    const cut = results(live.sent).at(-1)!;
+    expect(cut).toBeDefined();
+    expect(state(cut).data).toEqual({ a: 0, b: 0, c: 0 });
+    expect(cut.state).toHaveProperty('probeReject', true);
   });
 
   it('variant: C dispatched while A is still held → no cut until A, B and C all resolved, frontier n+2, empty tail', async () => {

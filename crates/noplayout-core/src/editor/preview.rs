@@ -4,19 +4,28 @@
 //! no program ring, standby slot, timing state or recovery thresholds are touched, and nothing
 //! here is on the frame path.
 //!
-//! This slice is the lifecycle and the guard. Load/seek/play/capture and the frame relay need
-//! the renderer's editor role (ADR 0145 §1, §8–§10); until that exists the renderer refuses the
-//! role at start, so a lease ends `failed` with the UI's plain wording, never a fake frame.
+//! Browser/relay checkpoint: after Hello and priority lowering the supervisor sends OpenEditor
+//! for the lease's private page at full raster. Its own monitor socket receives 960×540 q80
+//! JPEGs. No viewers means cap 0; a viewer means cap 10. The existing 1 Hz tree guard and
+//! self-only teardown remain in force.
+//!
+//! TODO(M5-E): validated transient draft loads, a running phase, causal frame identity and
+//! command/capture consumers are not wired yet; see STATUS.md and ADR 0156 §12. Do not expose
+//! the raw frame/identity watches as a finished transport by stamping a cached JPEG with a
+//! newer observation. The HTTP command/frame routes and Save thumbnailer remain withheld.
 use crate::children::{self, ChildHandle, Kind, Launch};
+use crate::designed::Raster;
 use crate::designed::api::{
     EditorFailure, EditorHealth, Issue, PreviewSourceKind, PreviewStart, PreviewStatus,
 };
+use crate::editor::session::SessionBus;
 use crate::health::{ChildHealth, HealthState};
+use noplayout_proto::{Down, EditorConfig, Event, MonitorConfig};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 /// UI.md / ADR 0145 §12 wording. Resource refusals go to Usopp for review (`wording_needed`).
 pub mod wording {
@@ -34,8 +43,16 @@ pub const STOP_MIB: u64 = 768;
 pub const COMBINED_MIB: u64 = 6144;
 /// ADR 0145 §2: a visible view renews every 2 s; the lease expires after 6 s.
 pub const LEASE_TTL: Duration = Duration::from_secs(6);
-/// ADR 0145 §4: the editing/scrub cap. Reported in health; enforced in the editor role.
+/// ADR 0145 §4: the editing/scrub cap and the segment-playback cap, sent as `EditorCap`.
 pub const CAP_FPS: u32 = 10;
+pub const PLAYBACK_CAP_FPS: u32 = 30;
+/// franky round 5 Q3 (a): the canvas relay's JPEG size and quality; every paint is relayed.
+pub const RELAY_MONITOR: MonitorConfig = MonitorConfig {
+    width: 960,
+    height: 540,
+    quality: 80,
+    every_n: 1,
+};
 /// Consecutive 1 Hz samples over [`STOP_MIB`] that stop the tree (ADR 0145 §6).
 const OVER_STOP_SAMPLES: u32 = 2;
 
@@ -51,6 +68,9 @@ pub struct PreviewConfig {
     pub hello_timeout: Duration,
     /// The 1 Hz tick (tests shorten it).
     pub tick: Duration,
+    /// The engine's private loopback origin, where the editor page lives
+    /// (`http://127.0.0.1:{port}/host/editor.html?session=<leaseId>`).
+    pub port: u16,
 }
 
 impl PreviewConfig {
@@ -64,7 +84,13 @@ impl PreviewConfig {
             lease_ttl: LEASE_TTL,
             hello_timeout: Kind::Renderer.hello_timeout(),
             tick: Duration::from_secs(1),
+            port: 0,
         }
+    }
+
+    pub fn with_port(mut self, port: u16) -> Self {
+        self.port = port;
+        self
     }
 }
 
@@ -182,6 +208,8 @@ impl Priority for OsPriority {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PreviewError {
+    /// Input must pass the frozen raster schema before any CEF process is created.
+    Invalid,
     /// Another lease is active (ADR 0145 §2): the second view may edit and save, not preview.
     LeaseHeld,
     /// No such lease, or it ended (stopped, expired, or superseded).
@@ -218,10 +246,33 @@ pub struct EditorPreviewHealth {
     pub last_failure: Option<EditorFailure>,
 }
 
+/// The loaded draft and the page's last observed playback state: what makes a lease `running`
+/// and what every relayed frame is stamped with (ADR 0145 §8). Set by Load (the D4.2 slice).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Live {
+    pub draft_hash: String,
+    pub segment_id: Option<String>,
+    pub time_ms: f64,
+    pub paused: bool,
+    pub looping: bool,
+}
+
 enum Phase {
     Starting,
     Failed(Vec<Issue>),
     Stopped,
+}
+
+impl Phase {
+    /// The tree is wanted: starting (and, once Load exists, running).
+    fn is_live(&self) -> bool {
+        matches!(self, Phase::Starting)
+    }
+
+    /// The loaded draft, once a lease can be `running` (the D4.2 slice); none yet.
+    fn live(&self) -> Option<&Live> {
+        None
+    }
 }
 
 struct Lease {
@@ -230,8 +281,43 @@ struct Lease {
     document_revision: u64,
     request_id: String,
     edit_sequence: u64,
+    raster: Raster,
     renewed_at: Instant,
     phase: Phase,
+    /// The page identity sent in `OpenEditor` (the session checks registrations against it).
+    page_inc: u64,
+    page_token: String,
+}
+
+/// The identity stamped on every relayed frame (ADR 0145 §8), published for the frame route
+/// while the lease is `running`; `None` otherwise, so no frame goes out without one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrameIdentity {
+    pub source_kind: PreviewSourceKind,
+    pub lease_id: String,
+    pub document_revision: u64,
+    pub request_id: String,
+    pub edit_sequence: u64,
+    pub draft_hash: String,
+    pub raster: Raster,
+    pub segment_id: String,
+    pub time_ms: f64,
+}
+
+/// What a frame-route client follows: the lease's newest relayed picture and its identity.
+/// Dropping it releases the viewer (the cap goes to 0 with the last one, ADR 0145 §4).
+pub struct Frames {
+    pub latest: watch::Receiver<Option<Arc<crate::monitor::Latest>>>,
+    pub identity: watch::Receiver<Option<FrameIdentity>>,
+    _viewer: ViewerGuard,
+}
+
+struct ViewerGuard(watch::Sender<usize>);
+
+impl Drop for ViewerGuard {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n = n.saturating_sub(1));
+    }
 }
 
 enum Msg {
@@ -249,6 +335,10 @@ enum Msg {
 pub struct PreviewHandle {
     tx: mpsc::Sender<Msg>,
     status: broadcast::Sender<PreviewStatus>,
+    sessions: SessionBus,
+    hub: crate::monitor::Hub,
+    identity: watch::Sender<Option<FrameIdentity>>,
+    viewers: watch::Sender<usize>,
 }
 
 impl std::fmt::Debug for PreviewHandle {
@@ -266,6 +356,12 @@ impl PreviewHandle {
     ) -> Self {
         let (tx, rx) = mpsc::channel(32);
         let (status, _) = broadcast::channel(64);
+        let sessions = SessionBus::default();
+        // The editor's own relay (ADR 0145 §8): the same newest-cell + credit pattern as the
+        // channels' monitor, keyed by lease id, never a channel's program/preview cells.
+        let hub = crate::monitor::Hub::new();
+        let (identity, _) = watch::channel(None);
+        let (viewers, viewers_rx) = watch::channel(0usize);
         let actor = Actor {
             config,
             meter: Some(meter),
@@ -273,6 +369,7 @@ impl PreviewHandle {
             health,
             lease: None,
             tree: None,
+            events: None,
             launching: None,
             priority_label: None,
             cef_version: None,
@@ -280,11 +377,43 @@ impl PreviewHandle {
             over_stop: 0,
             last_failure: None,
             status: status.clone(),
+            sessions: sessions.clone(),
+            next_page_inc: 1,
+            hub: hub.clone(),
+            identity: identity.clone(),
+            viewers: viewers_rx,
+            cap_sent: None,
         };
         // Health shows `idle` from the moment the supervisor exists.
         actor.publish_health();
         tokio::spawn(actor.run(rx));
-        Self { tx, status }
+        Self {
+            tx,
+            status,
+            sessions,
+            hub,
+            identity,
+            viewers,
+        }
+    }
+
+    /// The editor page sessions (`/ws/editor/{session}`), one per lease, named by lease id.
+    pub fn sessions(&self) -> &SessionBus {
+        &self.sessions
+    }
+
+    /// Follow a lease's relayed pictures (the frame route). `None` for a lease that is not
+    /// open. Counts as a viewer until dropped.
+    pub fn frames(&self, lease_id: &str) -> Option<Frames> {
+        let latest = self
+            .hub
+            .subscribe(lease_id, noplayout_proto::MonitorSource::Preview)?;
+        self.viewers.send_modify(|n| *n += 1);
+        Some(Frames {
+            latest,
+            identity: self.identity.subscribe(),
+            _viewer: ViewerGuard(self.viewers.clone()),
+        })
     }
 
     /// Lifecycle frames for `/ws/events` (`editorPreview`).
@@ -344,6 +473,18 @@ struct Actor {
     over_stop: u32,
     last_failure: Option<EditorFailure>,
     status: broadcast::Sender<PreviewStatus>,
+    sessions: SessionBus,
+    /// Monotonic across leases of this supervisor, so a page from an older lease is `superseded`.
+    next_page_inc: u64,
+    /// The tree's events (`EditorLoaded`, `EditorTerminated`, …), taken from the handle.
+    events: Option<mpsc::UnboundedReceiver<Event>>,
+    /// The editor's relay, keyed by lease id (ADR 0145 §8).
+    hub: crate::monitor::Hub,
+    identity: watch::Sender<Option<FrameIdentity>>,
+    /// Frame-route viewers of the current lease; the cap follows it (ADR 0145 §4).
+    viewers: watch::Receiver<usize>,
+    /// The last `EditorCap` sent to the tree; `None` before `OpenEditor`.
+    cap_sent: Option<u8>,
 }
 
 impl Actor {
@@ -384,6 +525,23 @@ impl Actor {
                 } => {
                     self.on_exit().await;
                 }
+                event = async {
+                    match &mut self.events {
+                        Some(rx) => rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => match event {
+                    Some(event) => self.on_event(event).await,
+                    None => self.events = None,
+                },
+                changed = self.viewers.changed() => {
+                    if changed.is_err() {
+                        // The handle is gone: no more viewers will come; the actor ends with
+                        // the next message or the sender's drop above.
+                        self.viewers.mark_unchanged();
+                    }
+                    self.send_cap().await;
+                }
                 _ = tick.tick() => {
                     self.on_tick().await;
                 }
@@ -397,7 +555,7 @@ impl Actor {
                 .last_sample
                 .map(|s| s.tree_mib * 1024 * 1024)
                 .unwrap_or(0),
-            cap_fps: CAP_FPS,
+            cap_fps: self.cap_sent.map_or(CAP_FPS, u32::from),
             cef_version: self.cef_version.clone().unwrap_or_default(),
             gpu: None,
             priority: self
@@ -457,6 +615,61 @@ impl Actor {
         }
     }
 
+    /// Publish the frame identity the relay stamps on pictures: the lease's while it is
+    /// `running`, `None` otherwise (no picture without a draft to attribute it to).
+    fn publish_identity(&self) {
+        let identity = self.lease.as_ref().and_then(|l| {
+            l.phase.live().map(|live| FrameIdentity {
+                source_kind: l.source_kind,
+                lease_id: l.id.clone(),
+                document_revision: l.document_revision,
+                request_id: l.request_id.clone(),
+                edit_sequence: l.edit_sequence,
+                draft_hash: live.draft_hash.clone(),
+                raster: l.raster.clone(),
+                segment_id: live.segment_id.clone().unwrap_or_else(|| "in".into()),
+                time_ms: live.time_ms,
+            })
+        });
+        self.identity.send_if_modified(|current| {
+            if *current == identity {
+                false
+            } else {
+                *current = identity;
+                true
+            }
+        });
+    }
+
+    /// The cap the tree should run at now (ADR 0145 §4): 0 with no frame-route viewer (Edit
+    /// hidden: nothing painted or relayed), 30 while a segment plays, else 10.
+    fn wanted_cap(&self) -> u8 {
+        if *self.viewers.borrow() == 0 {
+            return 0;
+        }
+        match self.lease.as_ref().and_then(|l| l.phase.live()) {
+            Some(live) if !live.paused => PLAYBACK_CAP_FPS as u8,
+            _ => CAP_FPS as u8,
+        }
+    }
+
+    /// Send `EditorCap` when the wanted cap differs from the last one sent (after `OpenEditor`).
+    async fn send_cap(&mut self) {
+        let Some(sent) = self.cap_sent else { return };
+        let fps = self.wanted_cap();
+        if fps == sent {
+            return;
+        }
+        if let Some(tree) = &self.tree {
+            if let Err(e) = tree.send(Down::EditorCap { fps }).await {
+                tracing::debug!("editor cap not sent: {e}");
+                return;
+            }
+            self.cap_sent = Some(fps);
+            self.publish_health();
+        }
+    }
+
     fn admission(&self) -> bool {
         self.last_sample
             .is_none_or(|s| s.combined_mib <= self.config.combined_mib)
@@ -490,12 +703,31 @@ impl Actor {
     /// Whether `lease` still owns the preview: active (starting/running) and renewed in time.
     fn lease_active(&self, now: Instant) -> bool {
         self.lease.as_ref().is_some_and(|l| {
-            matches!(l.phase, Phase::Starting)
-                && now.duration_since(l.renewed_at) <= self.config.lease_ttl
+            l.phase.is_live() && now.duration_since(l.renewed_at) <= self.config.lease_ttl
         })
     }
 
     fn start(&mut self, start: PreviewStart) -> Result<PreviewStatus, PreviewError> {
+        // Serde checks shape, not the schema's raster bounds. Enforce the frozen rule at this
+        // allocation boundary before a user-supplied raster can reach CEF.
+        let raster = match &start {
+            PreviewStart::Designed { raster, .. } | PreviewStart::Coded { raster, .. } => raster,
+        };
+        static RASTER: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+        let schema = RASTER.get_or_init(|| {
+            let document: serde_json::Value =
+                serde_json::from_str(crate::designed::SCHEMA).expect("frozen document schema");
+            jsonschema::validator_for(
+                &serde_json::json!({"$ref":"#/$defs/raster", "$defs":document["$defs"]}),
+            )
+            .expect("frozen raster schema")
+        });
+        if !schema.is_valid(&serde_json::to_value(raster).expect("raster serializes"))
+            || u64::from(raster.width) * u64::from(raster.height)
+                > crate::designed::MAX_RASTER_PIXELS
+        {
+            return Err(PreviewError::Invalid);
+        }
         let now = Instant::now();
         if self.lease_active(now) {
             return Err(PreviewError::LeaseHeld);
@@ -503,55 +735,84 @@ impl Actor {
         // A previous lease (failed/stopped/expired) gives way; its tree is already gone or
         // is torn down with it.
         self.abort_launch();
+        self.events = None;
+        self.cap_sent = None;
         if let Some(tree) = self.tree.take() {
             tokio::spawn(async move {
                 let _ = tree.shutdown().await;
             });
         }
-        let (source_kind, document_revision, request_id, edit_sequence) = match &start {
+        if let Some(old) = &self.lease {
+            self.hub.remove_channel(&old.id);
+            self.sessions.close(&old.id);
+        }
+        let (source_kind, document_revision, request_id, edit_sequence, raster) = match &start {
             PreviewStart::Designed {
                 document_revision,
                 request_id,
                 edit_sequence,
+                raster,
                 ..
             } => (
                 PreviewSourceKind::Designed,
                 *document_revision,
                 request_id.clone(),
                 *edit_sequence,
+                raster.clone(),
             ),
             PreviewStart::Coded {
                 document_revision,
                 request_id,
                 edit_sequence,
+                raster,
                 ..
             } => (
                 PreviewSourceKind::Coded,
                 *document_revision,
                 request_id.clone(),
                 *edit_sequence,
+                raster.clone(),
             ),
         };
+        // The editor page's registration identity (ADR 0156 §11): injected into the page by
+        // the renderer after load, checked by the session exactly as the program page's.
+        let page_inc = self.next_page_inc;
+        self.next_page_inc += 1;
+        let page_token = crate::new_token();
+        let id = crate::new_token();
+        self.sessions.open(&id, page_inc, page_token.clone());
         self.lease = Some(Lease {
-            id: crate::new_token(),
+            id: id.clone(),
             source_kind,
             document_revision,
             request_id,
             edit_sequence,
+            raster,
             renewed_at: now,
             phase: Phase::Starting,
+            page_inc,
+            page_token,
         });
         self.last_failure = None;
         self.over_stop = 0;
         self.last_sample = None;
         self.priority_label = None;
         self.cef_version = None;
-        self.spawn_launch();
+        self.publish_identity();
+        // The tree's own monitor socket (ADR 0145 §8): its frames are this lease's pictures.
+        match self.hub.listen(&id) {
+            Ok(tap) => self.spawn_launch(tap),
+            Err(e) => self.fail(
+                "rendererStart",
+                wording::DID_NOT_START,
+                Some(format!("editor monitor socket: {e}")),
+            ),
+        }
         self.announce();
         Ok(self.status(self.lease.as_ref().expect("just set")))
     }
 
-    fn spawn_launch(&mut self) {
+    fn spawn_launch(&mut self, tap: crate::monitor::Tap) {
         let spec = Launch {
             kind: Kind::Renderer,
             exe: self.config.renderer_exe.clone(),
@@ -563,7 +824,7 @@ impl Actor {
             ],
             output_format: None,
             env_remove: Vec::new(),
-            monitor: None,
+            monitor: Some(tap),
         };
         // The editor's own health slot (ADR 0145 §12): never a channel's renderer row.
         let slot = Arc::new(RwLock::new(ChildHealth::starting()));
@@ -603,7 +864,9 @@ impl Actor {
                 technical,
                 schema_path: None,
             }]);
+            self.sessions.close(&lease.id);
         }
+        self.publish_identity();
     }
 
     async fn on_launched(&mut self, result: LaunchResult) {
@@ -630,8 +893,10 @@ impl Actor {
                 );
             }
             Ok(tree) => {
+                let mut token = None;
                 if let noplayout_proto::Hello::Renderer(r) = &tree.hello {
                     self.cef_version = Some(r.cef_version.clone());
+                    token = Some(r.token.clone());
                 }
                 match tree
                     .pid
@@ -640,7 +905,33 @@ impl Actor {
                 {
                     Ok(label) => {
                         self.priority_label = Some(label);
-                        self.tree = Some(tree);
+                        // Only this tree's frames count for the lease (the relay's source
+                        // check); then the browser opens on the lease's private page.
+                        self.hub.set_preview_source(&lease.id, token);
+                        self.events = tree.take_events();
+                        let cap = self.wanted_cap();
+                        let open = Down::OpenEditor(EditorConfig {
+                            url: format!(
+                                "http://127.0.0.1:{}/host/editor.html?session={}",
+                                self.config.port, lease.id
+                            ),
+                            width: lease.raster.width,
+                            height: lease.raster.height,
+                            page_inc: lease.page_inc,
+                            page_token: lease.page_token.clone(),
+                            cap_fps: cap,
+                            monitor: RELAY_MONITOR,
+                        });
+                        match tree.send(open).await {
+                            Ok(()) => {
+                                self.cap_sent = Some(cap);
+                                self.tree = Some(tree);
+                            }
+                            Err(e) => {
+                                let _ = tree.shutdown().await;
+                                self.fail("rendererStart", wording::DID_NOT_START, Some(e));
+                            }
+                        }
                     }
                     Err(e) => {
                         // ADR 0145 §5: fail closed, air continues.
@@ -653,13 +944,55 @@ impl Actor {
         self.announce();
     }
 
+    /// An event from the tree (ADR 0156 §10). Program-renderer events have no meaning here.
+    async fn on_event(&mut self, event: Event) {
+        match event {
+            Event::EditorLoaded { http_status } => {
+                if (200..400).contains(&http_status) {
+                    tracing::info!(http_status, "editor page loaded");
+                } else {
+                    self.teardown().await;
+                    self.fail(
+                        "pageLoad",
+                        wording::DID_NOT_START,
+                        Some(format!("editor page answered HTTP {http_status}")),
+                    );
+                    self.announce();
+                }
+            }
+            Event::EditorFailed { why } => {
+                self.teardown().await;
+                self.fail("editorBrowser", wording::DID_NOT_START, Some(why));
+                self.announce();
+            }
+            Event::EditorTerminated { status } => {
+                // The page's render process died: the whole tree goes (self-only teardown,
+                // ADR 0145 §12), the lease ends failed, air is untouched.
+                self.teardown().await;
+                self.fail("rendererExited", wording::CRASHED, Some(status));
+                self.announce();
+            }
+            Event::Console { error: true, text } => {
+                self.health.event(
+                    crate::health::EventTone::Warn,
+                    format!("editor page: {text}"),
+                );
+            }
+            Event::EditorCaptured { request, .. } | Event::EditorCaptureFailed { request, .. } => {
+                // Captures are asked for by a later slice (thumbnails, CaptureEditor); none is
+                // outstanding yet, so a result here is logged, never acted on.
+                tracing::debug!(request, "editor capture result with no request outstanding");
+            }
+            Event::EditorClosed | Event::Console { error: false, .. } => {}
+            other => tracing::debug!(?other, "editor tree event ignored"),
+        }
+    }
+
     async fn on_exit(&mut self) {
         self.tree = None;
-        if self
-            .lease
-            .as_ref()
-            .is_some_and(|l| matches!(l.phase, Phase::Starting))
-        {
+        self.events = None;
+        self.cap_sent = None;
+        if self.lease.as_ref().is_some_and(|l| l.phase.is_live()) {
             // ADR 0145 §12: a crash ends only this tree; drafts live in the store; no
             // auto-restart, the UI's Try again starts a new lease.
             self.fail("rendererExited", wording::CRASHED, None);
@@ -669,6 +1002,13 @@ impl Actor {
 
     async fn teardown(&mut self) {
         self.abort_launch();
+        self.events = None;
+        self.cap_sent = None;
+        if let Some(l) = &self.lease {
+            self.sessions.close(&l.id);
+            // The relay's cells go with the tree: a frame-route client sees the end.
+            self.hub.remove_channel(&l.id);
+        }
         if let Some(tree) = self.tree.take() {
             let _ = tree.shutdown().await;
         }
@@ -696,6 +1036,7 @@ impl Actor {
         if let Some(l) = &mut self.lease {
             l.phase = Phase::Stopped;
         }
+        self.publish_identity();
         self.announce();
         Ok(self.status(self.lease.as_ref().expect("checked")))
     }
@@ -712,7 +1053,7 @@ impl Actor {
         // Lease expiry (ADR 0145 §2): a UI that stopped renewing lost the preview; the tree
         // goes at once and the lease ends.
         if let Some(l) = &self.lease
-            && matches!(l.phase, Phase::Starting)
+            && l.phase.is_live()
             && now.duration_since(l.renewed_at) > self.config.lease_ttl
         {
             tracing::info!(lease = %l.id, "editor preview lease expired; tree closed");
@@ -720,6 +1061,7 @@ impl Actor {
             if let Some(l) = &mut self.lease {
                 l.phase = Phase::Stopped;
             }
+            self.publish_identity();
             self.announce();
             return;
         }

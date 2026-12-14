@@ -1,0 +1,415 @@
+//! Real isolated editor browser, not a program-channel surrogate (ADR 0145/0156).
+//! Build web and `cargo xtask bundle` first; run explicitly with `--ignored --test-threads=1`.
+//! Development-host functional evidence only; M2 co-load and NDI acceptance are separate.
+#![cfg(target_os = "macos")]
+use axum::{
+    Router,
+    extract::{ConnectInfo, Path as RoutePath, State, WebSocketUpgrade},
+    response::IntoResponse,
+    routing::get,
+};
+use noplayout_core::{
+    children::{self, Kind, Launch},
+    editor::{
+        preview::{OsPriority, Priority},
+        runtime::{RuntimeArtifact, hex_sha256},
+        session::{
+            SessionBus,
+            wire::{CommandKind, EditorCommand},
+        },
+    },
+    health::ChildHealth,
+    hostbus::wire::Method,
+    monitor::Hub,
+};
+use noplayout_proto::{Down, EditorConfig, Event, MonitorConfig, MonitorSource};
+use serde_json::{Value, json};
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    path::PathBuf,
+    sync::{Arc, RwLock},
+    time::Duration,
+};
+
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[derive(Clone)]
+struct Pages {
+    bus: SessionBus,
+    module: Arc<String>,
+    manifest: Value,
+}
+async fn socket(
+    State(p): State<Pages>,
+    RoutePath(session): RoutePath<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| p.bus.serve_socket(session, peer, socket))
+}
+async fn host(RoutePath(asset): RoutePath<String>) -> impl IntoResponse {
+    // Test-only static file inventory, not a production path API.
+    let media = if asset.ends_with(".js") {
+        "text/javascript"
+    } else {
+        "text/html"
+    };
+    if !matches!(asset.as_str(), "editor.html" | "editor.js") {
+        return (
+            axum::http::StatusCode::NOT_FOUND,
+            [("content-type", media)],
+            Vec::new(),
+        );
+    }
+    let bytes = std::fs::read(repo().join("web/dist/host").join(asset)).expect("build web first");
+    (axum::http::StatusCode::OK, [("content-type", media)], bytes)
+}
+
+struct Rig {
+    root: PathBuf,
+    bus: SessionBus,
+    tree: children::ChildHandle,
+    events: tokio::sync::mpsc::UnboundedReceiver<Event>,
+    frames: tokio::sync::watch::Receiver<Option<Arc<noplayout_core::monitor::Latest>>>,
+    server: tokio::task::JoinHandle<()>,
+    hub: Hub,
+}
+impl Rig {
+    async fn new() -> Self {
+        let root =
+            std::env::temp_dir().join(format!("np-editor-cef-{}", noplayout_core::new_token()));
+        std::fs::create_dir_all(&root).unwrap();
+        let runtime = RuntimeArtifact::embedded();
+        assert!(
+            runtime.is_playable(),
+            "build web before compiling this test"
+        );
+        // A derivative of the frozen document: just its Group + Rectangle and tracks, no
+        // media/system font dependency. The frozen fixture itself is never rewritten.
+        let mut doc: Value = serde_json::from_slice(include_bytes!(
+            "../../../fixtures/designed/contract-example/document.json"
+        ))
+        .unwrap();
+        doc["elements"].as_array_mut().unwrap().truncate(2);
+        doc["elements"][1]["bindings"] = json!({});
+        doc["fields"] = json!([]);
+        doc["assets"] = json!({});
+        doc["fonts"] = json!([]);
+        doc["actions"] = json!([]);
+        doc["updateTransitions"] = json!([]);
+        doc.as_object_mut().unwrap().remove("editor");
+        doc["segments"][1]["tracks"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(1);
+        let document: noplayout_core::designed::Document = serde_json::from_value(doc).unwrap();
+        document.validate().unwrap();
+        let bytes = serde_json::to_string(&document.for_runtime()).unwrap();
+        let hash = hex_sha256(bytes.as_bytes());
+        let bus = SessionBus::default();
+        bus.open("fixture-lease", 1, "fixture-page-token".into());
+        let p = Pages {
+            bus: bus.clone(),
+            module: Arc::new(runtime.graphic_module(&bytes, &hash)),
+            manifest: noplayout_core::editor::package::manifest(&document, 1, &hash),
+        };
+        let router = Router::new()
+            .route("/host/{asset}", get(host))
+            .route("/ws/editor/{session}", get(socket))
+            .route(
+                "/fixture/manifest.ograf.json",
+                get(|State(p): State<Pages>| async move { axum::Json(p.manifest) }),
+            )
+            .route(
+                "/fixture/graphic.mjs",
+                get(|State(p): State<Pages>| async move {
+                    ([("content-type", "text/javascript")], p.module.to_string())
+                }),
+            )
+            .with_state(p);
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+        let hub = Hub::new();
+        let tap = hub.listen("fixture-lease").unwrap();
+        let frames = hub
+            .subscribe("fixture-lease", MonitorSource::Preview)
+            .unwrap();
+        let renderer =
+            repo().join("target/debug/noplayout-renderer.app/Contents/MacOS/noplayout-renderer");
+        assert!(renderer.is_file(), "cargo xtask bundle first");
+        let tree = children::launch_within(
+            Launch {
+                kind: Kind::Renderer,
+                exe: renderer,
+                args: vec![
+                    "--role".into(),
+                    "editor".into(),
+                    "--cache-dir".into(),
+                    root.join("cache").into_os_string(),
+                ],
+                output_format: None,
+                env_remove: vec![],
+                monitor: Some(tap),
+            },
+            Arc::new(RwLock::new(ChildHealth::starting())),
+            Duration::from_secs(20),
+        )
+        .await
+        .unwrap();
+        OsPriority.lower(tree.pid.unwrap()).unwrap();
+        let noplayout_proto::Hello::Renderer(hello) = &tree.hello else {
+            panic!("renderer hello")
+        };
+        hub.set_preview_source("fixture-lease", Some(hello.token.clone()));
+        let events = tree.take_events().unwrap();
+        tree.send(Down::OpenEditor(EditorConfig {
+            url: format!("http://127.0.0.1:{port}/host/editor.html?session=fixture-lease"),
+            width: 1920,
+            height: 1080,
+            page_inc: 1,
+            page_token: "fixture-page-token".into(),
+            cap_fps: 10,
+            monitor: MonitorConfig {
+                width: 960,
+                height: 540,
+                quality: 80,
+                every_n: 1,
+            },
+        }))
+        .await
+        .unwrap();
+        let mut rig = Self {
+            root,
+            bus,
+            tree,
+            events,
+            frames,
+            server,
+            hub,
+        };
+        rig.event(|e| matches!(e, Event::EditorLoaded { http_status: 200 }))
+            .await;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !rig.bus.info("fixture-lease").unwrap().page_connected {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("real editor registration");
+        let load = rig.bus.action("fixture-lease", "graphic", 1, Method::Load, json!({"graphicUrl":format!("http://127.0.0.1:{port}/fixture/manifest.ograf.json"),"data":{},"layer":1,"renderCharacteristics":{"resolution":{"width":1920,"height":1080},"frameRate":60000.0 / 1001.0}})).await.unwrap_or_else(|e| panic!("load {e:?}; session {:?}", rig.bus.info("fixture-lease")));
+        if !load.ok() {
+            while let Ok(event) = rig.events.try_recv() {
+                eprintln!("fixture load diagnostic: {event:?}");
+            }
+        }
+        assert!(load.ok(), "{load:?}");
+        rig
+    }
+    async fn event(&mut self, predicate: impl Fn(&Event) -> bool) -> Event {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let e = self.events.recv().await.expect("renderer events ended");
+                match &e {
+                    Event::EditorFailed { why } | Event::EditorCaptureFailed { why, .. } => {
+                        panic!("editor failed: {why}")
+                    }
+                    Event::EditorTerminated { status } => panic!("editor terminated: {status}"),
+                    _ => {}
+                }
+                if predicate(&e) {
+                    return e;
+                }
+            }
+        })
+        .await
+        .expect("editor event deadline")
+    }
+    async fn command(
+        &self,
+        kind: CommandKind,
+    ) -> noplayout_core::editor::session::wire::EditorCommandResult {
+        let r = self
+            .bus
+            .command(
+                "fixture-lease",
+                EditorCommand {
+                    instance_id: "graphic".into(),
+                    generation: 1,
+                    request_id: noplayout_core::new_token(),
+                    kind,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status_code, 200, "{r:?}");
+        assert!(r.painted);
+        r
+    }
+    async fn capture(&mut self, request: u64) -> Vec<u8> {
+        self.tree
+            .send(Down::CaptureEditor { request })
+            .await
+            .unwrap();
+        let Event::EditorCaptured {
+            request: got,
+            width,
+            height,
+            path,
+            sha256,
+        } = self
+            .event(|e| matches!(e, Event::EditorCaptured { .. }))
+            .await
+        else {
+            unreachable!()
+        };
+        assert_eq!((got, width, height), (request, 1920, 1080));
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(hex_sha256(&bytes), sha256);
+        assert_eq!(
+            noplayout_core::editor::package::png_dimensions(&bytes),
+            Some((1920, 1080))
+        );
+        std::fs::remove_file(path).unwrap();
+        bytes
+    }
+    async fn finish(mut self) {
+        self.tree.send(Down::CloseEditor).await.unwrap();
+        self.event(|e| matches!(e, Event::EditorClosed)).await;
+        let status = self.tree.shutdown().await.unwrap();
+        assert!(status.success(), "editor must close cleanly: {status}");
+        self.bus.close("fixture-lease");
+        self.hub.remove_channel("fixture-lease");
+        self.server.abort();
+        std::fs::remove_dir_all(&self.root).unwrap();
+    }
+}
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.server.abort();
+        self.hub.remove_channel("fixture-lease");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real CEF: build web and renderer bundle first"]
+async fn editor_cef_load_seek_play_pause_loop_capture_and_close() {
+    let mut rig = Rig::new().await;
+    let at = rig
+        .command(CommandKind::Seek {
+            segment_id: "in".into(),
+            time_ms: 500.0,
+        })
+        .await;
+    assert_eq!(at.observation.unwrap().time_ms, 500.0);
+    let shown = rig.capture(1).await;
+    rig.command(CommandKind::SetPresentation {
+        lease_id: "fixture-lease".into(),
+        document_revision: 0,
+        edit_sequence: 1,
+        draft_hash: "a".repeat(64),
+        hidden_element_ids: vec!["bar".into()],
+    })
+    .await;
+    let hidden = rig.capture(2).await;
+    assert_ne!(
+        hex_sha256(&shown),
+        hex_sha256(&hidden),
+        "presentation must change the actual lossless paint"
+    );
+    rig.command(CommandKind::SetPresentation {
+        lease_id: "fixture-lease".into(),
+        document_revision: 0,
+        edit_sequence: 1,
+        draft_hash: "a".repeat(64),
+        hidden_element_ids: vec![],
+    })
+    .await;
+    assert_eq!(
+        shown,
+        rig.capture(3).await,
+        "same deterministic seek, same full paint"
+    );
+    rig.command(CommandKind::Loop { enabled: true }).await;
+    rig.tree.send(Down::EditorCap { fps: 30 }).await.unwrap();
+    let r = rig
+        .command(CommandKind::Play {
+            segment_id: "step-1".into(),
+        })
+        .await;
+    assert!(!r.observation.unwrap().paused);
+    let r = rig.command(CommandKind::Pause).await;
+    let observation = r.observation.unwrap();
+    assert!(observation.paused);
+    assert!(observation.looping);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(f) = rig.frames.borrow_and_update().clone() {
+                assert_eq!((f.frame.width, f.frame.height), (960, 540));
+                assert!(f.frame.jpeg.starts_with(&[0xff, 0xd8]));
+                break;
+            }
+            rig.frames.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        rig.bus
+            .info("fixture-lease")
+            .unwrap()
+            .page_errors
+            .is_empty()
+    );
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real CEF: build web and renderer bundle first"]
+async fn editor_cef_hidden_cap_stops_frames_and_capture_resumes_when_visible() {
+    let mut rig = Rig::new().await;
+    rig.command(CommandKind::Seek {
+        segment_id: "in".into(),
+        time_ms: 500.0,
+    })
+    .await;
+    rig.capture(1).await;
+    rig.tree.send(Down::EditorCap { fps: 0 }).await.unwrap();
+    rig.tree
+        .send(Down::CaptureEditor { request: 2 })
+        .await
+        .unwrap();
+    let failed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let event = rig.events.recv().await.unwrap();
+            if let Event::EditorCaptureFailed { request: 2, why } = event {
+                break why;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(failed.contains("painted nothing"), "{failed}");
+    rig.frames.borrow_and_update();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), rig.frames.changed())
+            .await
+            .is_err(),
+        "hidden editor kept relaying"
+    );
+    rig.tree.send(Down::EditorCap { fps: 10 }).await.unwrap();
+    rig.capture(3).await;
+    rig.finish().await;
+}
