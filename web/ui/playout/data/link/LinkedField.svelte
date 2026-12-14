@@ -70,7 +70,7 @@
     {#if variable && link}<button class="tag" onclick={() => menu = !menu}>⇄ {variable.name}{link.format !== formatsFor(variable.type, kind)[0] ? ` · ${shortFormat}` : ''} ▾</button>
     {:else}<button class="link" aria-label={`${field.label} · ${W.LINK}`} onclick={() => { picker = true; formatInitial = null; }}><span class="link-symbol">⇄</span><span class="link-label">{W.LINK}</span></button>{/if}
   {/if}
-  <Field {field} value={variable ? focused ? draft : current ?? value : value} error={error || typedError || null} onInput={change} onFocus={focus} onBlur={blur} />
+  <Field {field} itemId={item.id} value={variable ? focused ? draft : current ?? value : value} error={error || typedError || null} onInput={change} onFocus={focus} onBlur={blur} />
   {#if clockDriver}<small class="clock-warning" class:warn={value === true}>{W.CLOCK_WARNING(clockDriver.name)}</small>{/if}
   {#if focused && variable}<small>{W.CHANGES(variable.name, uses)}</small>{/if}
   {#if deletedNotices[item.id]?.[field.key]}<small>{deletedNotices[item.id]?.[field.key]}</small>{/if}

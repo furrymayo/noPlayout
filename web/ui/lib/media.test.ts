@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { copyUrl, fieldMedia, mediaTags, normalizeWebAddress } from './media.ts';
+import type { MediaEntry } from './types.ts';
+const url = 'https://example.test/image.png';
+const image: MediaEntry = { url, state: 'notSaved', category: null, copy: null, checkedAt: null, previous: null, approvalHost: null, blanked: false, changedAtOpen: false, large: false, items: ['one'], fields: [{ item: 'one', key: 'logo', onAir: null }], pinLimit: false };
+describe('media edge mapping', () => {
+  it('matches authoritative item/key, never another field with the same stale URL', () => {
+    expect(fieldMedia([image], 'one', 'logo', url)).toBe(image);
+    expect(fieldMedia([image], 'one', 'other', url)).toBeNull();
+    expect(fieldMedia([image], 'other', 'logo', url)).toBeNull();
+    expect(fieldMedia([image], 'one', 'logo', 'https://elsewhere.test/new.png')).toBeNull();
+    expect(fieldMedia([{ ...image, fields: undefined } as unknown as MediaEntry], 'one', 'logo', 'HTTPS://EXAMPLE.TEST/image.png')).not.toBeNull();
+  });
+  it('normalizes WHATWG http(s) only, including mixed case and default ports', () => {
+    expect(normalizeWebAddress('HTTPS://EXAMPLE.TEST:443/image.png')).toBe(url);
+    for (const v of ['assets/logo.png', 'data:image/png,a', 'ftp://example.test/a', '', null]) expect(normalizeWebAddress(v)).toBeNull();
+  });
+  it('copy URLs are strictly content-addressed on the engine origin only', () => {
+    const path = `/media/${'a'.repeat(64)}.png`;
+    expect(copyUrl(path, 'http://engine.test')).toBe(`http://engine.test${path}`);
+    for (const v of [url, '//example.test/a', '/media/../image.png', `${path}?url=${url}`, `${path}#x`, '/media/a.png']) expect(copyUrl(v, 'http://engine.test')).toBeNull();
+    expect(copyUrl(path, null)).toBeNull();
+  });
+  it('row tag worst wins, one hover line per field, no tag for a kept copy or changed image', () => {
+    const red = { ...image, category: 'blockedAddress' as const, blanked: true, fields: [{ item: 'one', key: 'home', onAir: null }] };
+    const label = (_item: string, key: string) => key === 'home' ? 'Home logo' : 'Away logo';
+    const tag = mediaTags([image, red], label).get('one');
+    expect(tag?.tone).toBe('error');
+    expect(tag?.hover).toBe("Away logo isn't saved for offline. On air it loads from the web.\nHome logo won't show on air: noPlayout doesn't load images from this address.");
+    expect(mediaTags([image], label).get('one')?.tone).toBe('warn');
+    const copy = { src: `/media/${'a'.repeat(64)}.png`, mediaType: 'png' as const, bytes: 2, width: 1, height: 1, fetchedAt: 1 };
+    expect(mediaTags([{ ...image, state: 'unreachableUsingCopy', copy }, { ...image, state: 'saved', changedAtOpen: true, copy }], label).size).toBe(0);
+  });
+});

@@ -32,7 +32,7 @@ exports[`wording (U2) > data 1`] = `
   "NUMBER": "Use a number",
   "ON_AIR_CHIP": "ON AIR",
   "ON_AIR_SUB": "changes go live",
-  "PATH_HINT": "A file in the graphic's package, e.g. assets/logo.svg",
+  "PATH_HINT": "A file in the graphic's package, such as assets/logo.svg",
   "PATTERN": "This doesn't match the format the graphic expects",
   "PENDING": "{a} changes not sent",
   "PIN": "Show on the On-air strip",

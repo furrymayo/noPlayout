@@ -145,6 +145,7 @@ export type EventKind =
   | 'variableChanged'
   | 'variableDeleted'
   | 'variables'
+  | 'media'
   | 'heartbeat';
 
 /** One frame on `/ws/events`. */
@@ -290,6 +291,8 @@ export type MediaErrorCategory =
 
 /** The saved copy air uses (the pin without its hash). */
 export interface MediaCopy {
+  /** `/media/<sha256>.<ext>` on the engine origin: the only URL the UI may load the copy from (O1 thumbnail). */
+  src: string;
   mediaType: MediaType;
   bytes: number;
   width: number;
@@ -315,6 +318,38 @@ export interface MediaEntry {
   /** The copy is above 2048 × 2048. */
   large: boolean;
   items: ItemId[];
+  /** Not saved because the show already keeps 512 web images (D64-05). */
+  pinLimit: boolean;
+  /** Every image field that uses this web image (items[] stays as-is). */
+  fields: MediaFieldUse[];
+}
+
+export interface MediaFieldUse {
+  item: ItemId;
+  /** The image field's key in the item's graphic. */
+  key: string;
+  /** ADR 0177 §3.3: present only when this item has an instance on air whose held value for `key`
+   *  differs from what the next CUE/TAKE would send; otherwise null. */
+  onAir: OnAirHold | null;
+}
+
+export interface OnAirHold {
+  /** What the on-air instance holds: a saved copy (`/media/…`), the web address, or nothing (""). */
+  held: 'copy' | 'web' | 'none';
+  /** The held copy's save time when held === 'copy' and it is still known (current or previous pin), else null. */
+  heldFetchedAt: UtcMs | null;
+  /** What the next CUE/TAKE would send. */
+  next: 'copy' | 'web' | 'none';
+}
+
+export interface MediaSummary {
+  trigger: 'showOpen' | 'checkAll';
+  total: number;
+  saved: number;
+  notSaved: number;
+  blanked: number;
+  changed: number;
+  failedKeptCopy: number;
 }
 
 export interface MediaList {
@@ -905,8 +940,12 @@ export interface PlayoutHealth {
   refusedShowFile?: { file: string; reason: string };
   instances: { channel: ChannelId; layer: number; name: string; journalLen: number; warning?: string }[];
   unknownTakeIds: { takeId: TakeId; atUtcMs: UtcMs }[];
-  /** ADR 0177 §8: linked images not saved for offline. */
+  /** ADR 0177 §8: distinct web images in the open show. */
+  mediaTotal?: number;
+  /** Web images without a saved copy in use. */
   mediaNotSaved?: number;
+  /** Web images blanked at delivery. */
+  mediaBlanked?: number;
 }
 
 export interface RossTalkHealth {

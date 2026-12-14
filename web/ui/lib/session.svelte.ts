@@ -17,7 +17,8 @@ import {
   noHooks,
   store,
 } from './store.svelte.ts';
-import type { EngineStatus, PlayoutSnapshot, SettingsSnapshot, Show } from './types.ts';
+import type { EngineStatus, MediaList, PlayoutSnapshot, SettingsSnapshot, Show } from './types.ts';
+import { mediaCompletion, registerMediaRead, startMediaNotices } from './media.svelte.ts';
 import { toast } from './ui.svelte.ts';
 
 export const STATUS_POLL_MS = 1000;
@@ -130,6 +131,7 @@ export async function fetchPlayout(signal?: AbortSignal): Promise<boolean> {
   if (generation !== store.generation) return false;
   const applied = replacePlayout(r.body);
   if (applied && (!store.document || store.documentRevision !== store.playout?.show.revision)) hooks.rundownStale();
+  if (applied && store.media === null) hooks.mediaChanged?.();
   return applied;
 }
 
@@ -140,16 +142,30 @@ export async function fetchSettings(signal?: AbortSignal): Promise<boolean> {
   return replaceSettings(r.body.document, revFromEtag(r.etag) ?? r.body.rev, r.body.status);
 }
 
+export async function fetchMedia(signal?: AbortSignal): Promise<boolean> {
+  if (!store.playout) return false;
+  const generation = store.generation, show = store.playout.show.id, revision = store.mediaRevision;
+  const r = await call<MediaList>('mediaList', { signal });
+  if (generation !== store.generation || show !== store.playout?.show.id || revision !== store.mediaRevision) return false;
+  // Older/malformed replies degrade to no list, never a guessed saved state or a hot-link.
+  if (!r.body || !Array.isArray(r.body.media) || !Number.isSafeInteger(r.body.notSaved)) return true;
+  store.media = r.body;
+  return true;
+}
+
 let activeHooks: FrameHooks = noHooks;
 export const hooks: FrameHooks = {
   rundownStale: () => activeHooks.rundownStale(),
   playoutStale: () => activeHooks.playoutStale(),
   settingsChanged: (rev) => activeHooks.settingsChanged(rev),
+  mediaChanged: (payload) => { mediaCompletion(payload); activeHooks.mediaChanged?.(); },
 };
 
 /** Start the session; returns the stopper. */
 export function startSession(): () => void {
   let stopped = false;
+  const stopMediaNotices = startMediaNotices();
+  const stopMediaRead = registerMediaRead(() => activeHooks.mediaChanged?.());
   // Socket identity is independent of the mutable store: Remote updates the store before
   // the IPC poll observes rotation. Only a new engine epoch invalidates state slices.
   let connectedOrigin: string | null = null;
@@ -164,9 +180,9 @@ export function startSession(): () => void {
   let refreshers: ReturnType<typeof coalesced>[] = [];
   const resetRefreshers = () => {
     refreshers.forEach((r) => r.stop());
-    const rundown = coalesced(fetchRundown, true), playout = coalesced(fetchPlayout), settings = coalesced(fetchSettings);
-    refreshers = [rundown, playout, settings];
-    activeHooks = { rundownStale: rundown.ask, playoutStale: playout.ask, settingsChanged: settings.ask };
+    const rundown = coalesced(fetchRundown, true), playout = coalesced(fetchPlayout), settings = coalesced(fetchSettings), media = coalesced(fetchMedia, true);
+    refreshers = [rundown, playout, settings, media];
+    activeHooks = { rundownStale: rundown.ask, playoutStale: playout.ask, settingsChanged: settings.ask, mediaChanged: media.ask };
   };
   resetRefreshers();
   configureApi({
@@ -242,6 +258,8 @@ export function startSession(): () => void {
     clearInterval(timer);
     refreshers.forEach((r) => r.stop());
     activeHooks = noHooks;
+    stopMediaNotices();
+    stopMediaRead();
     store.generation += 1;
     events.stop();
   };
