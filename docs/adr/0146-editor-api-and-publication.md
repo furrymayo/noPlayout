@@ -158,8 +158,9 @@ E's preview router or breaking direct document-router callers. Contracts remain 
 portable folder entries, opaque location resource ids, stale If-Match 409/currentRevision,
 missing 428 and invalid 422 with JSON-pointer errors.
 
-Coded metadata revisions are persisted in the immutable manifest's vendor key
-`v_noplayout_editor_revision` (first import defaults to indexed version count). Metadata updates
+Coded metadata revisions come from the authoritative local index version count; imported
+vendor metadata cannot reset them. New metadata versions carry the vendor key
+`v_noplayout_editor_revision` to ensure even a repeated Save creates distinct bytes. Updates
 copy the bounded package inventory through the existing schema validator/publication path;
 code is not edited. Editor metadata requests share a per-library async write lock. Source
 versions remain readable. A private document rename remains revision zero and does not publish;

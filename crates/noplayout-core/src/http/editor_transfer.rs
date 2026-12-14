@@ -1,4 +1,6 @@
 //! E2 portable imports; streamed ZIP, bounded folder entries, existing Library validation.
+mod artifacts;
+mod exports;
 use super::{ApiProblem, ApiState, editor_library as common};
 use crate::designed::api::{FolderImport, ImportResult, Issue};
 use crate::library::PackageVersion;
@@ -18,7 +20,8 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(import_zip))
         .routes(routes!(import_folder))
         .layer(DefaultBodyLimit::max(super::api_v1::IMPORT_LIMIT))
-        .with_state(state)
+        .with_state(state.clone())
+        .merge(exports::router(state))
 }
 fn rejected() -> ApiProblem {
     tracing::info!(operation = "editor import", "package validation refused");

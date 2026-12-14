@@ -150,10 +150,9 @@ pub(crate) fn designed(lib: &Library, v: &PackageVersion) -> Option<(Document, u
     let rev = marker["documentRevision"].as_u64().filter(|r| *r > 0)?;
     (v.manifest["id"] == doc.id && marker["documentId"] == doc.id).then_some((doc, rev))
 }
-pub(crate) fn entry_revision(v: &PackageVersion, g: &GraphicEntry) -> u64 {
-    v.manifest["v_noplayout_editor_revision"]
-        .as_u64()
-        .unwrap_or(g.versions.len() as u64)
+pub(crate) fn entry_revision(_v: &PackageVersion, g: &GraphicEntry) -> u64 {
+    // The index is authoritative. Imported vendor metadata must never reset a local revision.
+    g.versions.len() as u64
 }
 pub(crate) async fn row(state: &ApiState, g: GraphicEntry) -> Result<LibraryRow, ApiProblem> {
     let authoring_revision = if let Some(editor) = &state.editor {
