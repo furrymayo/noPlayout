@@ -2,6 +2,20 @@
 use anyhow::{Context, Result, bail};
 use std::{fs, process::Command};
 
+fn with_restored_ui<T>(
+    operation: impl FnOnce() -> Result<T>,
+    restore: impl FnOnce() -> Result<()>,
+) -> Result<T> {
+    let outcome = operation();
+    let restored = restore();
+    if let Err(error) = &restored {
+        eprintln!("M5 production UI restore failed: {error}");
+    }
+    let value = outcome?;
+    restored?;
+    Ok(value)
+}
+
 pub(super) fn kit(args: &[String]) -> Result<()> {
     if args == ["--dry-run"] {
         let mut command = Command::new("python3");
@@ -38,20 +52,25 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
     ]);
     super::status(build)?;
     super::bundle(true)?;
-    let mut ui = super::npm();
-    ui.args(["exec", "--", "vite", "build", "--mode", "m5-acceptance"]);
-    super::status(ui)?;
-    let mut app = super::cargo();
-    app.args([
-        "build",
-        "--release",
-        "--locked",
-        "-p",
-        "noplayout-app",
-        "--features",
-        "m5-acceptance",
-    ]);
-    super::status(app)?;
+    with_restored_ui(
+        || {
+            let mut ui = super::npm();
+            ui.args(["exec", "--", "vite", "build", "--mode", "m5-acceptance"]);
+            super::status(ui)?;
+            let mut app = super::cargo();
+            app.args([
+                "build",
+                "--release",
+                "--locked",
+                "-p",
+                "noplayout-app",
+                "--features",
+                "m5-acceptance",
+            ]);
+            super::status(app)
+        },
+        super::web,
+    )?;
     let mut tests = super::cargo();
     tests.args([
         "test",
@@ -120,6 +139,36 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::with_restored_ui;
+
+    #[test]
+    fn production_ui_is_restored_after_a_failed_feature_build() {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let result: anyhow::Result<()> = with_restored_ui(
+            || {
+                calls.borrow_mut().push("feature");
+                anyhow::bail!("feature build negative control")
+            },
+            || {
+                calls.borrow_mut().push("production");
+                Ok(())
+            },
+        );
+        assert!(result.unwrap_err().to_string().contains("negative control"));
+        assert_eq!(*calls.borrow(), ["feature", "production"]);
+    }
+
+    #[test]
+    fn failed_production_restore_cannot_be_a_successful_build() {
+        let result = with_restored_ui(|| Ok(()), || anyhow::bail!("restore negative control"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("restore negative control")
+        );
+    }
+
     #[test]
     fn m5_wiring_never_calls_legacy_kit() {
         let source = include_str!("m5.rs");

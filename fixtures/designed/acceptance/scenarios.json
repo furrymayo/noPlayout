@@ -3,5 +3,5 @@
   "ready": false,
   "evidence": "compiled UI recordings and generic inputs only; no authored or rendered acceptance",
   "scenarios": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F4-linked"],
-  "pending": ["integrated R/E/U artifacts", "linked F4 selector integration", "editor behaviour recordings", "receiver capture/reference sender"]
+  "pending": ["editor preview browser/frame/lossless capture not integrated (E, ADR 0156)", "R real CEF/recovery executables and exercised-case receipts", "linked F4 selector integration", "editor behaviour recordings", "receiver capture/reference sender"]
 }

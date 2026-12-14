@@ -11,8 +11,12 @@ Run logic gates from the repository:
 
 Use Node24. `runtime-gate.mjs` requires the exact current playable R artifact; a fresh
 A0 TODO artifact is intentionally rejected. `cargo xtask kit-m5 --dry-run` reports
-missing kit dependencies and exits1; this is not successful assembly. Full kit-m5
-builds only once R/E/U integration is present. No install/staging occurs implicitly.
+source build products, canonical runtime verification and the exact-head stage inventory
+separately. Missing recovery executables or incomplete preview/authoring integration
+exit1 even when runtime verification passes; this is not successful assembly. Full
+kit-m5 builds available release components, then refuses missing required test targets
+or unfinished authoring. Its feature-app phase restores production web output on error
+as well as success. No operator installation occurs implicitly.
 
 `python3 scripts/m5/co-load.py --dry-run --output <new-task-scratch-directory>` reads
 actual macOS memory counters, never synthesizes app load. It labels the result
@@ -54,15 +58,16 @@ All five launchers use that absolute root. Parent stages after review; K does no
 access the M2. Run profiles/results are inside this root. No live profile is read.
 
 Remaining blockers
-  Integrated New/Library/Coded/transfer controls and native picker delivery.
+  Actual Tauri New/Library/Coded/transfer proof and native picker delivery.
   F1-F7 recordings exist in web/ui/acceptance/scenarios.ts; real authoring is unverified.
   Feature-only --m5-scenario uses a fresh explicit NOPLAYOUT_DATA_DIR sandbox.
   Picker inputs require NOPLAYOUT_M5_INPUTS inside the same allowed scratch/kit boundary.
   D6: no Studio picker probe. First exercise is Caleb's M2 run; the launcher offers a
   plain manual native-picker fallback and retains the path/confirmation in run logs.
   Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
-  R executable exercised-case receipts; E sanitized co-load observer.
-  F4 linked variant uses D1 valueUnit='s', pending R runtime and U1 control integration.
+  R real CEF/recovery executable targets and exercised-case receipts; E sanitized co-load observer.
+  Editor preview browser/frame/lossless capture integration (E, ADR0156).
+  F4 linked variant uses D1 valueUnit='s'; K's activation/selectors need integration verification.
   AUTHOR orchestrates isolated F1-F7/linked-F4 runs and real export schema read-back;
   integration is unexercised and ready=false still prevents a release archive.
   M2 Aqua/noComms run, four CI lanes and Usopp visual review.

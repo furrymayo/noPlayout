@@ -13,6 +13,9 @@ import tarfile
 ROOT=Path(__file__).resolve().parents[2]
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY')]
+BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
+    'target/release/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
+    'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery']
 REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin/noplayout-oracle','bin/m5-judge',
           'bin/host/renderer.html','bin/host/ograf-host.js','bin/designed/runtime.mjs',
           'bin/designed/runtime.sources.json','bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
@@ -62,6 +65,37 @@ def inspect(root):
     return dict(verdict='FAIL' if missing or errors else 'PASS',missing=missing,errors=errors,
                 evidence='inventory-only, not M2/NDI/authoring acceptance')
 
+def source_readiness(root):
+    missing=[name for name in BUILD_PRODUCTS if not (root/name).is_file() or (root/name).is_symlink()]
+    blocks=[]
+    try:
+        manifest=json.loads((root/'fixtures/designed/acceptance/scenarios.json').read_text())
+        if manifest.get('ready') is not True:
+            blocks=['authoring scenarios not integrated']+list(manifest.get('pending',[]))
+    except FileNotFoundError:blocks=['scenario manifest missing']
+    except (OSError,ValueError,AttributeError):blocks=['scenario manifest invalid']
+    return dict(verdict='FAIL' if missing or blocks else 'PASS',missingBuildProducts=missing,
+                integrationBlocks=blocks,evidence='source inventory and declared integration only; not preview/authoring qualification')
+
+def check_runtime(root):
+    try:
+        checked=subprocess.run(['node',str(root/'scripts/m5/runtime-gate.mjs')],cwd=root,
+                               text=True,capture_output=True,timeout=30)
+        if checked.returncode:return dict(verdict='FAIL',reason=(checked.stderr or checked.stdout)[-4096:].strip())
+        proof=json.loads(checked.stdout)
+        if not isinstance(proof,dict) or proof.get('playable') is not True:raise ValueError('no playable runtime proof')
+        return dict(verdict='PASS',proof=proof,evidence='canonical source/output verifier, not rendered pixels')
+    except (OSError,ValueError,subprocess.SubprocessError) as error:return dict(verdict='FAIL',reason=str(error))
+
+def dry_run(root,stage=None,runtime_checker=check_runtime):
+    if stage is None:
+        head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
+        if len(head)!=40 or any(c not in '0123456789abcdef' for c in head):raise ValueError('invalid source head')
+        stage=root/'target/kit'/('m5-'+head)
+    inventory=inspect(stage);source=source_readiness(root);runtime=runtime_checker(root)
+    return dict(inventory,verdict='PASS' if all(row['verdict']=='PASS' for row in (inventory,source,runtime)) else 'FAIL',
+                stage=str(stage),sourceReadiness=source,runtime=runtime)
+
 def write_inventory(stage):
     inventory={}
     for path in sorted(stage.rglob('*')):
@@ -73,9 +107,7 @@ def write_inventory(stage):
 def package(stage):
     # Called only after xtask rebuilt the actual binaries, runtime and CEF bundle.
     if stage.exists():raise ValueError('kit stage must be new')
-    sources=['target/release/'+n for n in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
-        'target/release/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
-        'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery',
+    sources=BUILD_PRODUCTS+[
         'web/dist/host/renderer.html','web/dist/host/ograf-host.js','web/dist/designed/runtime.mjs',
         'web/dist/designed/runtime.sources.json','fixtures/designed/acceptance/scenarios.json',
         'scripts/lib/show-kit.py','web/shared/designed.ts']
@@ -113,12 +145,12 @@ def package(stage):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='op',required=True)
-    dry=sub.add_parser('dry-run');dry.add_argument('--stage',type=Path,default=ROOT/'target/kit/m5')
+    dry=sub.add_parser('dry-run');dry.add_argument('--stage',type=Path)
     pack=sub.add_parser('package');pack.add_argument('--stage',type=Path,required=True)
     install=sub.add_parser('install');install.add_argument('source',type=Path)
     launch=sub.add_parser('launch');launch.add_argument('mode',choices=['author','ndi','recovery','coload','thirdparty'])
     args=parser.parse_args()
-    if args.op=='dry-run':result=inspect(args.stage)
+    if args.op=='dry-run':result=dry_run(ROOT,args.stage)
     elif args.op=='package':result=package(args.stage)
     elif args.op=='install':
         result=inspect(args.source)
