@@ -28,6 +28,11 @@ it('F1 empty Fonts opens without a graphic, imports and keeps its session disclo
 it('F1 starts closed for existing fonts, including Coded selection',async()=>{
  const {editor}=await rig(false,[font()]);editor.selection={libraryGraphicId:'coded',elementIds:[]};flushSync();expect(el('library-fonts').open).toBe(false);expect(el('library-fonts').textContent).toContain('Fonts (1)');
 });
+it('F1 keeps Fonts available in the Coded view and remembers disclosure across Edit mounts',async()=>{
+ const {editor}=await rig(false,[font()]);editor.coded={row:{id:'coded',kind:'coded',name:'Coded',revision:1,warnings:[],usedInRundownItems:0},metadata:{name:'Coded',defaults:{}},detail:{id:'coded',name:'Coded',manifestId:'coded',current:'c'.repeat(64),manifestUrl:'/library/manifest.json',versions:[],thumbnails:[],manifest:{id:'coded',name:'Coded'}},editSequence:0,dirty:false};flushSync();expect(document.querySelector('.coded-banner')?.textContent).toContain('Coded graphic:');expect(el('library-fonts')).not.toBeNull();
+ el('library-fonts').open=true;el('library-fonts').dispatchEvent(new Event('toggle'));flushSync();await unmount(instances.pop()!);
+ instances.push(mount(Edit,{target:document.body,props:{editor,components:{LibraryPane:(await import('./panels/LibraryPane.svelte')).default}}}));await settle();expect(el('library-fonts').open).toBe(true);click('library-import-font');expect(el('import-font-dialog')).not.toBeNull();expect(el('import-font-permission').checked).toBe(false);
+});
 it.each(['text','clock']as const)('F2 %s refusal imports, adds and selects with the just-imported font; Cancel adds nothing',async kind=>{
  const {editor}=await rig();click(`add-${kind}`);expect(el('editor-error').textContent).toContain('Text and clocks need a font. Import one first.');click('refusal-import-font');click('import-font-cancel');expect(editor.draft!.document.elements).toHaveLength(0);expect(el('editor-error')).toBeNull();
  click(`add-${kind}`);click('refusal-import-font');choose();click('import-font-permission');click('import-font-confirm');await settle();expect(el('import-font-dialog')).toBeNull();const added=editor.draft!.document.elements.at(-1)!;expect(added).toMatchObject({kind,properties:{style:{font:{hash:font().hash}}}});expect(editor.selection.elementIds).toEqual([added.id]);
