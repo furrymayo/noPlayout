@@ -230,7 +230,7 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
         return None;
     }
     let mut decoded = Vec::with_capacity(input.len() / 4 * 3);
-    for (i, chunk) in input.chunks_exact(4).enumerate() {
+    for (i, chunk) in input.as_chunks::<4>().0.iter().enumerate() {
         let a = digit(chunk[0])?;
         let b = digit(chunk[1])?;
         let last = (i + 1) * 4 == input.len();
