@@ -74,12 +74,12 @@ impl HttpRig {
     /// Two channels with fake program pages, graphics from the playout rig's map source.
     pub async fn start() -> Self {
         let rig = Rig::start(RigOptions::default()).await;
-        Self::serve(rig, None, None).await
+        Self::serve(rig, None, None, true).await
     }
 
     /// Serve a playout rig the caller built (e.g. one without a program page).
     pub async fn serve_rig(rig: Rig) -> Self {
-        Self::serve(rig, None, None).await
+        Self::serve(rig, None, None, true).await
     }
 
     /// Two channels; the real library with four Basketball graphics imported.
@@ -102,6 +102,16 @@ impl HttpRig {
     pub async fn with_library_graphics_and_editor(
         graphics: &[&str],
         editor: Option<crate::editor::EditorHandle>,
+    ) -> Self {
+        Self::with_library_graphics_editor_and_playout(graphics, editor, true).await
+    }
+
+    /// `with_library_graphics_and_editor`; with `attach_playout` false the API has no playout
+    /// service yet (the engine before playout is up), so no show is open to the editor routes.
+    pub async fn with_library_graphics_editor_and_playout(
+        graphics: &[&str],
+        editor: Option<crate::editor::EditorHandle>,
+        attach_playout: bool,
     ) -> Self {
         let dir = temp_dir("http-lib");
         let library = Library::open(dir.join("library")).unwrap();
@@ -143,13 +153,14 @@ impl HttpRig {
             handle,
             pages,
         };
-        Self::serve(rig, Some(library), editor).await
+        Self::serve(rig, Some(library), editor, attach_playout).await
     }
 
     async fn serve(
         rig: Rig,
         library: Option<Library>,
         editor: Option<crate::editor::EditorHandle>,
+        attach_playout: bool,
     ) -> Self {
         let settings = settings_handle().await;
         // Like the engine: the editor document actor lives under `<data>/editor`.
@@ -213,7 +224,9 @@ impl HttpRig {
             references,
             ..ApiState::default()
         });
-        let _ = state.playout.set(rig.handle.clone());
+        if attach_playout {
+            let _ = state.playout.set(rig.handle.clone());
+        }
         let _ = state.settings.set(settings.clone());
         let socket = crate::http::bind(0).await.unwrap();
         let port = socket.local_addr().unwrap().port();

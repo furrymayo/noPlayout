@@ -1,0 +1,580 @@
+{
+  "case": "not-found",
+  "request": {
+    "body": {
+      "draft": {
+        "actions": [
+          {
+            "id": "show-step",
+            "kind": "jumpToSegment",
+            "name": "Show step",
+            "segmentId": "step-1"
+          },
+          {
+            "fieldId": "headline",
+            "id": "set-headline",
+            "kind": "setField",
+            "name": "Set headline",
+            "value": "Away"
+          }
+        ],
+        "assets": {
+          "9f2d716007711a324942a2702010d33b6c986b3c6614deb09963b99476e8e7e3": {
+            "extension": "png",
+            "mediaType": "image/png"
+          }
+        },
+        "editor": {
+          "elements": {
+            "root": {
+              "hidden": false,
+              "locked": true
+            },
+            "title": {
+              "hidden": true,
+              "locked": false
+            }
+          },
+          "referenceImage": {
+            "extension": "png",
+            "hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "mediaType": "image/png",
+            "opacity": 0.5
+          }
+        },
+        "elements": [
+          {
+            "bindings": {},
+            "id": "root",
+            "kind": "group",
+            "name": "Root",
+            "properties": {
+              "mask": "rectangle"
+            },
+            "transform": {
+              "anchorX": 0.0,
+              "anchorY": 0.0,
+              "blend": "normal",
+              "height": 1080.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "width": 1920.0,
+              "x": 0.0,
+              "y": 0.0
+            }
+          },
+          {
+            "bindings": {
+              "x": {
+                "fieldId": "elapsed"
+              }
+            },
+            "id": "bar",
+            "kind": "rectangle",
+            "name": "Bar",
+            "parentId": "root",
+            "properties": {
+              "border": {
+                "colour": "#ffffff",
+                "width": 2.0
+              },
+              "fill": {
+                "angle": 90.0,
+                "kind": "linear",
+                "stops": [
+                  {
+                    "colour": "#123abc",
+                    "offset": 0.0
+                  },
+                  {
+                    "colour": "#000000",
+                    "offset": 1.0
+                  }
+                ]
+              },
+              "radius": 12.0
+            },
+            "transform": {
+              "anchorX": 0.0,
+              "anchorY": 0.0,
+              "blend": "normal",
+              "height": 200.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "width": 1200.0,
+              "x": 0.0,
+              "y": 800.0
+            }
+          },
+          {
+            "bindings": {
+              "align": {
+                "fieldId": "alignment"
+              },
+              "colour": {
+                "fieldId": "accent"
+              },
+              "text": {
+                "fieldId": "headline"
+              }
+            },
+            "id": "title",
+            "kind": "text",
+            "name": "Title",
+            "parentId": "root",
+            "properties": {
+              "style": {
+                "align": "left",
+                "colour": "#ffffff",
+                "font": {
+                  "family": "Barlow",
+                  "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289"
+                },
+                "fontSize": 48.0,
+                "fontWeight": 700,
+                "overflow": "clip",
+                "shrinkToFit": true,
+                "tracking": 0.0
+              },
+              "text": "Home"
+            },
+            "transform": {
+              "anchorX": 0.0,
+              "anchorY": 0.0,
+              "blend": "normal",
+              "height": 80.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "width": 900.0,
+              "x": 100.0,
+              "y": 820.0
+            }
+          },
+          {
+            "bindings": {
+              "assetHash": {
+                "fieldId": "picture"
+              }
+            },
+            "id": "logo",
+            "kind": "image",
+            "name": "Logo",
+            "parentId": "root",
+            "properties": {
+              "assetHash": "9f2d716007711a324942a2702010d33b6c986b3c6614deb09963b99476e8e7e3",
+              "fit": "contain"
+            },
+            "transform": {
+              "anchorX": 0.0,
+              "anchorY": 0.0,
+              "blend": "normal",
+              "height": 200.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "width": 200.0,
+              "x": 1400.0,
+              "y": 800.0
+            }
+          },
+          {
+            "bindings": {},
+            "id": "timer",
+            "kind": "clock",
+            "name": "Clock",
+            "parentId": "root",
+            "properties": {
+              "direction": "down",
+              "display": "m:ss",
+              "initialMs": 65000.0,
+              "running": false,
+              "runningField": "enabled",
+              "source": "data",
+              "style": {
+                "align": "right",
+                "colour": "#ffffff",
+                "font": {
+                  "family": "Barlow",
+                  "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289"
+                },
+                "fontSize": 48.0,
+                "fontWeight": 700,
+                "overflow": "clip",
+                "shrinkToFit": false,
+                "tracking": 0.0
+              },
+              "valueField": "elapsed"
+            },
+            "transform": {
+              "anchorX": 0.0,
+              "anchorY": 0.0,
+              "blend": "normal",
+              "height": 80.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "width": 300.0,
+              "x": 100.0,
+              "y": 100.0
+            }
+          },
+          {
+            "bindings": {
+              "text": {
+                "fieldId": "names",
+                "index": 0
+              }
+            },
+            "id": "list-title",
+            "kind": "text",
+            "name": "List title",
+            "parentId": "root",
+            "properties": {
+              "style": {
+                "align": "center",
+                "colour": "#ffffff",
+                "font": {
+                  "family": "Barlow",
+                  "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289"
+                },
+                "fontSize": 32.0,
+                "fontWeight": 400,
+                "overflow": "wrap",
+                "shrinkToFit": false,
+                "tracking": 1.0
+              },
+              "text": "Home"
+            },
+            "transform": {
+              "anchorX": 0.0,
+              "anchorY": 0.0,
+              "blend": "normal",
+              "height": 80.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "width": 900.0,
+              "x": 100.0,
+              "y": 920.0
+            }
+          }
+        ],
+        "fields": [
+          {
+            "default": "Home",
+            "id": "headline",
+            "kind": "text",
+            "label": "Headline",
+            "multiline": false,
+            "required": true
+          },
+          {
+            "default": 65000.0,
+            "id": "elapsed",
+            "kind": "number",
+            "label": "Elapsed milliseconds",
+            "max": 120000.0,
+            "min": 0.0,
+            "required": true
+          },
+          {
+            "default": false,
+            "id": "enabled",
+            "kind": "boolean",
+            "label": "Running",
+            "required": false
+          },
+          {
+            "default": "#123abc",
+            "id": "accent",
+            "kind": "colour",
+            "label": "Accent",
+            "required": false
+          },
+          {
+            "default": "9f2d716007711a324942a2702010d33b6c986b3c6614deb09963b99476e8e7e3",
+            "id": "picture",
+            "kind": "image",
+            "label": "Picture",
+            "required": false
+          },
+          {
+            "choices": [
+              {
+                "label": "Left",
+                "value": "left"
+              },
+              {
+                "label": "Center",
+                "value": "center"
+              },
+              {
+                "label": "Right",
+                "value": "right"
+              }
+            ],
+            "default": "left",
+            "id": "alignment",
+            "kind": "choice",
+            "label": "Alignment",
+            "required": false
+          },
+          {
+            "default": [
+              "Home",
+              "Away"
+            ],
+            "id": "names",
+            "items": {
+              "kind": "text",
+              "multiline": false
+            },
+            "kind": "list",
+            "label": "Names",
+            "required": false
+          },
+          {
+            "default": 0.0,
+            "id": "homeScore",
+            "kind": "number",
+            "label": "Home score",
+            "max": 199.0,
+            "min": 0.0,
+            "required": true
+          },
+          {
+            "choices": [
+              {
+                "label": "1st",
+                "value": "1ST"
+              },
+              {
+                "label": "2nd",
+                "value": "2ND"
+              },
+              {
+                "label": "Overtime",
+                "value": "OT"
+              }
+            ],
+            "default": "1ST",
+            "id": "period",
+            "kind": "choice",
+            "label": "Period",
+            "required": true
+          },
+          {
+            "default": "20:00",
+            "id": "gameClock",
+            "kind": "text",
+            "label": "Game clock",
+            "multiline": false,
+            "required": true
+          },
+          {
+            "default": 30.0,
+            "id": "shotClock",
+            "kind": "number",
+            "label": "Shot clock",
+            "required": true
+          },
+          {
+            "default": false,
+            "id": "live",
+            "kind": "boolean",
+            "label": "Live",
+            "required": false
+          }
+        ],
+        "fonts": [
+          {
+            "embedding": {
+              "fsType": 0,
+              "licence": "verified",
+              "reason": "Reviewed Barlow WOFF2 hash and OFL notice",
+              "source": "reviewed",
+              "verdict": "allowed"
+            },
+            "extension": "woff2",
+            "family": "Barlow",
+            "hash": "2d797dd8b35dcb3413e1af9d7052b3f4f8c341a147cdcb01f4f06af80db53289",
+            "licenceHash": "4877e0c1b66f0b16cc3ebc4801c4def24c06252f618b9229428b20c7387aa0c0",
+            "mediaType": "font/woff2",
+            "style": "normal",
+            "weight": 700
+          }
+        ],
+        "formatVersion": 1,
+        "id": "contract-example",
+        "name": "Contract example",
+        "raster": {
+          "frameRate": {
+            "denominator": 1001,
+            "numerator": 60000
+          },
+          "height": 1080,
+          "width": 1920
+        },
+        "segments": [
+          {
+            "durationMs": 500.0,
+            "id": "in",
+            "kind": "in",
+            "tracks": [
+              {
+                "elementId": "root",
+                "keyframes": [
+                  {
+                    "easing": {
+                      "kind": "linear"
+                    },
+                    "timeMs": 0.0,
+                    "value": 0.0
+                  },
+                  {
+                    "easing": {
+                      "kind": "linear"
+                    },
+                    "timeMs": 500.0,
+                    "value": 1.0
+                  }
+                ],
+                "property": "opacity"
+              },
+              {
+                "elementId": "bar",
+                "keyframes": [
+                  {
+                    "easing": {
+                      "kind": "ease-out"
+                    },
+                    "timeMs": 0.0,
+                    "value": -1200.0
+                  },
+                  {
+                    "easing": {
+                      "kind": "linear"
+                    },
+                    "timeMs": 500.0,
+                    "value": 0.0
+                  }
+                ],
+                "property": "x"
+              }
+            ]
+          },
+          {
+            "durationMs": 500.0,
+            "id": "step-1",
+            "kind": "step",
+            "tracks": [
+              {
+                "elementId": "bar",
+                "keyframes": [
+                  {
+                    "easing": {
+                      "controlPoints": [
+                        0.2,
+                        0.0,
+                        0.8,
+                        1.0
+                      ],
+                      "kind": "cubic-bezier"
+                    },
+                    "timeMs": 0.0,
+                    "value": 0.0
+                  },
+                  {
+                    "easing": {
+                      "kind": "linear"
+                    },
+                    "timeMs": 500.0,
+                    "value": 100.0
+                  }
+                ],
+                "property": "x"
+              },
+              {
+                "elementId": "title",
+                "keyframes": [
+                  {
+                    "easing": {
+                      "kind": "snap"
+                    },
+                    "timeMs": 0.0,
+                    "value": "Away"
+                  }
+                ],
+                "property": "text"
+              }
+            ]
+          },
+          {
+            "durationMs": 500.0,
+            "id": "out",
+            "kind": "out",
+            "tracks": [
+              {
+                "elementId": "root",
+                "keyframes": [
+                  {
+                    "easing": {
+                      "kind": "ease-in-out"
+                    },
+                    "timeMs": 0.0,
+                    "value": 1.0
+                  },
+                  {
+                    "easing": {
+                      "kind": "linear"
+                    },
+                    "timeMs": 500.0,
+                    "value": 0.0
+                  }
+                ],
+                "property": "opacity"
+              }
+            ]
+          }
+        ],
+        "updateTransitions": [
+          {
+            "durationMs": 200.0,
+            "fieldId": "headline",
+            "segmentId": "step-1",
+            "tracks": [
+              {
+                "elementId": "root",
+                "keyframes": [
+                  {
+                    "easing": {
+                      "kind": "linear"
+                    },
+                    "timeMs": 0.0,
+                    "value": 0.5
+                  },
+                  {
+                    "easing": {
+                      "kind": "linear"
+                    },
+                    "timeMs": 200.0,
+                    "value": 1.0
+                  }
+                ],
+                "property": "opacity"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "method": "POST",
+    "path": "/api/v1/editor/documents/no-such-document/link-impact"
+  },
+  "response": {
+    "body": {
+      "kind": "notFound",
+      "status": 404,
+      "title": "This graphic couldn't be found.",
+      "type": "about:blank"
+    },
+    "status": 404
+  }
+}
