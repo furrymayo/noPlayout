@@ -52,6 +52,16 @@ const example = {
 } satisfies Document;
 
 describe('Designed A0 contracts', () => {
+  it('C1: font multipart confirmation is required and does not alter ordinary file uploads',()=>{
+    const upload:EditorRequest<'fontUpload'>={file:new Blob(['font']),redistributionConfirmed:false};
+    expect(upload.redistributionConfirmed).toBe(false);
+    expect(editorRoutes.fontUpload.request).toBe('FontUpload');
+    expect(editorRoutes.assetUpload.request).toBe('MultipartFile');
+    expect(editorRoutes.importZip.request).toBe('MultipartFile');
+    // @ts-expect-error C1 never infers permission from a missing confirmation field.
+    const missing:EditorRequest<'fontUpload'>={file:upload.file};
+    expect(missing).not.toHaveProperty('redistributionConfirmed');
+  });
   it('editor frame wire constants match ADR0145', () => {
     expect(editorApi.EDITOR_FRAME_CREDIT).toBe('next');
     expect(editorApi.MAX_EDITOR_JPEG_BYTES).toBe(4 * 1024 * 1024);

@@ -335,6 +335,21 @@ fn gdd_mapping_validates_against_vendored_recursive_schema() {
 
 #[test]
 fn contract_parity_payload() {
+    let upload = api::FontUpload {
+        file: vec![1],
+        redistribution_confirmed: false,
+    };
+    assert!(!upload.redistribution_confirmed);
+    assert_eq!(upload.file, vec![1]);
+    let font_route = serde_json::to_value(api::ROUTES)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|route| route["name"] == "fontUpload")
+        .unwrap()
+        .clone();
+    assert_eq!(font_route["request"], "FontUpload");
     let document = parse_document(FIXTURE).unwrap();
     let routes: Value = serde_json::from_str(include_str!(
         "../../../fixtures/designed/contracts/routes.json"

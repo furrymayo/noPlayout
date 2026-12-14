@@ -11,7 +11,7 @@
   async function upload(file:File|undefined){
     if(!file||!permission||busy)return;
     if(!/\.(ttf|otf)$/i.test(file.name)||file.size>16777216){error=W.fontFormats;return;}
-    busy=true;error='';try{const result=await operation.run(signal=>service.fontUpload({body:{file},signal}));if(!permission)return;
+    busy=true;error='';try{const result=await operation.run(signal=>service.fontUpload({body:{file,redistributionConfirmed:permission},signal}));if(!permission)return;
       if(!result.ok)throw new Error();if(result.value.embedding.verdict!=='allowed'||!['verified','attested'].includes(result.value.embedding.licence)){error=W.fontNotEmbeddable;return;}onImported(result.value);
     }catch{error=W.uploadFailed;}finally{busy=false;}
   }

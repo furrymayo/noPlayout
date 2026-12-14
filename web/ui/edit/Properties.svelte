@@ -6,7 +6,7 @@
   import { editorFlag } from './canvas/geometry';
   import { editWords as W, wordingNeeded as N, propertyLabels, choiceLabel } from '../wording/edit-canvas';
   import FilePicker from './FilePicker.svelte';
-  interface Props { document: Document; elementId?: string; fonts?: FontRecord[]; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onImageFile?(file: File, elementId: string): void; onFontFile?(file: File): void }
+  interface Props { document: Document; elementId?: string; fonts?: FontRecord[]; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onImageFile?(file: File, elementId: string): void; onFontFile?(file: File, redistributionConfirmed: boolean): void }
   let { document: doc, elementId, fonts = [], onDocumentChange, onError, onImageFile, onFontFile }: Props = $props();
   const e = $derived(doc.elements.find(e => e.id === elementId));
   const locked = $derived(!e || editorFlag(doc, e.id, 'locked'));
@@ -62,7 +62,7 @@
       {/if}
       {#if 'style' in e.properties}
         <label>Font<select data-testid="property-font" value={e.properties.style.font.hash} onchange={ev => font(ev.currentTarget.value)}>{#each [...doc.fonts, ...fonts.filter(f => !doc.fonts.some(n => n.hash === f.hash))] as f (f.hash)}<option value={f.hash}>{f.family} · {f.weight}</option>{/each}</select></label>
-        {#if onFontFile}<label class="licence"><input data-testid="font-licence" type="checkbox" bind:checked={licence} />{N.fontLicence}</label>{#key e.id}<FilePicker testId="font-file" label={N.importFont} accept=".ttf,.otf" disabled={!licence} onFiles={files=>{if(licence&&!locked)onFontFile?.(files[0]);licence=false;}} />{/key}{/if}
+        {#if onFontFile}<label class="licence"><input data-testid="font-licence" type="checkbox" bind:checked={licence} />{N.fontLicence}</label>{#key e.id}<FilePicker testId="font-file" label={N.importFont} accept=".ttf,.otf" disabled={!licence} onFiles={files=>{if(licence&&!locked)onFontFile?.(files[0],licence);licence=false;}} />{/key}{/if}
       {/if}
       {#if e.kind === 'image' && onImageFile}{#key e.id}<FilePicker testId="image-file" label={W.CHOOSE} accept="image/png,image/jpeg,image/webp" onFiles={files=>{if(e&&!locked)onImageFile?.(files[0],e.id);}} />{/key}{/if}
       {#if e.kind === 'clock'}

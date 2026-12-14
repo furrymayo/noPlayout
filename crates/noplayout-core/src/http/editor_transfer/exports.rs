@@ -134,9 +134,18 @@ async fn designed_prepare(
             let licence = lib
                 .read_asset(&version.content_hash, &format!("fonts/{hash}.LICENSE.txt"))
                 .ok();
+            // A sidecar's own permission claim is not evidence. C1 consent is stored locally,
+            // tied to this exact font hash, and rechecked for preparation (never at download).
+            let attested = crate::editor::uploads::Uploads::open(&data.join("editor"))
+                .and_then(|uploads| uploads.font(hash))
+                .ok()
+                .flatten()
+                .is_some_and(|font| {
+                    font.record.embedding.licence == crate::designed::LicenceVerdict::Attested
+                });
             let verdict = fonts::licence_verdict(
                 licence.as_ref().map(|b| fonts::sha256(b)).as_deref(),
-                false,
+                attested,
             );
             let mut record = record;
             record.embedding = fonts::sfnt_embedding(&bytes, verdict);
@@ -248,14 +257,27 @@ async fn coded_prepare(
                     .any(|e| p.to_ascii_lowercase().ends_with(&format!(".{e}")))
             })
             .all(|(_, bytes)| {
-                fonts::bundled_by_hash(&fonts::sha256(bytes)).is_some_and(|f| {
-                    f.record.embedding.verdict == crate::designed::EmbeddingVerdict::Allowed
-                })
+                let hash = fonts::sha256(bytes);
+                if let Some(f) = fonts::bundled_by_hash(&hash) {
+                    return f.record.embedding.verdict
+                        == crate::designed::EmbeddingVerdict::Allowed;
+                }
+                crate::editor::uploads::Uploads::open(&data.join("editor"))
+                    .and_then(|uploads| uploads.font(&hash))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|font| {
+                        font.record.embedding.verdict == crate::designed::EmbeddingVerdict::Allowed
+                    })
             });
         checklist.font_embedding = if font_ok {
             ChecklistStatus::Pass
         } else {
-            issues.push(issue("fontUnknown", package::wording::FONT_MISSING));
+            // WORDING_NEEDED: codedFontPermission (export checklist issue).
+            issues.push(issue(
+                "fontUnknown",
+                "A font in this package has no verified redistribution permission.",
+            ));
             ChecklistStatus::Fail
         };
         // Coded font fallback cannot rewrite arbitrary code/CSS safely: unknown files fail closed.
@@ -310,14 +332,17 @@ async fn download(
     let key = id.clone();
     let found = tokio::task::spawn_blocking(move || {
         let _guard = _guard;
-        cache(&data)?.download(&key).map_err(common::storage)
+        cache(&data)?.open_download(&key).map_err(common::storage)
     })
     .await
     .map_err(common::storage)??;
-    let (bytes, filename) = found.ok_or_else(common::missing)?;
+    let download = found.ok_or_else(common::missing)?;
+    let filename = download.filename.clone();
+    let length = download.byte_length;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_LENGTH, length.to_string()),
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{filename}\""),
@@ -326,7 +351,7 @@ async fn download(
             (header::CACHE_CONTROL, "private, no-store".into()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
         ],
-        bytes,
+        axum::body::Body::from_stream(download.into_stream()),
     )
         .into_response())
 }

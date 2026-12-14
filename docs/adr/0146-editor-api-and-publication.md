@@ -175,8 +175,14 @@ Portable imports are wired in `http/editor_transfer.rs`: ZIP uploads stream into
 RAII upload file; FolderImport entries are decoded with strict canonical RFC 4648 base64 into
 private staging via `Library::import_portable_files`, then validated by `Library::import_folder`.
 The existing count/per-file/total/path/case-collision rules apply. Unknown fields and malformed
-multipart are problem responses; import validation reports a structured generic package issue
-(the importer does not yet expose an exhaustive structured diagnostic inventory). Valid own
+multipart are problem responses. Round two moves the existing official offline manifest
+validator into a diagnostic module (not a second validator): schema type/required errors,
+missing main module, offline reference and invalid data-schema failures return structured
+issues in deterministic file/pointer/code order without echoing invalid values. At most 256
+issues are returned, including an explicit truncation sentinel; at most 256 custom-action
+schemas are checked before a schema-budget refusal. Archive/staging failures without typed
+manifest diagnostics keep a generic safe package issue. New diagnostic text is placeholder
+wording pending Usopp. Valid own
 exports hydrate the authoring actor without marking a new playout publication. Re-import is
 idempotent for identical package bytes; changed bytes retain the prior immutable version.
 
@@ -186,14 +192,17 @@ SHA-256 with a 16 MiB file cap, 384-record cap and 1 GiB total-store cap. Save's
 read this store beside its staging directory; injected sources remain supported. The HTTP
 upload -> ordinary Saver -> immutable package test uses a fake capture, not a CEF pass.
 
-Known limitations: image upload currently accepts PNG using the existing references metadata
-gate plus the document pixel cap; JPEG/WebP and full decoded-image validation are not complete.
-Unreviewed uploaded font records use a filename alias/normal/400 pending real name/style
-extraction. The frozen multipart contract contains no licence-confirmation field, so arbitrary
-user fonts retain Unknown licence and are never labelled Allowed solely because upload occurred;
-only exact reviewed bundled hashes get their verified record. WOFF2/TTC/malformed raw uploads
-are refused. The UI's checkbox does not yet cross the transport; a coordinated contract amendment
-is needed for server-recorded explicit attestation. No silent trust of a client-only checkbox.
+Round two decodes still PNG assets row by row with bounded decoder memory, CRC/Adler checks,
+complete image data, exact IEND termination and the existing dimensions/pixel/file caps before
+any upload bytes are persisted. The approved workspace png pin adds no new package versions.
+The shared browser adapter normalizes JPEG/WebP runtime inputs through the existing image
+decode/canvas-to-PNG path; all editor image-upload entry points use that adapter. No new UI
+layout, words or server JPEG/WebP decoder stack is introduced.
+
+Known limitation: unreviewed uploaded font records use a filename alias/normal/400 pending real
+name/style extraction. Approved C1 now transports and persists explicit hash-bound redistribution
+confirmation (ADR 0147); ordinary upload never implies permission. Reviewed bundled hashes keep
+their independent verified evidence. WOFF2/TTC/malformed raw uploads are refused.
 
 Uploaded PNGs can replace a coded thumbnail through the frozen `ThumbnailSource::Asset`.
 The new immutable version adds a hash-named file and manifest thumbnail metadata. Additions
@@ -203,6 +212,13 @@ Declared oversize imports are rejected before reading payload bytes, in addition
 existing streamed/extractor byte limits. Real HTTP tests exercise the existing access gate on
 every E2 method/path and refuse renderer-origin writes without the launch credential; policy
 itself is unchanged.
+
+The round-two HTTP matrix covers absent/invalid/duplicate/stale revision headers for every
+revisioned E2 route, plus missing resources, request caps, saved Designed rename/duplicate,
+nonempty coded defaults and real rundown use/refusal. Invalid UTF-8 path parameters are
+normalized from Axum's plain-text extractor rejection to a safe 422 problem at `/params`.
+Bodyless collection reads have no revision or missing-resource case; multipart collection
+uploads have no stale-revision or missing-id case. Those cases are inapplicable, not waived.
 
 Known incomplete paths in this library slice: Designed deletion (fails closed pending
 coordinated document tombstones) and capture-id thumbnail sources. These are not acceptance
