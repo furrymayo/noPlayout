@@ -93,9 +93,13 @@ export function createCheckpointProbe(factory, injection, probeDocument) {
     get resolved() { return resolved; },
   };
   const timed = (input) => (input.v_noplayout ? { v_noplayout: input.v_noplayout } : {});
+  const protocolInput = (method, input) => {
+    globalThis.__noplayoutProtocolTest?.recordInput(method, input);
+    return observedInput(input);
+  };
   const graphic = {
     async load(input) {
-      const outcome = await inner.load(observedInput(input));
+      const outcome = await inner.load(protocolInput('load', input));
       counters = probeCountersOf(input.data);
       if (injection.mount && typeof injection.mount.ownerDocument?.createElement === 'function') {
         canvas = injection.mount.ownerDocument.createElement('canvas');
@@ -106,12 +110,24 @@ export function createCheckpointProbe(factory, injection, probeDocument) {
       draw();
       return outcome;
     },
-    playAction: (input) => inner.playAction(observedInput(input)),
-    stopAction: (input) => inner.stopAction(observedInput(input)),
-    updateAction: (input) => inner.updateAction(observedInput(input)),
+    playAction: (input) => inner.playAction(protocolInput('playAction', input)),
+    stopAction: (input) => inner.stopAction(protocolInput('stopAction', input)),
+    updateAction: (input) => inner.updateAction(protocolInput('updateAction', input)),
     async dispose(input) { for (const key of [...latches.keys()]) hooks.release(key); canvas?.remove(); return inner.dispose(input); },
     customAction(input) {
-      input = observedInput(input);
+      input = protocolInput('customAction', input);
+      if (input.id === 'probe_observe_protocol' && globalThis.__noplayoutProtocolTest) {
+        return Promise.resolve({ statusCode: 200, result: globalThis.__noplayoutProtocolTest.read(input.v_noplayout.serverNow(), input.v_noplayout.serverNow()) });
+      }
+      if (input.id === 'probe_block' && globalThis.__noplayoutProtocolTest) {
+        // Only this explicit test package stalls, below the unchanged 500 ms detector.
+        // A replay never repeats the test-induced page-main-thread throttle.
+        if (!input.v_noplayout.replay) {
+          const until = performance.now() + 150;
+          while (performance.now() < until) { /* real page-main-thread throttle */ }
+        }
+        return Promise.resolve({ statusCode: 200 });
+      }
       if (input.id === 'probe_observe_clock') {
         return Promise.resolve(clockObservation
           ? { statusCode: 200, result: { ...structuredClone(clockObservation), fontStatus: clockNode.ownerDocument.fonts.status } }

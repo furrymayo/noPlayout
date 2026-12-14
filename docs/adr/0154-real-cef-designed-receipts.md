@@ -147,6 +147,31 @@ capture work is the dependency. Separately, SessionBus currently sends no period
 and on_up discards Beat diagnostics so SessionInfo has no lag observation. Those E-owned
 changes are requested explicitly rather than made by R. No full three-role matrix is claimed.
 
+### Three-role observer continuation
+
+The resumed matrix integrates E's private-session periodic TimeSync and read-only bounded
+Beat diagnostics (ADR 0156). It adds an allow-listed observer only to temporary copies of
+host HTML; production host JavaScript remains byte-identical, and normal exports include
+neither observer nor probe. Unit vectors check omission of registration credentials/arbitrary
+payloads, bounded retention and rejection of missing sync or rewritten/backwards timestamps.
+
+The ignored real-CEF case requires original native load/action timestamps in the program
+and the specifically promoted replacement, original replay journal timestamps, actual periodic
+TimeSync, nondecreasing serverNow and real Beat lag in all three roles. The private editor
+launch uses the real monitor hub/relay, as the preview supervisor does: that relay thread also
+completes lossless PNG captures. Its latest native Beat must exactly match SessionBus's
+read-only counter/RAF/lag/applied fields, with progress across two periodic sends. No invented
+sync or diagnostic value may fill an unobserved cell.
+
+The private presentation toggle must change decoded full-raster PNG pixels, leave its
+checkpoint state unchanged, and leave the promoted program's state and visibility unchanged.
+Capture deadlines, frame gates, program guards, recovery settings and assertions are not
+relaxed. The prior blocked draft above remains historical evidence; a pass is established
+only by executing the resumed whole case. When the receipt directory is set, a successful
+whole run also writes `m5-item7-observations.json` with the allow-listed three-role samples
+and the compile-time build stamp. This remains development-host functional evidence, not
+M2 co-load, NDI receiver pixels or a first-air qualification.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to
