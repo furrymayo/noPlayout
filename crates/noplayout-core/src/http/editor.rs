@@ -31,6 +31,7 @@ pub mod wording {
         "The change was saved, but storage hasn't confirmed it. Reload this graphic.";
     pub const UNAVAILABLE: &str = "The editor isn't available. Try again.";
     pub const REJECTED: &str = "This graphic can't be published yet.";
+    pub const PREVIEW_UNAVAILABLE: &str = "Preview isn't available. Try again.";
 }
 fn problem(error: EditorError) -> ApiProblem {
     match error {
@@ -226,6 +227,123 @@ async fn save(
         "document saved and published"
     );
     Ok(resource(StatusCode::OK, saved.resource))
+}
+
+/// The editor preview lease lifecycle (ADR 0145 §2, §12) on the frozen `previewStart` /
+/// `previewState` / `previewRenew` / `previewStop` entries. Mounted only when the engine
+/// runs the preview supervisor. Load/seek/play/capture/frames are withheld until the editor
+/// renderer role exists; a lease started today ends `failed` with the UI's plain wording.
+pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
+    if !available {
+        return OpenApiRouter::new();
+    }
+    OpenApiRouter::new()
+        .routes(routes!(preview_start))
+        .routes(routes!(preview_state))
+        .routes(routes!(preview_renew))
+        .routes(routes!(preview_stop))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(axum::middleware::from_fn(buffer))
+}
+fn preview_problem(error: crate::editor::preview::PreviewError) -> ApiProblem {
+    use crate::editor::preview::{PreviewError, wording as pw};
+    match error {
+        PreviewError::LeaseHeld => {
+            ApiProblem::conflict(pw::LEASE_HELD).with_extra("kind", json!("leaseHeld"))
+        }
+        PreviewError::LeaseGone => {
+            ApiProblem::not_found(pw::LEASE_GONE).with_extra("kind", json!("leaseGone"))
+        }
+        PreviewError::Unavailable => ApiProblem::unavailable(wording::PREVIEW_UNAVAILABLE)
+            .with_extra("kind", json!("unavailable")),
+    }
+}
+fn preview(state: &super::ApiState) -> Result<crate::editor::preview::PreviewHandle, ApiProblem> {
+    state
+        .preview
+        .clone()
+        .ok_or_else(|| preview_problem(crate::editor::preview::PreviewError::Unavailable))
+}
+fn preview_status(status: crate::designed::api::PreviewStatus) -> Response {
+    (StatusCode::OK, axum::Json(status)).into_response()
+}
+/// The body's `leaseId` must be the path's: a stale body never drives another lease.
+fn lease_of(command: &crate::designed::api::PreviewCommand, path: &str) -> Result<(), ApiProblem> {
+    use crate::designed::api::PreviewCommand as C;
+    let id = match command {
+        C::LoadCoded { lease_id, .. }
+        | C::PlayCoded { lease_id, .. }
+        | C::CaptureCurrent { lease_id, .. }
+        | C::Load { lease_id, .. }
+        | C::Seek { lease_id, .. }
+        | C::Play { lease_id, .. }
+        | C::Pause { lease_id, .. }
+        | C::Loop { lease_id, .. }
+        | C::SetData { lease_id, .. }
+        | C::SetPresentation { lease_id, .. }
+        | C::Capture { lease_id, .. }
+        | C::Renew { lease_id, .. }
+        | C::Stop { lease_id, .. } => lease_id,
+    };
+    if id == path {
+        Ok(())
+    } else {
+        Err(ApiProblem::invalid(wording::INVALID).with_extra("kind", json!("invalid")))
+    }
+}
+#[utoipa::path(post, path = "/api/v1/editor/preview/leases", tag = "editor", request_body(content = Object, description = "PreviewStart"), responses((status = 200, description = "PreviewStatus (starting)", body = Object), (status = 409, description = "another view holds the preview lease", body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn preview_start(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    bytes: Bytes,
+) -> Result<Response, ApiProblem> {
+    let preview = preview(&state)?;
+    let start: crate::designed::api::PreviewStart = parse(bytes).await?;
+    let status = preview
+        .start_preview(start)
+        .await
+        .map_err(preview_problem)?;
+    Ok(preview_status(status))
+}
+#[utoipa::path(get, path = "/api/v1/editor/preview/leases/{leaseId}", tag = "editor", params(("leaseId" = String, Path, description = "Lease id")), responses((status = 200, description = "PreviewStatus", body = Object), (status = 404, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn preview_state(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path(lease_id): Path<String>,
+) -> Result<Response, ApiProblem> {
+    let status = preview(&state)?
+        .state(lease_id)
+        .await
+        .map_err(preview_problem)?;
+    Ok(preview_status(status))
+}
+#[utoipa::path(post, path = "/api/v1/editor/preview/leases/{leaseId}/renew", tag = "editor", params(("leaseId" = String, Path, description = "Lease id")), request_body(content = Object, description = "PreviewCommand:renew"), responses((status = 200, description = "PreviewStatus", body = Object), (status = 404, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn preview_renew(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path(lease_id): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiProblem> {
+    let preview = preview(&state)?;
+    let command: crate::designed::api::PreviewCommand = parse(bytes).await?;
+    lease_of(&command, &lease_id)?;
+    if !matches!(command, crate::designed::api::PreviewCommand::Renew { .. }) {
+        return Err(ApiProblem::invalid(wording::INVALID).with_extra("kind", json!("invalid")));
+    }
+    let status = preview.renew(lease_id).await.map_err(preview_problem)?;
+    Ok(preview_status(status))
+}
+#[utoipa::path(post, path = "/api/v1/editor/preview/leases/{leaseId}/stop", tag = "editor", params(("leaseId" = String, Path, description = "Lease id")), request_body(content = Object, description = "PreviewCommand:stop"), responses((status = 200, description = "PreviewStatus (stopped)", body = Object), (status = 404, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn preview_stop(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path(lease_id): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiProblem> {
+    let preview = preview(&state)?;
+    let command: crate::designed::api::PreviewCommand = parse(bytes).await?;
+    lease_of(&command, &lease_id)?;
+    if !matches!(command, crate::designed::api::PreviewCommand::Stop { .. }) {
+        return Err(ApiProblem::invalid(wording::INVALID).with_extra("kind", json!("invalid")));
+    }
+    let status = preview.stop(lease_id).await.map_err(preview_problem)?;
+    Ok(preview_status(status))
 }
 
 /// The read-only link-impact route (UI.md §3.6, ADR 0157). It needs the open show and the

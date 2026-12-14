@@ -175,6 +175,20 @@ impl HttpRig {
             ))),
             _ => None,
         };
+        // Like the engine: the preview lease routes are mounted with the editor (ADR 0145).
+        // No lease is started by these tests unless they say so; the renderer path is the
+        // rig's own and does not exist, so a Start would end `failed`, never touch a channel.
+        let preview = editor.as_ref().map(|_| {
+            crate::editor::preview::PreviewHandle::start(
+                crate::editor::preview::PreviewConfig::new(
+                    rig.dir.join("no-renderer"),
+                    rig.dir.join("cef-cache").join("editor"),
+                ),
+                Box::new(crate::editor::preview::SysinfoMeter::default()),
+                Arc::new(crate::editor::preview::OsPriority),
+                rig.health.clone(),
+            )
+        });
         let (listener, listener_rx) = tokio::sync::watch::channel(ListenerStatus::Listening {
             port: 8686,
             scope: crate::settings::Scope::Anyone,
@@ -188,6 +202,7 @@ impl HttpRig {
             data: Some(rig.dir.clone()),
             editor,
             saver,
+            preview,
             ..ApiState::default()
         });
         let _ = state.playout.set(rig.handle.clone());

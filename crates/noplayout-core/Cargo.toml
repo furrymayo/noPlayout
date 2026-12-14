@@ -42,6 +42,11 @@ uuid.workspace = true
 # The OS host name for the Host guard (ADR 0125 §8); the pin is the workspace's.
 libc.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# BELOW_NORMAL_PRIORITY_CLASS for the editor renderer tree (ADR 0145 §5); workspace pin and
+# features only.
+windows-sys.workspace = true
+
 [dev-dependencies]
 tokio-tungstenite.workspace = true
 futures-util.workspace = true

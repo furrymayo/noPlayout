@@ -35,7 +35,20 @@ const PROBE_AFTER_NS: u64 = 100_000_000;
 
 /// Command-line options of the browser (main) process.
 #[derive(Debug, PartialEq, Eq)]
-struct Options {
+enum Options {
+    /// A program/standby renderer of one channel.
+    Channel {
+        channel: String,
+        slot: String,
+        cache_dir: PathBuf,
+    },
+    /// The editor preview tree (ADR 0145 §1): no channel, slot, ring, begin-frame thread,
+    /// standby or paint probe. Dispatched BEFORE any program renderer setup.
+    Editor { cache_dir: PathBuf },
+}
+
+/// What the program/standby path reads; unchanged from before the editor role existed.
+struct ChannelOptions {
     channel: String,
     slot: String,
     cache_dir: PathBuf,
@@ -45,6 +58,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut channel = None;
     let mut slot = None;
     let mut cache_dir = None;
+    let mut role = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |flag: &str| {
@@ -56,21 +70,35 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             "--channel" => channel = Some(value("--channel")?),
             "--slot" => slot = Some(value("--slot")?),
             "--cache-dir" => cache_dir = Some(PathBuf::from(value("--cache-dir")?)),
+            "--role" => role = Some(value("--role")?),
             // Chromium may append its own switches; they are not ours to refuse.
             other if other.starts_with("--") => {}
             other => return Err(format!("unexpected argument {other}")),
         }
     }
-    let usage = "usage: noplayout-renderer --channel <id> --slot a|b --cache-dir <dir>";
-    let slot = slot.ok_or(usage)?;
-    if slot != "a" && slot != "b" {
-        return Err(format!("--slot must be a or b, not {slot}"));
+    let usage = "usage: noplayout-renderer --channel <id> --slot a|b --cache-dir <dir> | noplayout-renderer --role editor --cache-dir <dir>";
+    match role.as_deref() {
+        Some("editor") => {
+            if channel.is_some() || slot.is_some() {
+                return Err("--role editor takes no --channel or --slot".into());
+            }
+            Ok(Options::Editor {
+                cache_dir: cache_dir.ok_or(usage)?,
+            })
+        }
+        Some(other) => Err(format!("--role must be editor, not {other}")),
+        None => {
+            let slot = slot.ok_or(usage)?;
+            if slot != "a" && slot != "b" {
+                return Err(format!("--slot must be a or b, not {slot}"));
+            }
+            Ok(Options::Channel {
+                channel: channel.ok_or(usage)?,
+                slot,
+                cache_dir: cache_dir.ok_or(usage)?,
+            })
+        }
     }
-    Ok(Options {
-        channel: channel.ok_or(usage)?,
-        slot,
-        cache_dir: cache_dir.ok_or(usage)?,
-    })
 }
 
 /// `156.0.31+ge603d97+chromium-156.0.8078.100` → (`156.0.31`, `156.0.8078.100`).
@@ -595,7 +623,30 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String]) -> Result<ExitCode, String> {
-    let opts = parse_options(args)?;
+    // ADR 0145 §1: the editor role is decided here, after the CEF subprocess early return in
+    // `main` and before anything of the program renderer (ring, begin-frame thread, standby,
+    // paint probe) is set up. Until the editor role exists it refuses to start, so the engine's
+    // editor supervisor reports "Preview renderer didn't start." rather than ever reusing a
+    // program renderer path for the editor.
+    let (channel, slot, cache_dir) = match parse_options(args)? {
+        Options::Editor { .. } => {
+            return Err(
+                "the editor renderer role (ADR 0145) is not part of this build yet; no program \
+                 renderer is used in its place"
+                    .into(),
+            );
+        }
+        Options::Channel {
+            channel,
+            slot,
+            cache_dir,
+        } => (channel, slot, cache_dir),
+    };
+    let opts = ChannelOptions {
+        channel,
+        slot,
+        cache_dir,
+    };
     let name = std::env::var(proto::ENV_IPC_NAME).map_err(|_| {
         format!(
             "{} is not set: the renderer is started by noplayout-engine",
@@ -1341,7 +1392,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             o,
-            Options {
+            Options::Channel {
                 channel: "1".into(),
                 slot: "b".into(),
                 cache_dir: PathBuf::from("/c"),
@@ -1359,6 +1410,33 @@ mod tests {
             .is_err()
         );
         assert!(parse_options(&args(&["--channel", "1"])).is_err());
+    }
+
+    /// ADR 0145 §1: the editor role is its own dispatch, never a channel renderer in disguise.
+    #[test]
+    fn parses_the_editor_role_without_channel_or_slot() {
+        assert_eq!(
+            parse_options(&args(&["--role", "editor", "--cache-dir", "/e"])).unwrap(),
+            Options::Editor {
+                cache_dir: PathBuf::from("/e")
+            }
+        );
+        assert!(parse_options(&args(&["--role", "editor"])).is_err());
+        assert!(
+            parse_options(&args(&[
+                "--role",
+                "editor",
+                "--channel",
+                "1",
+                "--cache-dir",
+                "/e"
+            ]))
+            .is_err()
+        );
+        assert!(parse_options(&args(&["--role", "program", "--cache-dir", "/e"])).is_err());
+        // Until the role is built it refuses to run, before any renderer setup.
+        let err = run(&args(&["--role", "editor", "--cache-dir", "/e"])).unwrap_err();
+        assert!(err.contains("editor renderer role"), "{err}");
     }
 
     #[test]

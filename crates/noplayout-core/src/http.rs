@@ -67,6 +67,8 @@ pub struct ApiState {
     pub editor: Option<crate::editor::EditorHandle>,
     /// Save = publish (ADR 0146 §3–4, ADR 0159); `None` withholds the Save route.
     pub saver: Option<Arc<crate::editor::save::Saver>>,
+    /// The editor preview supervisor (ADR 0145); `None` withholds the preview lease routes.
+    pub preview: Option<crate::editor::preview::PreviewHandle>,
 }
 
 impl Default for ApiState {
@@ -90,6 +92,7 @@ impl Default for ApiState {
             event_sockets: Arc::default(),
             editor: None,
             saver: None,
+            preview: None,
         }
     }
 }
@@ -108,6 +111,7 @@ impl std::fmt::Debug for ApiState {
             .field("data", &self.data)
             .field("editor", &self.editor.is_some())
             .field("saver", &self.saver.is_some())
+            .field("preview", &self.preview.is_some())
             .finish_non_exhaustive()
     }
 }

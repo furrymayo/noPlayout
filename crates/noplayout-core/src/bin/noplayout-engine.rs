@@ -326,7 +326,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         // Save = publish (ADR 0146 §3–4, ADR 0159). Until the editor renderer role exists no
         // thumbnail can be captured, so Save answers a plain refusal rather than publishing a
         // placeholder; the route is still mounted so the UI sees the real reason.
-        saver: editor.map(|handle| {
+        saver: editor.clone().map(|handle| {
             Arc::new(noplayout_core::editor::save::Saver::new(
                 handle,
                 library.clone(),
@@ -336,6 +336,19 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
                 playout_slot.clone(),
             ))
         }),
+        // The editor preview supervisor (ADR 0145): its own renderer tree, niced below air,
+        // 1 Hz memory guard, torn down whole; never a channel's renderer.
+        preview: editor.as_ref().map(|_| {
+            noplayout_core::editor::preview::PreviewHandle::start(
+                noplayout_core::editor::preview::PreviewConfig::new(
+                    children::default_exe(Kind::Renderer),
+                    data.join("cef-cache").join("editor"),
+                ),
+                Box::new(noplayout_core::editor::preview::SysinfoMeter::default()),
+                Arc::new(noplayout_core::editor::preview::OsPriority),
+                health.clone(),
+            )
+        }),
     });
     let app = http::router_with_settings(state.clone());
     let server_stop = Arc::new(Notify::new());
@@ -343,6 +356,7 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     // (ADR 0125 §8); the policy follows the settings document once it is loaded.
     let private_policy = Arc::new(std::sync::RwLock::new(starting_private_policy()));
     let saver = state.saver.clone();
+    let preview = state.preview.clone();
     let internal_app = if harness {
         app.clone()
     } else {
@@ -538,6 +552,10 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     }
     // Flush the show before the channels go (ADR 0122 §2); the journal writer is joined after
     // the channel actors (its last clones) stop, so the final records reach the disk.
+    // The editor tree goes before the channels: it is never part of air (ADR 0145 §12).
+    if let Some(preview) = &preview {
+        preview.shutdown().await;
+    }
     let journal_thread = playout.shutdown().await;
     drop(bus);
 

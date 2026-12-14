@@ -2,6 +2,7 @@
 pub mod fonts;
 pub mod links;
 pub mod package;
+pub mod preview;
 pub mod runtime;
 pub mod save;
 mod store;
