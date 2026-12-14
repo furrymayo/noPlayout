@@ -30,6 +30,62 @@ fn no_font(_: &str) -> Option<ResolvedFont> {
 }
 
 #[test]
+fn transient_inventory_needs_no_thumbnail_or_publication_and_keeps_the_export_module() {
+    let document = example_document();
+    let runtime = RuntimeArtifact::from_code(PLAYABLE_RUNTIME);
+    let thumbnail = solid_png(1920, 1080, [10, 20, 30]);
+    let exported = build(&sources(
+        &document,
+        &runtime,
+        &thumbnail,
+        &example_asset_by_hash,
+        &no_font,
+        false,
+    ))
+    .unwrap();
+    let mut input = sources(
+        &document,
+        &runtime,
+        &[],
+        &example_asset_by_hash,
+        &no_font,
+        false,
+    );
+    input.revision = 0;
+    let draft = build_preview(&input).unwrap();
+    assert_eq!(draft.files[MAIN_FILE], exported.files[MAIN_FILE]);
+    assert_eq!(draft.files[DOCUMENT_FILE], exported.files[DOCUMENT_FILE]);
+    assert!(!draft.files.contains_key(THUMBNAIL_FILE));
+    assert_eq!(draft.manifest["thumbnails"], json!([]));
+    assert_eq!(draft.checklist.thumbnail_rendered, ChecklistStatus::Pending);
+    assert!(!String::from_utf8_lossy(&draft.files[DOCUMENT_FILE]).contains("referenceImage"));
+}
+
+#[test]
+fn transient_inventory_enforces_total_bytes_during_collection() {
+    let document = example_document();
+    let runtime = RuntimeArtifact::from_code(PLAYABLE_RUNTIME);
+    let calls = std::cell::Cell::new(0usize);
+    let resolve = |hash: &str| {
+        calls.set(calls.get() + 1);
+        example_asset_by_hash(hash)
+    };
+    let input = sources(&document, &runtime, &[], &resolve, &no_font, false);
+    let error = build_inner(&input, Some(1)).unwrap_err();
+    assert!(
+        error
+            .issues
+            .iter()
+            .any(|issue| issue.reason_code == "previewInventoryFull")
+    );
+    assert_eq!(
+        calls.get(),
+        1,
+        "stop at the first entry exceeding the bound"
+    );
+}
+
+#[test]
 fn example_document_builds_the_default_inventory_and_publishes_through_the_library() {
     let document = example_document();
     let runtime = RuntimeArtifact::from_code(PLAYABLE_RUNTIME);

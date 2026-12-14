@@ -19,6 +19,30 @@ use serde_json::json;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub const BODY_LIMIT: usize = MAX_DOCUMENT_BYTES + 1024;
+mod transport;
+
+/// Renderer-readable only on `private_router` (ADR 0156 D14). The actor checks the live
+/// lease deadline and exact immutable inventory on every read, including cached URL retries.
+pub(super) async fn draft_asset(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path((lease, hash, key)): Path<(String, String, String)>,
+) -> Response {
+    let asset = match &state.preview {
+        Some(preview) => preview.draft_asset(lease, hash, key).await,
+        None => None,
+    };
+    match asset {
+        Some(asset) => (
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (header::CONTENT_TYPE, asset.content_type),
+            ],
+            asset.bytes,
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response(),
+    }
+}
 /// WORDING: placeholders pending Usopp; never raw schema/OS errors in user titles.
 pub mod wording {
     pub const INVALID: &str = "This graphic has invalid settings.";
@@ -237,8 +261,8 @@ async fn save(
 
 /// The editor preview lease lifecycle (ADR 0145 §2, §12) on the frozen `previewStart` /
 /// `previewState` / `previewRenew` / `previewStop` entries. Mounted only when the engine
-/// runs the preview supervisor. Load/seek/play/capture/frames are withheld until the editor
-/// renderer role exists; a lease started today ends `failed` with the UI's plain wording.
+/// runs the preview supervisor. Load and exact credit-driven frames use the real editor role.
+/// TODO(M5-E): remaining controls/capture routes and production Save thumbnails; see STATUS.md.
 pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
     if !available {
         return OpenApiRouter::new();
@@ -248,12 +272,17 @@ pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::Ap
         .routes(routes!(preview_state))
         .routes(routes!(preview_renew))
         .routes(routes!(preview_stop))
+        .routes(routes!(transport::load))
+        .routes(routes!(transport::frames))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer))
 }
 fn preview_problem(error: crate::editor::preview::PreviewError) -> ApiProblem {
     use crate::editor::preview::{PreviewError, wording as pw};
     match error {
+        PreviewError::Stale => {
+            ApiProblem::conflict(wording::CONFLICT).with_extra("kind", json!("conflict"))
+        }
         PreviewError::Invalid => {
             ApiProblem::invalid(wording::INVALID).with_extra("kind", json!("invalid"))
         }

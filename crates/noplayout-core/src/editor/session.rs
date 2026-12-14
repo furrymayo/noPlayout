@@ -130,6 +130,7 @@ pub mod wire {
 }
 
 use wire::{CommandEnvelope, EditorCommand, EditorCommandResult, EditorDown, EditorUp};
+pub(crate) type ActionReply = oneshot::Receiver<Result<PageResult, SessionError>>;
 
 /// Outbound frames queued for the page's socket task.
 enum Outbound {
@@ -444,15 +445,30 @@ impl SessionBus {
         method: Method,
         params: Value,
     ) -> Result<PageResult, SessionError> {
+        let (_, rx) = self.begin_action(session, instance_id, generation, method, params)?;
+        self.finish_action(session, rx).await
+    }
+
+    /// Queue without blocking the actor that serves the draft's asset requests.
+    pub(crate) fn begin_action(
+        &self,
+        session: &str,
+        instance_id: &str,
+        generation: u64,
+        method: Method,
+        params: Value,
+    ) -> Result<(crate::time::Ts, ActionReply), SessionError> {
         let (tx, rx) = oneshot::channel();
+        let stamp;
         {
             let mut sessions = self.lock();
             let s = sessions.get_mut(session).ok_or(SessionError::NoSession)?;
             s.seq += 1;
+            stamp = self.time.now();
             let action = Action {
                 revision: 0,
                 seq: s.seq,
-                ts: self.time.now(),
+                ts: stamp.clone(),
                 instance_id: instance_id.to_owned(),
                 generation,
                 method,
@@ -461,6 +477,14 @@ impl SessionBus {
             Self::queue(s, &EditorDown::Host(HostDown::Action(action)))?;
             s.pending_actions.insert(s.seq, tx);
         }
+        Ok((stamp, rx))
+    }
+
+    pub(crate) async fn finish_action(
+        &self,
+        session: &str,
+        rx: ActionReply,
+    ) -> Result<PageResult, SessionError> {
         self.await_reply(session, rx, |s| {
             s.pending_actions.retain(|_, tx| !tx.is_closed());
         })

@@ -7,6 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod drafts;
+mod loading;
+
 struct Fx {
     root: PathBuf,
     health: HealthState,
@@ -156,6 +159,30 @@ async fn wait_for(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn renderer_pair_drop_counts_reach_only_editor_health_and_never_decrease() {
+    let _fork = crate::FORK_GUARD.read().await;
+    let fx = Fx::new();
+    let handle = fx.handle(meter(&Arc::new(AtomicU64::new(100)), 1000), priority(false));
+    let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            handle.renew(lease.clone()).await.unwrap();
+            if fx.editor_health()["droppedFrames"] == 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("renderer drop count must be visible in editor Health");
+    // A State request is a barrier after the already queued renderer events.
+    handle.state(lease.clone()).await.unwrap();
+    assert_eq!(fx.editor_health()["droppedFrames"], 3);
+    handle.stop(lease).await.unwrap();
+    handle.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     let _fork = crate::FORK_GUARD.read().await;
     let fx = Fx::new();
@@ -205,7 +232,7 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     assert_eq!(health["softMib"], SOFT_MIB);
     assert_eq!(health["stopMib"], STOP_MIB);
     assert_eq!(health["combinedLimitMib"], COMBINED_MIB);
-    assert_eq!(health["capFps"], CAP_FPS);
+    assert_eq!(health["capFps"], 0, "hidden editor reports its actual cap");
     let pid = health["pid"].as_u64().unwrap() as u32;
     assert_eq!(*prio.lowered.lock().unwrap(), vec![pid]);
     // The child was launched as the editor role with its own cache dir, never a channel/slot.
@@ -269,6 +296,7 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     })
     .await
     .expect("the cap follows the viewer");
+    assert_eq!(fx.editor_health()["capFps"], 10);
     drop(frames);
     tokio::time::timeout(Duration::from_secs(40), async {
         while caps(&fx) != vec![10, 0] {
@@ -277,6 +305,7 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     })
     .await
     .expect("the last viewer gone pauses the browser");
+    assert_eq!(fx.editor_health()["capFps"], 0);
     // Samples arrive; the lease stays active while renewed.
     tokio::time::sleep(Duration::from_millis(200)).await;
     let renewed = handle.renew(lease.clone()).await.unwrap();

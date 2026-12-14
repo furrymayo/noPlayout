@@ -513,6 +513,15 @@ fn fake_child_process() {
                     &Up::Event(Event::EditorLoaded { http_status: 200 }),
                 )
                 .unwrap();
+                // Cumulative editor-only diagnostic events; the supervisor never decreases
+                // its counter when a stale smaller sample arrives.
+                for total in [3, 2] {
+                    proto::write_frame(
+                        &mut stream,
+                        &Up::Event(Event::EditorFramesDropped { total }),
+                    )
+                    .unwrap();
+                }
             }
             Down::EditorCap { fps } => {
                 record(

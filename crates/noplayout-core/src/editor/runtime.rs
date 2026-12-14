@@ -85,16 +85,18 @@ impl RuntimeArtifact {
              // noPlayout Designed export (ADR 0144): immutable document bytes and their hash.\n\
              const v_noplayout_document = JSON.parse({literal});\n\
              const v_noplayout_document_hash = \"{document_hash}\";\n\
+             {editor_adapter}\n\
              export default class extends HTMLElement {{\n\
              \x20 #runtime;\n\
-             \x20 load(input) {{ this.#runtime ??= createDesignedRuntime(v_noplayout_document, {{ mount: this, documentHash: v_noplayout_document_hash }}); return this.#runtime.load(input); }}\n\
+             \x20 load(input) {{ if (!this.#runtime) {{ v_noplayout_prepare_editor(this, v_noplayout_document_hash, import.meta.url, input); this.#runtime = createDesignedRuntime(v_noplayout_document, {{ mount: this, documentHash: v_noplayout_document_hash }}); }} return this.#runtime.load(input); }}\n\
              \x20 playAction(input) {{ return this.#runtime.playAction(input); }}\n\
              \x20 stopAction(input) {{ return this.#runtime.stopAction(input); }}\n\
              \x20 updateAction(input) {{ return this.#runtime.updateAction(input); }}\n\
              \x20 customAction(input) {{ return this.#runtime.customAction(input); }}\n\
              \x20 dispose(input) {{ return this.#runtime.dispose(input); }}\n\
              }}\n",
-            code = self.code
+            code = self.code,
+            editor_adapter = include_str!("element-adapter.js"),
         )
     }
 }
