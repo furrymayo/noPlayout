@@ -70,7 +70,7 @@
 <div class="app" class:window={healthWindow}>
   {#if !healthWindow}
     <TopBar />
-    <Banners />
+    <Banners showMedia={route.screen === 'playout'} />
   {/if}
   <main>
     {#if route.screen === 'playout'}

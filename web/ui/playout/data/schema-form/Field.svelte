@@ -5,6 +5,9 @@
   // read-only note, never JSON (UI.md §0.4). `onInput` fires on every change with the parsed
   // value; `onFocus` / `onBlur` let the panel hold remote changes to a focused field.
   import { data as W } from '../../../wording/data.ts';
+  import { mediaW as MW } from '../../../wording/media.ts';
+  import { normalizeWebAddress } from '../../../lib/media.ts';
+  import MediaStatus from './MediaStatus.svelte';
   import { type FieldModel, parseNumber, textOf } from './model.ts';
 
   let {
@@ -13,6 +16,7 @@
     error = null,
     placeholder = '',
     compact = false,
+    itemId,
     onInput,
     onFocus,
     onBlur,
@@ -22,6 +26,8 @@
     error?: string | null;
     placeholder?: string;
     compact?: boolean;
+    /** Only the open data panel supplies this; action forms and nested/compact fields never do. */
+    itemId?: string;
     onInput: (value: unknown) => void;
     onFocus?: () => void;
     onBlur?: () => void;
@@ -33,6 +39,7 @@
   let localError = $state<string | null>(null);
   const numberText = $derived(rawFor === value ? raw : textOf(value));
   const shown = $derived(error ?? localError);
+  const webImage = $derived(!!field.image && !compact && !!itemId && !!normalizeWebAddress(value));
 
   function numberInput(e: Event) {
     const text = (e.target as HTMLInputElement).value;
@@ -94,11 +101,13 @@
     {:else}
       <input {id} type="text" value={textOf(value)} {placeholder} maxlength={field.maxLength} onfocus={onFocus} onblur={onBlur}
         oninput={(e) => onInput((e.target as HTMLInputElement).value)} />
-      {#if field.kind === 'path' && !compact}<div class="hint">{W.PATH_HINT}</div>{/if}
+      {#if field.kind === 'path' && !field.image && !compact}<div class="hint">{W.PATH_HINT}</div>{/if}
     {/if}
   {/if}
+  {#if field.image && !compact && !webImage}<div class="hint">{MW.IMAGE_HINT}</div>{/if}
+  {#if webImage && itemId}<MediaStatus {itemId} fieldKey={field.key} label={field.label} {value} />{/if}
   {#if shown}<div class="error" data-testid="field-error">{shown}</div>{/if}
-  {#if field.description && !compact}<div class="hint">{field.description}</div>{/if}
+  {#if field.description && !compact && !webImage}<div class="hint">{field.description}</div>{/if}
 </div>
 
 <style>

@@ -227,7 +227,7 @@ function defaultConnect(url: string): SocketLike {
   return new WebSocket(url) as unknown as SocketLike;
 }
 
-const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings', 'channels', 'heartbeat', 'variableChanged', 'variableDeleted', 'variables']);
+const KINDS = new Set(['snapshot', 'tally', 'playout', 'show', 'restore', 'autosave', 'health', 'settings', 'channels', 'heartbeat', 'variableChanged', 'variableDeleted', 'variables', 'media']);
 
 /** A text frame → `EventFrame`, or `null` for anything that is not one. */
 export function parseFrame(data: unknown): EventFrame | null {
