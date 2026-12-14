@@ -1,0 +1,71 @@
+M5 acceptance tooling
+
+Status: tooling is partial. No KIT READY. No M2/NDI/CEF acceptance is claimed.
+
+Run logic gates from the repository:
+  python3 -m unittest discover -s scripts/m5 -p 'test_*.py'
+  python3 -m unittest discover -s tests/third-party/ograf-server -p test_recipe.py
+  cargo test -p noplayout-oracle --test m5 --test m5_d063 --test m5_cli
+  node scripts/m5/test-build.mjs
+  node --test scripts/m5/test-export.mjs
+
+Use Node24. `runtime-gate.mjs` requires the exact current playable R artifact; a fresh
+A0 TODO artifact is intentionally rejected. `cargo xtask kit-m5 --dry-run` reports
+missing kit dependencies and exits1; this is not successful assembly. Full kit-m5
+builds only once R/E/U integration is present. No install/staging occurs implicitly.
+
+`python3 scripts/m5/co-load.py --dry-run --output <new-task-scratch-directory>` reads
+actual macOS memory counters, never synthesizes app load. It labels the result
+NOT_YET_EXERCISED. Full measurement takes600s per phase and needs a noComms PID
+and a local --observer executable. The observer returns exactly the keys listed in
+co-load.py OBSERVER, including actual engine counters, two-channel geometry/rate,
+four program/standby renderers, editor state/PID, playout roots, preview-off state,
+and independent receiver oracle result. Missing/stale facts must fail. No key/token
+may be printed by that adapter. The script does not launch or stop live processes.
+Round-2 D5 defines sustained combined RSS as ten consecutive 1Hz samples over6144MiB.
+Peak and total sampled seconds over that line are always printed. The editor's two
+samples over768MiB and ANY swap-growth fail lines are unchanged.
+
+`m5-judge <capture-directory>` consumes strict sample.json and four relative BGRA8
+files (editor, program, NDI, reference) at one decoded timeline identity. Required
+manifest fields: width,height,rateNum,rateDen,targetUs,expected Patch,encoding
+premultiplied-bgra8,editor,program,ndi,reference. It emits separate lossless/NDI
+reports and requires both binding lanes per D-063. External capture integration
+must supply genuine lossless paints and same-codec reference receiver pixels.
+
+Third-party source preparation:
+  python3 tests/third-party/ograf-server/prepare.py <new-task-scratch-source-directory>
+  docker build -f tests/third-party/ograf-server/Dockerfile -t noplayout-m5-ograf:7a5bc88 <source-directory>
+
+Source7a5bc88 and Robin's executed base digest are pinned in ADR0168. Preparation
+records archive/lock/licence hashes. Building an image is not an F7 smoke pass.
+No container lifecycle or network CI service is started automatically.
+
+`smoke.mjs` takes explicit local server URL, F7 ZIP, expectation receipt and new
+output directory. Receipt must identify real-tauri-controls authoring and the exact
+export hash, graphicId/data/update/actionId and eight ordered stages. Every stage
+has an independent noPlayout PNG path, integer content region [x,y,w,h], expected
+visible boolean. Missing receipt/reference fails; do not substitute EBU scoreboard
+or a generated document for editor-authored F7. Browser console/page errors fail.
+
+Operator install is ONLY /Users/Shared/noplayout-kit-m5, never M4/S1 or Application
+Support. Installation refuses an existing M5 folder, no overwrite or fallback.
+All five launchers use that absolute root. Parent stages after review; K does not
+access the M2. Run profiles/results are inside this root. No live profile is read.
+
+Remaining blockers
+  Integrated New/Library/Coded/transfer controls and native picker delivery.
+  F1-F7 recordings exist in web/ui/acceptance/scenarios.ts; real authoring is unverified.
+  Feature-only --m5-scenario uses a fresh explicit NOPLAYOUT_DATA_DIR sandbox.
+  Picker inputs require NOPLAYOUT_M5_INPUTS inside the same allowed scratch/kit boundary.
+  D6: no Studio picker probe. First exercise is Caleb's M2 run; the launcher offers a
+  plain manual native-picker fallback and retains the path/confirmation in run logs.
+  Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
+  R executable exercised-case receipts; E sanitized co-load observer.
+  F4 linked variant uses D1 valueUnit='s', pending R runtime and U1 control integration.
+  AUTHOR orchestrates isolated F1-F7/linked-F4 runs and real export schema read-back;
+  integration is unexercised and ready=false still prevents a release archive.
+  M2 Aqua/noComms run, four CI lanes and Usopp visual review.
+
+ADRs0166-0169 describe evidence classes and the fail-closed boundaries. Never label
+an incomplete/dependency-blocked run passed, and never discard an earlier failure.

@@ -1,5 +1,7 @@
 //! Tauri shell: settings-driven startup or attachment, with restricted OS bridges (ADR 0136).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(feature = "m5-acceptance")]
+mod acceptance;
 mod engine;
 mod shell;
 #[cfg(test)]
@@ -82,23 +84,42 @@ async fn engine_status_for(state: &EngineState) -> Result<EngineStatus, String> 
 }
 
 fn main() {
+    #[cfg(feature = "m5-acceptance")]
+    if std::env::args().any(|arg| arg == "--m5-bootstrap") {
+        acceptance::bootstrap();
+        return;
+    }
+    #[cfg(feature = "m5-acceptance")]
+    let scenario = acceptance::requested_run();
     // Resolve discovery paths only; never wait for the engine before building a window.
     let engine = Arc::new(Mutex::new(pending()));
-    let app = tauri::Builder::default()
-        .manage(engine.clone())
-        .invoke_handler(tauri::generate_handler![
-            engine_status,
-            ndi_check_again,
-            shell::open_ndi_link,
-            shell::lan_addresses,
-            shell::open_external,
-            shell::reveal_path,
-            shell::copy_text,
-            shell::open_window,
-            shell::ui_trace_enabled,
-            shell::ui_trace
-        ])
-        .build(tauri::generate_context!())
+    let builder = tauri::Builder::default().manage(engine.clone());
+    let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        engine_status,
+        ndi_check_again,
+        shell::open_ndi_link,
+        shell::lan_addresses,
+        shell::open_external,
+        shell::reveal_path,
+        shell::copy_text,
+        shell::open_window,
+        shell::ui_trace_enabled,
+        shell::ui_trace
+    ];
+    #[cfg(not(feature = "m5-acceptance"))]
+    let builder = builder.invoke_handler(handler);
+    #[cfg(feature = "m5-acceptance")]
+    let builder = acceptance::attach(builder, scenario.clone(), handler);
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "m5-acceptance")]
+    if scenario.is_some() {
+        for window in &mut context.config_mut().app.windows {
+            window.incognito = true;
+        }
+    }
+    let app = builder
+        .build(context)
         .expect("the noPlayout window could not be created");
     let mut startup = None;
     app.run(move |_handle, event| match event {

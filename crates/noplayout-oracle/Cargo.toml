@@ -1,5 +1,6 @@
 [package]
 name = "noplayout-oracle"
+default-run = "noplayout-oracle"
 description = "Test and harness only: decodes the frame-oracle and recovery-probe patches from pixels, from a paint dump or at an NDI receiver"
 version.workspace = true
 edition.workspace = true
