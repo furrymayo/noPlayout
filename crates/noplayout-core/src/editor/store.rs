@@ -261,6 +261,19 @@ impl Store {
         };
         self.write(next, Some(&old))
     }
+    fn rename_private(&mut self, id: String, base: u64, name: String) -> Result<DocumentResource> {
+        let old = self.at_revision(&id, base)?;
+        if old.publication.is_some() {
+            return Err(EditorError::PublicationUnavailable);
+        }
+        let mut next = old.clone();
+        next.resource.document.name = name;
+        next.resource
+            .document
+            .validate()
+            .map_err(|_| EditorError::Invalid)?;
+        self.write(next, Some(&old))
+    }
     fn delete(&mut self, id: String, revision: u64) -> Result<()> {
         let old = self.at_revision(&id, revision)?;
         // TODO(M5-E): saved deletion must query playout's rundown/on-air usage through its
@@ -313,6 +326,12 @@ enum Command {
         String,
         oneshot::Sender<Result<DocumentResource>>,
     ),
+    RenamePrivate(
+        String,
+        u64,
+        String,
+        oneshot::Sender<Result<DocumentResource>>,
+    ),
     Delete(String, u64, oneshot::Sender<Result<()>>),
     Commit(
         String,
@@ -352,6 +371,9 @@ impl EditorHandle {
                         }
                         Command::Duplicate(id, revision, name, reply) => {
                             let _ = reply.send(store.duplicate(id, revision, name));
+                        }
+                        Command::RenamePrivate(id, base, name, reply) => {
+                            let _ = reply.send(store.rename_private(id, base, name));
                         }
                         Command::Delete(id, revision, reply) => {
                             let _ = reply.send(store.delete(id, revision));
@@ -400,6 +422,16 @@ impl EditorHandle {
         name: String,
     ) -> Result<DocumentResource> {
         self.request(|r| Command::Duplicate(id, revision, name, r))
+            .await
+    }
+    /// Rename a private revision-zero draft without publishing it. Published renames use Saver.
+    pub async fn rename_private(
+        &self,
+        id: String,
+        base: u64,
+        name: String,
+    ) -> Result<DocumentResource> {
+        self.request(|r| Command::RenamePrivate(id, base, name, r))
             .await
     }
     pub async fn delete(&self, id: String, revision: u64) -> Result<()> {

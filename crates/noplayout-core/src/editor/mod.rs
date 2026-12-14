@@ -9,4 +9,5 @@ pub mod save;
 mod store;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod uploads;
 pub use store::{EditorError, EditorHandle, Publication};
