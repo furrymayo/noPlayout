@@ -1,0 +1,115 @@
+# 0156. The editor preview tree: one lease, one niced process tree, a 1 Hz guard, torn down whole
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-13
+- **Deciders:** franky (card t_832ef315, package E; round-2 order (c))
+- **Related:** ADRs 0145, 0146, 0155, 0157, 0159; UI.md §3.4; D-058; franky D5
+
+## Context
+
+ADR 0145 decided that Edit mode previews run in a separate renderer process tree, with its own
+lease, memory budget and OS priority, never in a channel's renderer and never on the timing
+path. ADR 0159 left Save failing closed with `NoThumbnailer` until that tree exists. This slice
+is the engine side of 0145: the supervisor, the lease routes, the health block, and the
+renderer's `--role editor` dispatch. It does not implement the renderer's editor role itself
+(load/seek/play/capture/frame relay); until that exists the renderer refuses the role at start
+and every lease ends `failed` with the UI's plain wording.
+
+## Decision
+
+1. `editor::preview::PreviewHandle` is one supervisor per engine, built at startup next to the
+   Saver and shut down before playout at exit. It owns exactly one lease and at most one
+   renderer tree. It is not a channel supervisor: no program ring, standby slot, timing state
+   or recovery threshold is read or written, and nothing here runs on a frame path.
+2. Lease model, as 0145 §2 with D5: one lease at a time; a second Start while one is active is
+   409 `leaseHeld` ("Another view is already previewing. Close it to preview here."); renewal
+   every 2 s by the UI, expiry after 6 s without renewal, no idle grace. Expiry, Stop, crash,
+   over-budget and engine shutdown all tear down the whole tree (browser plus CEF helpers, via
+   the existing `children` process-group kill). A failed or stopped lease never restarts: a
+   retry is a new Start with a new `leaseId`.
+3. Launch. The tree is `noplayout-renderer --role editor --cache-dir <data>/cef-cache/editor`,
+   started through `children::launch_within` with the renderer's own hello bound and a CEF
+   cache directory separate from every channel's. The renderer's `Options` is now an enum
+   (`Channel` / `Editor`) so the editor role is dispatched at the top of `run()` before any
+   ring, begin-frame thread, standby or paint probe exists; it cannot fall through to the
+   program path. In this build the editor branch returns an error naming the missing role, so
+   the supervisor sees a clean start failure (`rendererStart`, "Preview renderer didn't
+   start.").
+4. Priority is set right after hello on the browser parent: `setpriority(PRIO_PROCESS, pid,
+   10)` on macOS/Linux, `SetPriorityClass(BELOW_NORMAL_PRIORITY_CLASS)` on Windows. A failure to
+   set it fails the lease closed (`priority`): a tree we cannot nice is not allowed to run next
+   to air. The `Priority` trait is injected so tests can force the failure.
+5. Memory guard. A `Meter` (production: `sysinfo` over the tree's pids) samples the tree's RSS
+   at 1 Hz. Soft 640 MiB is reported in health; two consecutive samples over 768 MiB stop the
+   editor tree only, with `memoryBudget` ("Preview used too much memory and was closed.").
+   Combined RSS 6144 MiB is a report constant for K's co-load run (D5: ten consecutive samples)
+   and is not enforced by the engine.
+6. Health and events. `health.editor` is its own block (`state`, `leaseId`, `pid`, `rssBytes`,
+   `priority`, `cefVersion`, `capFps`, `lastFailure`), published from `idle` the moment the
+   supervisor exists and on every change; it is never a channel row. The events stream carries
+   `editorPreview` frames with the same `PreviewStatus` the lease routes answer.
+7. Routes. `previewStart`, `previewState`, `previewRenew`, `previewStop` from the frozen route
+   table are mounted by `preview_router` only when the engine built a supervisor (OpenAPI varies
+   with availability, as ADR 0157). A command body whose `leaseId` disagrees with the path is 422
+   `invalid`; an unknown or ended lease is 404 `leaseGone`; no supervisor is 503. Load, seek,
+   play, pause, loop, setData, setPresentation, capture and the frame stream are withheld until
+   the renderer role exists; Save keeps `NoThumbnailer` until then (ADR 0159 §3).
+8. Reference images (ADR 0162 §D4, franky D4.3). `editor::references::ReferenceStore` is a
+   contained folder, `<data>/editor/references/`, beside the document records: never under the
+   library, never read by `package::build`, never a runtime pixel (0145 §9 clean capture ignores
+   references). Content-addressed by SHA-256: the same PNG uploaded twice is one file and one
+   answer; a wire hash that is not 64 lowercase hex digits is 404 before any path is built.
+   Limits are E's: one PNG (signature + IHDR checked, no decode; U1 converts other stills to
+   PNG in the browser) of at most 16 MiB and at most 8192 px a side, a store of at most 1 GiB.
+   When an upload would not fit, the least recently used references (last upload or download,
+   a `{hash}.used` stamp beside each file) are evicted until it fits; the editor shows a
+   missing reference as "choose it again". Only a file that alone exceeds the store is refused
+   (507).
+   `referenceUpload` (multipart `file`) answers `UploadedAsset {hash, asset: image/png}`;
+   `referenceDownload` answers the bytes as `image/png`, ETag = hash, immutable. Both are
+   mounted only when the store opened.
+9. Renderer editor role, first slice (`noplayout-renderer/src/editor.rs`). `--role editor` is
+   dispatched in `run()` before any program renderer setup and never returns into it. The
+   module connects to the engine's control socket, says `Hello::Renderer` with the launch
+   token and the build's CEF/Chromium versions, answers `Ping` with `Pong`, exits 0 on
+   `Shutdown`, exits as soon as the engine connection is lost (a tree never outlives its
+   supervisor), and ignores program-renderer messages (`Configure`, `Role`, `Activate`,
+   `OpenPreview`, hang injection) with a log line. It opens no browser yet: the editor
+   browser (page load at an immutable revision URL, 10/30 fps cap, frame relay in an editor
+   namespace, lossless capture) is the next slice; until then a lease stays `starting` while
+   its real, niced, sampled tree is up and ends on stop, expiry or shutdown. Thread QoS
+   (0145 §5) is not set from inside the renderer: the crate has no `libc`, and 0145 forbids a
+   new dependency; the engine's nice +10 applies to the whole tree and is what the kit samples.
+
+## Verification and rollback
+
+`editor::preview::tests` drive the supervisor against the channel tests' fake child (the same
+test double, one protocol): a lease launches a tree with `--role editor` and its own cache dir,
+is niced, renews, and Stop kills the whole group; two over-limit samples close the tree and an
+unrenewed lease expires; a priority failure fails closed and a crash ends only this tree; a
+renderer that refuses the role fails plainly and the retry is a new lease; the sysinfo meter
+reads this process tree. `tests/editor_http::preview_lease_routes_start_conflict_fail_plainly_and_stop`
+runs the routes over TCP against a renderer that never says hello: OpenAPI lists exactly the
+four lease operations, Start is `starting`, the second Start is 409, the lease ends `failed`
+with `rendererStart` and the plain reason, renew is 404, a mismatched body is 422, Stop is
+`stopped`, health follows. `noplayout-renderer` unit tests cover `--role editor` parsing and the
+refusal before any renderer setup. `editor::references::tests` cover content-hash storage,
+PNG/size/dimension refusals writing nothing, and wire hashes that never become paths;
+`tests/editor_http::reference_routes_store_one_png_by_hash_and_refuse_the_rest` runs both
+routes over TCP (upload twice → one file, download byte-identical as `image/png`, 422 for a
+non-PNG / missing part / oversize dimensions, 404 for unknown, uppercase, short or traversal
+hashes; document store and library untouched).
+
+Rollback: remove `editor::preview`, `editor::references`, `preview_router`, `reference_router`,
+`ApiState::preview`, `ApiState::references`, the `editor` health block, the `editorPreview`
+event and the renderer's `Options::Editor` arm. Channels, playout and the timing path are
+untouched by this slice.
+
+## Alternatives considered
+
+Running the preview in a channel's standby renderer (rejected by 0145: it would share CEF
+memory and the recovery thresholds with air). Restarting the tree automatically after a crash
+or budget stop (rejected: the UI decides; a silent restart hides the cause and can loop on an
+over-budget document). Enforcing the combined 6144 MiB line in the engine (rejected: it is a
+test-run acceptance line for the 8 GB M2, not a runtime policy; the engine would be killing the
+editor for memory the channels use).

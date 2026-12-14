@@ -219,6 +219,9 @@ async fn serve(
         return;
     }
     let mut settings_rx = state.settings.get().map(|h| h.subscribe());
+    // Editor preview lifecycle (ADR 0145 §12): starting/failed/stopped, the same `PreviewStatus`
+    // the lease routes answer; a UI with no Edit view ignores the kind.
+    let mut preview_rx = state.preview.as_ref().map(|p| p.subscribe());
     let mut tick = tokio::time::interval(HEALTH_INTERVAL);
     tick.tick().await;
     let mut last_sent = tokio::time::Instant::now();
@@ -264,6 +267,19 @@ async fn serve(
                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => settings_frame(&state, rev),
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                     settings_rx = None;
+                    continue;
+                }
+            },
+            preview = async {
+                match preview_rx.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => match preview {
+                Ok(status) => frame(rev, "editorPreview", serde_json::to_value(&status).unwrap_or(Value::Null)),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    preview_rx = None;
                     continue;
                 }
             },

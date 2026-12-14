@@ -1,0 +1,81 @@
+# 0159. Save is publication: one transaction, one commit point, re-pin on the next load
+
+- **Status:** proposed (accepted when Caleb approves the PR)
+- **Date:** 2026-12-13
+- **Deciders:** franky (card t_832ef315, package E; round-2 order (a))
+- **Related:** ADRs 0145 §9, 0146 §3–4, 0147, 0155, 0157, 0158; UI.md §3.4; D-058
+
+## Context
+
+ADR 0146 §3 says a Save publishes a validated, immutable OGraf version together with the
+authoring document and that the commit point is one atomically replaced publication record;
+§4 says the open show's items on that graphic use the new version on their next load/TAKE while
+on-air instances keep theirs. ADR 0158 gave us the pure package builder and the single publish
+path through the library. This slice connects them to the frozen `documentSave` route and to
+playout, without touching the timing path or a channel.
+
+## Decision
+
+1. `editor::save::Saver` is the Save service, one per engine, built at startup from the editor
+   store, the library, a staging folder outside the library root, the embedded runtime, a
+   `Thumbnailer` and the playout slot. `save(id, base, candidate)` runs in this order and
+   stops at the first failure: whole-candidate validation and id match → base revision check
+   (a moved base is 409 with `currentRevision`, before any expensive work) → runtime
+   playability → clean thumbnail capture → `package::build` (no font fallback: Save publishes
+   what the designer sees, ADR 0147 §8) → `package::publish` through the library →
+   `Store::commit` → announce to playout.
+2. The commit point is `Store::commit(id, base, document, package_hash)`: a single record write
+   that makes revision `base + 1` the saved base and binds it to the package hash. It re-checks
+   the base atomically inside the actor; a conflict there leaves an unused immutable version in
+   the library and changes nothing in the store. Everything before the commit is either
+   in-memory or immutable, so a crash at any point leaves no half state: at worst an unused
+   version. The manifest carries the revision (ADR 0147 §2), so every Save is a distinct
+   version even when the content is unchanged.
+3. Fail closed on the thumbnail. The `Thumbnailer` is the editor renderer role's clean capture
+   (ADR 0145 §9: no reference, guides, handles or hidden filter). Until that role exists the
+   engine wires `NoThumbnailer`, which refuses every capture with `thumbnailUnavailable`; Save
+   then answers 422 `rejected` with the ADR 0147 checklist and plain Issues, and never
+   publishes a placeholder.
+4. Route. `PUT /api/v1/editor/documents/{id}` with `If-Match` is the frozen `documentSave`
+   entry; it is mounted by `save_router` only when the engine built a Saver, so OpenAPI varies
+   with editor availability exactly like the library routes (franky, round 2 Q2 (a); see ADR
+   0157). The body is the whole Document; the answer is the saved `DocumentResource` with its
+   `ETag`. Problems: 428 missing precondition, 409 conflict, 422 `invalid` or `rejected`
+   (`checklist`, `issues`), 404, 503 unavailable, 500 `storage`.
+5. Playout re-pin. `PlayoutHandle::graphic_published(graphic_id, version_hash)` stores the
+   newest publication per stable library graphic id on the actor. Resolution happens in exactly
+   three places: when the message arrives (every rundown item on that graphic re-pins at once,
+   and a hidden preload of the old version is refreshed), at the top of `cue`/`take` (an item
+   whose version moved re-pins before the preload comparison, so a TAKE without a preload loads
+   the new version), and when a show opens (a show saved before the publication re-pins on
+   open; engine start replays the store's publications once playout is up). The re-pin is
+   `Show::store_graphic_version`, a non-journalled change like `store_on_air`: outside undo
+   history, so undo can never resurrect a stale version. The on-air instance keeps its pinned
+   version: nothing is sent to a channel. A published hash the library does not hold is logged
+   and ignored; the item keeps its version.
+6. Not in this slice: the editor renderer role itself (order (c)), the `setPresentation` and
+   reference routes (U1's contract commit 7cb2608, order after (c)), import-side
+   Designed/Coded classification, ZIP download.
+
+## Verification and rollback
+
+`editor::save::tests` run the transaction on a real store and library with a fake capture:
+publish + commit + current version; moved base before capture; invalid id; unknown document;
+no capture, no renderer, stub runtime and missing asset each commit nothing. `tests/editor_http`
+exercises the route over TCP with the production `NoThumbnailer`: 428/409 first, then the
+`rejected` body with checklist and Issues, draft still at revision 0, library empty.
+`playout::tests::publication` runs the rig: on-air + cued old version, publication re-pins the
+item (same on-air instance and generation, preload refreshed), next TAKE plays the new version
+from the preload; TAKE without a preload; unknown hash ignored; the model-level change is not
+in the journal.
+
+Rollback: remove `editor::save`, `save_router`, `Msg::GraphicPublished`,
+`store_graphic_version` and `ChangeKind::VersionResolved`; the builder, library and renderer
+are untouched.
+
+## Alternatives considered
+
+Comparing versions inside `cue`/`take` against the library's current version (rejected: an
+import must never move a rundown item, ADR 0146 §4 and D3; only an editor publication does).
+Journalling the re-pin (rejected: undo would bring a stale version back on air). Publishing a
+placeholder thumbnail when no renderer is available (rejected: ADR 0147 fails closed).

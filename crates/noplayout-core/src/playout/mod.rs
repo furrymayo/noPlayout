@@ -11,7 +11,8 @@
 //! snapshot), `restore` (the cold-start offer), `actor` (the state machine).
 
 mod actor;
-mod effective;
+/// `pub(crate)` for the editor's read-only link-impact check (ADR 0157): same builder, no copy.
+pub(crate) mod effective;
 mod error;
 mod events;
 mod files;
@@ -208,6 +209,17 @@ impl PlayoutHandle {
     /// A copy of the open document (items shared by pointer, ADR 0118 §2).
     pub async fn document(&self) -> Result<Show, PlayoutError> {
         self.ask(Msg::Document).await
+    }
+    /// The editor published `version_hash` as the newest version of library graphic
+    /// `graphic_id` (ADR 0146 §4): rundown items on that graphic re-pin to it, a stale hidden
+    /// preload is refreshed, on-air instances are untouched. Answers the re-pinned item ids.
+    pub async fn graphic_published(
+        &self,
+        graphic_id: Uuid,
+        version_hash: String,
+    ) -> Result<Vec<Uuid>, PlayoutError> {
+        self.ask(|r| Msg::GraphicPublished(graphic_id, version_hash, r))
+            .await
     }
     /// What `Edit::Renumber(spec)` would assign, without changing anything (GAP-E4; the
     /// Renumber dialog's "New Take IDs: 10–15"). A collision is the edit's own conflict.

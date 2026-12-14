@@ -12,6 +12,7 @@ pub mod client;
 pub mod ctl;
 pub mod designed;
 pub mod diagnostics;
+pub mod editor;
 pub mod health;
 pub mod hostbus;
 pub mod http;

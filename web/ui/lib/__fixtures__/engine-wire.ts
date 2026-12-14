@@ -61,6 +61,14 @@ export const starting = {
       "test_pattern": false
     }
   ],
+  "editor": {
+    "admission": true,
+    "capFps": 10,
+    "combinedLimitMib": 6144,
+    "softMib": 640,
+    "state": "idle",
+    "stopMib": 768
+  },
   "engine": {
     "pid": 0,
     "previewMonitorsAutomatic": true,
@@ -204,6 +212,14 @@ export const listening = {
       "test_pattern": false
     }
   ],
+  "editor": {
+    "admission": true,
+    "capFps": 10,
+    "combinedLimitMib": 6144,
+    "softMib": 640,
+    "state": "idle",
+    "stopMib": 768
+  },
   "engine": {
     "pid": 0,
     "previewMonitorsAutomatic": true,
@@ -349,6 +365,14 @@ export const failed = {
       "test_pattern": false
     }
   ],
+  "editor": {
+    "admission": true,
+    "capFps": 10,
+    "combinedLimitMib": 6144,
+    "softMib": 640,
+    "state": "idle",
+    "stopMib": 768
+  },
   "engine": {
     "pid": 0,
     "previewMonitorsAutomatic": true,

@@ -74,12 +74,12 @@ impl HttpRig {
     /// Two channels with fake program pages, graphics from the playout rig's map source.
     pub async fn start() -> Self {
         let rig = Rig::start(RigOptions::default()).await;
-        Self::serve(rig, None).await
+        Self::serve(rig, None, None).await
     }
 
     /// Serve a playout rig the caller built (e.g. one without a program page).
     pub async fn serve_rig(rig: Rig) -> Self {
-        Self::serve(rig, None).await
+        Self::serve(rig, None, None).await
     }
 
     /// Two channels; the real library with four Basketball graphics imported.
@@ -95,6 +95,14 @@ impl HttpRig {
 
     /// Two channels; import exactly the caller's Basketball fixture graphics.
     pub async fn with_library_graphics(graphics: &[&str]) -> Self {
+        Self::with_library_graphics_and_editor(graphics, None).await
+    }
+
+    /// `with_library_graphics` plus the engine's editor document actor (the editor routes).
+    pub async fn with_library_graphics_and_editor(
+        graphics: &[&str],
+        editor: Option<crate::editor::EditorHandle>,
+    ) -> Self {
         let dir = temp_dir("http-lib");
         let library = Library::open(dir.join("library")).unwrap();
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -135,11 +143,59 @@ impl HttpRig {
             handle,
             pages,
         };
-        Self::serve(rig, Some(library)).await
+        Self::serve(rig, Some(library), editor).await
     }
 
-    async fn serve(rig: Rig, library: Option<Library>) -> Self {
+    async fn serve(
+        rig: Rig,
+        library: Option<Library>,
+        editor: Option<crate::editor::EditorHandle>,
+    ) -> Self {
         let settings = settings_handle().await;
+        // Like the engine: the editor document actor lives under `<data>/editor`.
+        let editor = match editor {
+            Some(editor) => Some(editor),
+            None => crate::editor::EditorHandle::open(
+                rig.dir.join("editor"),
+                Arc::new(crate::settings::fs::RealFs),
+            )
+            .await
+            .ok(),
+        };
+        // Like the engine: Save is mounted whenever the editor and library exist (ADR 0159);
+        // without an editor renderer its capture refuses, so Save fails closed here too.
+        let saver = match (&editor, &library) {
+            (Some(editor), Some(library)) => Some(Arc::new(crate::editor::save::Saver::new(
+                editor.clone(),
+                library.clone(),
+                rig.dir.join("editor").join("staging"),
+                crate::editor::runtime::RuntimeArtifact::embedded(),
+                Arc::new(crate::editor::save::NoThumbnailer),
+                Arc::new(std::sync::OnceLock::new()),
+            ))),
+            _ => None,
+        };
+        // Like the engine: the preview lease routes are mounted with the editor (ADR 0145).
+        // No lease is started by these tests unless they say so; the renderer path is the
+        // rig's own and does not exist, so a Start would end `failed`, never touch a channel.
+        let preview = editor.as_ref().map(|_| {
+            crate::editor::preview::PreviewHandle::start(
+                crate::editor::preview::PreviewConfig::new(
+                    rig.dir.join("no-renderer"),
+                    rig.dir.join("cef-cache").join("editor"),
+                ),
+                Box::new(crate::editor::preview::SysinfoMeter::default()),
+                Arc::new(crate::editor::preview::OsPriority),
+                rig.health.clone(),
+            )
+        });
+        let references = editor.as_ref().map(|_| {
+            crate::editor::references::ReferenceStore::open(
+                &rig.dir.join("editor"),
+                Arc::new(crate::settings::fs::RealFs),
+            )
+            .unwrap()
+        });
         let (listener, listener_rx) = tokio::sync::watch::channel(ListenerStatus::Listening {
             port: 8686,
             scope: crate::settings::Scope::Anyone,
@@ -151,6 +207,10 @@ impl HttpRig {
             hostbus: Some(rig.bus.clone()),
             listener: Some(listener_rx),
             data: Some(rig.dir.clone()),
+            editor,
+            saver,
+            preview,
+            references,
             ..ApiState::default()
         });
         let _ = state.playout.set(rig.handle.clone());

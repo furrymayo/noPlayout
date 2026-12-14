@@ -5,6 +5,7 @@
 #[cfg(test)]
 mod api_tests;
 pub mod api_v1;
+pub mod editor;
 pub mod events;
 pub mod ograf;
 pub mod openapi;
@@ -61,6 +62,15 @@ pub struct ApiState {
     pub data: Option<std::path::PathBuf>,
     /// Open `/ws/events` sockets, capped at `events::MAX_EVENT_SOCKETS` (ADR 0125 §4).
     pub event_sockets: Arc<std::sync::atomic::AtomicUsize>,
+    /// The single shared editor document actor (ADR 0155, mounted per ADR 0157); `None` disables
+    /// every `/api/v1/editor/*` route (health-only servers, or an editor store that failed to open).
+    pub editor: Option<crate::editor::EditorHandle>,
+    /// Save = publish (ADR 0146 §3–4, ADR 0159); `None` withholds the Save route.
+    pub saver: Option<Arc<crate::editor::save::Saver>>,
+    /// The editor preview supervisor (ADR 0145); `None` withholds the preview lease routes.
+    pub preview: Option<crate::editor::preview::PreviewHandle>,
+    /// The editor reference-image store (ADR 0162 §D4, D4.3); `None` withholds its routes.
+    pub references: Option<crate::editor::references::ReferenceStore>,
 }
 
 impl Default for ApiState {
@@ -82,6 +92,10 @@ impl Default for ApiState {
             listener: None,
             data: None,
             event_sockets: Arc::default(),
+            editor: None,
+            saver: None,
+            preview: None,
+            references: None,
         }
     }
 }
@@ -98,6 +112,10 @@ impl std::fmt::Debug for ApiState {
             .field("channels", &self.channels.is_some())
             .field("settings", &self.settings.get().is_some())
             .field("data", &self.data)
+            .field("editor", &self.editor.is_some())
+            .field("saver", &self.saver.is_some())
+            .field("preview", &self.preview.is_some())
+            .field("references", &self.references.is_some())
             .finish_non_exhaustive()
     }
 }
