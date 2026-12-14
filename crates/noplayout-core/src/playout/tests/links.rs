@@ -253,13 +253,20 @@ async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
         .iter()
         .filter(|a| a.params["data"].get("clock").is_some())
         .collect();
+    assert!(
+        clocks.len() >= MIN_CLOCK_KEYS,
+        "only {} clock keys in 5.2 s",
+        clocks.len()
+    );
     let span_us = clocks.last().unwrap().ts.utc_us - anchor;
     let ideal = span_us / 100_000;
+    // Upper bound only: starvation can never add clock keys. The floor is the boundary check.
     assert!(
-        (ideal * 8 / 10..=ideal * 12 / 10 + 1).contains(&(clocks.len() as i64)),
+        clocks.len() as i64 <= ideal * 12 / 10 + 1,
         "{} clock keys vs {ideal} ideal",
         clocks.len()
     );
+    let checked = assert_no_clock_boundary_skipped(&updates, "clock", anchor, value_ms);
     for action in &clocks {
         let value = i128::from(value_ms) * 1000 - i128::from(action.ts.utc_us - anchor);
         assert!(
@@ -273,11 +280,65 @@ async fn shared_gate_bounds_clock_and_score_updates_for_five_real_seconds() {
         );
     }
     println!(
-        "gate: {} Updates, {} clock keys / {ideal} ideal, minimum gap {} us",
+        "gate: {} Updates, {} clock keys / {ideal} wall ideal, {checked} post-boundary Updates checked, minimum gap {} us",
         updates.len(),
         clocks.len(),
         gaps.iter().min().unwrap()
     );
+}
+
+/// Non-vacuity floor for the gate tests: 5.2 s of a 10 Hz clock is 52 boundaries. Measured
+/// 33-40 at 1-min load 140-169 on 16 CPUs; a gate that stalls every send scores 0-1.
+pub(crate) const MIN_CLOCK_KEYS: usize = 10;
+
+/// The gate tests' clock floor, measured against the boundaries the actor actually passed
+/// rather than wall time (t_0f21e604), so CPU starvation cannot fail it.
+///
+/// Every linked send leaves from `link_tick`, which fires due clock boundaries before it
+/// sends, and the actor awaits the host bus (which stamps `ts`) before it can tick again.
+/// So once an Update was stamped at or after the boundary that ends the clock value the page
+/// last received, the actor's next tick is past that boundary and the next Update must carry
+/// the clock key. A clock-less one means score sends went out while an armed clock
+/// boundary was skipped or dropped. A starved actor only ticks later; it never sends
+/// without the clock. Returns how many Updates were in that position (all checked).
+pub(crate) fn assert_no_clock_boundary_skipped(
+    updates: &[&crate::hostbus::wire::Action],
+    key: &str,
+    anchor_us: i64,
+    value_ms: i64,
+) -> usize {
+    use noplayout_datasource::clock::decimal_tenths;
+    let start_us = i128::from(value_ms) * 1000;
+    // A down clock shows k tenths (rounded up) until it reaches (k - 1) tenths.
+    let boundary_after = |tenths: i128| i128::from(anchor_us) + start_us - (tenths - 1) * 100_000;
+    let mut shown = (start_us + 99_999) / 100_000;
+    let mut previous: Option<i64> = None;
+    let mut checked = 0;
+    for update in updates {
+        let value = update.params["data"].get(key);
+        if let Some(prev) = previous
+            && i128::from(prev) >= boundary_after(shown)
+        {
+            checked += 1;
+            assert!(
+                value.is_some(),
+                "Update seq {} at {} us has no {key}, but the Update before it was stamped at \
+                 {prev} us, past the {}-tenths boundary at {} us: a send skipped the clock",
+                update.seq,
+                update.ts.utc_us,
+                shown,
+                boundary_after(shown)
+            );
+        }
+        if let Some(value) = value {
+            let text = value.as_str().unwrap_or_default();
+            let tenths: i128 = text.replace('.', "").parse().unwrap_or(-1);
+            assert_eq!(decimal_tenths(tenths), text, "{key} isn't a tenths display");
+            shown = tenths;
+        }
+        previous = Some(update.ts.utc_us);
+    }
+    checked
 }
 
 #[tokio::test]
