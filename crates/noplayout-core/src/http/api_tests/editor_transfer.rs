@@ -2,6 +2,23 @@
 use super::rig::*;
 use serde_json::json;
 
+#[tokio::test(flavor = "multi_thread")]
+async fn editor_import_missing_module_and_schema_issue_budget_are_structured() {
+    let h = HttpRig::with_library_graphics(&[]).await;
+    let mut files = package();
+    let missing=h.post("/api/v1/editor/import/folder",Some(json!({"kind":"folder","files":[{"path":files[0].0,"bytesBase64":encode(&files[0].1)}]}))).await;
+    assert_eq!(missing.status, 422, "{missing:?}");
+    assert_eq!(missing.body["issues"][0]["reasonCode"], "mainMissing");
+    assert_eq!(missing.body["issues"][0]["schemaPath"], "/main");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&files[0].1).unwrap();
+    manifest["customActions"] = json!(vec![json!({"name":42,"schema":42}); 300]);
+    files[0].1 = serde_json::to_vec(&manifest).unwrap();
+    let bounded=h.post("/api/v1/editor/import/folder",Some(json!({"kind":"folder","files":files.iter().map(|(p,b)|json!({"path":p,"bytesBase64":encode(b)})).collect::<Vec<_>>()}))).await;
+    assert_eq!(bounded.status, 422, "{bounded:?}");
+    let issues = bounded.body["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 256);
+    assert_eq!(issues.last().unwrap()["reasonCode"], "issuesTruncated");
+}
 fn package() -> Vec<(String, Vec<u8>)> {
     vec![("manifest.ograf.json".into(), serde_json::to_vec(&json!({
         "$schema":crate::library::MANIFEST_SCHEMA,"id":"e2-portable","name":"Portable",
@@ -48,6 +65,46 @@ async fn editor_import_declared_oversize_is_a_problem_before_reading_payload_byt
         assert_eq!(reply.status, 413, "{reply:?}");
         assert!(reply.is_problem());
     }
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn editor_imports_return_ordered_schema_issues_without_echoing_invalid_values() {
+    use std::io::Write;
+    let h = HttpRig::with_library_graphics(&[]).await;
+    let mut files = package();
+    let mut manifest: serde_json::Value = serde_json::from_slice(&files[0].1).unwrap();
+    manifest["stepCount"] = json!("PRIVATE_INVALID_VALUE");
+    manifest["supportsRealTime"] = json!("PRIVATE_INVALID_VALUE");
+    files[0].1 = serde_json::to_vec(&manifest).unwrap();
+    let folder=h.post("/api/v1/editor/import/folder",Some(json!({"kind":"folder","files":files.iter().map(|(p,b)|json!({"path":p,"bytesBase64":encode(b)})).collect::<Vec<_>>()}))).await;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (path, bytes) in &files {
+        zip.start_file(path, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let (ct, body) = multipart("invalid.zip", &zip.finish().unwrap().into_inner());
+    let archive = request_raw(h.addr(), "POST", "/api/v1/editor/import/zip", &ct, &body).await;
+    for result in [&folder, &archive] {
+        assert_eq!(result.status, 422, "{result:?}");
+        let issues = result.body["issues"].as_array().unwrap();
+        let paths = issues
+            .iter()
+            .filter_map(|i| i["schemaPath"].as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(paths, vec!["/stepCount", "/supportsRealTime"]);
+        assert!(issues.iter().all(|i| i["reasonCode"] == "manifestSchema"));
+        assert!(!result.raw.contains("PRIVATE_INVALID_VALUE"));
+    }
+    assert_eq!(folder.body["issues"], archive.body["issues"]);
+    assert!(
+        h.state
+            .library
+            .as_ref()
+            .unwrap()
+            .graphics()
+            .unwrap()
+            .is_empty()
+    );
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn editor_import_portable_folder_is_content_addressed_and_reimport_keeps_old_version() {

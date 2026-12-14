@@ -22,6 +22,8 @@ export interface PortableFile { /** Validated relative archive path, never a hos
 export interface FolderImport { kind: 'folder'; files: PortableFile[] }
 /** Transport contract, not a JSON body. One binary multipart part named file. */
 export interface MultipartFile { file: Blob }
+/** Multipart file plus one explicit true/false redistributionConfirmed text part. */
+export interface FontUpload { file: Blob; redistributionConfirmed: boolean }
 export interface ImportResult { rows: LibraryRow[]; issues: Issue[] }
 export type ChecklistStatus = 'pending' | 'pass' | 'warning' | 'fail';
 export interface ExportChecklist { manifestValid: ChecklistStatus; noExternalDependencies: ChecklistStatus; thumbnailRendered: ChecklistStatus; fontEmbedding: ChecklistStatus }
@@ -151,7 +153,7 @@ export const editorRoutes = {
   previewSetData: { method: 'POST', path: '/api/v1/editor/preview/leases/{leaseId}/data', transport: 'http', ifMatch: false, contentType: 'application/json', request: 'PreviewCommand:setData', response: 'PreviewStatus' },
   previewCapture: { method: 'POST', path: '/api/v1/editor/preview/leases/{leaseId}/capture', transport: 'http', ifMatch: false, contentType: 'application/json', request: 'PreviewCommand:capture', response: 'CaptureResult' },
   fontsList: { method: 'GET', path: '/api/v1/editor/fonts', transport: 'http', ifMatch: false, contentType: 'none', request: 'none', response: 'FontRecord[]' },
-  fontUpload: { method: 'POST', path: '/api/v1/editor/fonts', transport: 'http', ifMatch: false, contentType: 'multipart/form-data', request: 'MultipartFile', response: 'FontRecord' },
+  fontUpload: { method: 'POST', path: '/api/v1/editor/fonts', transport: 'http', ifMatch: false, contentType: 'multipart/form-data', request: 'FontUpload', response: 'FontRecord' },
   assetUpload: { method: 'POST', path: '/api/v1/editor/assets', transport: 'http', ifMatch: false, contentType: 'multipart/form-data', request: 'MultipartFile', response: 'UploadedAsset' },
   previewRenew: { method: 'POST', path: '/api/v1/editor/preview/leases/{leaseId}/renew', transport: 'http', ifMatch: false, contentType: 'application/json', request: 'PreviewCommand:renew', response: 'PreviewStatus' },
   previewFrames: { method: 'GET', path: '/api/v1/editor/preview/leases/{leaseId}/frames', transport: 'websocket', ifMatch: false, contentType: 'none', request: 'none', response: 'MonitorFrame' },
@@ -169,7 +171,7 @@ interface WireTypes {
   none: undefined; Document: Document; DocumentCreate: DocumentCreate; DocumentResource: DocumentResource;
   'DocumentRow[]': DocumentRow[]; NameRequest: NameRequest; Deleted: Deleted; LibraryRow: LibraryRow;
   'LibraryRow[]': LibraryRow[]; CodedMetadata: CodedMetadata; LocationResource: LocationResource;
-  MultipartFile: MultipartFile; FolderImport: FolderImport; ImportResult: ImportResult;
+  MultipartFile: MultipartFile; FontUpload: FontUpload; FolderImport: FolderImport; ImportResult: ImportResult;
   ExportPrepare: ExportPrepare; ExportPreparation: ExportPreparation; ZIP: Blob; PreviewStart: PreviewStart;
   PreviewStatus: PreviewStatus; CaptureResult: CaptureResult; 'FontRecord[]': FontRecord[];
   FontRecord: FontRecord; UploadedAsset: UploadedAsset; PNG: Blob; MonitorFrame: MonitorFrame;

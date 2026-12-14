@@ -18,6 +18,8 @@ noplayout-frames.workspace = true
 noplayout-datasource.workspace = true
 anyhow.workspace = true
 axum.workspace = true
+futures-util.workspace = true
+png.workspace = true
 directories.workspace = true
 getrandom.workspace = true
 interprocess = { workspace = true, features = ["tokio"] }
@@ -49,7 +51,6 @@ windows-sys.workspace = true
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
-futures-util.workspace = true
 # Paused-time tests for the playout timers (OUT fallback, autosave, live-update debounce).
 tokio = { workspace = true, features = ["test-util"] }
 

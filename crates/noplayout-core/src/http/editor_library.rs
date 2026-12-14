@@ -33,11 +33,25 @@ pub(crate) async fn buffer(
     let (parts, body) = request.into_parts();
     match axum::body::to_bytes(body, super::editor::BODY_LIMIT).await {
         Ok(bytes) => {
-            next.run(axum::extract::Request::from_parts(
-                parts,
-                axum::body::Body::from(bytes),
-            ))
-            .await
+            let response = next
+                .run(axum::extract::Request::from_parts(
+                    parts,
+                    axum::body::Body::from(bytes),
+                ))
+                .await;
+            // Axum's Path<String> rejects invalid UTF-8 before entering a handler. Keep
+            // these route-edge failures in the same safe problem dialect as JSON/headers.
+            if response.status() == StatusCode::BAD_REQUEST
+                && !response
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|h| h.to_str().ok())
+                    .is_some_and(|h| h.starts_with("application/problem+json"))
+            {
+                invalid("/params").into_response()
+            } else {
+                response
+            }
         }
         Err(_) => too_large().into_response(),
     }

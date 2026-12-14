@@ -3,10 +3,11 @@ use crate::designed::api::{ArchiveArtifact, ExportState, ZipMediaType};
 use crate::settings::fs::{RealFs, atomic_write};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
-    io::Read,
+    io::{Read, Seek},
     path::{Path, PathBuf},
 };
 
@@ -24,6 +25,33 @@ struct Record {
 pub struct Store {
     root: PathBuf,
     now: u64,
+}
+const STREAM_CHUNK: usize = 64 * 1024;
+pub struct Download {
+    pub file: fs::File,
+    pub byte_length: u64,
+    pub filename: String,
+}
+impl Download {
+    pub fn into_stream(
+        self,
+    ) -> impl futures_util::Stream<Item = std::io::Result<axum::body::Bytes>> + Send {
+        futures_util::stream::try_unfold(
+            (tokio::fs::File::from_std(self.file), self.byte_length),
+            |(mut file, remaining)| async move {
+                use tokio::io::AsyncReadExt;
+                if remaining == 0 {
+                    return Ok(None);
+                }
+                let mut bytes = vec![0; remaining.min(STREAM_CHUNK as u64) as usize];
+                file.read_exact(&mut bytes).await.inspect_err(|e| {
+                    tracing::warn!(operation="editor artifact stream",error_kind=?e.kind(),"artifact read failed");
+                })?;
+                let remaining = remaining - bytes.len() as u64;
+                Ok(Some((axum::body::Bytes::from(bytes), (file, remaining))))
+            },
+        )
+    }
 }
 fn artifact(state: &ExportState) -> Option<&ArchiveArtifact> {
     match state {
@@ -196,7 +224,7 @@ impl Store {
             .find(|(_, r)| job_id(&r.state) == id)
             .map(|(_, r)| r.state))
     }
-    pub fn download(&self, id: &str) -> Result<Option<(Vec<u8>, String)>> {
+    pub fn open_download(&self, id: &str) -> Result<Option<Download>> {
         self.prune(0, false)?;
         if !hash(id) {
             return Ok(None);
@@ -208,12 +236,51 @@ impl Store {
         let Some((_, record)) = record else {
             return Ok(None);
         };
-        let bytes = read(&self.root.join(format!("{id}.zip")), MAX_ARTIFACT_BYTES)?;
+        let path = self.root.join(format!("{id}.zip"));
         ensure!(
-            crate::editor::fonts::sha256(&bytes) == id,
+            fs::symlink_metadata(&path)?.file_type().is_file(),
+            "invalid cached archive"
+        );
+        let mut file = fs::File::open(path)?;
+        let expected = artifact(&record.state)
+            .expect("referenced artifact")
+            .byte_length;
+        ensure!(
+            file.metadata()?.len() == expected && expected <= MAX_ARTIFACT_BYTES,
+            "artifact length changed"
+        );
+        let mut hasher = Sha256::new();
+        let mut buffer = [0; STREAM_CHUNK];
+        let mut length = 0u64;
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            length += count as u64;
+            ensure!(length <= expected, "artifact grew");
+            hasher.update(&buffer[..count]);
+        }
+        ensure!(
+            length == expected && crate::editor::fonts::hex(&hasher.finalize()) == id,
             "artifact content changed"
         );
-        Ok(Some((bytes, record.filename)))
+        file.rewind()?;
+        Ok(Some(Download {
+            file,
+            byte_length: expected,
+            filename: record.filename,
+        }))
+    }
+    #[cfg(test)]
+    fn download(&self, id: &str) -> Result<Option<(Vec<u8>, String)>> {
+        self.open_download(id)?
+            .map(|mut download| {
+                let mut bytes = Vec::new();
+                download.file.read_to_end(&mut bytes)?;
+                Ok((bytes, download.filename))
+            })
+            .transpose()
     }
 }
 fn read(path: &Path, cap: u64) -> Result<Vec<u8>> {
@@ -247,6 +314,50 @@ mod tests {
             issues: vec![],
             artifact: None,
         })
+    }
+    #[test]
+    fn streaming_download_returns_verified_rewound_file_and_rejects_changed_bytes() {
+        let data = crate::editor::testing::temp_dir("artifact-stream");
+        let store = Store::open(&data, 100).unwrap();
+        let bytes = vec![42; 192 * 1024];
+        let prepared = store
+            .put(state(), "a".repeat(64), "stream", Some(bytes.clone()))
+            .unwrap();
+        let id = &artifact(&prepared).unwrap().artifact_id;
+        let mut download = store.open_download(id).unwrap().unwrap();
+        assert_eq!(download.byte_length, bytes.len() as u64);
+        let mut read_back = Vec::new();
+        download.file.read_to_end(&mut read_back).unwrap();
+        assert_eq!(read_back, bytes);
+        fs::write(store.root.join(format!("{id}.zip")), vec![43; bytes.len()]).unwrap();
+        assert!(store.open_download(id).is_err());
+        assert!(store.open_download("../../escape").unwrap().is_none());
+        drop(download);
+        let _ = fs::remove_dir_all(data);
+    }
+    #[tokio::test]
+    async fn artifact_stream_yields_bounded_chunks_and_exact_content() {
+        use futures_util::StreamExt;
+        let data = crate::editor::testing::temp_dir("artifact-chunks");
+        let store = Store::open(&data, 100).unwrap();
+        let bytes = vec![7; STREAM_CHUNK * 3 + 1];
+        let prepared = store
+            .put(state(), "a".repeat(64), "chunks", Some(bytes.clone()))
+            .unwrap();
+        let id = &artifact(&prepared).unwrap().artifact_id;
+        let stream = store.open_download(id).unwrap().unwrap().into_stream();
+        futures_util::pin_mut!(stream);
+        let mut received = Vec::new();
+        let mut chunks = 0;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.unwrap();
+            assert!(!chunk.is_empty() && chunk.len() <= STREAM_CHUNK);
+            received.extend_from_slice(&chunk);
+            chunks += 1;
+        }
+        assert_eq!(chunks, 4);
+        assert_eq!(received, bytes);
+        let _ = fs::remove_dir_all(data);
     }
     #[test]
     fn cache_total_byte_cap_evicts_oldest_artifacts() {

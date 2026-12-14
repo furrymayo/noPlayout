@@ -4,8 +4,31 @@ import { configureApi, resetApi } from '../lib/api';
 import { createEditorService } from './api';
 import example from '../../../fixtures/designed/contract-example/document.json';
 import type { Document } from '../../shared/designed';
+import { imageReference } from './model/media';
+vi.mock('./model/media',()=>({imageReference:vi.fn()}));
 beforeEach(resetApi);
 describe('U1 frozen service over the existing client', () => {
+  it.each([true,false])('serializes explicit font redistribution confirmation %s',async redistributionConfirmed=>{
+    const fetch=vi.fn(async()=>new Response('{}',{headers:{'content-type':'application/json'}}));
+    configureApi({origin:()=> 'http://engine.invalid',fetch});
+    const body={file:new Blob(['font']),redistributionConfirmed};
+    await createEditorService().fontUpload({body});
+    const sent=(fetch.mock.calls[0] as unknown as [string,RequestInit])[1].body as FormData;
+    expect(sent.getAll('redistributionConfirmed')).toEqual([String(redistributionConfirmed)]);
+    expect(sent.get('file')).toBeInstanceOf(Blob);
+  });
+  it.each(['image/jpeg','image/webp'])('normalizes %s runtime assets through the existing browser decoder before multipart upload',async type=>{
+    const normalized = new Blob(['normalized PNG'],{type:'image/png'});
+    vi.mocked(imageReference).mockResolvedValue({blob:normalized,width:16,height:16});
+    const fetch=vi.fn(async()=>new Response('{}',{headers:{'content-type':'application/json'}}));
+    configureApi({origin:()=> 'http://engine.invalid',fetch});
+    const file=new File(['source'],'image',{type});
+    await createEditorService().assetUpload({body:{file}});
+    expect(imageReference).toHaveBeenCalledWith(expect.objectContaining({type}),expect.any(AbortSignal));
+    const sent=(fetch.mock.calls[0] as unknown as [string,RequestInit])[1].body as FormData;
+    expect((sent.get('file') as Blob).type).toBe('image/png');
+    expect(await (sent.get('file') as Blob).text()).toBe('normalized PNG');
+  });
   it('uses encoded ids, exactly quoted If-Match, structured conflict issues, no on-air request', async () => {
     const fetch = vi.fn(async (_url: RequestInfo | URL, _opts?: RequestInit) => new Response(JSON.stringify({ type: 'about:blank', title: 'Conflict', status: 409, currentRevision: 5, issues: [{ reasonCode: 'stale', reason: 'Changed', where: 'Document' }] }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
     configureApi({ origin: () => 'http://engine.invalid', fetch });

@@ -62,6 +62,19 @@ fn multipart_error(e: axum::extract::multipart::MultipartError) -> ApiProblem {
         rejected()
     }
 }
+fn import_error(error: anyhow::Error) -> ApiProblem {
+    if let Some(issues) = error.downcast_ref::<crate::library::ImportIssues>() {
+        tracing::info!(
+            operation = "editor import",
+            issue_count = issues.0.len(),
+            "package validation refused"
+        );
+        return ApiProblem::invalid(super::problem::wording::IMPORT_FAILED)
+            .with_extra("kind", json!("invalid"))
+            .with_extra("issues", json!(issues.0));
+    }
+    rejected()
+}
 async fn imported(
     state: &ApiState,
     version: PackageVersion,
@@ -167,7 +180,7 @@ async fn import_zip(
     })
     .await
     .map_err(common::storage)?
-    .map_err(|_| rejected())?;
+    .map_err(import_error)?;
     imported(&state, result).await
 }
 #[utoipa::path(post,path="/api/v1/editor/import/folder",tag="editor",request_body(content=Object,description="FolderImport portable entries, never a host path"),responses((status=200,description="ImportResult",body=Object),(status=422,body=ApiProblem),(status=413,body=ApiProblem)))]
@@ -183,6 +196,6 @@ async fn import_folder(
     let version = tokio::task::spawn_blocking(move || worker.import_portable_files(files))
         .await
         .map_err(common::storage)?
-        .map_err(|_| rejected())?;
+        .map_err(import_error)?;
     imported(&state, version).await
 }

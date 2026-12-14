@@ -65,7 +65,7 @@ library importer, renderer and show code are untouched.
 Preparation resolves the exact saved authoring revision and its publication hash, never a later
 `latest` lookup. Designed output uses `package::build`/`publish`/`zip_version`; Coded output
 archives the bounded immutable inventory without editing source code. Both run the existing
-conservative dependency scan; unknown Coded font files fail closed rather than rewriting code
+conservative dependency scan; unapproved Coded font files fail closed rather than rewriting code
 for a fallback the engine cannot prove safe. Jobs persist their request/revision and source hash.
 
 Cache policy: `<data>/editor/exports`, 10-minute TTL, at most 16 jobs, 64 MiB per ZIP and
@@ -78,9 +78,13 @@ editor-write guard serializes cache operations across listeners; preparation mov
 guard into the blocking build so an HTTP cancellation cannot release it early.
 
 This slice reuses the engine thumbnail already bound to the saved immutable revision rather
-than requesting a new CEF paint. Downloads currently use a bounded in-memory body (64 MiB),
-not a streaming file body. Those are explicit remaining integration items, not claims that the
-fresh-capture/streaming requirements passed. Coded unknown-font fallback remains a refusal.
+than requesting a new CEF paint; fresh capture remains E's integration item. Round two streams
+downloads from one opened, hash-verified and rewound file descriptor in at most 64 KiB chunks.
+Verification uses a fixed-size buffer on the blocking pool; the HTTP body has the prepared
+Content-Length and is pulled with network backpressure, without buffering a whole ZIP. No path
+or latest version is re-resolved while sending. Dropping the body drops its file/stream.
+The core futures-util dependency is the existing workspace pin, approved by franky on
+2026-12-13. Coded unknown-font fallback remains a refusal.
 Real-route tests cover Coded code identity, prepare/state/download/reimport and immutable bytes
 after a rename; Designed HTTP export/reimport compares the saved playback document and all
 exported schema values, then changes the saved document and re-downloads the original bytes.
