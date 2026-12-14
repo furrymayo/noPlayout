@@ -116,6 +116,11 @@ struct IndexGraphic {
 pub struct VersionEntry {
     pub hash: String,
     pub imported_at_utc_ms: u64,
+    /// Set when an editor Save published this version (ADR 0146 §4, ADR 0159): rundown items
+    /// re-pin to a graphic's newest *publication*, never to a plain import (D3). Persisted in
+    /// the index so a show opened after an engine restart still finds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at_utc_ms: Option<u64>,
 }
 
 /// One graphic of the library as `GET /api/v1/library` and `/ograf/v1/graphics` list it.
@@ -236,6 +241,43 @@ impl Library {
             .get(&id)
             .and_then(|g| g.versions.last())
             .map(|v| v.hash.clone())
+    }
+
+    /// The editor's newest publication of graphic `id` (ADR 0146 §4): the version with the
+    /// latest `published_at_utc_ms`, or `None` when every version is a plain import. Read from
+    /// the index in memory, which is the persisted index: an engine restart changes nothing.
+    pub fn newest_publication_of(&self, id: Uuid) -> Option<String> {
+        self.index_read()
+            .graphics
+            .get(&id)?
+            .versions
+            .iter()
+            .filter_map(|v| {
+                v.published_at_utc_ms
+                    .map(|at| (at, v.imported_at_utc_ms, v))
+            })
+            .max_by_key(|(at, imported, _)| (*at, *imported))
+            .map(|(_, _, v)| v.hash.clone())
+    }
+
+    /// Record that an editor Save published `hash` (idempotent). The version must already be
+    /// in the library; written through the same index write path as an import.
+    pub fn mark_publication(&self, hash: &str) -> Result<()> {
+        let _writer = self.writers.lock().unwrap_or_else(|p| p.into_inner());
+        let mut index = self.index_read().clone();
+        let now = crate::outputs::utc_ms();
+        let entry = index
+            .graphics
+            .values_mut()
+            .flat_map(|g| g.versions.iter_mut())
+            .find(|v| v.hash == hash)
+            .ok_or_else(|| anyhow::anyhow!("version {hash} is not in the library"))?;
+        if entry.published_at_utc_ms.is_none() {
+            entry.published_at_utc_ms = Some(now);
+        }
+        self.save_index(&index)?;
+        *self.index_write() = index;
+        Ok(())
     }
 
     /// The stable graphic id a version belongs to.
@@ -753,6 +795,7 @@ fn record(
     let entry = VersionEntry {
         hash: hash.to_owned(),
         imported_at_utc_ms,
+        published_at_utc_ms: None,
     };
     if let Some((id, g)) = index
         .graphics
@@ -1143,6 +1186,50 @@ mod tests {
         budget.entry().unwrap();
         assert!(budget.entry().is_err());
         assert!(safe_relative(&"x/".repeat(65)).is_err());
+    }
+
+    /// ADR 0146 §4: a publication marker is written into the index by Save, distinguishes a
+    /// Save from a plain import of the same graphic, and is still there when the library is
+    /// opened again (an engine restart).
+    #[test]
+    fn publication_markers_persist_across_reopen_and_imports_do_not_count() {
+        let root = std::env::temp_dir().join(format!("np-lib-pub-{}", crate::new_token()));
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/basketball-ograf-package");
+        let library = Library::open(root.join("library")).unwrap();
+        let imported = library
+            .import_folder(&fixtures.join("bball-scorebug"))
+            .unwrap();
+        let id = library
+            .graphic_id_of(&imported.content_hash)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            library.newest_publication_of(id),
+            None,
+            "an import is not a Save"
+        );
+        assert!(library.mark_publication("not-a-version").is_err());
+        library.mark_publication(&imported.content_hash).unwrap();
+        assert_eq!(
+            library.newest_publication_of(id),
+            Some(imported.content_hash.clone())
+        );
+        // Idempotent: marking again keeps the first stamp.
+        let first = library.index_read().graphics[&id].versions[0].published_at_utc_ms;
+        library.mark_publication(&imported.content_hash).unwrap();
+        assert_eq!(
+            library.index_read().graphics[&id].versions[0].published_at_utc_ms,
+            first
+        );
+        drop(library);
+        let reopened = Library::open(root.join("library")).unwrap();
+        assert_eq!(
+            reopened.newest_publication_of(id),
+            Some(imported.content_hash),
+            "the marker is in the index file, not in process memory"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// M4-E (ADR 0125 §6): the index gives each manifest id one stable graphic id at its first

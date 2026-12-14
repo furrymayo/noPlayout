@@ -199,6 +199,24 @@ fn open_preview_refusal(active: bool, configured: bool, has_url: bool) -> Option
     }
 }
 
+/// franky round 4 Q2 (a): a program or standby renderer explicitly refuses every editor-role
+/// message (ADR 0145 §1: this process cannot host the editor browser). `OpenEditor` and
+/// `CaptureEditor` have an answer the engine waits for, so they are answered with a failure
+/// that names this renderer; `CloseEditor` and `EditorCap` have no browser to act on and get a
+/// log line only. `None`: not an editor message.
+fn refuse_editor_message(down: &Down) -> Option<Option<Event>> {
+    const WHY: &str = "this is a program/standby renderer, not the editor role";
+    match down {
+        Down::OpenEditor(_) => Some(Some(Event::EditorFailed { why: WHY.into() })),
+        Down::CaptureEditor { request } => Some(Some(Event::EditorCaptureFailed {
+            request: *request,
+            why: WHY.into(),
+        })),
+        Down::CloseEditor | Down::EditorCap { .. } => Some(None),
+        _ => None,
+    }
+}
+
 /// Script for fault K3: block the page's main thread for `ms`.
 fn hang_script(ms: u32) -> String {
     format!("(()=>{{const e=performance.now()+{ms};while(performance.now()<e){{}}}})()")
@@ -982,6 +1000,17 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             )) => {
                 eprintln!("noplayout-renderer: output-only message ignored");
             }
+            Ok(Wake::Down(
+                down @ (Down::OpenEditor(_)
+                | Down::CloseEditor
+                | Down::EditorCap { .. }
+                | Down::CaptureEditor { .. }),
+            )) => {
+                eprintln!("noplayout-renderer: editor-role message refused (program renderer)");
+                if let Some(Some(ev)) = refuse_editor_message(&down) {
+                    send(&mut tx, &Up::Event(ev));
+                }
+            }
             Ok(Wake::Down(Down::HangPage { ms })) => {
                 eprintln!("noplayout-renderer: hanging the program page for {ms} ms (fault K3)");
                 cef.run_script(&hang_script(ms));
@@ -1202,6 +1231,47 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// franky round 4 Q2 (a), condition 1: the program/standby renderer refuses every editor
+    /// variant; the ones with an awaited answer fail plainly, the rest are only logged, and no
+    /// program-renderer message is mistaken for one.
+    #[test]
+    fn program_renderer_refuses_every_editor_message() {
+        let cfg = proto::EditorConfig {
+            url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
+            width: 1920,
+            height: 1080,
+            page_inc: 1,
+            page_token: "t".into(),
+            cap_fps: 10,
+            monitor: proto::MonitorConfig::default(),
+        };
+        match refuse_editor_message(&Down::OpenEditor(cfg)) {
+            Some(Some(Event::EditorFailed { why })) => assert!(why.contains("program/standby")),
+            other => panic!("{other:?}"),
+        }
+        match refuse_editor_message(&Down::CaptureEditor { request: 9 }) {
+            Some(Some(Event::EditorCaptureFailed { request: 9, why })) => {
+                assert!(why.contains("program/standby"))
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(refuse_editor_message(&Down::CloseEditor), Some(None));
+        assert_eq!(
+            refuse_editor_message(&Down::EditorCap { fps: 30 }),
+            Some(None)
+        );
+        for down in [
+            Down::Ping { seq: 1 },
+            Down::Shutdown,
+            Down::OpenPreview,
+            Down::ClosePreview,
+            Down::Role { active: true },
+            Down::NdiCheckAgain,
+        ] {
+            assert_eq!(refuse_editor_message(&down), None, "{down:?}");
+        }
     }
 
     /// ADR 0106: the pump guard is on by default; `0` turns it off, a number sets it, junk

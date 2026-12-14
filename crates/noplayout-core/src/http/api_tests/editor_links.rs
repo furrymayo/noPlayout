@@ -186,6 +186,129 @@ async fn link_impact_refuses_unknown_documents_and_invalid_drafts_as_problems() 
     assert_eq!(extra.status, 422, "{extra:?}");
 }
 
+/// Recorded link-impact bodies for U2 (franky, round 4 item 4): the real route on the API rig
+/// for every shape the fields panel must render, written as JSON under
+/// `web/ui/edit/fields/__fixtures__/link-impact/` and compared on every run. Only identity
+/// values (uuids) are normalised, in order of first appearance, so a fixture is stable across
+/// runs and still passes `decodeLinkImpact`'s uuid checks. `NOPLAYOUT_WRITE_LINK_IMPACT=1 cargo
+/// test -p noplayout-core link_impact_fixtures` regenerates.
+#[tokio::test(flavor = "multi_thread")]
+async fn link_impact_fixtures_for_the_fields_panel_match_the_real_route() {
+    fn normalize(value: &mut Value, ids: &mut std::collections::BTreeMap<String, String>) {
+        match value {
+            Value::String(s) if uuid::Uuid::parse_str(s).is_ok() => {
+                let next = format!("00000000-0000-7000-8000-{:012x}", ids.len() + 1);
+                *s = ids.entry(s.clone()).or_insert(next).clone();
+            }
+            Value::Array(a) => a.iter_mut().for_each(|v| normalize(v, ids)),
+            Value::Object(o) => o.values_mut().for_each(|v| normalize(v, ids)),
+            _ => {}
+        }
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../web/ui/edit/fields/__fixtures__/link-impact");
+    let write = std::env::var_os("NOPLAYOUT_WRITE_LINK_IMPACT").is_some();
+    if write {
+        std::fs::create_dir_all(&dir).unwrap();
+    }
+    let mut stale = Vec::new();
+    let mut record = |name: &str, path: &str, request: Value, reply: &Reply| {
+        let mut ids = std::collections::BTreeMap::new();
+        let mut fixture = json!({
+            "case": name,
+            "request": {"method": "POST", "path": path, "body": request},
+            "response": {"status": reply.status, "body": reply.body},
+        });
+        normalize(&mut fixture, &mut ids);
+        let text = format!("{}\n", serde_json::to_string_pretty(&fixture).unwrap());
+        let file = dir.join(format!("{name}.json"));
+        if write {
+            std::fs::write(&file, &text).unwrap();
+        } else if std::fs::read_to_string(&file).unwrap_or_default() != text {
+            stale.push(name.to_owned());
+        }
+    };
+    let id = saved().id.clone();
+
+    // No playout service yet: no show is open, nothing can link the graphic.
+    {
+        let editor = EditorHandle::open(temp_dir("editor"), Arc::new(crate::settings::fs::RealFs))
+            .await
+            .unwrap();
+        editor.create(saved()).await.unwrap();
+        let h = HttpRig::with_library_graphics_editor_and_playout(&[], Some(editor), false).await;
+        let request = json!({"draft": saved()});
+        let reply = h.post(&route(&id), Some(request.clone())).await;
+        assert_eq!(reply.status, 200, "{reply:?}");
+        assert_eq!(reply.body["showId"], Value::Null);
+        record("no-show-open", &route(&id), request, &reply);
+    }
+
+    let (h, _item, _variables) = designed_in_rundown().await;
+    let cases: Vec<(&str, Value)> = vec![
+        ("linked-resolving", serde_json::to_value(saved()).unwrap()),
+        (
+            "break-id",
+            serde_json::to_value(with_fields(|fields| {
+                field_mut(fields, "homeScore")["id"] = json!("home_score");
+            }))
+            .unwrap(),
+        ),
+        (
+            "break-kind",
+            serde_json::to_value(with_fields(|fields| {
+                *field_mut(fields, "homeScore") = json!({"kind": "text", "id": "homeScore",
+                    "label": "Home score", "required": true, "default": "0", "multiline": false});
+            }))
+            .unwrap(),
+        ),
+        (
+            "break-choices",
+            serde_json::to_value(with_fields(|fields| {
+                field_mut(fields, "period")["choices"] = json!([{"value": "2ND", "label": "2nd"}]);
+                field_mut(fields, "period")["default"] = json!("2ND");
+            }))
+            .unwrap(),
+        ),
+        (
+            "break-deleted",
+            serde_json::to_value(with_fields(|fields| {
+                fields.retain(|f| f["id"] != "homeScore");
+            }))
+            .unwrap(),
+        ),
+    ];
+    for (name, draft) in cases {
+        let request = json!({"draft": draft});
+        let reply = h.post(&route(&id), Some(request.clone())).await;
+        assert_eq!(reply.status, 200, "{name}: {reply:?}");
+        let breaks = reply.body["breaks"].as_array().unwrap();
+        match name {
+            "linked-resolving" => assert!(breaks.is_empty(), "{breaks:?}"),
+            other => {
+                let code = other.strip_prefix("break-").unwrap();
+                assert_eq!(breaks.len(), 1, "{name}: {breaks:?}");
+                assert_eq!(breaks[0]["control"], code, "{name}: {breaks:?}");
+            }
+        }
+        record(name, &route(&id), request, &reply);
+    }
+    let request = json!({"draft": saved()});
+    let missing = h
+        .post(&route("no-such-document"), Some(request.clone()))
+        .await;
+    assert_eq!(missing.status, 404);
+    record("not-found", &route("no-such-document"), request, &missing);
+    let invalid = h.post(&route(&id), Some(json!({}))).await;
+    assert_eq!(invalid.status, 422);
+    record("invalid-request", &route(&id), json!({}), &invalid);
+
+    assert!(
+        stale.is_empty(),
+        "link-impact fixtures stale or missing: {stale:?}; NOPLAYOUT_WRITE_LINK_IMPACT=1 cargo test -p noplayout-core link_impact_fixtures"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn link_impact_without_a_library_graphic_reports_no_uses() {
     let editor = EditorHandle::open(temp_dir("editor"), Arc::new(crate::settings::fs::RealFs))

@@ -1390,12 +1390,22 @@ impl Actor {
 
     // ---- editor publications (ADR 0146 §4, ADR 0159) ----
 
+    /// The editor's newest publication of `graphic`: what this process was told since it
+    /// started (a cache, so a Save re-pins without a store read), else the persisted library
+    /// (so a show opened after an engine restart re-pins to a Save made before it).
+    fn newest_publication(&self, graphic: Uuid) -> Option<String> {
+        self.published
+            .get(&graphic)
+            .cloned()
+            .or_else(|| self.graphics.published_version(graphic))
+    }
+
     /// Re-pin `item` to the editor's newest publication of its graphic when the library has
     /// it: a non-journalled change, persisted and announced through the ordinary `show`
     /// event. On-air instances keep their pinned version; a stale preload is detected by the
     /// TAKE's own version comparison and replaced before play.
     fn resolve_publication(&mut self, item: RundownItem) -> RundownItem {
-        let Some(hash) = self.published.get(&item.graphic.id).cloned() else {
+        let Some(hash) = self.newest_publication(item.graphic.id) else {
             return item;
         };
         if item.graphic.version_hash == hash {
@@ -1423,18 +1433,25 @@ impl Actor {
     /// a stale hidden preload on the item's own target is refreshed as a graphic change would
     /// be (decision 9). Answers the re-pinned item ids.
     async fn apply_publications(&mut self) -> Vec<Uuid> {
-        if self.published.is_empty() {
-            return vec![];
-        }
+        // One store lookup per distinct graphic, not per item.
+        let mut newest: HashMap<Uuid, Option<String>> = HashMap::new();
         let candidates: Vec<RundownItem> = self
             .show
             .document()
             .items
             .iter()
             .filter(|i| {
-                self.published
-                    .get(&i.graphic.id)
-                    .is_some_and(|h| *h != i.graphic.version_hash)
+                let id = i.graphic.id;
+                let hash = newest
+                    .entry(id)
+                    .or_insert_with(|| {
+                        self.published
+                            .get(&id)
+                            .cloned()
+                            .or_else(|| self.graphics.published_version(id))
+                    })
+                    .clone();
+                hash.is_some_and(|h| h != i.graphic.version_hash)
             })
             .map(|i| (**i).clone())
             .collect();

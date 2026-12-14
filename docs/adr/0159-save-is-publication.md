@@ -42,13 +42,21 @@ playout, without touching the timing path or a channel.
    0157). The body is the whole Document; the answer is the saved `DocumentResource` with its
    `ETag`. Problems: 428 missing precondition, 409 conflict, 422 `invalid` or `rejected`
    (`checklist`, `issues`), 404, 503 unavailable, 500 `storage`.
-5. Playout re-pin. `PlayoutHandle::graphic_published(graphic_id, version_hash)` stores the
-   newest publication per stable library graphic id on the actor. Resolution happens in exactly
-   three places: when the message arrives (every rundown item on that graphic re-pins at once,
-   and a hidden preload of the old version is refreshed), at the top of `cue`/`take` (an item
-   whose version moved re-pins before the preload comparison, so a TAKE without a preload loads
-   the new version), and when a show opens (a show saved before the publication re-pins on
-   open; engine start replays the store's publications once playout is up). The re-pin is
+5. Playout re-pin. The newest publication per stable library graphic id is a fact of the
+   persisted library, not of the process: Save marks the version it published in the library
+   index (`VersionEntry.published_at_utc_ms`, written through the same index write as an
+   import), and `GraphicSource::published_version(graphic_id)` reads it. A version that was
+   only imported is never a publication (ADR 0146 §4, D3). `PlayoutHandle::graphic_published`
+   still announces a Save to the running actor, which keeps it in a map so an announced
+   publication re-pins without a store read; the map is only a cache, and the actor consults
+   the store whenever the map has nothing. Resolution happens in exactly three places: when
+   the message arrives (every rundown item on that graphic re-pins at once, and a hidden
+   preload of the old version is refreshed), at the top of `cue`/`take` (an item whose version
+   moved re-pins before the preload comparison, so a TAKE without a preload loads the new
+   version), and when a show opens (a show saved before the publication, even before an engine
+   restart, re-pins on open). Engine start still replays the document store's publications
+   into the cache (`Saver::announce_publications`), which also covers versions published
+   before the index carried markers. The re-pin is
    `Show::store_graphic_version`, a non-journalled change like `store_on_air`: outside undo
    history, so undo can never resurrect a stale version. The on-air instance keeps its pinned
    version: nothing is sent to a channel. A published hash the library does not hold is logged
@@ -66,8 +74,10 @@ exercises the route over TCP with the production `NoThumbnailer`: 428/409 first,
 `rejected` body with checklist and Issues, draft still at revision 0, library empty.
 `playout::tests::publication` runs the rig: on-air + cued old version, publication re-pins the
 item (same on-air instance and generation, preload refreshed), next TAKE plays the new version
-from the preload; TAKE without a preload; unknown hash ignored; the model-level change is not
-in the journal.
+from the preload; TAKE without a preload; unknown hash ignored; a show opened after an engine
+restart re-pins to a publication made before it (the store, not the map, is the source); the
+model-level change is not in the journal. `library::tests` show the marker persists across
+reopen and that an import is not a publication.
 
 Rollback: remove `editor::save`, `save_router`, `Msg::GraphicPublished`,
 `store_graphic_version` and `ChangeKind::VersionResolved`; the builder, library and renderer

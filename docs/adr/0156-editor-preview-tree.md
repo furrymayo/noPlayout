@@ -80,6 +80,36 @@ and every lease ends `failed` with the UI's plain wording.
    its real, niced, sampled tree is up and ends on stop, expiry or shutdown. Thread QoS
    (0145 §5) is not set from inside the renderer: the crate has no `libc`, and 0145 forbids a
    new dependency; the engine's nice +10 applies to the whole tree and is what the kit samples.
+10. Editor wire messages (franky round 4, Q2 (a)). The editor role is driven over the existing
+    control socket with variants appended to `noplayout-proto`'s `Down` and `Event`;
+    `PROTO_VERSION` stays 6 because postcard encodes a variant as its index followed by its
+    fields, so appending cannot move an existing one. Two tests make the conditions checked
+    facts: `protocol_6_encodings_are_pinned_byte_for_byte` pins the bytes of every protocol-6
+    variant of `Down`, `Event`, `Up`, `MonitorUp`, `MonitorDown` and `MonitorSource` (a change
+    there is a protocol change and bumps the version), and the program/standby renderer
+    explicitly refuses every editor variant (`refuse_editor_message`, tested): `OpenEditor` and
+    `CaptureEditor` are answered `EditorFailed` / `EditorCaptureFailed` naming the renderer,
+    `CloseEditor` and `EditorCap` are logged; the output process ignores them like every other
+    renderer-only message.
+    - `Down::OpenEditor(EditorConfig { url, width, height, page_inc, page_token, cap_fps,
+      monitor })`: the editor page (`/host/editor.html?session=<leaseId>`) at the document's
+      FULL raster (0145 §3), the lease identity injected by script after load, never in the URL
+      (E-046), the initial cap and the display relay's JPEG size.
+    - `Down::CloseEditor` → `Event::EditorClosed`; `Down::EditorCap { fps }` (10 editing, 30
+      segment playback, 0 while Edit is hidden: nothing painted or relayed); `Down::CaptureEditor
+      { request }` → `Event::EditorCaptured { request, width, height, path, sha256 }` or
+      `EditorCaptureFailed`. The PNG is a temporary artifact under the renderer's cache
+      directory; its bytes never travel in a control message (0145 §9).
+    - `Event::EditorLoaded { http_status }`, `EditorTerminated { status }`, `EditorFailed { why }`.
+    The display frames themselves reuse the monitor relay byte for byte on a socket of the
+    editor's own (`Launch.monitor`), so `preview.rs` is untouched (franky Q3 (a)); the editor
+    namespace is the socket and the engine's editor frame route, not a new `MonitorSource`.
+    In this build the editor role has no browser yet: it answers `OpenEditor` with
+    `EditorFailed("this renderer build has no editor browser yet")`, a capture with
+    `EditorCaptureFailed`, `CloseEditor` with `EditorClosed`, and the supervisor does not send
+    `OpenEditor`, so a lease stays `starting` while its tree is up (franky Q1 (a)). The browser
+    slice (own CEF client in `editor.rs`, paint slot, cap, relay, lossless capture) and the
+    editor session route (`/ws/editor/{session}`, 0145 §11) are the next pieces.
 
 ## Verification and rollback
 
