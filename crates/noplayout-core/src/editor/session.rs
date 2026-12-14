@@ -65,6 +65,8 @@ pub mod wire {
             draft_hash: String,
             hidden_element_ids: Vec<String>,
         },
+        /// CR1: private capture rollback resumes the current canonical editor seek.
+        Resume,
     }
 
     /// `{ type: 'EditorCommand', command }`.

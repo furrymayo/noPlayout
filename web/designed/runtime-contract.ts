@@ -56,6 +56,9 @@ export interface EditorController {
   seek(segmentId: string, timeMs: number): void;
   play(segmentId: string): void;
   pause(): void;
+  /** Private capture rollback: play from the current canonical seek without restarting it.
+   * Does not change segment, time, loop, data, presentation or OGraf/checkpoint state. */
+  resume(): void;
   loop(enabled: boolean): void;
   setData(data: Data): void;
   /** Private eye filtering only; clean capture ignores it. Locks affect UI editing, not runtime.

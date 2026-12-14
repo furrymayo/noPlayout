@@ -107,7 +107,7 @@ fn same(a: &Value, b: &Value) {
 fn shared_fixture_round_trips_through_the_rust_mirror() {
     let f = fixture();
     let downs = f["down"].as_array().unwrap();
-    assert_eq!(downs.len(), 9);
+    assert_eq!(downs.len(), 10);
     let mut commands = 0;
     for v in downs {
         let down: EditorDown = serde_json::from_value(v.clone()).unwrap();
@@ -128,7 +128,7 @@ fn shared_fixture_round_trips_through_the_rust_mirror() {
             }
         }
     }
-    assert_eq!(commands, 6, "one of each command kind");
+    assert_eq!(commands, 7, "one of each command kind");
     for v in f["results"]
         .as_array()
         .unwrap()
@@ -150,6 +150,15 @@ fn shared_fixture_round_trips_through_the_rust_mirror() {
         .map(|r| r["requestId"].as_str().unwrap())
         .collect();
     assert_eq!(ids, results);
+    let resume: EditorDown = serde_json::from_value(downs.last().unwrap().clone()).unwrap();
+    assert!(
+        matches!(resume, EditorDown::Command(c) if c.command.kind == CommandKind::Resume && c.command.request_id == "r-resume")
+    );
+    let resumed: EditorUp =
+        serde_json::from_value(f["up"].as_array().unwrap().last().unwrap().clone()).unwrap();
+    assert!(
+        matches!(resumed, EditorUp::CommandResult(r) if r.request_id == "r-resume" && r.instance_id == "i-1" && r.generation == 1 && r.status_code == 200 && r.painted && r.observation.as_ref().is_some_and(|o| o.segment_id.as_deref() == Some("in") && o.time_ms == 250.0 && !o.paused && !o.looping))
+    );
     // The discriminators land where the TS reads them.
     let obs: EditorUp = serde_json::from_value(f["up"][3].clone()).unwrap();
     match obs {
