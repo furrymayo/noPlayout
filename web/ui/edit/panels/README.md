@@ -5,6 +5,12 @@ LibraryPane, DataFieldsPane, TimelinePane, CodedPane and ImportExportDialogs.
 U1 owns their composition, the EditorService HTTP adapter, preview lifecycle and Save.
 Panels return unsaved transactions; no panel publishes or contacts a Program channel.
 
+Use the single `editorPanels` export for shell composition; `EditorPanels` is its inferred
+type. Named exports remain compatible. FieldsProps/TimelineProps/CodedProps and the other
+local prop types are canonical here; the shell aliases them rather than defining copies.
+RegisterSaveGuard comes from U1's composition module; CanvasPoint/EditorScrubPoint come
+from U1's canvas/evaluation module. No runtime shell import or shared-contract fork.
+
 ## Additional local props (do not edit frozen editor-ui.ts)
 
 - ImportExportDialogs: `exportContext: {dirty, revision}` and `onSaveFirst`.
@@ -41,6 +47,10 @@ Panels return unsaved transactions; no panel publishes or contacts a Program cha
 - LibraryPane accepts raster?: Document['raster']. U1 supplies the configured project/output
   raster for New graphic. Absent it, the wizard default is 1080p59.94; no format picker is
   invented. Creation remains a private revision-0 document, never an implicit publication.
+- TimelineProps accepts scrubPoint/onScrubPoint from U1's workspace. Offline range input
+  emits the current document/revision/sequence/segment/time even with preview off; only an
+  exact live preview identity enables renderer commands. Parent cursor changes are checked
+  for segment/time and any supplied identity. Cursor updates never author a document.
 
 LibraryPane includes import controls. A parent-owned ImportExportDialogs instance supplies
 the global export workflow with saved eligibility; do not give the library's internal picker
@@ -67,4 +77,5 @@ D8 clock bind/unbind uses dedicated scalar references and ordinary indexed Lists
 duplicates or orphan valueUnit. Source remains the user's choice. Existing incomplete
 data-source settings still require a valid value before authoritative Save.
 testing/link-impact-cases.ts is source-derived from E's Rust wire tests, NOT live captures.
-Recorded engine-body replay remains a separate check until E supplies captures.
+D11 accepts these named source-derived fixtures for this slice. Actual recorded E-body
+replay becomes an integration gate after E reaches m5/edit; it is not a U2 build blocker.

@@ -5,7 +5,7 @@ import {createLinkImpactService,decodeLinkImpact,LINK_IMPACT_ROUTE} from '../fie
 import {wireBodies} from './testing/link-impact-cases';
 const document=()=>structuredClone(example)as Document;
 const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':status===200?'application/json':'application/problem+json'}});
-describe('E dec20b5 link-impact HTTP adapter',()=>{
+describe('E dec20b5 link-impact HTTP adapter — source-derived fixtures, not live recordings (D11)',()=>{
   it('sends only the strict draft body at the encoded document path and snapshots the input',async()=>{
     const transport=vi.fn(async()=>response(wireBodies.empty)),draft=document();draft.id='graphic/with % path';
     const result=await createLinkImpactService(transport).inspect(draft,new AbortController().signal);

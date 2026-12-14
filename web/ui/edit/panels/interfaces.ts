@@ -1,13 +1,18 @@
 // Local U2 adapters extend, never rewrite, the frozen A0 panel seam. U1 supplies
 // these explicitly. No approved native capability is assumed by an absent adapter.
 import type { FolderExportIntent, RevealIntent } from '../../../shared/editor-api';
-import type { EditorResult, ImportExportDialogsProps, LibraryPaneProps } from '../../../shared/editor-ui';
-import type { RegisterSaveGuard } from '../fields/links';
+import type { CodedPaneProps, DataFieldsPaneProps, EditorResult, ImportExportDialogsProps, LibraryPaneProps, TimelinePaneProps } from '../../../shared/editor-ui';
+import type { RegisterSaveGuard } from '../composition';
+import type { CanvasPoint, EditorScrubPoint } from '../canvas/evaluation';
+import type { LinkedUse, LinkImpactService } from '../fields/links';
 import type { Document } from '../../../shared/designed';
 export interface GuardProps {
   registerSaveGuard?: RegisterSaveGuard;
   onPendingChange?(pending: boolean): void;
 }
+export type FieldsProps = DataFieldsPaneProps & GuardProps & { linkService?: LinkImpactService };
+export type TimelineProps = TimelinePaneProps & GuardProps & { scrubPoint?: CanvasPoint; onScrubPoint?(point: EditorScrubPoint): void };
+export type CodedProps = CodedPaneProps & GuardProps & { linkedUses?: LinkedUse[] };
 export interface NativeEditorService {
   available: boolean;
   reveal(intent: RevealIntent, signal: AbortSignal): Promise<EditorResult<void>>;

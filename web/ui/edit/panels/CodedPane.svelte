@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import type { GuardProps } from './interfaces';
+  import type { CodedProps } from './interfaces';
   import FieldLinkTag from '../fields/FieldLinkTag.svelte';
-  import type { LinkedUse } from '../fields/links';
+
   import type { CodedMetadata } from '../../../shared/editor-api';
-  import type { CodedPaneProps } from '../../../shared/editor-ui';
+
   import { panels as W } from '../../wording/edit-panels';
   import { copyJson } from '../../lib/clone';
   import SchemaForm from '../../playout/data/schema-form/SchemaForm.svelte';
   import { defaultsOf, fieldsOf, validateAll } from '../../playout/data/schema-form/model';
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
-  let { graphic, metadata, detail, preview, service, onCodedMetadataChange, onPreviewCommand, registerSaveGuard, onPendingChange, linkedUses = [] }: CodedPaneProps & GuardProps & { linkedUses?: LinkedUse[] } = $props();
+  let { graphic, metadata, detail, preview, service, onCodedMetadataChange, onPreviewCommand, registerSaveGuard, onPendingChange, linkedUses = [] }: CodedProps = $props();
   let name=$state(''),values=$state<Record<string,unknown>>({}),error=$state(''),busy=$state(false),pendingSequence=$state(-1);
   let errors=$state<Record<string,string>>({}); const operation=new Operation(); let disposed=false;
   const fields=$derived(fieldsOf(detail.manifest.schema));

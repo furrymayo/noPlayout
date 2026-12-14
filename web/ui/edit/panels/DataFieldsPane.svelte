@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import { gddSchema, propertyKinds, type DataValue, type Document, type Field, type Property, type ScalarSpec } from '../../../shared/designed';
-  import type { DataFieldsPaneProps } from '../../../shared/editor-ui';
+  import type { FieldsProps } from './interfaces';
   import { panels as W } from '../../wording/edit-panels';
   import { addField, bindField, changeField, compatibleFields, fieldSpec, freshId, makeSpec, removeField, scalarDefault } from '../fields/model';
   import ValueEditor from '../fields/ValueEditor.svelte';
@@ -9,8 +9,8 @@
   import { previewIdentity } from '../timeline/preview';
   import FieldLinkTag from '../fields/FieldLinkTag.svelte';
   import LinkReview from '../fields/LinkReview.svelte';
-  import { inlineBreak, type LinkImpact, type LinkImpactService, type RegisterSaveGuard } from '../fields/links';
-  let { draft, selection, service, data, preview, onSelectionChange, onDocumentChange, onPreviewData, onPreviewCommand, linkService, registerSaveGuard, onPendingChange }: DataFieldsPaneProps & { linkService?: LinkImpactService; registerSaveGuard?: RegisterSaveGuard; onPendingChange?(pending: boolean): void } = $props();
+  import { inlineBreak, type LinkImpact, type RegisterSaveGuard } from '../fields/links';
+  let { draft, selection, service, data, preview, onSelectionChange, onDocumentChange, onPreviewData, onPreviewCommand, linkService, registerSaveGuard, onPendingChange }: FieldsProps = $props();
   let linkReport = $state<LinkImpact>();
   let renamedFields = $state<Record<string, string>>({});
   const savedIdentity = $derived(`${draft.document.id}:${draft.documentRevision}`);
