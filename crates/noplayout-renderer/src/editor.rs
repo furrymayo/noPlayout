@@ -1,32 +1,48 @@
-//! The editor renderer role (ADR 0145 §1, ADR 0156): a separate process the engine's editor
-//! preview supervisor launches with `--role editor`. Nothing here touches the program renderer:
-//! no ring, no begin-frame thread, no standby slot, no paint probe, no `Activate`/`Role`
-//! promotion; it cannot reach channel timing state because none exists in this module.
+//! The editor renderer role (ADR 0145 §1, §3–§5, §8–§9, §11; ADR 0156 §9–§10): a separate
+//! process the engine's editor preview supervisor launches with `--role editor`. Nothing here
+//! touches the program renderer: no ring, no begin-frame thread, no standby slot, no paint
+//! probe, no `Activate`/`Role` promotion; it cannot reach channel timing state because none
+//! exists in this module (`tests::editor_module_cannot_name_the_timing_path`).
 //!
-//! This slice is the process lifecycle: connect to the engine's control socket, say `Hello`,
-//! answer `Ping`, exit 0 on `Shutdown`, and end as soon as the engine is gone (a tree never
-//! outlives its supervisor). The editor browser (page load, 10/30 fps cap, frame relay,
-//! lossless capture) is the next slice; until it exists the engine fails the lease plainly
-//! after the real tree is up, so the UI never waits on "starting…" for a page that cannot come.
-use noplayout_proto::{self as proto, Down, Event, Hello, Pong, RendererHello, Up};
+//! Lifecycle: connect to the engine's control socket, say `Hello`, answer `Ping`, exit 0 on
+//! `Shutdown`, end as soon as the engine is gone (a tree never outlives its supervisor). The
+//! editor browser opens on `Down::OpenEditor` (CEF is initialised then, lazily, in this
+//! process's own cache directory): one off-screen browser on the engine's private editor page
+//! at the document's FULL raster, CPU `on_paint`, its paints relayed every frame as JPEG on the
+//! tree's own monitor socket (franky round 5 Q3: 960×540 q80 for the canvas), the paint cap
+//! set by `Down::EditorCap` (10 editing, 30 playback, 0 = hidden: CEF `was_hidden`, nothing is
+//! painted or relayed), and `Down::CaptureEditor` taking the next paint losslessly at full
+//! raster as a PNG under the cache directory (its bytes never travel in a control message).
+use noplayout_proto::{self as proto, Down, EditorConfig, Event, Hello, Pong, RendererHello, Up};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// What the control reader hands the main loop.
+/// What the control reader, CEF's pump scheduler and the browser's handlers hand the main loop.
 enum Wake {
     Down(Down),
     /// The engine's socket closed or framed garbage: `reason` for the log line.
     Closed(String),
+    /// CEF asks for `do_message_loop_work` in `ms` (≤ 0: now), asked at the instant.
+    Pump(i64, Instant),
+    /// An event for the engine (page loaded/terminated, console, capture results).
+    Event(Event),
 }
 
 /// How long the main loop waits between looks at its mailbox when nothing is happening.
 const IDLE_TICK: Duration = Duration::from_millis(250);
+/// A capture that saw no paint within this is answered `EditorCaptureFailed` (ADR 0145 §9).
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Run the editor role to completion. The versions are the renderer build's CEF/Chromium
-/// (`split_cef_version(cef_host::CEF_VERSION_FULL)`); reported in `Hello`, not used here.
-pub fn run(cef_version: String, chromium_version: String) -> Result<ExitCode, String> {
+/// (`split_cef_version(cef_host::CEF_VERSION_FULL)`); reported in `Hello`.
+pub fn run(
+    cache_dir: PathBuf,
+    cef_version: String,
+    chromium_version: String,
+) -> Result<ExitCode, String> {
     let name = std::env::var(proto::ENV_IPC_NAME).map_err(|_| {
         format!(
             "{} is not set: the editor renderer is started by noplayout-engine",
@@ -35,13 +51,24 @@ pub fn run(cef_version: String, chromium_version: String) -> Result<ExitCode, St
     })?;
     let token = std::env::var(proto::ENV_IPC_TOKEN)
         .map_err(|_| format!("{} is not set", proto::ENV_IPC_TOKEN))?;
-    run_against(&name, token, cef_version, chromium_version)
+    let monitor = std::env::var(proto::ENV_MONITOR_NAME).ok();
+    run_against(
+        &name,
+        token,
+        monitor,
+        &cache_dir,
+        cef_version,
+        chromium_version,
+    )
 }
 
-/// The role against a named engine socket (tests give a fake engine).
+/// The role against a named engine socket (tests give a fake engine). `monitor` is the tree's
+/// own monitor socket for the display relay (`None`: frames are painted but not relayed).
 pub fn run_against(
     name: &str,
     token: String,
+    monitor: Option<String>,
+    cache_dir: &Path,
     cef_version: String,
     chromium_version: String,
 ) -> Result<ExitCode, String> {
@@ -58,7 +85,7 @@ pub fn run_against(
             cef_version,
             chromium_version,
             pid: std::process::id(),
-            token,
+            token: token.clone(),
         }));
         proto::write_frame(&mut tx, &hello).map_err(|e| format!("hello failed: {e}"))?;
     }
@@ -70,6 +97,7 @@ pub fn run_against(
     // Both this loop and the reader write frames; one lock keeps them whole.
     let write_lock = Arc::new(std::sync::Mutex::new(()));
     let rx_lock = write_lock.clone();
+    let rx_wake = wake_tx.clone();
     std::thread::Builder::new()
         .name("editor-control-rx".into())
         .spawn(move || {
@@ -80,7 +108,8 @@ pub fn run_against(
                     Ok(Down::Ping { seq }) => {
                         let pong = Up::Pong(Pong {
                             seq,
-                            // No page yet: nothing painted, no UI thread to measure.
+                            // The editor page's paints are not a program ring: nothing to
+                            // report here; the engine samples the tree instead (ADR 0145 §6).
                             last_paint_seq: 0,
                             ui_latency_us: 0,
                         });
@@ -90,12 +119,12 @@ pub fn run_against(
                         }
                     }
                     Ok(msg) => {
-                        if wake_tx.send(Wake::Down(msg)).is_err() {
+                        if rx_wake.send(Wake::Down(msg)).is_err() {
                             return;
                         }
                     }
                     Err(e) => {
-                        let _ = wake_tx.send(Wake::Closed(e.to_string()));
+                        let _ = rx_wake.send(Wake::Closed(e.to_string()));
                         return;
                     }
                 }
@@ -103,25 +132,36 @@ pub fn run_against(
         })
         .map_err(|e| format!("cannot start the editor control reader: {e}"))?;
 
-    loop {
-        match wake.recv_timeout(IDLE_TICK) {
+    let mut browser = EditorBrowser::new(cache_dir.to_path_buf(), token, monitor, wake_tx);
+    let send = |tx: &mut &Stream, ev: Event| {
+        let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
+        if let Err(e) = proto::write_frame(tx, &Up::Event(ev)) {
+            eprintln!("noplayout-renderer: editor send failed: {e}");
+        }
+    };
+    let exit = loop {
+        let wait = browser.next_deadline().map_or(IDLE_TICK, |d| {
+            d.saturating_duration_since(Instant::now()).min(IDLE_TICK)
+        });
+        match wake.recv_timeout(wait) {
             Ok(Wake::Down(Down::Shutdown)) => {
                 eprintln!("noplayout-renderer: editor role shutting down");
-                return Ok(ExitCode::SUCCESS);
+                break ExitCode::SUCCESS;
             }
-            Ok(Wake::Down(down)) if editor_answer(&down).is_some() => {
-                // Editor-role messages (ADR 0156 §10). This build has no editor browser yet:
-                // the ones the engine waits on are answered with a truthful failure, so a
-                // lease never hangs on a silent `OpenEditor`.
-                eprintln!(
-                    "noplayout-renderer: editor role has no browser in this build; {} answered",
-                    message_name(&down)
-                );
-                if let Some(Some(ev)) = editor_answer(&down) {
-                    let _g = write_lock.lock().unwrap_or_else(|p| p.into_inner());
-                    if let Err(e) = proto::write_frame(&mut tx, &Up::Event(ev)) {
-                        eprintln!("noplayout-renderer: editor send failed: {e}");
-                    }
+            Ok(Wake::Down(Down::OpenEditor(cfg))) => {
+                if let Err(why) = browser.open(&cfg) {
+                    eprintln!("noplayout-renderer: editor browser did not open: {why}");
+                    send(&mut tx, Event::EditorFailed { why });
+                }
+            }
+            Ok(Wake::Down(Down::CloseEditor)) => {
+                browser.close();
+                send(&mut tx, Event::EditorClosed);
+            }
+            Ok(Wake::Down(Down::EditorCap { fps })) => browser.cap(fps),
+            Ok(Wake::Down(Down::CaptureEditor { request })) => {
+                if let Err(why) = browser.capture(request) {
+                    send(&mut tx, Event::EditorCaptureFailed { request, why });
                 }
             }
             Ok(Wake::Down(other)) => {
@@ -132,17 +172,31 @@ pub fn run_against(
                     message_name(&other)
                 );
             }
+            Ok(Wake::Pump(ms, asked)) => browser.pump_hint(ms, asked),
+            Ok(Wake::Event(ev)) => send(&mut tx, ev),
             Ok(Wake::Closed(reason)) => {
                 // The engine is gone (or its socket is): the tree ends itself, now.
                 eprintln!(
                     "noplayout-renderer: engine connection lost ({reason}); editor role exits"
                 );
-                return Ok(ExitCode::FAILURE);
+                break ExitCode::FAILURE;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(ExitCode::FAILURE),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break ExitCode::FAILURE,
         }
-    }
+        if let Some(request) = browser.capture_timed_out() {
+            send(
+                &mut tx,
+                Event::EditorCaptureFailed {
+                    request,
+                    why: "the editor page painted nothing within 3 s".into(),
+                },
+            );
+        }
+        browser.pump_if_due();
+    };
+    browser.shutdown();
+    Ok(exit)
 }
 
 /// A short name for the log line; never the payload.
@@ -166,20 +220,955 @@ fn message_name(down: &Down) -> &'static str {
     }
 }
 
-/// What this build answers to an editor-role message (ADR 0156 §10): no editor browser exists
-/// yet, so `OpenEditor` fails plainly, a capture fails with its request id, `CloseEditor` is
-/// acknowledged (nothing was open) and a cap is only logged. `None`: not an editor message.
-fn editor_answer(down: &Down) -> Option<Option<Event>> {
-    const WHY: &str = "this renderer build has no editor browser yet";
-    match down {
-        Down::OpenEditor(_) => Some(Some(Event::EditorFailed { why: WHY.into() })),
-        Down::CaptureEditor { request } => Some(Some(Event::EditorCaptureFailed {
-            request: *request,
-            why: WHY.into(),
-        })),
-        Down::CloseEditor => Some(Some(Event::EditorClosed)),
-        Down::EditorCap { .. } => Some(None),
-        _ => None,
+/// The editor role's CEF: initialised on the first `OpenEditor`, at most one browser, pumped
+/// by the main loop on CEF's own schedule.
+struct EditorBrowser {
+    cache_dir: PathBuf,
+    token: String,
+    monitor: Option<String>,
+    wake: mpsc::Sender<Wake>,
+    cef: Option<crate::cef_host::Cef>,
+    shared: Arc<browser::EditorShared>,
+    open: Option<browser::Editor>,
+    relay_started: bool,
+    /// CEF's next requested message-loop turn (`on_schedule_message_pump_work`).
+    next_pump: Option<Instant>,
+    /// When the loop last turned; the [`crate::cef_host::PUMP_FALLBACK`] turn counts from here
+    /// (CEF's external-pump contract: the application also turns the loop on a 1/30 s
+    /// fallback when nothing was scheduled, or page loads and paints stall).
+    last_pump: Instant,
+    /// The outstanding capture and when it was asked.
+    capture: Option<(u64, Instant)>,
+}
+
+impl EditorBrowser {
+    fn new(
+        cache_dir: PathBuf,
+        token: String,
+        monitor: Option<String>,
+        wake: mpsc::Sender<Wake>,
+    ) -> Self {
+        Self {
+            shared: browser::EditorShared::new(wake.clone(), cache_dir.join("captures")),
+            cache_dir,
+            token,
+            monitor,
+            wake,
+            cef: None,
+            open: None,
+            relay_started: false,
+            next_pump: None,
+            last_pump: Instant::now(),
+            capture: None,
+        }
+    }
+
+    fn open(&mut self, cfg: &EditorConfig) -> Result<(), String> {
+        if !cfg
+            .page_token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err("page token has characters outside [A-Za-z0-9_-]".into());
+        }
+        if self.cef.is_none() {
+            // CEF's pump requests arrive on the program renderer's `Wake` type; a bridge turns
+            // them into this loop's. Nothing else of that type is ever sent here: no program
+            // client exists in this process.
+            let (cef_tx, cef_rx) = mpsc::channel::<crate::Wake>();
+            let wake = self.wake.clone();
+            std::thread::Builder::new()
+                .name("editor-pump-bridge".into())
+                .spawn(move || {
+                    for w in cef_rx {
+                        let forwarded = match w {
+                            crate::Wake::Pump(ms, at) => Wake::Pump(ms, at),
+                            crate::Wake::Event(ev) => Wake::Event(ev),
+                            _ => continue,
+                        };
+                        if wake.send(forwarded).is_err() {
+                            return;
+                        }
+                    }
+                })
+                .map_err(|e| format!("cannot start the pump bridge: {e}"))?;
+            self.cef = Some(crate::cef_host::Cef::start(&self.cache_dir, cef_tx)?);
+        }
+        if !self.relay_started
+            && let Some(name) = &self.monitor
+        {
+            browser::start_relay(self.shared.clone(), name, self.token.clone(), cfg.monitor)
+                .map_err(|e| format!("cannot reach the editor's monitor socket: {e}"))?;
+            self.relay_started = true;
+        }
+        // Wait for the previous browser's close callback before reusing its shared paint slot.
+        self.close();
+        self.shared.set_launch(cfg.page_inc, cfg.page_token.clone());
+        let editor = browser::Editor::open(self.shared.clone(), &cfg.url, cfg.width, cfg.height)?;
+        editor.cap(cfg.cap_fps);
+        self.open = Some(editor);
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        if let Some((request, _)) = self.capture.take() {
+            self.shared.cancel_capture(request);
+        }
+        if let Some(editor) = self.open.take() {
+            let cef = self.cef.as_ref().expect("an open editor has CEF");
+            editor.close_and_wait(|| cef.pump());
+        }
+    }
+
+    fn cap(&mut self, fps: u8) {
+        match &self.open {
+            Some(editor) => editor.cap(fps),
+            None => eprintln!("noplayout-renderer: EditorCap {fps} with no editor browser open"),
+        }
+    }
+
+    fn capture(&mut self, request: u64) -> Result<(), String> {
+        let editor = self.open.as_ref().ok_or("no editor browser is open")?;
+        if let Some((pending, _)) = self.capture {
+            return Err(format!("capture {pending} is still in progress"));
+        }
+        self.capture = Some((request, Instant::now()));
+        editor.capture(request);
+        Ok(())
+    }
+
+    /// The outstanding capture's request if it ran out of time (cleared), else `None`. A
+    /// capture that completed cleared itself when its result event passed through the shared
+    /// state.
+    fn capture_timed_out(&mut self) -> Option<u64> {
+        let (request, asked) = self.capture?;
+        if self.shared.capture_done(request) {
+            self.capture = None;
+            return None;
+        }
+        if asked.elapsed() >= CAPTURE_TIMEOUT {
+            self.shared.cancel_capture(request);
+            self.capture = None;
+            return Some(request);
+        }
+        None
+    }
+
+    fn pump_hint(&mut self, ms: i64, asked: Instant) {
+        let due = asked + Duration::from_millis(u64::try_from(ms).unwrap_or(0));
+        self.next_pump = Some(self.next_pump.map_or(due, |d| d.min(due)));
+    }
+
+    /// The next message-loop turn: CEF's request, or the fallback after the last turn.
+    fn pump_due(&self) -> Option<Instant> {
+        self.cef.as_ref()?;
+        let fallback = self.last_pump + crate::cef_host::PUMP_FALLBACK;
+        Some(self.next_pump.map_or(fallback, |d| d.min(fallback)))
+    }
+
+    fn next_deadline(&self) -> Option<Instant> {
+        let capture = self.capture.map(|(_, at)| at + CAPTURE_TIMEOUT);
+        match (self.pump_due(), capture) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn pump_if_due(&mut self) {
+        if let Some(due) = self.pump_due()
+            && Instant::now() >= due
+            && let Some(cef) = &self.cef
+        {
+            self.next_pump = None;
+            cef.pump();
+            self.last_pump = Instant::now();
+        }
+    }
+
+    fn shutdown(mut self) {
+        self.shared.stop();
+        let Some(cef) = self.cef.take() else { return };
+        if let Some(editor) = self.open.take() {
+            editor.close_and_wait(|| cef.pump());
+        }
+        cef.shutdown();
+    }
+}
+
+/// The editor browser's CEF client, paint slot and display relay.
+///
+/// DUPLICATE-OF preview.rs (fold after PR #25): the slot, relay threads, `WindowInfo`,
+/// `BrowserSettings` and the handler set are the standby preview browser's, copied here so
+/// `preview.rs` stays untouched while t_a9efcb44 edits it. Differences are the editor's own:
+/// every paint is offered (no 66 ms gate), the page identity is injected after load (E-046),
+/// `EditorLoaded`/`EditorTerminated` events, the paint cap / hidden switch, and the lossless
+/// capture of one paint at full raster.
+mod browser {
+    use super::Wake;
+    use cef::rc::Rc as _;
+    use cef::*;
+    use noplayout_pixels::monitor::Monitor;
+    use noplayout_proto::{
+        self as proto, Event, MonitorConfig, MonitorDown, MonitorFrame, MonitorSource, MonitorUp,
+    };
+    use sha2::{Digest, Sha256};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+    use std::sync::mpsc::Sender;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// How long `close_and_wait` pumps CEF for the browser to report itself closed.
+    const CLOSE_WAIT: Duration = Duration::from_secs(3);
+
+    /// One paint: BGRA, premultiplied, tightly packed.
+    pub struct Slot {
+        pub pixels: Vec<u8>,
+        pub width: u32,
+        pub height: u32,
+        /// `on_paint` count at this paint (the monitor frame's `k`).
+        pub seq: u64,
+    }
+
+    /// What the relay thread takes: the newest display paint, or a capture's full paint.
+    enum Work {
+        Frame(Slot),
+        Capture(u64, Slot),
+    }
+
+    /// State shared between the editor browser's CEF callbacks (UI thread), the relay thread
+    /// and the main loop. Nothing in here is reachable from any program browser.
+    pub struct EditorShared {
+        pub paints: AtomicU64,
+        /// Paints not relayed: no relay client, no credit, closing or hidden.
+        pub skipped: AtomicU64,
+        pub sent: AtomicU64,
+        width: AtomicU32,
+        height: AtomicU32,
+        slot: Mutex<Option<Slot>>,
+        capture_slot: Mutex<Option<(u64, Slot)>>,
+        cv: Condvar,
+        connected: AtomicBool,
+        credits: AtomicU32,
+        /// `Editor::close` was called and `on_before_close` has not run yet.
+        closing: AtomicBool,
+        hidden: AtomicBool,
+        stop: AtomicBool,
+        /// Page identity for the next main-frame load (E-046), taken once.
+        launch: Mutex<Option<(u64, String)>>,
+        /// Capture request waiting for the page/compositor barrier; 0: none.
+        capture_arming: AtomicU64,
+        /// `CaptureEditor` request waiting for the next paint; 0: none.
+        capture_pending: AtomicU64,
+        /// The last capture request that produced a result event (success or encode failure).
+        capture_done: AtomicU64,
+        captures_dir: PathBuf,
+        wake: Sender<Wake>,
+    }
+
+    impl EditorShared {
+        pub fn new(wake: Sender<Wake>, captures_dir: PathBuf) -> Arc<Self> {
+            Arc::new(Self {
+                paints: AtomicU64::new(0),
+                skipped: AtomicU64::new(0),
+                sent: AtomicU64::new(0),
+                width: AtomicU32::new(1920),
+                height: AtomicU32::new(1080),
+                slot: Mutex::new(None),
+                capture_slot: Mutex::new(None),
+                cv: Condvar::new(),
+                connected: AtomicBool::new(false),
+                credits: AtomicU32::new(0),
+                closing: AtomicBool::new(false),
+                hidden: AtomicBool::new(false),
+                stop: AtomicBool::new(false),
+                launch: Mutex::new(None),
+                capture_arming: AtomicU64::new(0),
+                capture_pending: AtomicU64::new(0),
+                capture_done: AtomicU64::new(0),
+                captures_dir,
+                wake,
+            })
+        }
+
+        pub fn set_launch(&self, inc: u64, token: String) {
+            *self.launch.lock().unwrap_or_else(|p| p.into_inner()) = Some((inc, token));
+        }
+
+        pub fn capture_done(&self, request: u64) -> bool {
+            self.capture_done.load(Ordering::Acquire) == request
+        }
+
+        pub fn cancel_capture(&self, request: u64) {
+            let _ = self.capture_arming.compare_exchange(
+                request,
+                0,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            );
+            let _ = self.capture_pending.compare_exchange(
+                request,
+                0,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            );
+        }
+
+        /// Whether a display paint is worth copying: not closing, a relay client with a credit.
+        /// Every paint is offered (the cap is CEF's frame rate, franky round 5 Q3).
+        fn wants(&self) -> bool {
+            !self.closing.load(Ordering::Acquire)
+                && !self.hidden.load(Ordering::Acquire)
+                && self.connected.load(Ordering::Relaxed)
+                && self.credits.load(Ordering::Acquire) > 0
+        }
+
+        fn offer(&self, pixels: &[u8], width: u32, height: u32, seq: u64) {
+            let mut g = self.slot.lock().unwrap_or_else(|p| p.into_inner());
+            let slot = g.get_or_insert_with(|| Slot {
+                pixels: Vec::new(),
+                width,
+                height,
+                seq,
+            });
+            slot.pixels.clear();
+            slot.pixels.extend_from_slice(pixels);
+            slot.width = width;
+            slot.height = height;
+            slot.seq = seq;
+            drop(g);
+            self.cv.notify_one();
+        }
+
+        fn offer_capture(&self, request: u64, pixels: &[u8], width: u32, height: u32, seq: u64) {
+            *self.capture_slot.lock().unwrap_or_else(|p| p.into_inner()) = Some((
+                request,
+                Slot {
+                    pixels: pixels.to_vec(),
+                    width,
+                    height,
+                    seq,
+                },
+            ));
+            self.cv.notify_one();
+        }
+
+        fn take(&self) -> Option<Work> {
+            let mut g = self.slot.lock().unwrap_or_else(|p| p.into_inner());
+            loop {
+                if self.stop.load(Ordering::Relaxed) {
+                    return None;
+                }
+                if let Some(c) = self
+                    .capture_slot
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .take()
+                {
+                    return Some(Work::Capture(c.0, c.1));
+                }
+                if let Some(s) = g.take() {
+                    return Some(Work::Frame(s));
+                }
+                g = self
+                    .cv
+                    .wait_timeout(g, Duration::from_millis(200))
+                    .unwrap_or_else(|p| p.into_inner())
+                    .0;
+            }
+        }
+
+        pub fn stop(&self) {
+            self.stop.store(true, Ordering::Relaxed);
+            self.cv.notify_all();
+        }
+
+        /// Encode one captured paint as a straight-alpha RGBA PNG under the captures directory
+        /// and tell the engine where it is (ADR 0145 §9: bytes never travel in a control
+        /// message). Runs on the relay thread, never on CEF's UI thread.
+        fn finish_capture(&self, request: u64, slot: Slot) {
+            let result = (|| -> Result<Event, String> {
+                std::fs::create_dir_all(&self.captures_dir)
+                    .map_err(|e| format!("cannot create {}: {e}", self.captures_dir.display()))?;
+                let path = self.captures_dir.join(format!("capture-{request}.png"));
+                let rgba = straight_rgba(&slot.pixels);
+                let mut png = Vec::new();
+                {
+                    let mut encoder = png::Encoder::new(&mut png, slot.width, slot.height);
+                    encoder.set_color(png::ColorType::Rgba);
+                    encoder.set_depth(png::BitDepth::Eight);
+                    let mut writer = encoder
+                        .write_header()
+                        .map_err(|e| format!("png header: {e}"))?;
+                    writer
+                        .write_image_data(&rgba)
+                        .map_err(|e| format!("png data: {e}"))?;
+                }
+                std::fs::write(&path, &png)
+                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                let sha256 = hex(&Sha256::digest(&png));
+                Ok(Event::EditorCaptured {
+                    request,
+                    width: slot.width,
+                    height: slot.height,
+                    path: path.to_string_lossy().into_owned(),
+                    sha256,
+                })
+            })();
+            self.capture_done.store(request, Ordering::Release);
+            let event = result.unwrap_or_else(|why| Event::EditorCaptureFailed { request, why });
+            let _ = self.wake.send(Wake::Event(event));
+        }
+    }
+
+    /// Lower-case hex of a digest (the engine compares it with the file it reads).
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// CEF's premultiplied BGRA to straight RGBA (PNG has no premultiplied form).
+    fn straight_rgba(bgra: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(bgra.len());
+        for px in bgra.as_chunks::<4>().0 {
+            let a = px[3];
+            let un = |c: u8| -> u8 {
+                if a == 0 || a == 255 {
+                    c
+                } else {
+                    ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8
+                }
+            };
+            out.extend_from_slice(&[un(px[2]), un(px[1]), un(px[0]), a]);
+        }
+        out
+    }
+
+    /// Connect to the engine's monitor socket as this tree's display source, send `Hello`, and
+    /// start the credit reader and the relay (encode + send) thread. The editor reuses the
+    /// preview source byte for byte on a socket of its own (ADR 0156 §10).
+    pub fn start_relay(
+        shared: Arc<EditorShared>,
+        name: &str,
+        token: String,
+        monitor: MonitorConfig,
+    ) -> std::io::Result<()> {
+        use interprocess::local_socket::{Stream, prelude::*};
+        let socket = proto::socket_name(name)?;
+        let stream = Arc::new(Stream::connect(socket)?);
+        {
+            let mut tx = &*stream;
+            proto::write_frame(
+                &mut tx,
+                &MonitorUp::Hello {
+                    proto: proto::PROTO_VERSION,
+                    token,
+                    source: MonitorSource::Preview,
+                },
+            )
+            .map_err(std::io::Error::other)?;
+        }
+        shared
+            .credits
+            .store(proto::MONITOR_CREDITS, Ordering::Release);
+        let (rx_stream, rx_shared) = (stream.clone(), shared.clone());
+        std::thread::Builder::new()
+            .name("editor-credits".into())
+            .spawn(move || {
+                let mut rx = &*rx_stream;
+                loop {
+                    match proto::read_frame::<_, MonitorDown>(&mut rx) {
+                        Ok(MonitorDown::Credit { n }) => {
+                            rx_shared.credits.fetch_add(n, Ordering::AcqRel);
+                        }
+                        Err(e) => {
+                            eprintln!("noplayout-renderer: editor monitor socket closed ({e})");
+                            rx_shared.connected.store(false, Ordering::Relaxed);
+                            return;
+                        }
+                    }
+                }
+            })?;
+        shared.connected.store(true, Ordering::Relaxed);
+        std::thread::Builder::new()
+            .name("editor-relay".into())
+            .spawn(move || run_relay(&shared, &stream, monitor))?;
+        Ok(())
+    }
+
+    fn run_relay(
+        shared: &EditorShared,
+        stream: &interprocess::local_socket::Stream,
+        cfg: MonitorConfig,
+    ) {
+        let mut mon = Monitor::new(cfg.width, cfg.height, cfg.quality);
+        let mut tx = stream;
+        let mut relay_on = true;
+        while let Some(work) = shared.take() {
+            let slot = match work {
+                Work::Capture(request, slot) => {
+                    shared.finish_capture(request, slot);
+                    continue;
+                }
+                Work::Frame(slot) => slot,
+            };
+            if !relay_on
+                || shared.closing.load(Ordering::Acquire)
+                || shared.hidden.load(Ordering::Acquire)
+                || !shared.connected.load(Ordering::Relaxed)
+            {
+                shared.skipped.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            let got = shared
+                .credits
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |c| c.checked_sub(1))
+                .is_ok();
+            if !got {
+                shared.skipped.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            // Checkerboard under the keyed graphic, like the program monitor.
+            let jpeg = match mon.encode(&slot.pixels, slot.width, slot.height) {
+                Ok(j) => j.to_vec(),
+                Err(e) => {
+                    eprintln!("noplayout-renderer: editor relay encode: {e}");
+                    shared.skipped.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+            };
+            let frame = MonitorUp::Frame(MonitorFrame {
+                k: slot.seq,
+                width: cfg.width,
+                height: cfg.height,
+                jpeg,
+            });
+            if let Err(e) = proto::write_frame(&mut tx, &frame) {
+                eprintln!("noplayout-renderer: editor relay send failed ({e}); relay off");
+                shared.connected.store(false, Ordering::Relaxed);
+                // Captures still need this thread: keep taking, stop relaying.
+                relay_on = false;
+                continue;
+            }
+            shared.sent.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Off-screen, CPU paints, no external begin-frames: the editor browser free-runs on CEF's
+    /// timer at the cap (ADR 0145 §4), never on a channel's clock.
+    pub fn window_info() -> WindowInfo {
+        WindowInfo {
+            windowless_rendering_enabled: 1,
+            shared_texture_enabled: 0,
+            external_begin_frame_enabled: 0,
+            ..Default::default()
+        }
+    }
+
+    /// Transparent background (graphics are keyed), initial cap `fps`.
+    pub fn browser_settings(fps: u8) -> BrowserSettings {
+        BrowserSettings {
+            windowless_frame_rate: i32::from(fps.max(1)),
+            background_color: 0,
+            ..Default::default()
+        }
+    }
+
+    /// The open editor browser.
+    pub struct Editor {
+        browser: Browser,
+        shared: Arc<EditorShared>,
+        closed: Arc<AtomicBool>,
+    }
+
+    impl Editor {
+        /// Open the editor page at `url`, `width`×`height` (the document's full raster).
+        pub fn open(
+            shared: Arc<EditorShared>,
+            url: &str,
+            width: u32,
+            height: u32,
+        ) -> Result<Self, String> {
+            shared.width.store(width, Ordering::Relaxed);
+            shared.height.store(height, Ordering::Relaxed);
+            shared.closing.store(false, Ordering::Release);
+            let closed = Arc::new(AtomicBool::new(false));
+            let mut client = EditorClientBuilder::build(shared.clone(), closed.clone());
+            let browser = browser_host_create_browser_sync(
+                Some(&window_info()),
+                Some(&mut client),
+                Some(&CefString::from(url)),
+                Some(&browser_settings(10)),
+                None,
+                None,
+            )
+            .ok_or("CEF could not create the offscreen editor browser")?;
+            if let Some(host) = browser.host() {
+                host.set_audio_muted(1);
+            }
+            Ok(Self {
+                browser,
+                shared,
+                closed,
+            })
+        }
+
+        /// The paint cap (ADR 0145 §4): `0` hides the browser (CEF stops painting; nothing is
+        /// relayed), anything else shows it at that windowless frame rate.
+        pub fn cap(&self, fps: u8) {
+            self.shared.hidden.store(fps == 0, Ordering::Release);
+            let Some(host) = self.browser.host() else {
+                return;
+            };
+            if fps == 0 {
+                host.was_hidden(1);
+            } else {
+                host.set_windowless_frame_rate(i32::from(fps));
+                host.was_hidden(0);
+            }
+        }
+
+        /// Take a full paint only after a page turn and its following rendering opportunity.
+        /// Arming immediately here can capture an already queued pre-command paint: the
+        /// editor protocol's `painted` result is a rAF acknowledgement, not an OSR callback.
+        pub fn capture(&self, request: u64) {
+            self.shared.capture_arming.store(request, Ordering::Release);
+            if let Some(frame) = self.browser.main_frame() {
+                let script = format!(
+                    "requestAnimationFrame(() => requestAnimationFrame(() => console.debug('noplayout-editor-capture:{request}')))"
+                );
+                frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+            }
+        }
+
+        pub fn close(&self) {
+            self.shared.closing.store(true, Ordering::Release);
+            if let Some(host) = self.browser.host() {
+                host.close_browser(1);
+            }
+        }
+
+        pub fn is_closed(&self) -> bool {
+            self.closed.load(Ordering::Acquire)
+        }
+
+        pub fn close_and_wait(self, pump: impl Fn()) {
+            self.close();
+            let deadline = Instant::now() + CLOSE_WAIT;
+            while !self.is_closed() && Instant::now() < deadline {
+                pump();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !self.is_closed() {
+                eprintln!("noplayout-renderer: editor browser did not close within 3 s");
+            }
+        }
+    }
+
+    wrap_render_handler! {
+        struct EditorOsr {
+            shared: Arc<EditorShared>,
+        }
+
+        impl RenderHandler {
+            fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+                if let Some(rect) = rect {
+                    rect.x = 0;
+                    rect.y = 0;
+                    rect.width = self.shared.width.load(Ordering::Relaxed) as i32;
+                    rect.height = self.shared.height.load(Ordering::Relaxed) as i32;
+                }
+            }
+
+            fn on_paint(
+                &self,
+                _browser: Option<&mut Browser>,
+                type_: PaintElementType,
+                _dirty_rects: Option<&[Rect]>,
+                buffer: *const u8,
+                width: ::std::os::raw::c_int,
+                height: ::std::os::raw::c_int,
+            ) {
+                if type_ != PaintElementType::VIEW || buffer.is_null() || width <= 0 || height <= 0 {
+                    return;
+                }
+                let s = &self.shared;
+                let seq = s.paints.fetch_add(1, Ordering::Relaxed) + 1;
+                let (w, h) = (width as u32, height as u32);
+                let len = w as usize * h as usize * 4;
+                // CEF's BGRA buffer is only valid inside this callback: one copy per consumer.
+                // SAFETY: CEF guarantees `width * height * 4` readable bytes at `buffer`.
+                let src = unsafe { std::slice::from_raw_parts(buffer, len) };
+                let capture = s.capture_pending.swap(0, Ordering::AcqRel);
+                if capture != 0 {
+                    s.offer_capture(capture, src, w, h, seq);
+                }
+                if !s.wants() {
+                    s.skipped.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                s.offer(src, w, h, seq);
+            }
+        }
+    }
+
+    wrap_life_span_handler! {
+        struct EditorLifespan {
+            closed: Arc<AtomicBool>,
+        }
+
+        impl LifeSpanHandler {
+            fn on_before_close(&self, _browser: Option<&mut Browser>) {
+                self.closed.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    wrap_load_handler! {
+        struct EditorLoads {
+            shared: Arc<EditorShared>,
+        }
+
+        impl LoadHandler {
+            fn on_load_end(
+                &self,
+                _browser: Option<&mut Browser>,
+                frame: Option<&mut Frame>,
+                http_status_code: ::std::os::raw::c_int,
+            ) {
+                let Some(frame) = frame else { return };
+                if frame.is_main() != 1 {
+                    return;
+                }
+                // Hand the page its lease identity once, by script, never in the URL (E-046);
+                // the token's alphabet was checked before the browser opened.
+                let launch = self.shared.launch.lock().unwrap_or_else(|p| p.into_inner()).take();
+                if let Some((inc, token)) = launch {
+                    let code = format!(
+                        "window.noplayoutLaunch && window.noplayoutLaunch({{inc:{inc},token:\"{token}\"}})"
+                    );
+                    frame.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
+                }
+                let _ = self.shared.wake.send(Wake::Event(Event::EditorLoaded {
+                    http_status: http_status_code,
+                }));
+            }
+        }
+    }
+
+    wrap_display_handler! {
+        struct EditorConsole {
+            shared: Arc<EditorShared>,
+        }
+
+        impl DisplayHandler {
+            fn on_console_message(
+                &self,
+                browser: Option<&mut Browser>,
+                level: LogSeverity,
+                message: Option<&CefString>,
+                _source: Option<&CefString>,
+                _line: ::std::os::raw::c_int,
+            ) -> ::std::os::raw::c_int {
+                let text = message.map(|m| m.to_string()).unwrap_or_default();
+                if let Some(request) = text.strip_prefix("noplayout-editor-capture:").and_then(|r| r.parse::<u64>().ok()) {
+                    if request != 0 && self.shared.capture_arming.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                        self.shared.capture_pending.store(request, Ordering::Release);
+                        if let Some(host) = browser.and_then(|b| b.host()) {
+                            host.invalidate(PaintElementType::VIEW);
+                        }
+                    }
+                    return 1;
+                }
+                let error = level.get_raw() >= LogSeverity::ERROR.get_raw();
+                let _ = self.shared.wake.send(Wake::Event(Event::Console {
+                    error,
+                    text: format!("editor: {text}"),
+                }));
+                0
+            }
+        }
+    }
+
+    wrap_request_handler! {
+        struct EditorRequests {
+            shared: Arc<EditorShared>,
+        }
+
+        impl RequestHandler {
+            fn on_render_process_terminated(
+                &self,
+                _browser: Option<&mut Browser>,
+                status: TerminationStatus,
+                error_code: ::std::os::raw::c_int,
+                _error_string: Option<&CefString>,
+            ) {
+                let _ = self.shared.wake.send(Wake::Event(Event::EditorTerminated {
+                    status: format!("{status:?} (code {error_code})"),
+                }));
+            }
+        }
+    }
+
+    wrap_client! {
+        struct EditorClientBuilder {
+            render_handler: RenderHandler,
+            life_span_handler: LifeSpanHandler,
+            load_handler: LoadHandler,
+            display_handler: DisplayHandler,
+            request_handler: RequestHandler,
+        }
+
+        impl Client {
+            fn render_handler(&self) -> Option<RenderHandler> {
+                Some(self.render_handler.clone())
+            }
+
+            fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+                Some(self.life_span_handler.clone())
+            }
+
+            fn load_handler(&self) -> Option<LoadHandler> {
+                Some(self.load_handler.clone())
+            }
+
+            fn display_handler(&self) -> Option<DisplayHandler> {
+                Some(self.display_handler.clone())
+            }
+
+            fn request_handler(&self) -> Option<RequestHandler> {
+                Some(self.request_handler.clone())
+            }
+        }
+    }
+
+    impl EditorClientBuilder {
+        fn build(shared: Arc<EditorShared>, closed: Arc<AtomicBool>) -> Client {
+            Self::new(
+                EditorOsr::new(shared.clone()),
+                EditorLifespan::new(closed),
+                EditorLoads::new(shared.clone()),
+                EditorConsole::new(shared.clone()),
+                EditorRequests::new(shared),
+            )
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) mod tests {
+        use super::*;
+
+        #[test]
+        fn hidden_editor_does_not_offer_display_paints() {
+            let (tx, _) = std::sync::mpsc::channel();
+            let shared = EditorShared::new(tx, PathBuf::new());
+            shared.connected.store(true, Ordering::Relaxed);
+            shared.credits.store(2, Ordering::Release);
+            assert!(shared.wants());
+            shared.hidden.store(true, Ordering::Release);
+            assert!(!shared.wants(), "hidden Edit must not relay queued paints");
+            shared.hidden.store(false, Ordering::Release);
+            assert!(shared.wants());
+        }
+
+        /// Every paint is offered while a relay client holds a credit; a capture request takes
+        /// exactly the next paint at full raster whatever the relay's state; newest wins.
+        #[test]
+        fn paints_are_offered_every_frame_and_a_capture_takes_the_next_one() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let dir = std::env::temp_dir().join(format!(
+                "np-editor-capture-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            let s = EditorShared::new(tx, dir.clone());
+            assert!(!s.wants(), "no relay client connected");
+            s.connected.store(true, Ordering::Relaxed);
+            assert!(!s.wants(), "no credit");
+            s.credits.store(2, Ordering::Release);
+            assert!(s.wants());
+            s.offer(&[1, 2, 3, 4], 1, 1, 1);
+            assert!(s.wants(), "no time gate: the next paint is offered too");
+            s.offer(&[5, 6, 7, 8], 1, 1, 2);
+            match s.take().unwrap() {
+                Work::Frame(slot) => {
+                    assert_eq!((slot.seq, slot.pixels.as_slice()), (2, &[5u8, 6, 7, 8][..]))
+                }
+                Work::Capture(..) => panic!("no capture asked"),
+            }
+            s.closing.store(true, Ordering::Release);
+            assert!(!s.wants(), "a closing browser relays nothing");
+            // A capture: the relay thread encodes it as a PNG and reports the file.
+            s.capture_pending.store(7, Ordering::Release);
+            assert_eq!(s.capture_pending.swap(0, Ordering::AcqRel), 7);
+            // Premultiplied half-transparent red → straight red at alpha 128.
+            s.offer_capture(7, &[0, 0, 128, 128, 0, 0, 0, 0], 2, 1, 3);
+            match s.take().unwrap() {
+                Work::Capture(request, slot) => {
+                    assert_eq!(request, 7);
+                    s.finish_capture(request, slot);
+                }
+                Work::Frame(_) => panic!("the capture comes first"),
+            }
+            assert!(s.capture_done(7));
+            let Wake::Event(Event::EditorCaptured {
+                request,
+                width,
+                height,
+                path,
+                sha256,
+            }) = rx.recv().unwrap()
+            else {
+                panic!("expected EditorCaptured");
+            };
+            assert_eq!((request, width, height), (7, 2, 1));
+            let bytes = std::fs::read(&path).unwrap();
+            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+            assert_eq!(sha256, hex(&Sha256::digest(&bytes)));
+            assert_eq!(sha256.len(), 64);
+            let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+            let mut reader = decoder.read_info().unwrap();
+            let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+            let info = reader.next_frame(&mut buf).unwrap();
+            assert_eq!((info.width, info.height), (2, 1));
+            assert_eq!(&buf[..8], &[255, 0, 0, 128, 0, 0, 0, 0]);
+            std::fs::remove_dir_all(&dir).unwrap();
+            // A cancelled capture takes no paint.
+            s.capture_pending.store(9, Ordering::Release);
+            s.cancel_capture(9);
+            assert_eq!(s.capture_pending.load(Ordering::Acquire), 0);
+            s.stop();
+            assert!(s.take().is_none(), "stopped: the relay thread returns");
+        }
+
+        #[test]
+        fn straight_rgba_unpremultiplies_and_swaps_channels() {
+            assert_eq!(straight_rgba(&[10, 20, 30, 255]), [30, 20, 10, 255]);
+            assert_eq!(straight_rgba(&[0, 0, 0, 0]), [0, 0, 0, 0]);
+            assert_eq!(straight_rgba(&[64, 0, 0, 128]), [0, 0, 128, 128]);
+        }
+
+        /// ADR 0145 §4: the editor browser free-runs on CEF's timer at the cap and never takes
+        /// an external begin-frame; CPU paints, transparent. macOS only: building the CEF
+        /// structs links libcef's string functions (see preview.rs's twin test).
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn editor_browser_is_cpu_paint_without_external_begin_frames() {
+            let w = window_info();
+            assert_eq!(w.windowless_rendering_enabled, 1);
+            assert_eq!(w.shared_texture_enabled, 0);
+            assert_eq!(w.external_begin_frame_enabled, 0);
+            let b = browser_settings(10);
+            assert_eq!(b.windowless_frame_rate, 10);
+            assert_eq!(b.background_color, 0);
+            assert_eq!(
+                browser_settings(0).windowless_frame_rate,
+                1,
+                "hidden is was_hidden, not 0 fps"
+            );
+        }
     }
 }
 
@@ -206,8 +1195,17 @@ mod tests {
 
     fn start(name: &str, token: &str) -> std::thread::JoinHandle<Result<ExitCode, String>> {
         let (name, token) = (name.to_owned(), token.to_owned());
+        let cache =
+            std::env::temp_dir().join(format!("np-editor-role-cache-{}", std::process::id()));
         std::thread::spawn(move || {
-            run_against(&name, token, "156.0.31".into(), "156.0.8078.100".into())
+            run_against(
+                &name,
+                token,
+                None,
+                &cache,
+                "156.0.31".into(),
+                "156.0.8078.100".into(),
+            )
         })
     }
 
@@ -232,7 +1230,8 @@ mod tests {
     }
 
     /// ADR 0145 §1/§12: the role says Hello with the launch token, answers pings and exits 0
-    /// on Shutdown; nothing of the program renderer is set up on the way.
+    /// on Shutdown; nothing of the program renderer is set up on the way. Editor messages
+    /// without an open browser are answered truthfully.
     #[test]
     fn says_hello_answers_pings_and_exits_on_shutdown() {
         let (name, listener) = fake_engine();
@@ -251,32 +1250,53 @@ mod tests {
         proto::write_frame(&mut &conn, &Down::Ping { seq: 9 }).unwrap();
         let up: Up = proto::read_frame(&mut &conn).unwrap();
         assert!(matches!(up, Up::Pong(Pong { seq: 9, .. })), "{up:?}");
-        // Editor-role messages (ADR 0156 §10) are answered truthfully: no browser in this build.
-        let cfg = proto::EditorConfig {
-            url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
-            width: 1920,
-            height: 1080,
-            page_inc: 1,
-            page_token: "t".into(),
-            cap_fps: 10,
-            monitor: proto::MonitorConfig::default(),
-        };
-        proto::write_frame(&mut &conn, &Down::OpenEditor(cfg)).unwrap();
-        let up: Up = proto::read_frame(&mut &conn).unwrap();
-        assert!(
-            matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("no editor browser")),
-            "{up:?}"
-        );
+        // A capture or cap with no browser open fails plainly / is logged; close is an ack.
         proto::write_frame(&mut &conn, &Down::EditorCap { fps: 30 }).unwrap();
         proto::write_frame(&mut &conn, &Down::CaptureEditor { request: 4 }).unwrap();
         let up: Up = proto::read_frame(&mut &conn).unwrap();
         assert!(
-            matches!(up, Up::Event(Event::EditorCaptureFailed { request: 4, .. })),
+            matches!(&up, Up::Event(Event::EditorCaptureFailed { request: 4, why }) if why.contains("no editor browser")),
             "{up:?}"
         );
         proto::write_frame(&mut &conn, &Down::CloseEditor).unwrap();
         let up: Up = proto::read_frame(&mut &conn).unwrap();
         assert!(matches!(up, Up::Event(Event::EditorClosed)), "{up:?}");
+        // A bad page token never reaches CEF (E-046 alphabet), on every OS.
+        let bad = proto::EditorConfig {
+            url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
+            width: 1920,
+            height: 1080,
+            page_inc: 1,
+            page_token: "t\"); alert(1); (\"".into(),
+            cap_fps: 10,
+            monitor: proto::MonitorConfig::default(),
+        };
+        proto::write_frame(&mut &conn, &Down::OpenEditor(bad)).unwrap();
+        let up: Up = proto::read_frame(&mut &conn).unwrap();
+        assert!(
+            matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("page token")),
+            "{up:?}"
+        );
+        // A test binary has no CEF framework beside it: OpenEditor fails plainly before CEF
+        // is touched, naming the bundle. (macOS only: the framework check is the loader's.)
+        #[cfg(target_os = "macos")]
+        {
+            let cfg = proto::EditorConfig {
+                url: "http://127.0.0.1:1/host/editor.html?session=l".into(),
+                width: 1920,
+                height: 1080,
+                page_inc: 1,
+                page_token: "t".into(),
+                cap_fps: 10,
+                monitor: proto::MonitorConfig::default(),
+            };
+            proto::write_frame(&mut &conn, &Down::OpenEditor(cfg)).unwrap();
+            let up: Up = proto::read_frame(&mut &conn).unwrap();
+            assert!(
+                matches!(&up, Up::Event(Event::EditorFailed { why }) if why.contains("CEF framework")),
+                "{up:?}"
+            );
+        }
         proto::write_frame(&mut &conn, &Down::Shutdown).unwrap();
         let code = role.join().unwrap().unwrap();
         assert_eq!(code, ExitCode::SUCCESS);
@@ -299,10 +1319,43 @@ mod tests {
         let err = run_against(
             "np-editor-role-nobody-listens",
             "t".into(),
+            None,
+            Path::new("/nonexistent"),
             "1".into(),
             "2".into(),
         )
         .unwrap_err();
         assert!(err.contains("cannot reach the engine"), "{err}");
+    }
+
+    /// Structural separation (ADR 0145 §1): the editor module cannot name the paint ring, the
+    /// begin-frame path, the program browser's frame-rate switch or its shared state. It names
+    /// `cef_host::Cef` only to start CEF and pump it; `open_program` is never called.
+    #[test]
+    fn editor_module_cannot_name_the_timing_path() {
+        let src = include_str!("editor.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert!(
+            code.contains("wrap_render_handler!"),
+            "the editor's own handlers are here"
+        );
+        for forbidden in [
+            "noplayout_frames",
+            "Writer",
+            "send_external_begin_frame",
+            "open_program",
+            "BeginFrameDue",
+            "cef.shared",
+            "set_frame_rate(",
+        ] {
+            assert!(
+                !code.contains(forbidden),
+                "editor.rs must not mention `{forbidden}`"
+            );
+        }
+        assert!(
+            code.contains("DUPLICATE-OF preview.rs (fold after PR #25)"),
+            "the copied block carries franky's fold marker"
+        );
     }
 }

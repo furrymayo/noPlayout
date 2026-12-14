@@ -111,6 +111,46 @@ and every lease ends `failed` with the UI's plain wording.
     slice (own CEF client in `editor.rs`, paint slot, cap, relay, lossless capture) and the
     editor session route (`/ws/editor/{session}`, 0145 §11) are the next pieces.
 
+11. Private editor session (`editor::session`, first delivered at 9d2428a). One session per
+    lease, named by the lease id. R's `editor-protocol.ts` is mirrored in Rust and the shared
+    editor-session fixture is decoded on both sides. The session authenticates the page with
+    the lease incarnation/token under the existing host registration rules, forwards host
+    actions and private commands with correlated replies, and keeps observations/errors
+    separate from channel state. No program authority is granted by an editor reply.
+12. Browser continuation (supersedes the browser-absence limits in §3, §7, §9–10 above).
+    `editor.rs` owns its OSR client, handlers, scheduled message loop, newest paint slot and
+    encode worker. The copied plumbing is marked `DUPLICATE-OF preview.rs (fold after PR #25)`;
+    `preview.rs`, `cef_host.rs` and the program timing path remain unchanged. After Hello and
+    successful priority lowering the editor supervisor sends `OpenEditor` with the lease's
+    own page identity and full raster. Display uses 960×540 q80 JPEGs on a separate monitor
+    socket, every paint under credits; no viewer sends cap 0, a viewer cap 10. Playback cap 30
+    is supported by the role but awaits the supervisor command integration.
+    - Cap 0 calls `was_hidden` and suppresses copying/relaying queued display paints. Returning
+      to a nonzero cap shows the browser at that rate. No periodic invalidate is introduced.
+    - PNG capture is encoded off the CEF UI thread, full raster, unpremultiplied RGBA, with its
+      SHA-256 and private temporary filename reported over the existing editor control event.
+      The first real-CEF regression exposed an already queued pre-command paint being captured
+      by a simple immediate invalidate. A capture now first crosses two page animation-frame
+      callbacks and an internal console rendezvous, then arms the next OSR paint and invalidates
+      the view. The marker accepts only the currently arming request; a timed-out marker cannot
+      arm a later capture. This is an editor-only adapter, not a program-pump change. It is
+      tested with actual visible → hidden → visible paints, not a rAF-only success assertion.
+      Hidden capture times out instead of returning an old image; the caller must make its
+      serialized capture visible and restore the prior cap. Capture consumers and retention
+      are not yet wired into the supervisor/HTTP routes.
+    - Close waits for that browser's close callback before reusing its shared paint state;
+      shutdown closes the browser before shutting down CEF. Renderer failure events tear down
+      only this supervisor's tree. Control disconnect still exits the editor process.
+    - Real CEF also exposed that generated custom-element constructors must not add child nodes.
+      E's sole generated class now creates the runtime lazily in `load`, after the native loader
+      constructs the element and installs R's editor hook. Preview and export use the same
+      generator; runtime bytes and frozen interfaces are unchanged.
+    - This is a browser/relay checkpoint, not the completed preview API. `Phase::Starting`
+      deliberately remains until validated draft load and causal frame identity are integrated.
+      No new transport/capture routes are advertised as working; Save still fails closed through
+      `NoThumbnailer`. The separate frame/identity watch cells are internal scaffolding, not a
+      claim that arbitrary last-observed page time identifies a JPEG's actual rendered time.
+
 ## Verification and rollback
 
 `editor::preview::tests` drive the supervisor against the channel tests' fake child (the same
@@ -129,6 +169,15 @@ PNG/size/dimension refusals writing nothing, and wire hashes that never become p
 routes over TCP (upload twice → one file, download byte-identical as `image/png`, 422 for a
 non-PNG / missing part / oversize dimensions, 404 for unknown, uppercase, short or traversal
 hashes; document store and library untouched).
+
+`tests/editor_cef.rs` runs the real bundled editor role against the real built editor page and
+E's generated module from a shapes-only derivative of the frozen fixture (not F1–F7 authoring).
+Its two explicitly ignored tests exercise registration, Load, seek/play/pause/loop, presentation,
+960×540 JPEG delivery, full-raster PNG/hash and repeatable visible/hidden/visible capture, cap-0
+silence, hidden-capture refusal, resumption and a successful Close/Shutdown. This is local CEF
+functional evidence, not M2, NDI, starvation or cross-platform runtime acceptance. The new
+`invalid_preview_rasters_are_refused_before_any_tree_is_launched` regression enforces the frozen
+raster schema and pixel cap at the allocation edge without changing the contract.
 
 Rollback: remove `editor::preview`, `editor::references`, `preview_router`, `reference_router`,
 `ApiState::preview`, `ApiState::references`, the `editor` health block, the `editorPreview`
