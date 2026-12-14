@@ -17,6 +17,14 @@ parked until the slice is scheduled) and an ADR package with Caleb's OK on the L
 probe D); ADR numbers 0190–0195 reserved. Until then the touch remote is Companion's Web Buttons page with the S1
 re-pointed buttons.
 
+**D-066 (2026-12-14):** planned only, nothing built (PLAN.md §2.8, §7). OES facts corrected to clockBurn's verified
+spec (checksum, frame lengths, clock-stop bit; ADR 0181); S2's gate adds clockBurn's real captures. Proposed: a shared
+scoreboard source layer with clockBurn in its own public repo (ADR 0182, S2 task 0); a network variable-feed source in
+S3; per-variable source switching with fallback and a "what will this item show" view with a pre-air check in S4;
+Show-variable groups for the M3-R layout (ADR 0183). New milestone **M4.6 Data integration, rosters and replication**
+after M4.5 (StatCrew XML, Sidearm, Excel, CSV; rosters, Take-ID replication, lineups, data desk). Proposed order
+… → M4.5-S2 → S3 → S4 → **M4.6** → M6 Windows/Linux; M4.6 vs M6 Windows/Linux is open for Caleb.
+
 ## M4 (in progress)
 
 **M4.5 S1, show variables (D-059/D-060, UI rev 5 per D-061; integration t_4df387d1, branch `s1/variables`, draft
