@@ -4,6 +4,9 @@
 //! paths and bytes, then publish with a same-filesystem rename. Never serve staging files.
 //! Library storage is engine-owned; callers must not mutate it or source folders during import.
 
+#[path = "library_editor.rs"]
+mod editor_adapter;
+
 use anyhow::{Context, Result, bail, ensure};
 use jsonschema::{Retrieve, Uri};
 use serde::{Deserialize, Serialize};

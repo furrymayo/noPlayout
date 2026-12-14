@@ -156,6 +156,15 @@ pub(crate) fn entry_revision(v: &PackageVersion, g: &GraphicEntry) -> u64 {
         .unwrap_or(g.versions.len() as u64)
 }
 pub(crate) async fn row(state: &ApiState, g: GraphicEntry) -> Result<LibraryRow, ApiProblem> {
+    let authoring_revision = if let Some(editor) = &state.editor {
+        match editor.get(g.manifest_id.clone()).await {
+            Ok(resource) => Some(resource.revision),
+            Err(EditorError::NotFound) => None,
+            Err(e) => return Err(editor_error(e)),
+        }
+    } else {
+        None
+    };
     let count = if let Some(playout) = state.playout.get() {
         playout
             .document()
@@ -188,7 +197,7 @@ pub(crate) async fn row(state: &ApiState, g: GraphicEntry) -> Result<LibraryRow,
             return Ok(LibraryRow::Designed {
                 id: g.id.to_string(),
                 name: g.name,
-                revision,
+                revision: authoring_revision.unwrap_or(revision),
                 warnings,
                 thumbnail_url,
                 used_in_rundown_items: count,

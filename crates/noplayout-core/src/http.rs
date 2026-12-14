@@ -7,6 +7,7 @@ mod api_tests;
 pub mod api_v1;
 pub mod editor;
 pub mod editor_library;
+pub mod editor_transfer;
 pub mod events;
 pub mod ograf;
 pub mod openapi;

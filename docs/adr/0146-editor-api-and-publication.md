@@ -170,6 +170,15 @@ indexed, regular version directory immediately within the canonical library root
 stable, non-path, and pins a version; it is not a secret or a credential. The HTTP reply contains
 only the id, never the path. Native bridge integration is not included and remains approval-gated.
 
+Portable imports are wired in `http/editor_transfer.rs`: ZIP uploads stream into the existing
+RAII upload file; FolderImport entries are decoded with strict canonical RFC 4648 base64 into
+private staging via `Library::import_portable_files`, then validated by `Library::import_folder`.
+The existing count/per-file/total/path/case-collision rules apply. Unknown fields and malformed
+multipart are problem responses; import validation reports a structured generic package issue
+(the importer does not yet expose an exhaustive structured diagnostic inventory). Valid own
+exports hydrate the authoring actor without marking a new playout publication. Re-import is
+idempotent for identical package bytes; changed bytes retain the prior immutable version.
+
 Known incomplete paths in this initial library slice: Designed deletion (fails closed pending
 coordinated document tombstones), and coded thumbnail replacement (refused, never silently
 ignored). These are not acceptance passes. No auth/origin/capability or timing policy changes.

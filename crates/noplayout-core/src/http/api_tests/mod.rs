@@ -4,6 +4,7 @@
 
 mod editor_library;
 mod editor_links;
+mod editor_transfer;
 mod events;
 mod gate;
 mod import_logging;
