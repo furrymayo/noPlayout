@@ -287,8 +287,16 @@ fn avif_dimensions(b: &[u8]) -> Option<(u32, u32)> {
     let meta = find_box(b, 0, b.len(), b"meta")?;
     let iprp = find_box(b, meta.0 + 4, meta.1, b"iprp")?;
     let ipco = find_box(b, iprp.0, iprp.1, b"ipco")?;
-    let ispe = find_box(b, ipco.0, ipco.1, b"ispe")?;
-    Some((be_u32(b, ispe.0 + 4)?, be_u32(b, ispe.0 + 8)?))
+    let mut from = ipco.0;
+    let mut largest: Option<(u32, u32)> = None;
+    while let Some(ispe) = find_box(b, from, ipco.1, b"ispe") {
+        // Read only this property's payload, not bytes from the following box.
+        let payload = b.get(ispe.0..ispe.1)?;
+        let size = (be_u32(payload, 4)?, be_u32(payload, 8)?);
+        largest = Some(largest.map_or(size, |(w, h)| (w.max(size.0), h.max(size.1))));
+        from = ispe.1;
+    }
+    largest
 }
 
 /// The payload range `(start, end)` of the first box named `kind` between `from` and `to`.
@@ -394,12 +402,16 @@ pub(crate) mod fixtures {
         b
     }
     pub fn avif(width: u32, height: u32) -> Vec<u8> {
-        let mut ispe = width.to_be_bytes().to_vec();
-        ispe.extend_from_slice(&height.to_be_bytes());
-        let ispe = full_box(b"ispe", &ispe);
-        let pixi = full_box(b"pixi", &[3, 8, 8, 8]);
-        let mut ipco_payload = pixi;
-        ipco_payload.extend(ispe);
+        avif_extents(&[(width, height)])
+    }
+
+    pub fn avif_extents(extents: &[(u32, u32)]) -> Vec<u8> {
+        let mut ipco_payload = full_box(b"pixi", &[3, 8, 8, 8]);
+        for (width, height) in extents {
+            let mut ispe = width.to_be_bytes().to_vec();
+            ispe.extend_from_slice(&height.to_be_bytes());
+            ipco_payload.extend(full_box(b"ispe", &ispe));
+        }
         let ipco = plain_box(b"ipco", &ipco_payload);
         let iprp = plain_box(b"iprp", &ipco);
         let hdlr = full_box(b"hdlr", b"\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0");
@@ -453,6 +465,14 @@ mod tests {
         let mut long = b"<!-- ".to_vec();
         long.extend(std::iter::repeat_n(b'x', UNDECIDED_LIMIT + 1));
         assert_eq!(sniff(&long), Sniff::NotAnImage);
+    }
+
+    #[test]
+    fn avif_uses_maximum_width_and_height_across_all_extents() {
+        let image = avif_extents(&[(1, 1), (8192, 2), (3, 8192)]);
+        assert_eq!(dimensions(MediaType::Avif, &image), Some((8192, 8192)));
+        let (w, h) = dimensions(MediaType::Avif, &image).unwrap();
+        assert!(u64::from(w) * u64::from(h) > super::super::MAX_PIXELS);
     }
 
     #[test]

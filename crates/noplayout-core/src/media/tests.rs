@@ -280,6 +280,27 @@ async fn pixel_bomb_header_over_the_cap_is_too_large_and_html_is_not_an_image() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn avif_later_extent_cannot_bypass_the_pixel_cap() {
+    let server = Server::start().await;
+    server.image(
+        "/multi.avif",
+        super::sniff::fixtures::avif_extents(&[(1, 1), (8192, 8192)]),
+        "image/avif",
+    );
+    let result = fetch(
+        &public_fetcher(&server),
+        &format!("http://img.test:{}/multi.avif", server.addr.port()),
+        &[],
+    )
+    .await;
+    assert_eq!(
+        category(&result),
+        Some(ErrorCategory::TooLarge),
+        "{result:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn svg_with_script_handler_or_entity_bomb_is_unsafe() {
     let server = Server::start().await;
     server.image(
@@ -482,20 +503,61 @@ async fn ipv4_mapped_loopback_is_unmapped_and_refused() {
     let probe = Probe::v4().await;
     let lookup = MapLookup::with("img.test", vec![vec!["::ffff:127.0.0.1".parse().unwrap()]]);
     lookup.set("nat64.test", vec![vec!["64:ff9b::7f00:1".parse().unwrap()]]);
+    lookup.set("compat.test", vec![vec!["::127.0.0.1".parse().unwrap()]]);
+    lookup.set(
+        "siit.test",
+        vec![vec!["::ffff:0:127.0.0.1".parse().unwrap()]],
+    );
+    lookup.set(
+        "six-to-four.test",
+        vec![vec!["2002:7f00:1::1".parse().unwrap()]],
+    );
     let fetcher = Fetcher::for_test(lookup, None);
-    for host in ["img.test", "nat64.test"] {
+    let mut mismatches = Vec::new();
+    for host in [
+        "img.test",
+        "nat64.test",
+        "compat.test",
+        "siit.test",
+        "six-to-four.test",
+        "[::127.0.0.1]",
+        "[::ffff:0:127.0.0.1]",
+        "[2002:7f00:1::1]",
+    ] {
         let r = fetch(
             &fetcher,
             &format!("http://{host}:{}/x.png", probe.addr.port()),
             &[],
         )
         .await;
-        assert_eq!(
-            category(&r),
-            Some(ErrorCategory::BlockedAddress),
-            "{host}: {r:?}"
-        );
+        if category(&r) != Some(ErrorCategory::BlockedAddress) {
+            mismatches.push(format!("{host}: {r:?}"));
+        }
     }
+    assert_eq!(probe.connections(), 0);
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn compatible_loopback_redirect_is_refused() {
+    let server = Server::start().await;
+    let probe = Probe::v4().await;
+    server.redirect(
+        "/compat",
+        &format!("http://[::127.0.0.1]:{}/x.png", probe.addr.port()),
+    );
+    let result = fetch(
+        &public_fetcher(&server),
+        &format!("http://img.test:{}/compat", server.addr.port()),
+        &[],
+    )
+    .await;
+    assert_eq!(
+        category(&result),
+        Some(ErrorCategory::BlockedAddress),
+        "{result:?}"
+    );
+    assert_eq!(result.unwrap_err().hops, 1);
     assert_eq!(probe.connections(), 0);
 }
 
