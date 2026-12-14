@@ -369,8 +369,9 @@ async fn preview_lease_routes_start_conflict_fail_plainly_and_stop() {
     assert!(paths["/api/v1/editor/preview/leases/{leaseId}"]["get"].is_object());
     assert!(paths["/api/v1/editor/preview/leases/{leaseId}/renew"]["post"].is_object());
     assert!(paths["/api/v1/editor/preview/leases/{leaseId}/stop"]["post"].is_object());
-    // Load/seek/play/capture/frames are withheld until the editor renderer role exists.
-    assert!(paths["/api/v1/editor/preview/leases/{leaseId}/load"].is_null());
+    // The editor role now implements transient Load and exact credit-driven frame transport.
+    assert!(paths["/api/v1/editor/preview/leases/{leaseId}/load"]["post"].is_object());
+    assert!(paths["/api/v1/editor/preview/leases/{leaseId}/frames"]["get"].is_object());
     assert_eq!(health.snapshot().editor.unwrap()["state"], "idle");
 
     let start = json!({"sourceKind":"designed","documentId":"doc","documentRevision":0,

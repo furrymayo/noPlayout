@@ -333,6 +333,42 @@ Rollback: remove `editor::preview`, `editor::references`, `preview_router`, `ref
 event and the renderer's `Options::Editor` arm. Channels, playout and the timing path are
 untouched by this slice.
 
+## Frozen Load and frame transport continuation — 2026-12-14
+
+The preview route factory now mounts the frozen `previewLoad` and `previewFrames` operations
+inside the existing user route gate. E2's mounts are unchanged. Load parses the frozen command,
+matches body/path lease identity, checks the saved base and builds the same sanitized private
+inventory off the async executor. One builder is admitted at a time (busy is refused, not an
+unbounded queue). Its asset sources are content-hashed editor uploads and this document's
+immutable Library versions; source bytes still pass the shared package validator. Uploaded
+fonts retain local C1 consent; a package sidecar's own permission claim is not accepted.
+
+Frame sockets consume the exact TEXT `next` credit and emit one frozen `MonitorFrame` JSON
+TEXT per credit. Both independently arriving watch values must have the same sequence:
+`EditorFrameBound.frameSeq == JPEG.k`. Missing/mismatched values are dropped, never relabelled.
+Identity is checked again after off-executor base64/JSON encoding so a concurrent reload or
+Stop cannot revive its revoked picture. The full source raster is metadata; the JPEG remains
+960×540 q80. JPEG and total TEXT byte ceilings are the frozen A0 constants. There is no second
+binary message, fetch URL, listener, auth rule or on-air path involved.
+
+At most four frame viewers can hold encoding/send state; dropping a viewer releases its slot.
+Each viewer holds a newest cell and one in-flight message, not a frame queue. Invalid/duplicate
+credit closes the socket; a send stalled for two seconds closes that viewer. Monitor cell
+closure on Stop/failure also closes the viewer, dropping its cap lease. These editor-only
+resource bounds do not change any renderer pacing, program timeout or recovery test tolerance.
+
+`frozen_http_load_and_credit_socket_relay_real_identified_paints` runs the real CEF renderer
+through HTTP Load and the actual WebSocket, including no-credit silence, single-credit delivery,
+monotonic exact identities, stale/mismatched Load refusal and Stop closing the socket. Unit
+tests reject cross-lease/sequence/raster/size mismatches and bound viewers/builders. The old
+OpenAPI assertion that Load was absent is replaced with positive Load/frames route assertions.
+This is not completion of the remaining controls, Coded transport, capture downloads, D4.2
+server verification, Save thumbnails or the M2/NDI co-load acceptance.
+
+Rollback of this continuation: remove the two transport route mounts and module and the frame
+viewer ceiling; retain the preceding load-bound actor checkpoint. No Library publication or
+document record is created by Load, so no migration or stored-data rollback is needed.
+
 ## Alternatives considered
 
 Running the preview in a channel's standby renderer (rejected by 0145: it would share CEF

@@ -254,3 +254,160 @@ async fn transient_draft_runs_only_after_its_own_first_paint_and_same_hash_reloa
     server.abort();
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real CEF: build web then renderer bundle first"]
+async fn frozen_http_load_and_credit_socket_relay_real_identified_paints() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{connect_async, tungstenite::Message};
+    let root = std::env::temp_dir().join(format!("np-editor-wire-{}", noplayout_core::new_token()));
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let p = PreviewHandle::start(
+        PreviewConfig::new(
+            repo().join("target/debug/noplayout-renderer.app/Contents/MacOS/noplayout-renderer"),
+            root.join("cache"),
+        )
+        .with_port(port),
+        Box::new(NoMeter),
+        Arc::new(OsPriority),
+        HealthState::new(),
+    );
+    let editor = noplayout_core::editor::EditorHandle::open(
+        root.join("editor"),
+        Arc::new(noplayout_core::settings::fs::RealFs),
+    )
+    .await
+    .unwrap();
+    let doc = document();
+    editor.create(doc.clone()).await.unwrap();
+    let state = Arc::new(noplayout_core::http::ApiState {
+        preview: Some(p.clone()),
+        editor: Some(editor.clone()),
+        data: Some(root.clone()),
+        ..Default::default()
+    });
+    let (routes, _) = noplayout_core::http::editor::preview_router(true)
+        .with_state(state)
+        .split_for_parts();
+    let router = Router::new()
+        .route("/host/{asset}", get(host))
+        .route("/ws/editor/{session}", get(socket))
+        .route("/editor/drafts/{lease}/{hash}/{*key}", get(asset))
+        .with_state(p.clone())
+        .merge(routes);
+    let server = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap()
+    });
+    let PreviewStatus::Starting { lease_id, .. } = p
+        .start_preview(PreviewStart::Designed {
+            document_id: doc.id.clone(),
+            document_revision: 0,
+            request_id: "start".into(),
+            edit_sequence: 1,
+            raster: doc.raster.clone(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("starting")
+    };
+    let path = format!("/api/v1/editor/preview/leases/{lease_id}");
+    let load = json!({"kind":"load", "leaseId":lease_id, "documentRevision":0, "requestId":"wire-load", "editSequence":1, "document":doc});
+    let (status, queued) = post(port, &format!("{path}/load"), &load).await;
+    assert_eq!(status, 200, "{queued}");
+    assert_eq!(queued["state"], "starting");
+    let mut bad = load.clone();
+    bad["leaseId"] = json!("other");
+    assert_eq!(post(port, &format!("{path}/load"), &bad).await.0, 422);
+    bad = load.clone();
+    bad["requestId"] = json!("stale");
+    assert_eq!(post(port, &format!("{path}/load"), &bad).await.0, 409);
+    let (mut ws, _) = connect_async(format!("ws://127.0.0.1:{port}{path}/frames"))
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), ws.next())
+            .await
+            .is_err(),
+        "no picture without credit"
+    );
+    ws.send(Message::Text("next".into())).await.unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(15), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let Message::Text(text) = first else {
+        panic!("MonitorFrame must be TEXT")
+    };
+    let first: noplayout_core::designed::api::MonitorFrame = serde_json::from_str(&text).unwrap();
+    assert_eq!(first.lease_id, lease_id);
+    assert_eq!(first.request_id, "wire-load");
+    assert_eq!(first.draft_hash, queued["draftHash"]);
+    assert_eq!(first.raster, doc.raster);
+    assert_eq!(first.time_ms, 0.0);
+    assert!(first.frame_url.starts_with("data:image/jpeg;base64,/9j/"));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), ws.next())
+            .await
+            .is_err(),
+        "one picture spends the credit"
+    );
+    ws.send(Message::Text("next".into())).await.unwrap();
+    let Message::Text(text) = tokio::time::timeout(Duration::from_secs(10), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("TEXT")
+    };
+    let second: noplayout_core::designed::api::MonitorFrame = serde_json::from_str(&text).unwrap();
+    assert!(second.frame_seq > first.frame_seq);
+    p.stop(lease_id).await.unwrap();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), ws.next())
+            .await
+            .unwrap(),
+        None | Some(Ok(Message::Close(_)))
+    ));
+    p.shutdown().await;
+    editor.close().await.unwrap();
+    server.abort();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+async fn post(port: u16, path: &str, value: &Value) -> (u16, Value) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let body = serde_json::to_vec(value).unwrap();
+    let mut stream = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    stream.write_all(format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).await.unwrap();
+    stream.write_all(&body).await.unwrap();
+    let mut bytes = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut bytes))
+        .await
+        .unwrap()
+        .unwrap();
+    let split = bytes.windows(4).position(|s| s == b"\r\n\r\n").unwrap();
+    let status = std::str::from_utf8(&bytes[..split])
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes[split + 4..]).unwrap_or(Value::Null),
+    )
+}

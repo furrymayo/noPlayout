@@ -9,10 +9,10 @@
 //! JPEGs. No viewers means cap 0; a viewer means cap 10. The existing 1 Hz tree guard and
 //! self-only teardown remain in force.
 //!
-//! TODO(M5-E): HTTP transport, command/capture consumers and Save thumbnails remain;
+//! TODO(M5-E): remaining HTTP command/capture consumers and Save thumbnails remain;
 //! see STATUS.md and ADR 0156. Transient loads enter running only on a load-bound paint. Do not expose
 //! the raw frame/identity watches as a finished transport by stamping a cached JPEG with a
-//! newer observation. The HTTP command/frame routes and Save thumbnailer remain withheld.
+//! newer observation. The HTTP frame route pairs exact sequences, never independent latest values.
 use crate::children::{self, ChildHandle, Kind, Launch};
 use crate::designed::Raster;
 use crate::designed::api::{
@@ -47,6 +47,8 @@ pub const LEASE_TTL: Duration = Duration::from_secs(6);
 /// ADR 0145 §4: the editing/scrub cap and the segment-playback cap, sent as `EditorCap`.
 pub const CAP_FPS: u32 = 10;
 pub const PLAYBACK_CAP_FPS: u32 = 30;
+/// Bounds inline encoding and slow-socket memory, independently of the single live lease.
+pub const MAX_FRAME_VIEWERS: usize = 4;
 /// franky round 5 Q3 (a): the canvas relay's JPEG size and quality; every paint is relayed.
 pub const RELAY_MONITOR: MonitorConfig = MonitorConfig {
     width: 960,
@@ -482,7 +484,15 @@ impl PreviewHandle {
         let latest = self
             .hub
             .subscribe(lease_id, noplayout_proto::MonitorSource::Preview)?;
-        self.viewers.send_modify(|n| *n += 1);
+        if !self.viewers.send_if_modified(|n| {
+            if *n >= MAX_FRAME_VIEWERS {
+                return false;
+            }
+            *n += 1;
+            true
+        }) {
+            return None;
+        }
         Some(Frames {
             latest,
             identity: self.identity.subscribe(),

@@ -1,5 +1,32 @@
 use super::*;
 #[test]
+fn frame_viewers_are_bounded_and_released_on_drop() {
+    let (tx, _rx) = mpsc::channel(1);
+    let (status, _) = broadcast::channel(1);
+    let (identity, _) = watch::channel(None);
+    let (viewers, _rx) = watch::channel(0);
+    let hub = crate::monitor::Hub::new();
+    hub.add_channel("lease");
+    let p = PreviewHandle {
+        tx,
+        status,
+        identity,
+        viewers,
+        hub,
+        sessions: SessionBus::default(),
+    };
+    let mut held: Vec<_> = (0..4).map(|_| p.frames("lease").unwrap()).collect();
+    assert!(
+        p.frames("lease").is_none(),
+        "slow readers cannot grow inline encoding memory without a bound"
+    );
+    held.pop();
+    assert!(p.frames("lease").is_some());
+    assert!(p.frames("other").is_none());
+    drop(held);
+    assert_eq!(*p.viewers.borrow(), 0);
+}
+#[test]
 fn load_identity_rejects_other_incarnations_drafts_rasters_times_and_old_sequences() {
     let draft = super::drafts::inventory("Load");
     let mut loaded = load::Loaded::new(
