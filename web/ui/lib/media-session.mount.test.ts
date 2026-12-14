@@ -60,4 +60,18 @@ it('session reads media at snapshot/show change, coalesces media events, and rej
   expect(reads).toBe(5);
   await refreshWebImage(store.media!.media[0]!, 'Away logo', 'item'); await settle();
   expect(reads).toBe(6); // Refresh's response must prompt a read even if the engine emits no start event.
+  const variable = { id: 'url-variable', type: 'text', name: 'Logo', subLabel: null, remoteName: 'logo', inPlayout: true, start: '', value: 'https://example.test/new.png', quickValues: [], display: '' };
+  ws.frame(8, 'variableChanged', { id: variable.id, variable, serverNow: snap.serverNow }); await settle();
+  expect(reads).toBe(7); // A new URL can already have a saved copy, so no fetch completion need arrive.
+  ws.frame(9, 'variableChanged', { id: 'clock', variable: { id: 'clock', type: 'clock', valueMs: 1000 }, serverNow: snap.serverNow }); await settle();
+  expect(reads).toBe(7); // Clock ticks never refetch the media list.
+  ws.frame(10, 'variableChanged', { id: variable.id, variable: { ...variable, value: '' }, serverNow: snap.serverNow }); await settle();
+  expect(reads).toBe(8); // Removing the old URL changes the field association too.
+  ws.frame(11, 'variableChanged', { id: variable.id, variable, serverNow: snap.serverNow }); await settle();
+  ws.frame(12, 'variableDeleted', { id: variable.id, unlinked: [] }); await settle();
+  expect(reads).toBe(10);
+  ws.frame(13, 'variables', { variables: [variable], serverNow: snap.serverNow }); await settle();
+  expect(reads).toBe(11);
+  ws.frame(14, 'variables', { variables: [], serverNow: snap.serverNow }); await settle();
+  expect(reads).toBe(12);
 });

@@ -55,6 +55,9 @@ it.each([
   expect(document.body.textContent).not.toContain("A file in the graphic's package");
 });
 it.each([
+  ['unreachable', "The website can't be reached.", "Check this computer's internet connection, or try ↻ Refresh from web later."],
+  ['blockedAddress', "noPlayout doesn't load images from this address.", "Addresses on this computer itself (such as localhost) and self-assigned addresses are never used for images, so a show file can't reach devices it shouldn't. Put the image on a website or a server on your network."],
+  ['lanNotApproved', 'Images from device.test:8080 need your OK on this computer.', 'device.test:8080 is a device on your local network. Press Allow… to let noPlayout load images from it.'],
   ['timeout', "The website didn't answer in time.", 'Try ↻ Refresh from web later.'],
   ['notAnImage', 'This address gives a web page, not an image.', "Use the image's own address: right-click the image in a browser and choose Copy Image Address."],
   ['tooLarge', 'This image is too large.', 'noPlayout takes images up to 16 MB (SVG up to 2 MB) and about 16 million pixels, such as 4096 × 4096.'],
@@ -63,7 +66,7 @@ it.each([
   ['httpStatus', "The website won't send this image.", 'Check the address: the image may have moved or been removed.'],
 ] as const)('%s reason composes with blanked, passthrough and copy consequences', async (category, reason, help) => {
   for (const delivery of ['blanked', 'web', 'copy']) {
-    start({ category, state: delivery === 'copy' ? 'unreachableUsingCopy' : 'notSaved', copy: delivery === 'copy' ? copy : null, blanked: delivery === 'blanked' });
+    start({ category, approvalHost: category === 'lanNotApproved' ? 'device.test:8080' : null, state: delivery === 'copy' ? 'unreachableUsingCopy' : 'notSaved', copy: delivery === 'copy' ? copy : null, blanked: delivery === 'blanked' });
     const status = document.querySelector('[data-testid=media-status]')!;
     expect(status.textContent).toContain(`${reason} ${delivery === 'blanked' ? 'Not shown on air.' : delivery === 'web' ? 'On air it loads from the web, if it can.' : 'Using the saved copy from 12 Dec 09:10.'}`);
     expect(status.getAttribute('data-tone')).toBe(delivery === 'blanked' ? 'error' : 'warn');
@@ -190,11 +193,12 @@ it('Use previous/newer posts the shown URL and uses D64-48 with the on-air adden
 it('approval 403 uses the problem title and other errors use D64-34', async () => {
   for (const status of [403, 503]) {
     resetUi();
-    configureApi({ fetch: vi.fn(async () => Response.json({ title: 'Approval on playout computer only.' }, { status })) });
+    const title = 'Images from device.test:8080 can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.';
+    configureApi({ fetch: vi.fn(async () => Response.json({ title }, { status })) });
     start({ category: 'lanNotApproved', approvalHost: 'device.test:8080' });
     mounted.push(mount(Dialogs, { target: document.body })); flushSync();
     button('Allow…')!.click(); await settle(); button('Allow device.test:8080')!.click(); await settle();
-    expect(ui.toasts.at(-1)?.text).toBe(status === 403 ? 'Approval on playout computer only.' : "Couldn't allow device.test:8080. Try again.");
+    expect(ui.toasts.at(-1)?.text).toBe(status === 403 ? title : "Couldn't allow device.test:8080. Try again.");
     await unmount(mounted.pop()!); await unmount(mounted.pop()!);
   }
 });
