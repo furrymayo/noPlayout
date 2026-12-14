@@ -134,9 +134,18 @@ async fn designed_prepare(
             let licence = lib
                 .read_asset(&version.content_hash, &format!("fonts/{hash}.LICENSE.txt"))
                 .ok();
+            // A sidecar's own permission claim is not evidence. C1 consent is stored locally,
+            // tied to this exact font hash, and rechecked for preparation (never at download).
+            let attested = crate::editor::uploads::Uploads::open(&data.join("editor"))
+                .and_then(|uploads| uploads.font(hash))
+                .ok()
+                .flatten()
+                .is_some_and(|font| {
+                    font.record.embedding.licence == crate::designed::LicenceVerdict::Attested
+                });
             let verdict = fonts::licence_verdict(
                 licence.as_ref().map(|b| fonts::sha256(b)).as_deref(),
-                false,
+                attested,
             );
             let mut record = record;
             record.embedding = fonts::sfnt_embedding(&bytes, verdict);

@@ -8,6 +8,15 @@ import { imageReference } from './model/media';
 vi.mock('./model/media',()=>({imageReference:vi.fn()}));
 beforeEach(resetApi);
 describe('U1 frozen service over the existing client', () => {
+  it.each([true,false])('serializes explicit font redistribution confirmation %s',async redistributionConfirmed=>{
+    const fetch=vi.fn(async()=>new Response('{}',{headers:{'content-type':'application/json'}}));
+    configureApi({origin:()=> 'http://engine.invalid',fetch});
+    const body={file:new Blob(['font']),redistributionConfirmed};
+    await createEditorService().fontUpload({body});
+    const sent=(fetch.mock.calls[0] as unknown as [string,RequestInit])[1].body as FormData;
+    expect(sent.getAll('redistributionConfirmed')).toEqual([String(redistributionConfirmed)]);
+    expect(sent.get('file')).toBeInstanceOf(Blob);
+  });
   it.each(['image/jpeg','image/webp'])('normalizes %s runtime assets through the existing browser decoder before multipart upload',async type=>{
     const normalized = new Blob(['normalized PNG'],{type:'image/png'});
     vi.mocked(imageReference).mockResolvedValue({blob:normalized,width:16,height:16});

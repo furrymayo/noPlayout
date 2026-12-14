@@ -2884,7 +2884,7 @@
               }
             }
           },
-          "description": "One raw TTF/OTF file part",
+          "description": "FontUpload: raw TTF/OTF file and one explicit redistributionConfirmed true/false text part",
           "required": true
         },
         "responses": {

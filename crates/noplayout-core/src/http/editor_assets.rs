@@ -1,7 +1,10 @@
 //! Frozen fonts/assets routes; existing access gate, no system-font enumeration.
 use super::{ApiProblem, ApiState, editor_library as common};
 use crate::{
-    designed::{FontRecord, api::UploadedAsset},
+    designed::{
+        FontRecord,
+        api::{FontUpload, UploadedAsset},
+    },
     editor::uploads::{MAX_BYTES, Uploads},
 };
 use axum::{
@@ -26,12 +29,32 @@ fn root(state: &ApiState) -> Result<std::path::PathBuf, ApiProblem> {
         .ok_or_else(common::unavailable)?
         .join("editor"))
 }
-async fn file(
+async fn parts(
     multipart: Result<Multipart, axum::extract::multipart::MultipartRejection>,
-) -> Result<(String, Vec<u8>), ApiProblem> {
+    require_confirmation: bool,
+) -> Result<(String, Vec<u8>, bool), ApiProblem> {
     let mut multipart = multipart.map_err(|_| common::invalid("/file"))?;
     let mut output = None;
-    while let Some(field) = multipart.next_field().await.map_err(multipart_error)? {
+    let mut confirmation = None;
+    while let Some(mut field) = multipart.next_field().await.map_err(multipart_error)? {
+        if field.name() == Some("redistributionConfirmed") && require_confirmation {
+            if confirmation.is_some() || field.file_name().is_some() {
+                return Err(common::invalid("/redistributionConfirmed"));
+            }
+            let mut value = Vec::new();
+            while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
+                if value.len() + chunk.len() > 5 {
+                    return Err(common::invalid("/redistributionConfirmed"));
+                }
+                value.extend_from_slice(&chunk);
+            }
+            confirmation = Some(match value.as_slice() {
+                b"true" => true,
+                b"false" => false,
+                _ => return Err(common::invalid("/redistributionConfirmed")),
+            });
+            continue;
+        }
         if field.name() != Some("file") || output.is_some() {
             return Err(common::invalid("/file"));
         }
@@ -45,7 +68,13 @@ async fn file(
         }
         output = Some((filename, bytes.to_vec()));
     }
-    output.ok_or_else(|| common::invalid("/file"))
+    let (name, bytes) = output.ok_or_else(|| common::invalid("/file"))?;
+    let confirmed = if require_confirmation {
+        confirmation.ok_or_else(|| common::invalid("/redistributionConfirmed"))?
+    } else {
+        false
+    };
+    Ok((name, bytes, confirmed))
 }
 fn multipart_error(e: axum::extract::multipart::MultipartError) -> ApiProblem {
     if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
@@ -71,19 +100,23 @@ async fn fonts_list(
     .map_err(common::storage)?;
     Ok(Json(fonts))
 }
-#[utoipa::path(post,path="/api/v1/editor/fonts",tag="editor",request_body(content=Vec<u8>,content_type="multipart/form-data",description="One raw TTF/OTF file part"),responses((status=200,description="FontRecord (unknown licence fails closed)",body=Object),(status=422,body=ApiProblem),(status=413,body=ApiProblem)))]
+#[utoipa::path(post,path="/api/v1/editor/fonts",tag="editor",request_body(content=Vec<u8>,content_type="multipart/form-data",description="FontUpload: raw TTF/OTF file and one explicit redistributionConfirmed true/false text part"),responses((status=200,description="FontRecord (unknown licence fails closed)",body=Object),(status=422,body=ApiProblem),(status=413,body=ApiProblem)))]
 async fn font_upload(
     State(state): State<Arc<ApiState>>,
     multipart: Result<Multipart, axum::extract::multipart::MultipartRejection>,
 ) -> Result<Json<FontRecord>, ApiProblem> {
-    let (name, bytes) = file(multipart).await?;
+    let (name, bytes, redistribution_confirmed) = parts(multipart, true).await?;
+    let request = FontUpload {
+        file: bytes,
+        redistribution_confirmed,
+    };
     let lib = common::library(&state)?;
     let gate = lib.editor_writes.clone();
     let guard = gate.lock_owned().await;
     let root = root(&state)?;
     let font = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        Uploads::open(&root)?.put_font(&bytes, &name)
+        Uploads::open(&root)?.put_font(&request.file, &name, request.redistribution_confirmed)
     })
     .await
     .map_err(common::storage)?
@@ -98,7 +131,7 @@ async fn asset_upload(
     State(state): State<Arc<ApiState>>,
     multipart: Result<Multipart, axum::extract::multipart::MultipartRejection>,
 ) -> Result<Json<UploadedAsset>, ApiProblem> {
-    let (_, bytes) = file(multipart).await?;
+    let (_, bytes, _) = parts(multipart, false).await?;
     let lib = common::library(&state)?;
     let gate = lib.editor_writes.clone();
     let guard = gate.lock_owned().await;

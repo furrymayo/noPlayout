@@ -1,10 +1,7 @@
 //! Content-addressed editor uploads. Callers serialize writes with Library::editor_writes.
 use super::{fonts, package::ResolvedFont, references};
 use crate::{
-    designed::{
-        Asset, FontExtension, FontMediaType, FontRecord, FontStyle, LicenceVerdict,
-        api::UploadedAsset,
-    },
+    designed::{Asset, FontExtension, FontMediaType, FontRecord, FontStyle, api::UploadedAsset},
     settings::fs::{RealFs, atomic_write},
 };
 use anyhow::{Result, ensure};
@@ -21,7 +18,13 @@ const MAX_STORE_BYTES: u64 = 1024 * 1024 * 1024;
 #[serde(tag = "kind", content = "value")]
 enum Record {
     Image(UploadedAsset),
+    /// Legacy uploads had no transported attestation; never infer permission for them.
     Font(FontRecord),
+    FontUpload {
+        font: FontRecord,
+        #[serde(rename = "redistributionConfirmed")]
+        redistribution_confirmed: bool,
+    },
 }
 pub struct Uploads {
     root: PathBuf,
@@ -110,7 +113,12 @@ impl Uploads {
         self.put(&asset.hash, bytes, Record::Image(asset.clone()))?;
         Ok(asset)
     }
-    pub fn put_font(&self, bytes: &[u8], filename: &str) -> Result<FontRecord> {
+    pub fn put_font(
+        &self,
+        bytes: &[u8],
+        filename: &str,
+        redistribution_confirmed: bool,
+    ) -> Result<FontRecord> {
         ensure!(bytes.len() <= MAX_BYTES, "font exceeds byte limit");
         let reading = fonts::read_fs_type(bytes)
             .map_err(|_| anyhow::anyhow!("unsupported or invalid font"))?;
@@ -130,8 +138,7 @@ impl Uploads {
                 fonts::Outlines::TrueType => (FontExtension::Ttf, FontMediaType::Ttf),
                 fonts::Outlines::Cff => (FontExtension::Otf, FontMediaType::Otf),
             };
-            // The frozen MultipartFile carries no licence attestation. Never promote a browser
-            // checkbox we did not receive to legal permission. Unknown fails closed.
+            // C1 confirmation is explicit and bound to these bytes, not a family or filename.
             FontRecord {
                 hash: hash.clone(),
                 family: family.into(),
@@ -140,10 +147,20 @@ impl Uploads {
                 media_type,
                 extension,
                 licence_hash: None,
-                embedding: fonts::sfnt_embedding(bytes, LicenceVerdict::Unknown),
+                embedding: fonts::sfnt_embedding(
+                    bytes,
+                    fonts::licence_verdict(None, redistribution_confirmed),
+                ),
             }
         };
-        self.put(&hash, bytes, Record::Font(record.clone()))?;
+        self.put(
+            &hash,
+            bytes,
+            Record::FontUpload {
+                font: record.clone(),
+                redistribution_confirmed,
+            },
+        )?;
         Ok(record)
     }
     pub fn list_fonts(&self) -> Result<Vec<FontRecord>> {
@@ -152,7 +169,11 @@ impl Uploads {
             .map(|f| f.record.clone())
             .collect::<Vec<_>>();
         for record in self.records()? {
-            if let Record::Font(font) = record
+            let font = match record {
+                Record::Font(font) | Record::FontUpload { font, .. } => Some(font),
+                Record::Image(_) => None,
+            };
+            if let Some(font) = font
                 && !fonts.iter().any(|f| f.hash == font.hash)
             {
                 fonts.push(font);
@@ -184,8 +205,17 @@ impl Uploads {
             return Ok(Some(ResolvedFont::from(font)));
         }
         Ok(match self.get(hash)? {
-            Some((Record::Font(mut record), bytes)) => {
-                record.embedding = fonts::sfnt_embedding(&bytes, LicenceVerdict::Unknown);
+            Some((record, bytes)) => {
+                let (mut record, confirmed) = match record {
+                    Record::Font(record) => (record, false),
+                    Record::FontUpload {
+                        font,
+                        redistribution_confirmed,
+                    } => (font, redistribution_confirmed),
+                    Record::Image(_) => return Ok(None),
+                };
+                record.embedding =
+                    fonts::sfnt_embedding(&bytes, fonts::licence_verdict(None, confirmed));
                 Some(ResolvedFont {
                     record,
                     bytes,

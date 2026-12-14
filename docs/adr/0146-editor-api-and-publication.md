@@ -199,13 +199,10 @@ The shared browser adapter normalizes JPEG/WebP runtime inputs through the exist
 decode/canvas-to-PNG path; all editor image-upload entry points use that adapter. No new UI
 layout, words or server JPEG/WebP decoder stack is introduced.
 
-Known limitations:
-Unreviewed uploaded font records use a filename alias/normal/400 pending real name/style
-extraction. The frozen multipart contract contains no licence-confirmation field, so arbitrary
-user fonts retain Unknown licence and are never labelled Allowed solely because upload occurred;
-only exact reviewed bundled hashes get their verified record. WOFF2/TTC/malformed raw uploads
-are refused. The UI's checkbox does not yet cross the transport; a coordinated contract amendment
-is needed for server-recorded explicit attestation. No silent trust of a client-only checkbox.
+Known limitation: unreviewed uploaded font records use a filename alias/normal/400 pending real
+name/style extraction. Approved C1 now transports and persists explicit hash-bound redistribution
+confirmation (ADR 0147); ordinary upload never implies permission. Reviewed bundled hashes keep
+their independent verified evidence. WOFF2/TTC/malformed raw uploads are refused.
 
 Uploaded PNGs can replace a coded thumbnail through the frozen `ThumbnailSource::Asset`.
 The new immutable version adds a hash-named file and manifest thumbnail metadata. Additions

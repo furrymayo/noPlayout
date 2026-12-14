@@ -36,6 +36,11 @@ export function createEditorService(): EditorService {
           file=new File([decoded.blob],'asset.png',{type:'image/png'});
         }
         const form = new FormData(); form.append('file', file); body = form;
+        if(route==='fontUpload') {
+          const confirmed=(input.body as {redistributionConfirmed:boolean}).redistributionConfirmed;
+          if(typeof confirmed!=='boolean')throw new Error('Explicit font confirmation required');
+          form.append('redistributionConfirmed',String(confirmed));
+        }
       }
       const response = await call<EditorResponse<R>>(`editor:${route}`, { params: input.params, body, signal: input.signal, ifMatch: rev?.slice(1,-1), retryHeld: false });
       return { ok: true, value: response.body };

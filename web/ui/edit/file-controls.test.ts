@@ -16,7 +16,7 @@ it('R4 font picker hides the native control, uses an app button, retains the fil
  const licence=document.querySelector('[data-testid="font-licence"]')as HTMLInputElement;
  const confirm=()=>{licence.checked=true;licence.dispatchEvent(new Event('change',{bubbles:true}));flushSync();};confirm();
  const clicked=vi.spyOn(input,'click').mockImplementation(()=>{});button.click();expect(clicked).toHaveBeenCalledOnce();
- const file=new File(['test fixture'],'Review.ttf');select(input,file);expect(uploaded).toHaveBeenCalledWith(file);expect(input.value).toBe('');
+ const file=new File(['test fixture'],'Review.ttf');select(input,file);expect(uploaded).toHaveBeenCalledWith(file,true);expect(input.value).toBe('');
  expect(document.querySelector('[data-testid="font-file-name"]')?.textContent).toBe('Review.ttf');expect(button.disabled).toBe(true);
  confirm();select(input,file);expect(uploaded).toHaveBeenCalledTimes(2);
 });
