@@ -1,3 +1,7 @@
+<script module lang="ts">
+  // Per-service session memory survives switching away from Edit without persistent consent.
+  const disclosure = new WeakMap<object,boolean>();
+</script>
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { LibraryProps } from './interfaces';
@@ -5,12 +9,16 @@
   import type { Document } from '../../../shared/designed';
   import { copyJson } from '../../lib/clone';
   import { panels as W } from '../../wording/edit-panels';
+  import {wordingNeeded as N} from '../../wording/edit-canvas';
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
   import { safeThumbnail } from '../transfer/model';
   import ImportExportDialogs from './ImportExportDialogs.svelte';
   import Modal from '../transfer/Modal.svelte';
-  let { rows, selection, service, onSelectionChange, native, raster = {width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}} }: LibraryProps = $props();
+  let { rows, selection, service, onSelectionChange, native, fonts, onImportFont, raster = {width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}} }: LibraryProps = $props();
+  let fontsOpen=$state(false),fontsInitialized=false;
+  $effect(()=>{if(fonts!==undefined&&!fontsInitialized){fontsInitialized=true;fontsOpen=disclosure.get(service)??fonts.length===0;}});
+  function fontToggle(ev:Event){if(!fontsInitialized)return;fontsOpen=(ev.currentTarget as HTMLDetailsElement).open;disclosure.set(service,fontsOpen);}
   let visible=$state<LibraryRow[]>([]), action=$state<'new'|'rename'|'duplicate'|'delete'>(), target=$state<LibraryRow>(), name=$state(''), busy=$state(false), error=$state('');
   const operation=new Operation();let generation=0;
   $effect(()=>{visible=rows;});onDestroy(()=>{generation++;operation.cancel();});
@@ -56,6 +64,11 @@
     {#if row.usedInRundownItems>0}<p class="usage">{W.usage(row.usedInRundownItems)}</p>{/if}
     {#if row.warnings.length}<ul class="warnings">{#each row.warnings as issue,i(i)}<li>▲ {issue.reason}</li>{/each}</ul>{/if}
   </li>{/each}</ul>
+  {#if fonts!==undefined}<details class="fonts" data-testid="library-fonts" open={fontsOpen} ontoggle={fontToggle}>
+    <summary aria-label={`Fonts, ${fonts.length}`} aria-expanded={fontsOpen}>{N.fonts(fonts.length)}</summary>
+    {#if !fonts.length}<p>{N.fontsEmpty}</p>{:else}<ul>{#each fonts as font(font.hash)}<li>{font.family} · {font.weight}</li>{/each}</ul>{/if}
+    <button data-testid="library-import-font" disabled={!onImportFont} onclick={()=>onImportFont?.()}>{N.importFont}</button>
+  </details>{/if}
   {#if error&&!action}<p role="alert">{error}</p>{/if}
 </section>
 {#if action}
@@ -75,5 +88,7 @@
   summary { cursor:pointer; } .usage { font-size:var(--size-small);color:var(--text-2);margin:var(--space-1) 0; }
   .warnings { color:var(--warn);font-size:var(--size-small); } .row { display:flex;gap:var(--space-2);margin-top:var(--space-4);justify-content:flex-end; }
   .row button { height:var(--control-height-dialog); } label { display:flex;flex-direction:column;gap:var(--space-2); }
+  .fonts {border-top:1px solid var(--border);margin-top:var(--space-4);padding-top:var(--space-3);font-size:var(--size-small);color:var(--text-2);}
+  .fonts summary {color:var(--text);} .fonts li {border:0;padding:var(--space-1) 0;}
   [role='alert'] { color:var(--error); }
 </style>
