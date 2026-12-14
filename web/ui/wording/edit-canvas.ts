@@ -18,6 +18,7 @@ export const wordingNeeded = {
   moveUp: '[wording:edit.moveUp]', moveDown: '[wording:edit.moveDown]',
   referenceTime: '[wording:edit.referenceTime]', referenceFrame: '[wording:edit.referenceFrame]',
   unsupportedMedia: '[wording:edit.unsupportedMedia]', referenceUnavailable: '[wording:edit.referenceUnavailable]',
+  referenceMissing: '[wording:edit.referenceMissing]',
   importFont: '[wording:edit.importFont]', fontLicence: '[wording:edit.fontLicence]',
   unsupportedFont: '[wording:edit.unsupportedFont]', fontRequired: '[wording:edit.fontRequired]',
   source: '[wording:edit.clockSource]', initialMs: '[wording:edit.clockInitialMs]',

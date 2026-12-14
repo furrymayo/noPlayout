@@ -134,3 +134,15 @@ Deleting U1-owned structural copies and composing its configured transport stays
 change. D11 accepts clearly named source-derived fixtures for this slice; actual E-body
 recording/replay is an integration gate after E reaches m5/edit, not a remaining U2 build
 block. Test suite names explicitly state source-derived, not live recordings.
+
+## Recorded route fixtures (round 5)
+
+E's 5229303 API-rig recordings are now copied byte-for-byte into fields/__fixtures__/
+link-impact. Adapter tests replay all eight response status/bodies, including every break
+code and 404/422, and check success requests against the recorded drafts/paths. This is
+real-router recording replay, not a claim of an operational playout capture. E normalizes
+UUIDs in its recorder for determinism; U2 rewrites none of the payload bytes. Source-derived
+cases remain labelled for uncovered null/unresolved, long-detail, malformed, abort and
+resource-bound cases. U1's existing separate interaction-fixture exports remain compatible;
+no U1-owned tests are rewritten here. Provenance/regeneration ownership is documented next
+to the recordings. No production adapter behavior or frozen contract change is needed.

@@ -66,8 +66,9 @@ Its download contains explicitly labelled fixture bytes, NOT an OGraf package. I
 browser controls/cleanup, not export validity, a native picker, Tauri, CEF, NDI or F1–F7.
 Usopp owns visual approval; K owns full authoring/pixel/hardware acceptance.
 
-TODO(M5-E): approved resource-id reveal and folder materialization, plus live endpoint
-integration with U1's configured transport. See STATUS.md. The native disabled
+TODO(M5-E): approved resource-id reveal and folder materialization. See STATUS.md.
+Live endpoint transport composition is integrated; operational qualification remains
+separate from the recorded response replay. The native disabled
 state is explicitly required by the resume ruling; no successful placeholder is provided.
 
 No shared contract, parent/store, existing importer, S1, timing code or dependency changes.
@@ -79,3 +80,16 @@ data-source settings still require a valid value before authoritative Save.
 testing/link-impact-cases.ts is source-derived from E's Rust wire tests, NOT live captures.
 D11 accepts these named source-derived fixtures for this slice. Actual recorded E-body
 replay becomes an integration gate after E reaches m5/edit; it is not a U2 build blocker.
+
+Round 5: E's eight recorded API-rig responses are now present in
+fields/__fixtures__/link-impact with byte-identical source provenance. Adapter tests use
+them for all covered success/break/error cases; source-derived mutations remain labelled
+for uncovered edge behavior. The old interaction-fixture exports stay compatible with
+U1-owned tests, not a substitute for these adapter recordings. Operational playout,
+native picker and CEF/NDI qualification are still separate.
+
+All U2 file controls reuse U1 FilePicker: existing input ids remain hidden, with visible
+app buttons at {inputId}-button and chosen basenames at {inputId}-name. Cancel/empty
+selection preserves handler state. compact-browser.mjs drives the real Edit shell at
+1280x800 with long Library names and a long basename, measuring containment and native
+input invisibility. It uses typed test services and never opens a native picker.

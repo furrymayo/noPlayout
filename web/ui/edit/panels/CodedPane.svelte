@@ -2,6 +2,7 @@
   import { onDestroy, tick } from 'svelte';
   import type { CodedProps } from './interfaces';
   import FieldLinkTag from '../fields/FieldLinkTag.svelte';
+  import FilePicker from '../FilePicker.svelte';
 
   import type { CodedMetadata } from '../../../shared/editor-api';
 
@@ -46,7 +47,7 @@
 <section class="coded" data-testid="u2-coded" aria-label={W.coded}>
   <p class="banner" data-testid="u2-coded-banner">{W.codedBanner}</p>
   <label>{W.name}<input data-testid="u2-coded-name" bind:value={name} maxlength="256" /></label>
-  <fieldset><legend>{W.thumbnail}</legend><div class="row"><button data-testid="u2-coded-capture" disabled={!running||busy} onclick={capture}>{W.capture}</button><label>{W.chooseImage}<input type="file" data-testid="u2-coded-thumbnail-file" accept="image/png,image/jpeg,image/webp" disabled={busy} onchange={e=>{void upload(e.currentTarget.files?.[0]);e.currentTarget.value='';}} /></label></div></fieldset>
+  <fieldset><legend>{W.thumbnail}</legend><div class="row"><button data-testid="u2-coded-capture" disabled={!running||busy} onclick={capture}>{W.capture}</button><FilePicker testId="u2-coded-thumbnail-file" label={W.chooseImage} accept="image/png,image/jpeg,image/webp" disabled={busy} onFiles={files=>{void upload(files[0]);}} /></div></fieldset>
   <div data-testid="u2-coded-defaults">{#each fields as field (field.key)}<SchemaForm fields={[field]} {errors} bind:values /><FieldLinkTag uses={linkedUses.filter(use=>use.fieldId===field.key)} fieldId={`coded-${field.key}`} />{/each}</div>
   <button data-testid="u2-coded-apply" disabled={busy} onclick={apply}>{W.apply}</button>
   <div class="segments" data-testid="u2-coded-segments"><button data-testid="u2-coded-in" disabled={!running} onclick={()=>play({segment:'in'})}>▶ {W.in}</button>{#each Array.from({length:steps-1},(_,i)=>i+1) as step(step)}<button data-testid={`u2-coded-step-${step}`} disabled={!running} onclick={()=>play({segment:'step',step})}>▶ {W.step(step)}</button>{/each}<button data-testid="u2-coded-out" disabled={!running} onclick={()=>play({segment:'out'})}>▶ {W.out}</button></div>
@@ -58,6 +59,6 @@
   .banner { margin:0;padding:var(--space-3);background:var(--surface-3);color:var(--text-2);border-left:3px solid var(--border-strong); }
   label { display:flex;flex-direction:column;gap:var(--space-1);color:var(--text-2);font-size:var(--size-small); }
   .row,.segments { display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2); }
-  fieldset { border:1px solid var(--border);min-width:0; } input[type='file'] { height:auto;padding:var(--space-2);max-width:100%; }
+  fieldset { border:1px solid var(--border);min-width:0; }
   .usage { color:var(--text-2);font-size:var(--size-small); } [role='alert'] { color:var(--error); }
 </style>
