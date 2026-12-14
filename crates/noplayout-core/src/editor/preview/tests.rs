@@ -7,6 +7,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod drafts;
+
 struct Fx {
     root: PathBuf,
     health: HealthState,

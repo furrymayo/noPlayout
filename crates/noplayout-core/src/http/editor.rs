@@ -19,6 +19,29 @@ use serde_json::json;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub const BODY_LIMIT: usize = MAX_DOCUMENT_BYTES + 1024;
+
+/// Renderer-readable only on `private_router` (ADR 0156 D14). The actor checks the live
+/// lease deadline and exact immutable inventory on every read, including cached URL retries.
+pub(super) async fn draft_asset(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path((lease, hash, key)): Path<(String, String, String)>,
+) -> Response {
+    let asset = match &state.preview {
+        Some(preview) => preview.draft_asset(lease, hash, key).await,
+        None => None,
+    };
+    match asset {
+        Some(asset) => (
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (header::CONTENT_TYPE, asset.content_type),
+            ],
+            asset.bytes,
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response(),
+    }
+}
 /// WORDING: placeholders pending Usopp; never raw schema/OS errors in user titles.
 pub mod wording {
     pub const INVALID: &str = "This graphic has invalid settings.";

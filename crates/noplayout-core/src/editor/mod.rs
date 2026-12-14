@@ -1,4 +1,5 @@
 //! Editor-only services; no channel/output authority or renderer timing dependency.
+pub mod drafts;
 pub mod fonts;
 pub mod links;
 pub mod package;

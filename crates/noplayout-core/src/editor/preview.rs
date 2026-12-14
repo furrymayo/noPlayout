@@ -287,6 +287,8 @@ struct Lease {
     /// The page identity sent in `OpenEditor` (the session checks registrations against it).
     page_inc: u64,
     page_token: String,
+    /// Atomically replaced sanitized playback bytes; discarded with this lease.
+    draft: Option<super::drafts::Inventory>,
 }
 
 /// The identity stamped on every relayed frame (ADR 0145 §8), published for the frame route
@@ -328,6 +330,17 @@ enum Msg {
     Renew(String, oneshot::Sender<Result<PreviewStatus, PreviewError>>),
     Stop(String, oneshot::Sender<Result<PreviewStatus, PreviewError>>),
     State(String, oneshot::Sender<Result<PreviewStatus, PreviewError>>),
+    InstallDraft(
+        String,
+        super::drafts::Inventory,
+        oneshot::Sender<Result<(), PreviewError>>,
+    ),
+    DraftAsset(
+        String,
+        String,
+        String,
+        oneshot::Sender<Option<super::drafts::Asset>>,
+    ),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -400,6 +413,35 @@ impl PreviewHandle {
     /// The editor page sessions (`/ws/editor/{session}`), one per lease, named by lease id.
     pub fn sessions(&self) -> &SessionBus {
         &self.sessions
+    }
+
+    /// Internal load adapter only; never an upload route or Library publication. Building the
+    /// inventory runs outside the actor; admission is rechecked on install, after that work.
+    pub async fn install_draft(
+        &self,
+        lease: String,
+        draft: super::drafts::Inventory,
+    ) -> Result<(), PreviewError> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .send(Msg::InstallDraft(lease, draft, tx))
+            .await
+            .map_err(|_| PreviewError::Unavailable)?;
+        rx.await.map_err(|_| PreviewError::Unavailable)?
+    }
+
+    pub async fn draft_asset(
+        &self,
+        lease: String,
+        hash: String,
+        key: String,
+    ) -> Option<super::drafts::Asset> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .send(Msg::DraftAsset(lease, hash, key, tx))
+            .await
+            .ok()?;
+        rx.await.ok().flatten()
     }
 
     /// Follow a lease's relayed pictures (the frame route). `None` for a lease that is not
@@ -504,6 +546,21 @@ impl Actor {
                     Some(Msg::Renew(id, reply)) => { let _ = reply.send(self.renew(&id)); }
                     Some(Msg::Stop(id, reply)) => { let _ = reply.send(self.stop(&id).await); }
                     Some(Msg::State(id, reply)) => { let _ = reply.send(self.state_of(&id)); }
+                    Some(Msg::InstallDraft(id, draft, reply)) => {
+                        let result = if self.lease_active(Instant::now()) && self.lease.as_ref().is_some_and(|lease| lease.id == id) {
+                            self.lease.as_mut().expect("checked").draft = Some(draft);
+                            Ok(())
+                        } else { Err(PreviewError::LeaseGone) };
+                        let _ = reply.send(result);
+                    }
+                    Some(Msg::DraftAsset(id, hash, key, reply)) => {
+                        let asset = self.lease.as_ref()
+                            .filter(|lease| lease.id == id && self.lease_active(Instant::now()))
+                            .and_then(|lease| lease.draft.as_ref())
+                            .filter(|draft| draft.hash() == hash)
+                            .and_then(|draft| draft.asset(&key));
+                        let _ = reply.send(asset);
+                    }
                 },
                 launched = async {
                     match &mut self.launching {
@@ -792,6 +849,7 @@ impl Actor {
             phase: Phase::Starting,
             page_inc,
             page_token,
+            draft: None,
         });
         self.last_failure = None;
         self.over_stop = 0;
@@ -857,6 +915,7 @@ impl Actor {
             format!("editor preview: {reason}"),
         );
         if let Some(lease) = &mut self.lease {
+            lease.draft = None;
             lease.phase = Phase::Failed(vec![Issue {
                 reason_code: reason_code.into(),
                 reason: reason.into(),
@@ -1001,6 +1060,9 @@ impl Actor {
     }
 
     async fn teardown(&mut self) {
+        if let Some(lease) = &mut self.lease {
+            lease.draft = None;
+        }
         self.abort_launch();
         self.events = None;
         self.cap_sent = None;

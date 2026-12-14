@@ -151,6 +151,39 @@ and every lease ends `failed` with the UI's plain wording.
       `NoThumbnailer`. The separate frame/identity watch cells are internal scaffolding, not a
       claim that arbitrary last-observed page time identifies a JPEG's actual rendered time.
 
+## Transient draft assets (D14)
+
+2026-12-13 — franky's round-2 ruling approves a renderer-readable transient inventory under
+ADR 0146 §10. This reuses the existing private listener/loopback boundary unchanged; no auth,
+credential, origin-policy or app-capability code is added. Only `http::private_router` mounts
+`GET /editor/drafts/{leaseId}/{draftHash}/{*asset}`; neither the public nor shared base router does.
+
+- `editor::drafts::Inventory` is sealed: construction goes through the same sanitized playback
+  builder as export, never an arbitrary file map. The runtime module and sidecar remain identical
+  to export. The transient manifest has no thumbnail, makes no thumbnail-rendered claim, and can
+  represent revision zero. Export's full-raster thumbnail and nonzero saved-revision checks remain.
+- Collection is capped at 64 MiB total, checked on each insertion, including modules, fonts and
+  licence notices; it stops on the first over-bound entry. Inventory identity is SHA-256 over
+  sorted, length-prefixed exact keys and bytes; replacing a draft cannot change bytes at an old URL.
+- Reads are exact inventory-key matches, never host-path resolution. Allowed media are generated
+  JSON/JavaScript, hash-named PNG/JPEG/WebP/GIF/AVIF/BMP assets, TTF/OTF/bundled WOFF2 fonts and their
+  licence text. Claimed asset media types must match this allowlist. No HTML/SVG, reference-image,
+  editor-state or arbitrary text path is admitted. References stay in the separate editor store.
+- The preview actor owns one inventory on the lease. Every read and install checks the live lease
+  and its deadline, even between metering ticks. Unknown, stopped, failed, expired and replaced
+  identities read as 404. Teardown discards the bytes before waiting for the child. Both success
+  and not-found replies are `Cache-Control: no-store`. There is no Library publication or on-air
+  mutation, and no new upload/control endpoint. The later Load operation supplies this inventory.
+
+Regression coverage uses the real private/public routers over TCP, exact module/image read-back,
+unknown/traversal keys, immediate replacement/stop revocation and expiry with the supervisor tick
+held beyond the deadline. A running fake program's show/on-air facts, command sequence and page
+method inventory remain unchanged, and the real Library remains empty. Portable builder tests
+cover sanitization, media allowlisting, immutable identity, module parity and incremental quota.
+
+Rollback: remove the private route, `draft_asset`, `Inventory` and the lease's draft slot; the
+published-package builder retains its original checks. No channel or program renderer is involved.
+
 ## Verification and rollback
 
 `editor::preview::tests` drive the supervisor against the channel tests' fake child (the same

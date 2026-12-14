@@ -163,13 +163,18 @@ pub fn private_router(
 ) -> Router {
     let remote = state.health.remote();
     let token = state.token.clone();
-    base_router(state.clone()).merge(gated(
-        user_router(state),
-        policy,
-        token,
-        private_port,
-        Some(remote),
-    ))
+    base_router(state.clone())
+        .route(
+            "/editor/drafts/{leaseId}/{draftHash}/{*asset}",
+            get(editor::draft_asset).with_state(state.clone()),
+        )
+        .merge(gated(
+            user_router(state),
+            policy,
+            token,
+            private_port,
+            Some(remote),
+        ))
 }
 
 fn base_router(state: Arc<ApiState>) -> Router {
