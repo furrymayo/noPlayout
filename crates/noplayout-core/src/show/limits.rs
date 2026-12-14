@@ -22,7 +22,7 @@ pub const TOO_MANY_ITEMS: &str = "This show has too many items (the limit is 5,0
 pub const TOO_MANY_GROUPS: &str = "This show has too many groups (the limit is 200).";
 // WORDING: Usopp to confirm. `{item}` is "12 Scorebug".
 pub const ITEM_DATA_TOO_LARGE: &str = "{item} has too much data.";
-// TODO(D-064 wording: Usopp t_47902514)
+// WORDING: Usopp to confirm (not in d064-wording.md)
 pub const TOO_MANY_PINS: &str = "This show has too many web images (the limit is 512).";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

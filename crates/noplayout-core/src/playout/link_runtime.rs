@@ -132,8 +132,18 @@ impl Actor {
                 (!keys.is_empty()).then(|| ((**item).clone(), keys))
             })
             .collect();
+        let mut image_items = vec![];
         for (item, keys) in affected {
+            if self.graphic(&item.graphic).is_ok_and(|g| keys.iter().any(|key|g.fields.get(key).is_some_and(|s|s.image))) {
+                image_items.push(item.id);
+            } else {
+                self.media_cache_link_warnings(&item);
+            }
             self.enqueue_keys(&item, keys);
+        }
+        if !image_items.is_empty() {
+            self.media_rebuild_links();
+            self.media_schedule(&image_items);
         }
         self.publish_health();
     }

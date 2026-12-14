@@ -16,6 +16,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
+mod regressions;
+mod wire;
+
 const LO: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 fn media_graphics() -> Arc<MapGraphics> {
@@ -600,7 +603,7 @@ async fn refused_links_are_blanked_with_a_red_warning_and_never_fetched() {
     let warning = health.instances[0].warning.clone().unwrap();
     assert_eq!(
         warning,
-        wording::fill(wording::media::REFUSED, &[("label", "Team logo")])
+        wording::fill(wording::media::REFUSED, &[("field", "Team logo"), ("reason", "noPlayout doesn't load images from this address.")])
     );
     assert!(!warning.contains("127.0.0.1"));
     // A localhost name and a link-local literal are refused the same way; `data:` and
@@ -810,7 +813,7 @@ async fn a_moved_show_refetches_missing_files_at_open_and_changed_bytes_warn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn show_open_verifies_pins_revalidates_quietly_and_reports_the_preflight() {
+async fn show_open_verifies_pins_revalidates_quietly_and_reports_completed_summary() {
     let dir = temp_dir("media-open");
     let m = MediaRig::start(Some(dir.clone())).await;
     let id = m.add_logo().await;
@@ -837,7 +840,9 @@ async fn show_open_verifies_pins_revalidates_quietly_and_reports_the_preflight()
         url,
     } = m;
     std::mem::forget(rig);
-    // Reopen: a 304 for the pinned link, nothing for the unpinned one, one preflight line.
+    // Hold the 304 until the independent startup onAir journal save has completed. The
+    // summary now arrives promptly instead of the old preflight subscription timing out.
+    let release = server.held_image("/logo.png",png(32,32));
     server.route("/logo.png", |headers| {
         if headers.get("if-none-match").is_some() {
             axum::response::Response::builder()
@@ -866,13 +871,19 @@ async fn show_open_verifies_pins_revalidates_quietly_and_reports_the_preflight()
     })
     .await;
     let mut stream = rig.handle.subscribe();
-    let preflight = tokio::time::timeout(Duration::from_secs(5), async {
+    for _ in 0..500 {
+        if rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved { break; }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(rig.handle.snapshot().await.unwrap().autosave.state,AutosaveState::Saved,"startup journal baseline");
+    release.release();
+    let summary = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             match stream.next().await {
                 Some(Delivery::Event(e))
-                    if e.kind == EventKind::Media && e.payload.get("preflight").is_some() =>
+                    if e.kind == EventKind::Media && e.payload.get("summary").is_some() =>
                 {
-                    break e.payload["preflight"].clone();
+                    break e.payload["summary"].clone();
                 }
                 Some(_) => {}
                 None => panic!("stream closed"),
@@ -880,10 +891,10 @@ async fn show_open_verifies_pins_revalidates_quietly_and_reports_the_preflight()
         }
     })
     .await;
-    // The preflight may have been emitted before the subscription; the health event ring has it.
-    let line = wording::fill(wording::media::PREFLIGHT, &[("saved", "1"), ("total", "2")]);
-    if let Ok(preflight) = preflight {
-        assert_eq!(preflight, json!({"saved": 1, "total": 2}));
+    // The completed pass reports the same counts to Media subscribers and the Health ring.
+    let line = "Web images checked at show open: 1 saved, 1 not saved";
+    if let Ok(summary) = summary {
+        assert_eq!(summary, json!({"trigger":"showOpen", "saved": 1, "total": 2, "notSaved":1,"blanked":0,"changed":0,"failedKeptCopy":0}));
     }
     assert!(
         rig.health.snapshot().events.iter().any(|e| e.text == line),
@@ -1036,18 +1047,12 @@ async fn rejected_bytes_blank_without_a_copy_and_keep_the_copy_with_one() {
         }
     }
     let health = m.rig.health.snapshot().playout.unwrap();
-    let rejected = wording::fill(wording::media::REJECTED, &[("label", "Team logo")]);
-    let not_saved = wording::fill(wording::media::NOT_SAVED, &[("label", "Team logo")]);
-    let warnings: Vec<String> = health
-        .instances
-        .iter()
-        .filter_map(|i| i.warning.clone())
-        .collect();
-    assert_eq!(
-        warnings.iter().filter(|w| **w == rejected).count(),
-        3,
-        "{warnings:?}"
-    );
+    let not_saved = wording::fill(wording::media::NOT_SAVED, &[("field", "Team logo")]);
+    let warnings: Vec<String> = health.instances.iter().filter_map(|i| i.warning.clone()).collect();
+    for category in [NotAnImage, TooLarge, UnsafeSvg] {
+        let expected = wording::fill(wording::media::REJECTED, &[("field","Team logo"),("reason",&wording::media::reason(category,None))]);
+        assert_eq!(warnings.iter().filter(|w|**w == expected).count(),1,"{warnings:?}");
+    }
     assert_eq!(
         warnings.iter().filter(|w| **w == not_saved).count(),
         1,

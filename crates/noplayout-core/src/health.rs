@@ -607,6 +607,12 @@ pub struct PlayoutHealth {
     /// Linked images not saved for offline (ADR 0177 §8).
     #[serde(default)]
     pub media_not_saved: usize,
+    /// Distinct web images in the open show (ADR 0177 §8).
+    #[serde(default)]
+    pub media_total: usize,
+    /// Web images currently blanked without a saved copy.
+    #[serde(default)]
+    pub media_blanked: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

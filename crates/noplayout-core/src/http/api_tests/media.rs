@@ -160,6 +160,9 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
     let item = added.body["insertedItems"][0].clone();
     let entry = wait_state(&h, &url, "saved").await;
     assert_eq!(entry["items"], json!([item]));
+    assert_eq!(entry["fields"], json!([{"item":item, "key":"logo", "onAir":null}]));
+    assert_eq!(entry["pinLimit"], false);
+    assert_eq!(entry["copy"]["src"], format!("/media/{}.png", crate::media::sha256_hex(&png(16, 16))));
     assert_eq!(entry["copy"]["mediaType"], "png");
     assert_eq!(entry["copy"]["width"], 16);
     assert!(entry["copy"].get("bytes").is_some() && entry["copy"].get("sha256").is_none());
@@ -176,6 +179,8 @@ async fn media_list_refresh_and_use_previous_over_http_follow_the_ui_rules() {
     // Health carries the count.
     let health = h.get("/api/v1/health").await;
     assert_eq!(health.body["playout"]["mediaNotSaved"], 0);
+    assert_eq!(health.body["playout"]["mediaTotal"], 1);
+    assert_eq!(health.body["playout"]["mediaBlanked"], 0);
     // Refresh one link, then every link; a URL not in the show is 404, never fetched (§4.8).
     let hits = server.hits("/logo.png").len();
     let r = h

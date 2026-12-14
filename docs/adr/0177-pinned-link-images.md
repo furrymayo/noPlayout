@@ -61,7 +61,7 @@ With a saved copy, every failure keeps the copy. Media warnings are a separate l
 
 3.2 Linked fields (ADR 0174) resolve first; a linked value that is itself a link is then substituted the same way.
 
-3.3 **Never swap on air.** `Origin` records, per image key, the typed URL the instance went on with. Every send to an **existing** instance (live sends, typed live edits, Update now, unfreeze, the ADR 0174 recovery re-push) uses the instance's held value (`Origin.data[key]`) for an image key whose typed URL is unchanged. A changed pin, a pin that arrives after TAKE, or a pin dropped to "refused" therefore only reaches the next CUE/TAKE of that item. Changing the URL itself on an on-air item with live updates on is an operator edit and is sent like any typed live edit, using the new URL's current state.
+3.3 **Never swap on air.** `Origin` records, per image key, the typed URL the instance went on with. Every send to an **existing** instance (live sends, typed live edits, Update now, unfreeze, the ADR 0174 recovery re-push) uses the instance's held value (`Origin.data[key]`) for an image key whose typed URL is unchanged. A changed pin, a pin that arrives after TAKE, or a pin dropped to "refused" therefore only reaches the next CUE/TAKE of that item. Changing the URL itself on an on-air item with live updates on is an operator edit and is sent like any typed live edit, using the new URL's current state. Candidate image keys are compared by URL identity as well as resolved value. After a successful dispatch, or an identical-value no-op, every candidate image key past the variable-refusal filter advances its held URL identity, even when two URLs resolve to the same `/media/…` path. A failed dispatch never advances that instance. Frozen recovery pending checks use this same advanced identity.
 
 3.4 CUE, fresh TAKE and TAKE's stale-preload refresh build from current pins. They never wait on a fetch. No network I/O runs on any delivery path.
 
@@ -101,17 +101,19 @@ With a saved copy, every failure keeps the copy. Media warnings are a separate l
 
 5.3 Approving is a settings write through a dedicated route that accepts **only the launch token** (the app on this machine; `SocketCredential::Launch`). Remote scope-token clients get 403 with a plain message telling the operator to approve it on the playout computer. A data PATCH never approves anything, and neither does `PUT /api/v1/settings` from anything but the launch token: that route keeps the stored `media.lanImageHosts` silently for any other credential, so a LAN Settings page round-trips without harm. Removing an approval is a route with the same gate; once a host is removed, later fetches of it are refused again, while copies already saved stay in use and nothing on air changes.
 
-5.4 Blanked at delivery (3.1) means, when there is **no saved copy**: the URL's host is a literal always-refused address or `localhost`, or a literal unapproved LAN address, or the URL's latest fetch attempt on this machine ended in `blockedAddress`, `lanNotApproved`, `notAnImage`, `tooLarge` or `unsafeSvg`. `unreachable`, `timeout`, `tls` and `httpStatus` pass the URL through with the amber warning. Approving the host clears `lanNotApproved` and fetches it.
+5.4 Blanked at delivery (3.1) means, when there is **no saved copy**: the URL's host is a literal always-refused address or `localhost`, or a literal unapproved LAN address, or the URL's latest fetch attempt on this machine ended in `blockedAddress`, `lanNotApproved`, `notAnImage`, `tooLarge` or `unsafeSvg`. `unreachable`, `timeout`, `tls` and `httpStatus` pass the URL through with the amber warning. Approving the host clears `lanNotApproved` and fetches it, including linked, unpinned literal LAN URLs refused before a fetch was ever attempted. Approval removal stops new fetches from the host; verified saved copies remain in use and nothing on air changes.
 
 ### 6. When the engine fetches
 
-6.1 **On entry.** After every show change, the actor compares the links in image fields with the pins and the in-flight set. A link with no pin and no fetch in flight is fetched after **1 s** without a newer change to that field (the data form PATCHes ~100 ms after input, ADR 0140). A newer value for the same field cancels the older pending fetch. Paste, import, duplicate, add-with-defaults and API PATCH hit the same rule, so the API behaves exactly like the UI. A link whose last attempt failed is not retried automatically until show open or an explicit refresh.
+6.1 **On entry.** After every show change, the actor compares the links in image fields with the pins and the in-flight set. A link with no pin and no fetch in flight is fetched after **1 s** without a newer change to that field (the data form PATCHes ~100 ms after input, ADR 0140). A newer value for the same field cancels the older pending fetch. Paste, import, duplicate, add-with-defaults and API PATCH hit the same rule, so the API behaves exactly like the UI. A link whose last attempt failed, or whose pin was refused by the 512-copy cap (`pinLimit: true`), is not retried automatically until show open or an explicit refresh. A linked-variable change touching an image key follows the same scheduling rule for the affected items; clock-only or other non-image variable changes do not scan media or rebuild its counts.
 
-6.2 **Show open.** (a) Every pinned file is verified by hashing it; a missing or mismatched file is re-fetched (this is how a moved show gets its images). If the newly fetched bytes hash differently from the pin, the new bytes are used, the old pin becomes `previous`, and the image gets an "image changed since the show was saved" warning. (b) Unpinned links are fetched. (c) Then each pinned URL is revalidated **quietly** with `If-None-Match` / `If-Modified-Since`. A 304 only updates an in-memory "checked at" time (not saved; it would dirty the show on every open). A 200 with different bytes replaces the pin under rule 3.3; a failure keeps the pin. (d) One preflight summary counts linked images saved / not saved.
+6.2 **Show open.** (a) Every pinned file is verified by hashing it; a missing or mismatched file is re-fetched (this is how a moved show gets its images). If the newly fetched bytes hash differently from the pin, the new bytes are used, the old pin becomes `previous`, and the image gets an "image changed since the show was saved" warning. (b) Unpinned links are fetched. (c) Then each pinned URL with an ETag or Last-Modified is revalidated **quietly** with `If-None-Match` / `If-Modified-Since`. A pin with neither validator is verified locally only: no request is made at open, to avoid downloading it on every open; an explicit refresh still makes an unconditional request. A 304 only updates an in-memory "checked at" time (not saved; it would dirty the show on every open). A 200 with different bytes replaces the pin under rule 3.3; a failure keeps the pin. (d) One `media` event with `{summary: MediaSummary}` is emitted after every fetch queued by the pass finishes, including the verify-then-revalidate continuation; if nothing was queued it is emitted immediately. No summary is emitted for a show without web images. A newer show-open or Check-all pass supersedes an unfinished pass: only the newest reports. `MediaSummary` is `{trigger: 'showOpen' | 'checkAll', total, saved, notSaved, blanked, changed, failedKeptCopy}`; counts describe the pass's distinct URLs, `changed` counts different-byte replacements during it, and `failedKeptCopy` counts failed attempts while a copy remains in use. Per-image `media` events remain unchanged.
 
 6.3 **Manual.** "Refresh from link" per field and "Check all links" per show do an unconditional fetch. A failure always keeps the last good copy.
 
-6.4 Nothing runs on a timer during air. Each pin change emits a show event so every client updates.
+6.4 Nothing runs on a timer during air. Each pin change emits a show event so every client updates. The §4.6 concurrency cap counts the **typed host**, not a redirect target: at most four fetch tasks overall and two for the same typed host. Redirect hops remain guarded individually (§4.4); the per-host cap is scheduling politeness, not a destination-security boundary.
+
+6.5 **Cached Health facts.** The media runtime caches the link/field map and `mediaTotal`, `mediaNotSaved`, `mediaBlanked`. Show edits/open/close and image-linked variable changes rebuild the map; fetch completion, approval changes, refresh and use-previous update counts. `publish_health` only reads cached definitions/counts and current held-instance values; it never runs `linked_images` or `effective_data` or scans the rundown. Clock-only variable changes update link-warning facts without inspecting image fields.
 
 ### 7. The media route
 
@@ -120,10 +122,12 @@ With a saved copy, every failure keeps the copy. Media warnings are a separate l
 ### 8. API
 
 - `PATCH /api/v1/rundown/items/{itemId}/data` and the edits route behave exactly as the UI (rule 6.1); the existing origin/token gate is unchanged.
-- `GET /api/v1/rundown/media` lists each linked URL with `state` (`saved`, `fetching`, `notSaved`, `unreachableUsingCopy`, `refused`), `category` (the latest attempt's, 4.7), `copy` (`{mediaType, bytes, width, height, fetchedAt}` or null: the saved copy air uses), `checkedAt`, `previous` (`{fetchedAt}` or null), `approvalHost` (the `host:port` to approve when the category is `lanNotApproved`: the typed URL's host, or the refused redirect hop's host; as typed, never a resolved address), `blanked` (what delivery does right now) and `changedAtOpen` (the show-open pass replaced the copy with different bytes, 6.2 a/c; engine memory only, never saved, cleared by the next explicit show save or by "Use previous image").
+- `GET /api/v1/rundown/media` returns `{media: MediaEntry[], notSaved}`. Each distinct web image has `url`, `items`, `state` (`saved`, `fetching`, `notSaved`, `unreachableUsingCopy`, `refused`), `category` (4.7), `copy` (`{src, mediaType, bytes, width, height, fetchedAt}` or null: the verified saved copy air uses; `src` is `/media/<sha256>.<ext>` on the engine origin and is the only copy URL the UI loads), `checkedAt`, `previous` (`{fetchedAt}` or null), `approvalHost` (the typed `host:port` or refused redirect hop's host for `lanNotApproved`, never a resolved address), `blanked`, `changedAtOpen`, `large`, `pinLimit` and `fields: [{item, key, onAir}]`. Optional entry fields are present with null when absent. `changedAtOpen` is engine memory only, cleared by explicit show save or use-previous.
+- `fields[].onAir` is null unless an on-air instance holds a dispatched value different from the next CUE/TAKE. Otherwise it is `{held: 'copy' | 'web' | 'none', heldFetchedAt: number | null, next: 'copy' | 'web' | 'none'}`. Delivery classes come from `Origin.data[key]` (a `/media/…` path, an http(s) address or empty) and current delivery. A held copy's time is from its held URL identity's current/previous pin matching the hash; unknown is null. Engine and UI use D64-52 when next is none, D64-51 for web→copy, D64-50 for copy→copy with a known time, otherwise D64-53.
+- Usopp §8 checklist: (1) the fields above expose the full state, reason category, copy, check/save times, previous, approval host including redirect hops, delivery, changed/large/cap and on-air facts; (2) rejected bytes (`notAnImage`, `tooLarge`, `unsafeSvg`) without a copy are blanked/red, transport/certificate/HTTP failures without a copy pass through/amber; (3) the round-4 UI package builds Settings → General → Images from your network, so D64-30 keeps its final sentence; (4) removing approval stops new fetches but keeps serving saved copies (D64-41).
 - `POST /api/v1/rundown/media/refresh` with `{ "url"?: string }` (absent = all links in the show); `POST /api/v1/rundown/media/use-previous` with `{ "url": string }`. User routes, existing gate. They never take a URL that isn't already in the show (4.8).
 - The LAN approval route of rule 5.3 and its removal counterpart, both launch-token-only.
-- Health adds the count of linked images not saved for offline. On-air Health appends media warnings after link warnings, as ADR 0174 does.
+- Health carries the cached `mediaTotal`, `mediaNotSaved` and `mediaBlanked` (§6.5). On-air Health appends media warnings after link warnings: D64-63 for no copy/held-newer, D64-24 plus the single D64-10…18 engine reason table for blanking. Completion events use D64-64/65 with zero clauses omitted, approvals D64-66, and refusals D64-67 once per address per engine session (item + field + reason, never the address).
 All in the OpenAPI document with fixtures, as the other routes.
 
 ### 9. Scope: today's renderer egress (the hot-link SSRF)
@@ -156,7 +160,8 @@ Source invariant: `effective_data` stays the only OGraf item-data builder (ADR 0
 
 Details the rules leave open, settled in code; none of the numbered rules changed.
 
-- **"Verified present" (3.1)** is a session fact: a pin's hash is in the verified set once the
+- **"Verified present" (3.1)** is an open-show fact: the set is cleared on close and before
+  an open verification pass. A pin's hash is added once the
   show-open pass hashed its file (6.2a) or the engine wrote it. Delivery reads that set and never
   stats a file, so no I/O runs on a delivery path (3.4). A file deleted mid-session 404s on the
   route until the next open re-fetches it.
@@ -180,9 +185,23 @@ Details the rules leave open, settled in code; none of the numbered rules change
   `#[cfg(test)]` exemption treats one exact `SocketAddr` as a chosen class (public or LAN). It
   applies only through the injected resolver, never to a literal-IP URL, and does not exist in
   release builds.
-- **Pin changes and events (6.4)** go out as a `media` event kind (`{url, entry}`; the preflight
-  as `{preflight: {saved, total}}`), not as a `show` frame, so clients that apply `show` frames
-  as rundown changes are not confused; a 304 never dirties the show.
+- **Pin changes and events (6.4; round 4)** go out as a `media` event kind (`{url, entry}`),
+  with `{summary: {trigger, total, saved, notSaved, blanked, changed, failedKeptCopy}}` only at
+  pass completion (§6.2d), not as a `show` frame. Clients refetch the media list on every
+  media event; a 304 never dirties the show.
+- **Round-4 actor bookkeeping.** Same-byte fetches follow the common queue-drain/Health tail;
+  identical-copy URL edits advance the held identity even without an UpdateAction; linked
+  image variables schedule the same debounce as edits; literal approvals schedule their
+  newly allowed unpinned URLs. Per-show reset and the start of a verification pass discard
+  old verified hashes before rechecking, so a damaged copy plus failed refetch is not used.
+- **Round-4 Health cache.** `media_runtime/cache.rs` owns resolved field uses, definition-level
+  link warnings and cached counts. Publication reads those facts and held instance data only;
+  non-image variable controls use a builder view that disables image inspection. The ignored
+  `media_health_publish_cost_5000_items` test measures 1,000 publications on 5,000 items / 50 URLs.
+- **Round-4 wording.** `playout/media_wording.rs` holds the approved engine copy and one reason
+  table. Link-warning values that parse as http(s) addresses use the engine loggable form
+  (scheme, host, port and path only; no userinfo, query or fragment). The six unapproved API /
+  limit placeholders retain their text with explicit WORDING markers.
 - **Pin cap (2.4).** `show::limits::MAX_MEDIA_PINS = 512` is refused at load and by
   `store_media_pins`; a 513th fetch result is dropped with a log line and the link stays "not
   saved".

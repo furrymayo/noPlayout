@@ -11,6 +11,15 @@ use crate::playout::effective::{BlankReason, MediaResolution, MediaView, NoMedia
 use crate::show::MediaPin;
 use serde::{Deserialize, Serialize};
 
+#[path = "media_runtime/cache.rs"]
+mod cache;
+#[path = "media_runtime/passes.rs"]
+mod passes;
+
+#[cfg(test)]
+#[path = "media_runtime/tests.rs"]
+mod tests;
+
 /// A link with no pin and no fetch in flight is fetched this long after the last change to its
 /// field (§6.1; the data form PATCHes ~100 ms after input).
 pub const MEDIA_FETCH_DEBOUNCE: Duration = Duration::from_secs(1);
@@ -62,6 +71,8 @@ pub enum MediaState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaCopy {
+    /// Root-relative engine URL; never the web address.
+    pub src: String,
     pub media_type: crate::media::MediaType,
     pub bytes: u64,
     pub width: u32,
@@ -73,6 +84,7 @@ pub struct MediaCopy {
 impl From<&MediaPin> for MediaCopy {
     fn from(pin: &MediaPin) -> Self {
         Self {
+            src: route_path(&pin.sha256, pin.media_type),
             media_type: pin.media_type,
             bytes: pin.bytes,
             width: pin.width,
@@ -122,6 +134,9 @@ pub struct MediaEntry {
     pub large: bool,
     /// Items whose image fields use the link.
     pub items: Vec<Uuid>,
+    /// Refused at the per-show saved-copy cap; explicit refresh/open permits a retry.
+    pub pin_limit: bool,
+    pub fields: Vec<MediaFieldUse>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
@@ -141,9 +156,49 @@ pub struct MediaRefreshOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct MediaPreflight {
-    pub saved: usize,
+pub struct MediaSummary {
+    pub trigger: MediaTrigger,
     pub total: usize,
+    pub saved: usize,
+    pub not_saved: usize,
+    pub blanked: usize,
+    pub changed: usize,
+    pub failed_kept_copy: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaTrigger { ShowOpen, CheckAll }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaDelivery { Copy, Web, None }
+
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OnAirHold {
+    pub held: MediaDelivery,
+    #[schema(required = true, nullable = true)]
+    pub held_fetched_at: Option<i64>,
+    pub next: MediaDelivery,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFieldUse {
+    pub item: Uuid,
+    pub key: String,
+    #[schema(required = true, nullable = true)]
+    pub on_air: Option<OnAirHold>,
+}
+
+struct Pass {
+    trigger: MediaTrigger,
+    targets: BTreeSet<String>,
+    pending: BTreeSet<String>,
+    initial: BTreeMap<String, String>,
+    changed: BTreeSet<String>,
+    failed_kept: BTreeSet<String>,
 }
 
 struct InFlight {
@@ -177,6 +232,18 @@ pub(super) struct Runtime {
     /// Fetches waiting for a concurrency slot.
     queue: VecDeque<(String, FetchKind)>,
     in_flight: BTreeMap<String, InFlight>,
+    /// Definition-level links and warnings; never rebuilt by Health publication.
+    pub(super) definitions: BTreeMap<Uuid, crate::playout::effective::Effective>,
+    uses: BTreeMap<String, Vec<(Uuid, String)>>,
+    pin_limit: BTreeSet<String>,
+    pub(super) total: usize,
+    pub(super) not_saved: usize,
+    pub(super) blanked: usize,
+    pass: Option<Pass>,
+    /// Refusal events are once per address per engine session, not per open show.
+    refused_reported: BTreeSet<String>,
+    #[cfg(test)]
+    scans: std::sync::atomic::AtomicUsize,
 }
 
 impl Runtime {
@@ -197,11 +264,23 @@ impl Runtime {
             pending: BTreeMap::new(),
             queue: VecDeque::new(),
             in_flight: BTreeMap::new(),
+            definitions: BTreeMap::new(), uses: BTreeMap::new(), pin_limit: BTreeSet::new(),
+            total: 0, not_saved: 0, blanked: 0, pass: None, refused_reported: BTreeSet::new(),
+            #[cfg(test)]
+            scans: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     /// A show was closed: drop its session state and abort its fetches.
     pub(super) fn reset(&mut self) {
+        self.verified.clear();
+        self.pin_limit.clear();
+        self.uses.clear();
+        self.definitions.clear();
+        self.total = 0;
+        self.not_saved = 0;
+        self.blanked = 0;
+        self.pass = None;
         self.failed.clear();
         self.checked_at.clear();
         self.changed_at_open.clear();
@@ -220,6 +299,13 @@ impl Runtime {
     /// acknowledged. The autosave debounce never clears them, or they would last a second.
     pub(super) fn note_explicit_save(&mut self) {
         self.changed_at_open.clear();
+    }
+
+    fn can_schedule(&self, pins: &BTreeMap<String, MediaPin>, url: &str) -> bool {
+        !pins.contains_key(url) && !self.in_flight.contains_key(url)
+            && !self.queue.iter().any(|(queued,_)|queued == url)
+            && !self.failed.contains_key(url) && !self.pin_limit.contains(url)
+            && !refused_by_literal(url,&self.lan_hosts)
     }
 
     /// The latest attempt that counts for a link: the literal refusal first (it needs no
@@ -291,6 +377,9 @@ pub(super) struct View<'a> {
 }
 
 impl MediaView for View<'_> {
+    fn failure_reason(&self, url_key: &str) -> Option<String> {
+        self.runtime.attempt(url_key).map(|a| wording::media::reason(a.category,a.approval_host.as_deref()))
+    }
     fn resolve(&self, url_key: &str) -> MediaResolution {
         if let Some(pin) = self.runtime.saved_copy(self.pins, url_key) {
             return MediaResolution::Pinned(route_path(&pin.sha256, pin.media_type));
@@ -329,35 +418,10 @@ impl Actor {
     /// every http(s) string value, so a pin is never dropped for a graphic that is merely
     /// missing.
     pub(super) fn linked_images(&self) -> BTreeMap<String, Vec<Uuid>> {
-        let items: Vec<Arc<RundownItem>> = self.show.document().items.clone();
-        let mut links: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
-        for item in items {
-            match self.graphics_cache.get(&item.graphic.version_hash) {
-                Some(graphic) => {
-                    let effective = effective_data(
-                        &item,
-                        &self.variables,
-                        self.time.now().utc_us,
-                        &graphic.fields,
-                        &NoMedia,
-                    );
-                    for url in effective.image_urls.into_values() {
-                        links.entry(url).or_default().push(item.id);
-                    }
-                }
-                None => {
-                    for value in item.data.values() {
-                        if let Some(url) = value.as_str().and_then(crate::media::link_key) {
-                            links.entry(url).or_default().push(item.id);
-                        }
-                    }
-                }
-            }
-        }
-        for ids in links.values_mut() {
-            ids.dedup();
-        }
-        links
+        self.media.uses.iter().map(|(url, fields)| {
+            let ids: BTreeSet<_> = fields.iter().map(|(id,_)|*id).collect();
+            (url.clone(), ids.into_iter().collect())
+        }).collect()
     }
 
     fn media_state(&self, url: &str, saved: bool) -> MediaState {
@@ -427,6 +491,8 @@ impl Actor {
                 changed_at_open: self.media.changed_at_open.contains(&url),
                 large: copy.is_some_and(|p| p.width > LARGE_SIDE || p.height > LARGE_SIDE),
                 items,
+                pin_limit: self.media.pin_limit.contains(&url),
+                fields: self.media_field_uses(&url),
                 url,
             });
         }
@@ -435,7 +501,7 @@ impl Actor {
 
     /// The Health count (§8): web images not saved for offline.
     pub(super) fn media_not_saved(&self) -> usize {
-        self.media_list_cached().not_saved
+        self.media.not_saved
     }
 
     // ---- scheduling (§6) ----
@@ -444,9 +510,18 @@ impl Actor {
     /// in-flight set; a new link is fetched 1 s after the last change to its field, and a newer
     /// value for the same field cancels the older pending fetch.
     pub(super) fn media_after_change(&mut self, change: &Change) {
+        self.media_rebuild_links();
+        for id in &change.removed_items {
+            self.media.pending.retain(|(item, _), _| item != id);
+        }
+        self.media_schedule(&change.affected_items);
+        self.media_note_refusals();
+    }
+
+    pub(super) fn media_schedule(&mut self, ids: &[Uuid]) {
         let now = Instant::now();
         let mut touched: Vec<(Uuid, String, Option<String>)> = vec![];
-        for id in &change.affected_items {
+        for id in ids {
             let Ok(item) = self.item(*id) else {
                 continue;
             };
@@ -469,18 +544,10 @@ impl Actor {
                 touched.push((*id, key.clone(), effective.image_urls.get(key).cloned()));
             }
         }
-        for id in &change.removed_items {
-            self.media.pending.retain(|(item, _), _| item != id);
-        }
         let pins = &self.show.document().media_pins;
         for (id, key, url) in touched {
             match url {
-                Some(url)
-                    if !pins.contains_key(&url)
-                        && !self.media.in_flight.contains_key(&url)
-                        && !self.media.queue.iter().any(|(u, _)| *u == url)
-                        && !self.media.failed.contains_key(&url)
-                        && !refused_by_literal(&url, &self.media.lan_hosts) =>
+                Some(url) if self.media.can_schedule(pins, &url) =>
                 {
                     // A newer value for the same field replaces (cancels) the older one.
                     self.media
@@ -523,7 +590,7 @@ impl Actor {
                     .remove(&key.1)
                 })
                 .is_some_and(|u| u == url);
-            if current && !self.show.document().media_pins.contains_key(&url) {
+            if current && self.media.can_schedule(&self.show.document().media_pins, &url) {
                 self.media_enqueue(url, FetchKind::Pin);
             }
         }
@@ -532,38 +599,24 @@ impl Actor {
     /// Show open (§6.2): verify every pin (re-fetch a missing or mismatched file), fetch the
     /// unpinned links, revalidate the verified pins quietly, and one preflight summary.
     pub(super) fn media_open_pass(&mut self) {
-        self.warm_graphics();
+        self.media_rebuild_links();
+        self.media.pin_limit.clear();
         let links = self.linked_images();
         let pins = self.show.document().media_pins.clone();
+        // A prior verification never authorizes a newly verified file after a mismatch.
+        self.media.verified.clear();
+        self.media_begin_pass(MediaTrigger::ShowOpen, links.keys().cloned().collect());
         for url in pins.keys() {
             self.media_enqueue(url.clone(), FetchKind::VerifyThenFetch);
         }
-        let mut saved = 0;
         for url in links.keys() {
-            if pins.contains_key(url) {
-                saved += 1;
-            } else if !refused_by_literal(url, &self.media.lan_hosts) {
+            if !pins.contains_key(url) && !refused_by_literal(url, &self.media.lan_hosts) {
                 self.media_enqueue(url.clone(), FetchKind::Pin);
             }
         }
-        let preflight = MediaPreflight {
-            saved,
-            total: links.len(),
-        };
-        // A show without links has nothing to report (and no event to bump the revision).
-        if preflight.total > 0 {
-            self.health.event(
-                crate::health::EventTone::Ok,
-                wording::fill(
-                    wording::media::PREFLIGHT,
-                    &[
-                        ("saved", &preflight.saved.to_string()),
-                        ("total", &preflight.total.to_string()),
-                    ],
-                ),
-            );
-            self.emit(EventKind::Media, json!({"preflight": preflight}));
-        }
+        self.media_recount();
+        self.media_note_refusals();
+        self.media_finish_pass();
     }
 
     /// §6.3: "Refresh from link" (one URL) or "Check all links" (every link in the show): an
@@ -575,6 +628,7 @@ impl Actor {
         self.ensure_no_restore()?;
         self.warm_graphics();
         let links = self.linked_images();
+        let check_all = url.is_none();
         let targets: Vec<String> = match url {
             Some(url) => {
                 let key = crate::media::link_key(&url).unwrap_or(url);
@@ -585,21 +639,21 @@ impl Actor {
             }
             None => links.keys().cloned().collect(),
         };
+        if check_all {
+            self.media_begin_pass(MediaTrigger::CheckAll, targets.iter().cloned().collect());
+        }
         let mut queued = vec![];
         for url in targets {
+            self.media.pin_limit.remove(&url);
             self.media.failed.remove(&url);
             if refused_by_literal(&url, &self.media.lan_hosts) {
-                continue;
-            }
-            if self.media.in_flight.contains_key(&url)
-                || self.media.queue.iter().any(|(u, _)| *u == url)
-            {
-                queued.push(url);
                 continue;
             }
             self.media_enqueue(url.clone(), FetchKind::Pin);
             queued.push(url);
         }
+        self.media_recount();
+        self.media_finish_pass();
         self.publish_health();
         Ok(MediaRefreshOutcome { queued })
     }
@@ -638,6 +692,9 @@ impl Actor {
         }
         self.store_pin(key.clone(), swapped)?;
         self.media.changed_at_open.remove(&key);
+        self.media_recount();
+        self.emit_media(&key);
+        self.publish_health();
         let entry = self
             .media_list_cached()
             .media
@@ -651,35 +708,40 @@ impl Actor {
     /// fetched again. A removed host is refused again on its next fetch; its saved copies stay
     /// in use and nothing on air changes (the view reads the copy first).
     pub(super) fn set_lan_hosts(&mut self, hosts: Vec<String>) {
-        if self.media.lan_hosts == hosts {
-            return;
-        }
-        self.media.lan_hosts = hosts;
-        self.warm_graphics();
-        let unblocked: Vec<String> = self
-            .media
-            .failed
-            .iter()
-            .filter(|(url, a)| {
-                a.category == ErrorCategory::LanNotApproved
-                    && a.approval_host
-                        .as_deref()
-                        .is_none_or(|key| address::approved(&self.media.lan_hosts, key))
-                    && !refused_by_literal(url, &self.media.lan_hosts)
-            })
-            .map(|(url, _)| url.clone())
-            .collect();
-        let links = self.linked_images();
-        for url in unblocked {
-            self.media.failed.remove(&url);
-            if links.contains_key(&url) {
-                self.media_enqueue(url, FetchKind::Pin);
+        if self.media.lan_hosts == hosts { return; }
+        let old = std::mem::replace(&mut self.media.lan_hosts, hosts);
+        self.media_rebuild_links();
+        let mut unblocked: BTreeSet<String> = self.media.failed.iter().filter(|(url,a)| {
+            a.category == ErrorCategory::LanNotApproved
+                && a.approval_host.as_deref().is_none_or(|key|address::approved(&self.media.lan_hosts,key))
+                && !refused_by_literal(url,&self.media.lan_hosts)
+        }).map(|(url,_)|url.clone()).collect();
+        for url in self.media.uses.keys() {
+            if !self.show.document().media_pins.contains_key(url)
+                && refused_by_literal(url,&old) && !refused_by_literal(url,&self.media.lan_hosts) {
+                unblocked.insert(url.clone());
             }
         }
+        for url in unblocked {
+            self.media.failed.remove(&url);
+            if self.media.uses.contains_key(&url) { self.media_enqueue(url,FetchKind::Pin); }
+        }
+        for host in &self.media.lan_hosts {
+            if !address::approved(&old,host) {
+                self.health.event(crate::health::EventTone::Ok, wording::fill(wording::media::APPROVAL_ADDED,&[("host",&wording::media::display_host(host))]));
+            }
+        }
+        for host in &old {
+            if !address::approved(&self.media.lan_hosts,host) {
+                self.health.event(crate::health::EventTone::Ok, wording::fill(wording::media::APPROVAL_REMOVED,&[("host",&wording::media::display_host(host))]));
+            }
+        }
+        self.media_recount();
         self.publish_health();
     }
 
     fn media_enqueue(&mut self, url: String, kind: FetchKind) {
+        self.media_pass_queued(&url);
         if self.media.in_flight.contains_key(&url)
             || self.media.queue.iter().any(|(u, _)| *u == url)
         {
@@ -732,6 +794,8 @@ impl Actor {
     /// A fetch task finished (§6): record the outcome, pin, notify, start the next fetch.
     pub(super) fn media_done(&mut self, url: String, kind: FetchKind, result: FetchResult) {
         self.media.in_flight.remove(&url);
+        let verified = matches!(result, FetchResult::Verified);
+        let failed = matches!(result, FetchResult::Failed(_) | FetchResult::StoreFailed);
         let now = crate::outputs::utc_ms() as i64;
         match result {
             FetchResult::Verified => {
@@ -772,9 +836,7 @@ impl Actor {
                         pin.last_modified = last_modified;
                         let _ = self.store_pin(url.clone(), pin);
                     }
-                    self.emit_media(&url);
-                    return;
-                }
+                } else {
                 let pin = MediaPin {
                     sha256,
                     media_type,
@@ -796,6 +858,8 @@ impl Actor {
                 if let Err(e) = self.store_pin(url.clone(), pin) {
                     // Past the 512 cap (§2.4): the link stays "not saved".
                     tracing::warn!(url = %loggable(&url), "copy not pinned: {}", e.message);
+                    self.media.pin_limit.insert(url.clone());
+                }
                 }
                 self.emit_media(&url);
             }
@@ -825,6 +889,10 @@ impl Actor {
             }
         }
         self.media_start_fetches();
+        self.media_recount();
+        self.media_note_refusals();
+        self.media_pass_done(&url, verified, failed);
+        self.media_finish_pass();
         self.publish_health();
     }
 

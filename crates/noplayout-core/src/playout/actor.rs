@@ -768,22 +768,15 @@ impl Actor {
                 let mut warnings: Vec<String> = warning.into_iter().collect();
                 if let Some(origin) = self.origin(ch, &i.instance_id)
                     && let Some((id, ..)) = origin.item
-                    && let Some(item) = self.show.document().items.iter().find(|item| item.id == id)
+                    && let Some(effective) = self.media.definitions.get(&id)
                 {
-                    let effective = effective_data(
-                        item,
-                        &self.variables,
-                        self.time.now().utc_us,
-                        &origin.graphic.fields,
-                        &self.media_view(),
-                    );
                     warnings.extend(
                         effective.warnings.iter().map(|w| {
                             w.message(origin.data.get(&w.field_key), &origin.graphic.fields)
                         }),
                     );
                     // Media warnings after link warnings (ADR 0177 §8).
-                    warnings.extend(effective.media_warnings.iter().map(|w| w.message()));
+                    warnings.extend(self.media_instance_warnings(origin, effective));
                 }
                 let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
                 instances.push(PlayoutInstanceHealth {
@@ -801,6 +794,8 @@ impl Actor {
                 name: self.show.document().name.clone(),
             }),
             media_not_saved: self.media_not_saved(),
+            media_total: self.media.total,
+            media_blanked: self.media.blanked,
             autosave: PlayoutAutosaveHealth {
                 state: match autosave.state {
                     AutosaveState::Saved => "saved".into(),
@@ -2489,8 +2484,7 @@ impl Actor {
                     now,
                     &old_graphic.fields,
                     &self.media_view(),
-                )
-                .data;
+                );
                 let after = effective_data(
                     &new,
                     &self.variables,
@@ -2499,10 +2493,11 @@ impl Actor {
                     &self.media_view(),
                 );
                 let keys = before
-                    .keys()
+                    .data.keys()
                     .chain(after.data.keys())
                     .filter(|k| !after.refuses(k))
-                    .filter(|k| before.get(*k) != after.data.get(*k))
+                    .filter(|k| before.data.get(*k) != after.data.get(*k)
+                        || before.image_urls.get(*k) != after.image_urls.get(*k))
                     .cloned()
                     .collect();
                 if old.links != new.links {
@@ -2562,10 +2557,10 @@ impl Actor {
             if self.channel_checks(&ch).is_err() {
                 continue;
             }
+            let candidates: Vec<String> = keys.iter().filter(|key| !effective.refuses(key)).cloned().collect();
             let held = self.origin(&ch, &inst.instance_id);
             let data: Map<String, Value> =
-                keys.iter()
-                    .filter(|key| !effective.refuses(key))
+                candidates.iter()
                     .filter(|key| {
                         // Never swap on air (ADR 0177 §3.3): an image key whose typed URL is the
                         // one the instance went on with keeps the instance's held value.
@@ -2580,15 +2575,15 @@ impl Actor {
                     })
                     .collect();
             if !data.is_empty() {
-                let sent: Vec<String> = data.keys().cloned().collect();
                 out.push(
                     self.update_on(&ch, inst.layer, Value::Object(data), false)
                         .await?,
                 );
-                self.note_sent_images(&ch, &inst.instance_id, &sent, &effective.image_urls);
                 // Record each successful dispatch even if a later channel refuses.
                 self.note_link_send(item);
             }
+            // An identical value is already held: advance its URL identity too (§3.3).
+            self.note_sent_images(&ch, &inst.instance_id, &candidates, &effective.image_urls);
         }
         if !out.is_empty() {
             self.emit(
