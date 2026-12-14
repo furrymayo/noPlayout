@@ -68,6 +68,18 @@ and every lease ends `failed` with the UI's plain wording.
    `referenceUpload` (multipart `file`) answers `UploadedAsset {hash, asset: image/png}`;
    `referenceDownload` answers the bytes as `image/png`, ETag = hash, immutable. Both are
    mounted only when the store opened.
+9. Renderer editor role, first slice (`noplayout-renderer/src/editor.rs`). `--role editor` is
+   dispatched in `run()` before any program renderer setup and never returns into it. The
+   module connects to the engine's control socket, says `Hello::Renderer` with the launch
+   token and the build's CEF/Chromium versions, answers `Ping` with `Pong`, exits 0 on
+   `Shutdown`, exits as soon as the engine connection is lost (a tree never outlives its
+   supervisor), and ignores program-renderer messages (`Configure`, `Role`, `Activate`,
+   `OpenPreview`, hang injection) with a log line. It opens no browser yet: the editor
+   browser (page load at an immutable revision URL, 10/30 fps cap, frame relay in an editor
+   namespace, lossless capture) is the next slice; until then a lease stays `starting` while
+   its real, niced, sampled tree is up and ends on stop, expiry or shutdown. Thread QoS
+   (0145 §5) is not set from inside the renderer: the crate has no `libc`, and 0145 forbids a
+   new dependency; the engine's nice +10 applies to the whole tree and is what the kit samples.
 
 ## Verification and rollback
 

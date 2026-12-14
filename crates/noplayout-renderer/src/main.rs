@@ -17,6 +17,7 @@
 //! preview never touches the ring, the begin-frame thread or the program browser.
 
 mod cef_host;
+mod editor;
 mod preview;
 
 use noplayout_frames::clock;
@@ -625,16 +626,12 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Result<ExitCode, String> {
     // ADR 0145 §1: the editor role is decided here, after the CEF subprocess early return in
     // `main` and before anything of the program renderer (ring, begin-frame thread, standby,
-    // paint probe) is set up. Until the editor role exists it refuses to start, so the engine's
-    // editor supervisor reports "Preview renderer didn't start." rather than ever reusing a
-    // program renderer path for the editor.
+    // paint probe) is set up. `editor::run` never returns into the program path below.
     let (channel, slot, cache_dir) = match parse_options(args)? {
-        Options::Editor { .. } => {
-            return Err(
-                "the editor renderer role (ADR 0145) is not part of this build yet; no program \
-                 renderer is used in its place"
-                    .into(),
-            );
+        Options::Editor { cache_dir: _ } => {
+            // The cache dir is the editor browser's (next slice); this slice opens no browser.
+            let (cef_version, chromium_version) = split_cef_version(cef_host::CEF_VERSION_FULL);
+            return editor::run(cef_version, chromium_version);
         }
         Options::Channel {
             channel,
@@ -1434,9 +1431,11 @@ mod tests {
             .is_err()
         );
         assert!(parse_options(&args(&["--role", "program", "--cache-dir", "/e"])).is_err());
-        // Until the role is built it refuses to run, before any renderer setup.
+        // Without the engine's socket env the role stops before any renderer setup; it never
+        // falls through to the program path.
+        unsafe { std::env::remove_var(proto::ENV_IPC_NAME) };
         let err = run(&args(&["--role", "editor", "--cache-dir", "/e"])).unwrap_err();
-        assert!(err.contains("editor renderer role"), "{err}");
+        assert!(err.contains("started by noplayout-engine"), "{err}");
     }
 
     #[test]
