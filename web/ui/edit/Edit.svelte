@@ -12,19 +12,24 @@
   import { validateFontFile, validateReference, referenceMetadata, imageReference } from './model/media';
   import type { Zoom } from './canvas/geometry';
   import type {EvaluateTransforms} from './canvas/evaluation';
-  import {createLinkImpactService,type LinkImpactService} from './model/link-impact';
+  import {editorPanels as integratedPanels} from './panels';
+  import type {LinkImpactService} from './fields/links';
+  import {linkImpactTransport} from './model/link-transport';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
   import Canvas from './Canvas.svelte';
   import Elements from './Elements.svelte';
   import Properties from './Properties.svelte';
   import Toolbar from './Toolbar.svelte';
-  // TODO(M5-U2): real panel module is loaded when integrated; no successful production mock.
-  const modules = import.meta.glob<Panels>('./panels/index.ts');
+
   let { editor = workspace, referenceResources, components, evaluateTransforms, linkService }: { editor?: EditorWorkspace; referenceResources?: ReferenceResources; components?: Panels; evaluateTransforms?:EvaluateTransforms; linkService?:LinkImpactService } = $props();
-  const registerSaveGuard: RegisterSaveGuard = guard => editor.registerSaveGuard(guard);
+  const registerSaveGuard: RegisterSaveGuard = guard => editor.registerPanelSaveGuard('fields',guard);
+  const registerTimelineGuard:RegisterSaveGuard=guard=>editor.registerPanelSaveGuard('timeline',guard);
+  const registerCodedGuard:RegisterSaveGuard=guard=>editor.registerSaveGuard(guard);
   setContext(SAVE_GUARD_CONTEXT,registerSaveGuard);
-  let fieldsPending = $state(false);
-  const exportContext = $derived(editor.draft ? {dirty:editor.draft.dirty||fieldsPending,revision:editor.draft.documentRevision} : editor.coded ? {dirty:editor.coded.dirty,revision:editor.coded.row.revision} : undefined);
+  let fieldsPending = $state(false),timelinePending=$state(false),codedPending=$state(false);
+  const exportContext = $derived(editor.draft ? {dirty:editor.draft.dirty||fieldsPending||timelinePending,revision:editor.draft.documentRevision} : editor.coded ? {dirty:editor.coded.dirty||codedPending,revision:editor.coded.row.revision} : undefined);
+  const format=$derived(store.settings.document?.channels[0]?.format);
+  const libraryRaster=$derived(format?{width:format.width,height:format.height,frameRate:{numerator:format.rateNum,denominator:format.rateDen}}:editor.draft?.document.raster);
   let referenceAbort = new AbortController(), referenceIdentity: string | undefined;
   let mounted = false;
   function clearReference() { referenceAbort.abort(); referenceAbort = new AbortController(); if(referenceUrl)URL.revokeObjectURL(referenceUrl); referenceUrl=undefined; referenceIdentity=undefined; }
@@ -32,9 +37,9 @@
     const id=editor.draft?.document.id, hash=editor.draft?.document.editor?.referenceImage?.hash, epoch=store.generation;
     untrack(()=>{if(`${id}:${hash}:${epoch}`!==referenceIdentity){clearReference();if(id && hash && referenceResources)void restoreReference(id,hash,epoch);}});
   });
-  let panels = $state.raw<Panels>(), safe = $state(true), grid = $state(false), reference = $state(true), zoom = $state<Zoom>('fit');
-  const unavailableLinks:LinkImpactService={inspect:async()=>({ok:false,error:{type:'about:blank',status:503,title:N.requestFailed}})};
-  const effectiveLinks=$derived(linkService??(panels?.formatLinkImpact?createLinkImpactService(panels.formatLinkImpact):unavailableLinks));
+  const panels=$derived(components??integratedPanels);
+  let safe = $state(true), grid = $state(false), reference = $state(true), zoom = $state<Zoom>('fit');
+  const effectiveLinks=$derived(linkService??(panels.createLinkImpactService??integratedPanels.createLinkImpactService)(linkImpactTransport));
   let referenceUrl = $state<string>(), exportState = $state.raw<ExportState>();
   let epoch = store.generation;
   let imagePicker: HTMLInputElement, imageTarget: { id:string; epoch:number } | undefined;
@@ -43,12 +48,12 @@
   $effect(()=>{const next=store.generation;if(next!==epoch){epoch=next;untrack(()=>{editor.retireEpoch();void editor.refresh();});}});
   onMount(()=>{
     mounted=true;
-    let closed=false;const load=modules['./panels/index.ts'];if(components)panels=components;else if(load)void load().then(value=>{if(!closed)panels=value;}).catch(()=>error(N.requestFailed));
+
     const unsubscribe=subscribeEditorEvents(event=>editor.event(event));
     void editor.refresh();
     const visible=()=>editor.setVisible(document.visibilityState!=='hidden');visible();
     const hide=()=>editor.setVisible(false);document.addEventListener('visibilitychange',visible);window.addEventListener('pagehide',hide);
-    return()=>{closed=true;mounted=false;clearReference();unsubscribe();editor.setVisible(false);document.removeEventListener('visibilitychange',visible);window.removeEventListener('pagehide',hide);};
+    return()=>{mounted=false;clearReference();unsubscribe();editor.setVisible(false);document.removeEventListener('visibilitychange',visible);window.removeEventListener('pagehide',hide);};
   });
   function select(selection:EditorSelection){void editor.select(selection);}
   async function add(kind:Element['kind']){
@@ -100,7 +105,7 @@
   }
   async function exportGraphic(){
     const draft=editor.draft,coded=editor.coded,epoch=store.generation;
-    if(draft?.dirty||coded?.dirty||fieldsPending||draft?.documentRevision===0){error(N.unsavedSelection);return;}
+    if(draft?.dirty||coded?.dirty||fieldsPending||timelinePending||codedPending||draft?.documentRevision===0){error(N.unsavedSelection);return;}
     const requestId=crypto.randomUUID();
     const result=draft?await editor.service.exportPrepare({params:{id:draft.document.id},headers:{'If-Match':`"${draft.documentRevision}"`},body:{documentRevision:draft.documentRevision,requestId,allowFontFallback:false}}):coded?await editor.service.codedExportPrepare({params:{id:coded.row.id},headers:{'If-Match':`"${coded.row.revision}"`},body:{graphicRevision:coded.row.revision,requestId,allowFontFallback:false}}):undefined;
     if(epoch!==store.generation||!result)return;if(result.ok)exportState=result.value;else editor.problem=result.error;
@@ -109,7 +114,7 @@
 <div class="edit" data-testid="edit-workspace">
   <input hidden bind:this={imagePicker} data-testid="add-image-file" type="file" accept="image/png,image/jpeg,image/webp" onchange={ev=>{const file=ev.currentTarget.files?.[0],target=imageTarget;imageTarget=undefined;ev.currentTarget.value='';if(file&&target&&target.id===editor.draft?.document.id&&target.epoch===store.generation)void image(file);}} />
   <aside class="left">
-    {#if panels?.LibraryPane}{@const Library=panels.LibraryPane}<Library rows={editor.rows} service={editor.service} selection={editor.selection} onSelectionChange={select} />
+    {#if panels?.LibraryPane}{@const Library=panels.LibraryPane}<Library rows={editor.rows} service={editor.service} selection={editor.selection} raster={libraryRaster} native={undefined} onSelectionChange={select} />
     {:else}<section class="library"><h2>{W.LIBRARY}</h2>{#each editor.rows as row (row.id)}<button data-testid="library-{row.id}" onclick={()=>select({libraryGraphicId:row.id,...(row.kind==='designed'?{documentId:row.documentId}:{}),elementIds:[]})}>{row.name} · {row.kind==='designed'?W.DESIGNED:'Coded'}</button>{/each}</section>{/if}
     {#if editor.draft}<Elements document={editor.draft.document} selectedIds={editor.selection.elementIds} onSelect={ids=>editor.selection={...editor.selection,elementIds:ids}} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} />{/if}
   </aside>
@@ -124,10 +129,10 @@
   </section>
   <aside class="right">
     {#if editor.draft}<Properties document={editor.draft.document} elementId={editor.selection.elementIds[0]} fonts={editor.fonts} onDocumentChange={(doc,change)=>editor.change(doc,change)} onError={error} onImageFile={image} onFontFile={font} />
-      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} linkService={effectiveLinks} {registerSaveGuard} onPendingChange={pending=>fieldsPending=pending} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
-    {:else if editor.coded&&panels?.CodedPane}{@const Coded=panels.CodedPane}<Coded graphic={editor.coded.row} metadata={editor.coded.metadata} detail={editor.coded.detail} service={editor.service} preview={editor.preview?.sourceKind==='coded'?editor.preview as CodedPaneProps['preview']:undefined} selection={editor.selection} onSelectionChange={select} onCodedMetadataChange={metadata=>editor.changeCoded(metadata)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
+      {#if panels?.DataFieldsPane}{@const Fields=panels.DataFieldsPane}<Fields draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} linkService={effectiveLinks} {registerSaveGuard} onPendingChange={pending=>fieldsPending=pending} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change,'fields')} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
+    {:else if editor.coded&&panels?.CodedPane}{@const Coded=panels.CodedPane}<Coded graphic={editor.coded.row} metadata={editor.coded.metadata} detail={editor.coded.detail} service={editor.service} preview={editor.preview?.sourceKind==='coded'?editor.preview as CodedPaneProps['preview']:undefined} selection={editor.selection} registerSaveGuard={registerCodedGuard} onPendingChange={pending=>codedPending=pending} onSelectionChange={select} onCodedMetadataChange={metadata=>editor.changeCoded(metadata)} onPreviewCommand={cmd=>void editor.command(cmd)} />{/if}
   </aside>
-  {#if editor.draft&&panels?.TimelinePane}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} scrubPoint={editor.scrubPoint} onScrubPoint={point=>editor.setScrubPoint(point)} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change)} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}
+  {#if editor.draft&&panels?.TimelinePane}{@const Timeline=panels.TimelinePane}<section class="timeline"><Timeline draft={editor.draft} service={editor.service} data={editor.data} preview={editor.preview} selection={editor.selection} registerSaveGuard={registerTimelineGuard} onPendingChange={pending=>timelinePending=pending} scrubPoint={editor.scrubPoint} onScrubPoint={point=>editor.setScrubPoint(point)} onSelectionChange={select} onDocumentChange={(doc,change)=>editor.change(doc,change,'timeline')} onPreviewData={data=>editor.previewData(data)} onPreviewCommand={cmd=>void editor.command(cmd)} /></section>{/if}
   {#if panels?.ImportExportDialogs}{@const Dialogs=panels.ImportExportDialogs}<Dialogs service={editor.service} selection={editor.selection} onSelectionChange={select} {exportState} {exportContext} native={undefined} onSaveFirst={()=>void editor.save()} issues={editor.problem?.issues??[]} onLibraryChange={rows=>{editor.rows=rows;void editor.refresh();}} />{/if}
 </div>
 <style>

@@ -166,6 +166,9 @@ export interface CallOptions {
   onDispatched?: () => void;
   /** Safe reads / explicitly idempotent edits only: one held retry (default on). */
   retryHeld?: boolean;
+  /** Preserve the original stream for a bounded canonical editor decoder.
+   * Existing dispatch/status/generation policy still applies; errors parse a clone. */
+  rawResponse?: boolean;
 }
 
 export interface ApiResponse<T> {
@@ -299,6 +302,19 @@ async function parseBody(res: Response): Promise<unknown> {
   return text.length ? text : null;
 }
 
+/** Raw editor consumers bound their own stream. Bound the status-hook clone too,
+ * so inspecting an error cannot bypass the canonical decoder's 4 MiB ceiling. */
+async function rawProblem(res:Response,signal?:AbortSignal):Promise<unknown>{
+  const reader=res.body?.getReader();if(!reader)return null;
+  const cancel=()=>{void reader.cancel().catch(()=>{});};signal?.addEventListener('abort',cancel,{once:true});
+  const decoder=new TextDecoder('utf-8',{fatal:true});let bytes=0,text='';
+  try{
+    for(;;){signal?.throwIfAborted();const chunk=await reader.read();signal?.throwIfAborted();if(chunk.done)break;bytes+=chunk.value.byteLength;if(bytes>4_194_304)return null;text+=decoder.decode(chunk.value,{stream:true});}
+    return JSON.parse(text+decoder.decode());
+  }catch{return null;}
+  finally{signal?.removeEventListener('abort',cancel);cancel();reader.releaseLock();}
+}
+
 // Markers live only while a patch is pending. A newer completed patch removes its marker,
 // which still makes an older held patch stale (its marker no longer matches).
 const pendingDataPatches = new Map<string, symbol>();
@@ -361,14 +377,14 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   }
   // Editor binary contracts only; existing JSON/error/retry handling stays shared.
   const binary = key === 'editor:artifactDownload' || key === 'editor:captureDownload';
-  const parsed = binary && res.ok ? await res.blob() : await parseBody(res);
+  const parsed = opts.rawResponse ? res.ok ? res : await rawProblem(res.clone(),opts.signal) : binary && res.ok ? await res.blob() : await parseBody(res);
   ensureCurrent();
   if (res.ok) {
     const timed = parsed as { serverNow?: import('./types.ts').Ts } | null;
     if (timed?.serverNow) variables.sample(timed.serverNow);
     return {
       status: res.status,
-      body: parsed as T,
+      body: (opts.rawResponse ? res : parsed) as T,
       accepted: res.status === 202,
       etag: res.headers.get('etag'),
     };
@@ -387,6 +403,7 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   if (problem.kind === 'busy') {
     config.onBusy(problem);
   }
+  if (opts.rawResponse) return {status:res.status,body:res as T,accepted:false,etag:res.headers.get('etag')};
   throw problem;
 }
 

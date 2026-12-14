@@ -121,6 +121,34 @@ package is absent; parent integration should import those canonical types direct
 Mounted tests use an explicit test-only Fields probe; real W6 dialogs and live E/S1
 effects remain combined-branch acceptance work. Native remains undefined.
 
+## D10 canonical integrated composition
+
+Mount U2's real editorPanels entry by default. Import FieldsProps, TimelineProps,
+TransferProps and EditorPanels from that entry, and LinkImpactService from fields/links.
+U1 composition.ts is the sole RegisterSaveGuard definition that U2 imports. Delete
+the local model/link-impact parser/type copies; no structural stand-ins remain.
+
+Pass U1's configured Response transport to U2 createLinkImpactService. An opt-in
+rawResponse client mode returns the original stream without JSON reserialization;
+the same request headers/status hooks/generation checks apply. Error-hook parsing uses
+a bounded clone, preserving the original stream for U2's decoder. Ordinary calls and
+auth functions/policy are unchanged. D11 fixtures are explicitly source-derived, not
+claimed as captured live server replies; live E replay remains an integration gate.
+
+Register Fields, Timeline and Coded guards, and include each panel's pending state in
+the transfer dirty context. Registration order remains unchanged. Canonical nested
+panel guards may flush after tick: tag those writes by panel while its guard runs.
+Unrelated operator edits, undo/redo, identity changes or unregister cancel publication;
+late panel flushes cannot overwrite such edits. A later Timeline flush may not change
+the fields already inspected/approved by W6. Unscoped guards retain their original
+strict concurrent-change rejection. No frozen guard signature is changed.
+
+The integrated Timeline onScrubPoint drives the existing validated UI cursor without
+requiring a preview lease. Tests mount actual panels, exercise pending Fields+Timeline
+and Coded Save, real offline geometry, and W6 Cancel/Save anyway through canonical
+transport/wording with source-derived bodies. Native capability and live E/CEF proof
+are still separate gates. No U2-owned file is edited by U1.
+
 ## Alternatives considered
 
 Borrowing a program/standby preview, optimistic publication, unbounded JPEG queues or a separate
