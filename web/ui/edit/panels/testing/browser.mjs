@@ -22,6 +22,8 @@ try{
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
       const go=async state=>{await page.goto(new URL(`edit/panels/testing/review.html?state=${state}`,base).href);await page.getByTestId('u2-library').waitFor();await page.evaluate(()=>document.fonts.ready);};
       const shot=async state=>{await page.screenshot({path:path.join(out,`${name}-${state}.png`),fullPage:false});};
+      await go('offline');assert.equal(await page.getByTestId('u2-scrub').isEnabled(),true);assert.equal(await page.getByTestId('u2-play').isDisabled(),true);await page.getByTestId('u2-scrub').focus();await page.getByTestId('u2-scrub').press('ArrowRight');
+      const offline=await page.evaluate(()=>window.__u2Review.snapshot());assert.equal(offline.cursor.timeMs,1);assert.equal(offline.cursor.documentId,offline.document.id);assert.deepEqual(offline.commands,[]);assert.equal(offline.dirty,false);await shot('offline-cursor');
       await go('fields');await page.getByTestId('u2-field-default').fill('Guarded headline');await page.getByTestId('u2-duration').fill('750');await page.getByTestId('u2-key-value').fill('0.75');await page.getByTestId('review-save').click();
       await page.waitForFunction(()=>window.__u2Review.snapshot().saves===1);const saved=await page.evaluate(()=>window.__u2Review.snapshot());assert.equal(saved.document.fields[0].default,'Guarded headline');assert.equal(saved.document.segments[0].durationMs,750);assert.equal(saved.document.segments[0].tracks[0].keyframes[0].value,0.75);assert.equal(saved.dirty,false);await shot('ordered-save');
       await page.getByTestId('u2-library-new').click();await page.getByTestId('u2-library-dialog').waitFor();await shot('library-new');await page.getByTestId('u2-library-cancel').click();
