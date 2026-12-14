@@ -2493,11 +2493,14 @@ impl Actor {
                     &self.media_view(),
                 );
                 let keys = before
-                    .data.keys()
+                    .data
+                    .keys()
                     .chain(after.data.keys())
                     .filter(|k| !after.refuses(k))
-                    .filter(|k| before.data.get(*k) != after.data.get(*k)
-                        || before.image_urls.get(*k) != after.image_urls.get(*k))
+                    .filter(|k| {
+                        before.data.get(*k) != after.data.get(*k)
+                            || before.image_urls.get(*k) != after.image_urls.get(*k)
+                    })
                     .cloned()
                     .collect();
                 if old.links != new.links {
@@ -2557,23 +2560,28 @@ impl Actor {
             if self.channel_checks(&ch).is_err() {
                 continue;
             }
-            let candidates: Vec<String> = keys.iter().filter(|key| !effective.refuses(key)).cloned().collect();
+            let candidates: Vec<String> = keys
+                .iter()
+                .filter(|key| !effective.refuses(key))
+                .cloned()
+                .collect();
             let held = self.origin(&ch, &inst.instance_id);
-            let data: Map<String, Value> =
-                candidates.iter()
-                    .filter(|key| {
-                        // Never swap on air (ADR 0177 §3.3): an image key whose typed URL is the
-                        // one the instance went on with keeps the instance's held value.
-                        !effective.image_urls.get(*key).is_some_and(|url| {
-                            held.is_some_and(|o| o.images.get(*key) == Some(url))
-                        })
-                    })
-                    .filter_map(|key| {
-                        let value = effective.data.get(key).cloned().unwrap_or(Value::Null);
-                        (held.and_then(|o| o.data.get(key)).unwrap_or(&Value::Null) != &value)
-                            .then(|| (key.clone(), value))
-                    })
-                    .collect();
+            let data: Map<String, Value> = candidates
+                .iter()
+                .filter(|key| {
+                    // Never swap on air (ADR 0177 §3.3): an image key whose typed URL is the
+                    // one the instance went on with keeps the instance's held value.
+                    !effective
+                        .image_urls
+                        .get(*key)
+                        .is_some_and(|url| held.is_some_and(|o| o.images.get(*key) == Some(url)))
+                })
+                .filter_map(|key| {
+                    let value = effective.data.get(key).cloned().unwrap_or(Value::Null);
+                    (held.and_then(|o| o.data.get(key)).unwrap_or(&Value::Null) != &value)
+                        .then(|| (key.clone(), value))
+                })
+                .collect();
             if !data.is_empty() {
                 out.push(
                     self.update_on(&ch, inst.layer, Value::Object(data), false)

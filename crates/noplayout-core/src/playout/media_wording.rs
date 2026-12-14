@@ -1,12 +1,13 @@
 //! D-064 engine copy, verbatim from the approved D64 wording sheet.
+use super::wording::fill;
 use crate::media::ErrorCategory;
 use crate::playout::{MediaDelivery, OnAirHold};
-use super::wording::fill;
 
 pub const NOT_SAVED: &str = "{field} isn't saved for offline: if the renderer restarts, it loads the image from the web again.";
 pub const REFUSED: &str = "{field} won't show on air: {reason}";
 pub const REJECTED: &str = REFUSED;
-pub const LARGE_IMAGE: &str = "Large image ({w} × {h}). Images up to 2048 × 2048 use less memory on air.";
+pub const LARGE_IMAGE: &str =
+    "Large image ({w} × {h}). Images up to 2048 × 2048 use less memory on air.";
 pub const CHANGED_SINCE_SAVED: &str = "This image changed on the website since the show was saved.";
 pub const APPROVE_ON_PLAYOUT_COMPUTER: &str = "Images from devices on your local network can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.";
 pub const APPROVE_HOST_ON_PLAYOUT_COMPUTER: &str = "Images from {host} can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.";
@@ -24,7 +25,10 @@ pub const LAN_HOST_INVALID: &str = "Enter the device as host:port.";
 pub const LAN_HOSTS_TOO_MANY: &str = "Too many allowed local-network devices (the limit is 64).";
 
 pub fn display_host(host: &str) -> String {
-    host.strip_suffix(":80").or_else(||host.strip_suffix(":443")).unwrap_or(host).to_owned()
+    host.strip_suffix(":80")
+        .or_else(|| host.strip_suffix(":443"))
+        .unwrap_or(host)
+        .to_owned()
 }
 
 pub fn reason(category: ErrorCategory, host: Option<&str>) -> String {
@@ -32,11 +36,18 @@ pub fn reason(category: ErrorCategory, host: Option<&str>) -> String {
         ErrorCategory::Unreachable => "The website can't be reached.".into(),
         ErrorCategory::Timeout => "The website didn't answer in time.".into(),
         ErrorCategory::BlockedAddress => "noPlayout doesn't load images from this address.".into(),
-        ErrorCategory::LanNotApproved => fill("Images from {host} need your OK on this computer.",&[("host",&host.map(display_host).unwrap_or_default())]),
+        ErrorCategory::LanNotApproved => fill(
+            "Images from {host} need your OK on this computer.",
+            &[("host", &host.map(display_host).unwrap_or_default())],
+        ),
         ErrorCategory::NotAnImage => "This address gives a web page, not an image.".into(),
         ErrorCategory::TooLarge => "This image is too large.".into(),
-        ErrorCategory::UnsafeSvg => "This SVG contains scripts or links to other files, so noPlayout won't use it.".into(),
-        ErrorCategory::Tls => "The website's security certificate isn't valid, so noPlayout won't use it.".into(),
+        ErrorCategory::UnsafeSvg => {
+            "This SVG contains scripts or links to other files, so noPlayout won't use it.".into()
+        }
+        ErrorCategory::Tls => {
+            "The website's security certificate isn't valid, so noPlayout won't use it.".into()
+        }
         ErrorCategory::HttpStatus => "The website won't send this image.".into(),
     }
 }
@@ -46,49 +57,76 @@ pub fn on_air(hold: &OnAirHold) -> String {
         return "On air it keeps the image it went on with. The next TAKE shows no image.".into();
     }
     if hold.held == MediaDelivery::Web && hold.next == MediaDelivery::Copy {
-        return "On air it loaded the image from the web. The next TAKE uses the saved copy.".into();
+        return "On air it loaded the image from the web. The next TAKE uses the saved copy."
+            .into();
     }
-    if hold.held == MediaDelivery::Copy && hold.next == MediaDelivery::Copy
-        && let Some(time) = hold.held_fetched_at.and_then(local_time) {
-        return fill("On air it keeps the image from {time}. The next TAKE shows the new one.",&[("time",&time)]);
+    if hold.held == MediaDelivery::Copy
+        && hold.next == MediaDelivery::Copy
+        && let Some(time) = hold.held_fetched_at.and_then(local_time)
+    {
+        return fill(
+            "On air it keeps the image from {time}. The next TAKE shows the new one.",
+            &[("time", &time)],
+        );
     }
     "On air it keeps the image it went on with. The next TAKE shows the new one.".into()
 }
 
 /// Local wall-clock display only; failure uses the approved unknown-time form (D64-53).
 fn local_time(ms: i64) -> Option<String> {
-    let (year,month,day,hour,minute,second) = calendar(ms)?;
+    let (year, month, day, hour, minute, second) = calendar(ms)?;
     let today = calendar(crate::outputs::utc_ms() as i64)?;
-    if (year,month,day)==(today.0,today.1,today.2) {
+    if (year, month, day) == (today.0, today.1, today.2) {
         Some(format!("{hour:02}:{minute:02}:{second:02}"))
     } else {
-        let month = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].get(usize::try_from(month).ok()?)?;
+        let month = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ]
+        .get(usize::try_from(month).ok()?)?;
         Some(format!("{day} {month} {hour:02}:{minute:02}"))
     }
 }
 
 #[cfg(unix)]
-fn calendar(ms: i64) -> Option<(i32,i32,i32,i32,i32,i32)> {
-    let seconds: libc::time_t = (ms / 1000).try_into().ok()?;
+fn calendar(ms: i64) -> Option<(i32, i32, i32, i32, i32, i32)> {
+    let seconds: libc::time_t = ms / 1000;
     let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
     // SAFETY: both pointers refer to valid storage; localtime_r initializes tm on success.
-    if unsafe {libc::localtime_r(&seconds,tm.as_mut_ptr())}.is_null() {return None;}
+    if unsafe { libc::localtime_r(&seconds, tm.as_mut_ptr()) }.is_null() {
+        return None;
+    }
     // SAFETY: the non-null return above means localtime_r initialized the output.
-    let tm = unsafe {tm.assume_init()};
-    Some((tm.tm_year,tm.tm_mon,tm.tm_mday,tm.tm_hour,tm.tm_min,tm.tm_sec))
+    let tm = unsafe { tm.assume_init() };
+    Some((
+        tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+    ))
 }
 
 #[cfg(windows)]
-fn calendar(ms: i64) -> Option<(i32,i32,i32,i32,i32,i32)> {
+fn calendar(ms: i64) -> Option<(i32, i32, i32, i32, i32, i32)> {
     #[repr(C)]
-    struct Tm {sec:i32,min:i32,hour:i32,day:i32,month:i32,year:i32,wday:i32,yday:i32,isdst:i32}
-    #[link(name="ucrt")]
-    unsafe extern "C" { fn _localtime64_s(out:*mut Tm,seconds:*const i64)->i32; }
+    struct Tm {
+        sec: i32,
+        min: i32,
+        hour: i32,
+        day: i32,
+        month: i32,
+        year: i32,
+        wday: i32,
+        yday: i32,
+        isdst: i32,
+    }
+    #[link(name = "ucrt")]
+    unsafe extern "C" {
+        fn _localtime64_s(out: *mut Tm, seconds: *const i64) -> i32;
+    }
     let seconds = ms / 1000;
     let mut tm = std::mem::MaybeUninit::<Tm>::uninit();
     // SAFETY: the UCRT's struct tm is nine C ints; pointers reference valid storage.
-    if unsafe {_localtime64_s(tm.as_mut_ptr(),&seconds)} != 0 {return None;}
+    if unsafe { _localtime64_s(tm.as_mut_ptr(), &seconds) } != 0 {
+        return None;
+    }
     // SAFETY: the successful call initialized the complete struct.
-    let tm = unsafe {tm.assume_init()};
-    Some((tm.year,tm.month,tm.day,tm.hour,tm.min,tm.sec))
+    let tm = unsafe { tm.assume_init() };
+    Some((tm.year, tm.month, tm.day, tm.hour, tm.min, tm.sec))
 }

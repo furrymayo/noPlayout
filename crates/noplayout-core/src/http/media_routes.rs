@@ -116,14 +116,22 @@ fn lan_key_of(input: &str) -> Option<String> {
 /// The §5.3 gate: only the launch token from loopback (the app on this computer). A remote
 /// scope or access-token client, and a request with no credential at all (an ungated router),
 /// get 403 with a plain message.
-fn launch_only(credential: Option<&super::super::SocketCredential>, host: Option<&str>) -> ApiResult<()> {
+fn launch_only(
+    credential: Option<&super::super::SocketCredential>,
+    host: Option<&str>,
+) -> ApiResult<()> {
     if matches!(credential, Some(super::super::SocketCredential::Launch(_))) {
         Ok(())
     } else {
         Err(ApiProblem::new(
             StatusCode::FORBIDDEN,
-            host.map(|host|playout_wording::fill(playout_wording::media::APPROVE_HOST_ON_PLAYOUT_COMPUTER,&[("host",&playout_wording::media::display_host(host))]))
-                .unwrap_or_else(||playout_wording::media::APPROVE_ON_PLAYOUT_COMPUTER.to_owned()),
+            host.map(|host| {
+                playout_wording::fill(
+                    playout_wording::media::APPROVE_HOST_ON_PLAYOUT_COMPUTER,
+                    &[("host", &playout_wording::media::display_host(host))],
+                )
+            })
+            .unwrap_or_else(|| playout_wording::media::APPROVE_ON_PLAYOUT_COMPUTER.to_owned()),
         ))
     }
 }
@@ -183,9 +191,12 @@ pub(super) async fn lan_hosts_approve(
     b: Result<Bytes, BytesRejection>,
 ) -> ApiResult<Json<LanImageHosts>> {
     // Presentation only: best-effort lookup preserves the gate and its 403 precedence.
-    let host = b.as_ref().ok().and_then(|bytes|serde_json::from_slice::<LanHostBody>(bytes).ok())
-        .and_then(|request|lan_key_of(&request.host));
-    launch_only(credential.as_deref(),host.as_deref())?;
+    let host = b
+        .as_ref()
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<LanHostBody>(bytes).ok())
+        .and_then(|request| lan_key_of(&request.host));
+    launch_only(credential.as_deref(), host.as_deref())?;
     let request: LanHostBody = parse(&body(b)?)?;
     let key = lan_key_of(&request.host)
         .ok_or_else(|| ApiProblem::invalid(playout_wording::media::LAN_HOST_INVALID))?;
@@ -214,9 +225,8 @@ pub(super) async fn lan_hosts_remove(
     Path(host): Path<String>,
 ) -> ApiResult<Json<LanImageHosts>> {
     let key = lan_key_of(&host);
-    launch_only(credential.as_deref(),key.as_deref())?;
-    let key = key
-        .ok_or_else(|| ApiProblem::invalid(playout_wording::media::LAN_HOST_INVALID))?;
+    launch_only(credential.as_deref(), key.as_deref())?;
+    let key = key.ok_or_else(|| ApiProblem::invalid(playout_wording::media::LAN_HOST_INVALID))?;
     write_lan_hosts(&s, |hosts| {
         let before = hosts.len();
         hosts.retain(|h| !h.eq_ignore_ascii_case(&key));
