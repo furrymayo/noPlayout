@@ -487,6 +487,49 @@ fn fake_child_process() {
                     open.store(false, std::sync::atomic::Ordering::Relaxed);
                 }
             }
+            // The editor role (ADR 0156 §9–§10; `editor::preview::tests`): the browser opens on
+            // the lease's page, its paints flow on the tree's own monitor socket with this
+            // launch's token, and the cap is recorded. No channel, no page server here.
+            Down::OpenEditor(cfg) => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"openEditor":{
+                        "url":cfg.url,"width":cfg.width,"height":cfg.height,
+                        "pageInc":cfg.page_inc,"pageToken":cfg.page_token,"capFps":cfg.cap_fps,
+                        "monitor":[cfg.monitor.width,cfg.monitor.height,cfg.monitor.quality,cfg.monitor.every_n],
+                    },"order":order}),
+                );
+                let open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                if let Ok(name) = std::env::var(proto::ENV_MONITOR_NAME) {
+                    fake_preview_monitor(
+                        name,
+                        std::env::var(proto::ENV_IPC_TOKEN).unwrap(),
+                        open.clone(),
+                    );
+                }
+                preview_open = Some(open);
+                proto::write_frame(
+                    &mut stream,
+                    &Up::Event(Event::EditorLoaded { http_status: 200 }),
+                )
+                .unwrap();
+            }
+            Down::EditorCap { fps } => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"editorCap":fps,"order":order}),
+                );
+            }
+            Down::CloseEditor => {
+                record(
+                    &mut log,
+                    serde_json::json!({"pid":pid,"role":role,"closeEditor":true,"order":order}),
+                );
+                if let Some(open) = preview_open.take() {
+                    open.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+                proto::write_frame(&mut stream, &Up::Event(Event::EditorClosed)).unwrap();
+            }
             Down::Shutdown => break,
             _ => {}
         }

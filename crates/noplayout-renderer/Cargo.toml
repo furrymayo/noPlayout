@@ -20,6 +20,10 @@ noplayout-frames.workspace = true
 noplayout-pixels.workspace = true
 interprocess.workspace = true
 cef.workspace = true
+# Editor role (ADR 0145 §9): lossless capture of one paint as PNG, hashed for the engine.
+# Workspace-pinned, licence-vetted crates already in the tree (`cargo xtask licences`).
+png.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

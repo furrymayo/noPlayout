@@ -2849,6 +2849,8 @@ dependencies = [
  "noplayout-frames",
  "noplayout-pixels",
  "noplayout-proto",
+ "png",
+ "sha2 0.11.3",
 ]
 
 [[package]]

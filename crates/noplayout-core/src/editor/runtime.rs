@@ -86,8 +86,8 @@ impl RuntimeArtifact {
              const v_noplayout_document = JSON.parse({literal});\n\
              const v_noplayout_document_hash = \"{document_hash}\";\n\
              export default class extends HTMLElement {{\n\
-             \x20 #runtime = createDesignedRuntime(v_noplayout_document, {{ mount: this, documentHash: v_noplayout_document_hash }});\n\
-             \x20 load(input) {{ return this.#runtime.load(input); }}\n\
+             \x20 #runtime;\n\
+             \x20 load(input) {{ this.#runtime ??= createDesignedRuntime(v_noplayout_document, {{ mount: this, documentHash: v_noplayout_document_hash }}); return this.#runtime.load(input); }}\n\
              \x20 playAction(input) {{ return this.#runtime.playAction(input); }}\n\
              \x20 stopAction(input) {{ return this.#runtime.stopAction(input); }}\n\
              \x20 updateAction(input) {{ return this.#runtime.updateAction(input); }}\n\
