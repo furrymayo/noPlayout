@@ -848,7 +848,19 @@ pub fn ci(p: &Paths, port: u16, want: &dyn Fn(&str) -> bool) -> Vec<Case> {
     all.into_iter()
         .enumerate()
         .filter(|(_, (n, _))| want(n))
-        .map(|(i, (_, run))| run(port + i as u16))
+        .map(|(i, (_, run))| {
+            // ADR 0180: the case's own wall-clock window (UTC ms); the harness's report row
+            // takes it, so CI can read this case's renderer stats out of the engine logs.
+            let t0 = noplayout_core::outputs::utc_ms();
+            let mut c = run(port + i as u16);
+            if let Some(info) = c.info.as_object_mut() {
+                info.insert(
+                    "windowUtcMs".into(),
+                    json!([t0, noplayout_core::outputs::utc_ms()]),
+                );
+            }
+            c
+        })
         .collect()
 }
 
