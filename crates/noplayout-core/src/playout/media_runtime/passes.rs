@@ -3,15 +3,20 @@ use super::*;
 
 impl Actor {
     pub(super) fn media_begin_pass(&mut self, trigger: MediaTrigger, targets: BTreeSet<String>) {
-        let initial = self
+        let initial: BTreeMap<String, String> = self
             .show
             .document()
             .media_pins
             .iter()
             .map(|(url, pin)| (url.clone(), pin.sha256.clone()))
             .collect();
+        let mut checks = targets.clone();
+        if trigger == MediaTrigger::ShowOpen {
+            checks.extend(initial.keys().cloned());
+        }
         self.media.pass = Some(Pass {
             trigger,
+            checks,
             targets,
             pending: BTreeSet::new(),
             initial,
@@ -22,7 +27,7 @@ impl Actor {
 
     pub(super) fn media_pass_queued(&mut self, url: &str) {
         if let Some(pass) = &mut self.media.pass
-            && pass.targets.contains(url)
+            && pass.checks.contains(url)
         {
             pass.pending.insert(url.to_owned());
         }
@@ -39,11 +44,14 @@ impl Actor {
             if !verified {
                 pass.pending.remove(url);
             }
-            if failed && pin.is_some() {
-                pass.failed_kept.insert(url.to_owned());
-            }
-            if pin.is_some_and(|p| pass.initial.get(url).is_some_and(|sha| sha != &p.sha256)) {
-                pass.changed.insert(url.to_owned());
+            // Retained unused pins delay completion, but are not rundown image counts.
+            if pass.targets.contains(url) {
+                if failed && pin.is_some() {
+                    pass.failed_kept.insert(url.to_owned());
+                }
+                if pin.is_some_and(|p| pass.initial.get(url).is_some_and(|sha| sha != &p.sha256)) {
+                    pass.changed.insert(url.to_owned());
+                }
             }
         }
     }

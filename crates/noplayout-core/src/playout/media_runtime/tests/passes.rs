@@ -78,6 +78,52 @@ fn stored(side: u32) -> FetchResult {
 }
 
 #[tokio::test]
+async fn show_open_summary_waits_for_unused_checks_without_counting_their_outcomes() {
+    for result in [stored(16), failed()] {
+        let mut actor = actor_with_items(1);
+        let unused = "https://img.test/unused.png";
+        actor.media_done(unused.into(), FetchKind::Pin, stored(8));
+        let mut rx = actor.events.subscribe();
+        actor.media_open_pass();
+        actor.media_done("https://img.test/0.png".into(), FetchKind::Pin, stored(8));
+        assert!(actor.media.in_flight.contains_key(unused));
+        assert!(
+            summaries(&mut rx).is_empty(),
+            "every check queued at open must finish before the summary"
+        );
+        actor.media_done(unused.into(), FetchKind::VerifyThenFetch, result);
+        assert_eq!(
+            summaries(&mut rx),
+            vec![
+                json!({"trigger":"showOpen","total":1,"saved":1,"notSaved":0,"blanked":0,"changed":0,"failedKeptCopy":0})
+            ]
+        );
+        actor.media.reset();
+    }
+}
+
+#[tokio::test]
+async fn check_all_summary_does_not_inherit_unused_open_checks() {
+    let mut actor = actor_with_items(1);
+    let unused = "https://img.test/unused.png";
+    actor.media_done(unused.into(), FetchKind::Pin, stored(8));
+    let mut rx = actor.events.subscribe();
+    actor.media_open_pass();
+    actor.media_refresh(None).unwrap();
+    actor.media_done("https://img.test/0.png".into(), FetchKind::Pin, stored(8));
+    assert!(actor.media.in_flight.contains_key(unused));
+    assert_eq!(
+        summaries(&mut rx),
+        vec![
+            json!({"trigger":"checkAll","total":1,"saved":1,"notSaved":0,"blanked":0,"changed":0,"failedKeptCopy":0})
+        ]
+    );
+    actor.media_done(unused.into(), FetchKind::VerifyThenFetch, stored(16));
+    assert!(summaries(&mut rx).is_empty());
+    actor.media.reset();
+}
+
+#[tokio::test]
 async fn check_all_summary_counts_changed_failed_kept_and_blanked() {
     let mut actor = actor_with_items(3);
     for i in 0..2 {

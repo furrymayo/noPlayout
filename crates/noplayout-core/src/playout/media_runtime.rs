@@ -201,6 +201,8 @@ pub struct MediaFieldUse {
 
 struct Pass {
     trigger: MediaTrigger,
+    /// Queued checks can also include retained pins no current field uses.
+    checks: BTreeSet<String>,
     targets: BTreeSet<String>,
     pending: BTreeSet<String>,
     initial: BTreeMap<String, String>,
