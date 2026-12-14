@@ -603,7 +603,13 @@ async fn refused_links_are_blanked_with_a_red_warning_and_never_fetched() {
     let warning = health.instances[0].warning.clone().unwrap();
     assert_eq!(
         warning,
-        wording::fill(wording::media::REFUSED, &[("field", "Team logo"), ("reason", "noPlayout doesn't load images from this address.")])
+        wording::fill(
+            wording::media::REFUSED,
+            &[
+                ("field", "Team logo"),
+                ("reason", "noPlayout doesn't load images from this address.")
+            ]
+        )
     );
     assert!(!warning.contains("127.0.0.1"));
     // A localhost name and a link-local literal are refused the same way; `data:` and
@@ -842,7 +848,7 @@ async fn show_open_verifies_pins_revalidates_quietly_and_reports_completed_summa
     std::mem::forget(rig);
     // Hold the 304 until the independent startup onAir journal save has completed. The
     // summary now arrives promptly instead of the old preflight subscription timing out.
-    let release = server.held_image("/logo.png",png(32,32));
+    let release = server.held_image("/logo.png", png(32, 32));
     server.route("/logo.png", |headers| {
         if headers.get("if-none-match").is_some() {
             axum::response::Response::builder()
@@ -872,10 +878,16 @@ async fn show_open_verifies_pins_revalidates_quietly_and_reports_completed_summa
     .await;
     let mut stream = rig.handle.subscribe();
     for _ in 0..500 {
-        if rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved { break; }
+        if rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved {
+            break;
+        }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(rig.handle.snapshot().await.unwrap().autosave.state,AutosaveState::Saved,"startup journal baseline");
+    assert_eq!(
+        rig.handle.snapshot().await.unwrap().autosave.state,
+        AutosaveState::Saved,
+        "startup journal baseline"
+    );
     release.release();
     let summary = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -894,7 +906,10 @@ async fn show_open_verifies_pins_revalidates_quietly_and_reports_completed_summa
     // The completed pass reports the same counts to Media subscribers and the Health ring.
     let line = "Web images checked at show open: 1 saved, 1 not saved";
     if let Ok(summary) = summary {
-        assert_eq!(summary, json!({"trigger":"showOpen", "saved": 1, "total": 2, "notSaved":1,"blanked":0,"changed":0,"failedKeptCopy":0}));
+        assert_eq!(
+            summary,
+            json!({"trigger":"showOpen", "saved": 1, "total": 2, "notSaved":1,"blanked":0,"changed":0,"failedKeptCopy":0})
+        );
     }
     assert!(
         rig.health.snapshot().events.iter().any(|e| e.text == line),
@@ -1048,10 +1063,24 @@ async fn rejected_bytes_blank_without_a_copy_and_keep_the_copy_with_one() {
     }
     let health = m.rig.health.snapshot().playout.unwrap();
     let not_saved = wording::fill(wording::media::NOT_SAVED, &[("field", "Team logo")]);
-    let warnings: Vec<String> = health.instances.iter().filter_map(|i| i.warning.clone()).collect();
+    let warnings: Vec<String> = health
+        .instances
+        .iter()
+        .filter_map(|i| i.warning.clone())
+        .collect();
     for category in [NotAnImage, TooLarge, UnsafeSvg] {
-        let expected = wording::fill(wording::media::REJECTED, &[("field","Team logo"),("reason",&wording::media::reason(category,None))]);
-        assert_eq!(warnings.iter().filter(|w|**w == expected).count(),1,"{warnings:?}");
+        let expected = wording::fill(
+            wording::media::REJECTED,
+            &[
+                ("field", "Team logo"),
+                ("reason", &wording::media::reason(category, None)),
+            ],
+        );
+        assert_eq!(
+            warnings.iter().filter(|w| **w == expected).count(),
+            1,
+            "{warnings:?}"
+        );
     }
     assert_eq!(
         warnings.iter().filter(|w| **w == not_saved).count(),

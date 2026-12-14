@@ -97,7 +97,9 @@ export const starting = {
       "state": "saved"
     },
     "instances": [],
+    "mediaBlanked": 0,
     "mediaNotSaved": 0,
+    "mediaTotal": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -243,7 +245,9 @@ export const listening = {
       "state": "saved"
     },
     "instances": [],
+    "mediaBlanked": 0,
     "mediaNotSaved": 0,
+    "mediaTotal": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -391,7 +395,9 @@ export const failed = {
       "state": "saved"
     },
     "instances": [],
+    "mediaBlanked": 0,
     "mediaNotSaved": 0,
+    "mediaTotal": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -1876,10 +1882,18 @@ export const mediaList = {
       "changedAtOpen": false,
       "checkedAt": null,
       "copy": null,
+      "fields": [
+        {
+          "item": "00000000-0000-7000-8000-000000000011",
+          "key": "logo",
+          "onAir": null
+        }
+      ],
       "items": [
         "00000000-0000-7000-8000-000000000011"
       ],
       "large": false,
+      "pinLimit": false,
       "previous": null,
       "state": "refused",
       "url": "http://localhost/logo.png"
@@ -1908,12 +1922,12 @@ export const mediaUsePrevious409 = {
 
 export const lanHosts403 = {
   "status": 403,
-  "title": "Allow this local-network device on the playout computer.",
+  "title": "Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 
 export const lanHostRemove403 = {
   "status": 403,
-  "title": "Allow this local-network device on the playout computer.",
+  "title": "Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;

@@ -665,6 +665,10 @@
           "mediaType": {
             "$ref": "#/components/schemas/MediaType"
           },
+          "src": {
+            "description": "Root-relative engine URL; never the web address.",
+            "type": "string"
+          },
           "width": {
             "format": "int32",
             "minimum": 0,
@@ -672,6 +676,7 @@
           }
         },
         "required": [
+          "src",
           "mediaType",
           "bytes",
           "width",
@@ -679,6 +684,14 @@
           "fetchedAt"
         ],
         "type": "object"
+      },
+      "MediaDelivery": {
+        "enum": [
+          "copy",
+          "web",
+          "none"
+        ],
+        "type": "string"
       },
       "MediaEntry": {
         "description": "One web image of the open show (§8). Every optional field is present (`null` when absent)\nso the UI composes reason × consequence from a stable shape; nothing here is a resolved\naddress or a response body (§4.7).",
@@ -728,6 +741,12 @@
               }
             ]
           },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/MediaFieldUse"
+            },
+            "type": "array"
+          },
           "items": {
             "description": "Items whose image fields use the link.",
             "items": {
@@ -738,6 +757,10 @@
           },
           "large": {
             "description": "The copy is above 2048 × 2048 (§4.5).",
+            "type": "boolean"
+          },
+          "pinLimit": {
+            "description": "Refused at the per-show saved-copy cap; explicit refresh/open permits a retry.",
             "type": "boolean"
           },
           "previous": {
@@ -769,7 +792,36 @@
           "blanked",
           "changedAtOpen",
           "large",
-          "items"
+          "items",
+          "pinLimit",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "MediaFieldUse": {
+        "properties": {
+          "item": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "onAir": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OnAirHold"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "key",
+          "onAir"
         ],
         "type": "object"
       },
@@ -993,6 +1045,29 @@
           "stepCount",
           "atEnd",
           "journalLen"
+        ],
+        "type": "object"
+      },
+      "OnAirHold": {
+        "properties": {
+          "held": {
+            "$ref": "#/components/schemas/MediaDelivery"
+          },
+          "heldFetchedAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "next": {
+            "$ref": "#/components/schemas/MediaDelivery"
+          }
+        },
+        "required": [
+          "held",
+          "heldFetchedAt",
+          "next"
         ],
         "type": "object"
       },

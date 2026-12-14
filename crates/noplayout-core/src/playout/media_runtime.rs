@@ -168,11 +168,18 @@ pub struct MediaSummary {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum MediaTrigger { ShowOpen, CheckAll }
+pub enum MediaTrigger {
+    ShowOpen,
+    CheckAll,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum MediaDelivery { Copy, Web, None }
+pub enum MediaDelivery {
+    Copy,
+    Web,
+    None,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -194,6 +201,8 @@ pub struct MediaFieldUse {
 
 struct Pass {
     trigger: MediaTrigger,
+    /// Queued checks can also include retained pins no current field uses.
+    checks: BTreeSet<String>,
     targets: BTreeSet<String>,
     pending: BTreeSet<String>,
     initial: BTreeMap<String, String>,
@@ -264,8 +273,14 @@ impl Runtime {
             pending: BTreeMap::new(),
             queue: VecDeque::new(),
             in_flight: BTreeMap::new(),
-            definitions: BTreeMap::new(), uses: BTreeMap::new(), pin_limit: BTreeSet::new(),
-            total: 0, not_saved: 0, blanked: 0, pass: None, refused_reported: BTreeSet::new(),
+            definitions: BTreeMap::new(),
+            uses: BTreeMap::new(),
+            pin_limit: BTreeSet::new(),
+            total: 0,
+            not_saved: 0,
+            blanked: 0,
+            pass: None,
+            refused_reported: BTreeSet::new(),
             #[cfg(test)]
             scans: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -302,10 +317,12 @@ impl Runtime {
     }
 
     fn can_schedule(&self, pins: &BTreeMap<String, MediaPin>, url: &str) -> bool {
-        !pins.contains_key(url) && !self.in_flight.contains_key(url)
-            && !self.queue.iter().any(|(queued,_)|queued == url)
-            && !self.failed.contains_key(url) && !self.pin_limit.contains(url)
-            && !refused_by_literal(url,&self.lan_hosts)
+        !pins.contains_key(url)
+            && !self.in_flight.contains_key(url)
+            && !self.queue.iter().any(|(queued, _)| queued == url)
+            && !self.failed.contains_key(url)
+            && !self.pin_limit.contains(url)
+            && !refused_by_literal(url, &self.lan_hosts)
     }
 
     /// The latest attempt that counts for a link: the literal refusal first (it needs no
@@ -378,7 +395,9 @@ pub(super) struct View<'a> {
 
 impl MediaView for View<'_> {
     fn failure_reason(&self, url_key: &str) -> Option<String> {
-        self.runtime.attempt(url_key).map(|a| wording::media::reason(a.category,a.approval_host.as_deref()))
+        self.runtime
+            .attempt(url_key)
+            .map(|a| wording::media::reason(a.category, a.approval_host.as_deref()))
     }
     fn resolve(&self, url_key: &str) -> MediaResolution {
         if let Some(pin) = self.runtime.saved_copy(self.pins, url_key) {
@@ -418,10 +437,14 @@ impl Actor {
     /// every http(s) string value, so a pin is never dropped for a graphic that is merely
     /// missing.
     pub(super) fn linked_images(&self) -> BTreeMap<String, Vec<Uuid>> {
-        self.media.uses.iter().map(|(url, fields)| {
-            let ids: BTreeSet<_> = fields.iter().map(|(id,_)|*id).collect();
-            (url.clone(), ids.into_iter().collect())
-        }).collect()
+        self.media
+            .uses
+            .iter()
+            .map(|(url, fields)| {
+                let ids: BTreeSet<_> = fields.iter().map(|(id, _)| *id).collect();
+                (url.clone(), ids.into_iter().collect())
+            })
+            .collect()
     }
 
     fn media_state(&self, url: &str, saved: bool) -> MediaState {
@@ -547,8 +570,7 @@ impl Actor {
         let pins = &self.show.document().media_pins;
         for (id, key, url) in touched {
             match url {
-                Some(url) if self.media.can_schedule(pins, &url) =>
-                {
+                Some(url) if self.media.can_schedule(pins, &url) => {
                     // A newer value for the same field replaces (cancels) the older one.
                     self.media
                         .pending
@@ -590,7 +612,11 @@ impl Actor {
                     .remove(&key.1)
                 })
                 .is_some_and(|u| u == url);
-            if current && self.media.can_schedule(&self.show.document().media_pins, &url) {
+            if current
+                && self
+                    .media
+                    .can_schedule(&self.show.document().media_pins, &url)
+            {
                 self.media_enqueue(url, FetchKind::Pin);
             }
         }
@@ -708,32 +734,58 @@ impl Actor {
     /// fetched again. A removed host is refused again on its next fetch; its saved copies stay
     /// in use and nothing on air changes (the view reads the copy first).
     pub(super) fn set_lan_hosts(&mut self, hosts: Vec<String>) {
-        if self.media.lan_hosts == hosts { return; }
+        if self.media.lan_hosts == hosts {
+            return;
+        }
         let old = std::mem::replace(&mut self.media.lan_hosts, hosts);
         self.media_rebuild_links();
-        let mut unblocked: BTreeSet<String> = self.media.failed.iter().filter(|(url,a)| {
-            a.category == ErrorCategory::LanNotApproved
-                && a.approval_host.as_deref().is_none_or(|key|address::approved(&self.media.lan_hosts,key))
-                && !refused_by_literal(url,&self.media.lan_hosts)
-        }).map(|(url,_)|url.clone()).collect();
+        let mut unblocked: BTreeSet<String> = self
+            .media
+            .failed
+            .iter()
+            .filter(|(url, a)| {
+                a.category == ErrorCategory::LanNotApproved
+                    && a.approval_host
+                        .as_deref()
+                        .is_none_or(|key| address::approved(&self.media.lan_hosts, key))
+                    && !refused_by_literal(url, &self.media.lan_hosts)
+            })
+            .map(|(url, _)| url.clone())
+            .collect();
         for url in self.media.uses.keys() {
             if !self.show.document().media_pins.contains_key(url)
-                && refused_by_literal(url,&old) && !refused_by_literal(url,&self.media.lan_hosts) {
+                && refused_by_literal(url, &old)
+                && !refused_by_literal(url, &self.media.lan_hosts)
+            {
                 unblocked.insert(url.clone());
             }
         }
         for url in unblocked {
             self.media.failed.remove(&url);
-            if self.media.uses.contains_key(&url) { self.media_enqueue(url,FetchKind::Pin); }
+            if self.media.uses.contains_key(&url) {
+                self.media_enqueue(url, FetchKind::Pin);
+            }
         }
         for host in &self.media.lan_hosts {
-            if !address::approved(&old,host) {
-                self.health.event(crate::health::EventTone::Ok, wording::fill(wording::media::APPROVAL_ADDED,&[("host",&wording::media::display_host(host))]));
+            if !address::approved(&old, host) {
+                self.health.event(
+                    crate::health::EventTone::Ok,
+                    wording::fill(
+                        wording::media::APPROVAL_ADDED,
+                        &[("host", &wording::media::display_host(host))],
+                    ),
+                );
             }
         }
         for host in &old {
-            if !address::approved(&self.media.lan_hosts,host) {
-                self.health.event(crate::health::EventTone::Ok, wording::fill(wording::media::APPROVAL_REMOVED,&[("host",&wording::media::display_host(host))]));
+            if !address::approved(&self.media.lan_hosts, host) {
+                self.health.event(
+                    crate::health::EventTone::Ok,
+                    wording::fill(
+                        wording::media::APPROVAL_REMOVED,
+                        &[("host", &wording::media::display_host(host))],
+                    ),
+                );
             }
         }
         self.media_recount();
@@ -837,29 +889,30 @@ impl Actor {
                         let _ = self.store_pin(url.clone(), pin);
                     }
                 } else {
-                let pin = MediaPin {
-                    sha256,
-                    media_type,
-                    bytes,
-                    width,
-                    height,
-                    fetched_at: now,
-                    etag,
-                    last_modified,
-                    previous: old.as_ref().map(MediaPin::as_previous),
-                };
-                if changed && matches!(kind, FetchKind::VerifyThenFetch | FetchKind::Revalidate) {
-                    // §6.2 a/c: the show-open pass found a different image behind the link.
-                    self.media.changed_at_open.insert(url.clone());
-                }
-                if width > LARGE_SIDE || height > LARGE_SIDE {
-                    tracing::info!(url = %loggable(&url), width, height, "large web image saved");
-                }
-                if let Err(e) = self.store_pin(url.clone(), pin) {
-                    // Past the 512 cap (§2.4): the link stays "not saved".
-                    tracing::warn!(url = %loggable(&url), "copy not pinned: {}", e.message);
-                    self.media.pin_limit.insert(url.clone());
-                }
+                    let pin = MediaPin {
+                        sha256,
+                        media_type,
+                        bytes,
+                        width,
+                        height,
+                        fetched_at: now,
+                        etag,
+                        last_modified,
+                        previous: old.as_ref().map(MediaPin::as_previous),
+                    };
+                    if changed && matches!(kind, FetchKind::VerifyThenFetch | FetchKind::Revalidate)
+                    {
+                        // §6.2 a/c: the show-open pass found a different image behind the link.
+                        self.media.changed_at_open.insert(url.clone());
+                    }
+                    if width > LARGE_SIDE || height > LARGE_SIDE {
+                        tracing::info!(url = %loggable(&url), width, height, "large web image saved");
+                    }
+                    if let Err(e) = self.store_pin(url.clone(), pin) {
+                        // Past the 512 cap (§2.4): the link stays "not saved".
+                        tracing::warn!(url = %loggable(&url), "copy not pinned: {}", e.message);
+                        self.media.pin_limit.insert(url.clone());
+                    }
                 }
                 self.emit_media(&url);
             }
