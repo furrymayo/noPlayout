@@ -308,4 +308,50 @@ mod tests {
         );
         assert!(check_edit(&show, &Edit::RenameShow { name: "x".into() }).is_ok());
     }
+
+    /// t_1f6d104b: the actor's `edit` for `Add` runs `check_edit`, then `Rundown::apply`, then
+    /// bookkeeping that cannot refuse. A single `MAX_ITEMS` batch from an empty show passes
+    /// both and one more item is refused, here without the playout handle's 10 s deadline
+    /// (`playout::tests::review2` reaches the cap through the actor with a smaller batch).
+    #[test]
+    fn a_full_cap_batch_from_empty_passes_every_add_check() {
+        use crate::show::{AssignmentRule, ItemDraft, Position, Rundown};
+        let add = |from: usize, n: usize| Edit::Add {
+            items: (from..from + n)
+                .map(|i| {
+                    let template = item(1);
+                    ItemDraft {
+                        name: format!("I{i}"),
+                        graphic: template.graphic,
+                        data: template.data,
+                        target: template.target,
+                        live_update: true,
+                        mappings: vec![],
+                        pinned_actions: vec![],
+                    }
+                })
+                .collect(),
+            position: Position::end(None),
+            rule: AssignmentRule::HighestPlusOne,
+        };
+        let mut model = Rundown::new(Show::new("Demo")).unwrap();
+        assert_eq!(
+            check_edit(model.document(), &add(0, MAX_ITEMS + 1)),
+            Err(LimitError::TooManyItems)
+        );
+        let full = add(0, MAX_ITEMS);
+        assert_eq!(check_edit(model.document(), &full), Ok(()));
+        model.apply(full).unwrap();
+        let doc = model.document();
+        assert_eq!(doc.items.len(), MAX_ITEMS);
+        assert_eq!(
+            (doc.items[0].take_id, doc.items[MAX_ITEMS - 1].take_id),
+            (1, MAX_ITEMS as u16)
+        );
+        assert_eq!(check(doc), Ok(()), "the engine would reopen it");
+        assert_eq!(
+            check_edit(doc, &add(MAX_ITEMS, 1)),
+            Err(LimitError::TooManyItems)
+        );
+    }
 }

@@ -462,6 +462,47 @@ pub fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
+/// A valid stored item with Take ID `n`, named `I{n-1}` (what `Edit::Add` of `I0, I1, …` to an
+/// empty show assigns), for show files written before the engine starts.
+pub fn stored_item(n: u16) -> Arc<crate::show::RundownItem> {
+    let d = Rig::draft(&format!("I{}", n - 1), &hash('a'), "1", 1, json!({}));
+    Arc::new(crate::show::RundownItem {
+        id: Uuid::now_v7(),
+        take_id: n,
+        name: d.name,
+        group_id: None,
+        graphic: d.graphic,
+        data: d.data,
+        target: d.target,
+        live_update: true,
+        mappings: vec![],
+        pinned_actions: vec![],
+        links: Default::default(),
+        hidden_actions: vec![],
+    })
+}
+
+/// Write `show` into `dir`'s shows folder and name it the last show, so the next start opens
+/// it. Big fixtures built this way are read at start, outside any `HANDLE_TIMEOUT` deadline.
+pub fn seed_last_show(dir: &std::path::Path, show: &crate::show::Show) {
+    let shows = dir.join("shows");
+    std::fs::create_dir_all(&shows).unwrap();
+    std::fs::write(
+        shows.join(format!("{}{SHOW_SUFFIX}", show.id)),
+        crate::playout::files::ShowFiles::encode(show),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(APP_STATE_FILE),
+        serde_json::to_vec(&AppState {
+            schema_version: 1,
+            last_show_id: Some(show.id),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+}
+
 impl Rig {
     pub async fn start(opts: RigOptions) -> Self {
         let dir = opts.dir.unwrap_or_else(|| temp_dir("rig"));

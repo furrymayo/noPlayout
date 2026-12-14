@@ -119,47 +119,68 @@ async fn retargeting_a_cued_item_to_another_channel_drops_the_old_preload() {
 }
 
 /// P4 / finding 2: edits are capped at the edit boundary; a flushed show always reopens.
+///
+/// The show starts `CAP_BATCH` items short of `MAX_ITEMS`, written to disk before the engine
+/// starts (read at start, outside the handle's deadline), so the batch that reaches the cap is
+/// `CAP_BATCH` items, not 5,000. One 5,000-item batch from empty kept a debug actor busy for
+/// seconds and ran into `HANDLE_TIMEOUT` (10 s) at 1-minute load ≥ 140 on 16 CPUs (t_5bb39226,
+/// t_1f6d104b). The model-level `a_full_cap_batch_from_empty_passes_every_add_check` still
+/// commits a single `MAX_ITEMS` batch through the same checks the actor runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn edits_respect_the_size_caps_and_a_flushed_show_reopens() {
+    const CAP_BATCH: usize = 100;
+    let seeded = limits::MAX_ITEMS - CAP_BATCH;
     let dir = temp_dir("caps");
+    let mut seed = crate::show::Show::new("Caps");
+    seed.items = (1..=seeded as u16).map(stored_item).collect();
+    seed_last_show(&dir, &seed);
     let rig = Rig::start(RigOptions {
         dir: Some(dir.clone()),
         ..RigOptions::default()
     })
     .await;
     let id = rig.handle.snapshot().await.unwrap().show.id;
-    let drafts = |n: usize| -> Vec<_> {
-        (0..n)
+    assert_eq!(id, seed.id, "the seeded show is open");
+    let drafts = |from: usize, n: usize| -> Vec<_> {
+        (from..from + n)
             .map(|i| Rig::draft(&format!("I{i}"), &hash('a'), "1", 1, json!({})))
             .collect()
     };
-    let e = rig
-        .handle
-        .edit(Edit::Add {
-            items: drafts(limits::MAX_ITEMS + 1),
-            position: Position::end(None),
-            rule: crate::show::AssignmentRule::HighestPlusOne,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(
-        (e.kind, e.message.as_str()),
-        (ErrorKind::Invalid, limits::TOO_MANY_ITEMS)
-    );
-    assert_eq!(rig.handle.document().await.unwrap().items.len(), 0);
+    // A batch over the cap on its own, and a batch one past the room left, are refused whole.
+    for n in [limits::MAX_ITEMS + 1, CAP_BATCH + 1] {
+        let e = rig
+            .handle
+            .edit(Edit::Add {
+                items: drafts(seeded, n),
+                position: Position::end(None),
+                rule: crate::show::AssignmentRule::HighestPlusOne,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (e.kind, e.message.as_str()),
+            (ErrorKind::Invalid, limits::TOO_MANY_ITEMS),
+            "batch of {n}"
+        );
+        assert_eq!(rig.handle.document().await.unwrap().items.len(), seeded);
+    }
     // Exactly at the cap is fine, one more is not (added one by one, and as a batch).
     rig.handle
         .edit(Edit::Add {
-            items: drafts(limits::MAX_ITEMS),
+            items: drafts(seeded, CAP_BATCH),
             position: Position::end(None),
             rule: crate::show::AssignmentRule::HighestPlusOne,
         })
         .await
         .unwrap();
+    assert_eq!(
+        rig.handle.document().await.unwrap().items.len(),
+        limits::MAX_ITEMS
+    );
     let e = rig
         .handle
         .edit(Edit::Add {
-            items: drafts(1),
+            items: drafts(limits::MAX_ITEMS, 1),
             position: Position::end(None),
             rule: crate::show::AssignmentRule::HighestPlusOne,
         })
