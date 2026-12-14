@@ -101,9 +101,10 @@
     {:else}
       <input {id} type="text" value={textOf(value)} {placeholder} maxlength={field.maxLength} onfocus={onFocus} onblur={onBlur}
         oninput={(e) => onInput((e.target as HTMLInputElement).value)} />
-      {#if field.kind === 'path' && !compact && !webImage}<div class="hint">{field.image ? MW.IMAGE_HINT : W.PATH_HINT}</div>{/if}
+      {#if field.kind === 'path' && !field.image && !compact}<div class="hint">{W.PATH_HINT}</div>{/if}
     {/if}
   {/if}
+  {#if field.image && !compact && !webImage}<div class="hint">{MW.IMAGE_HINT}</div>{/if}
   {#if webImage && itemId}<MediaStatus {itemId} fieldKey={field.key} label={field.label} {value} />{/if}
   {#if shown}<div class="error" data-testid="field-error">{shown}</div>{/if}
   {#if field.description && !compact && !webImage}<div class="hint">{field.description}</div>{/if}

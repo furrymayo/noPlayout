@@ -1,5 +1,5 @@
 // D-064 presentation rules. No network work or on-air mutation belongs here.
-import type { ChannelPlayout, MediaCopy, MediaEntry, MediaErrorCategory, MediaSummary, OnAirHold } from './types.ts';
+import type { ChannelPlayout, EventFrame, MediaCopy, MediaEntry, MediaErrorCategory, MediaSummary, OnAirHold, VariableView } from './types.ts';
 import { when } from './time.ts';
 import { mediaW as W } from '../wording/media.ts';
 
@@ -7,6 +7,16 @@ import { mediaW as W } from '../wording/media.ts';
 export function mediaAirIdentity(channels: Record<string, ChannelPlayout> = {}): string {
   return JSON.stringify(Object.entries(channels).sort(([a], [b]) => a.localeCompare(b)).flatMap(([channel, c]) =>
     c.onAir.map(i => [channel, i.instanceId, i.generation, i.takeSeq, i.itemId])));
+}
+
+/** Image URLs can come from text variables without a show event or a fetch completion.
+ * Inspect just the changed variable; clocks/numbers never scan the show or ask for media. */
+export function mediaVariableChange(frame: EventFrame, previous: ReadonlyMap<string, VariableView>): boolean {
+  if (!['variableChanged', 'variableDeleted', 'variables'].includes(frame.kind) || !frame.payload || typeof frame.payload !== 'object') return false;
+  const p = frame.payload as { id?: string; variable?: VariableView; variables?: VariableView[] };
+  const webText = (v: VariableView | undefined) => v?.type === 'text' && !!normalizeWebAddress(v.value);
+  if (frame.kind === 'variables') return (p.variables ?? []).some(webText) || [...previous.values()].some(webText);
+  return webText(p.variable) || webText(p.id ? previous.get(p.id) : undefined);
 }
 
 export function normalizeWebAddress(value: unknown): string | null {

@@ -75,7 +75,8 @@ it.each([
   }
 });
 it('D64-22/23 hints and compact/action/nested fields never render web status or thumbnails', async () => {
-  for (const props of [{ value: 'assets/logo.png' }, { compact: true }, { itemId: undefined }]) {
+  const imageChoice = fieldsOf({ properties: { logo: { type: 'string', gddType: 'file-path/image-path', enum: ['assets/logo.png', url] } } })[0]!;
+  for (const props of [{ value: 'assets/logo.png' }, { compact: true }, { itemId: undefined }, { field: imageChoice, value: 'assets/logo.png' }]) {
     start({}, props);
     expect(document.querySelector('[data-testid=media-status]')).toBeNull();
     expect(document.querySelector('img')).toBeNull();

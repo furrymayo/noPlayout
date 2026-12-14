@@ -4,7 +4,7 @@
 // derived from the UI's own requests; a frame older than the last applied one is dropped.
 
 import { variables } from './variables.svelte.ts';
-import { mediaAirIdentity, mediaSummary } from './media.ts';
+import { mediaAirIdentity, mediaSummary, mediaVariableChange } from './media.ts';
 import { channelLabel } from '../wording/errors.ts';
 import { clearHeldStatus, heldStatusFrame } from './transport-status.svelte.ts';
 import type {
@@ -146,6 +146,9 @@ export function resetEpoch(epoch: string | null, s: Store = store): void {
 export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: Store = store): FrameOutcome {
   if (!Number.isSafeInteger(frame.rev) || frame.rev < 0 || !frame.epoch) return 'dropped';
   if (frame.epoch !== s.epoch) resetEpoch(frame.epoch, s);
+  const mediaVariablesChanged = s === store &&
+    (frame.kind === 'variableChanged' || frame.kind === 'variableDeleted' || frame.kind === 'variables') &&
+    mediaVariableChange(frame, variables.byId);
   if (s === store) variables.frame(frame);
   // Heartbeats check process identity only; they never consume state or raise a floor.
   if (frame.kind === 'heartbeat') return 'applied';
@@ -216,7 +219,8 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
     case 'variableChanged':
     case 'variableDeleted':
     case 'variables':
-      break; // The variable slice consumes these at this same subscription point.
+      if (mediaVariablesChanged) { s.mediaRevision += 1; hooks.mediaChanged?.(); }
+      break; // The variable slice consumes these at the same subscription point.
     case 'health':
       s.health = frame.payload as HealthView;
       break;
@@ -227,6 +231,8 @@ export function applyFrame(frame: EventFrame, hooks: FrameHooks = noHooks, s: St
         if (s === store) heldStatusFrame(s.generation);
         s.settings.status = e.status;
         if (e.rev !== s.settings.rev) hooks.settingsChanged(e.rev);
+        s.mediaRevision += 1;
+        hooks.mediaChanged?.();
       }
       break;
     }
