@@ -108,14 +108,30 @@ impl Saver {
         thumbnailer: Arc<dyn Thumbnailer>,
         playout: Arc<OnceLock<PlayoutHandle>>,
     ) -> Self {
+        // The engine stages under <editor>/staging. Read the separate upload store by hash;
+        // references never participate in Save or export. Tests may still inject resolvers.
+        let upload_root = staging.parent().map(std::path::Path::to_path_buf);
+        let font_root = upload_root.clone();
         Self {
             editor,
             library,
             staging,
             runtime,
             thumbnailer,
-            assets: Arc::new(|_| None),
-            fonts: Arc::new(|_| None),
+            assets: Arc::new(move |hash| {
+                super::uploads::Uploads::open(upload_root.as_ref()?)
+                    .ok()?
+                    .asset(hash)
+                    .ok()
+                    .flatten()
+            }),
+            fonts: Arc::new(move |hash| {
+                super::uploads::Uploads::open(font_root.as_ref()?)
+                    .ok()?
+                    .font(hash)
+                    .ok()
+                    .flatten()
+            }),
             playout,
         }
     }

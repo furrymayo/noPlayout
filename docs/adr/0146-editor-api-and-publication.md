@@ -180,6 +180,21 @@ multipart are problem responses; import validation reports a structured generic 
 exports hydrate the authoring actor without marking a new playout publication. Re-import is
 idempotent for identical package bytes; changed bytes retain the prior immutable version.
 
+Fonts/assets routes are now registered in `http/editor_assets.rs`. `editor::uploads::Uploads`
+stores runtime uploads separately from reference images, under `<editor>/uploads`, by verified
+SHA-256 with a 16 MiB file cap, 384-record cap and 1 GiB total-store cap. Save's default sources
+read this store beside its staging directory; injected sources remain supported. The HTTP
+upload -> ordinary Saver -> immutable package test uses a fake capture, not a CEF pass.
+
+Known limitations: image upload currently accepts PNG using the existing references metadata
+gate plus the document pixel cap; JPEG/WebP and full decoded-image validation are not complete.
+Unreviewed uploaded font records use a filename alias/normal/400 pending real name/style
+extraction. The frozen multipart contract contains no licence-confirmation field, so arbitrary
+user fonts retain Unknown licence and are never labelled Allowed solely because upload occurred;
+only exact reviewed bundled hashes get their verified record. WOFF2/TTC/malformed raw uploads
+are refused. The UI's checkbox does not yet cross the transport; a coordinated contract amendment
+is needed for server-recorded explicit attestation. No silent trust of a client-only checkbox.
+
 Known incomplete paths in this initial library slice: Designed deletion (fails closed pending
 coordinated document tombstones), and coded thumbnail replacement (refused, never silently
 ignored). These are not acceptance passes. No auth/origin/capability or timing policy changes.

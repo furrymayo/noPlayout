@@ -2,11 +2,13 @@
 //! playout test rig), real sockets, the OGraf conformance walk, the event socket, the access
 //! gate and the OpenAPI completeness check.
 
+mod editor_assets;
 mod editor_designed_export;
 mod editor_exports;
 mod editor_library;
 mod editor_links;
 mod editor_transfer;
+mod editor_upload_publication;
 mod events;
 mod gate;
 mod import_logging;
