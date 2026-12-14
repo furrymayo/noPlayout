@@ -96,7 +96,8 @@
 {#if view==='errors'}
   <Modal title={W.importTitle} testId="u2-import-errors" onClose={close}>
     <ul>{#each localIssues as issue,i(i)}<li data-testid={`u2-import-issue-${i}`}><p>{issue.where}: {issue.reason}</p>{#if issue.technical}<p class="technical">{issue.technical.split(/\r?\n/)[0]}</p>{/if}</li>{/each}</ul>
-    <details data-testid="u2-import-details"><summary>{W.details}</summary>{#each localIssues.filter(i=>i.schemaPath) as issue,i(i)}<p>{issue.schemaPath}</p>{/each}</details>
+    <details data-testid="u2-import-details"><summary>{W.details}</summary>{#each localIssues as issue,i(i)}{#if issue.schemaPath!==undefined}<p>{i+1}. {issue.schemaPath||W.wholeManifest}</p>{/if}{/each}</details>
+    <p class="technical">{W.importIssuesHint}</p>
     {#if error}<p role="alert">{error}</p>{/if}
     <div class="buttons"><button data-testid="u2-import-copy" onclick={async()=>{if(!await copyText(importReport(localIssues)))error=W.copyFailed;}}>{W.copyReport}</button><button data-testid="u2-import-close" data-dialog-cancel onclick={close}>{W.close}</button></div>
   </Modal>

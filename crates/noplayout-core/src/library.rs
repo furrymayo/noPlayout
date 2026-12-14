@@ -4,6 +4,12 @@
 //! paths and bytes, then publish with a same-filesystem rename. Never serve staging files.
 //! Library storage is engine-owned; callers must not mutate it or source folders during import.
 
+#[path = "library_editor.rs"]
+mod editor_adapter;
+#[path = "library_import_diagnostics.rs"]
+mod import_diagnostics;
+pub(crate) use import_diagnostics::ImportIssues;
+
 use anyhow::{Context, Result, bail, ensure};
 use jsonschema::{Retrieve, Uri};
 use serde::{Deserialize, Serialize};
@@ -83,6 +89,8 @@ pub struct Library {
     writers: Arc<Mutex<()>>,
     /// Directory scans of the library root so far (tests assert reads do none).
     scans: Arc<AtomicUsize>,
+    /// Serializes editor metadata operations without holding an index lock across async work.
+    pub(crate) editor_writes: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -184,6 +192,7 @@ impl Library {
             index: Arc::new(RwLock::new(IndexFile::default())),
             writers: Arc::new(Mutex::new(())),
             scans: Arc::new(AtomicUsize::new(0)),
+            editor_writes: Arc::default(),
         };
         let stored = library.read_index_file()?;
         *library.index_write() = stored;
@@ -678,6 +687,103 @@ impl Library {
         resolve_declaration(&self.root.join(hash), &path, &manifest)
     }
 
+    /// Bounded immutable inventory for editor transfers; excludes the library's id sidecar.
+    pub fn editor_inventory(&self, hash: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+        self.version(hash)?;
+        let root = self
+            .resolve_editor_location(&format!("library-{hash}"))?
+            .context("version is outside library storage")?;
+        let files = inventory(&root)?;
+        let mut budget = Budget::default();
+        for (path, size) in &files {
+            budget.entry()?;
+            budget.path(path)?;
+            budget.bytes(*size)?;
+        }
+        files
+            .into_keys()
+            .map(|path| {
+                let bytes = self.read_asset(hash, &path)?;
+                Ok((path, bytes))
+            })
+            .collect()
+    }
+
+    /// Stable non-path resource id lookup for a future approved native reveal bridge.
+    /// Only indexed versions with a regular directory immediately inside the library qualify.
+    pub fn resolve_editor_location(&self, resource_id: &str) -> Result<Option<PathBuf>> {
+        let Some(hash) = resource_id
+            .strip_prefix("library-")
+            .filter(|h| valid_hash(h))
+        else {
+            return Ok(None);
+        };
+        if self.index_read().graphic_of(hash).is_none() {
+            return Ok(None);
+        }
+        let path = self.root.join(hash);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return Ok(None);
+        };
+        if !meta.file_type().is_dir() {
+            return Ok(None);
+        }
+        let resolved = path.canonicalize()?;
+        Ok((resolved.parent() == Some(self.root.as_path())).then_some(resolved))
+    }
+
+    /// Create a new validated version, never modifying any source file. The caller owns the
+    /// editor write guard and checks its revision before preparing this candidate.
+    pub fn editor_copy(&self, hash: &str, manifest: Value) -> Result<PackageVersion> {
+        self.editor_copy_with_files(hash, manifest, BTreeMap::new())
+    }
+
+    /// Additional content may only add files or repeat byte-identical ones. In particular,
+    /// a thumbnail can never overwrite the original code, even at a colliding filename.
+    pub fn editor_copy_with_files(
+        &self,
+        hash: &str,
+        manifest: Value,
+        additions: BTreeMap<String, Vec<u8>>,
+    ) -> Result<PackageVersion> {
+        let version = self.version(hash)?;
+        let mut files = self.editor_inventory(hash)?;
+        for (path, bytes) in additions {
+            safe_relative(&path)?;
+            ensure!(
+                path != version.manifest_path,
+                "cannot replace manifest with asset"
+            );
+            if let Some(original) = files.get(&path) {
+                ensure!(original == &bytes, "cannot overwrite original package file");
+            } else {
+                files.insert(path, bytes);
+            }
+        }
+        let mut budget = Budget::default();
+        for (path, bytes) in &files {
+            budget.entry()?;
+            budget.path(path)?;
+            budget.bytes(bytes.len() as u64)?;
+        }
+        let stage = self.stage()?;
+        for (path, bytes) in files {
+            let target = stage.0.join(&path);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let bytes = if path == version.manifest_path {
+                serde_json::to_vec_pretty(&manifest)?
+            } else {
+                bytes
+            };
+            let mut file = fs::File::create_new(target)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+        self.publish(&stage)
+    }
+
     /// A place for an upload that `import_zip` will read, beside the import staging
     /// directories under the library root (same filesystem, engine-owned, never served). The
     /// guard removes the file when dropped, on every exit path (R-E finding 3).
@@ -1119,34 +1225,7 @@ fn check_references(value: &Value, manifest_root: bool) -> Result<()> {
 }
 
 fn validate_manifest(root: &Path, path: &str, manifest: &Value) -> Result<()> {
-    let schema: Value = serde_json::from_str(SCHEMAS[0].1)?;
-    let validator = jsonschema::options()
-        .with_retriever(OfflineSchemas { package: None })
-        .build(&schema)
-        .map_err(|e| anyhow::anyhow!("vendored manifest schema: {e}"))?;
-    if let Some(error) = validator.iter_errors(manifest).next() {
-        bail!("manifest {}: {}", error.instance_path(), error);
-    }
-    ensure!(
-        manifest["supportsRealTime"] == true,
-        "supportsRealTime must be true; non-real-time-only graphics are not supported"
-    );
-    check_references(manifest, true)?;
-    let parent = Path::new(path).parent().unwrap();
-    let main = safe_relative(manifest["main"].as_str().unwrap())?;
-    let main = parent.join(main).to_string_lossy().replace('\\', "/");
-    contained_file(root, &main).context("main module is missing or outside the package")?;
-    if let Some(schema) = manifest.get("schema") {
-        compile_package_schema(root, path, schema)?;
-    }
-    if let Some(actions) = manifest["customActions"].as_array() {
-        for action in actions {
-            if let Some(schema) = action.get("schema").filter(|s| !s.is_null()) {
-                compile_package_schema(root, path, schema)?;
-            }
-        }
-    }
-    Ok(())
+    import_diagnostics::validate(root, path, manifest)
 }
 
 fn compile_package_schema(

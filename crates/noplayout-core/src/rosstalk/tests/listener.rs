@@ -14,28 +14,61 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 
 async fn free_port() -> u16 {
-    tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    // Even tests that release the sockets before a deliberate bind failure need a
+    // candidate usable by UDP as well as TCP, not a Windows excluded UDP port.
+    let sockets = reserve_sockets(Scope::Localhost).await;
+    sockets[0].0.local_addr().unwrap().port()
+}
+
+fn reservation_should_retry(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+    )
+}
+
+#[test]
+fn reservation_retries_occupied_and_access_denied_ports_only() {
+    use std::io::{Error, ErrorKind};
+    for kind in [ErrorKind::AddrInUse, ErrorKind::PermissionDenied] {
+        assert!(reservation_should_retry(&Error::from(kind)), "{kind:?}");
+    }
+    for kind in [
+        ErrorKind::AddrNotAvailable,
+        ErrorKind::Unsupported,
+        ErrorKind::Other,
+    ] {
+        assert!(!reservation_should_retry(&Error::from(kind)), "{kind:?}");
+    }
+    #[cfg(windows)]
+    assert!(reservation_should_retry(&Error::from_raw_os_error(10013)));
 }
 
 /// Reserve every socket before passing the actual listeners into the resource.
-/// Port 0 chooses TCP atomically; UDP/IPv6 collisions retry acquisition, never a test.
 async fn reserve_port(listener: &RossTalkListener, scope: Scope) -> u16 {
-    for _ in 0..100 {
+    listener.use_prebound(reserve_sockets(scope).await)
+}
+
+/// Port 0 chooses TCP atomically; UDP/IPv6 collisions retry acquisition, never a test.
+/// Windows excluded port ranges can allow TCP but refuse UDP with WSAEACCES (10013),
+/// so access-denied candidates retry too. Persistent denial still exhausts the bound.
+async fn reserve_sockets(scope: Scope) -> Vec<(tokio::net::TcpListener, UdpSocket)> {
+    const ATTEMPTS: usize = 100;
+    for _ in 0..ATTEMPTS {
         let ip = if scope == Scope::Localhost {
             Ipv4Addr::LOCALHOST
         } else {
             Ipv4Addr::UNSPECIFIED
         };
-        let tcp = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
+        let tcp = match tokio::net::TcpListener::bind((ip, 0)).await {
+            Ok(tcp) => tcp,
+            Err(e) if reservation_should_retry(&e) => continue,
+            Err(e) => panic!("TCP reservation failed: {e}"),
+        };
         let port = tcp.local_addr().unwrap().port();
         let udp = match UdpSocket::bind((ip, port)).await {
             Ok(udp) => udp,
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(e) if reservation_should_retry(&e) => continue,
             Err(e) => panic!("UDP reservation failed: {e}"),
         };
         let mut pairs = vec![(tcp, udp)];
@@ -45,13 +78,16 @@ async fn reserve_port(listener: &RossTalkListener, scope: Scope) -> u16 {
             match (tcp, udp) {
                 (Ok(tcp), Ok(udp)) => pairs.push((tcp, udp)),
                 (Err(e), _) | (_, Err(e)) if ipv6_loopback_unavailable(&e) => {}
-                (Err(e), _) | (_, Err(e)) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+                (Err(e), _) | (_, Err(e)) if reservation_should_retry(&e) => continue,
                 (Err(e), _) | (_, Err(e)) => panic!("IPv6 reservation failed: {e}"),
             }
         }
-        return listener.use_prebound(pairs);
+        return pairs;
     }
-    panic!("could not reserve a complete RossTalk socket set");
+    panic!(
+        "could not reserve a complete RossTalk socket set after {ATTEMPTS} attempts: \
+         ports remained occupied or access-denied"
+    );
 }
 
 /// A rig with items 12 (channel 1, layer 1), 13 (channel 1, layer 2) and 5 (channel 2,

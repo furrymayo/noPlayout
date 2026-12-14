@@ -59,6 +59,38 @@ build → publish → ZIP → re-import round trip whose content hash is stable.
 Rollback: remove `build.rs`, `editor::{runtime, fonts, package}` and the font fixtures; the
 library importer, renderer and show code are untouched.
 
+## Routes (E2) — 2026-12-13
+
+`http/editor_transfer::{exports,artifacts}` wires the frozen prepare/state/download contracts.
+Preparation resolves the exact saved authoring revision and its publication hash, never a later
+`latest` lookup. Designed output uses `package::build`/`publish`/`zip_version`; Coded output
+archives the bounded immutable inventory without editing source code. Both run the existing
+conservative dependency scan; unapproved Coded font files fail closed rather than rewriting code
+for a fallback the engine cannot prove safe. Jobs persist their request/revision and source hash.
+
+Cache policy: `<data>/editor/exports`, 10-minute TTL, at most 16 jobs, 64 MiB per ZIP and
+256 MiB total ZIP bytes. Oldest jobs are evicted before admission; expired jobs and orphan ZIPs
+are removed on cache access. ZIP ids are the SHA-256 of the exact prepared bytes; records use
+UUIDs. Download verifies that an unexpired job still references the id and verifies the bytes'
+hash. Filenames are bounded ASCII with punctuation/path separators replaced, and the response
+sets application/zip, attachment Content-Disposition, ETag and nosniff. The shared library
+editor-write guard serializes cache operations across listeners; preparation moves its owned
+guard into the blocking build so an HTTP cancellation cannot release it early.
+
+This slice reuses the engine thumbnail already bound to the saved immutable revision rather
+than requesting a new CEF paint; fresh capture remains E's integration item. Round two streams
+downloads from one opened, hash-verified and rewound file descriptor in at most 64 KiB chunks.
+Verification uses a fixed-size buffer on the blocking pool; the HTTP body has the prepared
+Content-Length and is pulled with network backpressure, without buffering a whole ZIP. No path
+or latest version is re-resolved while sending. Dropping the body drops its file/stream.
+The core futures-util dependency is the existing workspace pin, approved by franky on
+2026-12-13. Coded unknown-font fallback remains a refusal.
+Real-route tests cover Coded code identity, prepare/state/download/reimport and immutable bytes
+after a rename; Designed HTTP export/reimport compares the saved playback document and all
+exported schema values, then changes the saved document and re-downloads the original bytes.
+Unit tests exercise TTL, count eviction, total-byte eviction and per-artifact size refusal.
+No CEF/NDI/M2 evidence is implied by those tests.
+
 ## Alternatives considered
 
 A second, approximate manifest validator in the editor (rejected: one validator, the library's).

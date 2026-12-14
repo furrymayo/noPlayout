@@ -16,6 +16,27 @@ fn with_restored_ui<T>(
     Ok(value)
 }
 
+fn recovery_test_command(head: &str) -> Result<Command> {
+    if head.len() != 40 || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("invalid recovery executable build head");
+    }
+    let mut command = super::cargo();
+    command.env("NOPLAYOUT_BUILD_HEAD", head).args([
+        "test",
+        "--release",
+        "--locked",
+        "-p",
+        "noplayout-core",
+        "--test",
+        "cef_designed_protocol",
+        "--test",
+        "designed_recovery",
+        "--no-run",
+        "--message-format=json-render-diagnostics",
+    ]);
+    Ok(command)
+}
+
 pub(super) fn kit(args: &[String]) -> Result<()> {
     if args == ["--dry-run"] {
         let mut command = Command::new("python3");
@@ -71,20 +92,17 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
         },
         super::web,
     )?;
-    let mut tests = super::cargo();
-    tests.args([
-        "test",
-        "--release",
-        "--locked",
-        "-p",
-        "noplayout-core",
-        "--test",
-        "cef_designed_protocol",
-        "--test",
-        "designed_recovery",
-        "--no-run",
-        "--message-format=json-render-diagnostics",
-    ]);
+    // Read once BEFORE compiling both executables; use this same identity for the stage.
+    let head = Command::new("git")
+        .current_dir(super::root())
+        .args(["rev-parse", "HEAD"])
+        .output()?;
+    if !head.status.success() {
+        bail!("cannot read kit source head");
+    }
+    let head = String::from_utf8(head.stdout)?;
+    let head = head.trim();
+    let mut tests = recovery_test_command(head)?;
     let output = tests
         .output()
         .context("build R's exact M5 test executables")?;
@@ -119,15 +137,6 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
     if names.len() != 2 {
         bail!("R's required M5 test executables were not emitted");
     }
-    let head = Command::new("git")
-        .current_dir(super::root())
-        .args(["rev-parse", "HEAD"])
-        .output()?;
-    if !head.status.success() {
-        bail!("cannot read kit source head");
-    }
-    let head = String::from_utf8(head.stdout)?;
-    let head = head.trim();
     let stage = super::root().join("target/kit").join(format!("m5-{head}"));
     let mut package = Command::new("python3");
     package
@@ -140,6 +149,39 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::with_restored_ui;
+
+    #[test]
+    fn both_recovery_executables_receive_the_exact_validated_build_head() {
+        let head = "0123456789abcdef0123456789abcdef01234567";
+        let command = super::recovery_test_command(head).unwrap();
+        let args: Vec<_> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            args.windows(2)
+                .any(|a| a == ["--test", "cef_designed_protocol"])
+        );
+        assert!(
+            args.windows(2)
+                .any(|a| a == ["--test", "designed_recovery"])
+        );
+        assert!(args.contains(&"--no-run".to_owned()));
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, value)| key == "NOPLAYOUT_BUILD_HEAD"
+                    && value == Some(std::ffi::OsStr::new(head)))
+        );
+        for invalid in [
+            "",
+            "abc",
+            "g123456789abcdef0123456789abcdef01234567",
+            " 0123456789abcdef0123456789abcdef01234567",
+        ] {
+            assert!(super::recovery_test_command(invalid).is_err());
+        }
+    }
 
     #[test]
     fn production_ui_is_restored_after_a_failed_feature_build() {

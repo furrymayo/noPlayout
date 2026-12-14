@@ -119,6 +119,35 @@ The font bit-table and WOFF2 extraction evidence are now in Robin's completed re
 This is technical evidence, not a blanket legal ruling. K uses Robin's pinned ograf-server
 recipe only as interoperability smoke, never the schema authority.
 
+## C1 font attestation (franky, 2026-12-13)
+
+The approved `fontUpload` multipart request is `FontUpload { file,
+redistributionConfirmed }`, mirrored in Rust/TypeScript, frozen route fixture and shared
+contract tests. The confirmation is exactly one text part containing literal `true` or
+`false`; missing, duplicate, file-valued, overlong or malformed confirmation is 422. No
+whitespace/coercion/default can turn omission into permission. ZIP/asset/reference uploads
+remain ordinary MultipartFile. The existing U2 checkbox value crosses the service adapter;
+its label, layout, enabled-state and refusal wording are unchanged.
+
+The atomic content-hash upload record stores the font metadata and confirmation together.
+Legacy Font records carry no confirmation and remain unknown; a false upload never provides
+licence evidence. Re-upload can revoke the stored confirmation. Resolving a runtime font
+rehashes its bytes and re-evaluates fsType plus the stored licence evidence. Reviewed bundled
+hashes retain their independent verified evidence. Attested installable fonts may pass;
+restricted/bitmap-only/unknown do not, and editable/preview-print still need reviewed evidence.
+
+Save reads this verified upload source. Export preparation checks local hash-bound attestation
+again while resolving the exact saved version's font bytes; an imported document cannot grant
+itself permission by putting `attested` in its sidecar. Artifact download stays bound to the
+already prepared bytes. Tests cover strict multipart input, false/true/revoked consent,
+read-back/reopen, and upload -> Save -> HTTP export with no injected font resolver. Capture in
+that test is explicitly fake; it is not CEF/NDI acceptance evidence.
+
+Coded export uses the same local hash-bound permission source for raw project fonts, in
+addition to reviewed bundled hashes. It copies the exact original font/code files when
+permission passes; unknown/forbidden fonts still fail, and it never rewrites arbitrary code
+to implement fallback. The new coded-font permission issue text is a wording placeholder.
+
 ## Alternatives considered
 
 Relying on installed system families makes exports machine-dependent. Trusting document

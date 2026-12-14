@@ -1,5 +1,3 @@
-// UI.md rev3 §3 + locked tokens. Bracketed keys are NOT approved copy; Usopp inventory
-// is exported for review rather than quietly inventing product wording.
 export const editWords = {
   LIBRARY: 'LIBRARY', ELEMENTS: 'ELEMENTS', PROPERTIES: 'PROPERTIES', DESIGNED: 'Designed',
   SAVE: 'Save', EXPORT: 'Export OGraf…', SAFE: 'Safe', GRID: 'Grid', REF: 'Ref', ADVANCED: 'Advanced',
@@ -9,40 +7,37 @@ export const editWords = {
   CAPTURE: 'Capture from canvas', CHOOSE: 'Choose file',
 } as const;
 export const wordingNeeded = {
-  requestFailed: '[wording:edit.requestFailed]', invalidValue: '[wording:edit.invalidValue]',
-  selectGraphic: '[wording:edit.selectGraphic]', selectElement: '[wording:edit.selectElement]',
-  unsavedSelection: '[wording:edit.unsavedSelection]', conflict: '[wording:edit.conflict]',
-
-  undo: '[wording:edit.undo]', redo: '[wording:edit.redo]',
-  show: '[wording:edit.eye]', lock: '[wording:edit.lock]', parent: '[wording:edit.parent]', root: '[wording:edit.root]',
-  moveUp: '[wording:edit.moveUp]', moveDown: '[wording:edit.moveDown]',
-  referenceTime: '[wording:edit.referenceTime]', referenceFrame: '[wording:edit.referenceFrame]',
-  unsupportedMedia: '[wording:edit.unsupportedMedia]', referenceUnavailable: '[wording:edit.referenceUnavailable]',
-  referenceMissing: '[wording:edit.referenceMissing]',
-  importFont: '[wording:edit.importFont]', fontLicence: '[wording:edit.fontLicence]',
-  unsupportedFont: '[wording:edit.unsupportedFont]', fontRequired: '[wording:edit.fontRequired]',
-  source: '[wording:edit.clockSource]', initialMs: '[wording:edit.clockInitialMs]',
-  // D1 proposes Value in / Milliseconds / Seconds. Round 2 keeps unapproved copy bracketed.
-  valueIn: '[wording:edit.valueIn]', milliseconds: '[wording:edit.milliseconds]', seconds: '[wording:edit.seconds]',
-  internal: '[wording:edit.clockInternal]', data: '[wording:edit.clockData]', running: '[wording:edit.clockRunning]',
-  gradient: '[wording:edit.gradient]', solid: '[wording:edit.solid]', angle: '[wording:edit.gradientAngle]',
-  offset: '[wording:edit.gradientOffset]', addStop: '[wording:edit.addGradientStop]', remove: '[wording:edit.remove]',
-  binding: '[wording:edit.binding]', unbind: '[wording:edit.unbind]',
-  resize: '[wording:edit.resize]',
-  healthState: '[wording:edit.healthState]', healthMemory: '[wording:edit.healthMemory]', healthPriority: '[wording:edit.healthPriority]', healthLag: '[wording:edit.healthLag]',
-  healthStates: {starting:'[wording:edit.healthStarting]',running:'[wording:edit.healthRunning]',failed:'[wording:edit.healthFailed]',stopped:'[wording:edit.healthStopped]'},
+  requestFailed: "noPlayout couldn't finish that. Your edits are still here. Try again.", invalidValue: "That value can't be used here. The last good value is kept.",
+  selectGraphic: 'Choose a graphic in the Library, or make a New graphic.', selectElement: 'Select an element on the canvas or in Elements.',
+  unsavedSelection: 'This graphic has unsaved changes. Save them before you open another graphic.', conflict: 'This graphic changed outside this editor. Open it again from the Library before you save.',
+  undo: 'Undo', redo: 'Redo',
+  show: 'Show in editor', lock: 'Lock', parent: 'Inside group', root: 'None (top level)', moveUp: 'Move up', moveDown: 'Move down',
+  referenceTime: 'Still at (s)', referenceFrame: 'Use this frame',
+  unsupportedImage: "This file can't be used. Choose a PNG, JPEG or WebP image no larger than 8192 × 8192 pixels.",
+  unsupportedReference: "This file can't be used. Choose a PNG, JPEG or WebP image no larger than 8192 × 8192 pixels; for a reference, an MP4, MOV or WebM video also works.",
+  referenceUnavailable: "Reference images aren't available right now. Try again in a moment.", referenceMissing: 'This reference image is no longer stored. noPlayout clears older references to make room. Choose it again.',
+  fonts: (n:number) => `Fonts (${n})`, fontsEmpty: 'No fonts yet. Text and clocks need one.',
+  chooseFontFile: 'Choose font file', fontFileHint: 'TTF or OTF, 16 MB or less.', importFontConfirm: 'Import',
+  importFontNotReady: 'Choose a font file and confirm you have permission.',
+  importFont: 'Import font', fontLicence: 'I have permission to use and redistribute this font in exported graphics.',
+  unsupportedFont: 'Choose a TTF or OTF font file of 16 MB or less.', fontRequired: 'Text and clocks need a font. Import one first.',
+  source: 'Driven by', initialMs: 'Start time (ms)', valueIn: 'Data field counts in', milliseconds: 'Milliseconds', seconds: 'Seconds',
+  internal: 'Its own timer', data: 'A data field', running: 'Running', gradient: 'Gradient', solid: 'Solid colour', angle: 'Angle (°)',
+  offset: 'Position (0–1)', addStop: '+ Colour stop', remove: 'Remove', binding: 'Bind to a data field', unbind: 'Not bound', resize: 'Resize handle',
+  healthState: 'State', healthMemory: 'Memory', healthPriority: 'Priority', healthLag: 'Behind by',
+  healthStates: {starting:'Starting',running:'Running',failed:'Failed',stopped:'Stopped'},
 } as const;
 export const propertyLabels: Record<string, string> = {
   x: 'X', y: 'Y', width: 'W', height: 'H', opacity: 'Opacity', rotation: 'Rotation', blend: 'Blend',
   text: 'Text', fontSize: 'Size', fontWeight: 'Weight', tracking: 'Tracking', align: 'Align',
   shrinkToFit: 'Shrink to fit', overflow: 'Text overflow rules', colour: 'Colour',
-  fillColour: 'Fill', borderColour: 'Border', borderWidth: '[wording:edit.borderWidth]', radius: 'Corner radius',
-  anchorX: '[wording:edit.anchorX]', anchorY: '[wording:edit.anchorY]',
-  fit: 'Fit', assetHash: 'Image', mask: 'Mask', direction: '[wording:edit.clockDirection]',
-  display: '[wording:edit.clockFormat]', valueMs: wordingNeeded.initialMs, running: wordingNeeded.running,
+  fillColour: 'Fill', borderColour: 'Border', borderWidth: 'Border width', radius: 'Corner radius',
+  anchorX: 'Anchor X', anchorY: 'Anchor Y',
+  fit: 'Fit', assetHash: 'Image', mask: 'Mask', direction: 'Direction',
+  display: 'Format', valueMs: wordingNeeded.initialMs, running: wordingNeeded.running,
 };
-// Exact enum serialization stays internal. These additional user labels need Usopp's review.
 export function choiceLabel(value: string): string {
   if (value === 'm:ss') return 'M:SS'; if (value === 'ss.t') return 'SS.t';
-  return `[wording:edit.choice.${value}]`;
+  const labels: Record<string, string> = {left:'Left',center:'Centre',right:'Right',clip:'Cut off',ellipsis:'Cut off with …',wrap:'Wrap onto more lines',contain:'Fit whole image',cover:'Fill and crop',stretch:'Stretch',none:'None',rectangle:'Rectangle',ellipse:'Ellipse',normal:'Normal',multiply:'Multiply',screen:'Screen',overlay:'Overlay',darken:'Darken',lighten:'Lighten',up:'Count up',down:'Count down'};
+  return labels[value] ?? value;
 }

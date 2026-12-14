@@ -307,6 +307,13 @@ pub struct Counters {
     /// counted once per target restore attempt.
     #[serde(default)]
     pub checkpoint_discarded: u64,
+    /// Test-only observations, enabled by the build-time M5 opt-in and harness mode.
+    #[serde(skip_serializing_if = "m5_observation_disabled")]
+    pub checkpoint_requested: u64,
+    #[serde(skip_serializing_if = "m5_observation_disabled")]
+    pub checkpoint_deferred: u64,
+    #[serde(skip_serializing_if = "m5_observation_disabled")]
+    pub checkpoint_recorded: u64,
 }
 
 /// A read-only view for Health and tests.
@@ -329,6 +336,9 @@ pub struct InstanceView {
     /// Journal seqs left out of every replay: they froze every replica (K3b, §2.13.3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<u64>,
+    /// ADR 0149 §4: the stored cuts' frontiers, newest first (at most [`CHECKPOINT_HISTORY`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoint_frontiers: Vec<u64>,
 }
 
 /// What the playout engine mirrors per channel (M4-D1, ADR 0123 §13): every occupancy with its
@@ -406,6 +416,89 @@ pub struct ChannelState {
     /// live standby may still be running one of these without being behind.
     committed: std::collections::VecDeque<(u64, std::time::Instant)>,
     pub counters: Counters,
+    /// ADR 0149 §2 periodic request interval: [`CHECKPOINT_INTERVAL`] on air; the harness-only
+    /// [`test_checkpoint_interval`] setting changes it for the load-frontier edge tests.
+    checkpoint_interval: std::time::Duration,
+}
+
+/// Build-time opt-in for M5's integration executables. An ordinary release is built without
+/// `NOPLAYOUT_M5_TEST_HOOKS=1`; setting runtime environment variables cannot enable its hooks.
+/// Even an explicitly instrumented binary requires harness mode. No detector/recovery deadline
+/// is affected: the sole control is the periodic checkpoint request interval.
+fn m5_hooks_allowed(build: Option<&str>, harness: bool) -> bool {
+    build == Some("1") && harness
+}
+
+pub fn m5_test_hooks_enabled() -> bool {
+    m5_hooks_allowed(
+        option_env!("NOPLAYOUT_M5_TEST_HOOKS"),
+        crate::channels::harness_mode(),
+    )
+}
+
+fn m5_observation_disabled(_: &u64) -> bool {
+    !m5_test_hooks_enabled()
+}
+
+fn observed_checkpoint_feeds(
+    enabled: bool,
+    fed: &BTreeMap<(String, u64), u64>,
+) -> Vec<CheckpointFeedView> {
+    if !enabled {
+        return Vec::new();
+    }
+    fed.iter()
+        .map(
+            |((instance_id, generation), frontier_seq)| CheckpointFeedView {
+                instance_id: instance_id.clone(),
+                generation: *generation,
+                frontier_seq: *frontier_seq,
+            },
+        )
+        .collect()
+}
+
+/// Test-only periodic checkpoint interval. Ignored unless the binary was explicitly compiled
+/// with `NOPLAYOUT_M5_TEST_HOOKS=1` AND launched in harness mode. Zero/invalid input is ignored.
+pub const ENV_CHECKPOINT_INTERVAL_MS: &str = "NOPLAYOUT_CHECKPOINT_INTERVAL_MS";
+pub fn test_checkpoint_interval() -> Option<std::time::Duration> {
+    if !m5_test_hooks_enabled() {
+        return None;
+    }
+    std::env::var(ENV_CHECKPOINT_INTERVAL_MS)
+        .ok()?
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| *ms > 0)
+        .map(std::time::Duration::from_millis)
+}
+
+#[cfg(test)]
+mod m5_hook_tests {
+    #[test]
+    fn checkpoint_feed_observation_is_exact_and_absent_without_opt_in() {
+        let fed = std::collections::BTreeMap::from([(("probe".into(), 2), 7)]);
+        assert!(super::observed_checkpoint_feeds(false, &fed).is_empty());
+        let observed = super::observed_checkpoint_feeds(true, &fed);
+        assert_eq!(
+            serde_json::to_value(observed).unwrap(),
+            serde_json::json!([
+                {"instanceId":"probe", "generation":2, "frontierSeq":7}
+            ])
+        );
+        assert_eq!(
+            fed[&("probe".into(), 2)],
+            7,
+            "observation never changes selection state"
+        );
+    }
+    #[test]
+    fn checkpoint_hooks_require_build_time_opt_in_and_harness_mode() {
+        assert!(!super::m5_hooks_allowed(None, true));
+        assert!(!super::m5_hooks_allowed(Some("0"), true));
+        assert!(!super::m5_hooks_allowed(Some("1"), false));
+        assert!(super::m5_hooks_allowed(Some("1"), true));
+    }
 }
 
 /// How long a live standby has to report a dispatched seq applied before it counts as behind
@@ -475,7 +568,13 @@ impl ChannelState {
             settled_floor: 0,
             committed: std::collections::VecDeque::new(),
             counters: Counters::default(),
+            checkpoint_interval: test_checkpoint_interval().unwrap_or(CHECKPOINT_INTERVAL),
         }
+    }
+
+    /// The periodic checkpoint request interval this channel runs with (tests).
+    pub fn checkpoint_interval(&self) -> std::time::Duration {
+        self.checkpoint_interval
     }
 
     /// Before children start, rebind every retained load to the page's current format.
@@ -604,6 +703,15 @@ impl ChannelState {
                     .filter(|e| e.entry.quarantined)
                     .map(|e| e.entry.seq)
                     .collect(),
+                checkpoint_frontiers: if m5_test_hooks_enabled() {
+                    i.checkpoint
+                        .iter()
+                        .chain(i.older_checkpoints.iter())
+                        .map(|c| c.frontier_seq)
+                        .collect()
+                } else {
+                    Vec::new()
+                },
             })
             .collect()
     }
@@ -1578,6 +1686,9 @@ impl ChannelState {
             i.actions_since_cut = 0;
             i.cut_clock = now;
             i.awaiting_cut_since.get_or_insert(now);
+            if m5_test_hooks_enabled() {
+                self.counters.checkpoint_requested += 1;
+            }
             out.sends.push((
                 c,
                 HostDown::Checkpoint {
@@ -1605,7 +1716,7 @@ impl ChannelState {
             .filter(|i| i.recovery.declaration.checkpoint() && i.phase == Phase::Loaded)
             .filter(|i| {
                 i.actions_since_cut >= CHECKPOINT_ACTIONS
-                    || now.saturating_duration_since(i.cut_clock) >= CHECKPOINT_INTERVAL
+                    || now.saturating_duration_since(i.cut_clock) >= self.checkpoint_interval
             })
             .map(|i| i.id.clone())
             .collect();
@@ -1691,6 +1802,9 @@ impl ChannelState {
         i.actions_since_cut = 0;
         i.awaiting_cut_since = None;
         i.overdue_warned = false;
+        if m5_test_hooks_enabled() {
+            self.counters.checkpoint_recorded += 1;
+        }
         out.log.push(OnAirRecord::Checkpoint {
             channel: self.channel.clone(),
             instance_id: instance_id.to_owned(),
@@ -1784,7 +1898,11 @@ impl ChannelState {
             HostUp::PageError { text } => {
                 tracing::warn!(channel = %self.channel, ?role, "page error: {text}");
             }
-            HostUp::CheckpointDeferred { .. } => {}
+            HostUp::CheckpointDeferred { .. } => {
+                if authoritative && m5_test_hooks_enabled() {
+                    self.counters.checkpoint_deferred += 1;
+                }
+            }
             HostUp::CheckpointResult {
                 instance_id,
                 generation,
@@ -2025,6 +2143,7 @@ impl ChannelState {
                 outstanding: c.progress.as_ref().map(|p| p.1.clone()),
                 beat_age_ms: c.beat_at.elapsed().as_millis() as u64,
                 held: c.held.len(),
+                checkpoint_feeds: observed_checkpoint_feeds(m5_test_hooks_enabled(), &c.fed),
             })
             .collect()
     }
@@ -2070,6 +2189,15 @@ fn lost(seq: u64, instance_id: String, generation: u64) -> PageResult {
     }
 }
 
+/// Read-only observation of the existing refusal-validation map, not a new recovery record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckpointFeedView {
+    pub instance_id: String,
+    pub generation: u64,
+    pub frontier_seq: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageView {
@@ -2095,4 +2223,7 @@ pub struct PageView {
     pub beat_age_ms: u64,
     /// A standby program page's results kept for promotion (pruned as the active commits).
     pub held: usize,
+    /// LAST snapshot's actual checkpoint identities. Omitted without the build/harness opt-in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checkpoint_feeds: Vec<CheckpointFeedView>,
 }

@@ -369,8 +369,9 @@ async fn preview_lease_routes_start_conflict_fail_plainly_and_stop() {
     assert!(paths["/api/v1/editor/preview/leases/{leaseId}"]["get"].is_object());
     assert!(paths["/api/v1/editor/preview/leases/{leaseId}/renew"]["post"].is_object());
     assert!(paths["/api/v1/editor/preview/leases/{leaseId}/stop"]["post"].is_object());
-    // Load/seek/play/capture/frames are withheld until the editor renderer role exists.
-    assert!(paths["/api/v1/editor/preview/leases/{leaseId}/load"].is_null());
+    // The editor role now implements transient Load and exact credit-driven frame transport.
+    assert!(paths["/api/v1/editor/preview/leases/{leaseId}/load"]["post"].is_object());
+    assert!(paths["/api/v1/editor/preview/leases/{leaseId}/frames"]["get"].is_object());
     assert_eq!(health.snapshot().editor.unwrap()["state"], "idle");
 
     let start = json!({"sourceKind":"designed","documentId":"doc","documentRevision":0,
@@ -619,7 +620,10 @@ async fn reference_routes_store_one_png_by_hash_and_refuse_the_rest() {
     assert_eq!(status, 422, "{value}");
     assert!(headers.contains("application/problem+json"));
     assert_eq!(value["kind"], "notPng");
-    assert_eq!(value["title"], "Choose a PNG image for the reference.");
+    assert_eq!(
+        value["title"],
+        "This reference image couldn't be used. Try another image or video still."
+    );
     let (status, _, value) = rig
         .request(
             "POST",
@@ -651,7 +655,10 @@ async fn reference_routes_store_one_png_by_hash_and_refuse_the_rest() {
             .await;
         assert_eq!(status, 404, "{bad}: {value}");
         assert_eq!(value["kind"], "notFound");
-        assert_eq!(value["title"], "This reference image couldn't be found.");
+        assert_eq!(
+            value["title"],
+            "This reference image is no longer stored. noPlayout clears older references to make room. Choose it again."
+        );
     }
     // Nothing of this touched the document store or the library.
     assert_eq!(rig.handle.list().await.unwrap().len(), 0);

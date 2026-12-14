@@ -19,7 +19,9 @@ class ManualPickerTests(unittest.TestCase):
                 reply=json.loads((root/'manual-response-1.json').read_text())
                 self.assertEqual(reply,dict(requestId=1,confirmed=confirmed))
                 self.assertEqual(records[0]['path'],'manual');self.assertEqual(records[0]['confirmed'],confirmed)
-                self.assertIn('noPlayout',prompts[0]);self.assertIn('cancel',prompts[0])
+                self.assertEqual(prompts[0].splitlines()[0], "Couldn't choose the file automatically. In noPlayout, choose this file:")
+                self.assertEqual(prompts[0].splitlines()[1], '  '+str(inputs/'image-a.png'))
+                self.assertEqual(prompts[0].splitlines()[2], 'Then press Enter here. To stop, type cancel and press Enter:')
     def test_unknown_asset_and_escape_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);request=root/'manual-request-1.json'

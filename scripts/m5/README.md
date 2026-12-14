@@ -65,7 +65,33 @@ Remaining blockers
   D6: no Studio picker probe. First exercise is Caleb's M2 run; the launcher offers a
   plain manual native-picker fallback and retains the path/confirmation in run logs.
   Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
-  R real CEF/recovery executable targets and exercised-case receipts; E sanitized co-load observer.
+  R's targets exist; functional CEF coverage is partial (ADR0154). `cef_designed_protocol`
+  runs restore-500 fallback, forged persisted-frontier fallback (older cut and load frontier),
+  held A/B/C overlap (C-after-cut AND C-while-A-held/empty-tail variants), checkpoint-state
+  shape, AND an unwrapped production-export load test. The C-while-A-held case verifies every
+  stored cut's frontier against unresolved actions in actual journal order.
+  `designed_recovery` runs counter-based before-first-cut rebuild/K7 plus five real-CEF internal
+  countdown cases: warm/cold second kill without cuts, warm/cold default-interval second kill,
+  and K7 before the first cut. The clock is an F4-semantics derivative using reviewed font bytes,
+  not editor-authored F4/NDI proof. Actual clock text equals the independent reference at the
+  timestamp used for its paint, with no added tolerance. Warm default-interval adds a third
+  promotion because its pre-cut rebuilt standby does not upgrade in place; this proves both
+  replayedTimed and checkpointExact copies. Fixture validation stays in the ordinary suite.
+  The full three-role protocol/presentation matrix remains TODO(M5-R). E's shared fix makes the
+  unwrapped production export load successfully on real CEF. The probe now uses E's exact
+  generated class with only a test factory decorator; it has no separate mounting adapter.
+  Recovery mode selects each target's ignored cases plus empty-receipt initialization. Every
+  executed case writes PASS/FAIL to `$NOPLAYOUT_DATA_DIR/m5-recovery-<target>.json`; initialization
+  writes an empty list, never a case pass. HEAD is compile-time `NOPLAYOUT_BUILD_HEAD`.
+  xtask now stamps BOTH recovery executables with `NOPLAYOUT_BUILD_HEAD` from the same source
+  head used for the kit stage. Recovery mode runs/collects BOTH targets even after a nonzero
+  exit, timeout or launch error, retains each exact target's receipt/errors in the report,
+  and fails the aggregate on any error, missing/stale/empty/malformed/failed receipt.
+  K integration still needed: a separate recovery engine built with `NOPLAYOUT_M5_TEST_HOOKS=1`,
+  never the ordinary on-air engine. Runtime variables alone cannot enable these hooks.
+  `NOPLAYOUT_BIN`/`NOPLAYOUT_HOST_DIR` locate kit binaries/pages; probe inputs are embedded.
+  Item 11 (M2 kill/rebuild/second kill with NDI evidence) is not yet exercised. E sanitized
+  co-load observer remains open.
   Editor preview browser/frame/lossless capture integration (E, ADR0156).
   F4 linked variant uses D1 valueUnit='s'; K's activation/selectors need integration verification.
   AUTHOR orchestrates isolated F1-F7/linked-F4 runs and real export schema read-back;

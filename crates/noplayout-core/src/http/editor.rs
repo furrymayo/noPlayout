@@ -19,6 +19,31 @@ use serde_json::json;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub const BODY_LIMIT: usize = MAX_DOCUMENT_BYTES + 1024;
+mod controls;
+mod transport;
+
+/// Renderer-readable only on `private_router` (ADR 0156 D14). The actor checks the live
+/// lease deadline and exact immutable inventory on every read, including cached URL retries.
+pub(super) async fn draft_asset(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path((lease, hash, key)): Path<(String, String, String)>,
+) -> Response {
+    let asset = match &state.preview {
+        Some(preview) => preview.draft_asset(lease, hash, key).await,
+        None => None,
+    };
+    match asset {
+        Some(asset) => (
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (header::CONTENT_TYPE, asset.content_type),
+            ],
+            asset.bytes,
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response(),
+    }
+}
 /// WORDING: placeholders pending Usopp; never raw schema/OS errors in user titles.
 pub mod wording {
     pub const INVALID: &str = "This graphic has invalid settings.";
@@ -32,10 +57,12 @@ pub mod wording {
     pub const UNAVAILABLE: &str = "The editor isn't available. Try again.";
     pub const REJECTED: &str = "This graphic can't be published yet.";
     pub const PREVIEW_UNAVAILABLE: &str = "Preview isn't available. Try again.";
-    pub const REFERENCE_NOT_PNG: &str = "Choose a PNG image for the reference.";
-    pub const REFERENCE_TOO_LARGE: &str = "This reference image is too large (16 MB limit).";
-    pub const REFERENCE_FULL: &str = "There's no room for more reference images.";
-    pub const REFERENCE_MISSING: &str = "This reference image couldn't be found.";
+    pub const REFERENCE_NOT_PNG: &str =
+        "This reference image couldn't be used. Try another image or video still.";
+    pub const REFERENCE_TOO_LARGE: &str = "This reference image is too large: over 16 MB once saved as PNG. Use a smaller image, or one at the output size.";
+    pub const REFERENCE_FULL: &str =
+        "This reference image is too large to store. Use a smaller image.";
+    pub const REFERENCE_MISSING: &str = "This reference image is no longer stored. noPlayout clears older references to make room. Choose it again.";
 }
 fn problem(error: EditorError) -> ApiProblem {
     match error {
@@ -235,8 +262,8 @@ async fn save(
 
 /// The editor preview lease lifecycle (ADR 0145 §2, §12) on the frozen `previewStart` /
 /// `previewState` / `previewRenew` / `previewStop` entries. Mounted only when the engine
-/// runs the preview supervisor. Load/seek/play/capture/frames are withheld until the editor
-/// renderer role exists; a lease started today ends `failed` with the UI's plain wording.
+/// runs the preview supervisor. Load and exact credit-driven frames use the real editor role.
+/// TODO(M5-E): Coded/capture/presentation routes and production Save thumbnails; see STATUS.md.
 pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
     if !available {
         return OpenApiRouter::new();
@@ -246,12 +273,25 @@ pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::Ap
         .routes(routes!(preview_state))
         .routes(routes!(preview_renew))
         .routes(routes!(preview_stop))
+        .routes(routes!(transport::load))
+        .routes(routes!(transport::frames))
+        .routes(routes!(controls::seek))
+        .routes(routes!(controls::play))
+        .routes(routes!(controls::pause))
+        .routes(routes!(controls::looping))
+        .routes(routes!(controls::data))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer))
 }
 fn preview_problem(error: crate::editor::preview::PreviewError) -> ApiProblem {
     use crate::editor::preview::{PreviewError, wording as pw};
     match error {
+        PreviewError::Stale => {
+            ApiProblem::conflict(wording::CONFLICT).with_extra("kind", json!("conflict"))
+        }
+        PreviewError::Invalid => {
+            ApiProblem::invalid(wording::INVALID).with_extra("kind", json!("invalid"))
+        }
         PreviewError::LeaseHeld => {
             ApiProblem::conflict(pw::LEASE_HELD).with_extra("kind", json!("leaseHeld"))
         }

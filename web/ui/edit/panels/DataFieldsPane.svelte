@@ -3,6 +3,7 @@
   import { gddSchema, propertyKinds, type DataValue, type Document, type Field, type Property, type ScalarSpec } from '../../../shared/designed';
   import type { FieldsProps } from './interfaces';
   import { panels as W } from '../../wording/edit-panels';
+  import { propertyLabels } from '../../wording/edit-canvas';
   import { addField, bindField, changeField, compatibleFields, fieldSpec, freshId, makeSpec, removeField, scalarDefault } from '../fields/model';
   import ValueEditor from '../fields/ValueEditor.svelte';
   import { Operation } from '../library/operation';
@@ -23,6 +24,7 @@
   const selected = $derived(draft.document.fields.find(f => f.id === selection.fieldId) ?? draft.document.fields[0]);
   const element = $derived(draft.document.elements.find(e => e.id === (bindElement || selection.elementIds[0])) ?? draft.document.elements[0]);
   const properties = $derived(element ? Object.keys(propertyKinds(element)) as Property[] : []);
+  function propertyLabel(p: Property) { return p === 'width' ? 'Width' : p === 'height' ? 'Height' : propertyLabels[p] ?? p; }
   const property = $derived(properties.includes(bindProperty) ? bindProperty : properties[0]);
   const bindingFields = $derived(element && property ? compatibleFields(draft.document, element.id, property) : []);
   let fieldBasis = '';
@@ -118,7 +120,7 @@
   {/if}
   <details data-testid="u2-bindings"><summary>🔗 {W.binding}</summary>
     <label>{W.element}<select data-testid="u2-binding-element" value={element?.id ?? ''} onchange={e => bindElement = e.currentTarget.value}>{#each draft.document.elements as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></label>
-    <label>{W.property}<select data-testid="u2-binding-property" value={property} onchange={e => bindProperty = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{p}</option>{/each}</select></label>
+    <label>{W.property}<select data-testid="u2-binding-property" value={property} onchange={e => bindProperty = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{propertyLabel(p)}</option>{/each}</select></label>
     <label>{W.fields}<select data-testid="u2-binding-field" bind:value={bindId}><option value="">{W.none}</option>{#each draft.document.fields.filter(f => bindingFields.includes(f.id)) as f (f.id)}<option value={f.id}>{f.label}</option>{/each}</select></label>
     {#if draft.document.fields.find(f => f.id === bindId)?.kind === 'list'}<label>{W.itemIndex}<input data-testid="u2-binding-index" bind:value={bindIndex} /></label>{/if}
     <button data-testid="u2-binding-apply" disabled={!element || !property} onclick={() => element && property && attempt(() => bindField(draft.document, element.id, property, bindId || undefined, draft.document.fields.find(f => f.id === bindId)?.kind === 'list' ? Number(bindIndex) : undefined))}>{W.apply}</button>

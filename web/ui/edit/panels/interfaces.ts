@@ -5,7 +5,7 @@ import type { CodedPaneProps, DataFieldsPaneProps, EditorResult, ImportExportDia
 import type { RegisterSaveGuard } from '../composition';
 import type { CanvasPoint, EditorScrubPoint } from '../canvas/evaluation';
 import type { LinkedUse, LinkImpactService } from '../fields/links';
-import type { Document } from '../../../shared/designed';
+import type { Document, FontRecord } from '../../../shared/designed';
 export interface GuardProps {
   registerSaveGuard?: RegisterSaveGuard;
   onPendingChange?(pending: boolean): void;
@@ -23,4 +23,4 @@ export interface ExportContext { dirty: boolean; revision: number }
 export type TransferProps = ImportExportDialogsProps & {
   exportContext?: ExportContext; native?: NativeEditorService; onSaveFirst?(): void;
 };
-export type LibraryProps = LibraryPaneProps & { native?: NativeEditorService; raster?: Document['raster'] };
+export type LibraryProps = LibraryPaneProps & { native?: NativeEditorService; raster?: Document['raster']; fonts?: FontRecord[]; onImportFont?():void };

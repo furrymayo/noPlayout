@@ -420,6 +420,36 @@ pub enum Event {
         request: u64,
         why: String,
     },
+    /// Editor-only D13: metadata for the JPEG with exactly this monitor `k`/frame sequence.
+    EditorFrame {
+        frame: EditorPaint,
+    },
+    /// Cumulative unmatched editor-frame pairs; never a program timing/recovery counter.
+    EditorFramesDropped {
+        total: u64,
+    },
+    /// Editor-only provenance from the original host Load timestamp. Appended; the
+    /// accepted D13 EditorFrame and all previous variant encodings remain unchanged.
+    EditorFrameBound {
+        frame: EditorPaint,
+        load_id: String,
+        command_seq: u64,
+    },
+}
+
+/// One editor rAF observation paired with that BeginFrame's OSR paint. Decimal page time is
+/// represented by its IEEE-754 bits so the control enum retains its existing Eq wire shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorPaint {
+    pub frame_seq: u64,
+    pub document_hash: String,
+    pub draft_hash: String,
+    pub segment_id: String,
+    pub time_ms_bits: u64,
+    pub paused: bool,
+    pub looping: bool,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// NDI runtime detection result.
@@ -1126,9 +1156,31 @@ mod tests {
                 request: 7,
                 why: "timeout".into(),
             },
+            Event::EditorFrame {
+                frame: EditorPaint {
+                    frame_seq: 9,
+                    document_hash: "a".repeat(64),
+                    draft_hash: "b".repeat(64),
+                    segment_id: "in".into(),
+                    time_ms_bits: 250.0_f64.to_bits(),
+                    paused: true,
+                    looping: false,
+                    width: 1920,
+                    height: 1080,
+                },
+            },
+            Event::EditorFramesDropped { total: 3 },
         ] {
             let up = Up::Event(ev);
             assert_eq!(round_trip(&up), up);
+            if let Up::Event(Event::EditorFrame { frame }) = &up {
+                let bound = Up::Event(Event::EditorFrameBound {
+                    frame: frame.clone(),
+                    load_id: "run/42".into(),
+                    command_seq: 1,
+                });
+                assert_eq!(round_trip(&bound), bound);
+            }
         }
         assert_eq!(
             postcard::to_stdvec(&Up::Event(Event::EditorClosed)).unwrap(),

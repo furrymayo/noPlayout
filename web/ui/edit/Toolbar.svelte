@@ -16,9 +16,9 @@
     const token=++generation;abort.abort();abort=new AbortController();closeVideo();
     try {const kind=validateReference(file);if(kind==='video'){videoUrl=URL.createObjectURL(file);return;}
       busy=true;const result=await imageReference(file,abort.signal);if(token===generation)await onReference(result.blob,result.width,result.height);
-    }catch{if(token===generation)onError(N.unsupportedMedia);}finally{busy=false;}
+    }catch{if(token===generation)onError(N.unsupportedReference);}finally{busy=false;}
   }
-  async function capture(){if(!ready||busy)return;const token=generation;busy=true;try{const blob=await stillPng(video,video.videoWidth,video.videoHeight);if(token===generation){await onReference(blob,video.videoWidth,video.videoHeight);closeVideo();}}catch{onError(N.unsupportedMedia);}finally{busy=false;}}
+  async function capture(){if(!ready||busy)return;const token=generation;busy=true;try{const blob=await stillPng(video,video.videoWidth,video.videoHeight);if(token===generation){await onReference(blob,video.videoWidth,video.videoHeight);closeVideo();}}catch{onError(N.unsupportedReference);}finally{busy=false;}}
 </script>
 <div class="toolbar" data-testid="edit-toolbar" role="toolbar" aria-label="Canvas">
   {#each [['rectangle','Rectangle'],['text','Text'],['image','Image'],['clock','Clock'],['group','Group']] as [kind,label]}<button type="button" data-testid="add-{kind}" onclick={()=>onAdd(kind as Element['kind'])}>+ {label}</button>{/each}
@@ -29,7 +29,7 @@
   <button data-testid="edit-undo" disabled={!canUndo} title={N.undo} aria-label={N.undo} onclick={onUndo}>↶</button><button data-testid="edit-redo" disabled={!canRedo} title={N.redo} aria-label={N.redo} onclick={onRedo}>↷</button>
 </div>
 {#if videoUrl}<div class="reference-picker" data-inline-dialog="true">
-  <video bind:this={video} src={videoUrl} preload="auto" muted playsinline onloadedmetadata={()=>{try{checkPixels(video.videoWidth,video.videoHeight);if(!Number.isFinite(video.duration)||video.duration<=0)throw new Error();duration=video.duration;time=0;}catch{onError(N.unsupportedMedia);closeVideo();}}} onloadeddata={()=>ready=true} onseeked={()=>ready=true} onerror={()=>{onError(N.unsupportedMedia);closeVideo();}}></video>
+  <video bind:this={video} src={videoUrl} preload="auto" muted playsinline onloadedmetadata={()=>{try{checkPixels(video.videoWidth,video.videoHeight);if(!Number.isFinite(video.duration)||video.duration<=0)throw new Error();duration=video.duration;time=0;}catch{onError(N.unsupportedReference);closeVideo();}}} onloadeddata={()=>ready=true} onseeked={()=>ready=true} onerror={()=>{onError(N.unsupportedReference);closeVideo();}}></video>
   <label>{N.referenceTime}<input data-testid="reference-time" type="number" min="0" max={duration} step="0.001" value={time} onchange={ev=>{const value=ev.currentTarget.valueAsNumber;if(!Number.isFinite(value)||value<0||value>duration)return;ready=false;time=value;video.currentTime=value;}} /></label><button data-testid="reference-capture" disabled={!ready||busy} onclick={capture}>{N.referenceFrame}</button><button data-testid="reference-cancel" onclick={()=>{generation++;closeVideo();}}>Cancel</button>
 </div>{/if}
 <style>

@@ -149,6 +149,82 @@ No endpoint, authentication policy, persistent file store or application capabil
 by A0. U uses the existing client/error handling and only adds live actions after E provides
 the real service. A root-card decision, not a local mock, controls feature availability.
 
+## Routes (E2) — 2026-12-13
+
+The route implementation is split into `http/editor_library.rs` (and separate transfer/asset
+modules as they land). Registration merges at `api_v1::router`, where `Arc<ApiState>` is
+available; the existing document-only router keeps its public signature. This avoids changing
+E's preview router or breaking direct document-router callers. Contracts remain frozen:
+portable folder entries, opaque location resource ids, stale If-Match 409/currentRevision,
+missing 428 and invalid 422 with JSON-pointer errors.
+
+Coded metadata revisions come from the authoritative local index version count; imported
+vendor metadata cannot reset them. New metadata versions carry the vendor key
+`v_noplayout_editor_revision` to ensure even a repeated Save creates distinct bytes. Updates
+copy the bounded package inventory through the existing schema validator/publication path;
+code is not edited. Editor metadata requests share a per-library async write lock. Source
+versions remain readable. A private document rename remains revision zero and does not publish;
+a published rename uses the existing Saver, including its real-thumbnail refusal.
+
+`Library::resolve_editor_location(resource_id)` resolves `library-<version-hash>` only for an
+indexed, regular version directory immediately within the canonical library root. This id is
+stable, non-path, and pins a version; it is not a secret or a credential. The HTTP reply contains
+only the id, never the path. Native bridge integration is not included and remains approval-gated.
+
+Portable imports are wired in `http/editor_transfer.rs`: ZIP uploads stream into the existing
+RAII upload file; FolderImport entries are decoded with strict canonical RFC 4648 base64 into
+private staging via `Library::import_portable_files`, then validated by `Library::import_folder`.
+The existing count/per-file/total/path/case-collision rules apply. Unknown fields and malformed
+multipart are problem responses. Round two moves the existing official offline manifest
+validator into a diagnostic module (not a second validator): schema type/required errors,
+missing main module, offline reference and invalid data-schema failures return structured
+issues in deterministic file/pointer/code order without echoing invalid values. At most 256
+issues are returned, including an explicit truncation sentinel; at most 256 custom-action
+schemas are checked before a schema-budget refusal. Archive/staging failures without typed
+manifest diagnostics keep a generic safe package issue. New diagnostic text is placeholder
+wording pending Usopp. Valid own
+exports hydrate the authoring actor without marking a new playout publication. Re-import is
+idempotent for identical package bytes; changed bytes retain the prior immutable version.
+
+Fonts/assets routes are now registered in `http/editor_assets.rs`. `editor::uploads::Uploads`
+stores runtime uploads separately from reference images, under `<editor>/uploads`, by verified
+SHA-256 with a 16 MiB file cap, 384-record cap and 1 GiB total-store cap. Save's default sources
+read this store beside its staging directory; injected sources remain supported. The HTTP
+upload -> ordinary Saver -> immutable package test uses a fake capture, not a CEF pass.
+
+Round two decodes still PNG assets row by row with bounded decoder memory, CRC/Adler checks,
+complete image data, exact IEND termination and the existing dimensions/pixel/file caps before
+any upload bytes are persisted. The approved workspace png pin adds no new package versions.
+The shared browser adapter normalizes JPEG/WebP runtime inputs through the existing image
+decode/canvas-to-PNG path; all editor image-upload entry points use that adapter. No new UI
+layout, words or server JPEG/WebP decoder stack is introduced.
+
+Known limitation: unreviewed uploaded font records use a filename alias/normal/400 pending real
+name/style extraction. Approved C1 now transports and persists explicit hash-bound redistribution
+confirmation (ADR 0147); ordinary upload never implies permission. Reviewed bundled hashes keep
+their independent verified evidence. WOFF2/TTC/malformed raw uploads are refused.
+
+Uploaded PNGs can replace a coded thumbnail through the frozen `ThumbnailSource::Asset`.
+The new immutable version adds a hash-named file and manifest thumbnail metadata. Additions
+cannot overwrite any original code/asset file; traversal and collisions fail before publication.
+Capture-id thumbnail sources still need E's capture-store integration and are refused meanwhile.
+Declared oversize imports are rejected before reading payload bytes, in addition to the
+existing streamed/extractor byte limits. Real HTTP tests exercise the existing access gate on
+every E2 method/path and refuse renderer-origin writes without the launch credential; policy
+itself is unchanged.
+
+The round-two HTTP matrix covers absent/invalid/duplicate/stale revision headers for every
+revisioned E2 route, plus missing resources, request caps, saved Designed rename/duplicate,
+nonempty coded defaults and real rundown use/refusal. Invalid UTF-8 path parameters are
+normalized from Axum's plain-text extractor rejection to a safe 422 problem at `/params`.
+Bodyless collection reads have no revision or missing-resource case; multipart collection
+uploads have no stale-revision or missing-id case. Those cases are inapplicable, not waived.
+
+Known incomplete paths in this library slice: Designed deletion (fails closed pending
+coordinated document tombstones) and capture-id thumbnail sources. These are not acceptance
+passes. No auth/origin/capability or timing policy changes.
+Rollback is to stop merging this additive feature branch; no existing package bytes are migrated.
+
 ## Alternatives considered
 
 Mutating library files alters active graphics. Re-cueing from the UI as a save side effect

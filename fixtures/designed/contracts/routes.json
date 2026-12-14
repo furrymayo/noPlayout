@@ -28,7 +28,7 @@
   {"name":"previewSetData","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/data","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:setData","response":"PreviewStatus"},
   {"name":"previewCapture","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/capture","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:capture","response":"CaptureResult"},
   {"name":"fontsList","method":"GET","path":"/api/v1/editor/fonts","transport":"http","ifMatch":false,"contentType":"none","request":"none","response":"FontRecord[]"},
-  {"name":"fontUpload","method":"POST","path":"/api/v1/editor/fonts","transport":"http","ifMatch":false,"contentType":"multipart/form-data","request":"MultipartFile","response":"FontRecord"},
+  {"name":"fontUpload","method":"POST","path":"/api/v1/editor/fonts","transport":"http","ifMatch":false,"contentType":"multipart/form-data","request":"FontUpload","response":"FontRecord"},
   {"name":"assetUpload","method":"POST","path":"/api/v1/editor/assets","transport":"http","ifMatch":false,"contentType":"multipart/form-data","request":"MultipartFile","response":"UploadedAsset"},
   {"name":"previewRenew","method":"POST","path":"/api/v1/editor/preview/leases/{leaseId}/renew","transport":"http","ifMatch":false,"contentType":"application/json","request":"PreviewCommand:renew","response":"PreviewStatus"},
   {"name":"previewFrames","method":"GET","path":"/api/v1/editor/preview/leases/{leaseId}/frames","transport":"websocket","ifMatch":false,"contentType":"none","request":"none","response":"MonitorFrame"},
