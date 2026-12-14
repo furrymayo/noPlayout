@@ -124,6 +124,34 @@ def author_scenarios(root,profile,result_dir,env,runner=run_app):
         (result_dir/'authoring.json').write_text(json.dumps(dict(evidence='real authoring/export only, not receiver acceptance',fixtures=outcomes),indent=2)+'\n')
     return outcomes
 
+def collect_recovery(root,profile,head,call,collected):
+    """Run BOTH targets and retain BOTH receipt outcomes before judging the aggregate."""
+    for name in ('cef_designed_protocol','designed_recovery'):
+        row:dict[str,Any]=dict(target=name,receipt=None,errors=[])
+        try:
+            call([str(root/'bin/tests'/name),'--ignored','--test-threads=1','--nocapture'])
+        except (ValueError,OSError,subprocess.SubprocessError) as error:
+            row['errors'].append(str(error))
+        # Read exact target names: a receipt from the other executable cannot stand in for it.
+        try:
+            receipt=json.loads((profile/('m5-recovery-'+name+'.json')).read_text())
+            row['receipt']=receipt
+            if not isinstance(receipt,dict) or receipt.get('head')!=head:
+                raise ValueError('receipt head is missing or stale')
+            cases=receipt.get('cases')
+            if not isinstance(cases,list) or not cases:
+                raise ValueError('receipt contains no executed cases')
+            names=set()
+            for case in cases:
+                if not isinstance(case,dict) or not isinstance(case.get('name'),str) or not case['name'] or case['name'] in names or case.get('verdict')!='PASS' or not isinstance(case.get('detail'),str):
+                    raise ValueError('receipt case is failed, malformed or repeated')
+                names.add(case['name'])
+        except (ValueError,OSError) as error:
+            row['errors'].append(str(error))
+        collected.append(row)
+    if any(row['errors'] for row in collected):
+        raise ValueError('Recovery failed; both targets and their receipt outcomes were retained.')
+
 def main():
     if ROOT!=Path('/Users')/'Shared'/'noplayout-kit-m5':raise ValueError('run only from the installed isolated M5 kit')
     mode=sys.argv[1]
@@ -141,15 +169,8 @@ def main():
         if result.returncode:raise ValueError('A required M5 operation failed; retained its log.')
     try:
         if mode=='recovery':
-            for name in ('cef_designed_protocol','designed_recovery'):
-                call([str(ROOT/'bin/tests'/name),'--ignored','--test-threads=1','--nocapture'])
-            # Executables must separately publish nonempty exercised-case receipts; Rust
-            # test exit0 with zero selected cases is not recovery proof.
-            receipts=list(profile.glob('m5-recovery-*.json'))
-            if not receipts:raise ValueError('R executable emitted no exercised-case receipt.')
-            for path in receipts:
-                receipt=json.loads(path.read_text())
-                if receipt.get('head')!=report['head'] or not receipt.get('cases') or any(c.get('verdict')!='PASS' for c in receipt['cases']):raise ValueError('Recovery receipt missing, stale or failed.')
+            report['recoveryReceipts']=[]
+            collect_recovery(ROOT,profile,report['head'],call,report['recoveryReceipts'])
         elif mode=='ndi':
             for fixture in range(1,8):
                 capture=ROOT/'work/captures'/('F'+str(fixture))

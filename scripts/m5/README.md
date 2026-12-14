@@ -83,9 +83,12 @@ Remaining blockers
   Recovery mode selects each target's ignored cases plus empty-receipt initialization. Every
   executed case writes PASS/FAIL to `$NOPLAYOUT_DATA_DIR/m5-recovery-<target>.json`; initialization
   writes an empty list, never a case pass. HEAD is compile-time `NOPLAYOUT_BUILD_HEAD`.
-  K integration needed: stamp both test builds with VERSION, compile the recovery engine with
-  `NOPLAYOUT_M5_TEST_HOOKS=1` (not the ordinary on-air engine), and run/collect BOTH targets even
-  after a failure. Runtime harness variables alone cannot enable the interval/observation hooks.
+  xtask now stamps BOTH recovery executables with `NOPLAYOUT_BUILD_HEAD` from the same source
+  head used for the kit stage. Recovery mode runs/collects BOTH targets even after a nonzero
+  exit, timeout or launch error, retains each exact target's receipt/errors in the report,
+  and fails the aggregate on any error, missing/stale/empty/malformed/failed receipt.
+  K integration still needed: a separate recovery engine built with `NOPLAYOUT_M5_TEST_HOOKS=1`,
+  never the ordinary on-air engine. Runtime variables alone cannot enable these hooks.
   `NOPLAYOUT_BIN`/`NOPLAYOUT_HOST_DIR` locate kit binaries/pages; probe inputs are embedded.
   Item 11 (M2 kill/rebuild/second kill with NDI evidence) is not yet exercised. E sanitized
   co-load observer remains open.

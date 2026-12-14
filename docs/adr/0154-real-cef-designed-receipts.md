@@ -124,6 +124,29 @@ existing loop-guard cold path instead of promoting that replacement. The test no
 before the second kill and retains the exact-incarnation and unchanged-feed assertions. No
 loop-guard threshold or recovery policy is changed; the failed run is retained in the report.
 
+### K receipt handoff
+
+The receipt-only xtask slice reads the source HEAD before building the two exact recovery
+executables and sets NOPLAYOUT_BUILD_HEAD on their shared build command; the same validated
+40-hex identity names the stage. Build arguments and other kit phases are unchanged. The
+recovery runner attempts both executables even after failure/timeout/launch error and reads
+both exact receipt filenames, not a glob that one target could satisfy. It retains both raw
+receipts and target errors in recoveryReceipts, then fails closed on any execution or receipt
+error (including absent, stale, empty, malformed, duplicate or failed cases). It never changes
+an executable failure into overall PASS. Unit vectors and actual executable runs are reported
+separately. A separately instrumented recovery engine remains an explicit K integration need.
+
+### Three-role observations remain blocked
+
+An unpublished R test-only observer draft reached E's real private editor browser after
+program/replacement timestamp and periodic-sync assertions. After rebuilding the matching
+renderer bundle, native lossless capture failed with the existing no-paint deadline. The
+failed draft/log are retained outside the build tree for E integration; the new test is not
+claimed as passed or weakened to suppress the failure. E's pending renderer-driven BeginFrame
+capture work is the dependency. Separately, SessionBus currently sends no periodic TimeSync,
+and on_up discards Beat diagnostics so SessionInfo has no lag observation. Those E-owned
+changes are requested explicitly rather than made by R. No full three-role matrix is claimed.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to
