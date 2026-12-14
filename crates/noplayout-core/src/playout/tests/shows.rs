@@ -173,6 +173,11 @@ async fn shutdown_flushes_the_show_and_the_next_start_opens_it_with_no_offer() {
     assert!(list[0].modified_utc_ms.is_some(), "GAP-E7: modifiedUtcMs");
 }
 
+/// Wall-clock limit: opening the oversized (`MAX_ITEMS` + 1) show must be refused within the
+/// handle's 10 s `HANDLE_TIMEOUT` in a debug build. Load limit of the debug lib suite
+/// (t_5bb39226, out of scope per Caleb 2026-12-14): validated clean up to 1-min load ~120 on
+/// the 16-CPU Studio; known to fail intermittently at ≥140 (~10× oversubscribed) with `Failed`
+/// "noPlayout didn't answer" instead of `Invalid`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_last_show_opens_untitled_reports_it_and_leaves_the_file_alone() {
     let dir = temp_dir("refused");

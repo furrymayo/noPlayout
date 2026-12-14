@@ -119,6 +119,11 @@ async fn retargeting_a_cued_item_to_another_channel_drops_the_old_preload() {
 }
 
 /// P4 / finding 2: edits are capped at the edit boundary; a flushed show always reopens.
+///
+/// Wall-clock limit: the `MAX_ITEMS` batch add must answer within the handle's 10 s
+/// `HANDLE_TIMEOUT` in a debug build. Load limit of the debug lib suite (t_5bb39226, out of
+/// scope per Caleb 2026-12-14): validated clean up to 1-min load ~120 on the 16-CPU Studio;
+/// known to fail intermittently at ≥140 (~10× oversubscribed) with "noPlayout didn't answer".
 #[tokio::test(flavor = "multi_thread")]
 async fn edits_respect_the_size_caps_and_a_flushed_show_reopens() {
     let dir = temp_dir("caps");
