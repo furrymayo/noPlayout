@@ -159,7 +159,9 @@ ADRs 0001–0059 were backfilled in M0 from `DECISIONS.md` E-001…E-059 at 561e
 | [0151](0151-designed-evaluator-projection.md) | Designed evaluator and DOM projection, initial runtime slice | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0152](0152-designed-checkpoint-anchors.md) | Designed timestamp anchors and synchronous checkpoint state, initial slice | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0153](0153-engine-checkpoint-lifecycle.md) | Engine checkpoint lifecycle: scheduling, settled frontier, two-cut history, structured refusal | proposed (accepted when Caleb approves the PR) | 2026-12-13 |
-=======
+| [0160](0160-editor-draft-undo-transactions.md) | Local draft history, coalesced undo and explicit publication boundary | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0161](0161-editor-canvas-transforms.md) | Renderer-only pictures, parent-local geometry, snapping and evaluated-handle blocker | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
+| [0162](0162-editor-shell-frame-lifecycle.md) | Edit shell lifecycle, additive API/events and bounded identity-checked picture presentation; paused checkpoint limits | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0163](0163-editor-timeline-authoring-commands.md) | Editor timeline authoring commands and isolated preview controls | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0164](0164-editor-typed-fields-and-actions.md) | Typed fields/actions, read-only show-link warnings and guarded Save | proposed (accepted when Caleb approves the PR) | 2026-12-08 |
 | [0165](0165-editor-library-and-transfer-boundaries.md) | Immutable library/Coded metadata, structured import and saved-revision transfer workflow | proposed (accepted when Caleb approves the PR) | 2026-12-08 |

@@ -15,6 +15,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type Route =
   | { screen: 'playout' }
+  | { screen: 'edit' }
   | { screen: 'datasources' }
   | { screen: 'setup' }
   | { screen: 'settings'; section: SettingsSection }
@@ -29,6 +30,8 @@ export function parseHash(hash: string): Route {
   const parts = (path ?? '').split('/').filter(Boolean);
   const params = new URLSearchParams(query);
   switch (parts[0]) {
+    case 'edit':
+      return { screen: 'edit' };
     case 'datasources':
       return { screen: 'datasources' };
     case 'setup':
@@ -50,6 +53,8 @@ export function parseHash(hash: string): Route {
 /** The `href` for a route (`#/settings/outputs`). */
 export function hrefFor(route: Route): string {
   switch (route.screen) {
+    case 'edit':
+      return '#/edit';
     case 'datasources':
       return '#/datasources';
     case 'playout':
