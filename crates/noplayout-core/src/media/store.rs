@@ -59,18 +59,28 @@ impl MediaStore {
 
     /// Write `bytes` under their hash and answer it. A file already there with the same hash
     /// is left alone (content-addressed: same name, same bytes); a damaged one is replaced.
+    ///
+    /// Two fetches of identical bytes (two URLs serving the same logo) may land here at once.
+    /// On Windows a rename cannot replace a destination another writer has open at that
+    /// instant (`MoveFileExW` answers access denied), so a failed rename is checked against the
+    /// destination: when it already holds these very bytes, the other writer won and the write
+    /// is done. POSIX renames never fail that way; the check is harmless there.
     pub fn write(&self, bytes: &[u8], media_type: MediaType) -> Result<String, WriteError> {
         let sha = sha256_hex(bytes);
         let path = self.path(&sha, media_type);
-        if self.fs.read(&path).is_ok_and(|existing| existing == bytes) {
+        let present = || self.fs.read(&path).is_ok_and(|existing| existing == bytes);
+        if present() {
             return Ok(sha);
         }
         self.fs.mkdir(&self.root).map_err(|source| WriteError {
             committed: false,
             source,
         })?;
-        atomic_write(self.fs.as_ref(), &path, bytes)?;
-        Ok(sha)
+        match atomic_write(self.fs.as_ref(), &path, bytes) {
+            Ok(()) => Ok(sha),
+            Err(_) if present() => Ok(sha),
+            Err(e) => Err(e),
+        }
     }
 
     /// Read the file and compare its hash (§6.2a): `Ok(false)` for a missing or mismatched
@@ -134,6 +144,32 @@ mod tests {
         assert!(!store.verify(&sha, MediaType::Png).unwrap());
         assert_eq!(store.write(&bytes, MediaType::Png).unwrap(), sha);
         assert!(store.verify(&sha, MediaType::Png).unwrap());
+        // A rename that lost to an identical concurrent writer (Windows refuses to replace an
+        // open destination) is a success when the destination holds these bytes; an unrelated
+        // rename failure is still an error; neither leaves a temp file behind.
+        let other = super::super::sniff::fixtures::png(9, 9);
+        let other_sha = sha256_hex(&other);
+        fs.write(&store.path(&sha, MediaType::Png), b"damaged")
+            .unwrap();
+        fs.fail(Op::Rename, &format!("{sha}.png"));
+        // The winner's bytes land before our rename is attempted (FaultFs fails the next rename
+        // to that name): the lost race.
+        fs.write(&store.path(&sha, MediaType::Png), &bytes).unwrap();
+        assert_eq!(store.write(&bytes, MediaType::Png).unwrap(), sha);
+        assert!(
+            fs.files()
+                .keys()
+                .all(|p| !p.to_string_lossy().contains(".tmp-"))
+        );
+        fs.fail(Op::Rename, &format!("{other_sha}.png"));
+        assert!(store.write(&other, MediaType::Png).is_err());
+        assert!(!store.verify(&other_sha, MediaType::Png).unwrap());
+        assert!(
+            fs.files()
+                .keys()
+                .all(|p| !p.to_string_lossy().contains(".tmp-"))
+        );
+        assert_eq!(store.write(&other, MediaType::Png).unwrap(), other_sha);
         assert_eq!(
             parse_file_name(&format!("{sha}.png")),
             Some((sha.clone(), MediaType::Png))

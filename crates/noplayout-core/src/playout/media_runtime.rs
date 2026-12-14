@@ -923,24 +923,37 @@ async fn fetch_task(
         Ok(Outcome::NotModified) => FetchResult::NotModified,
         Ok(Outcome::Fetched(fetched)) => {
             let bytes = fetched.bytes.len() as u64;
-            let (media_type, body) = (fetched.media_type, fetched.bytes);
-            let written = tokio::task::spawn_blocking(move || store.write(&body, media_type)).await;
-            match written {
-                Ok(Ok(sha256)) => FetchResult::Stored {
-                    sha256,
-                    media_type,
-                    bytes,
-                    width: fetched.width,
-                    height: fetched.height,
-                    etag: fetched.etag,
-                    last_modified: fetched.last_modified,
-                },
-                Ok(Err(e)) => {
-                    tracing::error!(error = %e, "media store write failed");
-                    FetchResult::StoreFailed
+            let (media_type, body) = (fetched.media_type, Arc::new(fetched.bytes));
+            // A few attempts: a sibling fetch of the same bytes, the media route or the open
+            // pass's verify may hold the destination open for an instant (Windows refuses to
+            // replace an open file); the store accepts a lost race, the retry covers the rest.
+            let mut last_error = None;
+            for attempt in 0..4u32 {
+                if attempt > 0 {
+                    tokio::time::sleep(Duration::from_millis(25 * u64::from(attempt))).await;
                 }
-                Err(_) => FetchResult::StoreFailed,
+                let (store, body) = (store.clone(), body.clone());
+                match tokio::task::spawn_blocking(move || store.write(&body, media_type)).await {
+                    Ok(Ok(sha256)) => {
+                        return FetchResult::Stored {
+                            sha256,
+                            media_type,
+                            bytes,
+                            width: fetched.width,
+                            height: fetched.height,
+                            etag: fetched.etag,
+                            last_modified: fetched.last_modified,
+                        };
+                    }
+                    Ok(Err(e)) => last_error = Some(e.to_string()),
+                    Err(e) => last_error = Some(e.to_string()),
+                }
             }
+            tracing::error!(
+                error = %last_error.unwrap_or_default(),
+                "web image could not be written to the store after four attempts"
+            );
+            FetchResult::StoreFailed
         }
         Err(error) => FetchResult::Failed(error),
     }

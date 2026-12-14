@@ -277,6 +277,21 @@ fn install_crypto_provider() {
     });
 }
 
+/// Every error in the chain, by its own words (reqwest's top error prints the URL, so it is
+/// skipped): for the debug log when a fetch ends `unreachable`, never for the operator.
+pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![];
+    let mut source = error.source();
+    while let Some(e) = source {
+        parts.push(e.to_string());
+        source = e.source();
+    }
+    if parts.is_empty() {
+        parts.push(error.to_string());
+    }
+    parts.join(" <- ")
+}
+
 /// `reqwest` says "connection failed"; the resolver's verdict says why when it refused.
 fn categorize(error: &reqwest::Error, verdict: Option<ErrorCategory>) -> ErrorCategory {
     if let Some(verdict) = verdict {
@@ -346,6 +361,7 @@ async fn read_body(mut response: reqwest::Response) -> Result<(Vec<u8>, Decided)
             if e.is_timeout() {
                 ErrorCategory::Timeout
             } else {
+                tracing::debug!(chain = %error_chain(&e), "unreachable while reading the body: error chain");
                 ErrorCategory::Unreachable
             }
         })?;
@@ -398,8 +414,10 @@ impl Fetcher {
     #[cfg(test)]
     pub fn for_test(lookup: Arc<dyn Lookup>, test_address: Option<TestAddress>) -> Self {
         let mut fetcher = Self::with_lookup(lookup);
-        fetcher.connect_timeout = Duration::from_millis(300);
-        fetcher.total_timeout = Duration::from_secs(5);
+        // Short enough for a refused connection to answer fast, long enough that a loaded CI
+        // runner starving the runtime for a moment never turns into a `timeout` verdict.
+        fetcher.connect_timeout = Duration::from_secs(2);
+        fetcher.total_timeout = Duration::from_secs(10);
         fetcher.test_address = test_address;
         fetcher
     }
@@ -491,6 +509,9 @@ impl Fetcher {
                     let verdict = verdict.lock().unwrap_or_else(|p| p.into_inner()).take();
                     let category = categorize(&e, verdict);
                     tracing::info!(url = %log_target(&url), hops, %category, "web image fetch failed");
+                    if category == ErrorCategory::Unreachable {
+                        tracing::debug!(url = %log_target(&url), connect = e.is_connect(), chain = %error_chain(&e), "unreachable: error chain");
+                    }
                     if category == ErrorCategory::LanNotApproved {
                         return Err(fail_lan(hops, lan_key));
                     }

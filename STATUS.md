@@ -77,6 +77,13 @@ concurrency test proves 4 in flight / 2 per host; three `#[ignore]` real-network
 expired and self-signed → `tls`, `localhost` / `localtest.me` / `lvh.me` → `blockedAddress`) pass with the production
 fetcher on the Studio (run with `-- --ignored`).
 
+Round 3 (Windows CI failure on PR #28): the store wrote the same content-addressed file from three fetches at once
+(identical bytes behind three URLs), and on Windows `MoveFileExW` refuses to replace a destination another writer has
+open for its read check, so one fetch ended `StoreFailed` (shown as `unreachable`). Fix: a failed rename counts as done
+when the destination already holds the bytes, and the fetch task retries the write; the test fetcher's connect and
+total timeouts are 2 s / 10 s and the concurrency test waits on conditions instead of fixed sleeps. 50× single-threaded
+and 25× parallel loops on macOS: 0 failures.
+
 **M4-I6 (`m4/integrate-2`):** I4/main, UI fixes A/B and the acceptance-kit fixes
 are integrated with main's timing/harness resolutions retained. The shared keyboard/click
 transport chain releases on answer, 25 ms after dispatch, or 500 ms; CLEAR ALL preempts

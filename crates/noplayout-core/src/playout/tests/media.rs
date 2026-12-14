@@ -124,13 +124,18 @@ async fn cue_uses_the_url_before_the_pin_and_take_uses_the_copy_after_it() {
         .unwrap()
         .clone();
     assert_eq!(cued.data["logo"], m.url);
+    let added_at = std::time::Instant::now();
     tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(
-        m.server.total_hits(),
-        0,
-        "nothing fetched inside the debounce"
-    );
-    assert_eq!(m.entry().await.unwrap().state, MediaState::Fetching);
+    if added_at.elapsed() < MEDIA_FETCH_DEBOUNCE {
+        // Only a loaded machine can stretch a 400 ms sleep past the 1 s debounce; "nothing
+        // fetched inside the debounce" is checked only while still inside it.
+        assert_eq!(
+            m.server.total_hits(),
+            0,
+            "nothing fetched inside the debounce"
+        );
+        assert_eq!(m.entry().await.unwrap().state, MediaState::Fetching);
+    }
     let saved = m.wait_state(MediaState::Saved).await;
     let copy = saved.copy.clone().expect("a copy");
     assert_eq!(
@@ -1110,8 +1115,19 @@ async fn fetches_are_capped_at_four_in_flight_and_two_per_host() {
             .await;
     }
     // The debounce elapses, the scheduler starts what the caps allow and no more: two for the
-    // first host, two for the second, none for the third (four in flight).
-    tokio::time::sleep(MEDIA_FETCH_DEBOUNCE + Duration::from_millis(600)).await;
+    // first host, two for the second, none for the third (four in flight). Wait for the cap to
+    // be reached, then give the scheduler time to overshoot (it must not).
+    let server = &m.server;
+    let settled = |n: usize| async move {
+        for _ in 0..1000 {
+            if server.total_hits() >= n {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    };
+    settled(4).await;
     assert_eq!(m.server.hits_under("/a/"), 2, "two per host");
     assert_eq!(m.server.hits_under("/b/"), 2, "two per host");
     assert_eq!(
@@ -1123,13 +1139,7 @@ async fn fetches_are_capped_at_four_in_flight_and_two_per_host() {
     // Releasing one on the first host frees one slot overall and one on that host: exactly one
     // more fetch starts.
     releases[0].release();
-    for _ in 0..300 {
-        if m.server.total_hits() == 5 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    settled(5).await;
     assert_eq!(m.server.total_hits(), 5, "one slot, one fetch");
     assert!(m.server.hits_under("/a/") <= 3 && m.server.hits_under("/b/") <= 2);
     for release in &releases {
