@@ -97,6 +97,17 @@ before every warm kill and the on-air clock has no timer flag after every restor
 clock TODO above is fulfilled for functional CEF coverage; the overlapping-C variant and full
 three-role protocol/presentation matrix remain open. M2/NDI acceptance remains unexercised.
 
+### Overlapping-C continuation
+
+`cef_designed_protocol` adds the C-while-A-held real-CEF variant in `cef_designed/overlap.rs`.
+Actual results commit in order B,C,A; neither B nor C settling permits a cut while A remains
+held. The first cut is at n+2 with all three effects once and an empty tail. Two K1 kills feed
+that cut to a fresh replacement and promote it, whose next cut proves all counters still one.
+Every stored cut is checked against the unresolved-action set reconstructed from actual journal
+order; always-on negative vectors reject a cut overtaking A or C. This fulfills the earlier
+overlapping-C TODO for functional CEF coverage, without changing host/renderer guards or timing.
+The full three-role protocol/presentation matrix and M2/NDI run are still not claimed.
+
 ## Rollback
 
 Revert the additive R continuation commit, or rebuild without the compile-time opt-in to

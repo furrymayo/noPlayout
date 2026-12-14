@@ -67,7 +67,9 @@ Remaining blockers
   Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
   R's targets exist; functional CEF coverage is partial (ADR0154). `cef_designed_protocol`
   runs restore-500 fallback, forged persisted-frontier fallback (older cut and load frontier),
-  held A/B/C overlap, checkpoint-state shape, AND an unwrapped production-export load test.
+  held A/B/C overlap (C-after-cut AND C-while-A-held/empty-tail variants), checkpoint-state
+  shape, AND an unwrapped production-export load test. The C-while-A-held case verifies every
+  stored cut's frontier against unresolved actions in actual journal order.
   `designed_recovery` runs counter-based before-first-cut rebuild/K7 plus five real-CEF internal
   countdown cases: warm/cold second kill without cuts, warm/cold default-interval second kill,
   and K7 before the first cut. The clock is an F4-semantics derivative using reviewed font bytes,
