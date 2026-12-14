@@ -604,6 +604,9 @@ pub struct PlayoutHealth {
     /// Take IDs asked for that no item has (UI.md §2.7), newest last.
     #[serde(default)]
     pub unknown_take_ids: Vec<UnknownTakeId>,
+    /// Linked images not saved for offline (ADR 0177 §8).
+    #[serde(default)]
+    pub media_not_saved: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

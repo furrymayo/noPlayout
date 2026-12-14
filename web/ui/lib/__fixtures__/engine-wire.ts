@@ -97,6 +97,7 @@ export const starting = {
       "state": "saved"
     },
     "instances": [],
+    "mediaNotSaved": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -242,6 +243,7 @@ export const listening = {
       "state": "saved"
     },
     "instances": [],
+    "mediaNotSaved": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -389,6 +391,7 @@ export const failed = {
       "state": "saved"
     },
     "instances": [],
+    "mediaNotSaved": 0,
     "restoreOfferPending": false,
     "show": {
       "id": "00000000-0000-7000-8000-000000000001",
@@ -1138,11 +1141,12 @@ export const document = {
   "groups": [],
   "id": "00000000-0000-7000-8000-000000000001",
   "items": [],
+  "mediaPins": {},
   "name": "Renamed",
   "onAir": {
     "journal": "fixture.onair.jsonl"
   },
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "takeIdKeys": [],
   "variables": []
 } satisfies Wire.Show;
@@ -1203,6 +1207,9 @@ export const settings = {
       },
       "inEditMode": false,
       "layout": "standard"
+    },
+    "media": {
+      "lanImageHosts": []
     },
     "rosstalk": {
       "enabled": false,

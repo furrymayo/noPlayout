@@ -55,6 +55,8 @@ async fn basketball_package_runs_cue_take_step_action_out_clear_across_two_chann
             graphics: Arc::new(LibraryGraphics::new(library)),
             health: health.clone(),
             options: PlayoutOptions::default(),
+            fetcher: crate::playout::tests::rig::offline_fetcher(),
+            lan_image_hosts: vec![],
         })
         .await;
         Rig {

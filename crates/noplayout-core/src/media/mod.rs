@@ -11,6 +11,8 @@ pub mod sniff;
 pub mod store;
 pub mod svg;
 #[cfg(test)]
+pub(crate) mod testing;
+#[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};

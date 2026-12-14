@@ -33,6 +33,8 @@ pub enum EventKind {
     VariableChanged,
     VariableDeleted,
     Variables,
+    /// A pinned-link image changed state (ADR 0177 §6.4) or the show-open preflight ran.
+    Media,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]

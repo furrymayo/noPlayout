@@ -250,7 +250,68 @@ export interface Show {
   dataSources: unknown[];
   takeIdKeys: TakeIdKey[];
   variables: Variable[];
+  /** Schema v3 (ADR 0177 §2): web-linked images pinned to a content-hashed local copy. */
+  mediaPins?: Record<string, MediaPin>;
   onAir?: Record<string, unknown> | null;
+}
+
+// ---- pinned-link images (ADR 0177, D-064) -------------------------------------------------------
+
+export type MediaType = 'png' | 'jpeg' | 'gif' | 'webp' | 'avif' | 'svg';
+
+export interface PreviousPin {
+  sha256: string;
+  mediaType: MediaType;
+  bytes: number;
+  width: number;
+  height: number;
+  fetchedAt: UtcMs;
+}
+
+export interface MediaPin extends PreviousPin {
+  etag?: string;
+  lastModified?: string;
+  /** The pin this one replaced, one level deep ("Use previous image"). */
+  previous?: PreviousPin;
+}
+
+export type MediaState = 'saved' | 'fetching' | 'notSaved' | 'unreachableUsingCopy' | 'refused';
+
+export type MediaErrorCategory =
+  | 'unreachable'
+  | 'timeout'
+  | 'blockedAddress'
+  | 'lanNotApproved'
+  | 'notAnImage'
+  | 'tooLarge'
+  | 'unsafeSvg'
+  | 'tls'
+  | 'httpStatus';
+
+/** One linked URL of `GET /api/v1/rundown/media`. */
+export interface MediaEntry {
+  url: string;
+  state: MediaState;
+  lastError?: MediaErrorCategory;
+  pin?: MediaPin;
+  checkedAt?: UtcMs;
+  items: ItemId[];
+  /** `largeImage`, `changedSinceSaved`. */
+  notes: string[];
+}
+
+export interface MediaList {
+  media: MediaEntry[];
+  notSaved: number;
+}
+
+export interface MediaRefreshOutcome {
+  queued: string[];
+}
+
+/** `POST /api/v1/media/lan-hosts` answer: the approved `host:port` list. */
+export interface LanImageHosts {
+  lanImageHosts: string[];
 }
 
 export interface Group {
@@ -668,6 +729,8 @@ export interface Settings {
   diagnostics: DiagnosticsSettings;
   rosstalk: RossTalkSettings;
   sourceConnections: Record<string, unknown>;
+  /** ADR 0177 §5: LAN image hosts approved on this machine (`host:port`). Additive. */
+  media?: { lanImageHosts: string[] };
 }
 
 export type LoadedFrom = 'settings' | 'lastGood' | 'defaults';
@@ -825,6 +888,8 @@ export interface PlayoutHealth {
   refusedShowFile?: { file: string; reason: string };
   instances: { channel: ChannelId; layer: number; name: string; journalLen: number; warning?: string }[];
   unknownTakeIds: { takeId: TakeId; atUtcMs: UtcMs }[];
+  /** ADR 0177 §8: linked images not saved for offline. */
+  mediaNotSaved?: number;
 }
 
 export interface RossTalkHealth {

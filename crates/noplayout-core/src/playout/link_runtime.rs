@@ -61,6 +61,7 @@ impl Actor {
                 &self.variables,
                 self.time.now().utc_us,
                 &graphic.fields,
+                &self.media_view(),
             );
             let mut keys: BTreeSet<_> = item
                 .links
@@ -68,6 +69,16 @@ impl Actor {
                 .filter(|key| !effective.refuses(key))
                 .cloned()
                 .collect();
+            // An image key whose typed URL is the one an instance went on with is held on that
+            // instance (ADR 0177 §3.3): a frozen item must not list it as pending either.
+            keys.retain(|key| {
+                !effective.image_urls.get(key).is_some_and(|url| {
+                    self.on_air_of(id).iter().all(|(ch, i)| {
+                        self.origin(ch, &i.instance_id)
+                            .is_some_and(|o| o.images.get(key) == Some(url))
+                    })
+                })
+            });
             if !item.live_update {
                 keys.retain(|key| {
                     self.on_air_of(id).iter().any(|(ch, i)| {

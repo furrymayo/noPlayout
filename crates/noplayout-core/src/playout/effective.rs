@@ -1,4 +1,5 @@
-//! The single item → OGraf data builder (ADR 0174). Pure: callers supply server time.
+//! The single item → OGraf data builder (ADR 0174, ADR 0177 §3). Pure: callers supply server
+//! time and the media service's view; no network I/O can happen here.
 use crate::show::RundownItem;
 use noplayout_datasource::format::{self, Choice, Field, FieldKind, FormattedValue};
 use noplayout_datasource::{VariableData, VariableStore};
@@ -11,8 +12,16 @@ pub struct FieldSpec {
     pub label: String,
     pub label_is_key: bool,
     pub field: Option<Field>,
+    /// An OGraf Image field (ADR 0177 §1.1): string typed, `gddType` whose first segment is
+    /// `file-path` and which ends in `image-path`.
+    pub image: bool,
 }
 pub type FieldMap = BTreeMap<String, FieldSpec>;
+
+/// Rule 1.1's `gddType` test; nested traversal is deliberately absent (ADR 0174).
+fn is_image_gdd_type(gdd_type: Option<&str>) -> bool {
+    gdd_type.is_some_and(|t| t.split('/').next() == Some("file-path") && t.ends_with("image-path"))
+}
 
 pub fn fields_from_schema(schema: &Value) -> FieldMap {
     schema["properties"]
@@ -40,6 +49,8 @@ pub fn fields_from_schema(schema: &Value) -> FieldMap {
                 FieldSpec {
                     label: spec["label"].as_str().unwrap_or(key).into(),
                     label_is_key: spec["label"].as_str().is_none(),
+                    image: matches!(kind, Some(FieldKind::Text | FieldKind::Choice))
+                        && is_image_gdd_type(spec["gddType"].as_str()),
                     field: kind.map(|kind| Field {
                         kind,
                         choices: spec["enum"]
@@ -132,10 +143,80 @@ fn display_value(value: Option<&Value>, field: Option<&Field>) -> String {
         Some(value) => value.to_string(),
     }
 }
+/// How a link in an image field is delivered (ADR 0177 §3.1); the media service decides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaResolution {
+    /// Pinned and the copy verified present: the root-relative `/media/<sha>.<ext>` path.
+    Pinned(String),
+    /// Refused (§5.4): the field is blanked, with a red warning.
+    Refused,
+    /// No pin yet, a fetch running, or failed with no copy: the URL passes through unchanged.
+    Passthrough,
+}
+
+/// The media service's view of pinned links, as seen by the one builder.
+pub trait MediaView {
+    fn resolve(&self, url_key: &str) -> MediaResolution;
+}
+
+/// No media service: every link passes through (tests, definition-only resolution).
+pub struct NoMedia;
+impl MediaView for NoMedia {
+    fn resolve(&self, _: &str) -> MediaResolution {
+        MediaResolution::Passthrough
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaWarningKind {
+    /// Amber: the link has no saved copy yet, so the renderer fetches it itself.
+    NotSaved,
+    /// Red: the address is refused; the field was blanked.
+    Refused,
+}
+
+/// A media warning is a separate list from link warnings (§3.1); it never makes a field
+/// "refused" in the ADR 0174 sense. Its message names the field, never the address (§4.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaWarning {
+    pub field_key: String,
+    pub kind: MediaWarningKind,
+    pub label: String,
+    pub label_is_key: bool,
+    /// The link's pin key, for the API; never part of `message()`.
+    pub url: String,
+}
+
+impl MediaWarning {
+    pub fn tone(&self) -> &'static str {
+        match self.kind {
+            MediaWarningKind::NotSaved => "amber",
+            MediaWarningKind::Refused => "red",
+        }
+    }
+    pub fn message(&self) -> String {
+        use super::error::wording::media;
+        let label = if self.label_is_key {
+            format!("“{}”", self.label)
+        } else {
+            self.label.clone()
+        };
+        let template = match self.kind {
+            MediaWarningKind::NotSaved => media::NOT_SAVED,
+            MediaWarningKind::Refused => media::REFUSED,
+        };
+        super::error::wording::fill(template, &[("label", &label)])
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Effective {
     pub data: Map<String, Value>,
     pub warnings: Vec<LinkWarning>,
+    pub media_warnings: Vec<MediaWarning>,
+    /// Image fields whose (link-resolved) typed value is a link: key → the link's pin key,
+    /// before substitution. `Origin` records these so an existing instance never swaps (§3.3).
+    pub image_urls: BTreeMap<String, String>,
 }
 impl Effective {
     pub fn refuses(&self, key: &str) -> bool {
@@ -148,10 +229,13 @@ pub fn effective_data(
     store: &VariableStore,
     server_us: i64,
     fields: &FieldMap,
+    media: &dyn MediaView,
 ) -> Effective {
     let mut result = Effective {
         data: item.data.clone(),
         warnings: vec![],
+        media_warnings: vec![],
+        image_urls: BTreeMap::new(),
     };
     for (key, link) in &item.links {
         let spec = fields.get(key);
@@ -199,6 +283,41 @@ pub fn effective_data(
             }),
         }
     }
+    // Linked fields resolved first (§3.2); a value that is a link is substituted the same way.
+    for (key, spec) in fields.iter().filter(|(_, spec)| spec.image) {
+        let Some(Value::String(value)) = result.data.get(key) else {
+            continue;
+        };
+        let Some(url_key) = crate::media::link_key(value) else {
+            continue;
+        };
+        result.image_urls.insert(key.clone(), url_key.clone());
+        let warning = |kind| MediaWarning {
+            field_key: key.clone(),
+            kind,
+            label: spec.label.clone(),
+            label_is_key: spec.label_is_key,
+            url: url_key.clone(),
+        };
+        match media.resolve(&url_key) {
+            MediaResolution::Pinned(path) => {
+                result.data.insert(key.clone(), Value::String(path));
+            }
+            MediaResolution::Refused => {
+                result
+                    .data
+                    .insert(key.clone(), Value::String(String::new()));
+                result
+                    .media_warnings
+                    .push(warning(MediaWarningKind::Refused));
+            }
+            MediaResolution::Passthrough => {
+                result
+                    .media_warnings
+                    .push(warning(MediaWarningKind::NotSaved));
+            }
+        }
+    }
     result
 }
 
@@ -217,9 +336,29 @@ mod tests {
             "int": {"type": "integer", "minimum": 0, "maximum": 99},
             "number": {"type": "number"}, "bool": {"type": "boolean"},
             "choice": {"type": "string", "enum": ["a", "b"], "gddOptions": {"labels": {"a": "Alpha"}}},
-            "object": {"type": "object"}, "array": {"type": "array"}, "missing": {}
+            "object": {"type": "object"}, "array": {"type": "array"}, "missing": {},
+            "logo": {"type": "string", "gddType": "file-path/image-path"},
+            "logoNullable": {"type": ["null", "string"], "gddType": "file-path/image-path"},
+            "clip": {"type": "string", "gddType": "file-path/video-path"},
+            "path": {"type": "string", "gddType": "file-path"},
+            "notString": {"type": "integer", "gddType": "file-path/image-path"},
+            "nested": {"type": "object", "properties": {"logo": {"type": "string", "gddType": "file-path/image-path"}}}
         }}));
         assert_eq!(fields["text"].field.as_ref().unwrap().kind, FieldKind::Text);
+        // ADR 0177 §1.1: Image fields, top level only.
+        assert!(fields["logo"].image && fields["logoNullable"].image);
+        for key in [
+            "text",
+            "clip",
+            "path",
+            "notString",
+            "nested",
+            "choice",
+            "int",
+        ] {
+            assert!(!fields[key].image, "{key}");
+        }
+        assert!(!fields.contains_key("nested.logo"));
         assert_eq!(fields["int"].field.as_ref().unwrap().max, Some(99.0));
         assert_eq!(
             fields["choice"].field.as_ref().unwrap().choices[0].label,
@@ -342,7 +481,7 @@ mod tests {
                 },
             );
         }
-        let resolved = effective_data(&item, &store, 0, &fields);
+        let resolved = effective_data(&item, &store, 0, &fields, &NoMedia);
         assert!(resolved.warnings.is_empty());
         assert_eq!(resolved.data["time"], "42.4");
         assert_eq!(resolved.data["score"], json!(99.0));
@@ -363,7 +502,7 @@ mod tests {
             );
         }
         item.links.get_mut("score").unwrap().format = LinkFormat::Ordinal;
-        let resolved = effective_data(&item, &store, 0, &fields);
+        let resolved = effective_data(&item, &store, 0, &fields, &NoMedia);
         assert_eq!(resolved.warnings.len(), 6);
         assert_eq!(resolved.data["possession"], "away");
         assert_eq!(resolved.data["score"], 0);
@@ -377,5 +516,149 @@ mod tests {
             "Possession: no choice matches “5TH”. It shows its typed value, away."
         );
         assert_eq!(item.data["time"], "old");
+    }
+
+    struct Pins(BTreeMap<String, MediaResolution>);
+    impl MediaView for Pins {
+        fn resolve(&self, url: &str) -> MediaResolution {
+            self.0
+                .get(url)
+                .cloned()
+                .unwrap_or(MediaResolution::Passthrough)
+        }
+    }
+
+    /// ADR 0177 §3.1–3.2: pinned → `/media/…`, refused → `""` with a red warning, otherwise the
+    /// URL passes through with an amber warning; links resolve first; nothing else is touched.
+    #[test]
+    fn image_links_are_substituted_after_links_resolve_with_separate_media_warnings() {
+        let mut store = VariableStore::default();
+        let logo_variable = store
+            .create(
+                serde_json::from_value::<VariableDraft>(
+                    json!({"name": "Logo", "type": "text", "start": "HTTPS://CDN.test/linked.png"}),
+                )
+                .unwrap(),
+                Uuid::now_v7(),
+                0,
+                0,
+            )
+            .unwrap()
+            .id;
+        let fields = fields_from_schema(&json!({"properties": {
+            "logo": {"type": "string", "label": "Team logo", "gddType": "file-path/image-path"},
+            "sponsor": {"type": "string", "gddType": "file-path/image-path"},
+            "bad": {"type": "string", "gddType": "file-path/image-path"},
+            "local": {"type": "string", "gddType": "file-path/image-path"},
+            "data": {"type": "string", "gddType": "file-path/image-path"},
+            "linked": {"type": "string", "gddType": "file-path/image-path"},
+            "text": {"type": "string"}
+        }}));
+        let mut item = RundownItem { id: Uuid::now_v7(), take_id: 1, name: "Bug".into(), group_id: None,
+            graphic: GraphicRef { id: Uuid::now_v7(), version_hash: "a".repeat(64) },
+            data: json!({"logo": "https://img.test/home.png", "sponsor": "http://img.test/sponsor.png",
+                "bad": "http://127.0.0.1:8686/api/v1/health", "local": "logos/home.png",
+                "data": "data:image/png;base64,AAAA", "linked": "typed", "text": "https://img.test/home.png"})
+                .as_object().unwrap().clone(),
+            target: Target { channel_id: "1".into(), layer: 1 }, live_update: true, mappings: vec![], pinned_actions: vec![],
+            links: BTreeMap::new(), hidden_actions: vec![] };
+        item.links.insert(
+            "linked".into(),
+            ItemLink {
+                variable_id: logo_variable,
+                format: LinkFormat::Identity,
+            },
+        );
+        let pins = Pins(
+            [
+                (
+                    "https://img.test/home.png".to_owned(),
+                    MediaResolution::Pinned(format!("/media/{}.png", "a".repeat(64))),
+                ),
+                (
+                    "http://127.0.0.1:8686/api/v1/health".to_owned(),
+                    MediaResolution::Refused,
+                ),
+                (
+                    "https://cdn.test/linked.png".to_owned(),
+                    MediaResolution::Pinned(format!("/media/{}.webp", "b".repeat(64))),
+                ),
+            ]
+            .into(),
+        );
+        let resolved = effective_data(&item, &store, 0, &fields, &pins);
+        assert_eq!(
+            resolved.data["logo"],
+            format!("/media/{}.png", "a".repeat(64))
+        );
+        assert_eq!(
+            resolved.data["sponsor"], "http://img.test/sponsor.png",
+            "no pin: passthrough"
+        );
+        assert_eq!(resolved.data["bad"], "", "refused: blanked");
+        assert_eq!(resolved.data["local"], "logos/home.png");
+        assert_eq!(resolved.data["data"], "data:image/png;base64,AAAA");
+        assert_eq!(
+            resolved.data["linked"],
+            format!("/media/{}.webp", "b".repeat(64)),
+            "the linked value is a link"
+        );
+        assert_eq!(
+            resolved.data["text"], "https://img.test/home.png",
+            "not an image field"
+        );
+        assert!(
+            resolved.warnings.is_empty(),
+            "media warnings never refuse a field"
+        );
+        assert!(!resolved.refuses("bad"));
+        let kinds: Vec<(&str, MediaWarningKind)> = resolved
+            .media_warnings
+            .iter()
+            .map(|w| (w.field_key.as_str(), w.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("bad", MediaWarningKind::Refused),
+                ("sponsor", MediaWarningKind::NotSaved)
+            ]
+        );
+        assert_eq!(
+            resolved.image_urls,
+            [
+                (
+                    "bad".to_owned(),
+                    "http://127.0.0.1:8686/api/v1/health".to_owned()
+                ),
+                (
+                    "linked".to_owned(),
+                    "https://cdn.test/linked.png".to_owned()
+                ),
+                ("logo".to_owned(), "https://img.test/home.png".to_owned()),
+                (
+                    "sponsor".to_owned(),
+                    "http://img.test/sponsor.png".to_owned()
+                ),
+            ]
+            .into()
+        );
+        let refused = &resolved.media_warnings[0];
+        assert_eq!(refused.tone(), "red");
+        assert!(
+            refused.message().starts_with("“bad”:"),
+            "{}",
+            refused.message()
+        );
+        assert!(
+            !refused.message().contains("127.0.0.1"),
+            "never an address in a message"
+        );
+        let not_saved = &resolved.media_warnings[1];
+        assert_eq!(not_saved.tone(), "amber");
+        assert!(!not_saved.message().contains("img.test"));
+        // The typed document is untouched.
+        assert_eq!(item.data["logo"], "https://img.test/home.png");
+        assert_eq!(item.data["bad"], "http://127.0.0.1:8686/api/v1/health");
     }
 }

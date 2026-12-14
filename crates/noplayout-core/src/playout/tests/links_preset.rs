@@ -651,7 +651,13 @@ fn basketball_s1_preset_validates_against_real_manifest_and_loads_expected_effec
     for visible in ["showMessage", "hideMessage"] {
         assert!(!item.hidden_actions.contains(&visible.into()));
     }
-    let effective = effective_data(item, &store, 0, &fields);
+    let effective = effective_data(
+        item,
+        &store,
+        0,
+        &fields,
+        &crate::playout::effective::NoMedia,
+    );
     assert!(effective.warnings.is_empty());
     assert_eq!(
         Value::Object(effective.data),

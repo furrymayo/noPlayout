@@ -112,7 +112,14 @@ impl Actor {
             .graphic(&item.graphic)
             .map(|g| g.fields.clone())
             .unwrap_or_default();
-        let effective = effective_data(item, &self.variables, now, &fields);
+        // The typed-level value: a linked URL is baked as the URL, never as `/media/…`.
+        let effective = effective_data(
+            item,
+            &self.variables,
+            now,
+            &fields,
+            &crate::playout::effective::NoMedia,
+        );
         LinkFieldEdit {
             item_id: item.id,
             field_key: key.into(),
