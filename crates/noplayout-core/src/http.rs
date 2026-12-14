@@ -69,6 +69,8 @@ pub struct ApiState {
     pub saver: Option<Arc<crate::editor::save::Saver>>,
     /// The editor preview supervisor (ADR 0145); `None` withholds the preview lease routes.
     pub preview: Option<crate::editor::preview::PreviewHandle>,
+    /// The editor reference-image store (ADR 0162 §D4, D4.3); `None` withholds its routes.
+    pub references: Option<crate::editor::references::ReferenceStore>,
 }
 
 impl Default for ApiState {
@@ -93,6 +95,7 @@ impl Default for ApiState {
             editor: None,
             saver: None,
             preview: None,
+            references: None,
         }
     }
 }
@@ -112,6 +115,7 @@ impl std::fmt::Debug for ApiState {
             .field("editor", &self.editor.is_some())
             .field("saver", &self.saver.is_some())
             .field("preview", &self.preview.is_some())
+            .field("references", &self.references.is_some())
             .finish_non_exhaustive()
     }
 }

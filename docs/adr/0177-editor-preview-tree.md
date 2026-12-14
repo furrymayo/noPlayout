@@ -54,6 +54,20 @@ and every lease ends `failed` with the UI's plain wording.
    `invalid`; an unknown or ended lease is 404 `leaseGone`; no supervisor is 503. Load, seek,
    play, pause, loop, setData, setPresentation, capture and the frame stream are withheld until
    the renderer role exists; Save keeps `NoThumbnailer` until then (ADR 0159 §3).
+8. Reference images (ADR 0162 §D4, franky D4.3). `editor::references::ReferenceStore` is a
+   contained folder, `<data>/editor/references/`, beside the document records: never under the
+   library, never read by `package::build`, never a runtime pixel (0145 §9 clean capture ignores
+   references). Content-addressed by SHA-256: the same PNG uploaded twice is one file and one
+   answer; a wire hash that is not 64 lowercase hex digits is 404 before any path is built.
+   Limits are E's: one PNG (signature + IHDR checked, no decode; U1 converts other stills to
+   PNG in the browser) of at most 16 MiB and at most 8192 px a side, a store of at most 1 GiB.
+   When an upload would not fit, the least recently used references (last upload or download,
+   a `{hash}.used` stamp beside each file) are evicted until it fits; the editor shows a
+   missing reference as "choose it again". Only a file that alone exceeds the store is refused
+   (507).
+   `referenceUpload` (multipart `file`) answers `UploadedAsset {hash, asset: image/png}`;
+   `referenceDownload` answers the bytes as `image/png`, ETag = hash, immutable. Both are
+   mounted only when the store opened.
 
 ## Verification and rollback
 
@@ -67,11 +81,17 @@ runs the routes over TCP against a renderer that never says hello: OpenAPI lists
 four lease operations, Start is `starting`, the second Start is 409, the lease ends `failed`
 with `rendererStart` and the plain reason, renew is 404, a mismatched body is 422, Stop is
 `stopped`, health follows. `noplayout-renderer` unit tests cover `--role editor` parsing and the
-refusal before any renderer setup.
+refusal before any renderer setup. `editor::references::tests` cover content-hash storage,
+PNG/size/dimension refusals writing nothing, and wire hashes that never become paths;
+`tests/editor_http::reference_routes_store_one_png_by_hash_and_refuse_the_rest` runs both
+routes over TCP (upload twice → one file, download byte-identical as `image/png`, 422 for a
+non-PNG / missing part / oversize dimensions, 404 for unknown, uppercase, short or traversal
+hashes; document store and library untouched).
 
-Rollback: remove `editor::preview`, `preview_router`, `ApiState::preview`, the `editor` health
-block, the `editorPreview` event and the renderer's `Options::Editor` arm. Channels, playout
-and the timing path are untouched by this slice.
+Rollback: remove `editor::preview`, `editor::references`, `preview_router`, `reference_router`,
+`ApiState::preview`, `ApiState::references`, the `editor` health block, the `editorPreview`
+event and the renderer's `Options::Editor` arm. Channels, playout and the timing path are
+untouched by this slice.
 
 ## Alternatives considered
 

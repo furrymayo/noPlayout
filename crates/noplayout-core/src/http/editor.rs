@@ -32,6 +32,10 @@ pub mod wording {
     pub const UNAVAILABLE: &str = "The editor isn't available. Try again.";
     pub const REJECTED: &str = "This graphic can't be published yet.";
     pub const PREVIEW_UNAVAILABLE: &str = "Preview isn't available. Try again.";
+    pub const REFERENCE_NOT_PNG: &str = "Choose a PNG image for the reference.";
+    pub const REFERENCE_TOO_LARGE: &str = "This reference image is too large (16 MB limit).";
+    pub const REFERENCE_FULL: &str = "There's no room for more reference images.";
+    pub const REFERENCE_MISSING: &str = "This reference image couldn't be found.";
 }
 fn problem(error: EditorError) -> ApiProblem {
     match error {
@@ -414,4 +418,127 @@ async fn link_impact(
         &items,
         &show.variables,
     )))
+}
+
+/// Editor reference images (ADR 0162 §D4, D4.3) on the frozen `referenceUpload` /
+/// `referenceDownload` entries: a contained store beside the document records, never the
+/// library's runtime assets, never exported. Mounted only when the engine opened the store.
+pub fn reference_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
+    if !available {
+        return OpenApiRouter::new();
+    }
+    OpenApiRouter::new()
+        .routes(routes!(reference_upload))
+        .routes(routes!(reference_download))
+        .layer(DefaultBodyLimit::max(REFERENCE_BODY_LIMIT))
+}
+/// The multipart envelope around one reference image.
+pub const REFERENCE_BODY_LIMIT: usize = crate::editor::references::MAX_REFERENCE_BYTES + 64 * 1024;
+fn reference_problem(error: crate::editor::references::ReferenceError) -> ApiProblem {
+    use crate::editor::references::ReferenceError as E;
+    match error {
+        E::NotPng => {
+            ApiProblem::invalid(wording::REFERENCE_NOT_PNG).with_extra("kind", json!("notPng"))
+        }
+        E::TooLarge => ApiProblem::new(StatusCode::PAYLOAD_TOO_LARGE, wording::REFERENCE_TOO_LARGE)
+            .with_extra("kind", json!("tooLarge")),
+        E::StoreFull => ApiProblem::new(StatusCode::INSUFFICIENT_STORAGE, wording::REFERENCE_FULL)
+            .with_extra("kind", json!("storeFull")),
+        E::NotFound => {
+            ApiProblem::not_found(wording::REFERENCE_MISSING).with_extra("kind", json!("notFound"))
+        }
+        E::Storage => ApiProblem::new(StatusCode::INTERNAL_SERVER_ERROR, wording::STORAGE)
+            .with_extra("kind", json!("storage")),
+    }
+}
+fn references(
+    state: &super::ApiState,
+) -> Result<crate::editor::references::ReferenceStore, ApiProblem> {
+    state
+        .references
+        .clone()
+        .ok_or_else(|| problem(EditorError::Unavailable))
+}
+#[utoipa::path(post, path = "/api/v1/editor/references", tag = "editor", request_body(content = Vec<u8>, content_type = "multipart/form-data", description = "field `file`: one PNG"), responses((status = 200, description = "UploadedAsset {hash, asset}", body = Object), (status = 413, body = ApiProblem), (status = 422, body = ApiProblem), (status = 507, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn reference_upload(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    multipart: Result<axum::extract::Multipart, axum::extract::multipart::MultipartRejection>,
+) -> Result<Response, ApiProblem> {
+    let store = references(&state)?;
+    // Not multipart at all (wrong content type, no boundary): a plain problem, never axum's
+    // bare text 400.
+    let mut multipart = multipart.map_err(|_| {
+        ApiProblem::invalid(super::problem::wording::BODY_MISSING_FIELDS)
+            .with_extra("kind", json!("invalid"))
+    })?;
+    let mut file = None;
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return Err(reference_problem(
+                    crate::editor::references::ReferenceError::TooLarge,
+                ));
+            }
+            Err(_) => {
+                return Err(ApiProblem::invalid(wording::REFERENCE_NOT_PNG)
+                    .with_extra("kind", json!("notPng")));
+            }
+        };
+        if field.name() != Some("file") {
+            continue;
+        }
+        let bytes = match field.bytes().await {
+            Ok(bytes) => bytes,
+            Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return Err(reference_problem(
+                    crate::editor::references::ReferenceError::TooLarge,
+                ));
+            }
+            Err(_) => {
+                return Err(ApiProblem::invalid(wording::REFERENCE_NOT_PNG)
+                    .with_extra("kind", json!("notPng")));
+            }
+        };
+        file = Some(bytes);
+        break;
+    }
+    let Some(bytes) = file else {
+        return Err(
+            ApiProblem::invalid(super::problem::wording::BODY_MISSING_FIELDS)
+                .with_extra("kind", json!("invalid")),
+        );
+    };
+    let uploaded = tokio::task::spawn_blocking(move || store.put(&bytes))
+        .await
+        .map_err(|_| problem(EditorError::Unavailable))?
+        .map_err(reference_problem)?;
+    Ok((StatusCode::OK, Json(uploaded)).into_response())
+}
+#[utoipa::path(get, path = "/api/v1/editor/references/{hash}", tag = "editor", params(("hash" = String, Path, description = "SHA-256 of the PNG, lowercase hex")), responses((status = 200, description = "The PNG", content_type = "image/png", body = Vec<u8>), (status = 404, body = ApiProblem), (status = 503, body = ApiProblem)))]
+async fn reference_download(
+    State(state): State<std::sync::Arc<super::ApiState>>,
+    Path(hash): Path<String>,
+) -> Result<Response, ApiProblem> {
+    let store = references(&state)?;
+    let key = hash.clone();
+    let bytes = tokio::task::spawn_blocking(move || store.get(&key))
+        .await
+        .map_err(|_| problem(EditorError::Unavailable))?
+        .map_err(reference_problem)?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png".to_string()),
+            (header::ETAG, format!("\"{hash}\"")),
+            // Content-addressed: the bytes behind a hash never change.
+            (
+                header::CACHE_CONTROL,
+                "private, max-age=31536000, immutable".to_string(),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
 }

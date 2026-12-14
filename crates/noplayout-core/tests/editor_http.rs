@@ -50,6 +50,17 @@ impl Rig {
         headers: &str,
         body: &[u8],
     ) -> (u16, String, Value) {
+        let (status, headers, bytes) = self.request_raw(method, path, headers, body).await;
+        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, headers, value)
+    }
+    async fn request_raw(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &[u8],
+    ) -> (u16, String, Vec<u8>) {
         let mut stream = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, self.port))
             .await
             .unwrap();
@@ -70,8 +81,11 @@ impl Rig {
         let split = bytes.windows(4).position(|s| s == b"\r\n\r\n").unwrap();
         let headers = String::from_utf8(bytes[..split].to_vec()).unwrap();
         let status = headers.split_whitespace().nth(1).unwrap().parse().unwrap();
-        let value = serde_json::from_slice(&bytes[split + 4..]).unwrap_or(Value::Null);
-        (status, headers.to_ascii_lowercase(), value)
+        (
+            status,
+            headers.to_ascii_lowercase(),
+            bytes[split + 4..].to_vec(),
+        )
     }
     async fn create(&self) -> DocumentResource {
         let doc: Value = serde_json::from_slice(include_bytes!(
@@ -459,5 +473,188 @@ async fn preview_lease_routes_start_conflict_fail_plainly_and_stop() {
         .await;
     assert_eq!(status, 404, "{value}");
     preview.shutdown().await;
+    rig.finish().await;
+}
+
+fn multipart(boundary: &str, name: &str, filename: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\nContent-Type: image/png\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    body
+}
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut v = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    v.extend_from_slice(&13u32.to_be_bytes());
+    v.extend_from_slice(b"IHDR");
+    v.extend_from_slice(&width.to_be_bytes());
+    v.extend_from_slice(&height.to_be_bytes());
+    v.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    v.extend_from_slice(&0u32.to_be_bytes());
+    v.extend_from_slice(b"IEND");
+    v.extend_from_slice(&[0xAE, 0x42, 0x60, 0x82]);
+    v
+}
+
+/// The reference routes on the frozen `referenceUpload` / `referenceDownload` entries (ADR
+/// 0162 §D4, D4.3): a PNG goes in once by content hash and comes back byte for byte as
+/// `image/png`; a non-PNG, a missing `file` part and an unknown or malformed hash are refused
+/// plainly; the store is beside the document records and holds nothing else.
+#[tokio::test]
+async fn reference_routes_store_one_png_by_hash_and_refuse_the_rest() {
+    use noplayout_core::editor::references::ReferenceStore;
+    use noplayout_core::http::ApiState;
+    use noplayout_core::settings::fs::RealFs as Fs;
+    let root = std::env::temp_dir().join(format!(
+        "noplayout-editor-references-{}",
+        uuid::Uuid::now_v7()
+    ));
+    let handle = EditorHandle::open(root.join("editor"), Arc::new(RealFs))
+        .await
+        .unwrap();
+    let store = ReferenceStore::open(&root.join("editor"), Arc::new(Fs)).unwrap();
+    let state = Arc::new(ApiState {
+        editor: Some(handle.clone()),
+        references: Some(store.clone()),
+        ..ApiState::default()
+    });
+    let (router, doc) = noplayout_core::http::editor::router(handle.clone())
+        .merge(noplayout_core::http::editor::reference_router(true).with_state(state))
+        .split_for_parts();
+    let doc = serde_json::to_value(doc).unwrap();
+    let router = router.route(
+        "/api/openapi.json",
+        axum::routing::get(move || async { axum::Json(doc) }),
+    );
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(async {
+                let _ = rx.await;
+            })
+            .await
+            .unwrap();
+    });
+    let rig = Rig {
+        root: root.clone(),
+        handle,
+        port,
+        stop,
+    };
+    let paths = rig.request("GET", "/api/openapi.json", "", b"").await.2["paths"].clone();
+    assert!(paths["/api/v1/editor/references"]["post"].is_object());
+    assert!(paths["/api/v1/editor/references/{hash}"]["get"].is_object());
+
+    let boundary = "np-reference-boundary";
+    let ct = format!("content-type: multipart/form-data; boundary={boundary}\r\n");
+    let image = png(1920, 1080);
+    let (status, _, first) = rig
+        .request(
+            "POST",
+            "/api/v1/editor/references",
+            &ct,
+            &multipart(boundary, "file", "ref.png", &image),
+        )
+        .await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(
+        first["asset"],
+        json!({"mediaType": "image/png", "extension": "png"})
+    );
+    let hash = first["hash"].as_str().unwrap().to_owned();
+    assert_eq!(hash.len(), 64);
+    assert!(
+        hash.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    );
+    // Same bytes again: same answer, still one file.
+    let (status, _, second) = rig
+        .request(
+            "POST",
+            "/api/v1/editor/references",
+            &ct,
+            &multipart(boundary, "file", "again.png", &image),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(second, first);
+    let mut files: Vec<_> = std::fs::read_dir(store.root())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    // One PNG and its last-used stamp (eviction order), nothing else.
+    assert_eq!(files, vec![format!("{hash}.png"), format!("{hash}.used")]);
+    assert_eq!(store.root(), root.join("editor").join("references"));
+    // Download: the bytes, as PNG, immutable.
+    let (status, headers, bytes) = rig
+        .request_raw("GET", &format!("/api/v1/editor/references/{hash}"), "", b"")
+        .await;
+    assert_eq!(status, 200);
+    assert!(headers.contains("content-type: image/png"), "{headers}");
+    assert!(headers.contains("immutable"), "{headers}");
+    assert!(headers.contains(&format!("etag: \"{hash}\"")), "{headers}");
+    assert_eq!(bytes, image);
+    // Refusals, each plain and problem+json.
+    let (status, headers, value) = rig
+        .request(
+            "POST",
+            "/api/v1/editor/references",
+            &ct,
+            &multipart(
+                boundary,
+                "file",
+                "ref.svg",
+                b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+            ),
+        )
+        .await;
+    assert_eq!(status, 422, "{value}");
+    assert!(headers.contains("application/problem+json"));
+    assert_eq!(value["kind"], "notPng");
+    assert_eq!(value["title"], "Choose a PNG image for the reference.");
+    let (status, _, value) = rig
+        .request(
+            "POST",
+            "/api/v1/editor/references",
+            &ct,
+            &multipart(boundary, "picture", "ref.png", &image),
+        )
+        .await;
+    assert_eq!(status, 422, "{value}");
+    assert_eq!(value["kind"], "invalid");
+    let (status, _, value) = rig
+        .request(
+            "POST",
+            "/api/v1/editor/references",
+            &ct,
+            &multipart(boundary, "file", "wide.png", &png(8193, 8)),
+        )
+        .await;
+    assert_eq!(status, 422, "{value}");
+    assert_eq!(value["kind"], "notPng");
+    for bad in [
+        "0".repeat(64),
+        "..%2F..%2Fetc%2Fpasswd".to_string(),
+        hash.to_ascii_uppercase(),
+        hash[..63].to_string(),
+    ] {
+        let (status, _, value) = rig
+            .request("GET", &format!("/api/v1/editor/references/{bad}"), "", b"")
+            .await;
+        assert_eq!(status, 404, "{bad}: {value}");
+        assert_eq!(value["kind"], "notFound");
+        assert_eq!(value["title"], "This reference image couldn't be found.");
+    }
+    // Nothing of this touched the document store or the library.
+    assert_eq!(rig.handle.list().await.unwrap().len(), 0);
+    assert!(!root.join("library").exists());
     rig.finish().await;
 }

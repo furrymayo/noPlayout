@@ -349,6 +349,20 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
                 health.clone(),
             )
         }),
+        // Reference images (ADR 0162 §D4, D4.3): a contained store beside the document records,
+        // never the library's runtime assets, never exported. Unopenable → routes withheld.
+        references: editor.as_ref().and_then(|_| {
+            match noplayout_core::editor::references::ReferenceStore::open(
+                &data.join("editor"),
+                Arc::new(settings::fs::RealFs),
+            ) {
+                Ok(store) => Some(store),
+                Err(e) => {
+                    tracing::error!(reason = %e, "editor reference store unavailable");
+                    None
+                }
+            }
+        }),
     });
     let app = http::router_with_settings(state.clone());
     let server_stop = Arc::new(Notify::new());

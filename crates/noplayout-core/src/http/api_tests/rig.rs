@@ -189,6 +189,13 @@ impl HttpRig {
                 rig.health.clone(),
             )
         });
+        let references = editor.as_ref().map(|_| {
+            crate::editor::references::ReferenceStore::open(
+                &rig.dir.join("editor"),
+                Arc::new(crate::settings::fs::RealFs),
+            )
+            .unwrap()
+        });
         let (listener, listener_rx) = tokio::sync::watch::channel(ListenerStatus::Listening {
             port: 8686,
             scope: crate::settings::Scope::Anyone,
@@ -203,6 +210,7 @@ impl HttpRig {
             editor,
             saver,
             preview,
+            references,
             ..ApiState::default()
         });
         let _ = state.playout.set(rig.handle.clone());
