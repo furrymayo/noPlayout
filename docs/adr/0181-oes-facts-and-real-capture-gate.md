@@ -1,6 +1,6 @@
 # 0181. OES facts follow clockBurn's verified reference; real captures gate the decoder
 
-- **Status:** proposed (accepted when Caleb approves the PR)
+- **Status:** accepted 2026-12-14 (Caleb "merge 33", D-067). Was: proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-14
 - **Deciders:** franky, card t_56c70035; Caleb approves the PR
 - **Related:** D-066 (1), D-011, D-013, E-023, ADR 0023 (real captures gate decoders), ADR 0182 (shared source layer),

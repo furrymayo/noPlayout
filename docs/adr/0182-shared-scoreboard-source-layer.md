@@ -1,6 +1,6 @@
 # 0182. A shared scoreboard source layer with clockBurn, in its own public repo
 
-- **Status:** proposed (accepted when Caleb approves the PR)
+- **Status:** accepted 2026-12-14 (Caleb "merge 33", D-067). Was: proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-14
 - **Deciders:** franky, card t_56c70035; Caleb approves the PR
 - **Related:** D-066 (2), D-059, D-011, D-013, E-023, E-029, E-031, E-032, ADR 0032 (licence gate), ADR 0181 (OES facts),

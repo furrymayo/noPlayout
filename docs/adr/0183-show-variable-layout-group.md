@@ -1,6 +1,6 @@
 # 0183. Show variables carry a layout group (Game, Home, Away); list order stays the display order
 
-- **Status:** proposed (accepted when Caleb approves the PR)
+- **Status:** accepted 2026-12-14 (Caleb "merge 33", D-067). Was: proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-14
 - **Deciders:** franky, card t_56c70035; Caleb approves the PR; Usopp owns the remote page's look (M3-R)
 - **Amends:** ADR 0171 (show variables, schema v2)
