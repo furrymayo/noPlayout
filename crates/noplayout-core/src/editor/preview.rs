@@ -9,8 +9,8 @@
 //! JPEGs. No viewers means cap 0; a viewer means cap 10. The existing 1 Hz tree guard and
 //! self-only teardown remain in force.
 //!
-//! TODO(M5-E): validated transient draft loads, a running phase, causal frame identity and
-//! command/capture consumers are not wired yet; see STATUS.md and ADR 0156 §12. Do not expose
+//! TODO(M5-E): HTTP transport, command/capture consumers and Save thumbnails remain;
+//! see STATUS.md and ADR 0156. Transient loads enter running only on a load-bound paint. Do not expose
 //! the raw frame/identity watches as a finished transport by stamping a cached JPEG with a
 //! newer observation. The HTTP command/frame routes and Save thumbnailer remain withheld.
 use crate::children::{self, ChildHandle, Kind, Launch};
@@ -26,6 +26,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+mod load;
 
 /// UI.md / ADR 0145 §12 wording. Resource refusals go to Usopp for review (`wording_needed`).
 pub mod wording {
@@ -208,6 +209,8 @@ impl Priority for OsPriority {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PreviewError {
+    /// A command belongs to an older saved base or edit sequence.
+    Stale,
     /// Input must pass the frozen raster schema before any CEF process is created.
     Invalid,
     /// Another lease is active (ADR 0145 §2): the second view may edit and save, not preview.
@@ -249,9 +252,10 @@ pub struct EditorPreviewHealth {
 }
 
 /// The loaded draft and the page's last observed playback state: what makes a lease `running`
-/// and what every relayed frame is stamped with (ADR 0145 §8). Set by Load (the D4.2 slice).
+/// and each exact frame's identity (ADR 0145 §8). Set only by an identified, load-bound paint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Live {
+    pub frame_seq: u64,
     pub draft_hash: String,
     pub segment_id: Option<String>,
     pub time_ms: f64,
@@ -261,24 +265,31 @@ pub struct Live {
 
 enum Phase {
     Starting,
+    Running(Live),
     Failed(Vec<Issue>),
     Stopped,
 }
 
 impl Phase {
-    /// The tree is wanted: starting (and, once Load exists, running).
+    /// The tree is wanted while starting or running.
     fn is_live(&self) -> bool {
-        matches!(self, Phase::Starting)
+        matches!(self, Phase::Starting | Phase::Running(_))
     }
 
-    /// The loaded draft, once a lease can be `running` (the D4.2 slice); none yet.
+    /// The last identified paint, never a command's latest unpaired observation.
     fn live(&self) -> Option<&Live> {
-        None
+        match self {
+            Self::Running(live) => Some(live),
+            _ => None,
+        }
     }
 }
 
 struct Lease {
     id: String,
+    document_id: String,
+    loaded: Option<load::Loaded>,
+    draft_hash: Option<String>,
     source_kind: PreviewSourceKind,
     document_revision: u64,
     request_id: String,
@@ -297,6 +308,7 @@ struct Lease {
 /// while the lease is `running`; `None` otherwise, so no frame goes out without one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameIdentity {
+    pub frame_seq: u64,
     pub source_kind: PreviewSourceKind,
     pub lease_id: String,
     pub document_revision: u64,
@@ -325,6 +337,11 @@ impl Drop for ViewerGuard {
 }
 
 enum Msg {
+    LoadDraft(
+        crate::designed::api::PreviewIdentity,
+        super::drafts::Inventory,
+        oneshot::Sender<Result<PreviewStatus, PreviewError>>,
+    ),
     Start(
         PreviewStart,
         oneshot::Sender<Result<PreviewStatus, PreviewError>>,
@@ -332,6 +349,7 @@ enum Msg {
     Renew(String, oneshot::Sender<Result<PreviewStatus, PreviewError>>),
     Stop(String, oneshot::Sender<Result<PreviewStatus, PreviewError>>),
     State(String, oneshot::Sender<Result<PreviewStatus, PreviewError>>),
+    #[cfg(test)]
     InstallDraft(
         String,
         super::drafts::Inventory,
@@ -399,6 +417,7 @@ impl PreviewHandle {
             viewers: viewers_rx,
             cap_sent: None,
             dropped_frames: 0,
+            loading: None,
         };
         // Health shows `idle` from the moment the supervisor exists.
         actor.publish_health();
@@ -418,8 +437,18 @@ impl PreviewHandle {
         &self.sessions
     }
 
-    /// Internal load adapter only; never an upload route or Library publication. Building the
-    /// inventory runs outside the actor; admission is rechecked on install, after that work.
+    /// Validated immutable authoring draft; never a publication or an arbitrary URL.
+    pub async fn load_draft(
+        &self,
+        identity: crate::designed::api::PreviewIdentity,
+        draft: super::drafts::Inventory,
+    ) -> Result<PreviewStatus, PreviewError> {
+        self.ask(|r| Msg::LoadDraft(identity, draft, r)).await
+    }
+
+    /// D14 asset-route fixture seam. Production uses load_draft so installing bytes cannot
+    /// bypass load-incarnation binding or strand an earlier private instance.
+    #[cfg(test)]
     pub async fn install_draft(
         &self,
         lease: String,
@@ -531,6 +560,7 @@ struct Actor {
     /// The last `EditorCap` sent to the tree; `None` before `OpenEditor`.
     cap_sent: Option<u8>,
     dropped_frames: u64,
+    loading: Option<tokio::task::JoinHandle<Result<(), String>>>,
 }
 
 impl Actor {
@@ -538,6 +568,7 @@ impl Actor {
         let mut tick = tokio::time::interval(self.config.tick);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            self.drive_load();
             tokio::select! {
                 msg = rx.recv() => match msg {
                     None => { self.teardown().await; return; }
@@ -547,12 +578,18 @@ impl Actor {
                         return;
                     }
                     Some(Msg::Start(start, reply)) => { let _ = reply.send(self.start(start)); }
+                    Some(Msg::LoadDraft(identity, draft, reply)) => { let _ = reply.send(self.load_draft(identity, draft)); }
                     Some(Msg::Renew(id, reply)) => { let _ = reply.send(self.renew(&id)); }
                     Some(Msg::Stop(id, reply)) => { let _ = reply.send(self.stop(&id).await); }
                     Some(Msg::State(id, reply)) => { let _ = reply.send(self.state_of(&id)); }
+                    #[cfg(test)]
                     Some(Msg::InstallDraft(id, draft, reply)) => {
                         let result = if self.lease_active(Instant::now()) && self.lease.as_ref().is_some_and(|lease| lease.id == id) {
-                            self.lease.as_mut().expect("checked").draft = Some(draft);
+                            if let Some(job) = self.loading.take() { job.abort(); }
+                            let lease = self.lease.as_mut().expect("checked");
+                            lease.loaded = None; lease.phase = Phase::Starting;
+                            lease.draft = Some(draft);
+                            self.publish_identity();
                             Ok(())
                         } else { Err(PreviewError::LeaseGone) };
                         let _ = reply.send(result);
@@ -564,6 +601,15 @@ impl Actor {
                             .filter(|draft| draft.hash() == hash)
                             .and_then(|draft| draft.asset(&key));
                         let _ = reply.send(asset);
+                    }
+                },
+                loaded = async {
+                    match &mut self.loading { Some(job) => job.await, None => std::future::pending().await }
+                } => {
+                    self.loading = None;
+                    if let Err(why) = loaded.unwrap_or_else(|e| Err(e.to_string())) {
+                        self.teardown().await;
+                        self.fail("draftLoad", wording::DID_NOT_START, Some(why)); self.announce();
                     }
                 },
                 launched = async {
@@ -634,13 +680,26 @@ impl Actor {
             lease.edit_sequence,
         );
         match &lease.phase {
+            Phase::Running(live) => PreviewStatus::Running {
+                source_kind,
+                lease_id,
+                document_revision,
+                request_id,
+                edit_sequence,
+                draft_hash: live.draft_hash.clone(),
+                segment_id: live.segment_id.clone(),
+                time_ms: live.time_ms,
+                paused: live.paused,
+                r#loop: live.looping,
+                health,
+            },
             Phase::Starting => PreviewStatus::Starting {
                 source_kind,
                 lease_id,
                 document_revision,
                 request_id,
                 edit_sequence,
-                draft_hash: None,
+                draft_hash: lease.draft_hash.clone(),
                 health,
             },
             Phase::Failed(issues) => PreviewStatus::Failed {
@@ -649,7 +708,7 @@ impl Actor {
                 document_revision,
                 request_id,
                 edit_sequence,
-                draft_hash: None,
+                draft_hash: lease.draft_hash.clone(),
                 issues: issues.clone(),
                 health,
             },
@@ -659,7 +718,7 @@ impl Actor {
                 document_revision,
                 request_id,
                 edit_sequence,
-                draft_hash: None,
+                draft_hash: lease.draft_hash.clone(),
                 health,
             },
         }
@@ -670,6 +729,7 @@ impl Actor {
             None => "idle",
             Some(l) => match l.phase {
                 Phase::Starting => "starting",
+                Phase::Running(_) => "running",
                 Phase::Failed(_) => "failed",
                 Phase::Stopped => "stopped",
             },
@@ -680,12 +740,14 @@ impl Actor {
     /// `running`, `None` otherwise (no picture without a draft to attribute it to).
     fn publish_identity(&self) {
         let identity = self.lease.as_ref().and_then(|l| {
+            let loaded = l.loaded.as_ref()?;
             l.phase.live().map(|live| FrameIdentity {
+                frame_seq: live.frame_seq,
                 source_kind: l.source_kind,
                 lease_id: l.id.clone(),
-                document_revision: l.document_revision,
-                request_id: l.request_id.clone(),
-                edit_sequence: l.edit_sequence,
+                document_revision: loaded.identity.document_revision,
+                request_id: loaded.identity.request_id.clone(),
+                edit_sequence: loaded.identity.edit_sequence,
                 draft_hash: live.draft_hash.clone(),
                 raster: l.raster.clone(),
                 segment_id: live.segment_id.clone().unwrap_or_else(|| "in".into()),
@@ -797,6 +859,9 @@ impl Actor {
         // A previous lease (failed/stopped/expired) gives way; its tree is already gone or
         // is torn down with it.
         self.abort_launch();
+        if let Some(job) = self.loading.take() {
+            job.abort();
+        }
         self.events = None;
         self.cap_sent = None;
         if let Some(tree) = self.tree.take() {
@@ -845,6 +910,12 @@ impl Actor {
         self.sessions.open(&id, page_inc, page_token.clone());
         self.lease = Some(Lease {
             id: id.clone(),
+            document_id: match &start {
+                PreviewStart::Designed { document_id, .. } => document_id.clone(),
+                PreviewStart::Coded { graphic_id, .. } => graphic_id.clone(),
+            },
+            loaded: None,
+            draft_hash: None,
             source_kind,
             document_revision,
             request_id,
@@ -922,6 +993,7 @@ impl Actor {
         );
         if let Some(lease) = &mut self.lease {
             lease.draft = None;
+            lease.loaded = None;
             lease.phase = Phase::Failed(vec![Issue {
                 reason_code: reason_code.into(),
                 reason: reason.into(),
@@ -1012,6 +1084,26 @@ impl Actor {
     /// An event from the tree (ADR 0156 §10). Program-renderer events have no meaning here.
     async fn on_event(&mut self, event: Event) {
         match event {
+            Event::EditorFrameBound {
+                frame,
+                load_id,
+                command_seq,
+            } => {
+                if !self.lease_active(Instant::now()) {
+                    return;
+                }
+                let live = self
+                    .lease
+                    .as_mut()
+                    .and_then(|lease| lease.loaded.as_mut())
+                    .and_then(|loaded| loaded.accept(&frame, &load_id, command_seq));
+                if let Some(live) = live {
+                    self.lease.as_mut().expect("checked").phase = Phase::Running(live);
+                    self.publish_identity();
+                    self.announce();
+                    self.send_cap().await;
+                }
+            }
             Event::EditorFramesDropped { total } => {
                 self.dropped_frames = self.dropped_frames.max(total);
                 self.publish_health();
@@ -1058,6 +1150,9 @@ impl Actor {
     }
 
     async fn on_exit(&mut self) {
+        if let Some(job) = self.loading.take() {
+            job.abort();
+        }
         self.tree = None;
         self.events = None;
         self.cap_sent = None;
@@ -1070,8 +1165,12 @@ impl Actor {
     }
 
     async fn teardown(&mut self) {
+        if let Some(job) = self.loading.take() {
+            job.abort();
+        }
         if let Some(lease) = &mut self.lease {
             lease.draft = None;
+            lease.loaded = None;
         }
         self.abort_launch();
         self.events = None;

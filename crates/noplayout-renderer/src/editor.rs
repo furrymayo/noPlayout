@@ -452,6 +452,7 @@ mod browser {
         /// `on_paint` count at this paint (the monitor frame's `k`).
         pub seq: u64,
         pub observation: Option<noplayout_proto::EditorPaint>,
+        pub origin: Option<String>,
     }
 
     /// What the relay thread takes: the newest display paint, or a capture's full paint.
@@ -468,6 +469,7 @@ mod browser {
         pub skipped: AtomicU64,
         pub sent: AtomicU64,
         frame_gate: Mutex<frame::Gate<Slot>>,
+        frame_origin: Mutex<Option<(u64, String)>>,
         frame_fps: AtomicU32,
         page_ready: AtomicBool,
         dropped_sent: AtomicU64,
@@ -501,6 +503,7 @@ mod browser {
                 skipped: AtomicU64::new(0),
                 sent: AtomicU64::new(0),
                 frame_gate: Mutex::new(frame::Gate::default()),
+                frame_origin: Mutex::new(None),
                 frame_fps: AtomicU32::new(10),
                 page_ready: AtomicBool::new(false),
                 dropped_sent: AtomicU64::new(0),
@@ -564,6 +567,7 @@ mod browser {
                 height,
                 seq,
                 observation: None,
+                origin: None,
             });
             slot.pixels.clear();
             slot.pixels.extend_from_slice(pixels);
@@ -583,6 +587,7 @@ mod browser {
                     height,
                     seq,
                     observation: None,
+                    origin: None,
                 },
             ));
             self.cv.notify_one();
@@ -620,6 +625,13 @@ mod browser {
             observation.width = slot.width;
             observation.height = slot.height;
             slot.seq = observation.frame_seq;
+            slot.origin = self
+                .frame_origin
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .take()
+                .filter(|(seq, _)| *seq == observation.frame_seq)
+                .map(|(_, origin)| origin);
             slot.observation = Some(observation);
             if self.wants() {
                 *self.slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(slot);
@@ -812,6 +824,16 @@ mod browser {
                 continue;
             }
             if let Some(observation) = slot.observation {
+                if let Some(origin) = slot.origin
+                    && let Some((load_id, command)) = origin.rsplit_once('/')
+                    && let Ok(command_seq) = command.parse::<u64>()
+                {
+                    let _ = shared.wake.send(Wake::Event(Event::EditorFrameBound {
+                        frame: observation.clone(),
+                        load_id: load_id.to_owned(),
+                        command_seq,
+                    }));
+                }
                 let _ = shared
                     .wake
                     .send(Wake::Event(Event::EditorFrame { frame: observation }));
@@ -1066,7 +1088,7 @@ mod browser {
                 let matched = {
                     let mut gate = s.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
                     if capture != 0 || s.capture_arming.load(Ordering::Acquire) != 0 { gate.cancel(); }
-                    gate.paint(Slot { pixels: src.to_vec(), width: w, height: h, seq, observation: None })
+                    gate.paint(Slot { pixels: src.to_vec(), width: w, height: h, seq, observation: None, origin: None })
                 };
                 s.matched(matched);
             }
@@ -1150,7 +1172,13 @@ mod browser {
                     let _ = self.shared.wake.send(Wake::Pump(0, Instant::now()));
                     return 1;
                 }
-                let observation = text.strip_prefix("noplayout-editor-frame:").and_then(frame::parse);
+                let observation = text.strip_prefix("noplayout-editor-frame:").and_then(|value| {
+                    let (marker, origin) = value.rsplit_once(':')?;
+                    if origin.is_empty() || origin.len() > 128 || !origin.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'/')) { return None; }
+                    let observation = frame::parse(marker)?;
+                    *self.shared.frame_origin.lock().unwrap_or_else(|p| p.into_inner()) = Some((observation.frame_seq, origin.to_owned()));
+                    Some(observation)
+                });
                 let empty = text.strip_prefix("noplayout-editor-frame-none:").and_then(|s| s.parse::<u64>().ok());
                 if observation.is_some() || empty.is_some() {
                     let seq = observation.as_ref().map_or_else(|| empty.expect("checked"), |o| o.frame_seq);

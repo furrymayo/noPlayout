@@ -32,9 +32,10 @@ pub async fn diagnose(tree: &ChildHandle, events: &mut mpsc::UnboundedReceiver<E
     // Walk descendants BEFORE sampling: the parent may die while collectors run.
     let mut pids = vec![pid];
     let mut index = 0;
-    while index < pids.len() && pids.len() < 64 {
+    let discovery_deadline = std::time::Instant::now() + Duration::from_secs(1);
+    while index < pids.len() && pids.len() < 64 && std::time::Instant::now() < discovery_deadline {
         if let Ok(Ok(output)) = tokio::time::timeout(
-            Duration::from_millis(500),
+            discovery_deadline.saturating_duration_since(std::time::Instant::now()),
             tokio::process::Command::new("/usr/bin/pgrep")
                 .kill_on_drop(true)
                 .args(["-P", &pids[index].to_string()])

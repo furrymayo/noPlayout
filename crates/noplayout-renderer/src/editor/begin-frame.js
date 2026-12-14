@@ -14,7 +14,7 @@
       }
       const segment = Array.from(new TextEncoder().encode(sample.segmentId), byte => byte.toString(16).padStart(2, '0')).join('');
       console.debug('noplayout-editor-frame:' + [seq, sample.documentHash, sample.draftHash, segment,
-        sample.timeMs, sample.paused ? 1 : 0, sample.loop ? 1 : 0].join(':'));
+        sample.timeMs, sample.paused ? 1 : 0, sample.loop ? 1 : 0, sample.loadId + '/' + sample.commandSeq].join(':'));
     } catch {
       console.debug('noplayout-editor-frame-none:' + seq);
     }

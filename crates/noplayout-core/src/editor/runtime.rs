@@ -88,7 +88,7 @@ impl RuntimeArtifact {
              {editor_adapter}\n\
              export default class extends HTMLElement {{\n\
              \x20 #runtime;\n\
-             \x20 load(input) {{ if (!this.#runtime) {{ v_noplayout_prepare_editor(this, v_noplayout_document_hash, import.meta.url); this.#runtime = createDesignedRuntime(v_noplayout_document, {{ mount: this, documentHash: v_noplayout_document_hash }}); }} return this.#runtime.load(input); }}\n\
+             \x20 load(input) {{ if (!this.#runtime) {{ v_noplayout_prepare_editor(this, v_noplayout_document_hash, import.meta.url, input); this.#runtime = createDesignedRuntime(v_noplayout_document, {{ mount: this, documentHash: v_noplayout_document_hash }}); }} return this.#runtime.load(input); }}\n\
              \x20 playAction(input) {{ return this.#runtime.playAction(input); }}\n\
              \x20 stopAction(input) {{ return this.#runtime.stopAction(input); }}\n\
              \x20 updateAction(input) {{ return this.#runtime.updateAction(input); }}\n\

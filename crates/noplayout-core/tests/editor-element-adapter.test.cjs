@@ -12,15 +12,15 @@ function rig() {
   const frame = (stamp, callback) => { context.requestAnimationFrame(callback); while (callbacks.length) callbacks.shift()(stamp); };
   return { context, frame, logs };
 }
-function attach(r, observation) {
+function attach(r, observation, stamp = { mono: { run: 'run-a', us: 42 } }) {
   let controller;
   const seen = [];
   const element = { v_noplayoutEditor: { attachController: value => { controller = value; }, observe: value => seen.push(value) } };
-  r.context.v_noplayout_prepare_editor(element, 'a'.repeat(64), `https://fixture.invalid/editor/drafts/lease/${'b'.repeat(64)}/graphic.mjs`);
+  r.context.v_noplayout_prepare_editor(element, 'a'.repeat(64), `https://fixture.invalid/editor/drafts/lease/${'b'.repeat(64)}/graphic.mjs`, { v_noplayout: { ts: stamp } });
   const presentations = [];
   const original = { setPresentation: value => { presentations.push(value); element.v_noplayoutEditor.observe(observation); }, seek() {}, play() {}, pause() {}, loop() {}, setData() {} };
   element.v_noplayoutEditor.attachController(original);
-  return { element, controller, presentations, seen };
+  return { element, controller, original, presentations, seen };
 }
 test('ordinary OGraf host does not acquire an editor sampler or rAF wrapper', () => {
   const r = rig(); const request = r.context.requestAnimationFrame; const element = {};
@@ -60,4 +60,35 @@ test('page controls invalidate an in-flight ticket; sampler refresh does not', (
   const before = r.logs.length;
   r.frame(10, () => a.element.v_noplayoutEditorFrame());
   assert.equal(r.logs.length, before, 'private paused refresh must not cancel its own frame');
+});
+
+test('identical draft reloads retain their distinct original host-load stamp', () => {
+  const r = rig();
+  const a = attach(r, { segmentId: 'in', timeMs: 0, paused: true, loop: false });
+  const stamp = { mono: { run: 'run-a', us: 43 } };
+  const b = attach(r, { segmentId: 'in', timeMs: 0, paused: true, loop: false }, stamp);
+  stamp.mono.us = 44;
+  r.frame(10, () => {
+    assert.equal(a.element.v_noplayoutEditorFrame().loadId, 'run-a/42');
+    assert.equal(b.element.v_noplayoutEditorFrame().loadId, 'run-a/43');
+    assert.equal(a.element.v_noplayoutEditorFrame().commandSeq, 0);
+    a.controller.seek('in', 0);
+    assert.equal(a.element.v_noplayoutEditorFrame().commandSeq, 1);
+    b.controller.seek('in', 0);
+    b.controller.pause();
+    assert.equal(b.element.v_noplayoutEditorFrame().commandSeq, 2);
+  });
+});
+
+test('a refused presentation preserves both command identity and the previous eye filter', () => {
+  const r = rig(); const a = attach(r, { segmentId: 'in', timeMs: 0, paused: true, loop: false });
+  a.controller.setPresentation({ hiddenElementIds: ['bar'] });
+  const apply = a.original.setPresentation;
+  a.original.setPresentation = value => {
+    if (value.hiddenElementIds.includes('missing')) throw new Error('fixture refusal');
+    return apply(value);
+  };
+  assert.throws(() => a.controller.setPresentation({ hiddenElementIds: ['missing'] }));
+  r.frame(10, () => assert.equal(a.element.v_noplayoutEditorFrame().commandSeq, 1));
+  assert.deepEqual([...a.presentations.at(-1).hiddenElementIds], ['bar']);
 });

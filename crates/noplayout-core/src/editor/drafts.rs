@@ -23,6 +23,7 @@ pub struct Asset {
 pub struct Inventory {
     hash: String,
     document_hash: String,
+    document: Arc<crate::designed::Document>,
     files: Arc<BTreeMap<String, Asset>>,
 }
 
@@ -60,6 +61,7 @@ impl Inventory {
                 .map(|byte| format!("{byte:02x}"))
                 .collect(),
             document_hash: built.document_hash,
+            document: Arc::new(sources.document.clone()),
             files: Arc::new(files),
         })
     }
@@ -69,6 +71,9 @@ impl Inventory {
     }
     pub fn document_hash(&self) -> &str {
         &self.document_hash
+    }
+    pub fn document(&self) -> &crate::designed::Document {
+        &self.document
     }
 
     pub(crate) fn asset(&self, key: &str) -> Option<Asset> {

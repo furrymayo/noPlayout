@@ -277,6 +277,9 @@ pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::Ap
 fn preview_problem(error: crate::editor::preview::PreviewError) -> ApiProblem {
     use crate::editor::preview::{PreviewError, wording as pw};
     match error {
+        PreviewError::Stale => {
+            ApiProblem::conflict(wording::CONFLICT).with_extra("kind", json!("conflict"))
+        }
         PreviewError::Invalid => {
             ApiProblem::invalid(wording::INVALID).with_extra("kind", json!("invalid"))
         }

@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod drafts;
+mod loading;
 
 struct Fx {
     root: PathBuf,

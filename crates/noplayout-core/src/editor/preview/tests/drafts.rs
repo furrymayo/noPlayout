@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::{drafts::Inventory, package, runtime::RuntimeArtifact, testing};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-fn inventory(name: &str) -> Inventory {
+pub(super) fn inventory(name: &str) -> Inventory {
     let mut document = testing::example_document();
     document.name = name.into();
     Inventory::build(&package::Sources {

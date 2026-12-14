@@ -220,6 +220,49 @@ native stack was captured in those later passing batches, and no root-cause fix 
 The shared helper, all existing deadlines and the program/standby paths remain untouched.
 The engine draft-load/running, frozen transport, D4.2 and Save-thumbnail slices remain pending.
 
+## Transient loads and exact load-bound identity — 2026-12-14
+
+Round 4 accepts D13 as a functional checkpoint and permits the higher slices to continue;
+the intermittent shutdown is tracked, not an integration blocker. The real-CEF harness now
+receives the exact editor-owned shutdown boundary as an existing Console event. Three seconds
+later, if still alive, it discovers descendants with `pgrep -P` and starts concurrent two-second
+native samples with explicit evidence files and bounded collectors. Thirty foreground close
+repetitions did not reproduce the hang; no stack or root-cause fix is claimed.
+
+The transient Load adapter accepts a validated sealed inventory plus the frozen PreviewIdentity.
+It rejects a different lease, saved base, document/raster or non-monotonic edit sequence before
+installation. JavaScript-unsafe revision/sequence values and unbounded/empty request IDs are
+refused. Load installs the private bytes and returns Starting with their hash, never a Library
+publication. No viewer means no page load work. When visible and registered, the actor queues
+the ordinary host Load, then the editor's initial In seek at zero. The page's asynchronous
+results run outside the actor so its own asset reads cannot deadlock behind Load.
+
+The element adapter retains the original host Load's existing monotonic run/microsecond stamp
+from `input.v_noplayout.ts`; it changes neither the clock nor frozen factory arguments. It also
+counts successfully applied editor commands locally (private paused refresh does not count;
+a refused command changes neither that count nor the last valid presentation). This provenance
+travels with the same ticketed rAF/OSR pairing in an appended private `EditorFrameBound` event.
+The accepted D13 `EditorFrame` encoding remains unchanged and is still emitted for its existing
+observer; only bound events can promote the engine lease. No existing protocol variant moves.
+Final protocol-version integration remains the parent's responsibility alongside PR #25.
+
+Running requires the exact load stamp, expected command count, draft inventory/document hashes,
+full source raster, valid segment/time and a newer frame sequence. This fences identical-hash
+reloads as well as different drafts, rather than borrowing a cached picture's new request ID.
+The core identity carries that exact sequence: the later frame route must match it to JPEG `k`,
+not stamp the latest independently observed identity onto any cached JPEG. Replacement revokes
+the identity immediately, disposes the prior private instance and assigns a new Load generation.
+Stop/failure/expiry discard both inventory references and pending work; lifecycle status retains
+only the last hash. No program instance, journal or authority changes.
+
+Tests: Node adapter load-stamp/command-count/refusal regressions; pure bound-frame negative
+controls; actor edge/Hello-not-paint regression; proto round trips; explicitly ignored real CEF
+`editor_load_cef` exercises actual transient reads, hidden queue -> first identified zero paint,
+same-hash reload, exact JPEG/identity sequence agreement, stale rejection and Stop revocation.
+The earlier Stop-hash assertion first failed, then passed after identity was separated from
+byte retention. This remains the internal load slice: HTTP commands/frame/download routes,
+D4.2 server verification and real-renderer Save thumbnails are still pending.
+
 ## Transient draft assets (D14)
 
 2026-12-13 — franky's round-2 ruling approves a renderer-readable transient inventory under

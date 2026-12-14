@@ -428,6 +428,13 @@ pub enum Event {
     EditorFramesDropped {
         total: u64,
     },
+    /// Editor-only provenance from the original host Load timestamp. Appended; the
+    /// accepted D13 EditorFrame and all previous variant encodings remain unchanged.
+    EditorFrameBound {
+        frame: EditorPaint,
+        load_id: String,
+        command_seq: u64,
+    },
 }
 
 /// One editor rAF observation paired with that BeginFrame's OSR paint. Decimal page time is
@@ -1166,6 +1173,14 @@ mod tests {
         ] {
             let up = Up::Event(ev);
             assert_eq!(round_trip(&up), up);
+            if let Up::Event(Event::EditorFrame { frame }) = &up {
+                let bound = Up::Event(Event::EditorFrameBound {
+                    frame: frame.clone(),
+                    load_id: "run/42".into(),
+                    command_seq: 1,
+                });
+                assert_eq!(round_trip(&bound), bound);
+            }
         }
         assert_eq!(
             postcard::to_stdvec(&Up::Event(Event::EditorClosed)).unwrap(),
