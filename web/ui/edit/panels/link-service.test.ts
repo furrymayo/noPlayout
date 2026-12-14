@@ -31,7 +31,7 @@ describe('E 5229303 recorded real-router link-impact bodies; labelled source-der
     const[path,init]=transport.mock.calls[0]as unknown as [string,RequestInit];expect(path).toBe('/api/v1/editor/documents/graphic%2Fwith%20%25%20path/link-impact');expect(init.method).toBe('POST');expect(JSON.parse(init.body as string)).toEqual({draft});expect(init.signal).toBeInstanceOf(AbortSignal);expect(Object.keys(init.headers!)).toEqual(['accept','content-type']);
   });
   it('source-derived gap: keeps saved labels and unresolved uses, including missing variables, without making new breaks',()=>{
-    const result=decodeLinkImpact(wireBodies.links,document());expect(result.uses).toHaveLength(2);expect(result.uses[0]).toMatchObject({fieldLabel:'Saved headline',resolves:true,format:'identity',variableType:'text'});expect(result.uses[1]).toMatchObject({resolves:false,variableType:null,variableName:'Missing variable'});expect(result.breaks).toEqual([]);
+    const result=decodeLinkImpact(wireBodies.links,document());expect(result.uses).toHaveLength(2);expect(result.uses[0]).toMatchObject({fieldLabel:'Saved headline',resolves:true,format:'identity',variableType:'text'});expect(result.uses[1]).toMatchObject({resolves:false,variableType:null,variableName:'Variable not found'});expect(result.breaks).toEqual([]);
   });
   it.each([idBreak,deletedBreak,choiceBreak,kindBreak])('maps recorded $case facts to wording without running a link resolver',recording=>{
     const reasons:Record<string,string>={'break-id':'the id changes','break-deleted':'the field is deleted','break-choices':'no choice matches "1ST"','break-kind':"its format doesn't fit a Text field"};

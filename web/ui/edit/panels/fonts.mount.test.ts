@@ -9,5 +9,5 @@ it('requires redistribution confirmation and refuses WOFF2/TTC before any upload
   const file=document.querySelector('[data-testid="u2-font-file"]')as HTMLInputElement;expect(file.disabled).toBe(true);
   (document.querySelector('[data-testid="u2-font-permission"]')as HTMLInputElement).click();flushSync();expect(file.disabled).toBe(false);
   Object.defineProperty(file,'files',{configurable:true,value:[new File(['bad'],'example.woff2')]});file.dispatchEvent(new Event('change',{bubbles:true}));flushSync();await new Promise(r=>setTimeout(r,0));flushSync();
-  expect(upload).not.toHaveBeenCalled();expect(document.body.textContent).toContain('Choose a TTF or OTF font file.');
+  expect(upload).not.toHaveBeenCalled();expect(document.body.textContent).toContain('Choose a TTF or OTF font file of 16 MB or less.');
 });
