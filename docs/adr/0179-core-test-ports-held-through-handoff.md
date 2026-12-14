@@ -1,4 +1,4 @@
-# 0177. Core test ports are reserved and held through handoff
+# 0179. Core test ports are reserved and held through handoff
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-13
