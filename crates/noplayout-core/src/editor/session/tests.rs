@@ -5,6 +5,71 @@ use super::*;
 use crate::hostbus::wire::{Register, Role};
 use serde_json::json;
 
+#[test]
+fn beat_diagnostics_are_bounded_read_only_and_fenced_by_connection() {
+    let bus = SessionBus::default();
+    bus.open("lease", 1, "t".into());
+    let page = bus
+        .attach("lease", true, &register("lease", Some(1), Some("t")))
+        .unwrap();
+    let beat = |n, lag_ms| {
+        EditorUp::Host(HostUp::Beat {
+            n,
+            raf_count: n * 2,
+            lag_ms,
+            last_applied_seq: n,
+            accepted_seq: None,
+            outstanding: None,
+        })
+    };
+    assert!(bus.diagnostics("lease").unwrap().last_beat.is_none());
+    page.send(beat(1, 250.0));
+    page.send(beat(2, 3.0));
+    let info = bus.diagnostics("lease").unwrap();
+    let last = info.last_beat.as_ref().unwrap();
+    assert_eq!((last.n, last.raf_count, last.last_applied_seq), (2, 4, 2));
+    assert_eq!(last.lag_ms, 3.0);
+    assert_eq!(info.peak_lag_ms, 250.0);
+    assert_eq!(last.received_at.mono.run, bus.time.run());
+    page.send(beat(1, 900.0)); // Older progress must not overwrite this page's latest beat.
+    page.send(beat(3, f64::NAN));
+    assert_eq!(bus.diagnostics("lease").unwrap(), info);
+    assert_eq!(bus.lock().get("lease").unwrap().seq, 0);
+    assert_eq!(bus.diagnostics("lease").unwrap().last_beat.unwrap().n, 2);
+    let old_conn = page.conn;
+    page.disconnect();
+    let _new_page = bus
+        .attach("lease", true, &register("lease", Some(1), Some("t")))
+        .unwrap();
+    bus.on_up("lease", old_conn, beat(100, 500.0));
+    assert_eq!(
+        bus.diagnostics("lease"),
+        Some(SessionDiagnostics::default())
+    );
+    bus.close("lease");
+    assert!(bus.diagnostics("lease").is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn private_sync_skips_missed_periods_instead_of_bursting() {
+    let mut sync = private_sync_interval();
+    tokio::time::advance(Duration::from_secs(4)).await;
+    assert!(
+        tokio::time::timeout(Duration::ZERO, sync.tick())
+            .await
+            .is_err()
+    );
+    tokio::time::advance(Duration::from_secs(1)).await;
+    sync.tick().await;
+    tokio::time::advance(Duration::from_secs(100)).await;
+    sync.tick().await;
+    assert!(
+        tokio::time::timeout(Duration::ZERO, sync.tick())
+            .await
+            .is_err()
+    );
+}
+
 const FIXTURE: &str =
     include_str!("../../../../../fixtures/designed/contracts/editor-session/messages.json");
 

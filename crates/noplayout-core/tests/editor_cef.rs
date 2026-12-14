@@ -324,6 +324,50 @@ impl Drop for Rig {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "real CEF: build web and renderer bundle first"]
+async fn editor_cef_private_time_sync_and_beat_diagnostics_advance() {
+    let mut rig = Rig::with_playback_duration(30_000.0).await;
+    rig.command(CommandKind::Play {
+        segment_id: "step-1".into(),
+    })
+    .await;
+    let first = tokio::time::timeout(Duration::from_secs(13), async {
+        loop {
+            let d = rig.bus.diagnostics("fixture-lease").unwrap();
+            if d.sync_sent >= 1 && d.last_beat.is_some() {
+                break d;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("first native editor beat and private TimeSync");
+    let second = tokio::time::timeout(Duration::from_secs(13), async {
+        loop {
+            let d = rig.bus.diagnostics("fixture-lease").unwrap();
+            if d.sync_sent > first.sync_sent
+                && d.last_beat
+                    .as_ref()
+                    .is_some_and(|b| b.n > first.last_beat.as_ref().unwrap().n)
+            {
+                break d;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("periodic native editor sync and beat progress");
+    let last = second.last_beat.unwrap();
+    assert!(last.lag_ms.is_finite());
+    assert!(last.raf_count > first.last_beat.unwrap().raf_count);
+    let (a, b) = (first.last_sync.unwrap(), second.last_sync.unwrap());
+    assert_eq!(a.mono.run, b.mono.run);
+    assert!(b.mono.us > a.mono.us && b.utc_us > a.utc_us);
+    assert_eq!(last.received_at.mono.run, b.mono.run);
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real CEF: build web and renderer bundle first"]
 async fn editor_cef_begin_frame_identity_tracks_playback_and_first_seek_paint() {
     // A sustained, non-looping segment: sampling five frames must not depend on draining a
     // 500 ms fixture on a host concurrently building other worktrees. No deadline changes.

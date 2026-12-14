@@ -431,6 +431,25 @@ checkpoint. Controls change no saved document, Library version, on-air instance 
 
 ## Alternatives considered
 
+### Round 6: private-session time sync and diagnostics
+
+`SessionBus::serve_socket` sends the existing host `TimeSync` from its existing `TimeSource`
+every five seconds, after registration. The interval skips missed ticks and sends directly to
+the socket: no sync history, extra task, or channel host-bus modification. The initial Snapshot
+remains the first frame and provides the initial server time. Socket teardown drops the timer.
+
+`SessionBus::on_up` retains one latest finite Beat and one peak lag per registered connection;
+old connections/non-increasing beat counters cannot overwrite it. Accepted reconnection resets
+the diagnostics. `SessionBus::diagnostics` returns a read-only in-process snapshot with engine
+receipt time, reported lag, beat/RAF/applied counters and successful sync count/latest timestamp.
+There are no credentials, wire/HTTP contract additions, recovery decisions or timing thresholds.
+R can obtain it from `PreviewHandle::sessions().diagnostics(lease)` for the real editor matrix.
+
+Paused-time tests cover missed-tick bounds; connection tests cover latest-only retention and
+fencing. A new ignored real-CEF test proves periodic sends and actual page Beat/RAF progress.
+It is not R's complete three-role matrix or a capture-reliability verdict. Rollback removes the
+private timer/diagnostic fields and accessor; no stored state or on-air path requires rollback.
+
 Running the preview in a channel's standby renderer (rejected by 0145: it would share CEF
 memory and the recovery thresholds with air). Restarting the tree automatically after a crash
 or budget stop (rejected: the UI decides; a silent restart hides the cause and can loop on an
