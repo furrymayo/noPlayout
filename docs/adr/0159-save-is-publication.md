@@ -199,3 +199,150 @@ Decision required before new hardening implementation/tests:
 
 No new picker implementation, deadline-cancellation claim or operational evidence
 is accepted by this source preflight. Native branch must not be integrated yet.
+
+### 2026-12-14 D15 — stock async macOS sheet, owned publication guard
+
+Franky's D15 implementation ruling supersedes the round-9 backend-scope question
+above. Use stock rfd 0.17.2, no patch/fork, platform adapter, new dependency or new
+unsafe code. This narrows Caleb's approved capability; no re-approval is required.
+The ADR remains proposed until Caleb approves the PR. The no-app-hang condition
+and later M2 qualification still apply.
+
+The original proposal's abort/disclosure paragraph and the round-9 scope block
+above are historical; the guarantees and remaining qualification below supersede them.
+
+#### Sheet-only precondition owned by the app
+
+Only the macOS path constructs `AsyncFileDialog::new().set_parent(&parent).pick_folder()`.
+Before that construction, on the main-thread callback, obtain the caller's live
+registered main/Edit window, require it visible, and require its non-null native
+NSWindow handle. No/dead parent or unavailable run loop returns `pickerParent`,
+with a named error and failed log, before rfd is called. The test seam is obtaining
+the parent, not inventing a richer picker error result.
+
+The running-application predicate is enforced through the owned native event-loop
+lifetime, rather than adding Objective-C access or assuming a window exists:
+
+- Tao 0.37.3 `src/platform_impl/macos/event_loop.rs::EventLoop::run_return`
+  lines 223–239 installs callbacks, enters `NSApp.run()`, then emits exit after it
+  returns. `app_delegate.rs::did_finish_launching` lines 68–73 calls
+  `AppState::launched`; `app_state.rs` lines 299–305 emits `StartCause::Init`.
+- tauri-runtime-wry 2.12.5 `src/lib.rs` lines 4121–4124 maps that Init to Ready.
+  The app keeps its run-loop permit false until this Ready; clears it on
+  ExitRequested before stopping, and again on Exit. Bootstrap/test-only startup
+  without the live native loop never obtains the permit.
+- Parent obtaining, the permit recheck and rfd future construction execute together
+  on that main loop, serialized with window destruction/shutdown. Tauri 2.12.7
+  `src/window/mod.rs::Window::ns_window` lines 1729–1743 reads the same dispatcher
+  window handle used by its HasWindowHandle implementation and resolves the
+  NSView's live NSWindow. This checks the handle before rfd's `set_parent`, not an
+  arbitrary JS-supplied label or pointer.
+- The rfd proof remains `ModalFuture::new`, `modal_future.rs` lines 77–103:
+  running NSApp plus explicit parent selects `inner.begin_modal`; the NSSavePanel
+  implementation, `file_dialog/panel_ffi.rs` lines 37–44, calls
+  `beginSheetModalForWindow_completionHandler`. Our permitted call sites are inside
+  that live owned loop and cannot use its lines 104–118 sync fallback.
+
+All seven synchronous FileDialog picker/save methods are disallowed in root
+`clippy.toml`, with reasons pointing here. This is a compiler lint guard, not a
+source-string test. No synchronous picker/save remains in the app path.
+
+There is deliberately NO open-picker deadline. The UI says Choosing folder; the
+main run loop, other windows and engine remain free. Single-flight remains held
+until the future resolves. macOS None is user Cancel: no fetch or filesystem
+effect, one cancelled log and no error dialog. The operator cancels the visible
+sheet; no programmatic dismiss guarantee or unsafe adapter is claimed. The outer
+export dialog cannot pretend to cancel an already running native operation.
+
+#### Platform boundary
+
+Windows and Linux retain browser ZIP download and disabled native folder controls.
+Rust's cfg-based capability guard refuses folder export there before rfd; the UI
+exposes the macOS-only availability separately from Reveal availability. This is
+an explicit platform limit, not a TODO: stock rfd erases picker failures into
+Cancel on those backends. The future Windows option is a separately reviewed
+IFileDialog adapter with distinguishable HRESULTs. No such adapter is in this PR.
+Reveal remains available on all desktop platforms and never invokes rfd.
+
+#### One flight, bounded work, one publication decision
+
+Export and Reveal acquire the same immediate compare-exchange permit. A second
+request gets busy (plain "still finishing" wording), never a queue. A writer owns
+that permit until it really finishes and its staging cleanup runs, even if the
+deadline already returned an error to the UI.
+
+The deadline monitor uses its own thread and Tauri's already-reexported bounded
+async channel; it does not queue behind the shared blocking executor. The deadline
+is captured before dispatch. The main-thread panel handoff uses the same existing
+channel API, without a blocking receiver task or new dependency.
+
+Only after selection does the bounded worker begin: fetch keeps its existing 30s
+deadline, with a named fetchTimeout on transport expiry rather than a generic
+download failure; the overall budget is 60s plus one second per started 8MiB of the prepared
+artifact. The local shell request adds byteLength and a phase-correlation requestId
+to artifactId/fileName/zip; frozen A0 types/routes are unchanged. Declared length is
+bounded by the archive cap and checked against actual downloaded bytes before any
+write, so it cannot silently change which immutable artifact is exported.
+
+Write only into a private hidden staging directory inside the chosen parent.
+Immediately before exclusive final rename the worker compare-exchanges the ONE
+job state Running -> Publishing. The deadline races Running -> Abandoned on that
+same state. Exactly one wins. An abandoned worker can finish a blocked OS call,
+but it sees Abandoned before publication, cleans staging when it returns, and
+cannot publish. The deadline returns a named timeout promptly; the still-held
+flight refuses another writer while cleanup is pending. No thread-kill guarantee
+or immediate cleanup of an OS call that has not returned is asserted.
+
+If Publishing won first but final OS rename has not returned by the deadline,
+return a loud still-finishing result, NOT "nothing saved". Publication can complete
+in this case; retain the guard until the worker exits. This avoids a false timeout
+promise while also ending the UI wait. Existing/racing targets remain protected
+by exclusive no-replace rename.
+
+The web service subscribes to the operation's phase before invoking it. Choosing
+has no timer; writing has its correlated budget and a JS watchdog so lost replies
+do not leave Exporting sticky forever. Only Rust's abandonment decision may promise
+no package was saved. A JS-only watchdog reports still-finishing conservatively.
+Result, named failure and deadline all end the sticky state.
+
+#### Bounded Reveal and reporting
+
+Resolve the opaque resource locally under the original library/data confinement,
+then spawn the existing OS reveal command without blocking the UI. Share the
+five-second deadline across resolution/spawn/wait; poll try_wait, kill and reap
+the child on expiry. If slow resolution returns after abandonment, do not spawn.
+The outer flight stays held until the worker/child cleanup actually ends. Spawn,
+exit and timeout have distinct named failures; never interpret raw OS diagnostics
+as user-facing wording. No engine route, generic shell permission or JS path is
+added.
+
+App started/finished/failed/cancelled lines use the existing diagnostics home-path
+redactor. Raw paths, session values and native exception strings are not UI text.
+New cause/state wording is explicitly provisional in wording_needed for Usopp;
+existing approved layout and browser transfer wording remain otherwise intact.
+
+#### K M2 dry run — required, not replaced by unit/mount tests
+
+1. In K's isolated kit keep advancing test graphics in the Playout window and the
+   saved graphic selected in Edit. Click Export OGraf, prepare using Export, wait
+   for passing checklist, enter a new test-only basename, select Folder format,
+   then click the bottom Folder action.
+2. Observe a sheet attached ONLY to Edit. While it is open, interact with Playout
+   and observe continued graphic/frame progression and engine/Health responses.
+   Capture evidence that the app's main loop has not entered app-modal runModal.
+3. Click the sheet's Cancel. Observe no artifact fetch, no output/staging effect,
+   Choosing cleared, one cancelled log and no error dialog. A fresh export works.
+4. Repeat and choose an operator-owned temporary destination. Observe Exporting
+   until the valid folder package appears, no staging residue, continued Playout
+   responsiveness and started/finished logs. Repeat with ZIP format.
+5. Repeat the same basename/destination. Observe a named exists error inside the
+   export dialog, cleared sticky state, existing output unchanged and no residue.
+6. Click Show file location. Finder opens the indexed library version; Playout and
+   engine remain responsive and Reveal logs finish. K's controlled failure vectors
+   must additionally show named picker-parent/fetch/write/deadline/Reveal errors,
+   with no abandoned publication and the guard held until cleanup really ends.
+
+The actual sheet, OS Finder presentation and M2/NDI picture are manual K evidence.
+Unit tests instead exercise real state/worker/filesystem/process paths and a parent
+obtaining seam; mount tests exercise lifecycle/error/platform states with mocked
+IPC. Neither evidence class is substituted for the other.

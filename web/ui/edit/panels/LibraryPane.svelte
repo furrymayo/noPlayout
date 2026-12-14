@@ -13,7 +13,7 @@
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
   import { safeThumbnail } from '../transfer/model';
-  import { createNativeEditorService } from '../transfer/native';
+  import { createNativeEditorService, nativeErrorMessage } from '../transfer/native';
   import ImportExportDialogs from './ImportExportDialogs.svelte';
   import Modal from '../transfer/Modal.svelte';
   let { rows, selection, service, onSelectionChange, native = createNativeEditorService(), fonts, onImportFont, raster = {width:1920,height:1080,frameRate:{numerator:60000,denominator:1001}} }: LibraryProps = $props();
@@ -22,11 +22,12 @@
   function fontToggle(ev:Event){if(!fontsInitialized)return;fontsOpen=(ev.currentTarget as HTMLDetailsElement).open;disclosure.set(service,fontsOpen);}
   let visible=$state<LibraryRow[]>([]), action=$state<'new'|'rename'|'duplicate'|'delete'>(), target=$state<LibraryRow>(), name=$state(''), busy=$state(false), error=$state('');
   const operation=new Operation();let generation=0;
+  let revealError=$state('');
   $effect(()=>{visible=rows;});onDestroy(()=>{generation++;operation.cancel();});
   function choose(row:LibraryRow){onSelectionChange({libraryGraphicId:row.id,...(row.kind==='designed'?{documentId:row.documentId}:{}),elementIds:[]});}
   function open(kind:typeof action,row?:LibraryRow){generation++;operation.cancel();busy=false;action=kind;target=row;name=kind==='duplicate'&&row?W.duplicateName(row.name):row?.name??W.newGraphic;error='';}
   function close(){generation++;operation.cancel();busy=false;action=undefined;error='';}
-  async function reveal(row:LibraryRow){if(!native?.available||busy)return;busy=true;const version=++generation;try{const result=await operation.run(signal=>service.libraryLocation({params:{id:row.id},signal}));if(!result.ok)throw new Error();const shown=await operation.run(signal=>native!.reveal({resourceId:result.value.resourceId},signal));if(!shown.ok)throw new Error();}catch{if(generation===version)error=W.failed;}finally{if(generation===version)busy=false;}}
+  async function reveal(row:LibraryRow){if(!native?.available||busy)return;busy=true;revealError='';const version=++generation;try{const result=await operation.run(signal=>service.libraryLocation({params:{id:row.id},signal}));if(!result.ok){revealError=W.nativeRevealMissing;return;}const shown=await operation.run(signal=>native!.reveal({resourceId:result.value.resourceId},signal));if(!shown.ok&&generation===version)revealError=nativeErrorMessage(shown.error.nativeCode);}catch{if(generation===version)revealError=W.nativeRevealFailed;}finally{if(generation===version)busy=false;}}
   async function confirm(){
     if(busy||!action||(action!=='delete'&&(!name.trim()||name.length>256)))return;
     busy=true;error='';const work=action,row=target,requestedName=name.trim(),version=++generation;
@@ -47,6 +48,7 @@
     }catch{if(version===generation)error=W.failed;}finally{if(version===generation)busy=false;}
   }
 </script>
+{#if revealError}<Modal title={W.nativeRevealTitle} testId="u2-native-reveal-error" onClose={()=>revealError=''}><p role="alert">{revealError}</p><button data-dialog-cancel onclick={()=>revealError=''}>{W.close}</button></Modal>{/if}
 <section class="library" aria-label={W.library} data-testid="u2-library">
   <h2>{W.library}</h2><button data-testid="u2-library-new" disabled={busy} onclick={()=>open('new')}>{W.newGraphicButton}</button>
   <ImportExportDialogs {service} {selection} {onSelectionChange} issues={[]} onLibraryChange={next=>visible=next} />

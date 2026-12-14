@@ -11,8 +11,9 @@ import example from '../../../../fixtures/designed/contract-example/document.jso
 import Library from './LibraryPane.svelte';
 import Transfer from './ImportExportDialogs.svelte';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
+vi.mock('@tauri-apps/api/event',()=>({listen:vi.fn(async()=>()=>{})}));
 const instances:ReturnType<typeof mount>[]=[];
-const native=()=>Object.defineProperty(window,'__TAURI_INTERNALS__',{configurable:true,value:{}});
+const native=()=>{Object.defineProperty(window,'__TAURI_INTERNALS__',{configurable:true,value:{}});vi.spyOn(navigator,'platform','get').mockReturnValue('MacIntel');};
 const signal=()=>new AbortController().signal;
 const find=(id:string)=>document.querySelector(`[data-testid="${id}"]`)as HTMLInputElement;
 const click=(id:string)=>{find(id).click();flushSync();};
@@ -38,20 +39,20 @@ describe('PROPOSED app-only native editor transfer',()=>{
   native();vi.mocked(invoke).mockResolvedValue('written');const download=vi.fn(),p=props(service({artifactDownload:download}));
   const state:ExportState=designed?{jobId:'job',documentId:example.id,documentRevision:4,requestId:'request',checklist:pass,issues:[],artifact:job.artifact}:job;
   instances.push(mount(Transfer,{target:document.body,props:{...p,selection:{...p.selection,...(designed?{documentId:example.id}:{})},exportState:state}}));flushSync();expect(find('u2-export-folder').disabled).toBe(false);
-  const name=find('u2-export-name');name.value='Score bug';name.dispatchEvent(new Event('input',{bubbles:true}));flushSync();if(!zip)click('u2-export-folder');click('u2-export-download');await vi.waitFor(()=>expect(invoke).toHaveBeenCalledOnce());expect(invoke).toHaveBeenCalledWith('export_to_folder',{artifactId:'prepared',fileName:'Score bug',zip});expect(download).not.toHaveBeenCalled();
+  const name=find('u2-export-name');name.value='Score bug';name.dispatchEvent(new Event('input',{bubbles:true}));flushSync();if(!zip)click('u2-export-folder');click('u2-export-download');await vi.waitFor(()=>expect(invoke).toHaveBeenCalledOnce());expect(invoke).toHaveBeenCalledWith('export_to_folder',{artifactId:'prepared',fileName:'Score bug',zip,byteLength:3,requestId:expect.any(String)});expect(download).not.toHaveBeenCalled();
  });
  it('native Cancel leaves the dialog, filename and prepared artifact unchanged',async()=>{
   native();vi.mocked(invoke).mockResolvedValue('cancelled');const p=props(service());instances.push(mount(Transfer,{target:document.body,props:p}));flushSync();click('u2-export-folder');click('u2-export-download');await vi.waitFor(()=>{expect(invoke).toHaveBeenCalledOnce();expect(find('u2-export-download').disabled).toBe(false);});expect(find('u2-export-dialog')).not.toBeNull();expect(find('u2-export-name').value).toBe('graphic');expect(document.querySelector('[role="alert"]')).toBeNull();expect(p.exportState).toBe(job);
  });
  it('renders only the expected existing basename, not raw native errors or destination paths',async()=>{
   native();vi.mocked(invoke).mockRejectedValue({code:'exists',target:'graphic'});instances.push(mount(Transfer,{target:document.body,props:props(service())}));flushSync();click('u2-export-folder');click('u2-export-download');await vi.waitFor(()=>expect(document.querySelector('[role="alert"]')?.textContent).toContain('graphic'));expect(document.querySelector('[role="alert"]')?.textContent).toContain('already exists');
-  vi.mocked(invoke).mockRejectedValue({code:'write',target:'private-destination-fixture',message:'raw diagnostic'});click('u2-export-download');await vi.waitFor(()=>expect(document.querySelector('[role="alert"]')?.textContent).toContain('could not be downloaded'));expect(document.body.textContent).not.toContain('private-destination-fixture');expect(document.body.textContent).not.toContain('raw diagnostic');
+  vi.mocked(invoke).mockRejectedValue({code:'write',target:'private-destination-fixture',message:'raw diagnostic'});click('u2-export-download');await vi.waitFor(()=>expect(document.querySelector('[role="alert"]')?.textContent).toContain('could not be written'));expect(document.body.textContent).not.toContain('private-destination-fixture');expect(document.body.textContent).not.toContain('raw diagnostic');
  });
  it('rejects unsafe resource ids and pre-aborted work without invoking any command',async()=>{
-  native();const bridge=createNativeEditorService()!;const cancelled=new AbortController();cancelled.abort();expect((await bridge.materialize({artifactId:'prepared',fileName:'graphic',zip:false},cancelled.signal)).ok).toBe(false);
+  native();const bridge=createNativeEditorService()!;const cancelled=new AbortController();cancelled.abort();expect((await bridge.materialize({artifactId:'prepared',fileName:'graphic',zip:false,byteLength:3},cancelled.signal)).ok).toBe(false);
   for(const resourceId of ['../escape','library/version','opaque/path',id.toUpperCase()])expect((await bridge.reveal({resourceId},signal())).ok).toBe(false);expect(invoke).not.toHaveBeenCalled();
  });
  it('does not accept an unknown IPC result as a successful export',async()=>{
-  native();vi.mocked(invoke).mockResolvedValue(undefined);expect((await createNativeEditorService()!.materialize({artifactId:'prepared',fileName:'graphic',zip:true},signal())).ok).toBe(false);
+  native();vi.mocked(invoke).mockResolvedValue(undefined);expect((await createNativeEditorService()!.materialize({artifactId:'prepared',fileName:'graphic',zip:true,byteLength:3},signal())).ok).toBe(false);
  });
 });

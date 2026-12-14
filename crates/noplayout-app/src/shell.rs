@@ -103,6 +103,11 @@ pub(super) async fn reveal_path(
 /// Shared existing confined OS reveal implementation. Editor callers resolve an
 /// opaque resource id locally before entering here; this adds no path permission.
 pub(super) fn reveal_in_data(data: &Path, path: &Path) -> Result<(), String> {
+    run(reveal_command(data, path)?, wording::REVEAL_FAILED)
+}
+
+/// Build only: the editor bridge owns its non-blocking spawn/deadline/reaping.
+pub(super) fn reveal_command(data: &Path, path: &Path) -> Result<Command, String> {
     let path = reveal_target(data, path).ok_or(wording::REVEAL_REFUSED)?;
     let mut cmd;
     if cfg!(target_os = "macos") {
@@ -126,7 +131,7 @@ pub(super) fn reveal_in_data(data: &Path, path: &Path) -> Result<(), String> {
             path.parent().ok_or(wording::REVEAL_REFUSED)?
         });
     }
-    run(cmd, wording::REVEAL_FAILED)
+    Ok(cmd)
 }
 
 pub(super) fn usable_addresses(ips: impl IntoIterator<Item = IpAddr>) -> Vec<String> {

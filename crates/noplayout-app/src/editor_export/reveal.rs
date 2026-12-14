@@ -66,6 +66,7 @@ fn resource_target(data: &Path, resource_id: &str) -> Option<PathBuf> {
     target.starts_with(library).then_some(target)
 }
 
+#[cfg(test)]
 fn reveal_resource_with(
     data: &Path,
     resource_id: &str,
@@ -80,16 +81,82 @@ pub(crate) async fn reveal_editor_resource(
     resource_id: String,
     state: tauri::State<'_, crate::engine::EngineState>,
 ) -> Result<(), ExportError> {
-    let data = state
-        .lock()
-        .map_err(|_| ExportError::new("unavailable"))?
-        .data
-        .clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        reveal_resource_with(&data, &resource_id, crate::shell::reveal_in_data)
-    })
+    use super::{ExportOutcome, runtime};
+    runtime::log("reveal", "started", None);
+    let result = async {
+        let permit = runtime::flight().acquire()?;
+        let data = state
+            .lock()
+            .map_err(|_| ExportError::new("unavailable"))?
+            .data
+            .clone();
+        runtime::dispatch(
+            "reveal",
+            Some(data),
+            permit,
+            std::time::Duration::from_secs(5),
+            move |job, data| {
+                let path = resource_target(&data, &resource_id)
+                    .ok_or_else(|| ExportError::new("revealMissing"))?;
+                job.running()?;
+                let command = crate::shell::reveal_command(&data, &path)
+                    .map_err(|_| ExportError::new("revealMissing"))?;
+                job.running()?;
+                run_process(command, job.remaining()).map(|()| ExportOutcome::Written)
+            },
+        )
+        .await
+    }
     .await
-    .map_err(|_| ExportError::new("reveal"))?
+    .map_err(|error: ExportError| {
+        if error.code == "timeout" {
+            ExportError::new("revealTimeout")
+        } else {
+            error
+        }
+    });
+    runtime::log_result("reveal", &result);
+    result.map(|_| ())
+}
+
+fn run_process(
+    mut command: std::process::Command,
+    budget: std::time::Duration,
+) -> Result<(), ExportError> {
+    use std::{process::Stdio, time::Instant};
+    if budget.is_zero() {
+        return Err(ExportError::new("revealTimeout"));
+    }
+    let deadline = Instant::now() + budget;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| ExportError::new("revealSpawn"))?;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(ExportError::new("revealFailed"))
+                };
+            }
+            Ok(None) => {}
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ExportError::new("revealFailed"));
+            }
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ExportError::new("revealTimeout"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 #[cfg(test)]
@@ -110,6 +177,71 @@ mod tests {
             serde_json::to_vec(&value).unwrap(),
         )
         .unwrap();
+    }
+    #[test]
+    fn expired_reveal_budget_refuses_before_spawn() {
+        let root = root();
+        let command = std::process::Command::new(root.join("not-a-program"));
+        assert_eq!(
+            run_process(command, std::time::Duration::ZERO)
+                .unwrap_err()
+                .code,
+            "revealTimeout"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn reveal_spawn_and_exit_failures_have_named_errors() {
+        let root = root();
+        let command = std::process::Command::new(root.join("no-such-reveal-program"));
+        assert_eq!(
+            run_process(command, std::time::Duration::from_secs(1))
+                .unwrap_err()
+                .code,
+            "revealSpawn"
+        );
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.arg("--no-such-reveal-test-option");
+        assert_eq!(
+            run_process(command, std::time::Duration::from_secs(1))
+                .unwrap_err()
+                .code,
+            "revealFailed"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn reveal_deadline_kills_and_reaps_the_real_child() {
+        let root = root();
+        let marker = root.join("started");
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "editor_export::reveal::tests::slow_reveal_child",
+                "--ignored",
+            ])
+            .env("NOPLAYOUT_REVEAL_CHILD_MARKER", &marker);
+        let start = std::time::Instant::now();
+        assert_eq!(
+            run_process(command, std::time::Duration::from_secs(1))
+                .unwrap_err()
+                .code,
+            "revealTimeout"
+        );
+        assert!(start.elapsed() < std::time::Duration::from_secs(3));
+        assert!(marker.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    #[ignore = "fixture executed and killed by reveal_deadline_kills_and_reaps_the_real_child"]
+    fn slow_reveal_child() {
+        fs::write(
+            std::env::var_os("NOPLAYOUT_REVEAL_CHILD_MARKER").unwrap(),
+            b"started",
+        )
+        .unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(10));
     }
     #[test]
     fn opaque_resource_resolves_only_a_real_version_directory_under_library() {

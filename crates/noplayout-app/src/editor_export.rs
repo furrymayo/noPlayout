@@ -1,6 +1,8 @@
 //! D12 local-only export materialization. No destination is accepted from JavaScript.
 mod http;
+mod picker;
 pub(crate) mod reveal;
+pub(crate) mod runtime;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::fs;
@@ -37,14 +39,9 @@ pub(super) enum ExportOutcome {
     Written,
 }
 
+#[cfg(test)]
 trait FolderDialog {
     fn pick_folder(&self) -> Option<PathBuf>;
-}
-struct NativeDialog;
-impl FolderDialog for NativeDialog {
-    fn pick_folder(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new().pick_folder()
-    }
 }
 
 /// D12b: only a prepared artifact identity crosses IPC. No JS destination or
@@ -54,8 +51,48 @@ pub(super) async fn export_to_folder(
     artifact_id: String,
     file_name: String,
     zip: bool,
+    byte_length: usize,
+    request_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::engine::EngineState>,
 ) -> Result<ExportOutcome, ExportError> {
+    runtime::log("export", "started", None);
+    let result = export_command(
+        artifact_id,
+        file_name,
+        zip,
+        byte_length,
+        request_id,
+        window,
+        state,
+    )
+    .await;
+    runtime::log_result("export", &result);
+    result
+}
+
+async fn export_command(
+    artifact_id: String,
+    file_name: String,
+    zip: bool,
+    byte_length: usize,
+    request_id: String,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::engine::EngineState>,
+) -> Result<ExportOutcome, ExportError> {
+    use tauri::Emitter;
+    if !runtime::folder_export_supported() {
+        return Err(ExportError::new("unsupported"));
+    }
+    if byte_length > MAX_ARCHIVE
+        || !valid_file_name(&file_name)
+        || request_id.is_empty()
+        || request_id.len() > 128
+    {
+        return Err(ExportError::new("name"));
+    }
+    http::artifact_path(&artifact_id)?;
+    let permit = runtime::flight().acquire()?;
     let (port, token) = {
         let status = state
             .lock()
@@ -64,13 +101,37 @@ pub(super) async fn export_to_folder(
         (status.port, status.token)
     };
     let token = token.ok_or_else(|| ExportError::new("unavailable"))?;
-    tauri::async_runtime::spawn_blocking(move || {
-        export_artifact_with(&NativeDialog, port, &token, &artifact_id, &file_name, zip)
+    let phase = |phase: &str, budget_ms: u128| {
+        window
+            .emit(
+                "noplayout-native-transfer",
+                serde_json::json!({"requestId":request_id,"phase":phase,"budgetMs":budget_ms}),
+            )
+            .map_err(|_| ExportError::new("unavailable"))
+    };
+    #[cfg(target_os = "macos")]
+    let parent = picker::choose(window.clone(), request_id.clone()).await?;
+    #[cfg(not(target_os = "macos"))]
+    let parent: Option<PathBuf> = None; // disabled above; never invoke rfd on these platforms.
+    let budget = runtime::write_budget(byte_length);
+    if parent.is_some() {
+        phase("writing", budget.as_millis())?;
+    }
+    runtime::dispatch("export", parent, permit, budget, move |job, parent| {
+        runtime::materialize_with(
+            &job,
+            &parent,
+            &file_name,
+            zip,
+            byte_length,
+            || http::fetch(port, &token, &artifact_id),
+            |_| Ok(()),
+        )
     })
     .await
-    .map_err(|_| ExportError::new("write"))?
 }
 
+#[cfg(test)]
 fn export_artifact_with(
     dialog: &impl FolderDialog,
     port: u16,
@@ -125,6 +186,7 @@ fn refuse_existing(target: &Path) -> Result<(), ExportError> {
         Err(_) => Err(ExportError::new("write")),
     }
 }
+#[cfg(test)]
 fn export_with(
     dialog: &impl FolderDialog,
     name: &str,
@@ -154,10 +216,15 @@ struct Stage {
 }
 impl Drop for Stage {
     fn drop(&mut self) {
-        if self.directory {
-            let _ = fs::remove_dir_all(&self.path);
+        let cleanup = if self.directory {
+            fs::remove_dir_all(&self.path)
         } else {
-            let _ = fs::remove_file(&self.path);
+            fs::remove_file(&self.path)
+        };
+        if let Err(error) = cleanup
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            runtime::log("export", "cleanupFailed", Some("write"));
         }
     }
 }

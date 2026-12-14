@@ -126,8 +126,13 @@ fn main() {
         .expect("the noPlayout window could not be created");
     let mut startup = None;
     app.run(move |_handle, event| match event {
-        RunEvent::Ready => startup = BackgroundStartup::start(engine.clone()),
+        RunEvent::Ready => {
+            editor_export::runtime::app_running(true);
+            startup = BackgroundStartup::start(engine.clone());
+        }
+        RunEvent::ExitRequested { .. } => editor_export::runtime::app_running(false),
         RunEvent::Exit => {
+            editor_export::runtime::app_running(false);
             // Cancel/join first, so a startup racing Exit cannot publish an orphan child.
             drop(startup.take());
             if let Ok(mut engine) = engine.lock() {

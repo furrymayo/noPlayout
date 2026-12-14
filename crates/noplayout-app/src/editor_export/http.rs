@@ -7,6 +7,16 @@ const HEADER_LIMIT: usize = 64 * 1024;
 fn bad() -> ExportError {
     ExportError::new("download")
 }
+fn transport(error: io::Error) -> ExportError {
+    if matches!(
+        error.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+    ) {
+        ExportError::new("fetchTimeout")
+    } else {
+        bad()
+    }
+}
 pub(super) fn artifact_path(id: &str) -> Result<String, ExportError> {
     if id.is_empty()
         || id.len() > 256
@@ -48,7 +58,7 @@ fn line(reader: &mut impl BufRead, used: &mut usize) -> Result<String, ExportErr
     let mut bytes = Vec::new();
     Read::take(&mut *reader, (HEADER_LIMIT - *used + 1) as u64)
         .read_until(b'\n', &mut bytes)
-        .map_err(|_| bad())?;
+        .map_err(transport)?;
     *used += bytes.len();
     if *used > HEADER_LIMIT || !bytes.ends_with(b"\r\n") {
         return Err(bad());
@@ -59,20 +69,28 @@ fn line(reader: &mut impl BufRead, used: &mut usize) -> Result<String, ExportErr
 /// Same loopback/launch-token pattern as the existing shell client. No generic URL,
 /// redirect following, response diagnostics or credential logging crosses the bridge.
 pub(super) fn fetch(port: u16, token: &str, id: &str) -> Result<Vec<u8>, ExportError> {
+    fetch_with_budget(port, token, id, Duration::from_secs(30))
+}
+fn fetch_with_budget(
+    port: u16,
+    token: &str,
+    id: &str,
+    budget: Duration,
+) -> Result<Vec<u8>, ExportError> {
     let path = artifact_path(id)?;
     if port == 0 || token.is_empty() || token.chars().any(char::is_control) {
         return Err(bad());
     }
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + budget;
     let mut stream = TcpStream::connect_timeout(
         &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
         Duration::from_secs(5),
     )
-    .map_err(|_| bad())?;
+    .map_err(transport)?;
     stream
         .set_write_timeout(Some(Duration::from_secs(5)))
-        .map_err(|_| bad())?;
-    write!(stream,"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}: {token}\r\nAccept: application/zip\r\nConnection: close\r\n\r\n",noplayout_core::TOKEN_HEADER).map_err(|_|bad())?;
+        .map_err(transport)?;
+    write!(stream,"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}: {token}\r\nAccept: application/zip\r\nConnection: close\r\n\r\n",noplayout_core::TOKEN_HEADER).map_err(transport)?;
     let mut reader = BufReader::new(DeadlineStream { stream, deadline });
     let mut used = 0;
     let status = line(&mut reader, &mut used)?;
@@ -130,9 +148,9 @@ pub(super) fn fetch(port: u16, token: &str, id: &str) -> Result<Vec<u8>, ExportE
                 .ok_or_else(bad)?;
             let start = bytes.len();
             bytes.resize(end, 0);
-            reader.read_exact(&mut bytes[start..]).map_err(|_| bad())?;
+            reader.read_exact(&mut bytes[start..]).map_err(transport)?;
             let mut crlf = [0; 2];
-            reader.read_exact(&mut crlf).map_err(|_| bad())?;
+            reader.read_exact(&mut crlf).map_err(transport)?;
             if crlf != *b"\r\n" {
                 return Err(bad());
             }
@@ -148,7 +166,7 @@ pub(super) fn fetch(port: u16, token: &str, id: &str) -> Result<Vec<u8>, ExportE
         reader
             .take((limit + 1) as u64)
             .read_to_end(&mut bytes)
-            .map_err(|_| bad())?;
+            .map_err(transport)?;
         if bytes.len() > limit || declared.is_some_and(|n| n != bytes.len()) {
             return Err(bad());
         }
@@ -187,6 +205,36 @@ pub(super) mod tests {
             let _ = stream.write_all(&response);
         });
         (port, worker)
+    }
+    #[test]
+    fn stalled_real_http_response_has_a_named_fetch_timeout() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (release, wait) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            wait.recv().unwrap();
+        });
+        let error = fetch_with_budget(
+            port,
+            "synthetic-native-test-key",
+            "prepared",
+            Duration::from_millis(500),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "fetchTimeout");
+        assert!(error.target.is_none());
+        release.send(()).unwrap();
+        worker.join().unwrap();
     }
     #[test]
     fn gets_exact_prepared_artifact_bytes_with_existing_auth_header_not_a_latest_lookup() {
