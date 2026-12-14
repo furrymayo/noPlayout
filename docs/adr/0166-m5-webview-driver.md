@@ -46,20 +46,32 @@ fresh M5 profile under task scratch or the fixed M5 kit work tree; the window us
 storage. No generic script or document mutation command is registered. Only compiled input
 asset names can reach the native picker. Automation/Accessibility preflight occurs before
 authoring, and System Events is restricted to the sheet owned by this app's process. Permission
-failure blocks the run; it does not trigger a file-injection or API-authoring fallback.
+failure selects the round-2 D6 manual-picker fallback. The launcher asks the operator
+to choose the named generic input in the existing native picker and explicitly confirm
+or cancel. Atomic, request-id-bound files coordinate only this owned test run; neither
+path injects a FileList or authors through an API. Each action/result retains its
+system-events/manual path, and the launcher retains manual confirmations/cancellations.
+No Studio picker probe is permitted; the first native exercise is Caleb's M2 kit run.
+
+D7 locators use `panel-test-id::control-test-id`, exact attribute equality at both
+levels. Missing/ambiguous panels fail; U1/U2 ids are unchanged. Image creation starts
+the picker waiter BEFORE clicking Add image and waits for exactly one new tree entry.
+F2 explicitly enables and reads back shrink-to-fit and the twenty-digit box width;
+the nominal width comes from the reviewed bundled Barlow TTF's hmtx/em metrics.
 
 Test-only download observation captures the ordinary export anchor's actual ZIP Blob (bounded
 to 2 MiB for these fixtures), avoiding the user's Downloads folder. A passed authoring report
 requires both the retained export and the final download control action. Reports and artifacts
 use create-new writes; an old failure cannot be overwritten. The operation bound is 300 s,
 not a playout timing tolerance. These result commands exist only in the feature build while a
-compiled scenario is active. No product wording, capability or credential policy is changed.
+compiled scenario is active. No capability or credential policy is changed. The new
+operator fallback prompt is provisional wording, listed for Usopp review.
 
 TODO(M5-K): recorded F1–F7 sequences still need integrated U/E/R controls and real export
 identity/pixel assertions; behaviour sequences and picker delivery remain incomplete (see
 STATUS.md). D1's linked F4 sequence is defined with seconds but awaits R/U1 integration.
-The real Tauri bootstrap passes; native scenario/picker execution was blocked by the host's
-command approval layer before execution. This is not a native-picker or authoring pass.
+The earlier real Tauri bootstrap passes. D6 holds native scenario/picker exercise for
+Caleb's M2 run; this round's protocol/DOM tests never run System Events or a Studio probe.
 
 ## Alternatives considered
 

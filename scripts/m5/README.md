@@ -7,6 +7,7 @@ Run logic gates from the repository:
   python3 -m unittest discover -s tests/third-party/ograf-server -p test_recipe.py
   cargo test -p noplayout-oracle --test m5 --test m5_d063 --test m5_cli
   node scripts/m5/test-build.mjs
+  node --test scripts/m5/test-export.mjs
 
 Use Node24. `runtime-gate.mjs` requires the exact current playable R artifact; a fresh
 A0 TODO artifact is intentionally rejected. `cargo xtask kit-m5 --dry-run` reports
@@ -21,6 +22,9 @@ co-load.py OBSERVER, including actual engine counters, two-channel geometry/rate
 four program/standby renderers, editor state/PID, playout roots, preview-off state,
 and independent receiver oracle result. Missing/stale facts must fail. No key/token
 may be printed by that adapter. The script does not launch or stop live processes.
+Round-2 D5 defines sustained combined RSS as ten consecutive 1Hz samples over6144MiB.
+Peak and total sampled seconds over that line are always printed. The editor's two
+samples over768MiB and ANY swap-growth fail lines are unchanged.
 
 `m5-judge <capture-directory>` consumes strict sample.json and four relative BGRA8
 files (editor, program, NDI, reference) at one decoded timeline identity. Required
@@ -54,11 +58,13 @@ Remaining blockers
   F1-F7 recordings exist in web/ui/acceptance/scenarios.ts; real authoring is unverified.
   Feature-only --m5-scenario uses a fresh explicit NOPLAYOUT_DATA_DIR sandbox.
   Picker inputs require NOPLAYOUT_M5_INPUTS inside the same allowed scratch/kit boundary.
-  Native picker execution is approval-blocked in the worker; do not bypass that gate.
+  D6: no Studio picker probe. First exercise is Caleb's M2 run; the launcher offers a
+  plain manual native-picker fallback and retains the path/confirmation in run logs.
   Behaviour authoring, capture/delta artifacts and reference sender are still incomplete.
   R executable exercised-case receipts; E sanitized co-load observer.
-  F4 linked variant uses D1 valueUnit='s', pending R contract and U1 control integration.
-  AUTHOR launcher still fails closed after bootstrap; it is not a complete fixture runner.
+  F4 linked variant uses D1 valueUnit='s', pending R runtime and U1 control integration.
+  AUTHOR orchestrates isolated F1-F7/linked-F4 runs and real export schema read-back;
+  integration is unexercised and ready=false still prevents a release archive.
   M2 Aqua/noComms run, four CI lanes and Usopp visual review.
 
 ADRs0166-0169 describe evidence classes and the fail-closed boundaries. Never label

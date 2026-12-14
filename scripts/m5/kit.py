@@ -18,6 +18,8 @@ REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin
           'bin/designed/runtime.sources.json','bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
           'bin/tests/cef_designed_protocol','bin/tests/designed_recovery',
           'scripts/m5/kit.py','scripts/m5/co-load.py','scripts/m5/run.py',
+          'scripts/m5/export-check.mjs','scripts/lib/show-kit.py','web/shared/designed.ts',
+          'fixtures/designed/acceptance/inputs/image-a.png','fixtures/designed/acceptance/inputs/image-b.png',
           'tests/third-party/ograf-server/smoke.mjs','tests/third-party/ograf-server/Dockerfile',
           'fixtures/designed/acceptance/scenarios.json','VERSION','inventory.json']+LAUNCHERS
 
@@ -71,6 +73,16 @@ def write_inventory(stage):
 def package(stage):
     # Called only after xtask rebuilt the actual binaries, runtime and CEF bundle.
     if stage.exists():raise ValueError('kit stage must be new')
+    sources=['target/release/'+n for n in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
+        'target/release/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
+        'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery',
+        'web/dist/host/renderer.html','web/dist/host/ograf-host.js','web/dist/designed/runtime.mjs',
+        'web/dist/designed/runtime.sources.json','fixtures/designed/acceptance/scenarios.json',
+        'scripts/lib/show-kit.py','web/shared/designed.ts']
+    missing=[p for p in sources if not (ROOT/p).is_file()]
+    if missing:raise ValueError('missing kit build dependencies: '+', '.join(missing))
+    if json.loads((ROOT/'fixtures/designed/acceptance/scenarios.json').read_text()).get('ready') is not True:raise ValueError('scenario integration is not ready; no archive produced')
+    if subprocess.check_output(['git','-C',str(ROOT),'status','--porcelain'],text=True).strip():raise ValueError('source worktree is dirty; cannot stamp an archive with HEAD')
     stage.mkdir(parents=True)
     profile=ROOT/'target/release'
     for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge'):
@@ -80,6 +92,8 @@ def package(stage):
     for directory in ('host','designed'):shutil.copytree(ROOT/'web/dist'/directory,stage/'bin'/directory)
     for directory in ('scripts/m5','tests/third-party/ograf-server','fixtures/designed/acceptance'):
         shutil.copytree(ROOT/directory,stage/directory,ignore=shutil.ignore_patterns('__pycache__','*.pyc','test_*'))
+    for name in ('scripts/lib/show-kit.py','web/shared/designed.ts'):
+        destination=stage/name;destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,destination)
     for name in LAUNCHERS:
         shutil.copy2(ROOT/'scripts/kit'/name,stage/name);(stage/name).chmod(0o755)
     shutil.copy2(ROOT/'scripts/m5/README.md',stage/'README.md')

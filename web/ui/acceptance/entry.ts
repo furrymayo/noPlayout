@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { run } from './driver.ts';
-import { execute, scenarios, type Execution } from './scenarios.ts';
+import { execute, scenarios, type Execution, type PickerPath } from './scenarios.ts';
 import { captureDownload } from './downloads.ts';
 
 // Compiled ids only. No generic eval/remote-run API, document reducer or API authoring.
@@ -26,10 +26,15 @@ if(flags.__NOPLAYOUT_M5_BOOTSTRAP__){
         result=await execute(scenarios[scenario as keyof typeof scenarios],async(target,asset)=>{
           // Start the native waiter before opening the real input; WKWebView may suspend
           // page JS while its picker is open. System Events touches only that owned sheet.
-          const selected=invoke('m5_picker',{asset});void selected.catch(()=>{});
+          const selected=invoke<PickerPath>('m5_picker',{asset});void selected.catch(()=>{});
           const rows=await run([{kind:'click',target}]);
           if(rows.some(r=>r.status==='failed'))throw new Error('native file input unavailable');
-          await selected;
+          const receipt=await selected;
+          if(target==='u2-field-image-upload'){
+            const ready=await run([{kind:'expect',target,text:''}]);
+            if(ready.some(r=>r.status==='failed'))throw new Error('image upload did not finish');
+          }
+          return receipt;
         });
         if(result.status==='passed')await capture.wait();
       }else if(scenario==='F4-linked'){

@@ -30,6 +30,16 @@ symlink/parent escape. First failures and each run's unique timestamp+PID direct
 are retained. These rails do not certify that yet-missing fixtures/renderer evidence
 are ready; incomplete kit/author modes deliberately fail rather than claim KIT READY.
 
+AUTHOR now orchestrates F1–F7 plus the linked F4 variant in separate fresh M5 profiles,
+retaining logs and native picker paths per fixture. Initial settings reuse only the
+canonical pure `settings` factory from the inventory-hashed legacy helper, without
+importing legacy fixture/startup/profile-discovery code. Only this run's new process
+group is eligible for cleanup. No live-profile discovery or document preloading occurs.
+Export read-back imports the canonical frozen GDD projection and checks all seven F5
+field kinds, defaults and bindings, image paths and sidecar byte identity. These checks
+are not receiver/pixel acceptance. A deliberately not-ready scenario manifest and
+missing build dependencies refuse packaging before creating a partial stage.
+
 `co-load.py` uses Python3.9 stdlib, samples at1Hz, tracks process membership by PID+birth,
 records per-process RSS/nice, summed sampled peak RSS, compressor use, swap and pressure.
 It never kills/reprioritizes anything and leaves noComms unchanged. A caller-supplied

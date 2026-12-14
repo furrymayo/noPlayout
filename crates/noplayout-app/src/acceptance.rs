@@ -83,6 +83,10 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
 const SCENARIOS: &[&str] = &["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F4-linked"];
@@ -93,6 +97,7 @@ pub(super) struct ScenarioRun {
     id: String,
     directory: PathBuf,
     inputs: Option<PathBuf>,
+    automatic_picker: Arc<AtomicBool>,
 }
 
 /// No live-profile fallback. A test scenario needs an explicitly isolated, existing root.
@@ -138,6 +143,7 @@ pub(super) fn requested_run() -> Option<ScenarioRun> {
             id,
             directory,
             inputs,
+            automatic_picker: Arc::new(AtomicBool::new(false)),
         })
     };
     Some(checked().unwrap_or_else(|error| {
@@ -263,7 +269,7 @@ fn m5_export_capture(
 async fn m5_picker_preflight(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, ScenarioRun>,
-) -> Result<(), &'static str> {
+) -> Result<bool, &'static str> {
     if window.label() != "main" || state.inputs.is_none() {
         return Err("owned picker inputs not staged");
     }
@@ -274,20 +280,81 @@ async fn m5_picker_preflight(
         .open(&script)
         .and_then(|mut f| f.write_all(include_bytes!("../../../scripts/m5/picker.applescript")))
         .map_err(|_| "picker preflight staging failed")?;
+    let automatic = state.automatic_picker.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let output = std::process::Command::new("/usr/bin/osascript")
+        let ready = std::process::Command::new("/usr/bin/osascript")
             .arg(script)
             .arg("preflight")
             .output()
-            .map_err(|_| "picker preflight unavailable")?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err("Automation/Accessibility preflight required before authoring")
-        }
+            .is_ok_and(|o| o.status.success());
+        automatic.store(ready, Ordering::Relaxed);
+        Ok(ready)
     })
     .await
     .map_err(|_| "picker preflight task failed")?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickerReceipt {
+    path: &'static str,
+    request_id: u64,
+}
+
+fn manual_response(request_id: u64, bytes: &[u8]) -> Result<bool, &'static str> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct Reply {
+        request_id: u64,
+        confirmed: bool,
+    }
+    let reply: Reply = serde_json::from_slice(bytes).map_err(|_| "invalid manual picker reply")?;
+    if reply.request_id != request_id {
+        return Err("manual picker reply identity differs");
+    }
+    Ok(reply.confirmed)
+}
+
+fn manual_picker(
+    directory: PathBuf,
+    asset: String,
+    filename: &str,
+) -> Result<PickerReceipt, &'static str> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let bytes =
+        serde_json::to_vec(&serde_json::json!({"requestId":id,"asset":asset,"filename":filename}))
+            .map_err(|_| "manual picker encoding failed")?;
+    let pending = directory.join(format!("manual-request-{id}.pending"));
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&pending)
+        .and_then(|mut f| f.write_all(&bytes))
+        .map_err(|_| "manual picker request retention failed")?;
+    fs::rename(pending, directory.join(format!("manual-request-{id}.json")))
+        .map_err(|_| "manual picker request publication failed")?;
+    let response = directory.join(format!("manual-response-{id}.json"));
+    let started = std::time::Instant::now();
+    while started.elapsed() < std::time::Duration::from_secs(250) {
+        if response.exists() {
+            let metadata =
+                fs::symlink_metadata(&response).map_err(|_| "manual picker reply missing")?;
+            if !metadata.is_file() || metadata.len() > 1024 {
+                return Err("manual picker reply refused");
+            }
+            let reply = fs::read(&response).map_err(|_| "manual picker reply read failed")?;
+            if !manual_response(id, &reply)? {
+                return Err("manual file selection cancelled");
+            }
+            return Ok(PickerReceipt {
+                path: "manual",
+                request_id: id,
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("manual file selection not confirmed before operation bound")
 }
 
 #[tauri::command]
@@ -295,7 +362,7 @@ async fn m5_picker(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, ScenarioRun>,
     asset: String,
-) -> Result<(), &'static str> {
+) -> Result<PickerReceipt, &'static str> {
     if window.label() != "main" {
         return Err("wrong scenario window");
     }
@@ -331,18 +398,32 @@ async fn m5_picker(
             .and_then(|mut f| f.write_all(include_bytes!("../../../scripts/m5/picker.applescript")))
             .map_err(|_| "picker script staging failed")?;
     }
+    let automatic = state.automatic_picker.load(Ordering::Relaxed);
+    let directory = state.directory.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let output = std::process::Command::new("/usr/bin/osascript")
-            .arg(script)
-            .arg(std::process::id().to_string())
-            .arg(file)
-            .output()
-            .map_err(|_| "native picker could not run")?;
-        if output.status.success() {
-            Ok(())
+        let output = if automatic {
+            std::process::Command::new("/usr/bin/osascript")
+                .arg(script)
+                .arg(std::process::id().to_string())
+                .arg(file)
+                .output()
+                .ok()
         } else {
-            Err("native picker failed; check Automation/Accessibility before retrying")
-        }
+            None
+        };
+        let receipt = if output.is_some_and(|o| o.status.success()) {
+            PickerReceipt {
+                path: "system-events",
+                request_id: 0,
+            }
+        } else {
+            manual_picker(directory, asset.clone(), filename)?
+        };
+        println!(
+            "M5_PICKER_PATH {}",
+            serde_json::json!({"asset":asset,"path":receipt.path,"requestId":receipt.request_id})
+        );
+        Ok(receipt)
     })
     .await
     .map_err(|_| "native picker task failed")?
@@ -398,6 +479,19 @@ use tauri::Manager;
 #[cfg(test)]
 mod scenario_tests {
     use super::*;
+    #[test]
+    fn manual_reply_is_strict_and_bound_to_the_owned_request() {
+        assert_eq!(
+            manual_response(4, br#"{"requestId":4,"confirmed":true}"#),
+            Ok(true)
+        );
+        assert_eq!(
+            manual_response(4, br#"{"requestId":4,"confirmed":false}"#),
+            Ok(false)
+        );
+        assert!(manual_response(4, br#"{"requestId":3,"confirmed":true}"#).is_err());
+        assert!(manual_response(4, br#"{"requestId":4,"confirmed":true,"eval":"x"}"#).is_err());
+    }
     #[test]
     fn export_decoder_checks_zip_shape_bounds_and_padding() {
         assert_eq!(decode_export("UEsDBA==").unwrap(), b"PK\x03\x04");

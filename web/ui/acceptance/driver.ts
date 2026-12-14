@@ -1,18 +1,32 @@
 // Test-only DOM gestures. No store imports, API authoring, eval or reducer access (ADR 0166).
-export type Action =
+export type Action = (
   | { kind: 'click'; target: string }
   | { kind: 'input'; target: string; value: string }
+  | { kind: 'check' | 'expectChecked'; target: string; checked: boolean }
+  | { kind: 'expectValue'; target: string; value: string }
   | { kind: 'key'; target: string; code: string; key: string }
   | { kind: 'drag'; target: string; from: [number, number]; to: [number, number] }
-  | { kind: 'expect'; target: string; text: string };
+  | { kind: 'expect'; target: string; text: string }) & {scope?:string};
 export interface Row {
   index: number; target: string; kind: Action['kind']; status: 'passed' | 'failed';
   elapsedMs: number; observed: string; reason?: string;
 }
 const delay = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+export function locate(target: string, prefix = false): HTMLElement[] {
+  const parts=target.split('::');
+  if(parts.length>2 || parts.some(p=>!p))return [];
+  let root:ParentNode=document;
+  if(parts.length===2){
+    const scopes=[...document.querySelectorAll<HTMLElement>('[data-testid]')].filter(el=>el.dataset.testid===parts[0]);
+    if(scopes.length!==1)return [];
+    root=scopes[0];
+  }
+  const id=parts.at(-1)!;
+  return [...root.querySelectorAll<HTMLElement>('[data-testid]')].filter(el=>prefix?el.dataset.testid?.startsWith(id):el.dataset.testid===id);
+}
 function control(target: string): HTMLElement | undefined {
   // Attribute equality avoids interpreting scenario ids as CSS selectors.
-  const matches = [...document.querySelectorAll<HTMLElement>('[data-testid]')].filter((el) => el.dataset.testid === target);
+  const matches = locate(target);
   if (matches.length !== 1) return;
   const el = matches[0];
   if (el.closest('[hidden], [inert], [aria-hidden="true"]') || el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true') return;
@@ -25,7 +39,7 @@ export async function run(actions: readonly Action[], waitMs = 5000): Promise<Ro
   for (const [index, action] of actions.entries()) {
     const started = performance.now();
     let el: HTMLElement | undefined;
-    while (!(el = control(action.target)) && performance.now() - started < waitMs) await delay();
+    while (!(el = control(action.scope?`${action.scope}::${action.target}`:action.target)) && performance.now() - started < waitMs) await delay();
     if (!el) {
       rows.push({ index, target: action.target, kind: action.kind, status: 'failed', elapsedMs: performance.now() - started, observed: '', reason: 'control unavailable or ambiguous' });
       break;
@@ -50,6 +64,17 @@ export async function run(actions: readonly Action[], waitMs = 5000): Promise<Ro
           el.dispatchEvent(new Event('change', { bubbles: true }));
           break;
         }
+        case 'check':
+          if(!(el instanceof HTMLInputElement)||el.type!=='checkbox')throw new Error('not a checkbox');
+          if(el.checked!==action.checked)el.click();
+          if(el.checked!==action.checked)throw new Error('checkbox outcome differs');
+          break;
+        case 'expectChecked':
+          if(!(el instanceof HTMLInputElement)||el.type!=='checkbox'||el.checked!==action.checked)throw new Error('checkbox outcome differs');
+          break;
+        case 'expectValue':
+          if(!(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement||el instanceof HTMLSelectElement)||el.value!==action.value)throw new Error('input value outcome differs');
+          break;
         case 'key':
           for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key: action.key, code: action.code, bubbles: true, cancelable: true }));
           break;

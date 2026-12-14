@@ -1,19 +1,22 @@
 // Recorded DOM-control sequences, never document/API authoring. U1/U2 selector provenance:
 // U1 3db9306 + resumed shell, U2 d58393d. Real runs remain integration evidence, not these tests.
-import { run, type Action, type Row } from './driver.ts';
+import { locate, run, type Action, type Row } from './driver.ts';
 export type RecordedAction = Action
   | {kind:'disclose';target:string}
   | {kind:'rememberOption';target:string;label:string;as:string}
   | {kind:'rememberLast';target:string;as:string}
-  | {kind:'picker';target:string;asset:'image-a'|'image-b'|'reference'|'reference-video'|'forbidden-font'|'invalid-package'|'coded-package'};
-const click=(target:string):RecordedAction=>({kind:'click',target});
-const input=(target:string,value:string):RecordedAction=>({kind:'input',target,value});
+  | {kind:'picker';target:string;asset:'image-a'|'image-b'|'reference'|'reference-video'|'forbidden-font'|'invalid-package'|'coded-package';createdAs?:string};
+const click=(target:string):Action=>({kind:'click',target});
+const input=(target:string,value:string):Action=>({kind:'input',target,value});
 const expect=(target:string,text:string):RecordedAction=>({kind:'expect',target,text});
 const open=(target:string):RecordedAction=>({kind:'disclose',target});
 const start=(id:string):RecordedAction[]=>[click('mode-edit'),click('u2-library-new'),input('u2-library-name','M5-'+id),click('u2-library-confirm')];
-const finish:RecordedAction[]=[click('edit-save'),click('edit-export'),input('u2-export-name','M5-fixture'),click('u2-export-prepare'),click('u2-export-download')];
+const finish:RecordedAction[]=[click('edit-save'),click('edit-export'),
+  {...input('u2-export-name','M5-fixture'),scope:'u2-export-dialog'},
+  {...click('u2-export-prepare'),scope:'u2-export-dialog'},
+  {...click('u2-export-download'),scope:'u2-export-dialog'}];
 const prop=(name:string,value:string)=>input('property-'+name,value);
-const element=(kind:string,name:string):RecordedAction[]=>[click('add-'+kind),{kind:'rememberLast',target:'element-',as:name}];
+const element=(kind:string,name:string):RecordedAction[]=>kind==='image'?[{kind:'picker',target:'add-image',asset:'image-a',createdAs:name}]:[click('add-'+kind),{kind:'rememberLast',target:'element-',as:name}];
 const field=(kind:string,id:string,value?:string):RecordedAction[]=>[
   input('u2-field-new-kind',kind),click('u2-field-add'),{kind:'rememberLast',target:'u2-field-select-',as:'newField'},click('$newField'),
   open('u2-field-advanced'),input('u2-field-id',id),input('u2-field-label',id),
@@ -39,7 +42,12 @@ export const scenarios:Readonly<Record<'F1'|'F2'|'F3'|'F4'|'F5'|'F6'|'F7',readon
     ...element('group','mask'),prop('x','650'),prop('y','200'),prop('width','200'),open('properties-advanced'),prop('mask','rectangle'),click('element-$flat'),input('parent-$flat','$mask'),...finish],
   F2:[...start('F2'),...text('left','Player Name','600','200'),prop('tracking','4'),prop('align','left'),
     ...text('center','Center Text','600','350'),prop('align','center'),...text('right','Right Text','600','500'),prop('align','right'),
-    ...text('shrink','1234567890123456789012345678901234567890','600','650'),prop('width','480'),open('properties-advanced'),prop('overflow','ellipsis'),...finish],
+    ...text('shrink','1234567890123456789012345678901234567890','600','650'),
+    // Reviewed bundled Barlow TTF; twenty digits at 50px sum to 519.5px (hmtx/em).
+    input('property-font','86577cb32f8abe3673db53ca0f4221e6856751a4f6730c867e00f720f8bb1fc5'),
+    prop('fontSize','50'),prop('fontWeight','600'),prop('tracking','0'),prop('width','519.5'),
+    {kind:'check',target:'property-shrinkToFit',checked:true},{kind:'expectChecked',target:'property-shrinkToFit',checked:true},
+    {kind:'expectValue',target:'property-width',value:'519.5'},open('properties-advanced'),prop('overflow','ellipsis'),...finish],
   F3:[...start('F3'),nativeImage,...element('image','contain'),prop('x','600'),prop('fit','contain'),
     ...element('image','cover'),prop('x','1050'),prop('fit','cover'),...element('image','stretch'),prop('x','600'),prop('y','400'),prop('fit','stretch'),
     ...field('image','image'),...bind('assetHash','image'),...finish],
@@ -94,15 +102,16 @@ export const f4Linked = {
     ] as const;
   },
 };
-export interface Execution {status:'passed'|'failed'|'blocked';reason?:string;actions:{action:RecordedAction;rows:Row[]}[]}
-export async function execute(actions:readonly RecordedAction[],picker?:(target:string,asset:string)=>Promise<void>):Promise<Execution>{
+export interface PickerPath {path:'system-events'|'manual';requestId:number}
+export interface Execution {status:'passed'|'failed'|'blocked';reason?:string;actions:{action:RecordedAction;rows:Row[];pickerPath?:PickerPath}[]}
+export async function execute(actions:readonly RecordedAction[],picker?:(target:string,asset:string)=>Promise<PickerPath|void>):Promise<Execution>{
   const variables:Record<string,string>={};const evidence:Execution={status:'passed',actions:[]};
   function expand(value:string){return value.replace(/\$([A-Za-z][A-Za-z0-9]*)/g,(_,key:string)=>{if(!(key in variables))throw new Error('unresolved control identity '+key);return variables[key];});}
   try{
     for(const original of actions){
       const action={...original,target:expand(original.target)};
       if(action.kind==='disclose'){
-        const matches=[...document.querySelectorAll<HTMLDetailsElement>('details[data-testid]')].filter(e=>e.dataset.testid===action.target);
+        const matches=locate(action.target).filter((e):e is HTMLDetailsElement=>e instanceof HTMLDetailsElement);
         if(matches.length!==1)throw new Error('details control missing or ambiguous');
         const rows=matches[0].open?[]:await run([{kind:'click',target:action.target}]);
         evidence.actions.push({action:original,rows});
@@ -110,21 +119,31 @@ export async function execute(actions:readonly RecordedAction[],picker?:(target:
         continue;
       }
       if(action.kind==='rememberOption'){
-        const select=[...document.querySelectorAll<HTMLSelectElement>('select[data-testid]')].find(e=>e.dataset.testid===action.target);
+        const matches=locate(action.target);
+        const select=matches.length===1&&matches[0] instanceof HTMLSelectElement?matches[0]:undefined;
         const options=[...(select?.options??[])].filter(o=>o.textContent?.trim()===action.label);
         if(options.length!==1)throw new Error('missing or ambiguous option '+action.label);
         variables[action.as]=options[0].value;evidence.actions.push({action:original,rows:[]});continue;
       }
       if(action.kind==='rememberLast'){
-        const matches=[...document.querySelectorAll<HTMLElement>('[data-testid]')].filter(e=>e.dataset.testid?.startsWith(action.target));
+        const matches=locate(action.target,true);
         const found=matches.at(-1)?.dataset.testid;if(!found)throw new Error('generated control missing');
         // Preserve a full control id for element/field button selection; option values use suffix.
-        variables[action.as]=action.target==='element-'?found.slice(action.target.length):found;
+        const prefix=action.target.split('::').at(-1)!;
+        variables[action.as]=prefix==='element-'?found.slice(prefix.length):found;
         evidence.actions.push({action:original,rows:[]});continue;
       }
       if(action.kind==='picker'){
         if(!picker){evidence.status='blocked';evidence.reason='native picker adapter not integrated (D-063: System Events only)';return evidence;}
-        await picker(action.target,action.asset);evidence.actions.push({action:original,rows:[]});continue;
+        const before=new Set(locate('elements::element-',true).map(e=>e.dataset.testid));
+        const pickerPath=await picker(action.target,action.asset);
+        if(action.createdAs){
+          const started=performance.now();let added:HTMLElement[]=[];
+          do{added=locate('elements::element-',true).filter(e=>!before.has(e.dataset.testid));if(added.length)break;await new Promise(r=>setTimeout(r,20));}while(performance.now()-started<5000);
+          if(added.length!==1)throw new Error('new image tree control missing or ambiguous');
+          variables[action.createdAs]=added[0].dataset.testid!.slice('element-'.length);
+        }
+        evidence.actions.push({action:original,rows:[],...(pickerPath?{pickerPath}:{})});continue;
       }
       const gesture=action.kind==='input'?{...action,value:expand(action.value)}:action;
       const rows=await run([gesture]);evidence.actions.push({action:original,rows});
