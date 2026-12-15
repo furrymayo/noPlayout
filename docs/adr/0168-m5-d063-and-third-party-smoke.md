@@ -53,6 +53,37 @@ D-063 also selects System Events for native picker delivery ONLY. The driver mus
 substitute API fixture creation or full System Events authoring. Native picker proof
 awaits actual U transfer controls/approved E bridge and is not asserted by this ADR.
 
+## Proposed r14 amendment: interruption-safe owned F7 lifetime
+
+Every heavy stage runs separately and detached with an exit receipt; polling
+calls remain below350 seconds. There is no combined foreground orchestration
+budget that can silently interrupt F7 after API/native stages consume it.
+Quiet-window gating still precedes each build, test, container and browser start.
+
+The runner installs catchable termination handlers before creating its owned
+server. Normal return, exceptions, KeyboardInterrupt/SystemExit and supervisor
+TERM/INT/HUP all unwind one outer lifetime. Repeated signals during cleanup do
+not interrupt that unwind. It reaps the owned local browser/client, verifies
+exact container name/ID/nonce before any lifecycle action, independently verifies
+removal, restores handlers and atomically seals PASS/FAIL plus the actual exit.
+Missing cid publication is handled by exact-name/nonce inspection, never broad
+container discovery. A daemon/inspection error is not evidence of absence.
+Cleanup failure cannot suppress local reaping or the final failure receipt.
+
+The Docker client has signal forwarding disabled: reaping that local process is
+not a fallback container action when ownership or cleanup was refused. Existing
+180-second server,150-second smoke,35-second readiness and five-second graceful
+container limits are unchanged. No pixel/timing/tolerance or browser rule changes.
+SIGKILL, host loss and a nonresponsive daemon cannot be made finally-safe; they
+remain explicit unverified-cleanup failures, never assumed removal or PASS.
+
+The interrupted r13 browser/report/logs remain unchanged. Its stale owned server
+requires human cleanup; a new run uses a new nonce and ephemeral loopback port,
+never attempts to clean another run, and stops on a blocking port/resource error.
+Real signal controls use mocked Docker/children and are logic evidence only;
+the fresh real F7 run separately establishes its pixels and exact-owned removal.
+Rollback omits this harness amendment; no deployed product or profile changes.
+
 ## Verification and limits
 
 New executable synthetic control proves binding lossless plus differential success

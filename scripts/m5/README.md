@@ -69,6 +69,18 @@ container. Other containers are never stopped. The stock host's real online-logo
 request is allowed separately; this is online third-party evidence, not offline CI.
 Pixel limits, visibility checks and zero console/page-error assertions are unchanged.
 
+R14 runs each heavy stage separately and detached, with its own output and exit
+receipt; poll for completion in calls shorter than350 seconds. Never combine
+authoring/native/smoke stages under one foreground supervisor timeout. The F7
+runner's outer lifetime handles normal failure and catchable TERM/INT/HUP, reaps
+its local children, verifies exact name/ID/nonce before container cleanup and
+seals the result even when cleanup fails. Repeated termination during cleanup
+does not abort it. The local Docker client cannot forward a fallback lifecycle
+signal. Inspect errors are not verified absence. SIGKILL/host loss cannot run a
+finally block: cleanup then remains unverified, not PASS. Existing bounds stay.
+Historical interrupted runs are retained; their stale containers are human-only
+cleanup, never targets of a later run. New runs use fresh nonces/ephemeral ports.
+
 The native UI authoring recorder uses the actual D15 ZIP folder picker and the
 produced native file, not the obsolete browser-download anchor hook. Each fixture
 gets a fresh destination. Its physical run is still required on the M2; neither the
