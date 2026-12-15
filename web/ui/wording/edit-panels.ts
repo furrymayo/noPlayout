@@ -14,6 +14,7 @@ export const wording_needed = {
   downloadFailed: "The package couldn't be saved to this computer. Try again.",
   name: 'Name', defaultValue: 'Default value', apply: 'Apply', remove: 'Remove', add: 'Add',
   saveAs: 'Save as', zipFile: 'Zip file', saveZip: 'Save zip…', saveFolder: 'Save to folder…',
+  fallbackAccepted: 'Fallback font', revealDesktopOnly: 'Desktop app only',
   importMenu: 'Import ▾', importZipOption: 'Zip…', importFolderOption: 'Folder…', newShort: '+ New',
   bindField: 'Bind this field to an element…', addGraphicImage: 'Add image to this graphic…', tryAction: 'Try an action on the preview',
   elementKinds: {rectangle:'Rectangle',text:'Text',clock:'Clock',image:'Image',group:'Group'},

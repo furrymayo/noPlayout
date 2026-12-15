@@ -27,11 +27,11 @@ it('N2 unknown Reveal failure uses Reveal wording rather than folder-export word
  (document.querySelector('[data-testid="u2-library-reveal-local"]')as HTMLButtonElement).click();await vi.waitFor(()=>expect(document.querySelector('[data-testid="u2-native-reveal-error"] [role="alert"]')?.textContent).toBe('!'+revealFailed));
  expect(document.body.textContent).not.toContain('private fixture');expect(document.body.textContent).not.toContain('Saving to a folder');
 });
-it.each([0,3])('N4 browser Library shows one native hint above its list for %s rows',count=>{
+it.each([0,3])('R3 browser Library places desktop advice only with each Reveal item for %s rows',count=>{
  const rows=Array.from({length:count},(_,i)=>({id:`graphic-${i}`,kind:'coded' as const,name:`Graphic ${i}`,revision:1,warnings:[],usedInRundownItems:0}));
  instances.push(mount(Library,{target:document.body,props:{rows,service:{}as EditorService,selection:{elementIds:[]},onSelectionChange:vi.fn()}}));flushSync();
  const library=document.querySelector('[data-testid="u2-library"]')!,matches=[...library.querySelectorAll('p')].filter(p=>p.textContent===browserHint);
- expect(matches).toHaveLength(1);expect(matches[0].parentElement).toBe(library);expect([...library.children].indexOf(matches[0])).toBeLessThan([...library.children].indexOf(library.querySelector('ul')!));
+ expect(matches).toHaveLength(0);expect(library.querySelectorAll('.reveal-caption')).toHaveLength(count);for(const row of rows){const button=library.querySelector<HTMLButtonElement>(`[data-testid="u2-library-reveal-${row.id}"]`)!;expect(button.disabled).toBe(true);expect(button.title).toBe(browserHint);expect(button.nextElementSibling?.textContent).toBe('Desktop app only');}
 });
 it('§10 native copy matches Usopp and keeps abandonment separate from still-finishing',()=>{
  expect(W).toMatchObject({

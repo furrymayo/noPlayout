@@ -18,6 +18,7 @@
   const issueTitle=$derived(localIssueSource==='save'?W.saveIssuesTitle:localIssueSource==='preview'?W.previewIssuesTitle:W.importTitle);
   const issuesHint=$derived(localIssueSource==='save'?W.saveIssuesHint:localIssueSource==='preview'?W.previewIssuesHint:localIssues.some(issue=>issue.reasonCode!=='importFailed')?W.importIssuesHint:undefined);
   let busy=$state(false), error=$state(''), fileName=$state('graphic'), zip=$state(true), fallback=$state(false);
+  let fallbackReasons=$state<string[]>([]);
   let nativePhase=$state<'choosing'|'writing'>();
   let preparedOptions=$state(''),importOpen=$state(false);
   let pickers:HTMLDivElement;
@@ -32,7 +33,7 @@
   const ready=$derived(!!currentJob && optionsCurrent && !!job?.artifact && (exportAllowed(job.checklist)||(fallback&&fontFallbackAllowed(job.checklist))));
   const fontWarning=$derived(!!currentJob && optionsCurrent && !!job && fontFallbackAllowed(job.checklist)&&!fallback);
 
-  $effect(()=>{const _identity=identity();operation.cancel();busy=false;job=undefined;fallback=false;error='';});
+  $effect(()=>{const _identity=identity();operation.cancel();busy=false;job=undefined;fallback=false;fallbackReasons=[];error='';});
   $effect(()=>{if(issues.length){localIssues=issues;localIssueSource=issueSource;view='errors';}});
   $effect(()=>{if(exportState){job=exportState;preparedOptions=untrack(options);view='export';}});
   onDestroy(()=>{operation.cancel();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
@@ -144,13 +145,14 @@
     <fieldset class="formats"><legend>{W.saveAs}</legend><label class="row"><input data-testid="u2-export-zip" type="radio" name="export-format" checked={zip} disabled={busy} onchange={()=>zip=true} />{W.zipFile}</label><label class="row"><input data-testid="u2-export-folder" type="radio" name="export-format" checked={!zip} disabled={!native?.folderExportAvailable||busy} onchange={()=>zip=false} />{W.folder}</label></fieldset>
     {#if native?.available&&!native.folderExportAvailable}<p class="technical">{W.nativeMacOnly}</p>{:else if !native?.available}<p class="technical">{W.nativeNeeded}</p>{/if}
     {#if !eligible}<p role="status">{W.saveFirst}</p>{/if}
-    {#if job}<ul class="checks" data-testid="u2-export-checklist">{#each Object.entries(W.checklist) as [key,label](key)}{@const status=job.checklist[key as keyof typeof job.checklist]}<li data-testid={`u2-check-${key}`} class:warning={status==='warning'} class:failure={status==='fail'}>{status==='pass'?'✓':status==='warning'?'⚠':status==='fail'?'!':'◌'} {label} · {status==='pass'?W.passed:status==='warning'?W.warning:status==='fail'?W.failedCheck:W.pending}</li>{/each}</ul>
+    {#if job}<ul class="checks" data-testid="u2-export-checklist">{#each Object.entries(W.checklist) as [key,label](key)}{@const status=job.checklist[key as keyof typeof job.checklist]}{@const accepted=fallback&&key==='fontEmbedding'}<li data-testid={`u2-check-${key}`} class:warning={status==='warning'||accepted} class:failure={status==='fail'&&!accepted}>{accepted?'▲':status==='pass'?'✓':status==='warning'?'⚠':status==='fail'?'!':'◌'} {label} · {accepted?W.fallbackAccepted:status==='pass'?W.passed:status==='warning'?W.warning:status==='fail'?W.failedCheck:W.pending}</li>{/each}</ul>
       {#each job.issues as issue,i(i)}<p class="warning">{issue.reason}</p>{/each}
+      {#if fallback}{#each fallbackReasons.filter(reason=>!job?.issues.some(issue=>issue.reason===reason)) as reason,i(i)}<p class="warning">{reason}</p>{/each}{/if}
     {/if}
     {#if error}<p role="alert"><ErrorGlyph />{error}</p>{/if}
     {#if statusInDialog}{@render transferStatus()}{/if}
     <div class="buttons"><button data-dialog-cancel data-testid="u2-export-cancel" disabled={!!nativePhase} onclick={close}>{W.cancel}</button>
-      {#if fontWarning}<button class="primary" data-testid="u2-export-anyway" disabled={busy||!eligible||!currentJob} onclick={()=>prepare(true)}>{W.exportAnyway}</button>{/if}
+      {#if fontWarning}<button class="primary" data-testid="u2-export-anyway" disabled={busy||!eligible||!currentJob} onclick={()=>{fallbackReasons=job?.issues.map(issue=>issue.reason)??[];void prepare(true);}}>{W.exportAnyway}</button>{/if}
       <button class="primary" data-testid="u2-export-prepare" hidden={ready||fontWarning} disabled={busy||!eligible||ready||fontWarning} onclick={()=>prepare()}>{W.export}</button>
       <button class="primary" data-testid="u2-export-download" hidden={!ready} disabled={!ready||!eligible||busy||(!zip&&!native?.folderExportAvailable)} onclick={download}>{zip?W.saveZip:W.saveFolder}</button>
     </div>

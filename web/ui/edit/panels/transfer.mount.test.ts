@@ -23,7 +23,7 @@ describe('U2 library and transfers', () => {
     const selected=vi.fn(); mounts.push(mount(LibraryPane,{target:document.body,props:{rows:[row],selection:{elementIds:[]},service:svc(),onSelectionChange:selected}})); flushSync(); click('u2-library-select-local');
     expect(selected).toHaveBeenCalledWith(expect.objectContaining({libraryGraphicId:'local',documentId:example.id}));
     expect(document.body.textContent).toContain('Designed'); expect(document.body.textContent).toContain('Updated: used in 3 rundown items');
-    expect(selector('u2-library-reveal-local').disabled).toBe(true); expect(document.body.textContent).toContain('Only available in the noPlayout desktop app.');
+    expect(selector('u2-library-reveal-local').disabled).toBe(true); expect(selector('u2-library-reveal-local').title).toBe('Only available in the noPlayout desktop app.'); expect(selector('u2-library-reveal-caption-local').textContent).toBe('Desktop app only');
   });
   it.each(['rename','duplicate','delete'] as const)('server refusal leaves %s unchanged; errors never reveal raw paths', async action => {
     const method = action === 'rename' ? 'libraryRename' : action === 'duplicate' ? 'libraryDuplicate' : 'libraryDelete';
