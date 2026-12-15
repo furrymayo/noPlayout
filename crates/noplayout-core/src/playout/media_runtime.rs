@@ -799,8 +799,12 @@ impl Actor {
         {
             return;
         }
-        self.media.queue.push_back((url, kind));
+        self.media.queue.push_back((url.clone(), kind));
         self.media_start_fetches();
+        self.media_recount();
+        // Internal debounce/open/revalidation paths have no client action to invalidate
+        // the list. Notify only on admission, after queue state and cached counts settle.
+        self.emit(EventKind::Media, json!({"url": url}));
     }
 
     /// §4.6: at most 4 in flight, 2 per host.

@@ -171,6 +171,52 @@ async fn pin_limit_is_not_retried_after_unrelated_edit() {
 }
 
 #[tokio::test]
+async fn enqueue_invalidation_is_once_per_admission_after_cached_counts_update() {
+    let mut actor = actor_with_items(6);
+    let mut events = actor.events.subscribe();
+    actor.media.total = 0;
+    actor.media.not_saved = 0;
+    for i in 0..6 {
+        actor.media_enqueue(format!("https://img.test/{i}.png"), FetchKind::Pin);
+    }
+    assert_eq!(
+        (
+            actor.media.total,
+            actor.media.not_saved,
+            actor.media.blanked
+        ),
+        (6, 6, 0),
+        "enqueue invalidation must expose current cached counts"
+    );
+    let mut urls = vec![];
+    while let Ok(event) = events.try_recv() {
+        if event.kind == EventKind::Media {
+            let url = event.payload["url"].as_str().unwrap().to_owned();
+            assert_eq!(event.payload, json!({"url":url}));
+            urls.push(url);
+        }
+    }
+    urls.sort();
+    assert_eq!(
+        urls,
+        (0..6)
+            .map(|i| format!("https://img.test/{i}.png"))
+            .collect::<Vec<_>>(),
+        "one invalidation per new queued URL, even when slots are full"
+    );
+    for i in 0..6 {
+        actor.media_enqueue(format!("https://img.test/{i}.png"), FetchKind::Pin);
+    }
+    actor.media_start_fetches();
+    actor.media_tick();
+    assert!(
+        events.try_recv().is_err(),
+        "duplicate admissions and queue-drain/debounce ticks must not re-emit invalidations"
+    );
+    actor.media.reset();
+}
+
+#[tokio::test]
 async fn clock_only_variable_change_does_no_media_work() {
     let mut actor = actor_with_items(1);
     let clock = actor.variables.create(serde_json::from_value(json!({"name":"Clock", "type":"clock", "direction":"down", "resetValuesMs":[30000], "tenthsUnderMinute":true})).unwrap(), Uuid::now_v7(), 0, 0).unwrap().id;
@@ -184,6 +230,7 @@ async fn clock_only_variable_change_does_no_media_work() {
         },
     );
     actor.show = Rundown::new(show).unwrap();
+    let mut events = actor.events.subscribe();
     let before = actor.media.scans.load(Ordering::Relaxed);
     actor.linked_variable_changes(&[clock]);
     assert_eq!(
@@ -196,6 +243,13 @@ async fn clock_only_variable_change_does_no_media_work() {
             && actor.media.queue.is_empty()
             && actor.media.in_flight.is_empty()
     );
+    while let Ok(event) = events.try_recv() {
+        assert_ne!(
+            event.kind,
+            EventKind::Media,
+            "clock-only changes must not invalidate media"
+        );
+    }
 }
 
 #[tokio::test]

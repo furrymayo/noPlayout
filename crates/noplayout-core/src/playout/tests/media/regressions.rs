@@ -99,6 +99,60 @@ async fn revalidation_identical_bytes_drains_queue() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn typed_address_edit_invalidates_media_before_fetch_result() {
+    let m = MediaRig::start(None).await;
+    let id = m.add_logo().await;
+    m.wait_state(MediaState::Saved).await;
+    let release = m.server.held_image("/typed.png", png(24, 24));
+    let url = format!("http://img.test:{}/typed.png", m.server.addr.port());
+    let mut events = m.rig.handle.subscribe();
+    m.rig
+        .handle
+        .edit(Edit::SetData {
+            item_id: id,
+            data: json!({"logo":url, "text":"a"}).as_object().unwrap().clone(),
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let Some(Delivery::Event(event)) = events.next().await else {
+                panic!("expected an enqueue invalidation, not a closed/lagged stream");
+            };
+            if event.kind == EventKind::Media && event.payload["url"] == url {
+                assert_eq!(event.payload, json!({"url":url}));
+                return;
+            }
+        }
+    })
+    .await
+    .expect("typed address must invalidate media before the held fetch completes");
+    let entry = m
+        .rig
+        .handle
+        .media_list()
+        .await
+        .unwrap()
+        .media
+        .into_iter()
+        .find(|entry| entry.url == url)
+        .unwrap();
+    assert_eq!(entry.state, MediaState::Fetching);
+    assert!(entry.copy.is_none());
+    assert!(
+        !m.rig
+            .handle
+            .document()
+            .await
+            .unwrap()
+            .media_pins
+            .contains_key(&url)
+    );
+    release.release();
+    assert_eq!(saved(&m, &url).await.copy.unwrap().width, 24);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn variable_url_change_is_fetched_and_pinned() {
     let m = MediaRig::start(None).await;
     let id = m.add_logo().await;

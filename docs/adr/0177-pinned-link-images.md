@@ -191,6 +191,12 @@ Details the rules leave open, settled in code; none of the numbered rules change
   with `{summary: {trigger, total, saved, notSaved, blanked, changed, failedKeptCopy}}` only at
   pass completion (§6.2d), not as a `show` frame. Clients refetch the media list on every
   media event; a 304 never dirties the show.
+- **Fetch-start invalidation (6.4; round 4)** emits one `media` payload `{url}` on each
+  actual queue admission, after queue/in-flight state and cached counts are updated. This
+  covers the background debounce and internal open/revalidation paths, not just UI actions.
+  Duplicate queued/in-flight requests, deferred queue drains and retry ticks do not emit
+  another start invalidation. Pin-result `{url, entry}` events remain unchanged; clock-only
+  variable changes do not enqueue or invalidate media.
 - **Round-4 actor bookkeeping.** Same-byte fetches follow the common queue-drain/Health tail;
   identical-copy URL edits advance the held identity even without an UpdateAction; linked
   image variables schedule the same debounce as edits; literal approvals schedule their
