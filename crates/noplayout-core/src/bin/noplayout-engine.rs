@@ -173,6 +173,8 @@ async fn self_test() -> ExitCode {
 }
 
 async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
+    #[cfg(noplayout_m5_identity)]
+    noplayout_core::m5_identity::runtime::startup().map_err(anyhow::Error::msg)?;
     let data = paths::data_dir()?;
     let mut lock = match InstanceLock::acquire(&data) {
         Ok(lock) => lock,

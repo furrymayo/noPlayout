@@ -501,6 +501,11 @@ async fn host_asset(
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
+    #[cfg(noplayout_m5_identity)]
+    let bytes = crate::m5_identity::runtime::host(&asset, bytes).map_err(|reason| {
+        tracing::error!(%reason, "M5 identity host response refused");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     Ok((
         [
             ("content-type", asset_mime(&asset)),
@@ -675,14 +680,30 @@ async fn library_asset(
     let library = state.library.clone().ok_or(StatusCode::NOT_FOUND)?;
     let mime = asset_mime(&asset);
     // Disk I/O must not block the async engine's control handlers.
-    let bytes = tokio::task::spawn_blocking(move || library.read_asset(&hash, &asset))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let bytes = tokio::task::spawn_blocking(move || {
+        let bytes = library
+            .read_asset(&hash, &asset)
+            .map_err(|_| StatusCode::NOT_FOUND)?;
+        #[cfg(noplayout_m5_identity)]
+        let bytes = crate::m5_identity::runtime::module(&library, &hash, &asset, bytes).map_err(
+            |reason| {
+                tracing::error!(%reason, "M5 identity module response refused");
+                StatusCode::INTERNAL_SERVER_ERROR
+            },
+        )?;
+        Ok::<_, StatusCode>(bytes)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+    let cache = if cfg!(noplayout_m5_identity) {
+        "no-store"
+    } else {
+        "public, max-age=31536000, immutable"
+    };
     Ok((
         [
             ("content-type", mime),
-            ("cache-control", "public, max-age=31536000, immutable"),
+            ("cache-control", cache),
             ("x-content-type-options", "nosniff"),
         ],
         bytes,
@@ -778,6 +799,8 @@ pub async fn serve_router(
         .await
 }
 
+#[cfg(all(test, not(noplayout_m5_identity)))]
+mod identity_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -185,6 +185,9 @@ pub fn judge(
     rate_num: u32,
     rate_den: u32,
 ) -> Result<Judgement, String> {
+    if !(1..=8).contains(&expected.fixture) {
+        return Err("expected fixture must be registered (1..8)".into());
+    }
     if rate_num == 0 || rate_den == 0 {
         return Err("invalid nominal frame rate".into());
     }

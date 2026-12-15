@@ -47,7 +47,11 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
       surface?.paint(evaluate(document, editorState, advance(editorState.currentSegment!.startTs, time)));
       if (elapsed >= segment.durationMs && !editorLoop) { editorTime = segment.durationMs; editorPlaying = false; }
       hook?.observe?.({ segmentId: segment.id, timeMs: time, paused: !editorPlaying, loop: editorLoop });
-    } else surface?.paint(evaluate(document, state, now()));
+    } else {
+      const frame = evaluate(document, state, now());
+      surface?.paint(frame);
+      hook?.programSample?.({ segmentId: frame.segmentId, timeMs: frame.timeMs });
+    }
   };
   const moving = () => {
     if (!state || disposed || !surface) return false;

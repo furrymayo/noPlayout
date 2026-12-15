@@ -12,7 +12,23 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn fresh_runtime(repo: &Path, dist: &Path) -> Option<Vec<u8>> {
-    let manifest = std::fs::read(dist.join("runtime.sources.json")).ok()?;
+    fresh_artifact(
+        repo,
+        dist,
+        "runtime.sources.json",
+        "runtime.mjs",
+        "createDesignedRuntime",
+    )
+}
+
+fn fresh_artifact(
+    repo: &Path,
+    dist: &Path,
+    manifest_name: &str,
+    artifact_name: &str,
+    symbol: &str,
+) -> Option<Vec<u8>> {
+    let manifest = std::fs::read(dist.join(manifest_name)).ok()?;
     let manifest: serde_json::Value = serde_json::from_slice(&manifest).ok()?;
     if manifest["formatVersion"] != 1 {
         return None;
@@ -32,23 +48,25 @@ fn fresh_runtime(repo: &Path, dist: &Path) -> Option<Vec<u8>> {
         }
     }
     let artifact = &manifest["artifact"];
-    if artifact["path"] != "runtime.mjs" {
+    if artifact["path"] != artifact_name {
         return None;
     }
-    let bytes = std::fs::read(dist.join("runtime.mjs")).ok()?;
+    let bytes = std::fs::read(dist.join(artifact_name)).ok()?;
     if artifact["byteLength"].as_u64()? != bytes.len() as u64
         || artifact["sha256"].as_str()? != hex(&Sha256::digest(&bytes))
     {
         return None;
     }
     let code = std::str::from_utf8(&bytes).ok()?;
-    if code.contains("UNAVAILABLE") || !code.contains("createDesignedRuntime") {
+    if code.contains("UNAVAILABLE") || !code.contains(symbol) {
         return None;
     }
     Some(bytes)
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(noplayout_m5_identity)");
+    println!("cargo:rerun-if-env-changed=NOPLAYOUT_M5_TEST_HOOKS");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dist = repo.join("web/dist/designed");
     println!(
@@ -62,4 +80,24 @@ fn main() {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let bytes = fresh_runtime(&repo, &dist).unwrap_or_else(|| SENTINEL.as_bytes().to_vec());
     std::fs::write(out.join("designed-runtime.mjs"), bytes).expect("write embedded runtime");
+    if std::env::var("NOPLAYOUT_M5_TEST_HOOKS").as_deref() == Ok("1") {
+        println!("cargo:rustc-cfg=noplayout_m5_identity");
+        println!(
+            "cargo:rerun-if-changed={}",
+            dist.join("identity.js").display()
+        );
+        println!(
+            "cargo:rerun-if-changed={}",
+            dist.join("identity.sources.json").display()
+        );
+        let hook = fresh_artifact(
+            &repo,
+            &dist,
+            "identity.sources.json",
+            "identity.js",
+            "noplayoutM5Identity",
+        )
+        .expect("M5 test-hook helper missing/stale; run the normal web build first");
+        std::fs::write(out.join("m5-identity.js"), hook).expect("write test-only identity helper");
+    }
 }
