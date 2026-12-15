@@ -286,6 +286,18 @@ This is a source/state-equivalence STOP for R/parent disposition, not a new timi
 or clock-semantics ruling. No comparison threshold, program frame, editor capture
 or identity is adjusted. Do not manufacture the other planes or mark NDI PASS.
 
+### Proposed r13 amendment: natural-only qualification supersedes cut STOP
+
+The r12 explicit-cut F4 mismatch above is retained historical evidence, now ruled
+out-of-domain diagnostic (not a product defect or acceptance pass/fail sample).
+R13's proposed ADR 0167 amendment defines the natural-entry-only identity key,
+fixed first-frame target selection and mandatory per-sample entry-mode receipt.
+Missing/explicitCut receipts are refused before a positive. Clocks, product
+source, thresholds, deadlines and tolerance are unchanged. Receiver rows remain
+unqualified until the natural matrix, independent reference/receiver and negative/
+ordinary controls really execute. A serial workspace timeout is reported to E,
+does not stop adapter development, but withholds push. No KIT READY is inferred.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,

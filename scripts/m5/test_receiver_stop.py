@@ -6,9 +6,11 @@ from typing import Any
 import kit
 
 class ReceiverStopTests(unittest.TestCase):
-    def test_r12_f4_source_gap_is_not_hidden_as_a_review_hold(self):
-        self.assertIn('F4 lossless prerequisite FAIL',kit.RECEIVER_STOP)
-        self.assertIn('evaluator.ts:173-187',kit.RECEIVER_STOP)
+    def test_r13_cut_capture_is_retained_as_out_of_domain_not_a_defect(self):
+        self.assertIn('out-of-domain diagnostic',kit.RECEIVER_STOP)
+        self.assertIn('natural',kit.RECEIVER_STOP)
+        self.assertIn('preflight-03',kit.RECEIVER_STOP)
+        self.assertNotIn('F4 lossless prerequisite FAIL',kit.RECEIVER_STOP)
     def test_r12_approved_interface_does_not_leave_a_publication_hold(self):
         self.assertIn('reviewed',kit.RECEIVER_STOP)
         self.assertIn('publication STOP lifted',kit.RECEIVER_STOP)

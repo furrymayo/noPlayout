@@ -6,6 +6,26 @@ use std::{
     path::{Component, Path},
 };
 
+#[path = "m5_capture_pair/natural.rs"]
+mod natural;
+
+fn positive_entry(receipt: &Value) -> Result<(), String> {
+    if receipt["entryMode"] != "natural" {
+        return Err(
+            "judge positive requires natural entry receipt; explicitCut/missing refused".into(),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn positive_refuses_missing_and_explicit_cut_receipts() {
+    for receipt in [Value::Null, json!({}), json!({"entryMode":"explicitCut"})] {
+        assert!(positive_entry(&receipt).unwrap_err().contains("natural"));
+    }
+    positive_entry(&json!({"entryMode":"natural"})).unwrap();
+}
+
 fn entry(root: &Path, name: &str) -> Result<Vec<u8>, String> {
     if name.is_empty()
         || !Path::new(name)
@@ -104,6 +124,14 @@ fn png(root: &Path) -> Result<(Vec<u8>, u32, u32), String> {
     Ok((normalized, frame.width, frame.height))
 }
 fn run(root: &Path, mode: &str) -> Result<Value, String> {
+    if mode == "select" {
+        return natural::select(root);
+    }
+    if mode != "decode" {
+        let sender: Value = serde_json::from_slice(&entry(root, "sender-receipt.json")?)
+            .map_err(|e| e.to_string())?;
+        positive_entry(&sender)?;
+    }
     let meta: Value =
         serde_json::from_slice(&entry(root, "program.json")?).map_err(|e| e.to_string())?;
     let (program, width, height) = program(root, &meta)?;
@@ -153,7 +181,7 @@ fn native_capture_receipt_pair() {
     let mode = std::env::var("NOPLAYOUT_M5_PAIR_MODE").unwrap_or_else(|_| "pair".into());
     let result = run(Path::new(&root), &mode).unwrap();
     println!("M5_CAPTURE_JSON {result}");
-    if mode != "decode" {
+    if mode != "decode" && mode != "select" {
         assert_eq!(
             result["verdict"], "PASS",
             "actual lossless editor/program mismatch retained"

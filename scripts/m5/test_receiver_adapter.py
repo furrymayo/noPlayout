@@ -5,6 +5,18 @@ import unittest
 
 class CaptureReceiptTests(unittest.TestCase):
     def adapter(self):return importlib.import_module('receiver_adapter')
+    def test_positive_receiver_refuses_missing_or_explicit_cut_entry_receipts(self):
+        m=self.adapter()
+        for receipt in (None,{},dict(entryMode='explicitCut'),dict(entryMode=None)):
+            with self.subTest(receipt=receipt),self.assertRaisesRegex(ValueError,'natural'):
+                m.positive_entry(receipt)
+        self.assertEqual(m.positive_entry(dict(entryMode='natural')), 'natural')
+    def test_fixed_first_frame_window_keeps_rational_boundary_and_segment(self):
+        m=self.adapter();patch=dict(fixture=4,revision=1,segment=1,timeUs=9983317)
+        self.assertTrue(m.sample_eligible(patch,4,1,1,10000000,65000000,60000,1001))
+        self.assertFalse(m.sample_eligible(dict(patch,timeUs=9983316),4,1,1,10000000,65000000,60000,1001))
+        self.assertFalse(m.sample_eligible(dict(patch,segment=2),4,1,1,10000000,65000000,60000,1001))
+        with self.assertRaises(ValueError):m.sample_eligible(patch,4,1,1,65000001,65000000,60000,1001)
     def test_exact_capture_action_is_required_never_status_or_program_substituted(self):
         m=self.adapter();png=b'\x89PNG\r\n\x1a\nunit-vector'
         receipt=dict(m5IdentityAction=37,hash=hashlib.sha256(png).hexdigest())

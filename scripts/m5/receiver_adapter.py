@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real-capture acceptance adapter. Lossless preflight is not NDI/four-plane qualification."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import ipaddress
@@ -21,6 +22,19 @@ import zipfile
 import uuid
 
 ROOT=Path(__file__).resolve().parents[2]
+
+class Control:
+    def __init__(self,command,request):self.command=command;self.request=request
+    def __call__(self,*args):return self.command(*args)
+
+def positive_entry(receipt):
+    if not isinstance(receipt,dict) or receipt.get('entryMode')!='natural':
+        raise ValueError('judge positive requires an actual natural entry receipt; explicitCut/missing refused')
+    return 'natural'
+
+def sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den):
+    if not 0<=target<=duration or rate_num<=0 or rate_den<=0:raise ValueError('target outside declared segment/rate')
+    return (patch['fixture'],patch['revision'],patch['segment'])==(fixture,revision,segment) and patch['timeUs']<=duration and abs(patch['timeUs']-target)*rate_num<=1000000*rate_den
 
 def capture_action(receipt,png):
     value=receipt.get('m5IdentityAction')
@@ -78,14 +92,17 @@ def engine(binary,profile,registry,out,seed):
                 result=subprocess.run([str(binary),'ctl','--port',str(origin.port),*map(str,args)],env=env,capture_output=True,timeout=30)
                 if result.returncode:raise ValueError('owned playout API command failed; no token or raw response logged')
                 return json.loads(result.stdout)
-            yield client,ctl
+            # Same authenticated real /ctl route, using Client's existing 90s HTTP
+            # bound instead of the CLI's 20s bound for a real 65s natural play.
+            yield client,Control(ctl,lambda body:internal.request('naturalPlay','POST','/api/v1/internal/ctl',body))
         finally:stop(child)
 
-def bridge(case,mode):
+def bridge(case,mode,executable=None):
     quiet();env=dict(os.environ,NOPLAYOUT_M5_PAIR_DIR=str(case),NOPLAYOUT_M5_PAIR_MODE=mode)
     log=case/(mode+'-judge.log')
     with log.open('xb') as stream:
-        result=subprocess.run(['cargo','test','--locked','-p','noplayout-oracle','--test','m5_capture_pair','native_capture_receipt_pair','--','--exact','--ignored','--nocapture'],cwd=ROOT,env=env,stdout=stream,stderr=subprocess.STDOUT)
+        command=[str(executable),'native_capture_receipt_pair','--exact','--ignored','--nocapture'] if executable else ['cargo','test','--locked','-p','noplayout-oracle','--test','m5_capture_pair','native_capture_receipt_pair','--','--exact','--ignored','--nocapture']
+        result=subprocess.run(command,cwd=ROOT,env=env,stdout=stream,stderr=subprocess.STDOUT)
     text=log.read_text();rows=re.findall(r'M5_CAPTURE_JSON (\{[^\n]+\})',text)
     if len(rows)!=1:raise ValueError('native capture bridge failed; original log retained')
     value=json.loads(rows[0]);value['processExitCode']=result.returncode
@@ -114,7 +131,7 @@ def paired_dump(out):
         raise ValueError('no complete independent FILL/KEY pair before bound')
     finally:gate.unlink(missing_ok=True)
 
-def editor_capture(client,out,manifest,segment,time_us):
+def editor_capture(client,out,manifest,segment,time_us,data=None):
     from api_author import start_viewer,stop_viewer,wait_loaded
     marker=manifest['v_noplayout_designed'];base='/api/v1/editor'
     saved=client.request('editorDocument','GET',base+'/documents/'+marker['documentId'])
@@ -127,6 +144,7 @@ def editor_capture(client,out,manifest,segment,time_us):
         quiet();viewer=start_viewer(client,opened['leaseId'],out)
         client.request('editorLoad','POST',path+'/load',dict(identity,kind='load',document=document))
         loaded=wait_loaded(client,path,identity)
+        if data:client.request('editorData','POST',path+'/data',dict(identity,kind='setData',data=data))
         receipt=client.request('captureAtDecodedTime','POST',path+'/capture',dict(identity,draftHash=loaded['draftHash'],requestId='capture',kind='capture',format='png',clean=True,segmentId=segment,timeMs=time_us/1000))
         png=client.request('captureArtifact','GET',receipt['downloadUrl'])
         action=capture_action(receipt,png)
@@ -149,26 +167,75 @@ def author_all(out):
     if len(seeds)!=1:raise ValueError('owned authoring document seed unknown')
     return seeds[0]
 
+def build_bridge(out):
+    quiet()
+    result=subprocess.run(['cargo','test','--locked','-p','noplayout-oracle','--test','m5_capture_pair','--no-run','--message-format=json'],cwd=ROOT,capture_output=True,text=True)
+    (out/'bridge-build.log').write_text(result.stdout+result.stderr)
+    if result.returncode:raise ValueError('capture bridge build failed')
+    artifacts=[json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+    paths={row['executable'] for row in artifacts if row.get('reason')=='compiler-artifact' and row.get('target',{}).get('name')=='m5_capture_pair' and row.get('executable')}
+    if len(paths)!=1:raise ValueError('capture bridge executable is not uniquely identified')
+    return Path(paths.pop())
+
+def natural_samples(case,ctl,executable,plan):
+    indices=list((case/'dump').rglob('fill.jsonl'))
+    if len(indices)!=1:raise ValueError('owned output index not unique')
+    plan=dict(plan,index=str(indices[0].relative_to(case)))
+    write(case/'selector.json',plan) # frozen BEFORE opening capture or natural entry
+    request=dict(op='command',channel='1',command=dict(cmd='play',target=dict(layer=10),goto=0,skipAnimation=False))
+    write(case/'sender-intent.json',dict(entryMode='natural',request=request))
+    quiet();env=dict(os.environ,NOPLAYOUT_M5_PAIR_DIR=str(case),NOPLAYOUT_M5_PAIR_MODE='select')
+    process=subprocess.Popen([str(executable),'native_capture_receipt_pair','--exact','--ignored','--nocapture'],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    gate=case/'capture-start';prefix=''
+    try:
+        if process.stdout is None:raise ValueError('selector has no output')
+        for line in process.stdout:
+            prefix+=line
+            if line.strip()=='M5_SELECTOR_READY':break
+        else:raise ValueError('selector did not become ready; original log retained')
+        gate.touch()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending=pool.submit(ctl.request,request)
+            try:tail,_=process.communicate(timeout=90)
+            finally:gate.unlink(missing_ok=True)
+            played=pending.result()
+        sender=dict(entryMode='natural',request=request,response=played)
+        write(case/'sender-receipt.json',sender)
+        positive_entry(sender)
+        if played['result']['statusCode']!=200:raise ValueError('real natural action refused; no inferred sender receipt')
+        (case/'selection-judge.log').write_text(prefix+tail)
+        if process.returncode:raise ValueError('first natural sampling failed; no re-sample; original trace/frames retained')
+        return played,json.loads((case/'selection.json').read_text())
+    finally:
+        gate.unlink(missing_ok=True)
+        if process.poll() is None:process.kill();process.wait()
+        if not (case/'selection-judge.log').exists():(case/'selection-judge.log').write_text(prefix)
+
 def preflight(authored,seed,hook,out,fixtures):
     registry=authored/'identity-registry.json';binding=json.loads(registry.read_text());results=[]
+    executable=build_bridge(out)
     for fixture in fixtures:
         profile=profile_path(fixture)
         case=out/fixture;case.mkdir();receipt=json.loads((authored/fixture/'receipt.json').read_text());manifest=receipt['manifest']
         entry=next(r for r in binding['documents'] if r['documentId']==receipt['documentId'])
         with zipfile.ZipFile(authored/fixture/'export.zip') as archive:doc=json.loads(archive.read('noplayout.designed.json'))
+        segment=doc['segments'][0];rate=doc['raster']['frameRate']
+        targets=[0,10000000,65000000] if fixture=='F4' else [target_us(segment['durationMs'])]
+        plan=dict(fixture=entry['fixture'],revision=receipt['revision'],segment=entry['segments'][segment['id']],durationUs=target_us(segment['durationMs']),targets=targets,rateNum=rate['numerator'],rateDen=rate['denominator'])
         with engine(hook,profile,registry,case,seed) as (client,ctl):
             imported=ctl('import',authored/fixture/'export.zip');loaded=ctl('load','10',imported['manifestUrl'])
-            played=ctl('play','10','--goto','0','--skip')
-            if loaded['result']['statusCode']!=200 or played['result']['statusCode']!=200:raise ValueError('real playout action refused')
-            write(case/'program-actions.json',dict(load=loaded,play=played))
-            paired_dump(case);observed=bridge(case,'decode')['decoded']
-            segment=doc['segments'][0]['id']
-            expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][segment],timeUs=observed['timeUs'])
-            if observed!=expected:raise ValueError('captured program identity differs from real registry/action receipt')
-            action=editor_capture(client,case,manifest,segment,observed['timeUs'])
-            write(case/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=target_us(doc['segments'][0]['durationMs']),rateNum=doc['raster']['frameRate']['numerator'],rateDen=doc['raster']['frameRate']['denominator']))
-        value=bridge(case,'pair');results.append(dict(fixture=fixture,**value));write(out/'preflight.json',results)
-        if value['verdict']!='PASS':raise ValueError('actual lossless judge failed; STOP product/source diagnosis, no threshold or pixel edit')
+            write(case/'load-receipt.json',loaded)
+            if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
+            played,samples=natural_samples(case,ctl,executable,plan)
+            for sample in samples:
+                destination=case/sample['directory'];observed=sample['decoded']
+                sender=json.loads((case/'sender-receipt.json').read_text());write(destination/'sender-receipt.json',sender)
+                expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][segment['id']],timeUs=observed['timeUs'])
+                if not sample_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][segment['id']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen']):raise ValueError('selected frame outside fixed rule')
+                action=editor_capture(client,destination,manifest,segment['id'],observed['timeUs'])
+                write(destination/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=sample['targetUs'],rateNum=plan['rateNum'],rateDen=plan['rateDen']))
+                value=bridge(destination,'pair',executable);results.append(dict(fixture=fixture,targetUs=sample['targetUs'],**value));write(out/'preflight.json',results)
+                if value['verdict']!='PASS':raise ValueError('actual natural lossless comparison failed; STOP; first sample retained, no re-sample')
     return results
 
 def main():

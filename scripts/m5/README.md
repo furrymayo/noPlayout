@@ -40,15 +40,19 @@ pair preflight uses real output FILL/KEY at matched timecode and the editor capt
 at the decoded time, normalized with the existing oracle. It is not a four-plane or
 NDI PASS. Full qualification still requires all real fixture/negative/ordinary
 controls and an independent reference/receiver lane. No post-capture stamping.
-The first real lossless prerequisite found a product/state-equivalence STOP on F4:
-program play with --skip paints the 65-second segment endpoint while internal
-clocks continue from their wall-time anchors. A clean editor seek to decoded
-65000000us has matching fixture/revision/segment/time and its own capture action,
-but different clock pixels. The existing judge fails the content comparison.
-See evaluator.ts:173-187 and canonicalState:227-233, and K r12 preflight-03.
-No tolerance, identity value, document, reference frame or captured pixel is changed
-to hide the mismatch. Four-plane positives/negative/ordinary qualification remain
-unexercised until this source/state-equivalence gap is dispositioned.
+R13 rules K r12 preflight-03's explicit-cut F4 comparison an out-of-domain
+diagnostic, not a product defect or acceptance pass/fail sample. Keep all original
+frames, receipts and OCR; OCR stays diagnostic-only. Skip does not fast-forward
+real-time clocks. The proposed ADR 0167 amendment limits canonical equivalence to
+natural entry/progression, without post-entry changes the editor does not carry.
+Positives use natural play without --skip. Fix targets before capture and retain
+the FIRST identity-matching frame satisfying the unchanged one-frame inequality,
+not the last/nearest/best-looking frame. Seek the editor to actual decoded time.
+F4 keeps 0/10/65 seconds and F6 five points per segment. Every positive requires
+the real sender receipt declaring natural entry; explicitCut/missing is refused.
+One sample per target, retained failure and STOP, no re-sample. No tolerance,
+identity, document, reference frame, clock or captured pixel is changed.
+Four-plane positives/negative/ordinary qualification still require real execution.
 
 The overall ready guard deliberately remains false; only the
 previously approved NATIVE candidate launcher may run before qualification.

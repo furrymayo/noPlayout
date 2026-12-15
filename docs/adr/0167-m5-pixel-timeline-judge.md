@@ -68,6 +68,38 @@ editor fixture/segment/revision/time, wrong editor receipt action (including mat
 program action instead), program mismatch and plain-reference mismatch. Old judges stay
 untouched; existing M5 tests supply the new argument without weaker expectations.
 
+## Proposed r13 amendment: identity key domain, natural progression only
+
+The (fixture, revision, segment, time) patch is a key into canonical editor state
+only for natural progression from segment entry. Every positive enters with
+`play --goto 0` without `--skip`, then follows its declared step/next script.
+There is no explicit cut or post-entry data/action not also carried by the editor
+capture. Internal clocks remain real-time; skip does not fast-forward them.
+Explicit-cut frames are diagnostics, never pass/fail positives. Existing runtime
+and evaluator tests continue covering cut behaviour; neither clock changes.
+
+Before capture, fix the targets and source/rate/registry binding. For target T in
+segment S, retain the FIRST program frame whose decoded fixture/revision/segment
+match and whose decoded time t satisfies T - one nominal frame <= t under the
+existing distance inequality. T must not exceed the declared segment duration.
+Use the ordered complete frame index, not the last/nearest/best-looking frame;
+retain the selection trace and original selected full-raster FILL/KEY. Seek the
+editor to ACTUAL decoded t, not T. One sample per target; a failure is retained
+and stops the positive run. No replacement sample or changed tolerance/deadline.
+F4 targets remain 0, 10, 65 seconds; F6 retains five points in every segment.
+
+Sender receipts declare entryMode natural/explicitCut per sample and retain the
+actual request and real dispatch response. The acceptance receiver refuses a
+positive with an explicitCut or missing receipt before invoking the pixel judge.
+Capture action still comes from that exact PNG receipt's m5IdentityAction.
+All fixed exclusion, full-content +/-2 LSB, rational distance, normalization,
+independent-reference and physical NDI requirements remain unchanged.
+
+K r12 preflight-03's F4 explicit-cut comparison and its OCR are retained as an
+out-of-domain diagnostic, not a product defect or acceptance pass/fail sample.
+OCR remains diagnostic-only and is never judge input. Rollback: retain the raw
+evidence and withhold qualification; never change a clock to match a cut picture.
+
 ## Alternatives considered
 
 NDI metadata, nearest-looking frame selection, a configurable bad-pixel allowance or calling
