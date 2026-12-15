@@ -4,7 +4,7 @@ use crate::designed::api::Issue;
 const MAX_ISSUES: usize = 256;
 const MAX_SCHEMAS: usize = 256;
 const IMPORT_SCHEMA: &str = "The manifest doesn't follow OGraf v1 here. Details shows where.";
-const IMPORT_REFERENCE: &str = "The manifest refers to a schema file that isn't in the package (it's online or in another folder). noPlayout works offline, so every file it needs must be inside the package.";
+const IMPORT_REFERENCE: &str = "The manifest refers to a schema file that isn't in the package (it's online or in another folder). noPlayout works offline, so every file it needs must be inside the package. Details shows which one.";
 fn expected_type(kind: &str) -> String {
     let plain = match kind {
         "string" => "text",
@@ -218,7 +218,7 @@ mod uf_tests {
             refs[1].schema_path.as_deref(),
             Some("/schema/properties/a~0~1b/$ref")
         );
-        assert!(refs.iter().all(|i| i.reason == "The manifest refers to a schema file that isn't in the package (it's online or in another folder). noPlayout works offline, so every file it needs must be inside the package."));
+        assert!(refs.iter().all(|i| i.reason == "The manifest refers to a schema file that isn't in the package (it's online or in another folder). noPlayout works offline, so every file it needs must be inside the package. Details shows which one."));
         assert!(
             !serde_json::to_string(&issues)
                 .unwrap()
