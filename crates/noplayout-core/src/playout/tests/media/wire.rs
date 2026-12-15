@@ -145,11 +145,48 @@ async fn none_and_web_on_air_holds_are_reported_without_inventing_a_time() {
             .any(|f| f["item"] == json!(id)
                 && f["onAir"] == json!({"held":"none","heldFetchedAt":null,"next":"copy"}))
     );
+    let expected = "Team logo: On air it shows no image. The next TAKE shows the saved copy.";
+    // Explicit save publishes Health after the definition edit; the edit reply is not a
+    // Health publication barrier (the usual autosave publishes asynchronously).
+    m.rig.handle.save_now().await.unwrap();
+    for _ in 0..500 {
+        if m.rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let health = m.rig.health.snapshot().playout.unwrap();
+    assert!(
+        health
+            .instances
+            .iter()
+            .any(|i| i.warning.as_deref().is_some_and(|w| w.contains(expected))),
+        "{health:?}"
+    );
     m.rig
         .handle
         .edit_data(id, "logo", Some(json!("https://missing.test/new.png")))
         .await
         .unwrap();
+    let expected =
+        "Team logo: On air it shows no image. The next TAKE loads the image from the web.";
+    // Explicit save publishes Health after the definition edit; the edit reply is not a
+    // Health publication barrier (the usual autosave publishes asynchronously).
+    m.rig.handle.save_now().await.unwrap();
+    for _ in 0..500 {
+        if m.rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let health = m.rig.health.snapshot().playout.unwrap();
+    assert!(
+        health
+            .instances
+            .iter()
+            .any(|i| i.warning.as_deref().is_some_and(|w| w.contains(expected))),
+        "{health:?}"
+    );
     let wire = serde_json::to_value(m.rig.handle.media_list().await.unwrap()).unwrap();
     let entry = wire["media"]
         .as_array()
@@ -230,4 +267,36 @@ fn engine_warning_templates_match_approved_copy() {
         wording::media::APPROVE_ON_PLAYOUT_COMPUTER,
         "Images from devices on your local network can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image."
     );
+    for (actual, approved) in [
+        (
+            wording::media::ADDRESS_NOT_IN_SHOW,
+            "No item in this show uses this web address now. Check the field: its address may have just changed.",
+        ),
+        (
+            wording::media::NO_PREVIOUS_IMAGE,
+            "There's no other saved image of this web address to switch to. The current one stays in use.",
+        ),
+        (
+            wording::media::PREVIOUS_COPY_MISSING,
+            "The other saved image of this web address is no longer on this computer, so noPlayout can't switch to it. The current one stays in use.",
+        ),
+        (
+            wording::media::LAN_HOST_INVALID,
+            "noPlayout can't read this device. Write it as name:port or IP address:port, such as stats-pc.local:8080.",
+        ),
+        (
+            wording::media::LAN_HOST_DUPLICATE,
+            "This device is already in the list.",
+        ),
+        (
+            wording::media::LAN_HOSTS_TOO_MANY,
+            "noPlayout already allows images from 64 devices on your network, the most it keeps. Remove one in ⚙ Settings → General → Images from your network, then try again.",
+        ),
+        (
+            crate::show::limits::TOO_MANY_PINS,
+            "This show keeps more than 512 web images, the most a show can.",
+        ),
+    ] {
+        assert_eq!(actual, approved);
+    }
 }

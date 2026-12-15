@@ -530,7 +530,11 @@ pub fn validate(doc: &Settings) -> Vec<FieldError> {
         if !normalised || duplicate {
             err(
                 &format!("/media/lanImageHosts/{i}"),
-                crate::playout::wording::media::LAN_HOST_INVALID,
+                if duplicate {
+                    crate::playout::wording::media::LAN_HOST_DUPLICATE
+                } else {
+                    crate::playout::wording::media::LAN_HOST_INVALID
+                },
             );
         }
     }

@@ -219,6 +219,7 @@ Details the rules leave open, settled in code; none of the numbered rules change
   key, so it selects the existing typed-host wording rather than redirect wording. The media
   route reads and hashes each file together on the blocking pool, without memoisation and
   with unchanged missing/damaged-file responses, headers and HEAD behaviour.
+  approved wording D64-68…80 and §9.1 refusal routing applied (Caleb, 2026-12-15)
 - **Pin cap (2.4).** `show::limits::MAX_MEDIA_PINS = 512` is refused at load and by
   `store_media_pins`; a 513th fetch result is dropped with a log line and the link stays "not
   saved".

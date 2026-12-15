@@ -22,8 +22,14 @@ export function webImageCount(): number {
 function onAir(item: string): boolean { return Object.values(store.playout?.channels ?? {}).some(c => c.onAir.some(i => i.itemId === item)); }
 function addAir(text: string, item: string): string { return onAir(item) ? `${text} ${W.NEXT_TAKE}` : text; }
 function currentTarget(): string { return `${store.generation}:${store.playout?.show?.id ?? store.document?.id ?? ''}`; }
-function routeFailure(error: unknown, fallback: string): void {
-  if (error instanceof ApiError && (error.kind === 'stale' || error.kind === 'busy' || error.kind === 'tokenRequired')) return;
+function routeFailure(error: unknown, fallback: string, field?: string): void {
+  if (error instanceof ApiError) {
+    if (error.kind === 'stale' || error.kind === 'busy' || error.kind === 'tokenRequired') return;
+    if ((error.kind === 'notFound' && error.status === 404) || (error.kind === 'conflict' && error.status === 409) || (error.kind === 'invalid' && error.status === 422)) {
+      toast(field === undefined ? error.title : W.ACTION_REFUSED(field, error.title), { tone: 'error' });
+      return;
+    }
+  }
   toast(fallback, { tone: 'error' });
 }
 
@@ -93,7 +99,7 @@ export async function refreshWebImage(entry: MediaEntry, field: string, item: st
   const notice: RefreshNotice = { before: entry.copy?.src ?? null, field, item, target: currentTarget(), sawFetching: false };
   pending.set(entry.url, notice);
   try { await call<MediaRefreshOutcome>('mediaRefresh', { body: { url: entry.url } }); requestRead(); }
-  catch (error) { if (pending.get(entry.url) === notice) pending.delete(entry.url); routeFailure(error, W.ACTION_FAILED); }
+  catch (error) { if (pending.get(entry.url) === notice) pending.delete(entry.url); routeFailure(error, W.REFRESH_FAILED(field), field); }
 }
 export async function usePreviousImage(entry: MediaEntry, field: string, item: string): Promise<void> {
   if (!entry.previous) return;
@@ -111,7 +117,7 @@ export async function usePreviousImage(entry: MediaEntry, field: string, item: s
     const time = r.body.copy.fetchedAt;
     const newer = time > (entry.copy?.fetchedAt ?? time);
     toast(addAir(newer ? W.NEWER_USED(field, when(time)) : W.PREVIOUS_USED(field, when(time)), item));
-  } catch (error) { routeFailure(error, W.ACTION_FAILED); }
+  } catch (error) { routeFailure(error, W.SWITCH_FAILED(field), field); }
 }
 export async function allowWebImage(entry: MediaEntry, field: string): Promise<void> {
   const raw = entry.approvalHost;
@@ -128,8 +134,5 @@ export async function allowWebImage(entry: MediaEntry, field: string): Promise<v
   try {
     await call('mediaLanApprove', { body: { host: raw } });
     if (target === currentTarget()) { toast(W.ALLOWED(host, field)); store.mediaRevision += 1; requestRead(); }
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 403) toast(error.title, { tone: 'warn' });
-    else routeFailure(error, W.ALLOW_FAILED(host));
-  }
+  } catch (error) { routeFailure(error, W.ALLOW_FAILED(host)); }
 }

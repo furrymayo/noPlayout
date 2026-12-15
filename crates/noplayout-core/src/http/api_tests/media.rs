@@ -728,6 +728,20 @@ async fn settings_media_section_is_additive_and_validated() {
         ],
         "not lower-cased, malformed, duplicate"
     );
+    let messages: Vec<&str> = r.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["message"].as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        vec![
+            "noPlayout can't read this device. Write it as name:port or IP address:port, such as stats-pc.local:8080.",
+            "noPlayout can't read this device. Write it as name:port or IP address:port, such as stats-pc.local:8080.",
+            "This device is already in the list."
+        ]
+    );
     let mut good = h.get("/api/v1/settings").await.body["document"].clone();
     good["media"]["lanImageHosts"] = json!(["media.local:80", "[fd00::1]:8080"]);
     let r = put_settings(addr, Some(LAUNCH), good, rev).await;

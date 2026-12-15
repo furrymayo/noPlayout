@@ -32,9 +32,10 @@
   <section class="section-block" data-testid="lan-image-hosts">
     <h3>{MW.NETWORK_TITLE}</h3>
     <p class="hint">{MW.NETWORK_HELP}</p>
+    {#if !store.engine.token}<p class="hint">{MW.NETWORK_REMOTE}</p>{/if}
     {#each doc.media?.lanImageHosts ?? [] as host (host)}
       <div class="actions" data-testid="lan-image-host"><span>{displayHost(host)}</span>{#if store.engine.token}<button type="button" onclick={() => onedit(removeImageHost(doc, host))}>{MW.REMOVE}</button>{/if}</div>
-    {:else}<p class="hint">{MW.NETWORK_EMPTY}</p>{/each}
+    {:else}<p class="hint">{store.engine.token ? MW.NETWORK_EMPTY : MW.NETWORK_REMOTE_EMPTY}</p>{/each}
     {#each removedImageHosts(store.settings.document, doc) as host (host)}<p class="hint">{MW.REMOVED(displayHost(host))}</p>{/each}
   </section>
 </div>

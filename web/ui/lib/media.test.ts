@@ -1,9 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { copyUrl, fieldMedia, mediaTags, normalizeWebAddress, typedHost } from './media.ts';
+import { checkedSummary, copyUrl, fieldMedia, mediaStatus, mediaTags, normalizeWebAddress, onAirLine, typedHost } from './media.ts';
 import type { MediaEntry } from './types.ts';
 const url = 'https://example.test/image.png';
 const image: MediaEntry = { url, state: 'notSaved', category: null, copy: null, checkedAt: null, previous: null, approvalHost: null, blanked: false, changedAtOpen: false, large: false, items: ['one'], fields: [{ item: 'one', key: 'logo', onAir: null }], pinLimit: false };
 describe('media edge mapping', () => {
+  it.each([
+    ['none', 'copy', null, 'D64-79', 'On air it shows no image. The next TAKE shows the saved copy.'],
+    ['none', 'web', null, 'D64-80', 'On air it shows no image. The next TAKE loads the image from the web.'],
+    ['copy', 'none', null, 'D64-52', 'On air it keeps the image it went on with. The next TAKE shows no image.'],
+    ['web', 'none', null, 'D64-52', 'On air it keeps the image it went on with. The next TAKE shows no image.'],
+    ['web', 'copy', null, 'D64-51', 'On air it loaded the image from the web. The next TAKE uses the saved copy.'],
+    ['copy', 'copy', new Date(2026, 11, 12, 9, 10).getTime(), 'D64-50', 'On air it keeps the image from 12 Dec 09:10. The next TAKE shows the new one.'],
+    ['copy', 'copy', null, 'D64-53', 'On air it keeps the image it went on with. The next TAKE shows the new one.'],
+    ['copy', 'web', null, 'D64-53', 'On air it keeps the image it went on with. The next TAKE shows the new one.'],
+    ['web', 'web', null, 'D64-53', 'On air it keeps the image it went on with. The next TAKE shows the new one.'],
+  ] as const)('%s → %s (%s) selects %s and its line-2 tone', (held, next, heldFetchedAt, _id, text) => {
+    const hold = { held, next, heldFetchedAt };
+    expect(onAirLine(hold)).toBe(text);
+    expect(mediaStatus(image, hold)).toMatchObject({ second: text, secondTone: held === 'none' ? 'error' : null });
+  });
+  it('has no on-air line or line-2 tone without a hold', () => {
+    expect(onAirLine(null)).toBeNull();
+    expect(mediaStatus(image)).toMatchObject({ second: null, secondTone: null });
+  });
+  it.each([
+    [0, 0, 2, 'Checked 12 web images: 2 not saved for offline.'],
+    [1, 0, 2, 'Checked 12 web images: 1 changed, 2 not saved for offline.'],
+    [1, 3, 2, "Checked 12 web images: 1 changed, 3 can't be loaded (saved copies kept), 2 not saved for offline."],
+  ])('D64-74 follows changed and failed-copy clauses (%s/%s/%s)', (changed, failedKeptCopy, notSaved, text) => {
+    expect(checkedSummary({ trigger: 'checkAll', total: 12, saved: 10, blanked: 0, changed, failedKeptCopy, notSaved })).toBe(text);
+  });
   it.each([
     ['http://nas.local./x.png', 'nas.local:80'],
     ['https://NAS.Local.:8443/x.png', 'nas.local:8443'],

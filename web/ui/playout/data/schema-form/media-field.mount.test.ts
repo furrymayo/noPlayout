@@ -115,11 +115,23 @@ it.each([
   [{ held: 'web', heldFetchedAt: null, next: 'copy' }, 'On air it loaded the image from the web. The next TAKE uses the saved copy.'],
   [{ held: 'copy', heldFetchedAt: copy.fetchedAt, next: 'none' }, 'On air it keeps the image it went on with. The next TAKE shows no image.'],
   [{ held: 'copy', heldFetchedAt: null, next: 'copy' }, 'On air it keeps the image it went on with. The next TAKE shows the new one.'],
-  [{ held: 'none', heldFetchedAt: null, next: 'web' }, 'On air it keeps the image it went on with. The next TAKE shows the new one.'],
+  [{ held: 'none', heldFetchedAt: null, next: 'copy' }, 'On air it shows no image. The next TAKE shows the saved copy.'],
+  [{ held: 'none', heldFetchedAt: null, next: 'web' }, 'On air it shows no image. The next TAKE loads the image from the web.'],
 ] as const)('on-air line mapping %j beats the large-image note', (onAir, text) => {
   start({ large: true, fields: [{ item: 'item', key: 'logo', onAir: onAir as OnAirHold }] });
   expect(document.body.textContent).toContain(text);
   expect(document.body.textContent).not.toContain('Large image');
+  const second = document.querySelector('[data-testid=media-status] .second')!;
+  expect(second.classList.contains('error')).toBe(onAir.held === 'none');
+  expect(second.querySelector('span')?.textContent ?? '').toBe(onAir.held === 'none' ? '● !' : '');
+  expect(document.querySelector('[data-testid=media-status]')?.getAttribute('data-tone')).toBe('ok');
+});
+it('the D64-79 line-2 glyph and error tone clear when TAKE clears the hold', () => {
+  start({ fields: [{ item: 'item', key: 'logo', onAir: { held: 'none', next: 'copy', heldFetchedAt: null } }] });
+  expect(document.querySelector('.second.error')?.textContent).toBe('● ! On air it shows no image. The next TAKE shows the saved copy.');
+  store.media = { media: [entry()], notSaved: 0 }; flushSync();
+  expect(document.querySelector('.second')).toBeNull();
+  expect(document.querySelector('[data-testid=media-status]')?.getAttribute('data-tone')).toBe('ok');
 });
 it.each(['Enter', 'Escape'])('Allow confirm defaults to Cancel and %s sends no request', async key => {
   start({ state: 'refused', category: 'lanNotApproved', approvalHost: 'device.test:8080', copy: null, blanked: true });
@@ -191,7 +203,7 @@ it('Use previous/newer posts the shown URL and uses D64-48 with the on-air adden
   button('Use newer image')!.click(); await settle();
   expect(ui.toasts.at(-1)?.text).toBe('Away logo: using the newer image from 13 Dec 09:10. The next TAKE shows it.');
 });
-it('approval 403 uses the problem title and other errors use D64-34', async () => {
+it('approval failures use D64-34 unless §9.1 identifies a refusal', async () => {
   for (const status of [403, 503]) {
     resetUi();
     const title = 'Images from device.test:8080 can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.';
@@ -199,7 +211,7 @@ it('approval 403 uses the problem title and other errors use D64-34', async () =
     start({ category: 'lanNotApproved', approvalHost: 'device.test:8080' });
     mounted.push(mount(Dialogs, { target: document.body })); flushSync();
     button('Allow…')!.click(); await settle(); button('Allow device.test:8080')!.click(); await settle();
-    expect(ui.toasts.at(-1)?.text).toBe(status === 403 ? title : "Couldn't allow device.test:8080. Try again.");
+    expect(ui.toasts.at(-1)?.text).toBe("Couldn't allow device.test:8080. Try again.");
     await unmount(mounted.pop()!); await unmount(mounted.pop()!);
   }
 });

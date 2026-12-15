@@ -1,4 +1,4 @@
-// Web images: Usopp's Caleb-approved d064-wording.md, D64-01…62.
+// Web images: Usopp's Caleb-approved d064-wording.md, D64-01…80.
 // Keep reasons and consequences separate: colour follows delivery, not the failure.
 export const mediaW = {
   // D64-01
@@ -96,9 +96,15 @@ export const mediaW = {
   HEALTH_SAVED: (n: number) => `${n} saved for offline`,
   HEALTH_NOT_SAVED: (a: number, n: number) => `${a} of ${n} not saved for offline`,
   HEALTH_BLANKED: (b: number) => `· ${b} won't show on air`,
-  // WORDING: Usopp to confirm (not in d064-wording.md): D64-47 when only notSaved is nonzero.
-  CHECKED_NOT_SAVED: (n: number) => `Checked ${n} web ${n === 1 ? 'image' : 'images'}.`,
-  // WORDING: Usopp to confirm (not in d064-wording.md): route failures, not fetch failures (D64-49).
-  ACTION_FAILED: "Couldn't change this web image. Try again.",
-  CHECK_ALL_FAILED: "Couldn't check web images. Try again.",
+  // D64-74…78 (+75r)
+  CHECKED_NOT_SAVED: (n: number) => `${n} not saved for offline`,
+  REFRESH_FAILED: (field: string) => `Couldn't refresh ${field}. Try again.`,
+  SWITCH_FAILED: (field: string) => `Couldn't switch the image for ${field}. Try again.`,
+  ACTION_REFUSED: (field: string, title: string) => `${field}: ${title}`,
+  CHECK_ALL_FAILED: "Couldn't start checking web images. Try again.",
+  NETWORK_REMOTE: 'Devices can be added or removed only on the playout computer.',
+  NETWORK_REMOTE_EMPTY: 'None. Devices are added on the playout computer: press Allow… on the image there.',
+  // D64-79, D64-80
+  AIR_BLANK_COPY: 'On air it shows no image. The next TAKE shows the saved copy.',
+  AIR_BLANK_WEB: 'On air it shows no image. The next TAKE loads the image from the web.',
 } as const;

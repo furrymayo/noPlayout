@@ -59,12 +59,14 @@ function mediaHelp(category: MediaErrorCategory, host: string | null): string {
 }
 export function onAirLine(hold: OnAirHold | null | undefined): string | null {
   if (!hold) return null;
+  if (hold.held === 'none' && hold.next === 'copy') return W.AIR_BLANK_COPY;
+  if (hold.held === 'none' && hold.next === 'web') return W.AIR_BLANK_WEB;
   if (hold.next === 'none') return W.AIR_NONE;
   if (hold.held === 'web' && hold.next === 'copy') return W.AIR_WEB;
   if (hold.held === 'copy' && hold.next === 'copy' && hold.heldFetchedAt !== null) return W.AIR_COPY(when(hold.heldFetchedAt));
   return W.AIR_UNKNOWN;
 }
-export function mediaStatus(entry: MediaEntry | null, hold: OnAirHold | null = null): { text: string; help: string; tone: 'ok' | 'muted' | 'warn' | 'error'; glyph: string; second: string | null } {
+export function mediaStatus(entry: MediaEntry | null, hold: OnAirHold | null = null): { text: string; help: string; tone: 'ok' | 'muted' | 'warn' | 'error'; glyph: string; second: string | null; secondTone: 'error' | null } {
   let text: string = W.NOT_SAVED, help = '', tone: 'ok' | 'muted' | 'warn' | 'error' = 'warn';
   if (entry?.state === 'fetching') { text = entry.copy ? W.CHECKING : W.SAVING; tone = 'muted'; }
   else if (entry?.category || entry?.state === 'unreachableUsingCopy' || entry?.state === 'refused' || entry?.blanked) {
@@ -76,7 +78,8 @@ export function mediaStatus(entry: MediaEntry | null, hold: OnAirHold | null = n
   else if (entry?.copy) { text = copyDetails(entry.copy, entry.checkedAt); tone = 'ok'; }
   else if (entry?.pinLimit) text = W.PIN_LIMIT;
   const second = onAirLine(hold) ?? (entry?.large && entry.copy ? W.LARGE(entry.copy.width, entry.copy.height) : null);
-  return { text, help, tone, glyph: tone === 'error' ? '● !' : tone === 'warn' ? '▲' : tone === 'muted' ? '⟳' : '●', second };
+  const secondTone = hold?.held === 'none' && (hold.next === 'copy' || hold.next === 'web') ? 'error' : null;
+  return { text, help, tone, glyph: tone === 'error' ? '● !' : tone === 'warn' ? '▲' : tone === 'muted' ? '⟳' : '●', second, secondTone };
 }
 
 export interface MediaRowTag { tone: 'error' | 'warn'; hover: string }
@@ -109,6 +112,13 @@ export function summaryBanner(s: MediaSummary): string {
   return `${W.OPEN_NOT_SAVED(s.notSaved, s.total)}${s.blanked > 0 ? ` ${W.OPEN_BLANKED(s.blanked)}` : ''}${changedSummary(s)}`;
 }
 export function checkedSummary(s: MediaSummary): string {
-  if (!s.changed && !s.failedKeptCopy) return s.notSaved ? W.CHECKED_NOT_SAVED(s.total) : W.CHECKED_SAVED(s.total);
-  return W.CHECKED(s.total, [s.changed ? W.CHECKED_CHANGED(s.changed) : '', s.failedKeptCopy ? W.CHECKED_KEPT(s.failedKeptCopy) : ''].filter(Boolean).join(', '));
+  const clauses = [s.changed ? W.CHECKED_CHANGED(s.changed) : '', s.failedKeptCopy ? W.CHECKED_KEPT(s.failedKeptCopy) : '', s.notSaved ? W.CHECKED_NOT_SAVED(s.notSaved) : ''].filter(Boolean);
+  return clauses.length ? W.CHECKED(s.total, clauses.join(', ')) : W.CHECKED_SAVED(s.total);
+}
+
+/** Health's existing wire warning is plain text, potentially several field warnings joined.
+ * Recognize only the two canonical blank-on-air sentences; keep other recovery notes as built. */
+export function mediaHealthNote(note: string): { text: string; tone: 'warn' | 'error' } {
+  const blank = note.includes(`: ${W.AIR_BLANK_COPY}`) || note.includes(`: ${W.AIR_BLANK_WEB}`);
+  return { text: blank ? `● ! ${note.replace(/^▲ /, '')}` : note, tone: blank ? 'error' : 'warn' };
 }

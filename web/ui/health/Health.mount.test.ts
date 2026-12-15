@@ -37,6 +37,19 @@ it('renders Off rows with no receiver count and one runtime action box for the w
   expect(text()).toContain('No outputs turned on'); expect(document.querySelector('[data-testid=outputs-1]')?.textContent).toContain('Off');
   expect(document.querySelectorAll('[data-testid=runtime-missing]')).toHaveLength(1);
 });
+it.each([
+  'On air it shows no image. The next TAKE shows the saved copy.',
+  'On air it shows no image. The next TAKE loads the image from the web.',
+])('D64-63 renders a blank-held warning red with the field prefix: %s', line => {
+  const h = health();
+  h.playout = { instances: [{ channel: '1', layer: 1, warning: `Away logo: ${line}` }], unknownTakeIds: [] } as unknown as NonNullable<HealthView['playout']>;
+  store.health = h;
+  instance = mount(Health, { target: document.body }); flushSync();
+  const warning = [...document.querySelectorAll('p')].find(p => p.textContent?.includes(`Away logo: ${line}`))!;
+  expect(warning.textContent).toBe(`● ! Away logo: ${line}`);
+  expect(warning.classList.contains('error')).toBe(true);
+  expect(warning.classList.contains('warn')).toBe(false);
+});
 it('prefers the engine event ring including an empty ring, sorted newest first and capped', () => {
   const h = health(); h.events = [{ atUtcMs: 1, tone: 'ok', text: 'older engine event' }, { atUtcMs: 2, tone: 'warn', text: 'newer engine event' }]; store.health = h;
   instance = mount(Health, { target: document.body }); flushSync();

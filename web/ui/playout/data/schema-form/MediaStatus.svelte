@@ -21,7 +21,7 @@
   {#if src && entry.copy}<img {src} height="24" loading="lazy" alt="" title={copyDetails(entry.copy, entry.checkedAt)} />{/if}
   <div class="lines">
     <div class="state {status.tone}"><span aria-hidden="true">{status.glyph}</span> <span data-testid="media-reason" title={status.help || undefined}>{status.text}</span></div>
-    {#if status.second}<div class="second">{#if !hold}<span aria-hidden="true">▲ </span>{/if}{status.second}</div>{/if}
+    {#if status.second}<div class="second" class:error={status.secondTone === 'error'}>{#if status.secondTone === 'error'}<span aria-hidden="true">● !</span>{' '}{:else if !hold}<span aria-hidden="true">▲ </span>{/if}{status.second}</div>{/if}
   </div>
   <div class="actions">
     {#if entry.category === 'lanNotApproved'}<button class="link-btn" type="button" disabled={working} onclick={() => void run(() => allowWebImage(entry, label))}>{W.ALLOW}</button>{/if}

@@ -21,6 +21,7 @@
   import { baselineFor, countersSince, resetCounters, ring } from './ring.svelte.ts';
   import { eventsToShow } from './events.ts';
   import { checkAllWebImages } from '../lib/media.svelte.ts';
+  import { mediaHealthNote } from '../lib/media.ts';
   import { mediaW as MW } from '../wording/media.ts';
   import { count, metricTiles, pageLagLine, recoveryNotes, recoveryRows, standbyLine } from './recovery.ts';
   let notice = $state<RuntimeNotice>(null);
@@ -66,7 +67,7 @@
           </tbody></table>{/if}
           {#if rows.some((r) => r.amber)}<p class="hint">{W.FIX_LINE}</p>{/if}
           {#if lag}<p class="hint">{lag}</p>{/if}
-          {#each recoveryNotes(ch.recovery, rows, new Map((store.health?.playout?.instances ?? []).filter((i) => i.channel === ch.id && i.warning).map((i) => [onAir.find((e) => e.layer === i.layer)?.instanceId ?? '', i.warning!])) , clockTime, false) as note}<p class="warn">{note}</p>{/each}
+          {#each recoveryNotes(ch.recovery, rows, new Map((store.health?.playout?.instances ?? []).filter((i) => i.channel === ch.id && i.warning).map((i) => [onAir.find((e) => e.layer === i.layer)?.instanceId ?? '', i.warning!])) , clockTime, false) as note}{@const line = mediaHealthNote(note)}<p class={line.tone}>{line.text}</p>{/each}
         {/if}
       </article>
     {/each}

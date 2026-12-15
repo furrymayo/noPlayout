@@ -13,16 +13,14 @@ pub const APPROVE_ON_PLAYOUT_COMPUTER: &str = "Images from devices on your local
 pub const APPROVE_HOST_ON_PLAYOUT_COMPUTER: &str = "Images from {host} can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.";
 pub const APPROVAL_ADDED: &str = "Images from {host} allowed on this computer";
 pub const APPROVAL_REMOVED: &str = "Images from {host} removed from the allowed list";
-// WORDING: Usopp to confirm (not in d064-wording.md)
-pub const ADDRESS_NOT_IN_SHOW: &str = "That web address isn't in this show.";
-// WORDING: Usopp to confirm (not in d064-wording.md)
-pub const NO_PREVIOUS_IMAGE: &str = "There is no previous image to use.";
-// WORDING: Usopp to confirm (not in d064-wording.md)
-pub const PREVIOUS_COPY_MISSING: &str = "The previous image isn't on this computer anymore.";
-// WORDING: Usopp to confirm (not in d064-wording.md)
-pub const LAN_HOST_INVALID: &str = "Enter the device as host:port.";
-// WORDING: Usopp to confirm (not in d064-wording.md)
-pub const LAN_HOSTS_TOO_MANY: &str = "Too many allowed local-network devices (the limit is 64).";
+// D64-68…72 (+71b)
+pub const ADDRESS_NOT_IN_SHOW: &str = "No item in this show uses this web address now. Check the field: its address may have just changed.";
+pub const NO_PREVIOUS_IMAGE: &str =
+    "There's no other saved image of this web address to switch to. The current one stays in use.";
+pub const PREVIOUS_COPY_MISSING: &str = "The other saved image of this web address is no longer on this computer, so noPlayout can't switch to it. The current one stays in use.";
+pub const LAN_HOST_INVALID: &str = "noPlayout can't read this device. Write it as name:port or IP address:port, such as stats-pc.local:8080.";
+pub const LAN_HOST_DUPLICATE: &str = "This device is already in the list.";
+pub const LAN_HOSTS_TOO_MANY: &str = "noPlayout already allows images from 64 devices on your network, the most it keeps. Remove one in ⚙ Settings → General → Images from your network, then try again.";
 
 pub fn display_host(host: &str) -> String {
     host.strip_suffix(":80")
@@ -53,6 +51,18 @@ pub fn reason(category: ErrorCategory, host: Option<&str>) -> String {
 }
 
 pub fn on_air(hold: &OnAirHold) -> String {
+    if hold.held == MediaDelivery::None {
+        match hold.next {
+            MediaDelivery::Copy => {
+                return "On air it shows no image. The next TAKE shows the saved copy.".into();
+            }
+            MediaDelivery::Web => {
+                return "On air it shows no image. The next TAKE loads the image from the web."
+                    .into();
+            }
+            MediaDelivery::None => {} // Equal deliveries are never reported as a hold.
+        }
+    }
     if hold.next == MediaDelivery::None {
         return "On air it keeps the image it went on with. The next TAKE shows no image.".into();
     }
@@ -129,4 +139,87 @@ fn calendar(ms: i64) -> Option<(i32, i32, i32, i32, i32, i32)> {
     // SAFETY: the successful call initialized the complete struct.
     let tm = unsafe { tm.assume_init() };
     Some((tm.year, tm.month, tm.day, tm.hour, tm.min, tm.sec))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approved_on_air_selection_covers_every_constructible_delivery_pair() {
+        use MediaDelivery::{Copy, None as Blank, Web};
+        let cases = [
+            (
+                Blank,
+                Copy,
+                "D64-79",
+                "On air it shows no image. The next TAKE shows the saved copy.",
+            ),
+            (
+                Blank,
+                Web,
+                "D64-80",
+                "On air it shows no image. The next TAKE loads the image from the web.",
+            ),
+            (
+                Copy,
+                Blank,
+                "D64-52",
+                "On air it keeps the image it went on with. The next TAKE shows no image.",
+            ),
+            (
+                Web,
+                Blank,
+                "D64-52",
+                "On air it keeps the image it went on with. The next TAKE shows no image.",
+            ),
+            (
+                Web,
+                Copy,
+                "D64-51",
+                "On air it loaded the image from the web. The next TAKE uses the saved copy.",
+            ),
+            (
+                Copy,
+                Copy,
+                "D64-53",
+                "On air it keeps the image it went on with. The next TAKE shows the new one.",
+            ),
+            (
+                Copy,
+                Web,
+                "D64-53",
+                "On air it keeps the image it went on with. The next TAKE shows the new one.",
+            ),
+            (
+                Web,
+                Web,
+                "D64-53",
+                "On air it keeps the image it went on with. The next TAKE shows the new one.",
+            ),
+        ];
+        for (held, next, id, expected) in cases {
+            assert_eq!(
+                on_air(&OnAirHold {
+                    held,
+                    held_fetched_at: None,
+                    next
+                }),
+                expected,
+                "{id}: {held:?} → {next:?}"
+            );
+        }
+        let time = 1_797_070_200_000;
+        assert_eq!(
+            on_air(&OnAirHold {
+                held: Copy,
+                held_fetched_at: Some(time),
+                next: Copy
+            }),
+            format!(
+                "On air it keeps the image from {}. The next TAKE shows the new one.",
+                local_time(time).unwrap()
+            )
+        );
+    }
 }

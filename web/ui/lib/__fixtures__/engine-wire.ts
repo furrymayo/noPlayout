@@ -1939,14 +1939,14 @@ export const mediaRefresh = {
 export const mediaRefresh404 = {
   "kind": "notFound",
   "status": 404,
-  "title": "That web address isn't in this show.",
+  "title": "No item in this show uses this web address now. Check the field: its address may have just changed.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 
 export const mediaUsePrevious409 = {
   "kind": "conflict",
   "status": 409,
-  "title": "There is no previous image to use.",
+  "title": "There's no other saved image of this web address to switch to. The current one stays in use.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
 

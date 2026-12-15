@@ -111,10 +111,22 @@ it('Settings Remove stages approval removal, Discard cancels, and Apply sends an
   button('Remove').click(); flushSync(); button('Apply').click(); await settle();
   expect(writes).toEqual([expect.objectContaining({ media: { lanImageHosts: ['other.test:443'] } })]);
 });
-it('remote Settings lists approvals read-only, and the empty list uses D64-40', async () => {
+it('remote Settings lists approvals read-only with D64-77 and the D64-78 empty state', async () => {
   const saved = twoChannels(); saved.media = { lanImageHosts: ['device.test:80'] }; store.settings = { document: saved, rev: 1, status: cleanStatus() };
   mounted.push(mount(Settings, { target: document.body, props: { section: 'general' } })); flushSync();
   expect(document.body.textContent).toContain('device.test'); expect(button('Remove')).toBeUndefined();
+  const section = document.querySelector('[data-testid=lan-image-hosts]')!;
+  expect(section.querySelectorAll('p')[1]?.textContent).toBe('Devices can be added or removed only on the playout computer.');
+  expect(section.querySelectorAll('p')[0]?.textContent).toBe("Devices on your local network that noPlayout may load web images from. Set on this computer only; shows don't carry it.");
   store.settings.document = { ...saved, media: { lanImageHosts: [] } }; store.settings.rev = 2; flushSync();
+  expect(document.body.textContent).toContain('None. Devices are added on the playout computer: press Allow… on the image there.');
+  expect(document.body.textContent).not.toContain('press Allow… on the image to add it here.');
+});
+it('launch-token Settings keeps D64-40 and hides D64-77/78', () => {
+  const saved = twoChannels(); saved.media = { lanImageHosts: [] };
+  store.engine.token = 'fixture-launch'; store.settings = { document: saved, rev: 1, status: cleanStatus() };
+  mounted.push(mount(Settings, { target: document.body, props: { section: 'general' } })); flushSync();
   expect(document.body.textContent).toContain('None. When a show uses an image from a device on your network, press Allow… on the image to add it here.');
+  expect(document.body.textContent).not.toContain('Devices can be added or removed only on the playout computer.');
+  expect(document.body.textContent).not.toContain('None. Devices are added on the playout computer: press Allow… on the image there.');
 });
