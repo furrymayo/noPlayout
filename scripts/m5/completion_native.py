@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-engine/CEF natural Designed action receipts for ADR0144 r12. No builds or remote hosts.
+"""Real-engine/CEF natural Designed play/stop receipts for ADR0144 r12/r13. No remote hosts.
 Uses the existing owned disposable-profile and real Edit authoring helpers; never stamps frames.
 """
 import argparse
@@ -45,6 +45,8 @@ def main():
             doc = build_document('F1', None, [])
             doc['name'] = 'Completion-'+str(duration)
             doc['segments'][0]['durationMs'] = duration
+            if duration == 65000:
+                next(segment for segment in doc['segments'] if segment['kind'] == 'out')['durationMs'] = duration
             archive, manifest, authored = author(client, doc, case/'authoring')
             assert authored['segments'][0]['durationMs'] == duration
             imported = ctl('import', case/'authoring/export.zip')
@@ -68,11 +70,32 @@ def main():
             state = checkpoint['result']['payload']
             assert state['currentSegment']['explicitCut'] is False
             assert state['currentSegment']['segmentId'] == authored['segments'][0]['id']
-            cases.append(dict(durationMs=duration, wallSeconds=elapsed,
+            cases.append(dict(operation='play', durationMs=duration, wallSeconds=elapsed,
                                          seq=played['dispatched']['seq'], statusCode=200,
                                          currentStep=played['result']['currentStep'], explicitCut=False))
+            if duration == 65000:
+                out_segment = next(segment for segment in authored['segments'] if segment['kind'] == 'out')
+                assert out_segment['durationMs'] == 65000
+                command = ['stop', '10']  # Natural stop, no --skip; waits the real Host Result.
+                started = time.monotonic()
+                stopped = ctl(*command)
+                stop_elapsed = time.monotonic() - started
+                write(case/'stop-receipt.json', dict(durationMs=65000, wallSeconds=stop_elapsed,
+                                                    command=command, stop=stopped))
+                result, dispatched = stopped['result'], stopped['dispatched']
+                assert result['statusCode'] == 200 and result.get('replay', False) is False
+                assert all(result[key] == dispatched[key] for key in ('seq', 'instanceId', 'generation'))
+                assert 3.8 <= stop_elapsed < 4.8, ('long OUT must remain visible until the 4s stop cap', stop_elapsed)
+                after_stop = ctl('custom', '10', 'v_noplayout_checkpoint', '{}')
+                write(case/'stop-checkpoint-receipt.json', after_stop)
+                assert after_stop['result']['statusCode'] == 200
+                stop_state = after_stop['result']['payload']
+                assert stop_state['currentSegment']['segmentId'] == out_segment['id']
+                assert stop_state['currentSegment']['explicitCut'] is False
+                cases.append(dict(operation='stop', durationMs=65000, wallSeconds=stop_elapsed,
+                                  seq=dispatched['seq'], statusCode=result['statusCode'], explicitCut=False))
             # The next real Load replaces this layer; the owned engine context cleans up at exit.
-    assert len(cases) == 2
+    assert len(cases) == 3
     write(out/'receipt.json', summary)
     print(json.dumps(summary, indent=2))
 

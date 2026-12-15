@@ -70,10 +70,11 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
     render();
     if (raf === undefined && moving() && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(() => { raf = undefined; draw(); });
   };
-  /** Generation-bound completion: short segments wait their remaining duration; long segments are ready at entry (ADR0144 r12). */
-  const finish = <T extends ReturnPayload>(durationMs: number, t: HostTiming, cut: boolean, result: T): Promise<T> => {
+  /** Play/jump signal readiness; stop waits its timestamp-bound capped OUT before host disposal (ADR0144 r12/r13). */
+  const finish = <T extends ReturnPayload>(durationMs: number, t: HostTiming, cut: boolean, result: T, cap = false): Promise<T> => {
     draw();
-    const remaining = cut || durationMs > DESIGNED_COMPLETION_MAX_MS ? 0 : durationMs - elapsedMs(t.serverNow(), t.ts);
+    const remaining = cut || (!cap && durationMs > DESIGNED_COMPLETION_MAX_MS) ? 0
+      : (cap ? Math.min(durationMs, DESIGNED_COMPLETION_MAX_MS) : durationMs) - elapsedMs(t.serverNow(), t.ts);
     if (remaining <= 0) return Promise.resolve(result);
     return new Promise<T>(resolve => {
       const complete = () => { completions.delete(timer); resolve(result); };
@@ -131,7 +132,7 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
     stopAction(input) {
       try {
         const t = timing(input); const segment = document.segments.find(s => s.kind === 'out')!; const cut = explicit(input);
-        state = enterSegment(document, required(), segment.id, t.ts, cut); return finish(segment.durationMs, t, cut || !!input.skipAnimation, { statusCode: 200 });
+        state = enterSegment(document, required(), segment.id, t.ts, cut); return finish(segment.durationMs, t, cut || !!input.skipAnimation, { statusCode: 200 }, true);
       } catch (cause) { return Promise.resolve(refuse('stopAction', cause)); }
     },
     updateAction(input) {

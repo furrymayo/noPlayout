@@ -30,19 +30,62 @@ afterEach(async () => {
 });
 
 describe('Designed completion budget (ADR0144 r12)', () => {
-  it.each(['play', 'stop', 'jump'] as const)('65000 ms %s resolves at entry without cutting its visual timeline', async kind => {
+  it.each(['play', 'stop', 'jump'] as const)('65000 ms %s uses its caller-specific completion without cutting its visual timeline', async kind => {
     const { runtime, doc } = designed(65000);
     await runtime.load(load());
     let result: unknown;
     const pending = kind === 'play' ? runtime.playAction({}) : kind === 'stop' ? runtime.stopAction({}) : runtime.customAction({ id: 'jump', payload: {} });
     void pending.then(value => { result = value; });
     await flush();
-    expect(result).toEqual(kind === 'play' ? { statusCode: 200, currentStep: 0 } : { statusCode: 200 });
+    if (kind === 'stop') expect(result).toBeUndefined();
+    else expect(result).toEqual(kind === 'play' ? { statusCode: 200, currentStep: 0 } : { statusCode: 200 });
     const state = await checkpoint(runtime);
     expect(state.currentSegment).toMatchObject({ segmentId: kind === 'play' ? 'in' : kind === 'stop' ? 'out' : 'step', startTs: ts(), explicitCut: false });
     if (kind === 'play') expect(evaluate(doc, state, ts(1000)).properties.r.x).toBeCloseTo(100 * 1000 / 65000);
     expect(evaluate(doc, state, ts(1000)).clocks.c.valueMs).toBe(69000);
+    if (kind === 'stop') {
+      await vi.advanceTimersByTimeAsync(3999); expect(result).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1); expect(result).toEqual({ statusCode: 200 });
+      expect(evaluate(doc, state, ts(4000)).timeMs).toBe(4000);
+    }
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([2000, 4000, 4001])('OUT %s ms completes at the original-timestamp capped deadline', async duration => {
+    const { runtime } = designed(duration);
+    await runtime.load(load());
+    let result: unknown;
+    void runtime.stopAction({}).then(value => { result = value; });
+    await flush(); expect(result).toBeUndefined();
+    const deadline = Math.min(duration, 4000);
+    await vi.advanceTimersByTimeAsync(deadline - 1); expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1); expect(result).toEqual({ statusCode: 200 });
+    expect((await checkpoint(runtime)).currentSegment?.explicitCut).toBe(false);
+  });
+
+  it('a skipped long stop still resolves at entry', async () => {
+    const { runtime } = designed(65000);
+    await runtime.load(load());
+    expect(await runtime.stopAction({ skipAnimation: true })).toEqual({ statusCode: 200 });
+    expect((await checkpoint(runtime)).currentSegment?.explicitCut).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a long stop timestamp 1500 ms in the past waits only 2500 ms', async () => {
+    const { runtime } = designed(65000);
+    await runtime.load(load());
+    let result: unknown;
+    void runtime.stopAction({ v_noplayout: { ts: ts(), replay: false, serverNow: () => ts(1500) } }).then(value => { result = value; });
+    await flush(); expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2499); expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1); expect(result).toEqual({ statusCode: 200 });
+  });
+
+  it('a stop already past its capped deadline resolves immediately without a visual cut', async () => {
+    const { runtime } = designed(65000);
+    await runtime.load(load());
+    expect(await runtime.stopAction({ v_noplayout: { ts: ts(), replay: false, serverNow: () => ts(4500) } })).toEqual({ statusCode: 200 });
+    expect((await checkpoint(runtime)).currentSegment?.explicitCut).toBe(false);
   });
 
   it.each([4000, 4001])('%s ms uses the exact entered-duration boundary', async duration => {
@@ -121,5 +164,27 @@ describe('Designed completion budget (ADR0144 r12)', () => {
     expect(host.lastAppliedSeq).toBe(2);
     expect(sent.filter(message => message.type === 'CheckpointDeferred')).toEqual([]);
     expect(sent).toContainEqual(expect.objectContaining({ type: 'CheckpointResult', frontierSeq: 2, state: expect.objectContaining({ currentSegment: expect.objectContaining({ segmentId: 'in', explicitCut: false }) }) }));
+  });
+
+  it('real HostRuntime returns long OUT 200 at 4000 ms and commits atEnd', async () => {
+    const { runtime } = designed(65000);
+    const sent: HostUp[] = [];
+    const host = new HostRuntime({ send: message => { sent.push(message); }, now: () => performance.now(),
+      create: async () => ({ graphic: runtime, surface: { show() {}, remove() {} }, manifest: { stepCount: 2 } }) });
+    hosts.push(host);
+    const action = (seq: number, method: Action['method'], params = {}): Action => ({ type: 'Action', revision: seq, seq, ts: ts(), instanceId: 'out', generation: 1, method, params });
+    await host.receive({ type: 'TimeSync', serverNow: ts() });
+    await host.receive(action(1, 'load', { graphicUrl: '/graphics/test/manifest.ograf.json', renderCharacteristics: format, data: {}, layer: 1 }));
+    await flush();
+    await host.receive(action(2, 'stopAction', { skipAnimation: false }));
+    await flush();
+    const result = () => sent.find(message => message.type === 'Result' && message.seq === 2);
+    expect(result()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(3999); expect(result()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1); expect(result()).toMatchObject({ statusCode: 200 });
+    expect(host.inspect('out', 1)?.atEnd).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent.filter(message => message.type === 'Result' && message.seq === 2)).toHaveLength(1);
+    expect(result()).toMatchObject({ statusCode: 200 });
   });
 });
