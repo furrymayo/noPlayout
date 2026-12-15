@@ -8,11 +8,14 @@
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
   import { createNativeEditorService, nativeErrorMessage } from '../transfer/native';
-  import { exportAllowed, fontFallbackAllowed, importReport, MAX_TRANSFER_BYTES, portableFiles, safeFilename } from '../transfer/model';
+  import { exportAllowed, fontFallbackAllowed, importReport, MAX_TRANSFER_BYTES, portableFiles, safeFilename, type IssuesSource } from '../transfer/model';
   import Modal from '../transfer/Modal.svelte';
   import FilePicker from '../FilePicker.svelte';
-  let { service, selection, exportState, issues, onLibraryChange, exportContext, native = createNativeEditorService(), onSaveFirst }: TransferProps = $props();
+  let { service, selection, exportState, issues, issueSource='import', onLibraryChange, exportContext, native = createNativeEditorService(), onSaveFirst }: TransferProps = $props();
   let view = $state<'errors'|'export'|'save'|undefined>(), localIssues = $state<Issue[]>([]), job = $state<ExportState>();
+  let localIssueSource=$state<IssuesSource>('import');
+  const issueTitle=$derived(localIssueSource==='save'?W.saveIssuesTitle:localIssueSource==='preview'?W.previewIssuesTitle:W.importTitle);
+  const issuesHint=$derived(localIssueSource==='save'?W.saveIssuesHint:localIssueSource==='preview'?W.previewIssuesHint:localIssues.some(issue=>issue.reasonCode!=='importFailed')?W.importIssuesHint:undefined);
   let busy=$state(false), error=$state(''), fileName=$state('graphic'), zip=$state(true), fallback=$state(false);
   let nativePhase=$state<'choosing'|'writing'>();
   const operation=new Operation(); let downloadUrl:string|undefined;
@@ -23,7 +26,7 @@
   const ready=$derived(!!currentJob && !!job?.artifact && (exportAllowed(job.checklist)||(fallback&&fontFallbackAllowed(job.checklist))));
 
   $effect(()=>{const _identity=identity();operation.cancel();busy=false;job=undefined;fallback=false;error='';});
-  $effect(()=>{if(issues.length){localIssues=issues;view='errors';}});
+  $effect(()=>{if(issues.length){localIssues=issues;localIssueSource=issueSource;view='errors';}});
   $effect(()=>{if(exportState){job=exportState;view='export';}});
   onDestroy(()=>{operation.cancel();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
   function close(){if(nativePhase)return;operation.cancel();busy=false;view=undefined;error='';if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=undefined;}}
@@ -37,12 +40,13 @@
         return service.importZip({body:{file:files[0]},signal});
       });
       if(identity()!==requested)return;
+      localIssueSource='import';
       if(!result.ok){localIssues=result.error.issues?.length?result.error.issues:[{reasonCode:'importFailed',where:W.importAt,reason:W.failed}];view='errors';return;}
       // ImportResult rows are the imported rows, not a replacement full library snapshot.
       const rows=await operation.run(signal=>service.libraryList({signal}));
       if(identity()!==requested)return;
       if(rows.ok)onLibraryChange(rows.value);else error=W.failed;
-      if(result.value.issues.length){localIssues=result.value.issues;view='errors';}
+      if(result.value.issues.length){localIssueSource='import';localIssues=result.value.issues;view='errors';}
     }catch{if(identity()===requested)error=W.failed;}finally{if(identity()===requested)busy=false;}
   }
   function sameResult(next:ExportState,revision:number,requestId:string){return next.requestId===requestId&&('documentId'in next?next.documentId===selection.documentId&&next.documentRevision===revision:next.graphicId===selection.libraryGraphicId&&next.graphicRevision===revision);}
@@ -98,12 +102,12 @@
   {#if error&&!view}<p role="alert">{error}</p>{/if}
 </div>
 {#if view==='errors'}
-  <Modal title={W.importTitle} testId="u2-import-errors" onClose={close}>
-    <ul>{#each localIssues as issue,i(i)}<li data-testid={`u2-import-issue-${i}`}><p>{issue.where}: {issue.reason}</p>{#if issue.technical}<p class="technical">{issue.technical.split(/\r?\n/)[0]}</p>{/if}</li>{/each}</ul>
-    <details data-testid="u2-import-details"><summary>{W.details}</summary>{#each localIssues as issue,i(i)}{#if issue.schemaPath!==undefined}<p>{i+1}. {issue.schemaPath||W.wholeManifest}</p>{/if}{/each}</details>
-    {#if localIssues.some(issue=>issue.reasonCode!=='importFailed')}<p class="technical">{W.importIssuesHint}</p>{/if}
+  <Modal title={issueTitle} testId="u2-import-errors" onClose={close}>
+    <ul>{#each localIssues as issue,i(i)}<li data-testid={`u2-import-issue-${i}`}><p>{localIssueSource==='import'?`${issue.where}: ${issue.reason}`:issue.reason}</p>{#if localIssueSource==='import'&&issue.technical}<p class="technical">{issue.technical.split(/\r?\n/)[0]}</p>{/if}</li>{/each}</ul>
+    {#if localIssues.some(issue=>issue.schemaPath!==undefined)}<details data-testid="u2-import-details"><summary>{W.details}</summary>{#each localIssues as issue,i(i)}{#if issue.schemaPath!==undefined}<p>{i+1}. {issue.schemaPath||W.wholeManifest}</p>{/if}{/each}</details>{/if}
+    {#if issuesHint}<p class="technical">{issuesHint}</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
-    <div class="buttons"><button data-testid="u2-import-copy" onclick={async()=>{if(!await copyText(importReport(localIssues)))error=W.copyFailed;}}>{W.copyReport}</button><button data-testid="u2-import-close" data-dialog-cancel onclick={close}>{W.close}</button></div>
+    <div class="buttons"><button data-testid="u2-import-copy" onclick={async()=>{if(!await copyText(`${issueTitle}\n\n${importReport(localIssues)}`))error=W.copyFailed;}}>{W.copyReport}</button><button data-testid="u2-import-close" data-dialog-cancel onclick={close}>{W.close}</button></div>
   </Modal>
 {:else if view==='save'}
   <Modal title={W.exportTitle} testId="u2-save-first-dialog" onClose={close}><p>{W.saveFirst}</p><div class="buttons"><button data-dialog-cancel data-testid="u2-export-cancel" onclick={close}>{W.cancel}</button><button data-testid="u2-export-save-first" disabled={!onSaveFirst} onclick={()=>{close();onSaveFirst?.();}}>{W.save}</button></div></Modal>
@@ -111,7 +115,7 @@
   <Modal title={W.exportTitle} testId="u2-export-dialog" onClose={close}>
     <label>{W.fileName}<input data-testid="u2-export-name" bind:value={fileName} maxlength="120" /></label>
     <div class="row"><button data-testid="u2-export-folder" disabled={!native?.folderExportAvailable||busy} onclick={()=>zip=false}>{W.folder}</button><label class="row"><input data-testid="u2-export-zip" type="checkbox" checked={zip} disabled={busy} onchange={e=>{if(e.currentTarget.checked||native?.folderExportAvailable)zip=e.currentTarget.checked;}} />{W.zip}</label></div>
-    {#if !native?.folderExportAvailable}<p class="technical">{W.nativeNeeded}</p>{/if}
+    {#if native?.available&&!native.folderExportAvailable}<p class="technical">{W.nativeMacOnly}</p>{:else if !native?.available}<p class="technical">{W.nativeNeeded}</p>{/if}
     {#if !eligible}<p role="status">{W.saveFirst}</p>{/if}
     {#if job}<ul class="checks" data-testid="u2-export-checklist">{#each Object.entries(W.checklist) as [key,label](key)}{@const status=job.checklist[key as keyof typeof job.checklist]}<li data-testid={`u2-check-${key}`} class:warning={status==='warning'} class:failure={status==='fail'}>{status==='pass'?'✓':status==='warning'?'⚠':status==='fail'?'!':'◌'} {label} · {status==='pass'?W.passed:status==='warning'?W.warning:status==='fail'?W.failedCheck:W.pending}</li>{/each}</ul>
       {#each job.issues as issue,i(i)}<p class="warning">{issue.reason}</p>{/each}

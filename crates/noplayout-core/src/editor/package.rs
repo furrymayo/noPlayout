@@ -37,6 +37,8 @@ pub fn extension_str(extension: crate::designed::FontExtension) -> &'static str 
 /// UI.md §3.4 words for the checklist; the technical line is for the package author.
 pub mod wording {
     pub const MANIFEST_VALID: &str = "Manifest valid against OGraf v1";
+    pub const DOCUMENT_INVALID: &str = "noPlayout couldn't package this graphic (its final check failed). Copy the report and send it to whoever looks after noPlayout.";
+    pub const THUMBNAIL_UNAVAILABLE: &str = "The thumbnail couldn't be captured from the preview. Wait until the preview shows the graphic, then Save again.";
     pub const NO_EXTERNAL: &str = "No external dependencies";
     pub const THUMBNAIL: &str = "Thumbnail rendered";
     pub const FONT_FALLBACK: &str = "Font \"{family}\" can't be embedded (licence forbids it). The package will use a fallback font on other systems.";
@@ -250,7 +252,7 @@ fn build_inner(sources: &Sources<'_>, limit: Option<usize>) -> Result<Built, Bui
             checklist,
             vec![issue(
                 "documentInvalid",
-                wording::MANIFEST_VALID,
+                wording::DOCUMENT_INVALID,
                 Some("the saved document does not validate".into()),
                 None,
             )],
@@ -452,7 +454,7 @@ fn build_inner(sources: &Sources<'_>, limit: Option<usize>) -> Result<Built, Bui
             checklist,
             vec![issue(
                 "documentInvalid",
-                wording::MANIFEST_VALID,
+                wording::DOCUMENT_INVALID,
                 Some("the sanitized document does not validate after font mapping".into()),
                 None,
             )],

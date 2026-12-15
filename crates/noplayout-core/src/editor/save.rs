@@ -36,7 +36,7 @@ impl Thumbnailer for NoThumbnailer {
         Box::pin(async {
             Err(Issue {
                 reason_code: "thumbnailUnavailable".into(),
-                reason: package::wording::THUMBNAIL_INVALID.into(),
+                reason: package::wording::THUMBNAIL_UNAVAILABLE.into(),
                 r#where: "Package".into(),
                 technical: Some("no editor renderer is available to capture it".into()),
                 schema_path: None,

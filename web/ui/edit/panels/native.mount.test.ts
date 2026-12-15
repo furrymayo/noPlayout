@@ -46,7 +46,7 @@ describe('PROPOSED app-only native editor transfer',()=>{
  });
  it('renders only the expected existing basename, not raw native errors or destination paths',async()=>{
   native();vi.mocked(invoke).mockRejectedValue({code:'exists',target:'graphic'});instances.push(mount(Transfer,{target:document.body,props:props(service())}));flushSync();click('u2-export-folder');click('u2-export-download');await vi.waitFor(()=>expect(document.querySelector('[role="alert"]')?.textContent).toContain('graphic'));expect(document.querySelector('[role="alert"]')?.textContent).toContain('already exists');
-  vi.mocked(invoke).mockRejectedValue({code:'write',target:'private-destination-fixture',message:'raw diagnostic'});click('u2-export-download');await vi.waitFor(()=>expect(document.querySelector('[role="alert"]')?.textContent).toContain('could not be written'));expect(document.body.textContent).not.toContain('private-destination-fixture');expect(document.body.textContent).not.toContain('raw diagnostic');
+  vi.mocked(invoke).mockRejectedValue({code:'write',target:'private-destination-fixture',message:'raw diagnostic'});click('u2-export-download');await vi.waitFor(()=>expect(document.querySelector('[role="alert"]')?.textContent).toContain("couldn't be saved"));expect(document.body.textContent).not.toContain('private-destination-fixture');expect(document.body.textContent).not.toContain('raw diagnostic');
  });
  it('rejects unsafe resource ids and pre-aborted work without invoking any command',async()=>{
   native();const bridge=createNativeEditorService()!;const cancelled=new AbortController();cancelled.abort();expect((await bridge.materialize({artifactId:'prepared',fileName:'graphic',zip:false,byteLength:3},cancelled.signal)).ok).toBe(false);

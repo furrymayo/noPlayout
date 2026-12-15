@@ -27,7 +27,7 @@
   function choose(row:LibraryRow){onSelectionChange({libraryGraphicId:row.id,...(row.kind==='designed'?{documentId:row.documentId}:{}),elementIds:[]});}
   function open(kind:typeof action,row?:LibraryRow){generation++;operation.cancel();busy=false;action=kind;target=row;name=kind==='duplicate'&&row?W.duplicateName(row.name):row?.name??W.newGraphic;error='';}
   function close(){generation++;operation.cancel();busy=false;action=undefined;error='';}
-  async function reveal(row:LibraryRow){if(!native?.available||busy)return;busy=true;revealError='';const version=++generation;try{const result=await operation.run(signal=>service.libraryLocation({params:{id:row.id},signal}));if(!result.ok){revealError=W.nativeRevealMissing;return;}const shown=await operation.run(signal=>native!.reveal({resourceId:result.value.resourceId},signal));if(!shown.ok&&generation===version)revealError=nativeErrorMessage(shown.error.nativeCode);}catch{if(generation===version)revealError=W.nativeRevealFailed;}finally{if(generation===version)busy=false;}}
+  async function reveal(row:LibraryRow){if(!native?.available||busy)return;busy=true;revealError='';const version=++generation;try{const result=await operation.run(signal=>service.libraryLocation({params:{id:row.id},signal}));if(!result.ok){revealError=W.nativeRevealMissing;return;}const shown=await operation.run(signal=>native!.reveal({resourceId:result.value.resourceId},signal));if(!shown.ok&&generation===version)revealError=nativeErrorMessage(shown.error.nativeCode,W.nativeRevealFailed);}catch{if(generation===version)revealError=W.nativeRevealFailed;}finally{if(generation===version)busy=false;}}
   async function confirm(){
     if(busy||!action||(action!=='delete'&&(!name.trim()||name.length>256)))return;
     busy=true;error='';const work=action,row=target,requestedName=name.trim(),version=++generation;
@@ -52,6 +52,7 @@
 <section class="library" aria-label={W.library} data-testid="u2-library">
   <h2>{W.library}</h2><button data-testid="u2-library-new" disabled={busy} onclick={()=>open('new')}>{W.newGraphicButton}</button>
   <ImportExportDialogs {service} {selection} {onSelectionChange} issues={[]} onLibraryChange={next=>visible=next} />
+  {#if !native?.available}<p class="usage">{W.nativeNeeded}</p>{/if}
   <ul>{#each visible as row(row.id)}<li class:selected={selection.libraryGraphicId===row.id}>
     <button class="graphic" data-testid={`u2-library-select-${row.id}`} onclick={()=>choose(row)}>
       {#if safeThumbnail(row.thumbnailUrl)}<img src={safeThumbnail(row.thumbnailUrl)} alt="" loading="lazy" />{/if}
@@ -63,7 +64,6 @@
       <button data-testid={`u2-library-delete-${row.id}`} disabled={busy} onclick={()=>open('delete',row)}>{W.delete}</button>
       <button data-testid={`u2-library-reveal-${row.id}`} disabled={busy||!native?.available} onclick={()=>reveal(row)}>{W.reveal}</button>
     </details>
-    {#if !native?.available}<p class="usage">{W.nativeNeeded}</p>{/if}
     {#if row.usedInRundownItems>0}<p class="usage">{W.usage(row.usedInRundownItems)}</p>{/if}
     {#if row.warnings.length}<ul class="warnings">{#each row.warnings as issue,i(i)}<li>▲ {issue.reason}</li>{/each}</ul>{/if}
   </li>{/each}</ul>
