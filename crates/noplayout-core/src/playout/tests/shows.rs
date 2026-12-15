@@ -68,11 +68,40 @@ async fn a_failing_save_keeps_the_edit_reports_failing_and_retries_every_five_se
     })
     .await;
     let id = rig.handle.snapshot().await.unwrap().show.id;
+    // Startup deliberately returns before its first SaveDone. Do not let that write
+    // consume the one-shot fault intended for the edit below.
+    for _ in 0..200 {
+        if rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        rig.handle.snapshot().await.unwrap().autosave.state,
+        AutosaveState::Saved,
+        "startup SaveDone before arming the fault"
+    );
     let mut events = rig.handle.subscribe();
-    // The next two writes of the show file fail (temp create + write happen before rename).
+    let mut completion = rig.handle.subscribe();
+    // The next write of the show file fails (temp create + write happen before rename).
     fs.fail_after(Op::Rename, &format!("{id}{SHOW_SUFFIX}"), 0);
     rig.add("A", &hash('a'), "1", 1, json!({})).await;
-    tokio::time::sleep(AUTOSAVE_DEBOUNCE * 2).await;
+    // settle() is a bus/page barrier, not a SaveDone barrier. Stop at the actual
+    // failure event, within the original 2 s debounce observation window and before
+    // the actor can auto-advance through its 5 s retry delay.
+    tokio::time::timeout(AUTOSAVE_DEBOUNCE * 2, async {
+        while let Some(delivery) = completion.next().await {
+            if let Delivery::Event(e) = delivery
+                && e.kind == EventKind::Autosave
+                && e.payload["state"] == "failing"
+            {
+                return;
+            }
+        }
+        panic!("autosave subscription ended before failure");
+    })
+    .await
+    .expect("failed SaveDone within the debounce observation window");
     rig.settle().await;
     let snap = rig.handle.snapshot().await.unwrap();
     assert_eq!(snap.autosave.state, AutosaveState::Failing);
