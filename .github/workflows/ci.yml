@@ -227,6 +227,12 @@ jobs:
             echo "::warning title=conformance ${LANE} (informational)::FAILED (${OUTCOME}); does not gate this lane (PLAN §8.1, D-027). See the step log and the conformance-${LANE} artifact."
           fi
           echo "conformance ${LANE} (informational): ${OUTCOME}" >> "$GITHUB_STEP_SUMMARY"
+          # ADR 0180 (D-065): on macOS, each FAIL row gets the renderer's own measured rate for
+          # that case. The FAIL stays a FAIL; the note never fails this step.
+          if [ "$RUNNER_OS" = "macOS" ] && [ "$OUTCOME" != "success" ]; then
+            python3 scripts/ci-conformance-notes.py target/conformance --lane "$LANE" >> "$GITHUB_STEP_SUMMARY" \
+              || echo "conformance FAIL notes: the notes script failed; see this step's log." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Conformance candidates (failed or missing goldens)
         if: always() && (steps.conformance.outcome != 'skipped' || steps.conformance_info.outcome != 'skipped')
@@ -264,6 +270,11 @@ jobs:
           MODE: ${{ matrix.conformance }}
         run: |
           echo "conformance under the pin ${LANE} (${MODE}): ${OUTCOME}" >> "$GITHUB_STEP_SUMMARY"
+          # ADR 0180 (D-065): the same per-FAIL renderer note as the unpinned run, macOS only.
+          if [ "$RUNNER_OS" = "macOS" ] && [ "$OUTCOME" != "success" ]; then
+            python3 scripts/ci-conformance-notes.py target/conformance --lane "$LANE" --title "(under the pin)" >> "$GITHUB_STEP_SUMMARY" \
+              || echo "conformance FAIL notes: the notes script failed; see this step's log." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Conformance under the pin, logs
         if: always() && steps.conformance_pin.outcome != 'skipped'

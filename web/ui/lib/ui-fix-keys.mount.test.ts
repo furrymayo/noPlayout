@@ -67,11 +67,15 @@ it('inline Enter/Escape/Ctrl+Enter stay local; first Escape blurs, second cancel
   key(form, 'Escape'); expect(cancel).toHaveBeenCalledTimes(1); await settle();
   expect(requests.some(u => /rundown\/(?:take|out)$/.test(u))).toBe(false);
 });
+// m4-wording §5.2: the engine's held title is never shown; the UI composes "Not sent: …" with the
+// press's channel (no channel name in this fixture's settings/health → the W1 fallback).
+const ENGINE_HELD = 'Settings for Main are being applied. Try again in a moment.';
+const HELD_LINE = 'Not sent: settings for Channel 1 are being applied. Try again in a moment.';
 it('P5 held transport title appears once in transport status and never retries', async () => {
   vi.useFakeTimers();
-  configureApi({ fetch: vi.fn(async () => json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409)) });
+  configureApi({ fetch: vi.fn(async () => json({ title: ENGINE_HELD, kind: 'held' }, 409)) });
   key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(1500); flushSync();
-  expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Main is being changed. Try again in a moment.');
+  expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe(HELD_LINE);
   expect(ui.toasts).toHaveLength(0); vi.useRealTimers();
 });
 
@@ -100,10 +104,10 @@ it.each([0, 25])('PB3/Q1 keyboard Space, Esc, then held TAKE at %i ms keeps the 
   key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(0);
   key(document.body, 'Escape'); await vi.advanceTimersByTimeAsync(heldDelay); flushSync();
   expect(document.querySelector('[data-testid="transport-status"]')).toBeNull();
-  releaseFirst(json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
+  releaseFirst(json({ title: ENGINE_HELD, kind: 'held' }, 409));
   await vi.advanceTimersByTimeAsync(25); flushSync();
   expect(requests.filter(u => /rundown\/(?:take|out)$/.test(u)).map(u => u.split('/').at(-1))).toEqual(['take', 'out']);
-  expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Main is being changed. Try again in a moment.');
+  expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe(HELD_LINE);
   expect(ui.toasts).toHaveLength(0);
 });
 it('Q2 hung keyboard TAKE does not block OUT or CLEAR ALL beyond 50 ms of either press', async () => {
@@ -132,7 +136,7 @@ it('Q2 hung keyboard TAKE does not block OUT or CLEAR ALL beyond 50 ms of either
 it('PB4 held title expires at five seconds without retrying the TAKE', async () => {
   vi.useFakeTimers();
   try {
-    const fetch = vi.fn(async () => json({ title: 'Main is being changed. Try again in a moment.', kind: 'held' }, 409));
+    const fetch = vi.fn(async () => json({ title: ENGINE_HELD, kind: 'held' }, 409));
     configureApi({ fetch }); key(document.body, 'Space'); await vi.advanceTimersByTimeAsync(0); flushSync();
     await vi.advanceTimersByTimeAsync(4999); flushSync();
     expect(document.querySelector('[data-testid="transport-status"]')).not.toBeNull();

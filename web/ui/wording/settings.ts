@@ -55,7 +55,10 @@ export const settings = {
   // General (UI.md §4 table; r3 p.17).
   GENERAL_OPEN_LAST_SHOW: 'Open the last show on start',
   GENERAL_PREVIEW_MONITORS: 'Preview monitors',
-  GENERAL_PREVIEW_MONITORS_HINT_AUTO_OFF: 'Off by default on every computer for now, so the program outputs keep their headroom.',
+  // D-056/D-058 hints, final (Usopp, t_dbdb3595 #4769 adjusted for D-058 in t_0b5dd061 #4779).
+  GENERAL_PREVIEW_MONITORS_HINT_AUTO_OFF: 'Off by default on every computer for now, to keep air running smoothly.',
+  /** Shown while previews are switched on by hand. Drop it (don't reword it) once D-056 option A ships. */
+  GENERAL_PREVIEW_MONITORS_HINT_MANUAL_ON: 'On by your choice. Previews can slow air output.',
   GENERAL_CLOCK_24H: '24-hour clock',
   GENERAL_AFTER_TAKE: 'After TAKE, select the next item',
   GENERAL_NEW_ITEM_TAKE_ID: 'New items get Take ID',
@@ -189,21 +192,24 @@ export const settings = {
   TOKEN_SET: 'A token is set: controllers must send it.',
   TOKEN_NONE: 'No token: anyone allowed by Who can connect can control noPlayout.',
   TOKEN_RULE: 'Use 16–128 letters, numbers, underscores or dashes.',
-  // Access key rotation (D-054 a, common-ui item 4; `POST /api/v1/token/rotate`).
-  ACCESS_KEY_TITLE: 'Access key', // WORDING: Usopp to confirm
+  // Access key rotation (D-054 a, common-ui item 4; `POST /api/v1/token/rotate`). Final:
+  // m4-wording §5.3 (the key is the engine launch token, loopback only, ADR 0136; renderers and
+  // outputs use their own per-launch tokens, so rotation doesn't touch air).
+  ACCESS_KEY_TITLE: 'Access key (this computer)',
   ACCESS_KEY_HELP:
-    'The key this app and attached controllers use to talk to the playout engine. Changing it signs every controller out.', // WORDING: Usopp to confirm
-  ROTATE_BUTTON: 'Change access key…', // WORDING: Usopp to confirm
-  ROTATE_CONFIRM_TITLE: 'Change the access key?', // WORDING: Usopp to confirm
+    'Programs on this computer, such as Companion or a script, can use this key to control noPlayout. Controllers on other computers use the access token instead. Change the key if it may have been shared.',
+  ROTATE_BUTTON: 'Change access key…',
+  ROTATE_CONFIRM_TITLE: 'Change the access key?',
   ROTATE_CONFIRM_BODY:
-    'Every controller and Companion button that uses the old key stops working until you give it the new one.', // WORDING: Usopp to confirm
-  ROTATE_CONFIRM_BUTTON: 'Change key', // WORDING: Usopp to confirm
-  COPY_FAILED: "Couldn't copy. Try again.", // WORDING: Usopp to confirm
+    "The old key stops working at once. Anything on this computer that uses it, such as Companion or a script, can't control noPlayout until you give it the new key. noPlayout's own windows switch over by themselves. Nothing on air changes.",
+  ROTATE_CONFIRM_BUTTON: 'Change access key',
+  COPY_FAILED: "Couldn't copy. Try again.",
   TAKE_ID_KEY_CONFLICT: 'This key is already in use.', // WORDING: Usopp to confirm
-  ROTATE_CANCEL: 'Cancel', // WORDING: Usopp to confirm
-  ROTATE_RESULT: (key: string) => `New access key: ${key}. Copy it now; it isn't shown again.`, // WORDING: Usopp to confirm
-  ROTATE_COPY: 'Copy key', // WORDING: Usopp to confirm
-  ROTATE_DONE: 'Done', // WORDING: Usopp to confirm
+  ROTATE_CANCEL: 'Cancel',
+  ROTATE_RESULT: (key: string) =>
+    `New access key: ${key}. Copy it now and paste it into Companion or any script on this computer that used the old key. noPlayout doesn't show it again.`,
+  ROTATE_COPY: 'Copy key',
+  ROTATE_DONE: 'Done',
   CONTROL_TITLE: 'Control',
   ROSSTALK_LABEL: 'RossTalk listener',
   ROSSTALK_SUB: '(XPression-compatible) · off by default',

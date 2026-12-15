@@ -11,6 +11,7 @@ use noplayout_frames::Writer;
 use noplayout_oracle::analyze::{Mode, Spec, analyze};
 use noplayout_oracle::layout;
 use noplayout_proto::DriveMode;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -41,6 +42,51 @@ pub(super) struct Virtual {
     blocked_submit: Mutex<Option<u64>>,
     /// Real pacing: `(virtual epoch, real instant it maps to)`.
     pace: Option<(u64, Instant)>,
+    epoch: u64,
+    /// The pacer's injection-8 slot ([`pacer::Pacer::block_k`]), for [`HoldBlocked`].
+    block_k: OnceLock<Arc<AtomicU64>>,
+}
+
+/// How many slots past its own the blocked submit is held ([`HoldBlocked`]).
+pub(super) const BLOCK_HOLD_SLOTS: u64 = 4;
+/// KEY slots a held block provably loses: the pacer has offered slots k+1 … k+HOLD−1 by the
+/// time the clock reaches k+HOLD, and each but the last was displaced by the next.
+pub(super) const BLOCK_LANDED_MIN: u64 = BLOCK_HOLD_SLOTS - 2;
+
+/// Injection 8, landed deterministically (t_c2d058d4). The `Virtual` clock exempts the blocked
+/// submit only after 100 ms in flight, so a pacer the host did not run for the rest of the
+/// 300 ms block offered no later slot and the block displaced nothing: a clean dump the oracle
+/// rightly passed (CI macos-arm64). This wraps the blocked plane's sink: the real
+/// `submit_hook` still sleeps its 300 ms first (the stall detector's input), then the first
+/// submit at or after the fault slot does not return until the virtual clock has advanced
+/// [`BLOCK_HOLD_SLOTS`] slots past it, so the plane loses at least [`BLOCK_LANDED_MIN`]
+/// slots however the host schedules the pacer.
+pub(super) struct HoldBlocked {
+    inner: Box<dyn FrameSink>,
+    virt: Arc<Virtual>,
+    done: bool,
+}
+
+impl FrameSink for HoldBlocked {
+    fn submit(&mut self, plane: Plane, s: &crate::sink::Snapshot) -> std::io::Result<()> {
+        let r = self.inner.submit(plane, s);
+        let at = self
+            .virt
+            .block_k
+            .get()
+            .map_or(u64::MAX, |a| a.load(Ordering::Relaxed));
+        if !self.done && at != u64::MAX && s.k >= at {
+            self.done = true;
+            self.virt.hold_until_slot(s.k + BLOCK_HOLD_SLOTS);
+        }
+        r
+    }
+    fn idle(&mut self) {
+        self.inner.idle();
+    }
+    fn finish(&mut self) -> std::io::Result<()> {
+        self.inner.finish()
+    }
 }
 
 impl Virtual {
@@ -71,12 +117,42 @@ impl Virtual {
             },
             blocked_submit: Mutex::new(None),
             pace: real_pace.then(|| (epoch, Instant::now())),
+            epoch,
+            block_k: OnceLock::new(),
         })
     }
 
-    /// The lanes whose sinks each slot waits for (set once the pacer and its lanes exist).
-    pub(super) fn set_lanes(&self, lanes: Vec<(Plane, Arc<Lane>)>) {
+    /// The lanes whose sinks each slot waits for (set once the pacer and its lanes exist), and
+    /// the pacer's injection-8 slot.
+    pub(super) fn set_lanes(&self, lanes: Vec<(Plane, Arc<Lane>)>, block_k: Arc<AtomicU64>) {
         let _ = self.lanes.set(lanes);
+        let _ = self.block_k.set(block_k);
+    }
+
+    /// `sink` for `plane`, wrapped in [`HoldBlocked`] when this run blocks that plane.
+    pub(super) fn wrap(
+        self: &Arc<Self>,
+        plane: Plane,
+        sink: Box<dyn FrameSink>,
+    ) -> Box<dyn FrameSink> {
+        if self.block == Some(plane) {
+            Box::new(HoldBlocked {
+                inner: sink,
+                virt: self.clone(),
+                done: false,
+            })
+        } else {
+            sink
+        }
+    }
+
+    /// Return once the pacer has reached slot `k` (bounded only against a hung test).
+    fn hold_until_slot(&self, k: u64) {
+        let t = clock::t_k(self.epoch, k, Rate::P5994);
+        let until = Instant::now() + Duration::from_secs(20);
+        while pacer::Clock::now(self) < t && Instant::now() < until {
+            std::thread::sleep(Duration::from_micros(200));
+        }
     }
 }
 
@@ -142,6 +218,8 @@ struct Run {
     report: noplayout_oracle::analyze::Report,
     events: Vec<Event>,
     stats: noplayout_proto::OutputStats,
+    /// KEY submits that took at least `SENDER_SLOW_NS`, as the KEY lane timed them.
+    key_slow_submits: u64,
 }
 
 fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
@@ -155,7 +233,7 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
         .into_iter()
         .map(|p| {
             let s: Box<dyn FrameSink> = Box::new(DumpSink::create(&dir, p, crops.clone()).unwrap());
-            (p, s)
+            (p, virt.wrap(p, s))
         })
         .collect();
     let frames = 300;
@@ -174,7 +252,11 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
         tx,
     )
     .unwrap();
-    virt.set_lanes(pacer::lane_pairs(&p));
+    virt.set_lanes(pacer::lane_pairs(&p), p.block_k.clone());
+    let key_lane = pacer::lane_pairs(&p)
+        .into_iter()
+        .find_map(|(plane, l)| (plane == Plane::Key).then_some(l))
+        .expect("a KEY lane");
     *p.control.activate.lock().unwrap() = Some((ring.clone(), 3, DriveMode::A));
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut events = Vec::new();
@@ -204,6 +286,8 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
         report: analyze(&spec, &obs, &key_tcs),
         events,
         stats,
+        // Final: `DumpComplete` is sent after the lane threads have joined.
+        key_slow_submits: key_lane.slow_submits.load(Ordering::Relaxed),
     }
 }
 
@@ -264,6 +348,7 @@ fn clean_dump_passes_the_mode_a_row() {
         report: r,
         events,
         stats,
+        ..
     } = dump_run_quiet("clean", None, None, &["fill", "key"]);
     assert!(r.pass, "{r:?}");
     assert_eq!(r.frames, 295);
@@ -313,17 +398,55 @@ fn every_injected_fault_fails_with_its_detector() {
             report: r,
             events,
             stats,
+            key_slow_submits,
         } = if tag == "block" {
             dump_run_quiet(tag, f, freeze, &["fill"])
         } else {
             dump_run(tag, f, freeze)
         };
+        if tag == "block" {
+            // First, that the injection landed (t_c2d058d4): KEY lost slots, as the output
+            // counted them. A failure here is the harness's, before the oracle is asked.
+            assert!(
+                stats.pair_partial >= BLOCK_LANDED_MIN,
+                "block: injection did not land: KEY lost {} slots (pair_partial), expected at \
+                 least {BLOCK_LANDED_MIN}: {stats:?}",
+                stats.pair_partial
+            );
+            // … and on the stall detector's input: the blocked KEY submit was in flight past
+            // `SENDER_SLOW_NS` as the KEY lane timed it.
+            assert!(
+                key_slow_submits >= 1,
+                "block: no KEY submit took {} ms: {events:?}",
+                pacer::SENDER_SLOW_NS / 1_000_000
+            );
+        }
         assert!(!r.pass, "{tag} must fail: {r:?}");
         assert_eq!(failures(&r), want, "{tag}: {r:?}");
         if tag == "block" {
-            // Injection 8's intended detector (§5.5): the sender progress monitor, on KEY only.
-            assert_eq!(stalls(&events), vec!["key"], "{events:?}");
-            assert!(stats.pair_partial > 0, "{stats:?}");
+            // Injection 8's intended detector (§5.5): the sender progress monitor, on KEY only
+            // (ADR 0066 §7). The monitor reports each KEY submit in flight past
+            // `SENDER_SLOW_NS`, once. The dump sink writes every slot on the wall clock, so a
+            // loaded host can add a slow KEY submit of its own, which the monitor rightly
+            // reports too (CI windows, t_96bf439a: KEY 289 ms at the block, then 276 ms some
+            // 3 s later). So: at least one stall, every one on KEY, and never more `SenderStall`
+            // reports than KEY submits that were slow (one report per slow submit, not two).
+            let s = stalls(&events);
+            assert!(
+                !s.is_empty() && s.iter().all(|p| *p == "key"),
+                "stall on KEY only: {events:?}"
+            );
+            let key_stall_reports = events
+                .iter()
+                .filter(|e| matches!(e, Event::SenderStall { plane, .. } if plane == "key"))
+                .count() as u64;
+            assert!(
+                key_stall_reports <= key_slow_submits,
+                "{key_stall_reports} KEY SenderStall reports for {key_slow_submits} slow KEY \
+                 submits: {events:?}"
+            );
+            // The oracle counted exactly the KEY slots the output lost (§5.5).
+            assert_eq!(r.unpaired as u64, stats.pair_partial, "{r:?} {stats:?}");
             // FILL is unaffected: every FILL slot delivered with one-period timecode steps.
             assert_eq!((r.frames, r.timecode_errors, r.skips), (295, 0, 0), "{r:?}");
             assert_eq!(stats.slots_skipped, 0, "{stats:?}");

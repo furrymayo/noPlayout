@@ -410,11 +410,23 @@ async fn held_and_stopped_channels_and_restarting_renderers_map_to_statuses() {
     let h = HttpRig::start().await;
     let s = h.rig.add("Scorebug", &hash('a'), "1", 1, json!({})).await;
     let n = h.rig.take_id(s).await;
+    // m4-wording §5.2 / W1: the held title names the channel from Health (wire unchanged:
+    // 409, kind `held`, Retry-After 1).
+    let mut main = crate::outputs::ChannelOutputs::new(
+        "1",
+        noplayout_proto::Format::HD1080P5994,
+        crate::outputs::output_config("1", |_| None),
+    );
+    main.set_name("Main");
+    h.rig.health.add_channel(main);
     h.rig.gate.hold("1", true);
     let r = h.post(&format!("/api/v1/takeid/{n}/take"), None).await;
     assert_eq!(
         (r.status, r.title()),
-        (409, "Channel 1 is being changed. Try again in a moment.")
+        (
+            409,
+            "Settings for Main are being applied. Try again in a moment."
+        )
     );
     assert_eq!(r.header("retry-after").as_deref(), Some("1"));
     assert_eq!(r.body["kind"], "held");

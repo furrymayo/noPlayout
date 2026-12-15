@@ -128,7 +128,7 @@ describe('bounded transport chain review regressions', () => {
     show(); await settle(); await settle(); requests.length = 0;
     vi.useFakeTimers();
     key('Space', ' '); await vi.advanceTimersByTimeAsync(0); flushSync();
-    expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Channel 1 is held.');
+    expect(document.querySelector('[data-testid="transport-status"]')?.textContent).toBe('Not sent: settings for Channel 1 are being applied. Try again in a moment.');
     let finish!: (failed: number) => void;
     offFlush = registerDataFlush(() => new Promise((resolve) => { finish = resolve; }));
     key('Space', ' ');
@@ -200,7 +200,7 @@ describe('pass 3 bounded queue regressions', () => {
     await vi.advanceTimersByTimeAsync(300); resolve(json({}));
     await vi.advanceTimersByTimeAsync(600);
     expect(posts('/take')).toHaveLength(1);
-    expect(ui.toasts.filter((t) => t.text === "TAKE not sent: the cue didn't answer in time")).toHaveLength(1);
+    expect(ui.toasts.filter((t) => t.text === "TAKE not sent: noPlayout wasn't ready in time. Press TAKE again.")).toHaveLength(1);
   });
   it('D2 a lone expired TAKE shows the provisional wording exactly once', async () => {
     let resolve!: (r: Response) => void; const normal = responder;
@@ -208,7 +208,7 @@ describe('pass 3 bounded queue regressions', () => {
     await start(); enter12(); key('Space', ' ');
     await vi.advanceTimersByTimeAsync(600); resolve(json({})); await vi.advanceTimersByTimeAsync(100);
     expect(posts('/take')).toHaveLength(0);
-    expect(ui.toasts.map((t) => t.text)).toEqual(["TAKE not sent: the cue didn't answer in time"]);
+    expect(ui.toasts.map((t) => t.text)).toEqual(["TAKE not sent: noPlayout wasn't ready in time. Press TAKE again."]);
   });
   it.each([false, true])('D3/D4 CLEAR ALL drops every unsent queued entry within 50 ms (stacked=%s)', async (stacked) => {
     const normal = responder;
@@ -259,7 +259,7 @@ describe('pass 3 bounded queue regressions', () => {
     key('Space', ' ');
     await vi.advanceTimersByTimeAsync(1000);
     expect(posts('/take')).toHaveLength(0);
-    expect(ui.toasts.map((t) => t.text)).toEqual(["TAKE not sent: the cue didn't answer in time"]);
+    expect(ui.toasts.map((t) => t.text)).toEqual(["TAKE not sent: noPlayout wasn't ready in time. Press TAKE again."]);
   });
 });
 

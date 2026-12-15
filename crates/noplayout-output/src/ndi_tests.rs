@@ -881,6 +881,7 @@ fn fault_inject_block_applies_to_the_ndi_key_lane() {
             .iter()
             .map(|e| (e.plane, e.lane.clone()))
             .collect(),
+        p.block_k.clone(),
     );
     *p.control.activate.lock().unwrap() = Some((ring.clone(), 3, DriveMode::A));
     let stats = || p.stats.snapshot(&p.counters);

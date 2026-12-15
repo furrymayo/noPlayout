@@ -1,5 +1,7 @@
 # Playout fix-round wording inventory (2026-12-07)
 
+**Decided** in Usopp's m4-wording §5.1 and §5.5. The final strings live in `web/ui/wording/*.ts`, and this file records what was put forward for review. TAKE_NOT_SENT is now "TAKE not sent: noPlayout wasn't ready in time. Press TAKE again."; the other three were accepted as written.
+
 For Usopp's wording review:
 
 - `errors.TAKE_NOT_SENT`: `TAKE not sent: the cue didn't answer in time` when an unsent

@@ -564,7 +564,8 @@ async fn held_and_stopped_channels_refuse_and_a_missing_renderer_still_journals(
         (e.kind, e.message.as_str()),
         (
             ErrorKind::Held,
-            "Channel 1 is being changed. Try again in a moment."
+            // m4-wording §5.2 / W1: no name in Health for this channel → the "Channel 1" fallback.
+            "Settings for Channel 1 are being applied. Try again in a moment."
         )
     );
     assert_eq!(rig.last_seq("1").await, seq);
