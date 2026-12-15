@@ -133,37 +133,35 @@ pub fn select(root: &Path) -> Result<Value, String> {
         };
         writeln!(trace, "{record}").map_err(|e| e.to_string())?;
         trace.flush().map_err(|e| e.to_string())?;
-        if let Ok(p) = decoded {
-            if u64::from(p.fixture) == number(&plan, "fixture")?
-                && u64::from(p.revision) == number(&plan, "revision")?
-                && u64::from(p.segment) == number(&plan, "segment")?
-            {
-                let target = targets[current].as_u64().unwrap();
-                let distance = u128::from(p.time_us.abs_diff(target)) * u128::from(num);
-                if p.time_us <= duration && distance <= 1_000_000 * u128::from(den) {
-                    let name = format!("target-{current:02}");
-                    let meta = save_pair(root, base, &row, &name)?;
-                    selected
-                        .push(json!({"directory":name,"targetUs":target,"decoded":p,"pair":meta}));
-                    fs::write(
-                        root.join("selection.json"),
-                        serde_json::to_vec_pretty(&selected).unwrap(),
-                    )
-                    .map_err(|e| e.to_string())?;
-                    current += 1;
-                    if current == targets.len() {
-                        return Ok(json!({"selected":selected,"verdict":"SELECTED_NOT_JUDGED"}));
-                    }
-                } else if p.time_us > target && distance > 1_000_000 * u128::from(den) {
-                    save_pair(root, base, &row, "missed-target")?;
-                    let stop = json!({"verdict":"STOP","reason":"first natural frame passed fixed target window without an eligible sample","targetUs":target,"firstTooLate":p,"k":k});
-                    fs::write(
-                        root.join("selection-stop.json"),
-                        serde_json::to_vec_pretty(&stop).unwrap(),
-                    )
-                    .map_err(|e| e.to_string())?;
-                    return Err(stop.to_string());
+        if let Ok(p) = decoded
+            && u64::from(p.fixture) == number(&plan, "fixture")?
+            && u64::from(p.revision) == number(&plan, "revision")?
+            && u64::from(p.segment) == number(&plan, "segment")?
+        {
+            let target = targets[current].as_u64().unwrap();
+            let distance = u128::from(p.time_us.abs_diff(target)) * u128::from(num);
+            if p.time_us <= duration && distance <= 1_000_000 * u128::from(den) {
+                let name = format!("target-{current:02}");
+                let meta = save_pair(root, base, &row, &name)?;
+                selected.push(json!({"directory":name,"targetUs":target,"decoded":p,"pair":meta}));
+                fs::write(
+                    root.join("selection.json"),
+                    serde_json::to_vec_pretty(&selected).unwrap(),
+                )
+                .map_err(|e| e.to_string())?;
+                current += 1;
+                if current == targets.len() {
+                    return Ok(json!({"selected":selected,"verdict":"SELECTED_NOT_JUDGED"}));
                 }
+            } else if p.time_us > target && distance > 1_000_000 * u128::from(den) {
+                save_pair(root, base, &row, "missed-target")?;
+                let stop = json!({"verdict":"STOP","reason":"first natural frame passed fixed target window without an eligible sample","targetUs":target,"firstTooLate":p,"k":k});
+                fs::write(
+                    root.join("selection-stop.json"),
+                    serde_json::to_vec_pretty(&stop).unwrap(),
+                )
+                .map_err(|e| e.to_string())?;
+                return Err(stop.to_string());
             }
         }
         // Unselected rolling scratch is not a judged sample. Keep its ordered
