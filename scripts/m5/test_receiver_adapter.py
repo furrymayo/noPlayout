@@ -13,6 +13,13 @@ class CaptureReceiptTests(unittest.TestCase):
             with self.subTest(value=value),self.assertRaisesRegex(ValueError,'capture.*action'):
                 m.capture_action(dict(receipt,m5IdentityAction=value),png)
         with self.assertRaisesRegex(ValueError,'capture.*action'):m.capture_action(dict(hash=receipt['hash'],commandSeq=37),png)
+    def test_declared_millisecond_target_serializes_as_integer_microseconds(self):
+        m=self.adapter()
+        self.assertEqual(m.target_us(1000.0),1000000)
+        self.assertEqual(type(m.target_us(1000.0)),int)
+        self.assertEqual(m.target_us(.0005),1)
+        for value in (-1,True,float('nan'),float('inf')):
+            with self.subTest(value=value),self.assertRaises(ValueError):m.target_us(value)
     def test_capture_artifact_hash_must_match_the_same_receipt(self):
         m=self.adapter()
         with self.assertRaisesRegex(ValueError,'capture.*hash'):m.capture_action(dict(m5IdentityAction=3,hash='0'*64),b'\x89PNG\r\n\x1a\nwrong')

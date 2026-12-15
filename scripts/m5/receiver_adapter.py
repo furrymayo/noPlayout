@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import hashlib
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -25,6 +26,11 @@ def capture_action(receipt,png):
     if type(value) is not int or not 0<=value<=0xffffffff:raise ValueError('capture action missing/invalid; no status/program/counter substitution')
     if not png.startswith(b'\x89PNG\r\n\x1a\n') or hashlib.sha256(png).hexdigest()!=receipt.get('hash'):raise ValueError('capture artifact hash mismatch')
     return value
+
+def target_us(milliseconds):
+    if type(milliseconds) not in (int,float) or not math.isfinite(milliseconds) or not 0<=milliseconds<=9007199254740:
+        raise ValueError('declared capture target is not a bounded finite millisecond value')
+    return math.floor(milliseconds*1000+.5)
 
 def write(path,value):path.write_text(json.dumps(value,indent=2)+'\n')
 
@@ -154,7 +160,7 @@ def preflight(authored,seed,hook,out,fixtures):
             expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][segment],timeUs=observed['timeUs'])
             if observed!=expected:raise ValueError('captured program identity differs from real registry/action receipt')
             action=editor_capture(client,case,manifest,segment,observed['timeUs'])
-            write(case/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=doc['segments'][0]['durationMs']*1000,rateNum=doc['raster']['frameRate']['numerator'],rateDen=doc['raster']['frameRate']['denominator']))
+            write(case/'sample.json',dict(expected=expected,expectedEditorAction=action,targetUs=target_us(doc['segments'][0]['durationMs']),rateNum=doc['raster']['frameRate']['numerator'],rateDen=doc['raster']['frameRate']['denominator']))
         value=bridge(case,'pair');results.append(dict(fixture=fixture,**value));write(out/'preflight.json',results)
         if value['verdict']!='PASS':raise ValueError('actual lossless judge failed; STOP product/source diagnosis, no threshold or pixel edit')
     return results
