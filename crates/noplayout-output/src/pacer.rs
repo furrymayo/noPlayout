@@ -585,33 +585,36 @@ fn run(
             pick = history.get(delay).or(history.back()).cloned();
             if let Some((m, conv)) = pick.clone() {
                 let spliced: Option<Rows> = match f.kind {
-                    Kind::KeyPrev => history.get(delay + 1).map(|(_, prev)| {
-                        splice(&conv, prev, |cur, other| Converted {
+                    Kind::KeyPrev => match key_prev_source(&history, delay, &m) {
+                        Some(prev) => Some(splice(&conv, prev, |cur, other| Converted {
                             fill: cur.fill.clone(),
                             key: other.key.clone(),
-                        })
-                    }),
-                    Kind::Tear => {
-                        delay
-                            .checked_sub(1)
-                            .and_then(|d| history.get(d))
-                            .map(|(_, next)| {
-                                splice(&conv, next, |cur, other| {
-                                    let half = cur.fill.len() / 2;
-                                    let mut fill = cur.fill.clone();
-                                    fill[half..].copy_from_slice(&other.fill[half..]);
-                                    let key = cur.key.as_ref().map(|k| {
-                                        let khalf = k.len() / 2;
-                                        let mut key = k.clone();
-                                        if let Some(ok) = &other.key {
-                                            key[khalf..].copy_from_slice(&ok[khalf..]);
-                                        }
-                                        key
-                                    });
-                                    Converted { fill, key }
-                                })
-                            })
-                    }
+                        })),
+                        None => {
+                            whole_line(not_applied_line(f.kind, k, &m, "older"));
+                            None
+                        }
+                    },
+                    Kind::Tear => match tear_source(&history, delay, &m) {
+                        Some(next) => Some(splice(&conv, next, |cur, other| {
+                            let half = cur.fill.len() / 2;
+                            let mut fill = cur.fill.clone();
+                            fill[half..].copy_from_slice(&other.fill[half..]);
+                            let key = cur.key.as_ref().map(|k| {
+                                let khalf = k.len() / 2;
+                                let mut key = k.clone();
+                                if let Some(ok) = &other.key {
+                                    key[khalf..].copy_from_slice(&ok[khalf..]);
+                                }
+                                key
+                            });
+                            Converted { fill, key }
+                        })),
+                        None => {
+                            whole_line(not_applied_line(f.kind, k, &m, "newer"));
+                            None
+                        }
+                    },
                     _ => None,
                 };
                 if let Some(c) = spliced {
@@ -671,6 +674,52 @@ fn splice(cur: &Rows, other: &Rows, f: impl Fn(&Converted, &Converted) -> Conver
                 (*row, Arc::new(o))
             })
             .collect(),
+    )
+}
+
+/// Fault injections 4 and 5 need a *different* paint to splice in: on a held slot the delay
+/// line carries the same paint twice (the hold re-pushes it), and a splice of a paint with
+/// itself outputs a clean frame (t_c2d058d4: the KeyPrev self-test's miss on a loaded CI host).
+fn same_paint(a: &PaintMeta, b: &PaintMeta) -> bool {
+    (a.inc, a.paint_seq) == (b.inc, b.paint_seq)
+}
+
+/// Injection 4's KEY source: the newest paint older than the one aired (`history[delay]`, `m`)
+/// that is a different paint, if the delay line still holds one.
+fn key_prev_source<'h>(
+    history: &'h VecDeque<(PaintMeta, Rows)>,
+    delay: usize,
+    m: &PaintMeta,
+) -> Option<&'h Rows> {
+    history
+        .iter()
+        .skip(delay + 1)
+        .find(|(o, _)| !same_paint(o, m))
+        .map(|(_, rows)| rows)
+}
+
+/// Injection 5's lower half: the oldest paint newer than the one aired (nearest the aired
+/// slot) that is a different paint, if any.
+fn tear_source<'h>(
+    history: &'h VecDeque<(PaintMeta, Rows)>,
+    delay: usize,
+    m: &PaintMeta,
+) -> Option<&'h Rows> {
+    history
+        .iter()
+        .take(delay)
+        .rev()
+        .find(|(o, _)| !same_paint(o, m))
+        .map(|(_, rows)| rows)
+}
+
+/// The loud line for an injection that found nothing to splice (instead of a silent clean
+/// frame). The kit's must-fail rows (`ndi_oracle`) look for `fault not applied`.
+fn not_applied_line(kind: Kind, k: u64, m: &PaintMeta, side: &str) -> String {
+    format!(
+        "noplayout-output: fault-inject: {kind:?} fault not applied at slot {k}: no distinct \
+         {side} paint in the delay line (aired paint inc {} seq {}); this slot went out clean",
+        m.inc, m.paint_seq
     )
 }
 
@@ -800,4 +849,103 @@ pub(crate) fn lane_pairs(p: &Pacer) -> Vec<(Plane, Arc<Lane>)> {
 #[cfg(test)]
 pub(crate) fn single_row(c: Converted) -> Rows {
     Arc::new(vec![(DUMP_ROW, Arc::new(c))])
+}
+
+/// Injections 4 and 5's source paints (t_c2d058d4).
+#[cfg(test)]
+mod inject_tests {
+    use super::*;
+
+    fn meta(inc: u64, seq: u64) -> PaintMeta {
+        PaintMeta {
+            inc,
+            paint_seq: seq,
+            painted_at_ns: 0,
+            width: 1,
+            height: 1,
+            stride: 4,
+        }
+    }
+
+    /// A delay line, newest first, of paints named by seq (a held slot repeats its seq).
+    fn line(seqs: &[u64]) -> VecDeque<(PaintMeta, Rows)> {
+        seqs.iter()
+            .map(|&s| {
+                (
+                    meta(1, s),
+                    single_row(Converted {
+                        fill: vec![s as u8; 4],
+                        key: Some(vec![s as u8]),
+                    }),
+                )
+            })
+            .collect()
+    }
+
+    fn seq(r: Option<&Rows>) -> Option<u8> {
+        r.map(|r| r[0].1.fill[0])
+    }
+
+    #[test]
+    fn key_prev_takes_the_newest_distinct_older_paint() {
+        // Aired: history[1].
+        assert_eq!(
+            seq(key_prev_source(&line(&[10, 9, 8, 7]), 1, &meta(1, 9))),
+            Some(8)
+        );
+        // The previous slot held paint 9: skip the copy.
+        assert_eq!(
+            seq(key_prev_source(&line(&[10, 9, 9, 9, 7]), 1, &meta(1, 9))),
+            Some(7)
+        );
+        // Nothing older is a different paint: not applied.
+        assert_eq!(
+            seq(key_prev_source(&line(&[10, 9, 9, 9]), 1, &meta(1, 9))),
+            None
+        );
+        assert_eq!(seq(key_prev_source(&line(&[10, 9]), 1, &meta(1, 9))), None);
+        // A deeper delay (after a repeat or backwards shift) looks past its own slot.
+        assert_eq!(
+            seq(key_prev_source(
+                &line(&[12, 11, 10, 10, 9]),
+                2,
+                &meta(1, 10)
+            )),
+            Some(9)
+        );
+    }
+
+    #[test]
+    fn tear_takes_the_nearest_distinct_newer_paint() {
+        assert_eq!(
+            seq(tear_source(&line(&[10, 9, 8]), 1, &meta(1, 9))),
+            Some(10)
+        );
+        // The newest slot held the aired paint: nothing newer differs, not applied.
+        assert_eq!(seq(tear_source(&line(&[9, 9, 8]), 1, &meta(1, 9))), None);
+        // Nearest the aired slot first, past a held copy.
+        assert_eq!(
+            seq(tear_source(&line(&[12, 11, 10, 10, 9]), 3, &meta(1, 10))),
+            Some(11)
+        );
+        assert_eq!(seq(tear_source(&line(&[9, 8]), 0, &meta(1, 9))), None);
+    }
+
+    /// The same sequence number from a new ring incarnation is a different paint.
+    #[test]
+    fn a_new_incarnation_is_a_different_paint() {
+        let mut h = line(&[10, 9, 9]);
+        h[2].0.inc = 2;
+        assert_eq!(seq(key_prev_source(&h, 1, &meta(1, 9))), Some(9));
+    }
+
+    #[test]
+    fn the_not_applied_line_is_loud() {
+        let l = not_applied_line(Kind::KeyPrev, 57, &meta(3, 172), "older");
+        assert!(l.contains("fault not applied"), "{l}");
+        assert!(
+            l.contains("KeyPrev") && l.contains("slot 57") && l.contains("seq 172"),
+            "{l}"
+        );
+    }
 }
