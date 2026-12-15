@@ -30,6 +30,10 @@ class Control:
 def positive_entry(receipt):
     if not isinstance(receipt,dict) or receipt.get('entryMode')!='natural':
         raise ValueError('judge positive requires an actual natural entry receipt; explicitCut/missing refused')
+    request=receipt.get('request',{});command=request.get('command',{});response=receipt.get('response',{})
+    dispatch=response.get('dispatched',{});result=response.get('result',{});seq=dispatch.get('seq')
+    if request.get('op')!='command' or command.get('cmd') not in ('play','stop') or command.get('skipAnimation') is not False or result.get('statusCode')!=200 or type(seq) is not int or not 0<=seq<=0xffffffff or result.get('seq')!=seq:
+        raise ValueError('natural entry receipt must contain the real successful non-cut request/dispatch/result; refusal is not a positive')
     return 'natural'
 
 def sample_eligible(patch,fixture,revision,segment,target,duration,rate_num,rate_den):
@@ -109,6 +113,7 @@ def bridge(case,mode,executable=None):
     return value
 
 def paired_dump(out):
+    """Legacy r12 diagnostic only. Natural positives use ordered natural_samples."""
     gate=out/'capture-start';gate.touch()
     try:
         deadline=time.monotonic()+10
@@ -196,14 +201,15 @@ def natural_samples(case,ctl,executable,plan):
         gate.touch()
         with ThreadPoolExecutor(max_workers=1) as pool:
             pending=pool.submit(ctl.request,request)
-            try:tail,_=process.communicate(timeout=90)
+            try:
+                tail,_=process.communicate(timeout=90)
+                (case/'selection-judge.log').write_text(prefix+tail)
             finally:gate.unlink(missing_ok=True)
             played=pending.result()
         sender=dict(entryMode='natural',request=request,response=played)
         write(case/'sender-receipt.json',sender)
         positive_entry(sender)
         if played['result']['statusCode']!=200:raise ValueError('real natural action refused; no inferred sender receipt')
-        (case/'selection-judge.log').write_text(prefix+tail)
         if process.returncode:raise ValueError('first natural sampling failed; no re-sample; original trace/frames retained')
         return played,json.loads((case/'selection.json').read_text())
     finally:
@@ -219,6 +225,8 @@ def preflight(authored,seed,hook,out,fixtures):
         case=out/fixture;case.mkdir();receipt=json.loads((authored/fixture/'receipt.json').read_text());manifest=receipt['manifest']
         entry=next(r for r in binding['documents'] if r['documentId']==receipt['documentId'])
         with zipfile.ZipFile(authored/fixture/'export.zip') as archive:doc=json.loads(archive.read('noplayout.designed.json'))
+        # TODO(M5-K): remaining segment/data/action matrix and four-plane lanes
+        # before qualification; see STATUS.md. Natural F4 is the binding preflight.
         segment=doc['segments'][0];rate=doc['raster']['frameRate']
         targets=[0,10000000,65000000] if fixture=='F4' else [target_us(segment['durationMs'])]
         plan=dict(fixture=entry['fixture'],revision=receipt['revision'],segment=entry['segments'][segment['id']],durationUs=target_us(segment['durationMs']),targets=targets,rateNum=rate['numerator'],rateDen=rate['denominator'])

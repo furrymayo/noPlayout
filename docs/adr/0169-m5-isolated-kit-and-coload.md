@@ -298,6 +298,14 @@ unqualified until the natural matrix, independent reference/receiver and negativ
 ordinary controls really execute. A serial workspace timeout is reported to E,
 does not stop adapter development, but withholds push. No KIT READY is inferred.
 
+The first real r13 natural F4 play receives status504 (5000 ms graphic-method
+timeout). Designed runtime.ts:70-78,124-125 finishes after the natural 65000 ms
+segment; host/runtime.ts:245-257 bounds every invoke at5000 ms. The request and
+actual dispatched/result seq2 are retained. This independently blocks a successful
+natural sender receipt. No pixel comparison or substitute/re-sample is claimed.
+K does not patch product completion semantics or the existing deadline; parent/R
+must disposition this new seam gap before the remaining matrix/four-plane proof.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,

@@ -7,10 +7,11 @@ class CaptureReceiptTests(unittest.TestCase):
     def adapter(self):return importlib.import_module('receiver_adapter')
     def test_positive_receiver_refuses_missing_or_explicit_cut_entry_receipts(self):
         m=self.adapter()
-        for receipt in (None,{},dict(entryMode='explicitCut'),dict(entryMode=None)):
+        for receipt in (None,{},dict(entryMode='explicitCut'),dict(entryMode=None),dict(entryMode='natural'),dict(entryMode='natural',response={'result':{'statusCode':504}})):
             with self.subTest(receipt=receipt),self.assertRaisesRegex(ValueError,'natural'):
                 m.positive_entry(receipt)
-        self.assertEqual(m.positive_entry(dict(entryMode='natural')), 'natural')
+        good=dict(entryMode='natural',request=dict(op='command',command=dict(cmd='play',skipAnimation=False)),response=dict(dispatched=dict(seq=7),result=dict(seq=7,statusCode=200)))
+        self.assertEqual(m.positive_entry(good), 'natural')
     def test_fixed_first_frame_window_keeps_rational_boundary_and_segment(self):
         m=self.adapter();patch=dict(fixture=4,revision=1,segment=1,timeUs=9983317)
         self.assertTrue(m.sample_eligible(patch,4,1,1,10000000,65000000,60000,1001))

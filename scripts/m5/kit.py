@@ -16,6 +16,7 @@ RECEIVER_STOP=('R r11 editor identity interface is implemented and reviewed; '
                'report-fb3b76a.txt publication STOP lifted by r12; '
                'r13 requires receipt-bound natural first-frame qualification and the independent four-plane controls; '
                'K r12 preflight-03 explicitCut is a retained out-of-domain diagnostic, not a product defect or judge positive; '
+               'K r13 natural F4 real play returns 504 after 5000 ms: web/host/runtime.ts:245-257 bounds the 65000 ms completion from web/designed/runtime.ts:70-78,124-125; '
                'no tolerance or pixel changes and no inferred receiver PASS')
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]

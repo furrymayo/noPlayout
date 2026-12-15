@@ -15,15 +15,36 @@ fn positive_entry(receipt: &Value) -> Result<(), String> {
             "judge positive requires natural entry receipt; explicitCut/missing refused".into(),
         );
     }
+    let request = &receipt["request"];
+    let command = &request["command"];
+    let response = &receipt["response"];
+    let seq = response["dispatched"]["seq"].as_u64();
+    if request["op"] != "command"
+        || !matches!(command["cmd"].as_str(), Some("play" | "stop"))
+        || command["skipAnimation"] != false
+        || response["result"]["statusCode"] != 200
+        || seq.is_none_or(|v| u32::try_from(v).is_err())
+        || response["result"]["seq"].as_u64() != seq
+    {
+        return Err(
+            "natural entry requires successful real non-cut request/dispatch/result".into(),
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn positive_refuses_missing_and_explicit_cut_receipts() {
-    for receipt in [Value::Null, json!({}), json!({"entryMode":"explicitCut"})] {
+    for receipt in [
+        Value::Null,
+        json!({}),
+        json!({"entryMode":"explicitCut"}),
+        json!({"entryMode":"natural"}),
+        json!({"entryMode":"natural","response":{"result":{"statusCode":504}}}),
+    ] {
         assert!(positive_entry(&receipt).unwrap_err().contains("natural"));
     }
-    positive_entry(&json!({"entryMode":"natural"})).unwrap();
+    positive_entry(&json!({"entryMode":"natural","request":{"op":"command","command":{"cmd":"play","skipAnimation":false}},"response":{"dispatched":{"seq":7},"result":{"seq":7,"statusCode":200}}})).unwrap();
 }
 
 fn entry(root: &Path, name: &str) -> Result<Vec<u8>, String> {
@@ -151,6 +172,11 @@ fn run(root: &Path, mode: &str) -> Result<Value, String> {
     let action = u32::try_from(number(&receipt, "m5IdentityAction")?).map_err(|e| e.to_string())?;
     let expected: Patch =
         serde_json::from_value(input["expected"].clone()).map_err(|e| e.to_string())?;
+    let sender: Value =
+        serde_json::from_slice(&entry(root, "sender-receipt.json")?).map_err(|e| e.to_string())?;
+    if u64::from(expected.action) != number(&sender["response"]["dispatched"], "seq")? {
+        return Err("expected program action differs from actual sender dispatch receipt".into());
+    }
     let (editor, ew, eh) = png(root)?;
     if (ew, eh) != (width, height) {
         return Err("editor/program raster mismatch".into());

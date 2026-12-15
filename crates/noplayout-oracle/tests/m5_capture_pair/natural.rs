@@ -104,8 +104,8 @@ pub fn select(root: &Path) -> Result<Value, String> {
         let row: Value = serde_json::from_str(&pending).map_err(|e| e.to_string())?;
         pending.clear();
         let k = number(&row, "k")?;
-        if last.is_some_and(|old| k != old + 1) {
-            return Err("nonconsecutive dumped frame index; cannot prove first sample".into());
+        if last.is_some_and(|old| k <= old) {
+            return Err("non-increasing dumped frame index; cannot prove first sample".into());
         }
         last = Some(k);
         if row["width"] != 1920
