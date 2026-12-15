@@ -739,20 +739,48 @@ async fn settings_media_section_is_additive_and_validated() {
     gated.shutdown().await;
 }
 
-/// Wire fixtures (`openapi_wire_fixtures_match_real_handlers`): a refused-by-name link gives
-/// deterministic states without a fetch.
+#[tokio::test(flavor = "multi_thread")]
+async fn media_wire_samples_include_field_uses_and_a_saved_copy() {
+    let samples = samples().await;
+    let (_, _, list) = samples
+        .iter()
+        .find(|(name, _, _)| *name == "mediaList")
+        .unwrap();
+    let entries = list["media"].as_array().unwrap();
+    assert_eq!(
+        entries[0]["fields"],
+        json!([{"item":entries[0]["items"][0], "key":"logo", "onAir":null}])
+    );
+    assert_eq!(entries[0]["pinLimit"], false);
+    let saved = entries
+        .iter()
+        .find(|entry| entry["copy"].is_object())
+        .expect("the wire fixture must exercise a saved copy, not only null copies");
+    assert_eq!(
+        saved["copy"]["src"],
+        format!("/media/{}.png", crate::media::sha256_hex(&png(16, 16)))
+    );
+}
+
+/// Wire fixtures (`openapi_wire_fixtures_match_real_handlers`): keep the refused logo first,
+/// and exercise a real fetched/stored copy as well. The generator normalizes its port/time.
 pub(super) async fn samples() -> Vec<(&'static str, &'static str, Value)> {
-    let rig = Rig::start(RigOptions {
-        graphics: Some(media_graphics()),
-        ..RigOptions::default()
-    })
-    .await;
-    let h = HttpRig::serve_rig(rig).await;
+    let (h, server, saved_url) = media_http_rig("saved.test", AddressClass::Public).await;
     let url = "http://localhost/logo.png";
     let added = h
         .post("/api/v1/rundown/edits", Some(add_item_body(url)))
         .await;
     assert_eq!(added.status, 200, "{added:?}");
+    let saved = h
+        .post("/api/v1/rundown/edits", Some(add_item_body(&saved_url)))
+        .await;
+    assert_eq!(saved.status, 200, "{saved:?}");
+    let copy = wait_state(&h, &saved_url, "saved").await;
+    let response = h.get(copy["copy"]["src"].as_str().unwrap()).await;
+    assert_eq!(response.status, 200);
+    // The HTTP rig decodes all bodies as lossy UTF-8, including this real PNG.
+    assert_eq!(response.raw, String::from_utf8_lossy(&png(16, 16)));
+    assert_eq!(server.total_hits(), 1);
     let mut samples = vec![];
     for (name, ty, method, path, body, status) in [
         (

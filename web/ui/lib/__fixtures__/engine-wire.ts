@@ -1897,6 +1897,36 @@ export const mediaList = {
       "previous": null,
       "state": "refused",
       "url": "http://localhost/logo.png"
+    },
+    {
+      "approvalHost": null,
+      "blanked": false,
+      "category": null,
+      "changedAtOpen": false,
+      "checkedAt": 0,
+      "copy": {
+        "bytes": 45,
+        "fetchedAt": 0,
+        "height": 16,
+        "mediaType": "png",
+        "src": "/media/fbd6815d474a3226d1c1e7f3810c45cb331ca414203229033dd11e85fd8ed99a.png",
+        "width": 16
+      },
+      "fields": [
+        {
+          "item": "00000000-0000-7000-8000-000000000012",
+          "key": "logo",
+          "onAir": null
+        }
+      ],
+      "items": [
+        "00000000-0000-7000-8000-000000000012"
+      ],
+      "large": false,
+      "pinLimit": false,
+      "previous": null,
+      "state": "saved",
+      "url": "http://saved.test/logo.png"
     }
   ],
   "notSaved": 1
