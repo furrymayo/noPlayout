@@ -191,8 +191,30 @@ def collect_recovery(root,profile,head,call,collected):
 def recovery_environment(root):
     engine=root/'bin/recovery/noplayout-engine'
     if not engine.is_file() or engine.is_symlink():raise ValueError('dedicated recovery engine missing; ordinary engine is not a fallback')
+    from evidence import read
+    from registry import parse,validate
+    import hashlib
+    registry_name='work/prepared/identity-registry.json'
+    proof_name='work/prepared/identity-registry-receipt.json'
+    schema_name='schemas/m5-identity-registry-v1.schema.json'
+    try:
+        inventory=parse(read(root,'inventory.json'))
+        if type(inventory) is not dict:raise ValueError('invalid inventory')
+        content={}
+        for name in (registry_name,proof_name,schema_name):
+            content[name]=read(root,name)
+            if inventory.get(name)!=hashlib.sha256(content[name]).hexdigest():raise ValueError('inventory hash mismatch')
+        proof=parse(content[proof_name]);head=read(root,'VERSION',128).decode().strip()
+        if len(head)!=40 or any(c not in '0123456789abcdef' for c in head):raise ValueError('invalid version')
+        if proof['format']!='m5-identity-registry-receipt/1' or proof['head']!=head:raise ValueError('receipt identity mismatch')
+        if proof['registrySha256']!=hashlib.sha256(content[registry_name]).hexdigest():raise ValueError('receipt registry hash mismatch')
+        if proof['schemaSha256']!=hashlib.sha256(content[schema_name]).hexdigest():raise ValueError('receipt schema hash mismatch')
+        validate(parse(content[registry_name]),parse(content[schema_name]))
+    except (OSError,ValueError,KeyError,TypeError,UnicodeError):
+        raise ValueError('recovery registry missing, stale, unsafe or hash-unverified; requalify the kit') from None
     return dict(NOPLAYOUT_BIN=str(engine.parent),NOPLAYOUT_OUTPUT=str(root/'bin/noplayout-output'),
-                NOPLAYOUT_RENDERER=str(root/'bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer'))
+                NOPLAYOUT_RENDERER=str(root/'bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer'),
+                NOPLAYOUT_M5_IDENTITY_REGISTRY=str(root/registry_name))
 
 def subprocess_stdio(mode,log) -> dict[str,Any]:
     # COLOAD has live readiness/leave prompts; hiding stdout in a file would
