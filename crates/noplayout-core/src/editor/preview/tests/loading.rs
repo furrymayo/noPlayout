@@ -58,6 +58,7 @@ async fn failed_preview_closes_its_frame_watchers_without_waiting_for_the_client
     let fx = Fx::new();
     let handle = fx.handle(meter(&Arc::new(AtomicU64::new(100)), 1000), priority(true));
     let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    let _client = live_client(&handle, &lease);
     let frames = handle.frames(&lease).unwrap();
     wait_for(&handle, &lease, |s| {
         matches!(s, PreviewStatus::Failed { .. })
@@ -167,6 +168,7 @@ async fn load_checks_identity_before_install_and_never_runs_on_hello_or_page_loa
         *document_id = draft.document().id.clone();
     }
     let lease = lease_id(&handle.start_preview(start).await.unwrap());
+    let _client = live_client(&handle, &lease);
     let identity = crate::designed::api::PreviewIdentity {
         lease_id: lease.clone(),
         document_revision: 3,
