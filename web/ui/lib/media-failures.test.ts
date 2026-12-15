@@ -35,7 +35,7 @@ for (const action of actions) {
     await run(action);
     expect(failureToast(action)).toEqual([expect.objectContaining({ text: ['checkAll', 'allow'].includes(action) ? title : `Away logo: ${title}`, tone: 'error' })]);
   });
-  it.each(['unreachable', 'stopped', '500', '503', '503-invalid', '403'])(`${action}: %s uses its action-specific fallback`, async mode => {
+  it.each(['unreachable', 'stopped', '500', '503', '503-invalid', ...(action === 'allow' ? [] : ['403'])])(`${action}: %s uses its action-specific fallback`, async mode => {
     configureApi({ origin: () => mode === 'stopped' ? null : 'http://engine.test', fetch: vi.fn(async () => {
       if (mode === 'unreachable') throw new TypeError('offline');
       return Response.json({ title: 'Not a refusal title', ...(mode === '503-invalid' ? { kind: 'invalid' } : {}) }, { status: Number(mode.split('-')[0]) });
@@ -53,3 +53,12 @@ for (const action of actions) {
     expect(failureToast(action)).toEqual([]);
   });
 }
+it.each([
+  'Images from device.test:8080 can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.',
+  'Images from devices on your local network can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.',
+])('Allow + 403 shows the engine D64-35/36 title with warn tone, not the fallback: %s', async title => {
+  configureApi({ fetch: vi.fn(async () => Response.json({ title }, { status: 403 })) });
+  await run('allow');
+  expect(failureToast('allow')).toEqual([expect.objectContaining({ text: title, tone: 'warn' })]);
+  expect(ui.toasts.at(-1)?.text).not.toBe(fallback('allow'));
+});

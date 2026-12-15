@@ -203,15 +203,17 @@ it('Use previous/newer posts the shown URL and uses D64-48 with the on-air adden
   button('Use newer image')!.click(); await settle();
   expect(ui.toasts.at(-1)?.text).toBe('Away logo: using the newer image from 13 Dec 09:10. The next TAKE shows it.');
 });
-it('approval failures use D64-34 unless §9.1 identifies a refusal', async () => {
+it.each([
+  'Images from device.test:8080 can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.',
+  'Images from devices on your local network can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.',
+])('approval 403 preserves the D64-35/36 title and warn tone: %s', async title => {
   for (const status of [403, 503]) {
     resetUi();
-    const title = 'Images from device.test:8080 can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.';
     configureApi({ fetch: vi.fn(async () => Response.json({ title }, { status })) });
     start({ category: 'lanNotApproved', approvalHost: 'device.test:8080' });
     mounted.push(mount(Dialogs, { target: document.body })); flushSync();
     button('Allow…')!.click(); await settle(); button('Allow device.test:8080')!.click(); await settle();
-    expect(ui.toasts.at(-1)?.text).toBe("Couldn't allow device.test:8080. Try again.");
+    expect(ui.toasts.at(-1)).toMatchObject({ text: status === 403 ? title : "Couldn't allow device.test:8080. Try again.", tone: status === 403 ? 'warn' : 'error' });
     await unmount(mounted.pop()!); await unmount(mounted.pop()!);
   }
 });

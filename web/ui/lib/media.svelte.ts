@@ -134,5 +134,8 @@ export async function allowWebImage(entry: MediaEntry, field: string): Promise<v
   try {
     await call('mediaLanApprove', { body: { host: raw } });
     if (target === currentTarget()) { toast(W.ALLOWED(host, field)); store.mediaRevision += 1; requestRead(); }
-  } catch (error) { routeFailure(error, W.ALLOW_FAILED(host)); }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) toast(error.title, { tone: 'warn' });
+    else routeFailure(error, W.ALLOW_FAILED(host));
+  }
 }
