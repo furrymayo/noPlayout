@@ -32,13 +32,14 @@ and changed values of each F5 field kind. Every reference records the exact data
 actually applied. These are clean lossless editor references, not a physical
 receiver verdict. The candidate copies only curated exports/references/receipts.
 
-Receiver preparation is STOP: R's test-hook program identity seam is present, but
-R r10 stopped before the private-editor painter and own-action API receipt existed.
-The judge still requires an editor patch. Its planned expected_editor_action
-argument and the dual-plane ordinary-refusal invocation are not implemented.
-R's k-interface.md/report-e6488dd.txt require a decision on CR1 Seek/Resume action
-identity before an adapter can be built. No post-capture stamping or guessed
-receipt field may replace it. The ordinary timing-pattern send-ref is not F1–F7.
+Receiver preparation remains STOP, but the old missing-interface diagnosis is
+superseded: R r11 implements the private-editor identity painter, same-capture
+m5IdentityAction receipt and separate expected_editor_action judge input. Option A
+retains the last successfully applied private Host Action.seq; Seek/Resume/Pause
+only change time. R's k-interface.md is the binding interface, never a guessed key.
+report-fb3b76a.txt explicitly declares a publication STOP pending required review.
+K r11's STOP-report fallback therefore refreshes evidence without building the
+adapter. This is a review/qualification hold, not a claim the interface is absent.
 The overall ready guard deliberately remains false; only the
 previously approved NATIVE candidate launcher may run before this is resolved.
 
@@ -104,11 +105,11 @@ Live oracle wiring is STOP(R/K), not Caleb's task: the future independent
 producer must write this run's receiver/<phase>.json envelope with runId, phase,
 writtenUnixMs and all sources, each with source/rateNum/rateDen/report.pass.
 Missing, mismatched or stale files fail; connectivity is never substituted.
-Only fake report files have exercised this consumer. R's program identity seam has
-landed, but the judge requires a decoded editor patch and R's injection is explicitly
-program-only. The private editor branch has no identity painter/binding. No capture
-is stamped afterward and no judge assertion is changed to hide that gap. The adapter
-is stopped until R identifies/supplies that source; ready=false and all guards remain.
+Only fake receiver-report files have exercised this consumer. R r11 supplies both
+identity planes and the capture-bound action receipt, but its report is publication
+STOP pending required review. Under K r11's explicit fallback the adapter is not
+built or exercised in this run. No source plane is invented or stamped, no old
+program-only proof is relabelled as K's four-plane result; ready=false remains.
 
 R9 supersedes the editor-only r8 rule: a logged enter Edit step may count an observed
 start informationally. Normal teardown is informational only on the first null-PID

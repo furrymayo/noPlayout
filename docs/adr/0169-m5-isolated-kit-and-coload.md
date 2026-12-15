@@ -237,6 +237,23 @@ receipt, expected_editor_action judge argument or ordinary dual-plane negative
 invocation was delivered. The adapter and positive/negative/ordinary receiver
 controls remain STOP; no command counter, receipt field or pixel plane is invented.
 
+### Proposed r11 amendment: implemented interface, publication STOP fallback
+
+The preceding r9/r10 missing-interface diagnosis is superseded by R r11 fb3b76a.
+Option A retains the last successfully applied private Host Action.seq; private
+Seek/Resume/Pause commands change evaluation time without advancing that action.
+The instrumented same-capture receipt now exposes m5IdentityAction and the offline
+judge requires expectedEditorAction separately from the real program action.
+No counter or later status read substitutes for the receipt of the judged PNG.
+
+R's k-interface.md and report-fb3b76a.txt report all local gates green but an explicit
+publication STOP pending required review. K r11 instructs no adapter construction
+when R's report is STOP. This round therefore refreshes the candidate/software
+receipts and recovery startup controls without building the adapter. The software
+rows remain STOP for that review/qualification hold, not absent editor support.
+No receiver PASS or ordinary dual-plane identity-refused run is inferred from R's
+native result or source inventory. Those K controls still require a fresh execution.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,

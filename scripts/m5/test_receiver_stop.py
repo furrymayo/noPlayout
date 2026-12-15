@@ -1,4 +1,4 @@
-"""Known R9 seam incompatibility is STOP, never a receiver PASS inferred from inventory."""
+"""R r11 publication STOP is not a missing implementation or a receiver PASS."""
 import tempfile
 from pathlib import Path
 import unittest
@@ -6,13 +6,17 @@ from typing import Any
 import kit
 
 class ReceiverStopTests(unittest.TestCase):
-    def test_private_editor_identity_gap_blocks_software_not_physical_ownership(self):
+    def test_editor_publication_stop_does_not_relabel_implemented_interface_or_physical_ownership(self):
         with tempfile.TemporaryDirectory() as tmp:
             result:Any=kit.dry_run(kit.ROOT,Path(tmp)/'no-candidate',lambda _:dict(verdict='PASS'))
         for name in ('receiverPreparation','coLoadReceiver'):
             self.assertEqual(result['readiness'][name]['status'],'STOP')
             self.assertIn('editor',result['readiness'][name]['reason'])
-            self.assertIn('m5.rs:195',result['readiness'][name]['reason'])
+            self.assertIn('R r11',result['readiness'][name]['reason'])
+            self.assertIn('report-fb3b76a.txt',result['readiness'][name]['reason'])
+            self.assertIn('publication STOP',result['readiness'][name]['reason'])
+            self.assertIn('implemented',result['readiness'][name]['reason'])
+            self.assertNotIn('unavailable',result['readiness'][name]['reason'])
         self.assertEqual(result['readiness']['ndiF1F7']['status'],'PENDING')
         self.assertEqual(result['readiness']['ndiF1F7']['owner'],'Caleb')
         self.assertIn(result['verdict'],('STOP','FAIL'))

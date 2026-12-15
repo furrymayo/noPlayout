@@ -12,11 +12,11 @@ import tarfile
 from typing import Any
 
 ROOT=Path(__file__).resolve().parents[2]
-RECEIVER_STOP=('editor identity plane unavailable: crates/noplayout-oracle/src/m5.rs:195 requires decode_patch(editor), '
-               'but crates/noplayout-core/src/m5_identity/runtime.rs:76 injects program-only and '
-               'web/designed/runtime.ts:43-49 has no private-editor identity painter; no post-capture stamping permitted; '
-               'R r10 k-interface.md and report-e6488dd.txt STOP: CR1 Seek/Resume action identity domain unresolved, '
-               'no editor receipt field, expected_editor_action judge argument or dual-plane ordinary invocation delivered')
+RECEIVER_STOP=('R r11 editor identity interface is implemented and locally qualified, but '
+               'report-fb3b76a.txt declares publication STOP pending required Fable review; '
+               'K r11 explicit STOP-report fallback prohibits building the adapter in this run; '
+               'm5IdentityAction/expectedEditorAction must come from the actual capture receipt when work resumes; '
+               'no post-capture stamping or receiver PASS inferred from implementation')
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
@@ -127,7 +127,7 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         'receiverPreparation':row('STOP','R/K',RECEIVER_STOP),
         'identityRegistry':row('PENDING','K','fresh actual authoring receipts and R-schema-validated registry required'),
         'nativeAuthoringAndBehaviours':row('PENDING','Caleb','scripted native F1-F7, linked-F4 and seven behaviour cases; no Studio picker probe'),
-        'reviewAndStaging':row('STOP','franky','receiver identity seam blocks qualification; review candidate only, staging/archive explicitly out of scope; no KIT READY or merge claim'),
+        'reviewAndStaging':row('STOP','franky','R r11 publication STOP/review hold plus K adapter not qualified; staging/archive explicitly out of scope; no KIT READY or merge claim'),
     }
     try:
         head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
