@@ -71,5 +71,17 @@ fn unregistered_fixture_zero_is_decodable_but_never_an_expected_judge_identity()
         height: 33,
     };
     assert_eq!(m5::decode_patch(pixels).unwrap(), patch);
-    assert!(m5::judge(pixels, pixels, Some(pixels), patch, 0, 60000, 1001).is_err());
+    assert!(
+        m5::judge(
+            pixels,
+            pixels,
+            Some(pixels),
+            patch,
+            patch.action,
+            0,
+            60000,
+            1001
+        )
+        .is_err()
+    );
 }

@@ -1,6 +1,6 @@
 import type { RuntimeFactory } from './runtime-contract';
 import { EDITOR_HOOK, type EditorMount } from './editor-hook';
-export interface Binding { documentId: string; documentHash: string; fixture: number; revision: number | null; segments: Record<string, number> }
+export interface Binding { documentId: string; documentHash: string; fixture: number; revision: number | null; segments: Record<string, number>; editor?: boolean }
 export interface Patch { fixture: number; revision: number; action: number; segment: number; timeUs: bigint }
 const u32 = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff;
 /** ADR0167 packet. This module is a separate test-only asset, never imported by runtime.ts. */
@@ -28,11 +28,10 @@ export function wrap(factory: RuntimeFactory, binding: Binding): RuntimeFactory 
     const error = (reason: string) => { if (!errors.has(reason)) { errors.add(reason); console.error(`M5 identity: ${reason}`); } };
     if (mount) {
       const old = mount[EDITOR_HOOK];
-      mount[EDITOR_HOOK] = {
-        ...old, attachController: old?.attachController ?? (() => {}),
-        programSample(sample) {
+      const paint = (sample: {segmentId?: string; timeMs: number}) => {
           // No additional clock read, evaluation or rAF: this is the value just painted.
           context?.clearRect(0, 0, 512, 32);
+          if (binding.editor && sequence === undefined) return; // No successful Host Action yet.
           if (!u32(binding.revision) || !u32(sequence)) { error('revision/action outside u32 range'); return; }
           if (document.id !== binding.documentId || injection.documentHash !== binding.documentHash) { error('loaded document differs from bound export'); return; }
           const timeUs = Math.round(sample.timeMs * 1000);
@@ -57,8 +56,13 @@ export function wrap(factory: RuntimeFactory, binding: Binding): RuntimeFactory 
           // Read-only bounded native-test evidence; never the source of captured pixels.
           history.push({ ...patch, segmentId: sample.segmentId, timeUs: patch.timeUs.toString(), timeMs: sample.timeMs });
           if (history.length > 128) history.shift();
-          old?.programSample?.(sample);
+      };
+      mount[EDITOR_HOOK] = {
+        ...old, attachController(controller) {
+          old?.attachController(binding.editor ? { ...controller, hostActionIdentity(action: number | null) { sequence = action; } } : controller);
         },
+        programSample(sample) { if (!binding.editor) paint(sample); old?.programSample?.(sample); },
+        editorSample(sample) { if (binding.editor) paint(sample); old?.editorSample?.(sample); },
       };
     }
     const graphic = factory(document, injection); const result = { ...graphic };
@@ -67,6 +71,16 @@ export function wrap(factory: RuntimeFactory, binding: Binding): RuntimeFactory 
       (result as unknown as Record<string, unknown>)[method] = (input: unknown) => {
         const envelope = input as { id?: string; renderCharacteristics?: { v_noplayout_m5_identity?: { loadSeq: unknown; restoreSeq: unknown } }; v_noplayout_m5_identity_seq?: unknown } | undefined;
         const load = envelope?.renderCharacteristics?.v_noplayout_m5_identity;
+        if (binding.editor) {
+          const pending = method === 'customAction' && envelope?.id === '__m5_identity_samples'
+            ? Promise.resolve({statusCode: 200, result: structuredClone(history)}) : invoke.call(graphic, input);
+          return Promise.resolve(pending).then(value => {
+            const status = (value as {statusCode?: number} | undefined)?.statusCode;
+            // Only the session's authoritative EditorIdentity notification changes sequence.
+            if (method === 'dispose' && status !== undefined && status >= 200 && status < 300) canvas?.remove();
+            return value;
+          });
+        }
         if (method === 'load' && load) { sequence = load.loadSeq; restoreSequence = load.restoreSeq; }
         else if (envelope && Object.hasOwn(envelope, 'v_noplayout_m5_identity_seq')) sequence = envelope.v_noplayout_m5_identity_seq;
         else if (method === 'customAction' && envelope?.id === 'v_noplayout_restore') sequence = restoreSequence;

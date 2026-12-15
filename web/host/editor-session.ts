@@ -47,6 +47,12 @@ export class EditorPage {
     };
   }
   receive(message: EditorDown, roundTripMs?: number): Promise<void> {
+    if (message.type === 'EditorIdentity') {
+      if ((this.adapters.role ?? 'editor') === 'editor' && this.host.inspect(message.instanceId, message.generation)) {
+        this.controllers.get(key(message))?.hostActionIdentity?.(message.action);
+      }
+      return Promise.resolve(); // No clock, command counter, evaluation or frame request.
+    }
     if (message.type !== 'EditorCommand') return this.host.receive(message, roundTripMs);
     this.command(message.command);
     return Promise.resolve();

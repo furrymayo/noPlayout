@@ -20,7 +20,7 @@ pub fn startup() -> Result<(), String> {
 }
 
 pub fn host(asset: &str, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
-    if asset != "renderer.html" {
+    if asset != "renderer.html" && asset != "editor.html" {
         return Ok(bytes);
     }
     REGISTRY
@@ -74,5 +74,57 @@ pub fn module(
     // The on-disk export and embedded normal runtime remain byte-identical. Only this
     // cfg-only response appends the separate compiled helper and changes the factory binding.
     bytes.extend_from_slice(format!("\nif(globalThis.__NOPLAYOUT_M5_IDENTITY===true && document.documentElement.dataset.role==='program'){{\n{HELPER}\ncreateDesignedRuntime=noplayoutM5Identity.wrap(createDesignedRuntime,JSON.parse({binding_literal}));\n}}\n").as_bytes());
+    Ok(bytes)
+}
+
+/// The private inventory is immutable, but only a real matching saved export is registered.
+pub fn draft_module(
+    library: Option<&Library>,
+    manifest: &[u8],
+    mut bytes: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(manifest).map_err(|_| "private manifest JSON invalid")?;
+    let marker = &manifest[package::DESIGNED_MARKER];
+    if marker.is_null() {
+        return Ok(bytes);
+    }
+    let id = marker["documentId"]
+        .as_str()
+        .ok_or("private documentId absent")?;
+    let hash = marker["documentHash"]
+        .as_str()
+        .ok_or("private documentHash absent")?;
+    let revision = marker["documentRevision"]
+        .as_u64()
+        .ok_or("private documentRevision is not u64")?;
+    let mut saved = false;
+    if let Some(library) = library {
+        for graphic in library
+            .graphics()
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .filter(|g| g.manifest_id == id)
+        {
+            for version in graphic.versions {
+                let version = library
+                    .version(&version.hash)
+                    .map_err(|error| error.to_string())?;
+                if version.manifest[package::DESIGNED_MARKER] == *marker {
+                    saved = true;
+                }
+            }
+        }
+    }
+    let registered = REGISTRY
+        .get()
+        .ok_or("identity registry has not been initialized")?
+        .document(id)
+        .filter(|_| saved);
+    let binding = json!({"documentId":id,"documentHash":hash,"revision":u32::try_from(revision).ok(),"editor":true,
+        "fixture":registered.map_or(0, |entry| entry.fixture),
+        "segments":registered.map_or_else(|| json!({}), |entry| json!(entry.segments))});
+    let literal = serde_json::to_string(&binding.to_string()).expect("binding JSON string");
+    bytes.extend_from_slice(format!("\nif(globalThis.__NOPLAYOUT_M5_IDENTITY===true && document.documentElement.dataset.role==='editor'){{\n{HELPER}\ncreateDesignedRuntime=noplayoutM5Identity.wrap(createDesignedRuntime,JSON.parse({literal}));\n}}\n").as_bytes());
     Ok(bytes)
 }

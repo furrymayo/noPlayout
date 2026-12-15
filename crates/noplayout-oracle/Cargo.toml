@@ -17,5 +17,8 @@ serde_json.workspace = true
 noplayout-ndi.workspace = true
 noplayout-frames.workspace = true
 
+[dev-dependencies]
+png.workspace = true
+
 [lints]
 workspace = true

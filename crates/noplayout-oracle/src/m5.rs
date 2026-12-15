@@ -176,11 +176,13 @@ impl Judgement {
         self.absolute.passed && self.identity_matches && self.time_matches
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub fn judge(
     editor: Pixels<'_>,
     received: Pixels<'_>,
     plain_sender_received: Option<Pixels<'_>>,
     expected: Patch,
+    expected_editor_action: u32,
     target_us: u64,
     rate_num: u32,
     rate_den: u32,
@@ -198,7 +200,11 @@ pub fn judge(
         time_us: expected.time_us,
         ..decoded
     } == expected
-        && editor_patch == decoded;
+        && editor_patch
+            == Patch {
+                action: expected_editor_action,
+                ..decoded
+            };
     let distance_us = decoded.time_us.abs_diff(target_us);
     let differential = if let Some(reference) = plain_sender_received {
         if decode_patch(reference)? != decoded {

@@ -61,6 +61,7 @@ fn m5_absolute_and_differential_remain_separate() {
         pixels(&received),
         Some(pixels(&reference_sender)),
         patch(),
+        patch().action,
         500_000,
         60_000,
         1001,
@@ -98,6 +99,7 @@ fn m5_wrong_revision_action_fixture_and_frozen_time_fail() {
             pixels(&received),
             None,
             patch(),
+            patch().action,
             500_000,
             60_000,
             1001,
@@ -116,6 +118,7 @@ fn m5_named_target_bound_is_one_rational_frame_not_rounded_ms() {
             pixels(&reference),
             None,
             p,
+            p.action,
             483_317,
             60_000,
             1001
@@ -129,6 +132,7 @@ fn m5_named_target_bound_is_one_rational_frame_not_rounded_ms() {
             pixels(&reference),
             None,
             p,
+            p.action,
             483_316,
             60_000,
             1001
@@ -142,6 +146,7 @@ fn m5_named_target_bound_is_one_rational_frame_not_rounded_ms() {
             pixels(&reference),
             None,
             p,
+            p.action,
             500_000,
             0,
             1001

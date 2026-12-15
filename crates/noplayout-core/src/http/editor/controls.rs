@@ -13,8 +13,9 @@ macro_rules! control_route {
             let command: PreviewCommand = parse(bytes).await?;
             lease_of(&command, &lease)?;
             if !matches!(&command, $variant) { return Err(problem(EditorError::Invalid)); }
-            let status = preview(&state)?.command(command).await.map_err(preview_problem)?;
-            Ok(preview_status(status))
+            let preview = preview(&state)?;
+            let status = preview.command(command).await.map_err(preview_problem)?;
+            Ok(identity_status(status, &preview))
         }
     };
 }

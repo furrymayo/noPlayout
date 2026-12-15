@@ -13,6 +13,7 @@ from pathlib import Path
 import ipaddress
 import re
 import signal
+import shutil
 import socket
 import subprocess
 import time
@@ -62,11 +63,17 @@ def stop(child):
         os.killpg(child.pid,signal.SIGKILL);child.wait()
 
 @contextmanager
-def engine(binary, profile, registry, dump, gate):
+def engine(binary, profile, registry, dump, gate, editor_seed=None):
     quiet()
     port=settings(profile); env=environment(profile)
+    if editor_seed is not None:
+        # Actual saved authoring bytes, not Library-only import or copied credentials.
+        (profile/'editor').mkdir()
+        shutil.copytree(editor_seed,profile/'editor/designed')
     # Even the ordinary negative engine is offered this env; it cannot enable the patch.
     env['NOPLAYOUT_M5_IDENTITY_REGISTRY']=str(registry)
+    env['NOPLAYOUT_M5_TEST_HOOKS']='1' # Runtime offer cannot instrument an ordinary executable.
+    env['__NOPLAYOUT_M5_IDENTITY']='1'
     env.update(NOPLAYOUT_DUMP_PAINTS=str(dump), NOPLAYOUT_DUMP_CROP='0,0,512,32', NOPLAYOUT_DUMP_AFTER=str(gate))
     log_path=profile.parent/(profile.name+'.log')
     with log_path.open('xb') as log:
@@ -157,9 +164,71 @@ def author(client,doc,out):
         try:client.request('previewStop','POST',path+'/stop',dict(identity,kind='stop'))
         finally:stop_viewer(viewer)
 
-def capture(binary,profile,registry,out,archive,manifest,positive):
+def editor_captures(client, out, manifest, positive):
+    base='/api/v1/editor'; marker=manifest['v_noplayout_designed']
+    saved=client.request('editorDocument','GET',base+'/documents/'+marker['documentId'])
+    assert saved['revision']==marker['documentRevision']
+    doc=saved['document'];segment=doc['segments'][0]['id']
+    quiet()
+    opened=client.request('editorStart','POST',base+'/preview/leases',dict(sourceKind='designed',documentId=doc['id'],documentRevision=saved['revision'],requestId='editor-start',editSequence=1,raster=doc['raster']))
+    path=base+'/preview/leases/'+opened['leaseId']; identity=dict(leaseId=opened['leaseId'],documentRevision=saved['revision'],requestId='editor-load',editSequence=1)
+    viewer=start_viewer(client,opened['leaseId'],out)
+    captures=[]
+    try:
+        start=client.request('editorLoad','POST',path+'/load',dict(identity,kind='load',document=doc))
+        loaded=wait_loaded(client,path,identity)
+        expected=loaded.get('m5IdentityAction')
+        if positive:assert isinstance(expected,int) and 0<expected<=0xffffffff
+        else:assert 'm5IdentityAction' not in loaded and 'm5IdentityAction' not in start
+        initial_action=expected
+        draft=dict(identity,draftHash=loaded['draftHash'])
+        def command(kind, **extra):
+            response=client.request('editor-'+kind,'POST',path+'/'+kind,dict(draft,kind=kind,**extra))
+            if positive:assert response['m5IdentityAction']==expected
+            else:assert 'm5IdentityAction' not in response
+            return response
+        def capture(kind, name, **extra):
+            route='capture-current' if kind=='captureCurrent' else 'capture'
+            receipt=client.request(name,'POST',path+'/'+route,dict(draft,requestId=name,kind=kind,format='png',**extra))
+            if positive:assert receipt['m5IdentityAction']==expected
+            else:assert 'm5IdentityAction' not in receipt
+            png=client.request(name+'-download','GET',receipt['downloadUrl'])
+            assert png.startswith(b'\x89PNG\r\n\x1a\n') and hashlib.sha256(png).hexdigest()==receipt['hash']
+            target=out/(name+'.png');target.write_bytes(png)
+            captures.append(dict(name=name,png=str(target),receipt=receipt,expectedAction=expected))
+            return receipt
+        for time_ms in (125,250):
+            command('seek',segmentId=segment,timeMs=time_ms)
+            capture('captureCurrent','editor-seek-'+str(time_ms))
+        command('loop',enabled=True);command('play',segmentId=segment)
+        capture('capture','editor-named-playing',clean=True,segmentId=segment,timeMs=500)
+        # Named capture has completed its existing CR1 Seek+Resume rollback.
+        resumed=client.request('editorAfterCR1','GET',path)
+        assert resumed['state']=='running' and resumed['paused'] is False
+        after=capture('captureCurrent','editor-after-seek-resume')
+        assert after['timeMs']!=500
+        assert len({row['receipt']['timeMs'] for row in captures})>=3
+        # Same real saved revision/ID, different unsaved document bytes: fixture must be zero.
+        dirty=json.loads(json.dumps(doc));dirty['name']+=' unsaved'
+        dirty_identity=dict(identity,editSequence=2,requestId='dirty-load')
+        client.request('editorDirtyLoad','POST',path+'/load',dict(dirty_identity,kind='load',document=dirty))
+        dirty_loaded=wait_loaded(client,path,dirty_identity)
+        identity=dirty_identity
+        expected=dirty_loaded.get('m5IdentityAction')
+        if positive:assert isinstance(expected,int) and expected>initial_action
+        else:assert 'm5IdentityAction' not in dirty_loaded
+        draft=dict(dirty_identity,draftHash=dirty_loaded['draftHash'])
+        capture('capture','editor-dirty',clean=True,segmentId=segment,timeMs=250)
+        captures[-1]['fixture']=0
+        write(out/'editor-observations.json',dict(positive=positive,captures=captures,initialAction=initial_action,afterCR1=resumed))
+    finally:
+        try:client.request('editorStop','POST',path+'/stop',dict(identity,kind='stop'))
+        finally:stop_viewer(viewer)
+    return dict(directory=str(out),positive=positive)
+
+def capture(binary,profile,registry,out,archive,manifest,positive,editor=False,editor_seed=None):
     dump=out/'dump';gate=out/'capture-start'
-    with engine(binary,profile,registry,dump,gate) as (client,ctl,internal_origin):
+    with engine(binary,profile,registry,dump,gate,editor_seed) as (client,ctl,internal_origin):
         zip_path=out/'package.zip';zip_path.write_bytes(archive)
         imported=ctl('import',zip_path)
         loaded=ctl('load','10',imported['manifestUrl'])
@@ -167,6 +236,9 @@ def capture(binary,profile,registry,out,archive,manifest,positive):
         url=internal_origin+'/host/renderer.html?__NOPLAYOUT_M5_IDENTITY=1'
         with urllib.request.urlopen(url,timeout=10) as response:html=response.read()
         assert (b'globalThis.__NOPLAYOUT_M5_IDENTITY=true' in html)==positive
+        editor_url=internal_origin+'/host/editor.html?session=negative-control&__NOPLAYOUT_M5_IDENTITY=1&NOPLAYOUT_M5_TEST_HOOKS=1'
+        with urllib.request.urlopen(editor_url,timeout=10) as response:editor_html=response.read()
+        assert (b'globalThis.__NOPLAYOUT_M5_IDENTITY=true' in editor_html)==positive
         gate.touch()
         played=ctl('play','10','--goto','0')
         assert played['result']['statusCode']==200
@@ -183,10 +255,11 @@ def capture(binary,profile,registry,out,archive,manifest,positive):
             actions.append(observed['dispatched']['seq'])
             samples=observed['result']['payload']
         write(out/'observations.json',dict(manifest=manifest,samples=samples,actions=actions,positive=positive,index=str(indices[0].relative_to(out)),endK=rows[-1]['k']))
+        if editor:editor_captures(client,out,manifest,positive)
     return dict(directory=str(out),positive=positive)
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--editor',action='store_true');args=p.parse_args()
     out=args.output;out.mkdir(parents=True,exist_ok=False)
     hook=Path(os.environ['NOPLAYOUT_TEST_HOOK_ENGINE']);ordinary=Path(os.environ['NOPLAYOUT_ORDINARY_ENGINE'])
     startup_controls(hook,out)
@@ -206,7 +279,7 @@ def main():
     write(unregistered,dict(format='m5-identity-registry/1',documents=[]))
     for name,binary,positive,binding,fixture in [('test-hook',hook,True,registry,1),('unregistered',hook,True,unregistered,0),('ordinary',ordinary,False,registry,None)]:
         case=out/name;case.mkdir()
-        run=capture(binary,out/(name+'-profile'),binding,case,archive,manifest,positive)
+        run=capture(binary,out/(name+'-profile'),binding,case,archive,manifest,positive,args.editor,out/'author-profile/editor/designed' if args.editor else None)
         run['fixture']=fixture;runs.append(run)
     write(out/'native-inputs.json',dict(documentId=document_id,segments=segments,revision=manifest['v_noplayout_designed']['documentRevision'],runs=runs))
 

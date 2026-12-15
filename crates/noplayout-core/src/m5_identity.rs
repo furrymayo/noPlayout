@@ -1,4 +1,5 @@
 //! ADR 0184: strict registry parser; compiled only for unit tests or instrumented engines.
+pub mod applied;
 #[cfg(noplayout_m5_identity)]
 pub mod runtime;
 pub mod wire;
@@ -79,5 +80,7 @@ impl Registry {
         self.documents.iter().find(|entry| entry.document_id == id)
     }
 }
+#[cfg(test)]
+mod applied_tests;
 #[cfg(test)]
 mod tests;

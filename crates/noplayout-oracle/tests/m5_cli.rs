@@ -21,7 +21,7 @@ fn executable_combines_binding_lossless_with_differential_ndi_and_refuses_missin
         m5::paint_patch(&mut bytes, 640, 64, p).unwrap();
         fs::write(dir.join(format!("{name}.bgra")), bytes).unwrap();
     }
-    let sample = serde_json::json!({"width":640,"height":64,"rateNum":60000,"rateDen":1001,"targetUs":0,"expected":p,"encoding":"premultiplied-bgra8","editor":"editor.bgra","program":"program.bgra","ndi":"ndi.bgra","reference":"reference.bgra"});
+    let sample = serde_json::json!({"width":640,"height":64,"rateNum":60000,"rateDen":1001,"targetUs":0,"expected":p,"expectedEditorAction":p.action,"encoding":"premultiplied-bgra8","editor":"editor.bgra","program":"program.bgra","ndi":"ndi.bgra","reference":"reference.bgra"});
     fs::write(
         dir.join("sample.json"),
         serde_json::to_vec(&sample).unwrap(),

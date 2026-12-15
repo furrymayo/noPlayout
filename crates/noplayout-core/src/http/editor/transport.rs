@@ -78,7 +78,7 @@ pub(super) async fn load(
         )
         .await
         .map_err(super::preview_problem)?;
-    Ok(super::preview_status(status))
+    Ok(super::identity_status(status, &preview))
 }
 
 fn build_draft(

@@ -195,6 +195,8 @@ impl PreviewHandle {
                 }),
             presentation: clean && !original.hidden.is_empty(),
         };
+        #[cfg(noplayout_m5_identity)]
+        let mut m5_identity_action = None;
         let result = async {
             if let Some((segment, time)) = &target {
                 let context = Context::from(&original);
@@ -225,6 +227,12 @@ impl PreviewHandle {
             if let Some((segment, time)) = &target {
                 receipt.check_pose(segment, *time)?;
             }
+            #[cfg(noplayout_m5_identity)]
+            {
+                m5_identity_action = self
+                    .sessions
+                    .m5_identity_action(&original.identity.lease_id);
+            }
             Ok::<_, PreviewError>(receipt)
         }
         .await;
@@ -247,6 +255,8 @@ impl PreviewHandle {
             .map_err(|_| PreviewError::Unavailable)?;
         rx.await.map_err(|_| PreviewError::Unavailable)?;
         Ok(CaptureResult {
+            #[cfg(noplayout_m5_identity)]
+            m5_identity_action,
             source_kind: original.source_kind,
             hash: receipt.hash,
             clean,

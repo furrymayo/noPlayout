@@ -82,6 +82,18 @@ pub mod wire {
     pub enum EditorDown {
         Command(CommandEnvelope),
         Host(HostDown),
+        #[cfg(noplayout_m5_identity)]
+        Identity(IdentityEnvelope),
+    }
+
+    /// A passive copy of the retained session identity, never a command or a new counter.
+    #[cfg(noplayout_m5_identity)]
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    #[serde(tag = "type", rename = "EditorIdentity", rename_all = "camelCase")]
+    pub struct IdentityEnvelope {
+        pub instance_id: String,
+        pub generation: u64,
+        pub action: Option<u32>,
     }
 
     /// The runtime's editor observation (`web/designed/editor-hook.ts`).
@@ -195,6 +207,8 @@ struct Session {
     page: Option<Page>,
     /// Host-protocol sequence for `Action`s this session issued.
     seq: u64,
+    #[cfg(any(test, noplayout_m5_identity))]
+    identity: crate::m5_identity::applied::PrivateIdentity,
     pending_commands: HashMap<String, oneshot::Sender<Result<EditorCommandResult, SessionError>>>,
     pending_actions: HashMap<u64, oneshot::Sender<Result<PageResult, SessionError>>>,
     observations: broadcast::Sender<Observation>,
@@ -207,6 +221,8 @@ struct Session {
 
 impl Session {
     fn fail_pending(&mut self, why: SessionError) {
+        #[cfg(any(test, noplayout_m5_identity))]
+        self.identity.cancel_pending();
         for (_, tx) in self.pending_commands.drain() {
             let _ = tx.send(Err(why.clone()));
         }
@@ -289,6 +305,8 @@ impl SessionBus {
                 page_token,
                 page: None,
                 seq: 0,
+                #[cfg(any(test, noplayout_m5_identity))]
+                identity: Default::default(),
                 pending_commands: HashMap::new(),
                 pending_actions: HashMap::new(),
                 observations,
@@ -321,6 +339,11 @@ impl SessionBus {
 
     pub fn exists(&self, session: &str) -> bool {
         self.lock().contains_key(session)
+    }
+
+    #[cfg(noplayout_m5_identity)]
+    pub fn m5_identity_action(&self, session: &str) -> Option<u32> {
+        self.lock().get(session).and_then(|s| s.identity.current())
     }
 
     pub fn info(&self, session: &str) -> Option<SessionInfo> {
@@ -408,6 +431,10 @@ impl SessionBus {
         let _ = tx.try_send(Outbound::Text(text.into()));
         s.page = Some(Page { conn, tx });
         s.diagnostics = SessionDiagnostics::default();
+        #[cfg(any(test, noplayout_m5_identity))]
+        {
+            s.identity = Default::default();
+        }
         Ok((conn, rx))
     }
 
@@ -432,6 +459,23 @@ impl SessionBus {
             }
             EditorUp::Host(HostUp::Result(r)) => {
                 if let Some(tx) = s.pending_actions.remove(&r.seq) {
+                    #[cfg(any(test, noplayout_m5_identity))]
+                    {
+                        let applied = s.identity.complete(&r);
+                        #[cfg(noplayout_m5_identity)]
+                        if applied {
+                            let _ = Self::queue(
+                                s,
+                                &EditorDown::Identity(wire::IdentityEnvelope {
+                                    instance_id: r.instance_id.clone(),
+                                    generation: r.generation,
+                                    action: s.identity.current(),
+                                }),
+                            );
+                        }
+                        #[cfg(not(noplayout_m5_identity))]
+                        let _ = applied;
+                    }
                     let _ = tx.send(Ok(r));
                 }
             }
@@ -478,6 +522,13 @@ impl SessionBus {
 
     fn queue(s: &Session, down: &EditorDown) -> Result<(), SessionError> {
         let page = s.page.as_ref().ok_or(SessionError::NoPage)?;
+        #[cfg(noplayout_m5_identity)]
+        let text = match down {
+            EditorDown::Host(host) => crate::m5_identity::wire::message(host),
+            _ => serde_json::to_string(down),
+        }
+        .expect("serialises");
+        #[cfg(not(noplayout_m5_identity))]
         let text = serde_json::to_string(down).expect("serialises");
         page.tx
             .try_send(Outbound::Text(text.into()))
@@ -543,6 +594,8 @@ impl SessionBus {
                 method,
                 params,
             };
+            #[cfg(any(test, noplayout_m5_identity))]
+            s.identity.queued(&action);
             Self::queue(s, &EditorDown::Host(HostDown::Action(action)))?;
             s.pending_actions.insert(s.seq, tx);
         }
@@ -556,6 +609,9 @@ impl SessionBus {
     ) -> Result<PageResult, SessionError> {
         self.await_reply(session, rx, |s| {
             s.pending_actions.retain(|_, tx| !tx.is_closed());
+            #[cfg(any(test, noplayout_m5_identity))]
+            s.identity
+                .retain_pending(|seq| s.pending_actions.contains_key(seq));
         })
         .await
     }

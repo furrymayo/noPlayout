@@ -44,7 +44,9 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
       const segment = document.segments.find(s => s.id === editorState!.currentSegment!.segmentId)!;
       const elapsed = editorTime + (editorPlaying ? Math.max(0, performance.now() - editorReceipt) : 0);
       const time = editorLoop && segment.durationMs > 0 ? elapsed % segment.durationMs : Math.min(segment.durationMs, elapsed);
-      surface?.paint(evaluate(document, editorState, advance(editorState.currentSegment!.startTs, time)));
+      const frame = evaluate(document, editorState, advance(editorState.currentSegment!.startTs, time));
+      surface?.paint(frame);
+      hook?.editorSample?.({ segmentId: frame.segmentId, timeMs: time });
       if (elapsed >= segment.durationMs && !editorLoop) { editorTime = segment.durationMs; editorPlaying = false; }
       hook?.observe?.({ segmentId: segment.id, timeMs: time, paused: !editorPlaying, loop: editorLoop });
     } else {

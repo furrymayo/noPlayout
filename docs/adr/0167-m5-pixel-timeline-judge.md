@@ -41,9 +41,32 @@ A sample with codec offset5 fails absolute while matching reference offset4 diff
 These are logic tests, not CEF/NDI hardware evidence. Raw captures, PNG/delta materialization
 and reference sender/receiver orchestration must preserve each frame's source identities.
 
-[ADR 0184](0184-m5-program-identity-binding.md) specifies the test-only program identity
+[ADR 0184](0184-m5-program-identity-binding.md) specifies the test-only program/editor identity
 seam and real-receipt registry binding.
 No old thresholds or content tolerances are changed.
+
+## R10/R11 amendment: separate editor action receipt (still proposed)
+
+The received/program patch must match expected fixture, segment, revision and program
+action. The plain-reference-sender patch must equal the full decoded received patch.
+The editor renderer itself paints its identity from its one Evaluation; K must not stamp
+the captured PNG. Editor fixture/segment/revision/time must equal the received patch, but
+editor action must equal the separate `expected_editor_action: u32` argument to `judge`,
+not the program action. Argument order is editor, received, optional plain reference,
+expected Patch, expected editor action, target microseconds, rate numerator, denominator.
+The offline `m5-judge` sample JSON requires `expectedEditorAction`; there is no program-
+action fallback. K obtains this value from `m5IdentityAction` in the actual private
+capture response, never by counting/inference. Ordinary builds omit that receipt field.
+
+The editor action is the last successfully applied private Host Action.seq, normally the
+load sequence. Seek/Resume and all EditorCommands leave it unchanged: there is no editor
+restore frontier. See ADR 0184 for the revision source and acknowledgement rule.
+The editor must still be sought to the ACTUAL decoded time; the one-nominal-frame target
+distance inequality and literal +/-2 LSB full-content comparison are unchanged. Only the
+fixed patch rectangle remains excluded from pixel comparison. New controls reject wrong
+editor fixture/segment/revision/time, wrong editor receipt action (including matching the
+program action instead), program mismatch and plain-reference mismatch. Old judges stay
+untouched; existing M5 tests supply the new argument without weaker expectations.
 
 ## Alternatives considered
 

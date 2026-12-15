@@ -64,6 +64,8 @@ export interface EditorController {
   /** Private eye filtering only; clean capture ignores it. Locks affect UI editing, not runtime.
    * Reference/handles remain WebKit overlays. Never exposed through OGraf customActions. */
   setPresentation(presentation: EditorPresentation): void;
+  /** Passive test-build metadata sink; ordinary runtimes do not implement it. */
+  hostActionIdentity?(action: number | null): void;
 }
 export interface RuntimeInjection {
   /** E supplies SHA-256 of the EXACT sanitized UTF-8 playback bytes appended to graphic.mjs,
