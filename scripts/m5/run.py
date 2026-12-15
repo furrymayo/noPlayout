@@ -97,6 +97,25 @@ def test_settings(path,port):
     exec(compile(ast.Module(body=body,type_ignores=[]),str(path),'exec'),namespace)
     return namespace['settings'](port)
 
+def behaviour_inputs(root,destination):
+    """Derived rejection vectors in the owned run, never modify pinned font/fixtures."""
+    shutil.copy2(root/'fixtures/designed/acceptance/inputs/image-b.png',destination/'reference.png')
+    font=bytearray((root/'fixtures/designed/fonts/Barlow-SemiBold.ttf').read_bytes())
+    tables=int.from_bytes(font[4:6],'big');found=False
+    for entry in range(12,12+16*tables,16):
+        if font[entry:entry+4]==b'OS/2':
+            offset=int.from_bytes(font[entry+8:entry+12],'big')
+            if offset+10>len(font):raise ValueError('font table outside source')
+            font[offset+8:offset+10]=(2).to_bytes(2,'big');found=True;break
+    if not found:raise ValueError('reviewed font OS/2 table missing')
+    (destination/'forbidden.ttf').write_bytes(font)
+    with zipfile.ZipFile(destination/'invalid.zip','x') as archive:archive.writestr('invalid.ograf.json','{}')
+    package=root/'fixtures/basketball-ograf-package/bball-lower-third'
+    with zipfile.ZipFile(destination/'coded.zip','x') as archive:
+        for path in sorted(package.rglob('*')):
+            if path.is_symlink():raise ValueError('coded fixture symlink refused')
+            if path.is_file():archive.write(path,path.relative_to(package).as_posix())
+
 def author_scenarios(root,profile,result_dir,env,runner=run_app):
     inputs=root/'fixtures/designed/acceptance/inputs'
     for name in ('image-a.png','image-b.png'):
@@ -107,10 +126,11 @@ def author_scenarios(root,profile,result_dir,env,runner=run_app):
     staged.mkdir(parents=True,exist_ok=False)
     outcomes=[]
     # No document preloads/API authoring. Each fixture starts at ordinary New controls.
-    for fixture in ('F1','F2','F3','F4','F5','F6','F7','F4-linked'):
+    for fixture in ('F1','F2','F3','F4','F5','F6','F7','F4-linked','behaviours'):
         data=profile/fixture;data.mkdir(parents=True,exist_ok=False)
         fixture_inputs=staged/fixture;shutil.copytree(inputs,fixture_inputs)
         (fixture_inputs/'native-destination').mkdir(exist_ok=False)
+        if fixture=='behaviours':behaviour_inputs(root,fixture_inputs)
         with socket.socket() as reservation:
             reservation.bind(('',0));port=reservation.getsockname()[1]
         (data/'settings.json').write_text(json.dumps(test_settings(root/'scripts/lib/show-kit.py',port)))

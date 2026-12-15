@@ -16,13 +16,15 @@ class AuthorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);source=Path(__file__).resolve().parents[2]
             shutil.copytree(source/'fixtures/designed/acceptance/inputs',root/'fixtures/designed/acceptance/inputs')
+            shutil.copytree(source/'fixtures/designed/fonts',root/'fixtures/designed/fonts')
+            shutil.copytree(source/'fixtures/basketball-ograf-package/bball-lower-third',root/'fixtures/basketball-ograf-package/bball-lower-third')
             for relative in ('bin/noplayout-app','bin/noplayout-engine','scripts/m5/export-check.mjs','web/shared/designed.ts'):
                 path=root/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('synthetic non-executable preflight placeholder')
             helper=root/'scripts/lib/show-kit.py';helper.parent.mkdir(parents=True);shutil.copy2(source/'scripts/lib/show-kit.py',helper)
             result=root/'result';result.mkdir();called=[]
             def fail_run(argv,env,log,record):called.append(argv[-1]);log.write('explicit synthetic failed app, no receipt');return 1
             rows=runner.author_scenarios(root,root/'profiles/run',result,{},fail_run)
-            self.assertEqual(called,['F1','F2','F3','F4','F5','F6','F7','F4-linked'])
+            self.assertEqual(called,['F1','F2','F3','F4','F5','F6','F7','F4-linked','behaviours'])
             self.assertTrue(all(row['verdict']=='FAIL' for row in rows))
             self.assertFalse((root/'work/exports').exists())
             self.assertTrue((result/'authoring.json').is_file())

@@ -12,3 +12,7 @@ it('finishes native authoring with a real ZIP folder picker, not a browser ancho
     expect(sequence).toContainEqual({kind:'picker',target:'u2-export-dialog::u2-export-download',asset:'native-destination'});
   }
 });
+it('records actual F7 In and Out opacity tracks, not an unanimated lower-third inventory',()=>{
+  expect(scenarios.F7.filter(a=>a.kind==='input'&&a.target==='u2-track-property'&&a.value==='opacity')).toHaveLength(6);
+  expect(scenarios.F7.filter(a=>a.kind==='input'&&a.target==='property-opacity'&&a.value==='0')).toHaveLength(3);
+});

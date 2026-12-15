@@ -7,6 +7,18 @@ Round6 software lane (separate from the physical scripted-UI acceptance):
   python3 scripts/m5/thirdparty.py <authored-output>/F7 <new-smoke-output>
   node --test scripts/m5/test-smoke-proof.mjs
 
+For exact-head dry-run receipts, commit the source, supply the approved foreground
+waiter in NOPLAYOUT_M5_QUIET_WINDOW, then run these source-only collection phases:
+  python3 scripts/m5/evidence.py native
+  python3 scripts/m5/evidence.py api
+  python3 scripts/m5/evidence.py smoke
+  python3 scripts/m5/evidence.py inspect
+They use create-new logs/directories, refuse a dirty or changed head and write only
+under target/m5-evidence/<head> plus fresh private task-scratch engine profiles.
+API collection rebuilds the ordinary debug engine/output before exercising them.
+The dry run validates these receipts and raw referenced files instead of inferring
+a preview/API/third-party pass from the presence of a compiled binary.
+
 The first command uses ordinary isolated production engines, the real Edit API,
 native editor-role CEF capture, a real WebSocket frame consumer and a second engine's
 vendored-v1 import validator. It never imports a prewritten Designed fixture into
@@ -14,6 +26,20 @@ the authoring engine. F1–F7 and linked F4 are created, loaded, saved and expor
 F6 has twenty declared native PNG references. F7 references cover all eight smoke
 stages and bind the API capture identities and export hash. Credentials stay only
 inside the owned scratch profiles, never in exported receipts.
+
+Reference preparation also includes F4 at 0/10/65 seconds, F3's changed Image field,
+and changed values of each F5 field kind. Every reference records the exact data
+actually applied. These are clean lossless editor references, not a physical
+receiver verdict. The candidate copies only curated exports/references/receipts.
+
+Receiver preparation is blocked: m5-judge requires the M5T1 timeline pixels, but
+paint_patch currently has no canonical-runtime call site; ordinary send-ref sends
+the timing-oracle pattern rather than these authored frames. K cannot patch the
+production runtime under r6. Do not post-paint references/received pixels to fake
+that identity, and do not ask Caleb to collect four raw files manually as if the
+receiver path were ready. R's canonical sample hook must precede K's fixture sender/
+receiver adapter. The overall ready guard deliberately remains false; only the
+previously approved NATIVE candidate launcher may run before this is resolved.
 
 The smoke helper starts only its uniquely named m5k- container, publishes only
 loopback, uses --rm plus an in-container timeout, and verifies removal of that exact
@@ -126,10 +152,11 @@ Remaining blockers
   `NOPLAYOUT_BIN`/`NOPLAYOUT_HOST_DIR` locate kit binaries/pages; probe inputs are embedded.
   Item 11 (M2 kill/rebuild/second kill with NDI evidence) is not yet exercised. E sanitized
   co-load observer remains open.
-  Editor preview browser/frame/lossless capture integration (E, ADR0156).
-  F4 linked variant uses D1 valueUnit='s'; K's activation/selectors need integration verification.
-  AUTHOR orchestrates isolated F1-F7/linked-F4 runs and real export schema read-back;
-  integration is unexercised and ready=false still prevents a release archive.
+  E preview/capture restoration is qualified only by the exact-head native-suite row,
+  not by the candidate inventory. F4 linked selectors and unit are wired.
+  AUTHOR includes isolated F1-F7/linked-F4 plus the seven behaviour cases and native
+  ZIP read-back. Physical execution is pending Caleb; ready=false still prevents
+  an archive/ordinary launch while the receiver preparation seam is unresolved.
   M2 Aqua/noComms run, four CI lanes and Usopp visual review.
 
 ADRs0166-0169 describe evidence classes and the fail-closed boundaries. Never label

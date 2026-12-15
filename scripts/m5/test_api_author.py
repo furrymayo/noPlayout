@@ -5,6 +5,8 @@ class ApiAuthorTests(unittest.TestCase):
     def test_reference_points_are_predeclared_not_chosen_from_received_pixels(self):
         self.assertEqual([p['name'] for p in m.reference_points('F7')],['empty','load','play','step','update','action','stop','clear'])
         self.assertEqual(len(m.reference_points('F6')),20)
+        self.assertEqual([p['timeMs'] for p in m.reference_points('F4')],[0,10000,65000])
+        self.assertEqual({p.get('field') for p in m.reference_points('F5')}-{None},{'text','number','boolean','colour','choice','list','image'})
     def test_authoring_uses_ordinary_private_origin_not_the_legacy_harness_router(self):
         self.assertEqual(m.engine_args('owned-engine'),['owned-engine'])
     def test_load_requires_identified_running_state_before_save(self):

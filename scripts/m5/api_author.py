@@ -59,6 +59,7 @@ def build_document(fixture,font,assets) -> dict[str,Any]:
         e=image('live',x=1050,y=400);field('image','image',assets[0]['hash']);e['bindings']['assetHash']=dict(fieldId='image')
     elif fixture in ('F4','F4-linked'):
         if fixture=='F4':
+            d['segments'][0]['durationMs']=65000
             for id,direction,display,initial,y in [('up','up','m:ss',0,200),('down','down','m:ss',120000,350),('tenths','down','ss.t',120000,500)]:
                 element('clock',id,y=y,style=style(),direction=direction,display=display,source='internal',initialMs=initial,running=True)
         id='clockValueSeconds' if fixture=='F4-linked' else 'clockValueMs';field('number',id,65 if fixture=='F4-linked' else 65000)
@@ -162,6 +163,15 @@ def reference_points(fixture) -> list[dict[str,Any]]:
             ('update','step1',1000,True,'Remote Role'),('action','step1',1000,True,'Updated Role'),
             ('stop','out',1000,False,'Updated Role'),('clear','in',0,False,'Player Role')]]
     if fixture=='F6':return [dict(name=s+'-'+str(t),segment=s,timeMs=t) for s in ('in','step1','step2','out') for t in (0,250,500,750,1000)]
+    if fixture=='F4':return [dict(name='clock-'+str(t),segment='in',timeMs=t) for t in (0,10000,65000)]
+    if fixture=='F3':return [dict(name='in-end',segment='in',timeMs=1000),dict(name='image-live',segment='in',timeMs=1000,field='image')]
+    if fixture=='F5':
+        return [dict(name='in-end',segment='in',timeMs=1000)]+[
+            dict(name='field-'+field,segment='in',timeMs=1000,field=field,data=data) for field,data in [
+                ('text',dict(text='Changed Player')),('number',dict(number=640)),
+                ('boolean',dict(text='1234567890123456789012345678901234567890',boolean=True)),
+                ('colour',dict(colour='#ffff00')),('choice',dict(choice='option2')),
+                ('list',dict(list=['Changed list'])),('image',{})]]
     return [dict(name='in-end',segment='in',timeMs=1000)]
 
 def capture_references(client,path,identity,doc,out,fixture):
@@ -169,6 +179,8 @@ def capture_references(client,path,identity,doc,out,fixture):
     defaults={f['id']:f['default'] for f in doc['fields']}
     for point in reference_points(fixture):
         data=dict(defaults)
+        data.update(point.get('data',{}))
+        if point.get('field')=='image':data['image']=next(h for h in doc['assets'] if h!=defaults['image'])
         if 'role' in point:data['role']=point['role']
         common=dict(identity,requestId='ref-'+point['name'])
         if data:client.request('previewSetData','POST',path+'/data',dict(common,kind='setData',data=data))
@@ -177,7 +189,7 @@ def capture_references(client,path,identity,doc,out,fixture):
         png=client.request('captureDownload','GET',captured['downloadUrl'])
         if hashlib.sha256(png).hexdigest()!=captured['hash'] or png[:8]!=b'\x89PNG\r\n\x1a\n' or (int.from_bytes(png[16:20],'big'),int.from_bytes(png[20:24],'big'))!=(1920,1080):raise ValueError('reference PNG/hash/raster mismatch')
         file='refs/'+point['name']+'.png';(out/file).write_bytes(png)
-        rows.append(dict(point,png=file,identity=captured))
+        rows.append(dict(point,data=data,png=file,identity=captured))
     if len({r['identity']['captureId'] for r in rows})!=len(rows):raise ValueError('capture result reused')
     (out/'references.json').write_text(json.dumps(rows,indent=2)+'\n');return rows
 

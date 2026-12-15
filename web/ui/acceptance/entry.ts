@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { run } from './driver.ts';
 import { execute, scenarios, f4Linked, type Execution, type PickerPath } from './scenarios.ts';
-
+import {runBehaviours} from './behaviours';
 
 // Compiled ids only. No generic eval/remote-run API, document reducer or API authoring.
 const flags=window as unknown as {__NOPLAYOUT_M5_BOOTSTRAP__?:boolean;__NOPLAYOUT_M5_SCENARIO__?:string};
@@ -20,15 +20,15 @@ if(flags.__NOPLAYOUT_M5_BOOTSTRAP__){
     }
     let result:Execution={status:'blocked',reason:'compiled scenario unavailable',actions:[]};
     try{
-      if(Object.hasOwn(scenarios,scenario)||scenario==='F4-linked'){
+      if(Object.hasOwn(scenarios,scenario)||scenario==='F4-linked'||scenario==='behaviours'){
         const sequence=scenario==='F4-linked'?f4Linked.author():scenarios[scenario as keyof typeof scenarios];
-        if(sequence.some(action=>action.kind==='picker')){
+        if(scenario==='behaviours'||sequence.some(action=>action.kind==='picker')){
           try{await invoke('m5_picker_preflight');}catch(error){
             result={status:'blocked',reason:'native picker preflight: '+String(error),actions:[]};
             await invoke('m5_scenario_finish',{report:{scenario,evidence:'real-tauri-control-sequence',...result}});return;
           }
         }
-        result=await execute(sequence,async(target,asset)=>{
+        const picker=async(target:string,asset:string)=>{
           // Start the native waiter before opening the real input; WKWebView may suspend
           // page JS while its picker is open. System Events touches only that owned sheet.
           const selected=invoke<PickerPath>('m5_picker',{asset});void selected.catch(()=>{});
@@ -40,7 +40,8 @@ if(flags.__NOPLAYOUT_M5_BOOTSTRAP__){
             if(ready.some(r=>r.status==='failed'))throw new Error('image upload did not finish');
           }
           return receipt;
-        });
+        };
+        result=scenario==='behaviours'?await runBehaviours(picker):await execute(sequence,picker);
       }
     }catch(error){result.status='failed';result.reason=String(error);}
     await invoke('m5_scenario_finish',{report:{scenario,evidence:'real-tauri-control-sequence',...result}});
