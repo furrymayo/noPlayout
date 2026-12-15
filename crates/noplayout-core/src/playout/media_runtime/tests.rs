@@ -131,7 +131,9 @@ async fn pin_limit_is_not_retried_after_unrelated_edit() {
     }
     actor.show.store_media_pins(pins).unwrap();
     let url = "https://img.test/0.png";
-    actor.media_done(
+    actor.media_enqueue(url.into(), FetchKind::Pin);
+    complete_fetch(
+        &mut actor,
         url.into(),
         FetchKind::Pin,
         FetchResult::Stored {
@@ -302,4 +304,190 @@ async fn media_health_publish_cost_5000_items() {
         "media_health_publish_cost_5000_items: {:.2} us/call",
         start.elapsed().as_secs_f64() * 1_000_000.0 / 1000.0
     );
+}
+
+// Complete an already admitted fetch synchronously; never hide missing scheduling in a test.
+fn complete_fetch(actor: &mut Actor, url: String, kind: FetchKind, result: FetchResult) {
+    let ticket = actor.media.in_flight[&url].ticket;
+    actor.media_done(url, kind, ticket, result);
+}
+
+fn saved_pin() -> MediaPin {
+    MediaPin {
+        sha256: crate::media::sha256_hex(&png(8, 8)),
+        media_type: crate::media::MediaType::Png,
+        bytes: png(8, 8).len() as u64,
+        width: 8,
+        height: 8,
+        fetched_at: 1,
+        etag: None,
+        last_modified: None,
+        previous: None,
+    }
+}
+
+/// A queued verification from the previous show must not verify the new show's pin.
+#[tokio::test]
+async fn stale_verified_completion_after_show_switch_is_ignored() {
+    let mut actor = actor_with_items(1);
+    let url = "https://img.test/0.png".to_string();
+    let pin = saved_pin();
+    let mut pins = BTreeMap::new();
+    pins.insert(url.clone(), pin.clone());
+    actor.show.store_media_pins(pins).unwrap();
+    actor.media_enqueue(url.clone(), FetchKind::VerifyThenFetch);
+    let stale_ticket = actor.media.in_flight[&url].ticket;
+    actor.media.reset();
+    assert!(actor.media.in_flight.is_empty() && actor.media.verified.is_empty());
+    actor.media_done(
+        url.clone(),
+        FetchKind::VerifyThenFetch,
+        stale_ticket,
+        FetchResult::Verified,
+    );
+    assert!(
+        !actor.media.verified.contains(&pin.sha256),
+        "a completion this show never started marked its pin verified (copy served without verification)"
+    );
+    assert!(actor.media.checked_at.is_empty());
+    assert!(actor.media.in_flight.is_empty());
+    actor.media.reset();
+}
+
+#[tokio::test]
+async fn stale_completion_keeps_current_fetch_tracked() {
+    let mut actor = actor_with_items(1);
+    let url = "https://img.test/0.png".to_string();
+    actor.media_enqueue(url.clone(), FetchKind::Pin);
+    let stale_ticket = actor.media.in_flight[&url].ticket;
+    actor.media.reset();
+    actor.media_enqueue(url.clone(), FetchKind::Pin);
+    let current_ticket = actor.media.in_flight[&url].ticket;
+    assert!(current_ticket > stale_ticket, "tickets must survive reset");
+    actor.media_done(
+        url.clone(),
+        FetchKind::Pin,
+        stale_ticket,
+        FetchResult::StoreFailed,
+    );
+    let tracked = actor.media.in_flight.get(&url).map(|f| f.ticket) == Some(current_ticket);
+    let failed = actor.media.failed.contains_key(&url);
+    actor.media.reset();
+    assert!(
+        tracked && !failed,
+        "T1's stale result untracked T2 (tracked={tracked}) and marked the URL failed (failed={failed}) while T2 still runs"
+    );
+}
+
+#[tokio::test]
+async fn stale_completion_does_not_finish_open_pass() {
+    let mut actor = actor_with_items(1);
+    let url = "https://img.test/0.png".to_string();
+    actor.media_enqueue(url.clone(), FetchKind::Pin);
+    let stale_ticket = actor.media.in_flight[&url].ticket;
+    actor.media.reset();
+    actor.media_open_pass();
+    let current_ticket = actor.media.in_flight[&url].ticket;
+    let mut events = actor.events.subscribe();
+    let before_health = actor.health.snapshot();
+    let before_rev = actor.rev;
+    let before_counts = (
+        actor.media.total,
+        actor.media.not_saved,
+        actor.media.blanked,
+    );
+    let before_pins = actor.show.document().media_pins.clone();
+    // Every result variant is guarded before it can mutate actor or show state.
+    for result in [
+        FetchResult::Verified,
+        FetchResult::NotModified,
+        passes::stored(8),
+        passes::failed(),
+        FetchResult::StoreFailed,
+    ] {
+        actor.media_done(url.clone(), FetchKind::Pin, stale_ticket, result);
+        assert!(
+            events.try_recv().is_err(),
+            "stale completion emitted an event or early summary"
+        );
+        assert!(
+            actor
+                .media
+                .pass
+                .as_ref()
+                .is_some_and(|p| p.pending.contains(&url))
+        );
+        assert_eq!(actor.media.in_flight[&url].ticket, current_ticket);
+        assert!(actor.media.verified.is_empty());
+        assert!(actor.media.failed.is_empty());
+        assert!(actor.media.checked_at.is_empty());
+        assert!(actor.media.changed_at_open.is_empty());
+        assert!(actor.media.pin_limit.is_empty());
+        assert_eq!(actor.show.document().media_pins, before_pins);
+        assert_eq!(actor.rev, before_rev);
+        assert_eq!(
+            (
+                actor.media.total,
+                actor.media.not_saved,
+                actor.media.blanked
+            ),
+            before_counts
+        );
+        let after_health = actor.health.snapshot();
+        assert_eq!(after_health.playout, before_health.playout);
+        assert_eq!(after_health.events, before_health.events);
+    }
+    actor.media_done(url, FetchKind::Pin, current_ticket, passes::stored(8));
+    assert_eq!(
+        passes::summaries(&mut events),
+        vec![
+            json!({"trigger":"showOpen","total":1,"saved":1,"notSaved":0,"blanked":0,"changed":0,"failedKeptCopy":0})
+        ]
+    );
+    assert!(actor.media.pass.is_none());
+    actor.media.reset();
+}
+
+#[tokio::test]
+async fn current_ticket_completion_verifies_pin_and_revalidation_uses_a_fresh_ticket() {
+    let mut actor = actor_with_items(1);
+    let url = "https://img.test/0.png".to_string();
+    let pin = saved_pin();
+    actor
+        .show
+        .store_media_pins(BTreeMap::from([(url.clone(), pin.clone())]))
+        .unwrap();
+    actor.media_open_pass();
+    let ticket = actor.media.in_flight[&url].ticket;
+    actor.media_done(
+        url.clone(),
+        FetchKind::VerifyThenFetch,
+        ticket,
+        FetchResult::Verified,
+    );
+    assert!(actor.media.verified.contains(&pin.sha256));
+    assert!(actor.media.checked_at.contains_key(&url));
+    let revalidation_ticket = actor.media.in_flight[&url].ticket;
+    assert!(revalidation_ticket > ticket);
+    let mut events = actor.events.subscribe();
+    actor.media_done(
+        url.clone(),
+        FetchKind::VerifyThenFetch,
+        ticket,
+        FetchResult::Verified,
+    );
+    assert!(
+        events.try_recv().is_err(),
+        "duplicate completion must also be stale"
+    );
+    assert_eq!(actor.media.in_flight[&url].ticket, revalidation_ticket);
+    actor.media_done(
+        url,
+        FetchKind::Revalidate,
+        revalidation_ticket,
+        FetchResult::NotModified,
+    );
+    assert!(actor.media.in_flight.is_empty());
+    assert_eq!(passes::summaries(&mut events).len(), 1);
+    actor.media.reset();
 }
