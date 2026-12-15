@@ -218,6 +218,8 @@ struct Run {
     report: noplayout_oracle::analyze::Report,
     events: Vec<Event>,
     stats: noplayout_proto::OutputStats,
+    /// KEY submits that took at least `SENDER_SLOW_NS`, as the KEY lane timed them.
+    key_slow_submits: u64,
 }
 
 fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
@@ -251,6 +253,10 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
     )
     .unwrap();
     virt.set_lanes(pacer::lane_pairs(&p), p.block_k.clone());
+    let key_lane = pacer::lane_pairs(&p)
+        .into_iter()
+        .find_map(|(plane, l)| (plane == Plane::Key).then_some(l))
+        .expect("a KEY lane");
     *p.control.activate.lock().unwrap() = Some((ring.clone(), 3, DriveMode::A));
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut events = Vec::new();
@@ -280,6 +286,8 @@ fn dump_run(tag: &str, fault: Option<Fault>, freeze_at: Option<u64>) -> Run {
         report: analyze(&spec, &obs, &key_tcs),
         events,
         stats,
+        // Final: `DumpComplete` is sent after the lane threads have joined.
+        key_slow_submits: key_lane.slow_submits.load(Ordering::Relaxed),
     }
 }
 
@@ -340,6 +348,7 @@ fn clean_dump_passes_the_mode_a_row() {
         report: r,
         events,
         stats,
+        ..
     } = dump_run_quiet("clean", None, None, &["fill", "key"]);
     assert!(r.pass, "{r:?}");
     assert_eq!(r.frames, 295);
@@ -389,6 +398,7 @@ fn every_injected_fault_fails_with_its_detector() {
             report: r,
             events,
             stats,
+            key_slow_submits,
         } = if tag == "block" {
             dump_run_quiet(tag, f, freeze, &["fill"])
         } else {
@@ -403,12 +413,38 @@ fn every_injected_fault_fails_with_its_detector() {
                  least {BLOCK_LANDED_MIN}: {stats:?}",
                 stats.pair_partial
             );
+            // … and on the stall detector's input: the blocked KEY submit was in flight past
+            // `SENDER_SLOW_NS` as the KEY lane timed it.
+            assert!(
+                key_slow_submits >= 1,
+                "block: no KEY submit took {} ms: {events:?}",
+                pacer::SENDER_SLOW_NS / 1_000_000
+            );
         }
         assert!(!r.pass, "{tag} must fail: {r:?}");
         assert_eq!(failures(&r), want, "{tag}: {r:?}");
         if tag == "block" {
-            // Injection 8's intended detector (§5.5): the sender progress monitor, on KEY only.
-            assert_eq!(stalls(&events), vec!["key"], "{events:?}");
+            // Injection 8's intended detector (§5.5): the sender progress monitor, on KEY only
+            // (ADR 0066 §7). The monitor reports each KEY submit in flight past
+            // `SENDER_SLOW_NS`, once. The dump sink writes every slot on the wall clock, so a
+            // loaded host can add a slow KEY submit of its own, which the monitor rightly
+            // reports too (CI windows, t_96bf439a: KEY 289 ms at the block, then 276 ms some
+            // 3 s later). So: at least one stall, every one on KEY, and never more `SenderStall`
+            // reports than KEY submits that were slow (one report per slow submit, not two).
+            let s = stalls(&events);
+            assert!(
+                !s.is_empty() && s.iter().all(|p| *p == "key"),
+                "stall on KEY only: {events:?}"
+            );
+            let key_stall_reports = events
+                .iter()
+                .filter(|e| matches!(e, Event::SenderStall { plane, .. } if plane == "key"))
+                .count() as u64;
+            assert!(
+                key_stall_reports <= key_slow_submits,
+                "{key_stall_reports} KEY SenderStall reports for {key_slow_submits} slow KEY \
+                 submits: {events:?}"
+            );
             // The oracle counted exactly the KEY slots the output lost (§5.5).
             assert_eq!(r.unpaired as u64, stats.pair_partial, "{r:?} {stats:?}");
             // FILL is unaffected: every FILL slot delivered with one-period timecode steps.
