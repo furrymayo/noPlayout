@@ -81,7 +81,7 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
                 for attribute in start.attributes() {
                     let attribute =
                         attribute.map_err(|_| SvgReject::Unsafe("malformed attribute"))?;
-                    check_attribute(&attribute, &mut nested_pixels)?;
+                    check_attribute(&attribute, &mut nested_pixels, local)?;
                     if root == Some((0, 0)) {
                         let key = attribute.key.local_name();
                         let key: &str = key.as_ref();
@@ -147,7 +147,11 @@ pub fn check(bytes: &[u8]) -> Result<(u32, u32), SvgReject> {
     }
 }
 
-fn check_attribute(attribute: &Attribute<'_>, nested_pixels: &mut u64) -> Result<(), SvgReject> {
+fn check_attribute(
+    attribute: &Attribute<'_>,
+    nested_pixels: &mut u64,
+    element: &str,
+) -> Result<(), SvgReject> {
     let key: &str = attribute.key.as_ref();
     let local = attribute.key.local_name();
     let local: &str = local.as_ref();
@@ -172,9 +176,23 @@ fn check_attribute(attribute: &Attribute<'_>, nested_pixels: &mut u64) -> Result
         }
     }
     let local = local.to_ascii_lowercase();
+    let animation = ["set", "animate", "animateTransform", "animateMotion"]
+        .iter()
+        .any(|name| element.eq_ignore_ascii_case(name));
+    if animation {
+        if local == "attributename"
+            && (value.trim().eq_ignore_ascii_case("href")
+                || value.trim().eq_ignore_ascii_case("xlink:href"))
+        {
+            return Err(SvgReject::Unsafe("animated href"));
+        }
+        if matches!(local.as_str(), "to" | "from" | "by" | "values") {
+            check_css(&value)?;
+        }
+    }
     if matches!(
         local.as_str(),
-        "style" | "fill" | "stroke" | "filter" | "clip-path" | "mask"
+        "style" | "fill" | "stroke" | "filter" | "clip-path" | "mask" | "cursor"
     ) || local.starts_with("marker-")
     {
         check_css(&value)?;
@@ -269,6 +287,18 @@ fn check_css(input: &str) -> Result<(), SvgReject> {
     if css.contains('\\') {
         return Err(SvgReject::Unsafe("CSS escape"));
     }
+    // Preserve whitespace until function-token boundaries have been checked: removing it
+    // could join a preceding identifier to a forbidden function and hide the reference.
+    css.make_ascii_lowercase();
+    for function in ["image-set(", "-webkit-image-set(", "image(", "cross-fade("] {
+        if css.match_indices(function).any(|(start, _)| {
+            css[..start].chars().next_back().is_none_or(|c| {
+                !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || !c.is_ascii())
+            })
+        }) {
+            return Err(SvgReject::Unsafe("CSS image function"));
+        }
+    }
     let css: String = css
         .chars()
         .filter(|c| !c.is_whitespace() && !c.is_control())
@@ -346,6 +376,116 @@ mod tests {
             Ok((0, 0))
         );
         assert_eq!(check(b"<svg width=\"10%\" height=\"20\"/>"), Ok((0, 20)));
+    }
+
+    fn refused(svg: &str) -> bool {
+        matches!(check(svg.as_bytes()), Err(SvgReject::Unsafe(_)))
+    }
+
+    #[test]
+    fn style_attribute_image_set_string_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" style="mask-image:image-set('https://example.invalid/x.png' 1x)"/></svg>"#
+        ));
+    }
+
+    #[test]
+    fn style_element_image_set_string_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>rect{mask-image:-webkit-image-set("https://example.invalid/x.png" 1x)}</style><rect width="10" height="10"/></svg>"#
+        ));
+    }
+
+    #[test]
+    fn smil_set_href_external_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image width="10" height="10"><set attributeName="href" to="https://example.invalid/x.png"/></image></svg>"#
+        ));
+    }
+
+    #[test]
+    fn smil_animate_fill_external_url_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"><animate attributeName="fill" values="url(https://example.invalid/p.svg#g)"/></rect></svg>"#
+        ));
+    }
+
+    #[test]
+    fn cursor_attribute_external_url_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" cursor="url(https://example.invalid/c.png), auto"/></svg>"#
+        ));
+    }
+
+    #[test]
+    fn image_functions_are_refused_as_case_insensitive_tokens() {
+        for name in ["image-set", "-webkit-image-set", "image", "cross-fade"] {
+            for prefix in ["", " ", ",", ":", "(", ";", "!"] {
+                let css = format!("{prefix}{}('remote.png')", name.to_ascii_uppercase());
+                assert!(check_css(&css).is_err(), "{css}");
+            }
+            assert!(check_css(&format!("custom-{name}(value)")).is_ok());
+            assert!(check_css(&format!("my_{name}(value)")).is_ok());
+            assert!(check_css(&format!("é{name}(value)")).is_ok());
+        }
+        assert!(check_css("mask-image:im/**/age-set('remote.png' 1x)").is_err());
+    }
+
+    #[test]
+    fn animations_refuse_reference_targets_and_check_every_value_attribute() {
+        for element in ["set", "animate", "animateTransform", "animateMotion"] {
+            for target in ["href", "xlink:href"] {
+                assert!(refused(&format!(
+                    "<svg><{element} attributeName='{target}' to='#local'/></svg>"
+                )));
+            }
+            for key in ["to", "from", "by", "values"] {
+                assert!(refused(&format!(
+                    "<svg><{element} attributeName='fill' {key}='url(remote.svg#paint)'/></svg>"
+                )));
+            }
+        }
+    }
+
+    #[test]
+    fn safe_animation_and_fragment_references_remain_accepted() {
+        assert_eq!(
+            check(b"<svg><animate attributeName='opacity' values='0;1'/></svg>"),
+            Ok((0, 0))
+        );
+        assert_eq!(check(b"<svg><animate attributeName='fill' to='url(#frag)'/><rect cursor='url(#frag), auto'/></svg>"), Ok((0, 0)));
+    }
+
+    #[test]
+    fn fixture_logos_remain_accepted() {
+        macro_rules! logo {
+            ($path:literal) => {
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../fixtures/basketball-ograf-package/",
+                    $path
+                ))
+                .as_slice()
+            };
+        }
+        for bytes in [
+            logo!("_dev/shared/assets/home-logo.svg"),
+            logo!("_dev/shared/assets/away-logo.svg"),
+            logo!("bball-lower-third/assets/home-logo.svg"),
+            logo!("bball-lower-third/assets/away-logo.svg"),
+            logo!("bball-sponsor-bug/assets/home-logo.svg"),
+            logo!("bball-sponsor-bug/assets/away-logo.svg"),
+            logo!("bball-ticker/assets/home-logo.svg"),
+            logo!("bball-ticker/assets/away-logo.svg"),
+            logo!("bball-scorebug/assets/home-logo.svg"),
+            logo!("bball-scorebug/assets/away-logo.svg"),
+            logo!("bball-stat-card/assets/home-logo.svg"),
+            logo!("bball-stat-card/assets/away-logo.svg"),
+            logo!("bball-matchup/assets/home-logo.svg"),
+            logo!("bball-matchup/assets/away-logo.svg"),
+        ] {
+            assert_eq!(check(bytes), Ok((200, 220)));
+        }
     }
 
     fn base64(bytes: &[u8]) -> String {
