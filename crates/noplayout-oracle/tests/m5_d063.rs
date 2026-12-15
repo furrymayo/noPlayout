@@ -20,7 +20,17 @@ fn result(offset: u8, reference: Option<u8>) -> Judgement {
         width: 640,
         height: 64,
     };
-    m5::judge(p(&a), p(&b), c.as_deref().map(p), patch, 0, 60000, 1001).unwrap()
+    m5::judge(
+        p(&a),
+        p(&b),
+        c.as_deref().map(p),
+        patch,
+        patch.action,
+        0,
+        60000,
+        1001,
+    )
+    .unwrap()
 }
 #[test]
 fn d063_receiver_uses_differential_absolute_is_information_only() {

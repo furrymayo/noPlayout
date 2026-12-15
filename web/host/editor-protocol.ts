@@ -23,7 +23,8 @@ export type EditorCommand = EditorTarget & (
    * a clean capture, checkpoint or program restore; a clean capture asks for an empty list first. */
   | (PresentationIdentity & { kind: 'setPresentation'; hiddenElementIds: string[] })
   | { kind: 'resume' });
-export type EditorDown = HostDown | { type: 'EditorCommand'; command: EditorCommand };
+export type EditorDown = HostDown | { type: 'EditorCommand'; command: EditorCommand }
+  | { type: 'EditorIdentity'; instanceId: string; generation: number; action: number | null };
 export type EditorUp = HostUp
   /** Sent after the command applied and the next animation frame ran, so a capture after it sees the new paint. */
   | { type: 'EditorCommandResult'; requestId: string; instanceId: string; generation: number; statusCode: number; statusMessage?: string; painted: boolean; observation?: EditorObservation }
@@ -52,6 +53,10 @@ function command(v: unknown): v is EditorCommand {
 /** Fail closed: editor commands are validated here, host messages by the shared host validator. */
 export function parseEditorMessage(json: string): EditorDown {
   const v: unknown = JSON.parse(json);
+  if (object(v) && v.type === 'EditorIdentity') {
+    if (!text(v.instanceId) || !counter(v.generation) || !(v.action === null || (counter(v.action) && v.action <= 0xffffffff))) throw new Error('Invalid editor identity');
+    return { type: 'EditorIdentity', instanceId: v.instanceId, generation: v.generation, action: v.action };
+  }
   if (object(v) && v.type === 'EditorCommand') {
     if (!command(v.command)) throw new Error('Invalid editor command');
     return { type: 'EditorCommand', command: v.command };

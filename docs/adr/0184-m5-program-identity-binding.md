@@ -1,8 +1,8 @@
-# 0184. Test-build-only program identity binding from real authoring receipts
+# 0184. Test-build-only program/editor identity binding from real authoring receipts
 
 - **Status:** proposed (accepted when Caleb approves the PR)
 - **Date:** 2026-12-15
-- **Deciders:** franky (t_832ef315, R r8/r9 ruling)
+- **Deciders:** franky (t_832ef315, R r8/r9 and r10/r11 rulings)
 - **Related:** ADRs 0144, 0154, 0167; PLAN §7 M5
 
 ## Context
@@ -67,9 +67,10 @@ document hash and documentRevision to that exact generated module. An ID/hash mi
 the factory fails closed. The injection does not rewrite on-disk exports or the ordinary
 embedded runtime produced at this head;
 only the test-build HTTP response appends a separately source-digested compiled helper and
-wraps the existing `createDesignedRuntime` binding. The test-build `renderer.html` response
-supplies `__NOPLAYOUT_M5_IDENTITY`; the helper is selected only for the program presentation,
-not the private editor or preview. Test-build module responses are not cached.
+wraps the existing `createDesignedRuntime` binding. Test-build `renderer.html` and
+`editor.html` responses supply `__NOPLAYOUT_M5_IDENTITY`; the helper selects the program
+or private editor presentation, never the ordinary channel preview. Test-build module
+responses are not cached. Ordinary responses supply neither signal nor helper.
 
 The test-build host-bus serializer adds namespaced method metadata using the existing
 `Action.seq` or replay journal entry's own sequence. Load metadata travels in the existing
@@ -80,6 +81,55 @@ action retains its explicit Action.seq instead of the snapshot seed. It does not
 change the journal/state, sample a clock, add a counter or use snapshot `lastSeq`. The
 ordinary build aliases its original serde serializer directly. No program pump, guard,
 lead, scheduling, timeout, recovery policy, preview policy or OUT behavior is changed.
+
+### R11 amendment: private editor plane and its own acknowledged action
+
+The editor painter consumes the SAME Evaluation as its existing surface paint, with that
+evaluation's segment ID and the editor timeline `time` passed to evaluate. Both planes
+use segment-relative milliseconds: `runtime.ts` evaluates the editor at
+`advance(currentSegment.startTs, time)`; `evaluator.ts::evaluate` returns elapsed time from
+that segment start, bounded by its duration. Encoding is the existing rounded u64
+microseconds, not an absolute-document-time conversion. No additional clock, evaluation,
+animation-frame request or post-capture stamp is permitted.
+
+Private document bytes come from `http/editor/transport.rs::build_draft` after the load
+route checks `saved.revision == documentRevision`. `drafts::Inventory` uses the real
+`package::build_preview` own-export marker: document ID, sanitized document hash and the
+validated revision. The cfg-only private module response matches that marker to an
+immutable saved own-export in Library and the same registry entry. A changed draft hash,
+unknown document or unmatched saved export paints fixture0/segment0 with real revision,
+action and evaluation time. Neither document names nor a synthetic revision can bind it.
+
+R11 corrects the r10 assumption: CR1 Seek/Resume has NO restore frontier. The action is
+the last private Host `Action.seq` successfully applied in that session. SessionBus queues
+the real action and commits its retained identity only for a matching instance/generation
+`HostUp::Result` with a successful status. Issuance, failure and unanswered actions do not
+advance it; connection reset does not reuse an old page's applied identity. The session
+then emits a cfg-only passive `EditorIdentity` notification, keyed by instance/generation,
+with that exact retained u32/null value. The helper consumes it without evaluating,
+drawing, reading a clock or requesting a frame. Local method completion alone cannot
+advance the painter, so a late Result discarded after timeout cannot create a second
+source of truth. The ordinary private page has only an optional metadata sink, with no
+painter implementation and no server emitter. No counter or command domain is added.
+Capture copies the retained session value at the actual native capture, before
+the existing CR1 cleanup/restoration, not from a later HTTP or playout snapshot.
+
+Every EditorCommand leaves action unchanged, including Seek, Resume, Pause, Loop and
+SetData. `loaded.command_seq` and the adapter `commandSeq` remain paint/control counters
+only and are never encoded. The existing Designed UI's “Try an action on the preview” is
+unsequenced: `web/ui/edit/panels/DataFieldsPane.svelte:125` sends preview Play or preview
+data; `http/editor/controls.rs:21-45` and `preview/control.rs:91-114` map them to
+EditorCommand Play/SetData. They therefore do not advance this field. A later sequenced
+Host Action through SessionBus does, provided its Result succeeds.
+
+Under this cfg only, capture/capture-current responses include `m5IdentityAction` from
+that retained identity; load/status/control and Coded load/play responses expose the same
+session value (null until applied/representable). Capture omits the field if it cannot
+represent an applied u32, which is an invalid receipt for the harness, never a default.
+Ordinary response bodies and shared fixtures do not acquire the field. K takes the
+expected editor action from the receipt of the capture it actually performed. The M5
+judge receives it as a separate `expected_editor_action: u32`; editor action is not compared
+to program action. See ADR 0167's amendment for the unchanged pixel/time requirements.
 
 Revision and action are explicitly range checked with `u32::try_from` before injection;
 invalid values become an invalid diagnostic binding, not a truncated/saturated value.

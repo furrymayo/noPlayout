@@ -15,6 +15,8 @@ export interface EditorMountHook {
   observe?(observation: EditorObservation): void;
   /** Synchronous read-only sample sink. Only Rust's cfg-only module injection supplies it. */
   programSample?(sample: { segmentId?: string; timeMs: number }): void;
+  /** Same editor Evaluation, sampled synchronously without an extra clock or paint. */
+  editorSample?(sample: { segmentId?: string; timeMs: number }): void;
 }
 export const EDITOR_HOOK = 'v_noplayoutEditor';
 export type EditorMount = HTMLElement & { [EDITOR_HOOK]?: EditorMountHook };

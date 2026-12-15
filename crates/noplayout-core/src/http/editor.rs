@@ -30,19 +30,57 @@ pub(super) async fn draft_asset(
     State(state): State<std::sync::Arc<super::ApiState>>,
     Path((lease, hash, key)): Path<(String, String, String)>,
 ) -> Response {
+    #[cfg(noplayout_m5_identity)]
+    let identity_manifest = if key == crate::editor::package::MAIN_FILE {
+        match &state.preview {
+            Some(preview) => {
+                preview
+                    .draft_asset(
+                        lease.clone(),
+                        hash.clone(),
+                        crate::editor::package::MANIFEST_FILE.into(),
+                    )
+                    .await
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
     let asset = match &state.preview {
         Some(preview) => preview.draft_asset(lease, hash, key).await,
         None => None,
     };
     match asset {
-        Some(asset) => (
-            [
-                (header::CACHE_CONTROL, "no-store"),
-                (header::CONTENT_TYPE, asset.content_type),
-            ],
-            asset.bytes,
-        )
-            .into_response(),
+        Some(asset) => {
+            #[cfg(noplayout_m5_identity)]
+            let asset = if let Some(manifest) = identity_manifest {
+                match crate::m5_identity::runtime::draft_module(
+                    state.library.as_ref(),
+                    &manifest.bytes,
+                    asset.bytes.to_vec(),
+                ) {
+                    Ok(bytes) => crate::editor::drafts::Asset {
+                        bytes: bytes.into(),
+                        content_type: asset.content_type,
+                    },
+                    Err(reason) => {
+                        tracing::error!(%reason, "private identity injection refused");
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                }
+            } else {
+                asset
+            };
+            (
+                [
+                    (header::CACHE_CONTROL, "no-store"),
+                    (header::CONTENT_TYPE, asset.content_type),
+                ],
+                asset.bytes,
+            )
+                .into_response()
+        }
         None => (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response(),
     }
 }
@@ -319,6 +357,22 @@ fn preview(state: &super::ApiState) -> Result<crate::editor::preview::PreviewHan
 fn preview_status(status: crate::designed::api::PreviewStatus) -> Response {
     (StatusCode::OK, axum::Json(status)).into_response()
 }
+fn identity_status(
+    status: crate::designed::api::PreviewStatus,
+    _preview: &crate::editor::preview::PreviewHandle,
+) -> Response {
+    #[cfg(noplayout_m5_identity)]
+    {
+        let mut value = serde_json::to_value(status).expect("preview status");
+        let action = value["leaseId"]
+            .as_str()
+            .and_then(|lease| _preview.sessions().m5_identity_action(lease));
+        value["m5IdentityAction"] = json!(action);
+        (StatusCode::OK, axum::Json(value)).into_response()
+    }
+    #[cfg(not(noplayout_m5_identity))]
+    preview_status(status)
+}
 /// The body's `leaseId` must be the path's: a stale body never drives another lease.
 fn lease_of(command: &crate::designed::api::PreviewCommand, path: &str) -> Result<(), ApiProblem> {
     use crate::designed::api::PreviewCommand as C;
@@ -361,11 +415,9 @@ async fn preview_state(
     State(state): State<std::sync::Arc<super::ApiState>>,
     Path(lease_id): Path<String>,
 ) -> Result<Response, ApiProblem> {
-    let status = preview(&state)?
-        .state(lease_id)
-        .await
-        .map_err(preview_problem)?;
-    Ok(preview_status(status))
+    let preview = preview(&state)?;
+    let status = preview.state(lease_id).await.map_err(preview_problem)?;
+    Ok(identity_status(status, &preview))
 }
 #[utoipa::path(post, path = "/api/v1/editor/preview/leases/{leaseId}/renew", tag = "editor", params(("leaseId" = String, Path, description = "Lease id")), request_body(content = Object, description = "PreviewCommand:renew"), responses((status = 200, description = "PreviewStatus", body = Object), (status = 404, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
 async fn preview_renew(

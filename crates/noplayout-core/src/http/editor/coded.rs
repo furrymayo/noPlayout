@@ -41,7 +41,8 @@ pub(super) async fn load(
     .await
     .map_err(|_| problem(EditorError::Unavailable))?
     .map_err(preview_problem)?;
-    let status = preview(&state)?
+    let preview = preview(&state)?;
+    let status = preview
         .load_coded(
             PreviewIdentity {
                 lease_id,
@@ -53,7 +54,7 @@ pub(super) async fn load(
         )
         .await
         .map_err(preview_problem)?;
-    Ok(preview_status(status))
+    Ok(identity_status(status, &preview))
 }
 #[utoipa::path(post, path = "/api/v1/editor/preview/leases/{leaseId}/play-coded", tag = "editor", params(("leaseId" = String, Path)), request_body(content = Object, description = "PreviewCommand:playCoded"), responses((status = 200, description = "PreviewStatus after action result and identified paint", body = Object), (status = 404, body = ApiProblem), (status = 409, body = ApiProblem), (status = 422, body = ApiProblem), (status = 503, body = ApiProblem)))]
 pub(super) async fn play(
@@ -66,10 +67,9 @@ pub(super) async fn play(
     if !matches!(command, PreviewCommand::PlayCoded { .. }) {
         return Err(problem(EditorError::Invalid));
     }
-    Ok(preview_status(
-        preview(&state)?
-            .play_coded(command)
-            .await
-            .map_err(preview_problem)?,
+    let preview = preview(&state)?;
+    Ok(identity_status(
+        preview.play_coded(command).await.map_err(preview_problem)?,
+        &preview,
     ))
 }

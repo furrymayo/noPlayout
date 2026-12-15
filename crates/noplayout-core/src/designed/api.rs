@@ -547,6 +547,9 @@ pub struct MonitorFrame {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CaptureResult {
+    #[cfg(noplayout_m5_identity)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub m5_identity_action: Option<u32>,
     /// Coded captures report a fresh observed host-control position, never a seek target.
     pub source_kind: PreviewSourceKind,
     /// SHA-256 of the lossless PNG, distinct from draftHash (document identity).

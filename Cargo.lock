@@ -2811,6 +2811,7 @@ version = "0.0.1"
 dependencies = [
  "noplayout-frames",
  "noplayout-ndi",
+ "png",
  "serde",
  "serde_json",
 ]

@@ -53,8 +53,21 @@ async fn reserve_port(listener: &RossTalkListener, scope: Scope) -> u16 {
 /// Windows excluded port ranges can allow TCP but refuse UDP with WSAEACCES (10013),
 /// so access-denied candidates retry too. Persistent denial still exhausts the bound.
 async fn reserve_sockets(scope: Scope) -> Vec<(tokio::net::TcpListener, UdpSocket)> {
+    reserve_sockets_with_udp(scope, UdpSocket::bind).await
+}
+
+async fn reserve_sockets_with_udp<F, Fut>(
+    scope: Scope,
+    mut bind_udp: F,
+) -> Vec<(tokio::net::TcpListener, UdpSocket)>
+where
+    F: FnMut(SocketAddr) -> Fut,
+    Fut: std::future::Future<Output = std::io::Result<UdpSocket>>,
+{
     const ATTEMPTS: usize = 100;
-    for _ in 0..ATTEMPTS {
+    let mut rejected = Vec::new();
+    let mut errors = Vec::new();
+    for attempt in 1..=ATTEMPTS {
         let ip = if scope == Scope::Localhost {
             Ipv4Addr::LOCALHOST
         } else {
@@ -62,31 +75,103 @@ async fn reserve_sockets(scope: Scope) -> Vec<(tokio::net::TcpListener, UdpSocke
         };
         let tcp = match tokio::net::TcpListener::bind((ip, 0)).await {
             Ok(tcp) => tcp,
-            Err(e) if reservation_should_retry(&e) => continue,
-            Err(e) => panic!("TCP reservation failed: {e}"),
+            Err(e) if reservation_should_retry(&e) => {
+                errors.push(format!(
+                    "attempt {attempt} IPv4 TCP: {:?} ({:?})",
+                    e.kind(),
+                    e.raw_os_error()
+                ));
+                continue;
+            }
+            Err(e) => panic!(
+                "TCP reservation failed: {:?}: {e}; prior: {errors:?}",
+                e.kind()
+            ),
         };
         let port = tcp.local_addr().unwrap().port();
-        let udp = match UdpSocket::bind((ip, port)).await {
+        let udp = match bind_udp((ip, port).into()).await {
             Ok(udp) => udp,
-            Err(e) if reservation_should_retry(&e) => continue,
-            Err(e) => panic!("UDP reservation failed: {e}"),
+            Err(e) if reservation_should_retry(&e) => {
+                errors.push(format!(
+                    "attempt {attempt} IPv4 UDP: {:?} ({:?})",
+                    e.kind(),
+                    e.raw_os_error()
+                ));
+                rejected.push((Some(tcp), None));
+                continue;
+            }
+            Err(e) => panic!(
+                "UDP reservation failed: {:?}: {e}; prior: {errors:?}",
+                e.kind()
+            ),
         };
         let mut pairs = vec![(tcp, udp)];
         if scope == Scope::Localhost {
             let tcp = tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await;
-            let udp = UdpSocket::bind((Ipv6Addr::LOCALHOST, port)).await;
-            match (tcp, udp) {
-                (Ok(tcp), Ok(udp)) => pairs.push((tcp, udp)),
-                (Err(e), _) | (_, Err(e)) if ipv6_loopback_unavailable(&e) => {}
-                (Err(e), _) | (_, Err(e)) if reservation_should_retry(&e) => continue,
-                (Err(e), _) | (_, Err(e)) => panic!("IPv6 reservation failed: {e}"),
+            let udp = bind_udp((Ipv6Addr::LOCALHOST, port).into()).await;
+            match (&tcp, &udp) {
+                (Ok(_), Ok(_)) => pairs.push((tcp.unwrap(), udp.unwrap())),
+                (Err(e), _) | (_, Err(e)) if ipv6_loopback_unavailable(e) => {}
+                (Err(e), _) | (_, Err(e)) if reservation_should_retry(e) => {
+                    for (protocol, error) in
+                        [("TCP", tcp.as_ref().err()), ("UDP", udp.as_ref().err())]
+                    {
+                        if let Some(error) = error {
+                            errors.push(format!(
+                                "attempt {attempt} IPv6 {protocol}: {:?} ({:?})",
+                                error.kind(),
+                                error.raw_os_error()
+                            ));
+                        }
+                    }
+                    rejected.extend(pairs.into_iter().map(|(tcp, udp)| (Some(tcp), Some(udp))));
+                    rejected.push((tcp.ok(), udp.ok()));
+                    continue;
+                }
+                (Err(e), _) | (_, Err(e)) => panic!(
+                    "IPv6 reservation failed: {:?}: {e}; prior: {errors:?}",
+                    e.kind()
+                ),
             }
         }
+        // Keep failed candidates unavailable to bind(0) until the selected set is complete.
+        drop(rejected);
         return pairs;
     }
     panic!(
         "could not reserve a complete RossTalk socket set after {ATTEMPTS} attempts: \
-         ports remained occupied or access-denied"
+         ports remained occupied or access-denied; per-attempt errors: {errors:?}"
+    );
+}
+
+#[tokio::test]
+async fn reservation_holds_rejected_tcp_candidates_until_a_complete_set_exists() {
+    let rejected = Arc::new(std::sync::Mutex::new(None::<SocketAddr>));
+    let observe = rejected.clone();
+    let sockets = reserve_sockets_with_udp(Scope::Localhost, move |address| {
+        let observe = observe.clone();
+        async move {
+            let old = {
+                let mut first = observe.lock().unwrap();
+                match *first {
+                    None => {
+                        *first = Some(address);
+                        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+                    }
+                    Some(old) => old,
+                }
+            };
+            assert!(
+                tokio::net::TcpListener::bind(old).await.is_err(),
+                "rejected TCP candidate was released before success"
+            );
+            UdpSocket::bind(address).await
+        }
+    })
+    .await;
+    assert_ne!(
+        sockets[0].0.local_addr().unwrap().port(),
+        rejected.lock().unwrap().unwrap().port()
     );
 }
 
