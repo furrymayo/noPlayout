@@ -2,6 +2,30 @@ M5 acceptance tooling
 
 Status: tooling is partial. No KIT READY. No M2/NDI/CEF acceptance is claimed.
 
+Round6 software lane (separate from the physical scripted-UI acceptance):
+  python3 scripts/m5/api_author.py --output <new-task-scratch-directory>
+  python3 scripts/m5/thirdparty.py <authored-output>/F7 <new-smoke-output>
+  node --test scripts/m5/test-smoke-proof.mjs
+
+The first command uses ordinary isolated production engines, the real Edit API,
+native editor-role CEF capture, a real WebSocket frame consumer and a second engine's
+vendored-v1 import validator. It never imports a prewritten Designed fixture into
+the authoring engine. F1–F7 and linked F4 are created, loaded, saved and exported;
+F6 has twenty declared native PNG references. F7 references cover all eight smoke
+stages and bind the API capture identities and export hash. Credentials stay only
+inside the owned scratch profiles, never in exported receipts.
+
+The smoke helper starts only its uniquely named m5k- container, publishes only
+loopback, uses --rm plus an in-container timeout, and verifies removal of that exact
+container. Other containers are never stopped. The stock host's real online-logo
+request is allowed separately; this is online third-party evidence, not offline CI.
+Pixel limits, visibility checks and zero console/page-error assertions are unchanged.
+
+The native UI authoring recorder uses the actual D15 ZIP folder picker and the
+produced native file, not the obsolete browser-download anchor hook. Each fixture
+gets a fresh destination. Its physical run is still required on the M2; neither the
+API lane nor a compiled recorder qualifies it.
+
 Run logic gates from the repository:
   python3 -m unittest discover -s scripts/m5 -p 'test_*.py'
   python3 -m unittest discover -s tests/third-party/ograf-server -p test_recipe.py

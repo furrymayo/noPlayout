@@ -104,15 +104,17 @@ def author_scenarios(root,profile,result_dir,env,runner=run_app):
     required=('bin/noplayout-app','bin/noplayout-engine','scripts/lib/show-kit.py','scripts/m5/export-check.mjs','web/shared/designed.ts')
     if any(not (root/p).is_file() for p in required):raise ValueError('integrated authoring binaries/helpers missing')
     staged=root/'work/inputs'/profile.name
-    shutil.copytree(inputs,staged)
+    staged.mkdir(parents=True,exist_ok=False)
     outcomes=[]
     # No document preloads/API authoring. Each fixture starts at ordinary New controls.
     for fixture in ('F1','F2','F3','F4','F5','F6','F7','F4-linked'):
         data=profile/fixture;data.mkdir(parents=True,exist_ok=False)
+        fixture_inputs=staged/fixture;shutil.copytree(inputs,fixture_inputs)
+        (fixture_inputs/'native-destination').mkdir(exist_ok=False)
         with socket.socket() as reservation:
             reservation.bind(('',0));port=reservation.getsockname()[1]
         (data/'settings.json').write_text(json.dumps(test_settings(root/'scripts/lib/show-kit.py',port)))
-        current=dict(env,NOPLAYOUT_DATA_DIR=str(data),NOPLAYOUT_M5_INPUTS=str(staged),NOPLAYOUT_ENGINE=str(root/'bin/noplayout-engine'))
+        current=dict(env,NOPLAYOUT_DATA_DIR=str(data),NOPLAYOUT_M5_INPUTS=str(fixture_inputs),NOPLAYOUT_ENGINE=str(root/'bin/noplayout-engine'))
         outcome=dict(fixture=fixture,verdict='FAIL')
         try:
             with (result_dir/(fixture+'.log')).open('x') as log,(result_dir/(fixture+'-picker-paths.jsonl')).open('x') as paths:
@@ -124,7 +126,8 @@ def author_scenarios(root,profile,result_dir,env,runner=run_app):
             if code or receipt.get('scenario')!=fixture or receipt.get('status')!='passed' or receipt.get('evidence')!='real-tauri-control-sequence' or not receipt.get('actions'):raise ValueError('real authoring did not pass; retained its result')
             for action in receipt['actions']:
                 if action.get('action',{}).get('kind')=='picker' and action.get('pickerPath',{}).get('path') not in ('system-events','manual'):raise ValueError('picker path evidence missing')
-            archive=data/'m5-acceptance'/(fixture+'.zip')
+            archive=fixture_inputs/'native-destination/M5-fixture.zip'
+            if archive.is_symlink() or not archive.is_file() or archive.stat().st_size>2*1024*1024:raise ValueError('real bounded native ZIP export missing')
             payload=export_payload(archive)
             check=subprocess.run(['node',str(root/'scripts/m5/export-check.mjs'),fixture],input=json.dumps(payload),text=True,capture_output=True,env=current,timeout=30)
             (result_dir/(fixture+'-readback.log')).write_text(check.stdout+check.stderr)

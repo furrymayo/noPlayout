@@ -5,7 +5,7 @@ export type RecordedAction = Action
   | {kind:'disclose';target:string}
   | {kind:'rememberOption';target:string;label:string;as:string}
   | {kind:'rememberLast';target:string;as:string}
-  | {kind:'picker';target:string;asset:'image-a'|'image-b'|'reference'|'reference-video'|'forbidden-font'|'invalid-package'|'coded-package';createdAs?:string};
+  | {kind:'picker';target:string;asset:'image-a'|'image-b'|'reference'|'reference-video'|'forbidden-font'|'invalid-package'|'coded-package'|'native-destination';createdAs?:string};
 const click=(target:string):Action=>({kind:'click',target});
 const input=(target:string,value:string):Action=>({kind:'input',target,value});
 const expect=(target:string,text:string):RecordedAction=>({kind:'expect',target,text});
@@ -14,7 +14,9 @@ const start=(id:string):RecordedAction[]=>[click('mode-edit'),click('u2-library-
 const finish:RecordedAction[]=[click('edit-save'),click('edit-export'),
   {...input('u2-export-name','M5-fixture'),scope:'u2-export-dialog'},
   {...click('u2-export-prepare'),scope:'u2-export-dialog'},
-  {...click('u2-export-download'),scope:'u2-export-dialog'}];
+  {kind:'check',target:'u2-export-zip',checked:true,scope:'u2-export-dialog'},
+  {kind:'picker',target:'u2-export-dialog::u2-export-download',asset:'native-destination'},
+  {kind:'expect',target:'u2-export-download',scope:'u2-export-dialog',text:''}];
 const prop=(name:string,value:string)=>input('property-'+name,value);
 const element=(kind:string,name:string):RecordedAction[]=>kind==='image'?[{kind:'picker',target:'add-image',asset:'image-a',createdAs:name}]:[click('add-'+kind),{kind:'rememberLast',target:'element-',as:name}];
 const field=(kind:string,id:string,value?:string):RecordedAction[]=>[
@@ -76,11 +78,10 @@ export const f4Linked = {
   valueUnit: 's' as const,
   fieldId: 'clockValueSeconds',
   format: 'seconds',
-  pending: 'R valueUnit contract integration and U1 dedicated Value field/unit controls',
-  // The caller supplies only selectors actually published by U1 after D1 integration.
-  author(selectors: { valueField: string; valueUnit: string }): readonly RecordedAction[] {
+  // U1 Properties.svelte: the Number binding writes the dedicated valueField.
+  author(selectors: { valueField: string; valueUnit: string } = {valueField:'binding-valueMs',valueUnit:'clock-value-unit'}): readonly RecordedAction[] {
     return [...start('F4-linked'), ...element('clock','linked'),input('clock-source','data'),
-      ...field('number','clockValueSeconds','65'),input(selectors.valueField,'clockValueSeconds'),
+      ...field('number','clockValueSeconds','65'),click('bind-valueMs'),input(selectors.valueField,'clockValueSeconds'),
       input(selectors.valueUnit,'s'),...finish];
   },
   // Playback setup occurs ONLY after real authoring+export. No document mutation here.
