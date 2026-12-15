@@ -11,7 +11,7 @@
   import { exportAllowed, fontFallbackAllowed, importReport, MAX_TRANSFER_BYTES, portableFiles, safeFilename, type IssuesSource } from '../transfer/model';
   import Modal from '../transfer/Modal.svelte';
   import FilePicker from '../FilePicker.svelte';
-  let { service, selection, exportState, issues, issueSource='import', onLibraryChange, exportContext, native = createNativeEditorService(), onSaveFirst }: TransferProps = $props();
+  let { service, selection, exportState, issues, issueSource='import', onLibraryChange, exportContext, native = createNativeEditorService(), onSaveFirst, statusInDialog=false }: TransferProps = $props();
   let view = $state<'errors'|'export'|'save'|undefined>(), localIssues = $state<Issue[]>([]), job = $state<ExportState>();
   let localIssueSource=$state<IssuesSource>('import');
   const issueTitle=$derived(localIssueSource==='save'?W.saveIssuesTitle:localIssueSource==='preview'?W.previewIssuesTitle:W.importTitle);
@@ -94,11 +94,14 @@
     }catch{if(identity()===requested&&view)error=W.downloadFailed;}finally{nativePhase=undefined;if(identity()===requested)busy=false;}
   }
 </script>
+{#snippet transferStatus()}
+  {#if busy}<span role="status" aria-live="polite" data-testid="u2-transfer-status">{nativePhase==='choosing'?W.nativeChoosing:nativePhase==='writing'?W.nativeExporting:W.working}</span>{/if}
+{/snippet}
 <div class="transfer-buttons" data-testid="u2-transfer-controls">
   <FilePicker testId="u2-import-zip" label={W.importZip} accept=".zip,application/zip" disabled={busy} onFiles={files=>{void importFiles(files,false);}} />
   <FilePicker testId="u2-import-folder" label={W.importFolder} multiple directory disabled={busy} onFiles={files=>{void importFiles(files,true);}} />
   <button data-testid="u2-export-open" disabled={!selection.documentId&&!selection.libraryGraphicId} onclick={openExport}>{W.exportButton}</button>
-  {#if busy}<span role="status">{nativePhase==='choosing'?W.nativeChoosing:nativePhase==='writing'?W.nativeExporting:W.working}</span>{/if}
+  {#if !statusInDialog}{@render transferStatus()}{/if}
   {#if error&&!view}<p role="alert">{error}</p>{/if}
 </div>
 {#if view==='errors'}
@@ -121,6 +124,7 @@
       {#each job.issues as issue,i(i)}<p class="warning">{issue.reason}</p>{/each}
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
+    {#if statusInDialog}{@render transferStatus()}{/if}
     <div class="buttons"><button data-dialog-cancel data-testid="u2-export-cancel" disabled={!!nativePhase} onclick={close}>{W.cancel}</button>
       {#if job&&fontFallbackAllowed(job.checklist)&&!fallback}<button data-testid="u2-export-anyway" disabled={busy||!eligible||!currentJob} onclick={()=>prepare(true)}>{W.exportAnyway}</button>{/if}
       <button data-testid="u2-export-prepare" disabled={busy||!eligible} onclick={()=>prepare()}>{busy?W.working:W.export}</button>
