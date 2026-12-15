@@ -136,3 +136,41 @@ process; any stronger cross-reboot clock guarantee needs a separate Caleb decisi
 Per-export source generation, CSS timers, free-running WAAPI as durable state and public editor
 custom actions all introduce a second behaviour or recovery hole. Replaying every call as a
 terminal cut loses a mid-animation state. These are rejected in favor of timestamp evaluation.
+
+## Amendment r12 (2026-12-15)
+
+Decision owner: franky. This amends §3 completion readiness, not the segment time model.
+OGraf v1 `playAction` says the resolve point “SHOULD indicate that the graphic is ready to
+execute another action” and: “If the graphic has a long or infinite animation ... the
+Promise SHOULD NOT wait for that long animation to finish, but instead resolve instantly
+(or after an in-animation).”
+
+ADR0062 bounds page graphic methods at 5000 ms; the engine deadline remains 7 s. Neither
+bound nor ADR0062 changes. Designed segment durations have no schema maximum, so waiting
+for an entire 65000 ms segment incorrectly produces a 504, prevents committed host step
+state and defers checkpoints despite the animation already running.
+
+The single named runtime constant `DESIGNED_COMPLETION_MAX_MS = 4000` reserves 1 s below
+the page bound. Every `finish()` call (playAction, stopAction and custom jumpToSegment)
+uses the entered segment's full duration, not its remaining duration, for this decision:
+
+- `durationMs <= 4000`: unchanged completion after the remaining original-timestamp duration.
+  Exactly 4000 ms still waits; an explicit cut still resolves immediately.
+- `durationMs > 4000`: resolve at entry, like the existing cut completion path, after the
+  synchronous state commit and `draw()`, with the same per-call payload/currentStep.
+  This does NOT set explicitCut or skipAnimation or shorten the segment.
+
+Generation-bound completion, overlapping-call payloads and resolution of every earlier
+promise remain unchanged. Visual tracks, clocks and evaluator time continue from their
+original timestamps (ADR0113 and §5); a completion Promise is not the time authority.
+No schema maximum, UI warning or private editor controller change is introduced.
+Consequence for ADR0079: a long segment is no longer Not-ready for its full animation
+length; its method is ready at entry while the timestamp-driven visual animation continues.
+Short segments retain their existing readiness interval. ADR0149 checkpoint admission
+still waits for genuinely unsettled calls; this amendment removes the unintended long
+Designed method wait rather than weakening checkpoint admission.
+
+Verification includes fake-clock 4000/4001/65000 boundaries, all three finish callers,
+overlap and original-timestamp remaining time; the real HostRuntime invoke path must
+commit a natural long take and allow a checkpoint without a 504. Real CEF additionally
+qualifies a natural long take within 1 s and preserves a 2 s segment's natural wait.
