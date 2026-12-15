@@ -14,9 +14,10 @@ from typing import Any
 ROOT=Path(__file__).resolve().parents[2]
 RECEIVER_STOP=('R r11 editor identity interface is implemented and reviewed; '
                'report-fb3b76a.txt publication STOP lifted by r12; '
-               'K receiver qualification requires actual receipt-bound lossless/four-plane execution; '
-               'm5IdentityAction/expectedEditorAction must come from the actual capture receipt; '
-               'no receiver PASS inferred from source inventory or a program action')
+               'F4 lossless prerequisite FAIL: cut endpoint identity/time match but clock pixels differ; '
+               'web/designed/evaluator.ts:173-187 uses wall-time clocks with clamped segment time, '
+               'canonical editor seek at evaluator.ts:227-233 is not the same state; '
+               'real captures retained under K r12 preflight-03; no tolerance or pixel changes')
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[

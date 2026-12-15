@@ -272,6 +272,20 @@ This preflight alone cannot produce an NDI PASS or populate a receiver report.
 A failed lossless prerequisite is retained for source diagnosis before extending
 the four-plane adapter. No product code is modified to hide a content mismatch.
 
+### R12 exercised STOP: F4 endpoint does not identify clock state
+
+The captured F1 lossless pair passes with zero component error. The F4 pair has
+matching registered fixture/revision/segment/time and independent receipt action,
+with zero target distance, but the literal content comparison fails. Program
+playAction --skip sets explicitCut; Evaluation.timeMs becomes segment.durationMs,
+while readClock still uses elapsed time from its clock anchor. The editor's clean
+canonical seek advances clocks through the declared timeline instead. Thus the
+same fixed timeline identity can represent different clock pixels for a legal cut.
+The actual raw pair, PNG, action/capture receipts and failed judge result are retained.
+This is a source/state-equivalence STOP for R/parent disposition, not a new timing
+or clock-semantics ruling. No comparison threshold, program frame, editor capture
+or identity is adjusted. Do not manufacture the other planes or mark NDI PASS.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,

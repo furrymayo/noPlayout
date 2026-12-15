@@ -40,6 +40,16 @@ pair preflight uses real output FILL/KEY at matched timecode and the editor capt
 at the decoded time, normalized with the existing oracle. It is not a four-plane or
 NDI PASS. Full qualification still requires all real fixture/negative/ordinary
 controls and an independent reference/receiver lane. No post-capture stamping.
+The first real lossless prerequisite found a product/state-equivalence STOP on F4:
+program play with --skip paints the 65-second segment endpoint while internal
+clocks continue from their wall-time anchors. A clean editor seek to decoded
+65000000us has matching fixture/revision/segment/time and its own capture action,
+but different clock pixels. The existing judge fails the content comparison.
+See evaluator.ts:173-187 and canonicalState:227-233, and K r12 preflight-03.
+No tolerance, identity value, document, reference frame or captured pixel is changed
+to hide the mismatch. Four-plane positives/negative/ordinary qualification remain
+unexercised until this source/state-equivalence gap is dispositioned.
+
 The overall ready guard deliberately remains false; only the
 previously approved NATIVE candidate launcher may run before qualification.
 
