@@ -97,6 +97,16 @@ fn run_extra(info: &serde_json::Value) -> String {
     }
 }
 
+/// ADR 0180: replace the sequential `windowUtcMs` of the rows named in `own` with the case's
+/// own run window (S7a cases run as one batch before their rows print).
+fn with_own_windows(report: &mut [serde_json::Value], own: &[(&str, serde_json::Value)]) {
+    for (name, w) in own {
+        if let Some(r) = report.iter_mut().find(|r| r["name"] == *name) {
+            r["windowUtcMs"] = w.clone();
+        }
+    }
+}
+
 /// D-024 controls: kill the active renderer and wait (≤ 15 s) until the supervisor records it.
 fn kill_and_wait(e: &engine::Engine) {
     let n = e.recoveries().len();
@@ -346,6 +356,12 @@ fn run() -> Result<bool, String> {
     // D-025 (1): cases not exercised on this lane, neither ok nor FAIL (ADR 0069).
     let mut pending: Vec<serde_json::Value> = Vec::new();
     let mut ok = true;
+    // ADR 0180: every row carries its wall-clock window (UTC ms), so CI can read the renderer's
+    // own per-second stats for that case out of the kept engine logs. Cases run one after
+    // another, so a row's window starts where the previous row's ended; S7a's rows print in
+    // one burst after all of them ran, so they get their own run windows below instead.
+    let mut since = noplayout_core::outputs::utc_ms();
+    let mut own_windows: Vec<(&str, serde_json::Value)> = Vec::new();
     let mut line = |name: &str, fails: &[String], extra: &str| {
         ok &= fails.is_empty();
         println!(
@@ -355,7 +371,9 @@ fn run() -> Result<bool, String> {
         for f in fails {
             println!("       {f}");
         }
-        report.push(json!({"name": name, "failures": fails}));
+        let now = noplayout_core::outputs::utc_ms();
+        report.push(json!({"name": name, "failures": fails, "windowUtcMs": [since, now]}));
+        since = now;
     };
 
     if a.what == "all" || a.what == "conformance" {
@@ -689,7 +707,12 @@ fn run() -> Result<bool, String> {
                     println!("pend {}: {why}", c.name);
                     pending.push(json!({"name": c.name, "why": why}));
                 }
-                None => line(c.name, &c.failures, &run_extra(&c.info)),
+                None => {
+                    line(c.name, &c.failures, &run_extra(&c.info));
+                    if let Some(w) = c.info.get("windowUtcMs") {
+                        own_windows.push((c.name, w.clone()));
+                    }
+                }
             }
         }
         if want("recovery/static-scene") {
@@ -722,6 +745,7 @@ fn run() -> Result<bool, String> {
     for p in &pending {
         println!("       {}", p["name"].as_str().unwrap_or_default());
     }
+    with_own_windows(&mut report, &own_windows);
     let text = serde_json::to_string_pretty(&json!({
         "ok": ok, "results": report, "reruns": reruns, "pending": pending, "hostStalls": seen
     }))
