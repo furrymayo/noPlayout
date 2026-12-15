@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """M5 co-load evidence, Python3.9 stdlib. ADR0145 Measurement and D-063.
-No process is killed/reprioritized; no settings, credentials or noComms files read.
+Observed apps/noComms are never killed/reprioritized; only the owned observer is cleaned up.
+No settings, credentials or noComms files are read by this measurement driver.
 The observer command supplies bounded sanitized engine/receiver facts, NOT a verdict.
 Missing/failed observations fail closed. Studio/dry runs never certify the M2.
 """
@@ -10,8 +11,10 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
 import subprocess
 import sys
+import threading
 import time
 
 CITATION='ADR0145 Measurement and acceptance, fail paragraph; D-021; D-063'
@@ -88,6 +91,7 @@ def judge(samples):
             value=s.get(key)
             if not isinstance(value,int) or value!=previous[key]:fail('On-air counter changed or reset: '+key)
             previous[key]=value
+        if s.get('childRestarts')!=0:fail('Observed role replacement during the co-load window.')
         if s.get('editorState') in ('failed','error'):fail('Editor failed or self-stopped.')
         if s.get('phase')=='edit' and s.get('editorState')!='running':fail('Editor not running during Edit workload.')
         if s.get('phase')=='after' and s.get('editorState')!='stopped':fail('Editor tree remained after leaving Edit.')
@@ -105,18 +109,73 @@ OBSERVER={'identity','channels','width','height','rateNum','rateDen','previews',
           'oraclePassed','playoutPids','editorPid'}
 
 def observe(argv):
-    text=command(argv)
+    return validate_observation(command(argv))
+
+def validate_observation(text):
     if len(text)>8192:raise ValueError('observer response exceeds bound')
     result=json.loads(text)
-    if set(result)!=OBSERVER:raise ValueError('observer keys differ from the M5 adapter contract')
-    if not re.fullmatch('[0-9a-f]{40}',result['identity']):raise ValueError('invalid build identity')
+    if not isinstance(result,dict) or set(result)!=OBSERVER:raise ValueError('observer keys differ from the M5 adapter contract')
+    if not isinstance(result['identity'],str) or not re.fullmatch('[0-9a-f]{40}',result['identity']):raise ValueError('invalid build identity')
     for key in ('channels','width','height','rateNum','rateDen','programRenderers','k2','recoveries','childRestarts'):
         if type(result[key]) is not int or result[key]<0:raise ValueError('invalid numeric observation')
     if type(result['previews']) is not bool or type(result['oraclePassed']) is not bool:raise ValueError('invalid boolean observation')
     if result['editorState'] not in ('running','stopped','starting','failed','error'):raise ValueError('invalid editor state')
-    if not result['playoutPids'] or any(type(p) is not int or p<=0 for p in result['playoutPids']):raise ValueError('invalid process roots')
+    if not isinstance(result['playoutPids'],list) or not result['playoutPids'] or any(type(p) is not int or p<=0 for p in result['playoutPids']):raise ValueError('invalid process roots')
     if result['editorPid'] is not None and (type(result['editorPid']) is not int or result['editorPid']<=0):raise ValueError('invalid editor root')
     return result
+
+class ObserverStream:
+    """One owned child per window; no per-invocation counter reset."""
+    def __init__(self,argv,output):
+        self.errors=(output/'observer-errors.log').open('xb')
+        try:self.child=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.errors)
+        except BaseException:self.errors.close();raise
+        assert self.child.stdin is not None and self.child.stdout is not None
+        self.stdin=self.child.stdin;self.stdout=self.child.stdout
+        self.buffer=b'';self.selector=selectors.DefaultSelector()
+        self.selector.register(self.stdout,selectors.EVENT_READ)
+    def sample(self,phase):
+        try:self.stdin.write((json.dumps(dict(phase=phase))+'\n').encode());self.stdin.flush()
+        except (OSError,ValueError):raise ValueError('observer stream failed before sample') from None
+        deadline=time.monotonic()+2.5
+        while b'\n' not in self.buffer:
+            remaining=deadline-time.monotonic()
+            if remaining<=0 or not self.selector.select(remaining):raise ValueError('observer sample timeout/stale')
+            data=os.read(self.stdout.fileno(),8193)
+            if not data:raise ValueError('observer failed/closed; retained sanitized observer-errors.log')
+            self.buffer+=data
+            if len(self.buffer)>8192:raise ValueError('oversized observer stream response')
+        line,self.buffer=self.buffer.split(b'\n',1)
+        return validate_observation(line.decode('utf8'))
+    def close(self):
+        self.selector.close()
+        try:
+            self.stdin.close();self.child.wait(timeout=2)
+        except (OSError,subprocess.TimeoutExpired):
+            self.child.terminate()
+            try:self.child.wait(timeout=2)
+            except subprocess.TimeoutExpired:self.child.kill();self.child.wait()
+        finally:self.stdout.close();self.errors.close()
+
+def phase_steps(seconds,prompt=input):
+    """Keep sampling while the operator acknowledges a phase change."""
+    for phase in ('baseline','edit','after'):
+        start=time.monotonic();deadline=start;ack=None;errors=[]
+        while True:
+            if time.monotonic()-start>=seconds:
+                if phase=='after':break
+                if ack is None:
+                    ack=threading.Event()
+                    def ask(event=ack,message=('Start the compiled Edit workload, then press Enter.' if phase=='baseline' else 'Leave Edit, then press Enter.')):
+                        try:prompt(message)
+                        except (EOFError,OSError):errors.append('phase confirmation unavailable')
+                        finally:event.set()
+                    threading.Thread(target=ask,daemon=True).start()
+                if ack.is_set():
+                    if errors:raise ValueError(errors[0])
+                    break
+            yield phase,start
+            deadline+=1;time.sleep(max(0,deadline-time.monotonic()))
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -124,7 +183,7 @@ def main():
     parser.add_argument('--nocomms-pid',type=int)
     parser.add_argument('--phase-seconds',type=int,default=600)
     parser.add_argument('--dry-run',action='store_true')
-    parser.add_argument('--observer',nargs='+')
+    parser.add_argument('--observer',nargs=argparse.REMAINDER,help='persistent observer command and arguments; must be last')
     args=parser.parse_args()
     result: dict = {}
     args.output.mkdir(parents=True,exist_ok=False)
@@ -135,46 +194,50 @@ def main():
                     swapBytes=swap_bytes(command(['sysctl','-n','vm.swapusage'])),
                     compressedBytes=compressed_bytes(command(['vm_stat'])),
                     pressure=int(command(['sysctl','-n','kern.memorystatus_vm_pressure_level'])),citation=CITATION)
+        if args.observer:
+            stream=ObserverStream(args.observer,args.output)
+            try:
+                result['observerSamples']=[stream.sample('baseline')]
+                time.sleep(1)
+                result['observerSamples'].append(stream.sample('baseline'))
+                result['evidence']='development-memory-and-observer-plumbing-only; not physical acceptance'
+            finally:stream.close()
         (args.output/'result.json').write_text(json.dumps(result,indent=2)+'\n')
         print('NOT_YET_EXERCISED: development memory plumbing collected; no co-load verdict')
         print('Sampled peak RSS: not measured; total seconds over 6144 MiB: not measured')
         return 0
     if not args.observer or not args.nocomms_pid or args.phase_seconds<600:raise ValueError('observer, noComms root and 600 seconds per phase required')
     if Path(command(['ps','-p',str(args.nocomms_pid),'-o','comm=']).strip()).name!='nocommsd':raise ValueError('noComms root does not identify nocommsd')
-    samples=[];trees={};fixed_roots=None
+    samples=[];trees={};fixed_roots=None;stream=ObserverStream(args.observer,args.output)
     with (args.output/'samples.jsonl').open('x') as log:
         try:
-            for phase in ('baseline','edit','after'):
-                if phase!='baseline':
-                    input('Start the compiled Edit workload.' if phase=='edit' else 'Leave Edit, then press Enter.')
-                start=time.monotonic();deadline=start
-                while time.monotonic()-start<=args.phase_seconds:
-                    facts=observe(args.observer)
-                    processes=parse_ps(command(['ps','-axo','pid=,ppid=,rss=,ni=,lstart=']))
-                    roots=tuple(sorted(set(facts.pop('playoutPids'))|{args.nocomms_pid}))
-                    if fixed_roots is None:fixed_roots=roots
-                    if roots!=fixed_roots:raise ValueError('playout/noComms root changed')
-                    editor=facts.pop('editorPid');all_pids=set();editor_pids=set()
-                    for pid in roots+((editor,) if editor else ()):
-                        if pid not in trees:trees[pid]=Tree(pid,processes)
-                        members=trees[pid].update(processes);all_pids.update(members)
-                        if pid==editor:editor_pids.update(members)
-                    sample=dict(facts,phase=phase,elapsedSeconds=time.monotonic()-start,
-                        sampledUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                        editorMiB=sum(processes[p]['rss'] for p in editor_pids)/1024,
-                        combinedMiB=sum(processes[p]['rss'] for p in all_pids)/1024,
-                        nocomms=args.nocomms_pid in processes,
-                        priorityPassed=all(processes[p]['nice']>=10 for p in editor_pids),
-                        processMetrics=[dict(pid=p,**processes[p]) for p in sorted(all_pids)],
-                        swapBytes=swap_bytes(command(['sysctl','-n','vm.swapusage'])),
-                        compressedBytes=compressed_bytes(command(['vm_stat'])),
-                        pressure=int(command(['sysctl','-n','kern.memorystatus_vm_pressure_level'])))
-                    samples.append(sample);log.write(json.dumps(sample)+'\n');log.flush()
-                    deadline+=1;time.sleep(max(0,deadline-time.monotonic()))
+            for phase,start in phase_steps(args.phase_seconds):
+                facts=stream.sample(phase)
+                processes=parse_ps(command(['ps','-axo','pid=,ppid=,rss=,ni=,lstart=']))
+                roots=tuple(sorted(set(facts.pop('playoutPids'))|{args.nocomms_pid}))
+                if fixed_roots is None:fixed_roots=roots
+                if roots!=fixed_roots:raise ValueError('playout/noComms root changed')
+                editor=facts.pop('editorPid');all_pids=set();editor_pids=set()
+                for pid in roots+((editor,) if editor else ()):
+                    if pid not in trees:trees[pid]=Tree(pid,processes)
+                    members=trees[pid].update(processes);all_pids.update(members)
+                    if pid==editor:editor_pids.update(members)
+                sample=dict(facts,phase=phase,elapsedSeconds=time.monotonic()-start,
+                    sampledUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    editorMiB=sum(processes[p]['rss'] for p in editor_pids)/1024,
+                    combinedMiB=sum(processes[p]['rss'] for p in all_pids)/1024,
+                    nocomms=args.nocomms_pid in processes,
+                    priorityPassed=all(processes[p]['nice']>=10 for p in editor_pids),
+                    processMetrics=[dict(pid=p,**processes[p]) for p in sorted(all_pids)],
+                    swapBytes=swap_bytes(command(['sysctl','-n','vm.swapusage'])),
+                    compressedBytes=compressed_bytes(command(['vm_stat'])),
+                    pressure=int(command(['sysctl','-n','kern.memorystatus_vm_pressure_level'])))
+                samples.append(sample);log.write(json.dumps(sample)+'\n');log.flush()
             result=judge(samples)
         except (ValueError,subprocess.SubprocessError,OSError,EOFError) as error:
             result=dict(verdict='FAIL',reasons=[str(error)],citation=CITATION,
                         disposition='Edit not allowed on an on-air machine')
+        finally:stream.close()
     result.update(statistics(samples))
     result['evidence']='measured-host-only; M2 hardware identity must be reviewed'
     (args.output/'result.json').write_text(json.dumps(result,indent=2)+'\n')

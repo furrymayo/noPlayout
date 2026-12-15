@@ -227,9 +227,8 @@ def main():
             report['checks']=run_native(ROOT,profile,result_dir,env,run_app,test_settings)
             if any(row['verdict']!='PASS' for row in report['checks']):raise ValueError('Native no-hang or filesystem evidence failed; see retained samples/audit.')
         elif mode=='coload':
-            print('Leave noComms and both playout channels running. Supply its process id and the sanitized observer executable.')
-            pid=str(int(input('noComms PID: ')));observer=Path(input('Observer executable: ')).resolve()
-            call([sys.executable,str(ROOT/'scripts/m5/co-load.py'),'--output',str(result_dir/'coload'),'--nocomms-pid',pid,'--observer',str(observer)])
+            from coload_runner import run_coload
+            run_coload(ROOT,result_dir,stamp,call)
         elif mode=='thirdparty':
             base=input('Local pinned ograf-server URL: ').strip()
             call(['node',str(ROOT/'tests/third-party/ograf-server/smoke.mjs'),base,str(ROOT/'work/exports/F7.zip'),str(ROOT/'work/exports/F7-expectations.json'),str(result_dir/'thirdparty')])

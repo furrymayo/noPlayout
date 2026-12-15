@@ -80,7 +80,9 @@ kit-m5; every nested build/check waits again and exit75 retries the waiter.
 `python3 scripts/m5/co-load.py --dry-run --output <new-task-scratch-directory>` reads
 actual macOS memory counters, never synthesizes app load. It labels the result
 NOT_YET_EXERCISED. Full measurement takes600s per phase and needs a noComms PID
-and a local --observer executable. The observer returns exactly the keys listed in
+and the packaged observer executable. COLOAD selects it automatically; there is no
+operator observer-path prompt. A unique nocommsd name match is confirmed; otherwise
+the operator supplies and confirms a validated PID. The observer returns exactly the keys listed in
 co-load.py OBSERVER, including actual engine counters, two-channel geometry/rate,
 four program/standby renderers, editor state/PID, playout roots, preview-off state,
 and independent receiver oracle result. Missing/stale facts must fail. No key/token
@@ -88,6 +90,24 @@ may be printed by that adapter. The script does not launch or stop live processe
 Round-2 D5 defines sustained combined RSS as ten consecutive 1Hz samples over6144MiB.
 Peak and total sampled seconds over that line are always printed. The editor's two
 samples over768MiB and ANY swap-growth fail lines are unchanged.
+
+R8's observer.py is persistent across phases, with target1Hz samples and a hard
+2.5s successful-sample gap limit. It validates the live engine executable against
+the kit inventory, reads only the selected isolated profile's launch token, bounds
+Health reads and never copies tokens/raw Health/error bodies into evidence.
+childRestarts counts observed role-replacement intervals per ADR0169, not every OS
+spawn. Helpers' PID+birth churn is informational helper-churn.jsonl, not judged.
+Operator phase prompts do not suspend sampling or reset the observer.
+
+Live oracle wiring is PENDING(K adapter), not Caleb's task: the future independent
+producer must write this run's receiver/<phase>.json envelope with runId, phase,
+writtenUnixMs and all sources, each with source/rateNum/rateDen/report.pass.
+Missing, mismatched or stale files fail; connectivity is never substituted.
+Only fake report files have exercised this consumer. No fixture receiver/sender
+adapter is started before R lands; ready=false and the native-only guard remain.
+The literal r8 rule counts editor PID-to-null on leaving Edit, without an after-
+phase exemption. That currently fails co-load's zero-replacement gate; disposition
+is pending franky, not an excuse to alter a threshold or reset the counter.
 
 `m5-judge <capture-directory>` consumes strict sample.json and four relative BGRA8
 files (editor, program, NDI, reference) at one decoded timeline identity. Required
@@ -150,8 +170,8 @@ Remaining blockers
   The builder now supplies a separate recovery engine built with `NOPLAYOUT_M5_TEST_HOOKS=1`,
   never the ordinary on-air engine. Runtime variables alone cannot enable these hooks.
   `NOPLAYOUT_BIN`/`NOPLAYOUT_HOST_DIR` locate kit binaries/pages; probe inputs are embedded.
-  Item 11 (M2 kill/rebuild/second kill with NDI evidence) is not yet exercised. E sanitized
-  co-load observer remains open.
+  Item 11 (M2 kill/rebuild/second kill with NDI evidence) is not yet exercised.
+  Live co-load receiver production remains open; the r8 observer consumer is packaged.
   E preview/capture restoration is qualified only by the exact-head native-suite row,
   not by the candidate inventory. F4 linked selectors and unit are wired.
   AUTHOR includes isolated F1-F7/linked-F4 plus the seven behaviour cases and native

@@ -98,10 +98,10 @@ physical native exercise remains Caleb's M2 run; see `scripts/m5/NATIVE-M2.md`.
 
 `co-load.py` uses Python3.9 stdlib, samples at1Hz, tracks process membership by PID+birth,
 records per-process RSS/nice, summed sampled peak RSS, compressor use, swap and pressure.
-It never kills/reprioritizes anything and leaves noComms unchanged. A caller-supplied
-local observer supplies a strict bounded sanitized set of engine/receiver facts; no
+It never kills/reprioritizes anything and leaves noComms unchanged. The packaged
+observer supplies a strict bounded sanitized set of engine/receiver facts; no
 credentials/raw Health dump enters these results. Missing observer facts fail, never
-become zero counters. The observer adapter remains an E/R integration seam.
+become zero counters. Live independent receiver production remains PENDING(K adapter).
 
 The workload is ten minutes baseline, ten visible Edit, ten after leaving Edit, with
 2×1080p59.94 and four program/standby renderers, playout previews off, noComms present.
@@ -116,6 +116,73 @@ Every report prints the sampled peak and total sampled seconds over the line, in
 short non-failing excursions; no averaging hides them. D-063 failure prints FAIL and
 “Edit not allowed on an on-air machine”; M5 stays open. No extra256MiB swap allowance.
 
+## Proposed r8 amendment: sampled role replacements (2026-12-15, franky ruling)
+
+`childRestarts` starts at zero on the first observer sample of this co-load window.
+It is the cumulative number of consecutive-sample intervals containing at least one
+of these signals, counted ONCE per interval even if several roles/channels change:
+
+- Per channel, change of renderer PID or incarnation, standby PID or incarnation,
+  or outputGeneration; increase of promotions+coldRestores; a new supervisor record;
+  or launchFailures becoming positive after zero.
+- Engine PID or process epoch changes (the API serializes the epoch at Health.epoch).
+- After the first non-null editor PID, a different editor PID or transition to null;
+  or editor.state entering failed. Initial editor acquisition is not a replacement.
+
+PID/incarnation/generation changes retain replacement evidence at the next sample
+even if a replaced parent itself was missed. Coverage explicitly excludes CEF GPU,
+utility and renderer helpers restarting inside a live parent, and a child exiting
+before configuration whose relaunch leaves the same observed identity (fresh PIDs
+normally prevent the latter). Helpers under every observed renderer parent are
+sampled by PID+birth; additions/removals go only to helper-churn.jsonl's helperChurn,
+not to OBSERVER or the judge, because utility processes legitimately spawn on demand.
+This is sampled detection, not an exhaustive spawn count or privileged OS tracing.
+
+One persistent observer subprocess retains the counter across all three phases.
+The driver requests samples at a target1Hz and continues sampling during operator
+phase confirmations. Any successful-sample gap over2.5s, failed/timeout/unparseable
+Health read or missing required fact is fatal; no retry starts a new zero baseline.
+The Health request has a whole-read deadline and256KiB body bound, checks HTTP Date
+freshness within2.5s and advancing engine uptime within an epoch. This bounds reads,
+not a claim that HTTP Date timestamps every internally cached publisher field.
+
+Existing Health facts bind all channels' geometry/rate with agreement checks,
+effective playout-preview policy, current renderer/standby roots and editor state.
+recoveries means promotions+coldRestores (attempts, not completed-only restores).
+The live engine PID's kernel executable path must be the kit's engine under its
+root, with SHA256 equal to inventory.json; identity is then the kit VERSION SHA.
+The token is read only from the selected isolated work/profiles directory and sent
+in the request header, never argv, stdout, diagnostics or errors. No raw Health or
+API error body is copied. Required fields never default to zero/false. The API's
+documented serde-omitted editor.pid means None only with a confirmed inactive state
+and no extra editor tree under the engine. idle maps to stopped only with that proof;
+an idle/live-tree mismatch fails. An omitted standby is corroborated by explicit
+supervisor.standbyPid=null. These are schema-defined absences, not unknown defaults.
+
+Independent receiver inputs are bounded receiver/<phase>.json files in the new
+result directory. Their envelope carries runId, phase, writtenUnixMs and sources;
+each source has source, rateNum, rateDen and its real analyze::Report under report.
+source sets must match Health's configured sender names exactly; all source rates
+must match the channels, timestamps must be no older than2.5s, and report.pass must
+be boolean. Connectivity counts never imply PASS. Fake files exercise this consumer
+only; no live producer or fixture receiver is supplied here. That wiring stays
+PENDING(K adapter) after R's identity seam, and overall ready remains false.
+
+COLOAD invokes the inventory-required observer itself, with no path prompt. It
+discovers only a unique live engine under this kit's isolated profiles and verifies
+its executable hash. The memory root includes the verified kit app parent when
+present, so its UI descendant tree is not omitted by choosing only the engine PID.
+A unique nocommsd name match requires operator confirmation; only no/ambiguous
+matches prompt for a PID, which is validated again. Neither the
+engine nor noComms is killed, reprioritized or configured by this discovery.
+
+The ruling includes editor PID-to-null even when the operator intentionally leaves
+Edit. There is deliberately no phase-boundary exemption: such an observed interval
+increments childRestarts and fails the existing zero-replacement bar. Its consequence
+for a successful baseline/Edit/after run is an explicit open question for franky;
+the harness does not silently waive or reset this signal. Existing RSS, swap,
+pressure, pacing and recovery fail lines remain unchanged.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,
@@ -125,7 +192,7 @@ measurements synthesized. Full30minute M2 measurement remains mandatory. Sampled
 is not a claimed OS-enforced physical-memory quota or a measured kernel high-water mark.
 
 TODO(M5-K): full author registry/native picker, R recovery receipt and independent
-receiver capture/reference sender, E sanitized observer and all required assets/tests
+receiver capture/reference sender, live co-load receiver producer and all required assets/tests
 must be integrated before a complete archive/launcher run; see STATUS.md. No M2 SSH,
 staging, release, deployment or CI policy change. Rollback: do not install this separate
 kit; retain all existing operator profiles and M4/S1 launchers unchanged.
