@@ -8,7 +8,7 @@ import type { ErrorKind, FieldError } from './types.ts';
 import { variables } from './variables.svelte.ts';
 import { errors as W } from '../wording/errors.ts';
 import { clearHeldStatus, showHeldStatus } from './transport-status.svelte.ts';
-import { store } from './store.svelte.ts';
+import { store, channelName } from './store.svelte.ts';
 import type { SelectorBody } from './types.ts';
 import type { VariableView, VariableDraft, VariablePatch, VariablesResponse, VariableAdded, VariableDeleted, ItemLinkBody, HiddenActionsBody, Change } from './types.ts';
 
@@ -375,7 +375,8 @@ async function request<T>(key: CallableRouteKey, opts: CallOptions, patchCurrent
   if (problem.kind === 'tokenRequired' && credentialSent && credentialCurrent()) config.onTokenRequired();
   // D4: never replay an on-air transport/cue after the operator's press.
   if (problem.kind === 'held' && TRANSPORT_ROUTES.has(key)) {
-    showHeldStatus(problem.title, generation, channel);
+    // m4-wording §5.2: the line is composed here (channel name, W1), never the engine title.
+    showHeldStatus(channel ? W.TRANSPORT_HELD(channelName(channel)) : W.TRANSPORT_HELD_ANY, generation, channel);
   } else if (problem.kind === 'held' && canRetryHeld(key) && opts.retryHeld !== false) {
     await config.sleep((problem.retryAfter ?? 1) * 1000);
     ensureCurrent();

@@ -152,6 +152,10 @@ fn ndi_run(
         fault,
         p.block_k.clone(),
     );
+    // Injection 8 lands deterministically (t_c2d058d4): the blocked plane's NDI sink is held
+    // until the clock has moved on (`oracle_tests::HoldBlocked`).
+    let v = virt.clone();
+    ndi.wrap_sink = Some(Arc::new(move |plane, sink| v.wrap(plane, sink)));
     let mut events = vec![ndi.detect()];
     // The dump row (FillKey + Unshaped) for the two-plane cases, the M2 default for Fill+Alpha.
     events.extend(ndi.configure(Some(NdiConfig {
@@ -166,7 +170,7 @@ fn ndi_run(
         .map(|e| (e.plane, e.lane.clone()))
         .collect();
     assert!(!lanes.is_empty(), "{tag}: no NDI lane started: {events:?}");
-    virt.set_lanes(lanes);
+    virt.set_lanes(lanes, p.block_k.clone());
 
     let o_layout = match layout {
         NdiLayout::FillAlpha => Layout::FillAlpha,
@@ -422,6 +426,19 @@ fn every_injected_fault_fails_at_the_receiver() {
                 bad.push(format!("{tag}: {what}"));
             }
         };
+        if tag == "block" && stats.pair_partial < crate::oracle_tests::BLOCK_LANDED_MIN {
+            // First, that the injection landed (t_c2d058d4): without lost KEY slots the
+            // receiver has nothing to find, and its verdict says nothing about the oracle.
+            check(
+                false,
+                format!(
+                    "injection did not land: KEY lost {} slots (pair_partial), expected at least {}: {stats:?}",
+                    stats.pair_partial,
+                    crate::oracle_tests::BLOCK_LANDED_MIN
+                ),
+            );
+            continue;
+        }
         check(!r.report.pass, "the run passed".into());
         let got = fault_failures(tag, &r);
         if tag == "block" {

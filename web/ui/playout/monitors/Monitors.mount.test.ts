@@ -52,7 +52,9 @@ describe('visible monitor pair', () => {
     expect(preview().textContent).toContain('Usually a few seconds. Air is not affected; TAKE still works.');
     expect(preview().textContent).toContain('L3 · #11 Carter');
     s.onmessage?.({ data: '{"state":"unavailable","reason":"off"}' }); flushSync();
-    expect(preview().textContent).toContain('Preview is off. Turn it on in Settings → General.');
+    // Usopp t_dbdb3595 #4769: air reassurance first, then the way back, on two lines.
+    const lines = [...preview().querySelectorAll('.overlay .plain')].map((e) => e.textContent);
+    expect(lines).toEqual(['Preview is off · Air is not affected.', 'Turn it on in Settings → General.']);
     expect(preview().textContent).not.toContain('Preview unavailable');
     s.onmessage?.({ data: '{"state":"unavailable"}' }); flushSync(); expect(preview().textContent).toContain('Preview unavailable');
     s.onmessage?.({ data: '{"state":"ok"}' }); flushSync(); expect(preview().dataset.overlay).toBe('');

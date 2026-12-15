@@ -251,7 +251,16 @@ pub struct NdiState {
     stats: Arc<Stats>,
     fault: Option<Fault>,
     block_k: Arc<AtomicU64>,
+    /// Tests only: wraps each new NDI lane's sink (the oracle self-tests land injection 8
+    /// deterministically, `oracle_tests::HoldBlocked`). Not compiled into the product.
+    #[cfg(test)]
+    pub(crate) wrap_sink: Option<SinkWrap>,
 }
+
+/// See [`NdiState::wrap_sink`].
+#[cfg(test)]
+pub(crate) type SinkWrap =
+    Arc<dyn Fn(Plane, Box<dyn FrameSink>) -> Box<dyn FrameSink> + Send + Sync>;
 
 impl NdiState {
     pub fn new(
@@ -278,6 +287,8 @@ impl NdiState {
             stats,
             fault,
             block_k,
+            #[cfg(test)]
+            wrap_sink: None,
         }
     }
 
@@ -437,7 +448,13 @@ impl NdiState {
                     }
                     _ => None,
                 };
-                match lane.spawn(plane, Box::new(sink), hook) {
+                let sink: Box<dyn FrameSink> = Box::new(sink);
+                #[cfg(test)]
+                let sink = match &self.wrap_sink {
+                    Some(w) => w(plane, sink),
+                    None => sink,
+                };
+                match lane.spawn(plane, sink, hook) {
                     Ok(j) => self.joins.push(j),
                     Err(e) => {
                         eprintln!("noplayout-output: cannot start sender {name}: {e}");
