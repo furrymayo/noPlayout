@@ -148,7 +148,7 @@ describe('DataPanel mount and request boundaries', () => {
       sleep: () => new Promise<void>(resolve => { release = resolve; }),
       fetch: async (_url, init) => {
         const body = JSON.parse(String(init?.body)); bodies.push(body);
-        if (bodies.length === 1) return new Response(JSON.stringify({ title: 'Main is being changed.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } });
+        if (bodies.length === 1) return new Response(JSON.stringify({ title: 'Settings for Main are being applied. Try again in a moment.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } });
         const updated = { ...store.document!.items[0]!, data: { ...store.document!.items[0]!.data, ...body } };
         return new Response(JSON.stringify({ revision: 2, affectedItems: [updated.id], items: [updated], removedItems: [], insertedItems: [], orderChanged: false }), { headers: { 'content-type': 'application/json' } });
       },
@@ -228,11 +228,11 @@ describe('DataPanel mount and request boundaries', () => {
   });
   it('a held custom action shows only the transport refusal and never retries', async () => {
     seed(true); show();
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ title: 'Main is being changed.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ title: 'Settings for Main are being applied. Try again in a moment.', kind: 'held' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
     configureApi({ fetch });
     (document.querySelector('[data-testid="action-startClock"]') as HTMLButtonElement).click();
     await settle(1500);
-    expect(fetch).toHaveBeenCalledTimes(1); expect(transportStatus.title).toBe('Main is being changed.');
+    expect(fetch).toHaveBeenCalledTimes(1); expect(transportStatus.title).toBe('Not sent: settings for Main are being applied. Try again in a moment.');
     expect(transportStatus.channelId).toBe('1'); expect(ui.toasts).toHaveLength(0);
   });
   it('changing selected item closes an open action form so its payload cannot reach another item', async () => {

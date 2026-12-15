@@ -209,6 +209,9 @@ async fn openapi_wire_fixtures_match_real_handlers() {
     }
     // Consume an actual channels frame after an OGraf load (not a client-authored fake).
     // Its non-empty channel map must compile against precisely the snapshot slice type.
+    // Sample the settled `loaded` frame: the fake page answers the load at once, and the
+    // playout actor mirrors the bus through a watch that keeps only the latest value, so a
+    // loaded host can skip the transient `loading` frame entirely (t_c0335707).
     use futures_util::StreamExt;
     let (mut socket, _) =
         tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws/events", h.port))
@@ -227,7 +230,7 @@ async fn openapi_wire_fixtures_match_real_handlers() {
             if frame["kind"] == "channels"
                 && frame["payload"]["channels"]["1"]["onAir"]
                     .as_array()
-                    .is_some_and(|a| !a.is_empty())
+                    .is_some_and(|a| !a.is_empty() && a.iter().all(|i| i["phase"] == "loaded"))
             {
                 return frame["payload"]["channels"].clone();
             }

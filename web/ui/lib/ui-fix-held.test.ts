@@ -38,7 +38,23 @@ it.each<CallableRouteKey>(['itemAction', 'takeidAction', 'rundownUndo', 'rundown
   configureApi({ origin: () => 'http://localhost', fetch: vi.fn(async () => held()), sleep: vi.fn(async () => {}) });
   const error = await call(key, { params: { itemId: 'a', n: 1, actionId: 'start' } }).catch(e => e);
   report(error);
-  expect(transportStatus.title).toBe('Settings are being applied.'); expect(ui.toasts).toHaveLength(0);
+  expect(transportStatus.title).toBe('Not sent: settings are being applied. Try again in a moment.'); expect(ui.toasts).toHaveLength(0);
+});
+// m4-wording §5.2: the line is composed from the press's channel name (settings first, then
+// Health), never from the engine title; whole-show presses get the channel-less line (Usopp,
+// t_0b5dd061 C).
+it.each<[CallableRouteKey, object, string]>([
+  ['rundownOut', { body: { selector: { by: 'layer', channel: '2', layer: 1 } } },
+    'Not sent: settings for Video Board are being applied. Try again in a moment.'],
+  ['rundownTake', { body: { channel: '9' } },
+    'Not sent: settings for Channel 9 are being applied. Try again in a moment.'],
+  ['rundownClearAll', {}, 'Not sent: settings are being applied. Try again in a moment.'],
+])('%s held line names the channel or none, never the engine title', async (key, opts, line) => {
+  resetStore(); resetUi(); transportStatus.title = null;
+  store.health = { channels: [{ id: '2', name: 'Video Board' }] } as unknown as typeof store.health;
+  configureApi({ origin: () => 'http://localhost', fetch: vi.fn(async () => held()), sleep: vi.fn(async () => {}) });
+  report(await call(key, opts).catch(e => e));
+  expect(transportStatus.title).toBe(line); expect(ui.toasts).toHaveLength(0);
 });
 it('settings commit clears the held title; full-map channels frames do not', async () => {
   resetStore();

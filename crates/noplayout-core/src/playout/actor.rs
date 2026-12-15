@@ -1358,9 +1358,10 @@ impl Actor {
     /// Held → Held; not running → NotFound (decision 12).
     fn channel_checks(&self, channel: &str) -> Result<(), PlayoutError> {
         if self.gate.is_held(channel) {
+            let name = wording::channel_label(channel, self.health.channel_name(channel));
             return Err(PlayoutError::held(wording::fill(
                 wording::CHANNEL_HELD,
-                &[("n", channel)],
+                &[("channel", &name)],
             )));
         }
         if !self.gate.is_running(channel) || self.view(channel).is_none() {
