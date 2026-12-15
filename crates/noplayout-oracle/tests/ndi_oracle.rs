@@ -533,6 +533,28 @@ fn strict() -> bool {
     env("NOPLAYOUT_ORACLE_STRICT").is_some_and(|v| v == "1")
 }
 
+/// The output's `fault not applied` lines (`noplayout-output` pacer, t_c2d058d4), trimmed.
+fn not_applied(engine_log: &str) -> Vec<&str> {
+    engine_log
+        .lines()
+        .filter(|l| l.contains("fault not applied"))
+        .map(str::trim)
+        .collect()
+}
+
+#[test]
+fn a_fault_not_applied_line_is_surfaced() {
+    let log = "noplayout-output: fault-inject KeyPrev at slot 1257\n\
+               noplayout-output: fault-inject: KeyPrev fault not applied at slot 1257: no \
+               distinct older paint in the delay line (aired paint inc 3 seq 172); this slot \
+               went out clean\n\
+               noplayout-output: pacer 1 Hz: slots 60\n";
+    let got = not_applied(log);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].contains("KeyPrev fault not applied at slot 1257"));
+    assert!(not_applied("noplayout-output: fault-inject Tear at slot 9\n").is_empty());
+}
+
 fn session() -> String {
     std::process::Command::new("launchctl")
         .arg("managername")
@@ -772,6 +794,12 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
             bad.push(format!(
                 "{tag}: the output never reported firing the injection"
             ));
+        }
+        // An injection that aired a clean frame or row (KeyPrev/Tear on held paints, or a row
+        // the splice left unchanged) says so loudly (t_c2d058d4, t_eb34df75); the row names it
+        // as the reason.
+        for line in not_applied(&run.engine_log) {
+            bad.push(format!("{tag}: {line}"));
         }
         if r["pass"] == true {
             bad.push(format!("{tag}: the run passed"));
