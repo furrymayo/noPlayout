@@ -12,11 +12,11 @@ import tarfile
 from typing import Any
 
 ROOT=Path(__file__).resolve().parents[2]
-RECEIVER_STOP=('R r11 editor identity interface is implemented and locally qualified, but '
-               'report-fb3b76a.txt declares publication STOP pending required Fable review; '
-               'K r11 explicit STOP-report fallback prohibits building the adapter in this run; '
-               'm5IdentityAction/expectedEditorAction must come from the actual capture receipt when work resumes; '
-               'no post-capture stamping or receiver PASS inferred from implementation')
+RECEIVER_STOP=('R r11 editor identity interface is implemented and reviewed; '
+               'report-fb3b76a.txt publication STOP lifted by r12; '
+               'K receiver qualification requires actual receipt-bound lossless/four-plane execution; '
+               'm5IdentityAction/expectedEditorAction must come from the actual capture receipt; '
+               'no receiver PASS inferred from source inventory or a program action')
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
@@ -127,7 +127,7 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         'receiverPreparation':row('STOP','R/K',RECEIVER_STOP),
         'identityRegistry':row('PENDING','K','fresh actual authoring receipts and R-schema-validated registry required'),
         'nativeAuthoringAndBehaviours':row('PENDING','Caleb','scripted native F1-F7, linked-F4 and seven behaviour cases; no Studio picker probe'),
-        'reviewAndStaging':row('STOP','franky','R r11 publication STOP/review hold plus K adapter not qualified; staging/archive explicitly out of scope; no KIT READY or merge claim'),
+        'reviewAndStaging':row('STOP','franky','K adapter not yet qualified; R publication hold lifted; staging/archive explicitly out of scope; no KIT READY or merge claim'),
     }
     try:
         head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()

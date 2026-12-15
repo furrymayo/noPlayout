@@ -6,6 +6,10 @@ from typing import Any
 import kit
 
 class ReceiverStopTests(unittest.TestCase):
+    def test_r12_approved_interface_does_not_leave_a_publication_hold(self):
+        self.assertIn('reviewed',kit.RECEIVER_STOP)
+        self.assertIn('publication STOP lifted',kit.RECEIVER_STOP)
+        self.assertNotIn('pending required Fable review',kit.RECEIVER_STOP)
     def test_editor_publication_stop_does_not_relabel_implemented_interface_or_physical_ownership(self):
         with tempfile.TemporaryDirectory() as tmp:
             result:Any=kit.dry_run(kit.ROOT,Path(tmp)/'no-candidate',lambda _:dict(verdict='PASS'))

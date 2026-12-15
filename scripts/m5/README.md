@@ -32,16 +32,16 @@ and changed values of each F5 field kind. Every reference records the exact data
 actually applied. These are clean lossless editor references, not a physical
 receiver verdict. The candidate copies only curated exports/references/receipts.
 
-Receiver preparation remains STOP, but the old missing-interface diagnosis is
-superseded: R r11 implements the private-editor identity painter, same-capture
-m5IdentityAction receipt and separate expected_editor_action judge input. Option A
-retains the last successfully applied private Host Action.seq; Seek/Resume/Pause
-only change time. R's k-interface.md is the binding interface, never a guessed key.
-report-fb3b76a.txt explicitly declares a publication STOP pending required review.
-K r11's STOP-report fallback therefore refreshes evidence without building the
-adapter. This is a review/qualification hold, not a claim the interface is absent.
+R r11 is reviewed and its publication hold is lifted by r12. The interface is
+implemented: a same-capture m5IdentityAction and separate expectedEditorAction.
+The acceptance adapter takes that exact receipt, verifies the downloaded PNG hash,
+and never substitutes a program action, later status or command count. A lossless
+pair preflight uses real output FILL/KEY at matched timecode and the editor capture
+at the decoded time, normalized with the existing oracle. It is not a four-plane or
+NDI PASS. Full qualification still requires all real fixture/negative/ordinary
+controls and an independent reference/receiver lane. No post-capture stamping.
 The overall ready guard deliberately remains false; only the
-previously approved NATIVE candidate launcher may run before this is resolved.
+previously approved NATIVE candidate launcher may run before qualification.
 
 The smoke helper starts only its uniquely named m5k- container, publishes only
 loopback, uses --rm plus an in-container timeout, and verifies removal of that exact
@@ -105,11 +105,10 @@ Live oracle wiring is STOP(R/K), not Caleb's task: the future independent
 producer must write this run's receiver/<phase>.json envelope with runId, phase,
 writtenUnixMs and all sources, each with source/rateNum/rateDen/report.pass.
 Missing, mismatched or stale files fail; connectivity is never substituted.
-Only fake receiver-report files have exercised this consumer. R r11 supplies both
-identity planes and the capture-bound action receipt, but its report is publication
-STOP pending required review. Under K r11's explicit fallback the adapter is not
-built or exercised in this run. No source plane is invented or stamped, no old
-program-only proof is relabelled as K's four-plane result; ready=false remains.
+R r11 supplies both identity planes and the capture-bound action receipt. Its review
+hold is lifted by r12; only actual independent receiver execution can now qualify
+this consumer. The lossless preflight is explicitly labelled, never copied into an
+NDI receiver envelope. No source plane is invented or stamped; ready=false remains.
 
 R9 supersedes the editor-only r8 rule: a logged enter Edit step may count an observed
 start informationally. Normal teardown is informational only on the first null-PID

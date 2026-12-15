@@ -254,6 +254,24 @@ rows remain STOP for that review/qualification hold, not absent editor support.
 No receiver PASS or ordinary dual-plane identity-refused run is inferred from R's
 native result or source inventory. Those K controls still require a fresh execution.
 
+### Proposed r12 amendment: approved interface and real lossless preflight
+
+R r11 has passed frontier review and its publication hold is lifted. The previous
+r11 STOP-report fallback no longer applies. A capture adapter validates the native
+PNG hash and strict u32 m5IdentityAction from that exact capture receipt. It never
+uses a later status value, program action, commandSeq or an inferred count.
+
+Before claiming any four-plane or NDI qualification, a lossless preflight reads
+real output FILL/KEY pairs with identical slot/timecode and full raster. The existing
+oracle normalize function restores premultiplied BGRA from the real KEY; the native
+straight-RGBA PNG is normalized the same way. The existing m5 judge compares the
+editor at actual decoded time and its independent receipt action to the real program
+pixels/action. No patch painting, custom masks or comparison/timing limits change.
+The declared cut endpoint is the target; decoded time is not substituted as target.
+This preflight alone cannot produce an NDI PASS or populate a receiver report.
+A failed lossless prerequisite is retained for source diagnosis before extending
+the four-plane adapter. No product code is modified to hide a content mismatch.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,
