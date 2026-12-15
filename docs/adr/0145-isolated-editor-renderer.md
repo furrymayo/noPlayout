@@ -125,6 +125,13 @@ to an allowance. Editor errors/stops are explicit FAIL for co-air usability, not
 air survived. Every phase records exact commit/profile/geometry/rate and noComms presence.
 A Studio measurement is development evidence only, never the M2 budget verdict.
 
+Proposed r8 harness interpretation (franky, 2026-12-15): the child-restart fail
+signal is the sampled role-replacement counter defined in ADR0169's r8 amendment,
+not a claim of complete OS child-lifecycle history. It counts one affected sample
+interval once, samples at a target 1Hz, and fails closed on a successful-sample gap
+over2.5s or missing/failed observations. Helper churn is separate informational
+evidence. No detector, renderer pacing, recovery or resource threshold is changed.
+
 ## Alternatives considered
 
 Sharing the standby repeats D-056's failure. WKWebView rendering loses Chromium parity.
