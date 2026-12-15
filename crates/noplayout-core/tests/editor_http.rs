@@ -301,6 +301,115 @@ async fn save_route_checks_preconditions_then_refuses_plainly_without_a_renderer
     rig.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn production_save_missing_renderer_returns_422_without_publication() {
+    use noplayout_core::editor::{
+        preview::{OsPriority, PreviewConfig, PreviewHandle, SysinfoMeter},
+        runtime::RuntimeArtifact,
+        save::{ProductionThumbnailer, Saver},
+    };
+    let root =
+        std::env::temp_dir().join(format!("np-save-renderer-missing-{}", uuid::Uuid::now_v7()));
+    let handle = EditorHandle::open(root.join("editor"), Arc::new(RealFs))
+        .await
+        .unwrap();
+    let library = noplayout_core::library::Library::open(root.join("library")).unwrap();
+    let preview = PreviewHandle::start(
+        PreviewConfig::new(root.join("missing-renderer"), root.join("cache")),
+        Box::new(SysinfoMeter::default()),
+        Arc::new(OsPriority),
+        noplayout_core::health::HealthState::new(),
+    );
+    let runtime = RuntimeArtifact::from_code(
+        "function createDesignedRuntime(doc, injection) { return {}; }\nexport { createDesignedRuntime };\n",
+    );
+    let saver = Saver::new(
+        handle.clone(),
+        library.clone(),
+        root.join("staging"),
+        runtime.clone(),
+        Arc::new(ProductionThumbnailer::new(
+            Some(preview.clone()),
+            root.join("editor"),
+            runtime,
+        )),
+        Arc::new(std::sync::OnceLock::new()),
+    );
+    let state = Arc::new(noplayout_core::http::ApiState {
+        library: Some(library.clone()),
+        editor: Some(handle.clone()),
+        preview: Some(preview.clone()),
+        saver: Some(Arc::new(saver)),
+        ..Default::default()
+    });
+    let (router, _) = noplayout_core::http::editor::router(handle.clone())
+        .merge(noplayout_core::http::editor::save_router(true).with_state(state))
+        .split_for_parts();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(async {
+                let _ = rx.await;
+            })
+            .await
+            .unwrap();
+    });
+    let rig = Rig {
+        root: root.clone(),
+        handle,
+        port,
+        stop,
+    };
+    // An asset-free shape document reaches renderer launch, not a missing-asset refusal.
+    let mut candidate: Value = serde_json::from_slice(include_bytes!(
+        "../../../fixtures/designed/contract-example/document.json"
+    ))
+    .unwrap();
+    candidate["elements"].as_array_mut().unwrap().truncate(2);
+    candidate["elements"][1]["bindings"] = json!({});
+    for field in ["fields", "fonts", "actions", "updateTransitions"] {
+        candidate[field] = json!([]);
+    }
+    candidate["assets"] = json!({});
+    candidate.as_object_mut().unwrap().remove("editor");
+    for segment in candidate["segments"].as_array_mut().unwrap() {
+        segment["tracks"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|track| track["elementId"] == "root" || track["elementId"] == "bar");
+    }
+    let candidate: noplayout_core::designed::Document = serde_json::from_value(candidate).unwrap();
+    candidate.validate().unwrap();
+    rig.handle.create(candidate.clone()).await.unwrap();
+    let path = format!("/api/v1/editor/documents/{}", candidate.id);
+    let (status, headers, problem) = rig
+        .request(
+            "PUT",
+            &path,
+            "content-type: application/json\r\nif-match: \"0\"\r\n",
+            &serde_json::to_vec(&candidate).unwrap(),
+        )
+        .await;
+    assert_eq!(status, 422, "{problem}");
+    assert!(headers.contains("application/problem+json"));
+    assert_eq!(problem["kind"], "rejected");
+    assert_eq!(problem["checklist"]["thumbnailRendered"], "fail");
+    assert_eq!(problem["issues"][0]["reasonCode"], "thumbnailUnavailable");
+    assert_eq!(
+        problem["issues"][0]["technical"],
+        "editor renderer could not complete a clean capture"
+    );
+    assert_eq!(rig.handle.get(candidate.id).await.unwrap().revision, 0);
+    assert!(rig.handle.publications().await.unwrap().is_empty());
+    assert!(library.graphics().unwrap().is_empty());
+    preview.shutdown().await;
+    rig.finish().await;
+}
+
 /// The preview lease routes on the frozen `previewStart`/`previewState`/`previewRenew`/
 /// `previewStop` entries (ADR 0145 §2, §12). The "renderer" here never says hello (a sleeping
 /// script), so a lease starts, is held (a second Start is a 409), then ends `failed` with the

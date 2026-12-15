@@ -19,6 +19,7 @@ use serde_json::json;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub const BODY_LIMIT: usize = MAX_DOCUMENT_BYTES + 1024;
+mod capture;
 mod coded;
 mod controls;
 mod transport;
@@ -264,7 +265,7 @@ async fn save(
 /// The editor preview lease lifecycle (ADR 0145 §2, §12) on the frozen `previewStart` /
 /// `previewState` / `previewRenew` / `previewStop` entries. Mounted only when the engine
 /// runs the preview supervisor. Load and exact credit-driven frames use the real editor role.
-/// TODO(M5-E): capture routes and production Save thumbnails; see STATUS.md.
+/// Capture/Save share its isolated renderer; no program renderer or new capability is used.
 pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::ApiState>> {
     if !available {
         return OpenApiRouter::new();
@@ -284,6 +285,9 @@ pub fn preview_router(available: bool) -> OpenApiRouter<std::sync::Arc<super::Ap
         .routes(routes!(controls::presentation))
         .routes(routes!(coded::load))
         .routes(routes!(coded::play))
+        .routes(routes!(capture::capture))
+        .routes(routes!(capture::capture_current))
+        .routes(routes!(capture::download))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn(buffer))
 }

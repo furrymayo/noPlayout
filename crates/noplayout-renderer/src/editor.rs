@@ -388,6 +388,7 @@ impl EditorBrowser {
             return Err(format!("capture {pending} is still in progress"));
         }
         self.capture = Some((request, Instant::now()));
+        self.shared.trace_capture(request, "asked");
         editor.capture(request);
         Ok(())
     }
@@ -402,6 +403,13 @@ impl EditorBrowser {
             return None;
         }
         if asked.elapsed() >= CAPTURE_TIMEOUT {
+            if self.shared.trace_capture(request, "timeout") {
+                eprintln!(
+                    "EDITOR_CAPTURE_TIMING request={request} asked_elapsed_us={} pump_gap_us={}",
+                    asked.elapsed().as_micros(),
+                    self.last_pump.elapsed().as_micros()
+                );
+            }
             self.shared.cancel_capture(request);
             self.capture = None;
             return Some(request);
@@ -529,12 +537,6 @@ mod browser {
         pub origin: Option<String>,
     }
 
-    /// What the relay thread takes: the newest display paint, or a capture's full paint.
-    enum Work {
-        Frame(Slot),
-        Capture(u64, Slot),
-    }
-
     /// State shared between the editor browser's CEF callbacks (UI thread), the relay thread
     /// and the main loop. Nothing in here is reachable from any program browser.
     pub struct EditorShared {
@@ -552,6 +554,7 @@ mod browser {
         slot: Mutex<Option<Slot>>,
         capture_slot: Mutex<Option<(u64, Slot)>>,
         cv: Condvar,
+        capture_cv: Condvar,
         connected: AtomicBool,
         credits: AtomicU32,
         /// `Editor::close` was called and `on_before_close` has not run yet.
@@ -566,6 +569,11 @@ mod browser {
         capture_pending: AtomicU64,
         /// The last capture request that produced a result event (success or encode failure).
         capture_done: AtomicU64,
+        trace_capture: bool,
+        trace_began: Instant,
+        trace_ready: AtomicU64,
+        trace_waiting: AtomicU64,
+        trace_none: AtomicU64,
         captures_dir: PathBuf,
         wake: Sender<Wake>,
     }
@@ -586,6 +594,7 @@ mod browser {
                 slot: Mutex::new(None),
                 capture_slot: Mutex::new(None),
                 cv: Condvar::new(),
+                capture_cv: Condvar::new(),
                 connected: AtomicBool::new(false),
                 credits: AtomicU32::new(0),
                 closing: AtomicBool::new(false),
@@ -595,6 +604,11 @@ mod browser {
                 capture_arming: AtomicU64::new(0),
                 capture_pending: AtomicU64::new(0),
                 capture_done: AtomicU64::new(0),
+                trace_capture: std::env::var_os("NOPLAYOUT_EDITOR_CAPTURE_TRACE").is_some(),
+                trace_began: Instant::now(),
+                trace_ready: AtomicU64::new(0),
+                trace_waiting: AtomicU64::new(0),
+                trace_none: AtomicU64::new(0),
                 captures_dir,
                 wake,
             })
@@ -602,6 +616,42 @@ mod browser {
 
         pub fn set_launch(&self, inc: u64, token: String) {
             *self.launch.lock().unwrap_or_else(|p| p.into_inner()) = Some((inc, token));
+        }
+
+        /// Opt-in stage/ticket diagnostics; no page data, tokens, URLs or local paths.
+        pub fn trace_capture(&self, request: u64, stage: &'static str) -> bool {
+            if !self.trace_capture {
+                return false;
+            }
+            let wall_us = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_micros();
+            let gate = self.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
+            eprintln!(
+                "EDITOR_CAPTURE_FRAMES request={request} stage={stage} ready={} waiting={} none={} fps={} page_ready={} sent={} skipped={} dropped={}",
+                self.trace_ready.load(Ordering::Relaxed),
+                self.trace_waiting.load(Ordering::Relaxed),
+                self.trace_none.load(Ordering::Relaxed),
+                self.frame_fps.load(Ordering::Acquire),
+                self.page_ready.load(Ordering::Acquire),
+                self.sent.load(Ordering::Relaxed),
+                self.skipped.load(Ordering::Relaxed),
+                gate.dropped
+            );
+            eprintln!(
+                "EDITOR_CAPTURE_TRACE request={request} stage={stage} wall_us={wall_us} up_us={} paints={} arming={} pending={} done={} credits={} hidden={} connected={} tickets=[{}]",
+                self.trace_began.elapsed().as_micros(),
+                self.paints.load(Ordering::Relaxed),
+                self.capture_arming.load(Ordering::Acquire),
+                self.capture_pending.load(Ordering::Acquire),
+                self.capture_done.load(Ordering::Acquire),
+                self.credits.load(Ordering::Acquire),
+                self.hidden.load(Ordering::Acquire),
+                self.connected.load(Ordering::Relaxed),
+                gate.diagnostic()
+            );
+            true
         }
 
         pub fn capture_done(&self, request: u64) -> bool {
@@ -652,6 +702,7 @@ mod browser {
             self.cv.notify_one();
         }
 
+        #[cfg(test)]
         fn offer_capture(&self, request: u64, pixels: &[u8], width: u32, height: u32, seq: u64) {
             *self.capture_slot.lock().unwrap_or_else(|p| p.into_inner()) = Some((
                 request,
@@ -664,31 +715,39 @@ mod browser {
                     origin: None,
                 },
             ));
-            self.cv.notify_one();
+            self.capture_cv.notify_one();
         }
 
-        fn take(&self) -> Option<Work> {
+        fn take(&self) -> Option<Slot> {
             let mut g = self.slot.lock().unwrap_or_else(|p| p.into_inner());
             loop {
                 if self.stop.load(Ordering::Relaxed) {
                     return None;
                 }
-                if let Some(c) = self
-                    .capture_slot
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .take()
-                {
-                    return Some(Work::Capture(c.0, c.1));
-                }
                 if let Some(s) = g.take() {
-                    return Some(Work::Frame(s));
+                    return Some(s);
                 }
                 g = self
                     .cv
                     .wait_timeout(g, Duration::from_millis(200))
                     .unwrap_or_else(|p| p.into_inner())
                     .0;
+            }
+        }
+
+        fn take_capture(&self) -> Option<(u64, Slot)> {
+            let mut slot = self.capture_slot.lock().unwrap_or_else(|p| p.into_inner());
+            loop {
+                if self.stop.load(Ordering::Acquire) {
+                    return None;
+                }
+                if let Some(capture) = slot.take() {
+                    return Some(capture);
+                }
+                slot = self
+                    .capture_cv
+                    .wait(slot)
+                    .unwrap_or_else(|p| p.into_inner());
             }
         }
 
@@ -705,6 +764,16 @@ mod browser {
                 .unwrap_or_else(|p| p.into_inner())
                 .remove(&observation.frame_seq);
             slot.observation = Some(observation);
+            if slot.origin.is_some() {
+                let request = self.capture_pending.swap(0, Ordering::AcqRel);
+                if request != 0 {
+                    *self.capture_slot.lock().unwrap_or_else(|p| p.into_inner()) =
+                        Some((request, slot));
+                    self.trace_capture(request, "matched");
+                    self.capture_cv.notify_one();
+                    return;
+                }
+            }
             if self.wants() {
                 *self.slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(slot);
                 self.cv.notify_one();
@@ -725,14 +794,19 @@ mod browser {
         }
 
         pub fn stop(&self) {
-            self.stop.store(true, Ordering::Relaxed);
+            // Change both wait predicates under their mutexes, preventing lost stop wakes.
+            let _display = self.slot.lock().unwrap_or_else(|p| p.into_inner());
+            let _capture = self.capture_slot.lock().unwrap_or_else(|p| p.into_inner());
+            self.stop.store(true, Ordering::Release);
             self.cv.notify_all();
+            self.capture_cv.notify_all();
         }
 
         /// Encode one captured paint as a straight-alpha RGBA PNG under the captures directory
         /// and tell the engine where it is (ADR 0145 §9: bytes never travel in a control
-        /// message). Runs on the relay thread, never on CEF's UI thread.
+        /// message). Runs on the private PNG worker, never on CEF's UI/display relay thread.
         fn finish_capture(&self, request: u64, slot: Slot) {
+            self.trace_capture(request, "encode");
             let result = (|| -> Result<Event, String> {
                 std::fs::create_dir_all(&self.captures_dir)
                     .map_err(|e| format!("cannot create {}: {e}", self.captures_dir.display()))?;
@@ -750,8 +824,20 @@ mod browser {
                         .write_image_data(&rgba)
                         .map_err(|e| format!("png data: {e}"))?;
                 }
-                std::fs::write(&path, &png)
-                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                std::io::Write::write_all(
+                    &mut create_capture_artifact(&path)
+                        .map_err(|e| format!("capture PNG creation failed ({:?})", e.kind()))?,
+                    &png,
+                )
+                .map_err(|e| format!("capture PNG write failed ({:?})", e.kind()))?;
+                if let (Some(observation), Some(origin)) = (&slot.observation, &slot.origin) {
+                    // Private artifact proof, using the existing bounded codec. These are
+                    // this Slot's physical-ticket fields, never a latest observation.
+                    let mut proof = create_capture_artifact(&path.with_extension("png.proof"))
+                        .map_err(|_| "capture provenance could not be written".to_owned())?;
+                    proto::write_frame(&mut proof, &(observation, origin))
+                        .map_err(|_| "capture provenance could not be encoded".to_owned())?;
+                }
                 let sha256 = hex(&Sha256::digest(&png));
                 Ok(Event::EditorCaptured {
                     request,
@@ -762,9 +848,22 @@ mod browser {
                 })
             })();
             self.capture_done.store(request, Ordering::Release);
+            self.trace_capture(request, "encoded");
             let event = result.unwrap_or_else(|why| Event::EditorCaptureFailed { request, why });
             let _ = self.wake.send(Wake::Event(event));
         }
+    }
+
+    /// Fresh private artifacts only: never truncate an older result or follow a leaf symlink.
+    fn create_capture_artifact(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        options.open(path)
     }
 
     /// Lower-case hex of a digest (the engine compares it with the file it reads).
@@ -837,26 +936,32 @@ mod browser {
         shared.connected.store(true, Ordering::Relaxed);
         std::thread::Builder::new()
             .name("editor-relay".into())
-            .spawn(move || run_relay(&shared, &stream, monitor))?;
+            .spawn(move || run_relay(shared, &*stream, monitor))?;
         Ok(())
     }
 
-    fn run_relay(
-        shared: &EditorShared,
-        stream: &interprocess::local_socket::Stream,
-        cfg: MonitorConfig,
-    ) {
-        let mut mon = Monitor::new(cfg.width, cfg.height, cfg.quality);
-        let mut tx = stream;
-        let mut relay_on = true;
-        while let Some(work) = shared.take() {
-            let slot = match work {
-                Work::Capture(request, slot) => {
-                    shared.finish_capture(request, slot);
-                    continue;
+    fn run_relay<W: std::io::Write>(shared: Arc<EditorShared>, mut tx: W, cfg: MonitorConfig) {
+        // A PNG cannot sit behind a JPEG encode or a blocked display socket. The native
+        // admission still permits only one capture, with one existing full-raster slot.
+        let png_shared = shared.clone();
+        let png = match std::thread::Builder::new()
+            .name("editor-png".into())
+            .spawn(move || {
+                while let Some((request, slot)) = png_shared.take_capture() {
+                    png_shared.finish_capture(request, slot);
                 }
-                Work::Frame(slot) => slot,
-            };
+            }) {
+            Ok(worker) => worker,
+            Err(_) => {
+                let _ = shared.wake.send(Wake::Event(Event::EditorFailed {
+                    why: "the private capture encoder could not start".into(),
+                }));
+                return;
+            }
+        };
+        let mut mon = Monitor::new(cfg.width, cfg.height, cfg.quality);
+        let mut relay_on = true;
+        while let Some(slot) = shared.take() {
             if !relay_on
                 || shared.closing.load(Ordering::Acquire)
                 || shared.hidden.load(Ordering::Acquire)
@@ -891,7 +996,7 @@ mod browser {
             if let Err(e) = proto::write_frame(&mut tx, &frame) {
                 eprintln!("noplayout-renderer: editor relay send failed ({e}); relay off");
                 shared.connected.store(false, Ordering::Relaxed);
-                // Captures still need this thread: keep taking, stop relaying.
+                // Keep draining the newest-cell queue; PNG encoding has its own worker.
                 relay_on = false;
                 continue;
             }
@@ -911,6 +1016,11 @@ mod browser {
                     .send(Wake::Event(Event::EditorFrame { frame: observation }));
             }
             shared.sent.fetch_add(1, Ordering::Relaxed);
+        }
+        if png.join().is_err() {
+            let _ = shared.wake.send(Wake::Event(Event::EditorFailed {
+                why: "the private capture encoder stopped unexpectedly".into(),
+            }));
         }
     }
 
@@ -1081,6 +1191,7 @@ mod browser {
                 .unwrap_or_else(|p| p.into_inner())
                 .cancel();
             self.shared.capture_arming.store(request, Ordering::Release);
+            self.shared.trace_capture(request, "arming");
             if let Some(frame) = self.browser.main_frame() {
                 let script = format!(
                     "requestAnimationFrame(() => requestAnimationFrame(() => console.debug('noplayout-editor-capture:{request}')))"
@@ -1158,13 +1269,8 @@ mod browser {
                 let tag = probe::ticket(full, w, h);
                 // The provenance strip never enters a monitor, PNG, or document raster.
                 let src = &full[..w as usize * h as usize * 4];
-                let capture = s.capture_pending.swap(0, Ordering::AcqRel);
-                if capture != 0 {
-                    s.offer_capture(capture, src, w, h, seq);
-                }
                 let matched = {
                     let mut gate = s.frame_gate.lock().unwrap_or_else(|p| p.into_inner());
-                    if capture != 0 || s.capture_arming.load(Ordering::Acquire) != 0 { gate.cancel(); }
                     tag.and_then(|tag| gate.paint_tagged(tag, Slot { pixels: src.to_vec(), width: w, height: h, seq, observation: None, origin: None }))
                 };
                 s.matched(matched);
@@ -1241,10 +1347,12 @@ mod browser {
                     return 1;
                 }
                 if let Some(seq) = text.strip_prefix("noplayout-editor-frame-waiting:").and_then(|s| s.parse().ok()) {
+                    if self.shared.trace_capture { self.shared.trace_waiting.fetch_add(1, Ordering::Relaxed); }
                     self.shared.frame_gate.lock().unwrap_or_else(|p| p.into_inner()).abandon_prepared(seq);
                     return 1;
                 }
                 if let Some(seq) = text.strip_prefix("noplayout-editor-frame-ready:").and_then(|s| s.parse().ok()) {
+                    if self.shared.trace_capture { self.shared.trace_ready.fetch_add(1, Ordering::Relaxed); }
                     self.shared.frame_gate.lock().unwrap_or_else(|p| p.into_inner()).ready(seq);
                     let _ = self.shared.wake.send(Wake::Pump(0, Instant::now()));
                     return 1;
@@ -1259,6 +1367,7 @@ mod browser {
                     Some(observation)
                 });
                 let empty = text.strip_prefix("noplayout-editor-frame-none:").and_then(|s| s.parse::<u64>().ok());
+                if empty.is_some() && self.shared.trace_capture { self.shared.trace_none.fetch_add(1, Ordering::Relaxed); }
                 if observation.is_some() || empty.is_some() {
                     let seq = observation.as_ref().map_or_else(|| empty.expect("checked"), |o| o.frame_seq);
                     let (matched, needs_paint) = {
@@ -1275,6 +1384,7 @@ mod browser {
                 if let Some(request) = text.strip_prefix("noplayout-editor-capture:").and_then(|r| r.parse::<u64>().ok()) {
                     if request != 0 && self.shared.capture_arming.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
                         self.shared.capture_pending.store(request, Ordering::Release);
+                        self.shared.trace_capture(request, "armed");
                         if let Some(host) = browser.and_then(|b| b.host()) {
                             host.invalidate(PaintElementType::VIEW);
                         }
@@ -1358,6 +1468,8 @@ mod browser {
     #[cfg(test)]
     pub(super) mod tests {
         use super::*;
+        include!("editor/capture-tests.rs");
+        include!("editor/capture-backpressure-tests.rs");
 
         #[test]
         fn hidden_editor_does_not_offer_display_paints() {
@@ -1394,26 +1506,18 @@ mod browser {
             s.offer(&[1, 2, 3, 4], 1, 1, 1);
             assert!(s.wants(), "no time gate: the next paint is offered too");
             s.offer(&[5, 6, 7, 8], 1, 1, 2);
-            match s.take().unwrap() {
-                Work::Frame(slot) => {
-                    assert_eq!((slot.seq, slot.pixels.as_slice()), (2, &[5u8, 6, 7, 8][..]))
-                }
-                Work::Capture(..) => panic!("no capture asked"),
-            }
+            let slot = s.take().unwrap();
+            assert_eq!((slot.seq, slot.pixels.as_slice()), (2, &[5u8, 6, 7, 8][..]));
             s.closing.store(true, Ordering::Release);
             assert!(!s.wants(), "a closing browser relays nothing");
-            // A capture: the relay thread encodes it as a PNG and reports the file.
+            // A capture uses the independent PNG queue even when the relay is unavailable.
             s.capture_pending.store(7, Ordering::Release);
             assert_eq!(s.capture_pending.swap(0, Ordering::AcqRel), 7);
             // Premultiplied half-transparent red → straight red at alpha 128.
             s.offer_capture(7, &[0, 0, 128, 128, 0, 0, 0, 0], 2, 1, 3);
-            match s.take().unwrap() {
-                Work::Capture(request, slot) => {
-                    assert_eq!(request, 7);
-                    s.finish_capture(request, slot);
-                }
-                Work::Frame(_) => panic!("the capture comes first"),
-            }
+            let (request, slot) = s.take_capture().unwrap();
+            assert_eq!(request, 7);
+            s.finish_capture(request, slot);
             assert!(s.capture_done(7));
             let Wake::Event(Event::EditorCaptured {
                 request,

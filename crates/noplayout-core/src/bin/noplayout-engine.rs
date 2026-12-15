@@ -306,6 +306,18 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
     let listener_status = http_server.status();
     let settings_slot = Arc::new(std::sync::OnceLock::new());
     let playout_slot = Arc::new(std::sync::OnceLock::new());
+    let preview = editor.as_ref().map(|_| {
+        noplayout_core::editor::preview::PreviewHandle::start(
+            noplayout_core::editor::preview::PreviewConfig::new(
+                children::default_exe(Kind::Renderer),
+                data.join("cef-cache").join("editor"),
+            )
+            .with_port(bound.port()),
+            Box::new(noplayout_core::editor::preview::SysinfoMeter::default()),
+            Arc::new(noplayout_core::editor::preview::OsPriority),
+            health.clone(),
+        )
+    });
     let state = Arc::new(ApiState {
         library: Some(library.clone()),
         health: health.clone(),
@@ -323,33 +335,25 @@ async fn run(port: Option<u16>) -> anyhow::Result<ExitCode> {
         data: Some(data.clone()),
         event_sockets: Arc::default(),
         editor: editor.clone(),
-        // Save = publish (ADR 0146 §3–4, ADR 0159). Until the editor renderer role exists no
-        // thumbnail can be captured, so Save answers a plain refusal rather than publishing a
-        // placeholder; the route is still mounted so the UI sees the real reason.
+        // Save = publication: fresh clean lossless capture, or the existing refusal with
+        // revision/library unchanged. No thumbnail fallback or program-renderer involvement.
         saver: editor.clone().map(|handle| {
             Arc::new(noplayout_core::editor::save::Saver::new(
                 handle,
                 library.clone(),
                 data.join("editor").join("staging"),
                 noplayout_core::editor::runtime::RuntimeArtifact::embedded(),
-                Arc::new(noplayout_core::editor::save::NoThumbnailer),
+                Arc::new(noplayout_core::editor::save::ProductionThumbnailer::new(
+                    preview.clone(),
+                    data.join("editor"),
+                    noplayout_core::editor::runtime::RuntimeArtifact::embedded(),
+                )),
                 playout_slot.clone(),
             ))
         }),
         // The editor preview supervisor (ADR 0145): its own renderer tree, niced below air,
         // 1 Hz memory guard, torn down whole; never a channel's renderer.
-        preview: editor.as_ref().map(|_| {
-            noplayout_core::editor::preview::PreviewHandle::start(
-                noplayout_core::editor::preview::PreviewConfig::new(
-                    children::default_exe(Kind::Renderer),
-                    data.join("cef-cache").join("editor"),
-                )
-                .with_port(bound.port()),
-                Box::new(noplayout_core::editor::preview::SysinfoMeter::default()),
-                Arc::new(noplayout_core::editor::preview::OsPriority),
-                health.clone(),
-            )
-        }),
+        preview,
         // Reference images (ADR 0162 §D4, D4.3): a contained store beside the document records,
         // never the library's runtime assets, never exported. Unopenable → routes withheld.
         references: editor.as_ref().and_then(|_| {

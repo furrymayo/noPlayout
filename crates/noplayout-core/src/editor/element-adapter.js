@@ -34,7 +34,7 @@ function v_noplayout_prepare_editor(element, documentHash, moduleUrl, input) {
         return { ...observation, documentHash, draftHash: source?.[2] ?? documentHash, loadId, commandSeq };
       };
       const controls = { ...controller };
-      for (const method of ['seek', 'play', 'pause', 'loop', 'setData', 'setPresentation']) {
+      for (const method of ['seek', 'play', 'resume', 'pause', 'loop', 'setData', 'setPresentation']) {
         controls[method] = (...args) => {
           // Invalidate any earlier rAF/paint BEFORE the page changes the rendered state.
           console.debug('noplayout-editor-frame-command');

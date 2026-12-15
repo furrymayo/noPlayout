@@ -28,7 +28,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 mod coded;
 pub use coded::CodedDraft;
+mod capture;
 mod control;
+
 mod load;
 
 /// UI.md / ADR 0145 §12 wording. Resource refusals go to Usopp for review (`wording_needed`).
@@ -344,6 +346,7 @@ impl Drop for ViewerGuard {
 }
 
 enum Msg {
+    Capture(capture::Message),
     LoadCoded(
         crate::designed::api::PreviewIdentity,
         CodedDraft,
@@ -439,6 +442,10 @@ impl PreviewHandle {
             dropped_frames: 0,
             loading: None,
             controls: control::Controls::default(),
+            capture_token: None,
+            capture_pending: None,
+            captures: capture::Artifacts::default(),
+            next_capture: 1,
         };
         // Health shows `idle` from the moment the supervisor exists.
         actor.publish_health();
@@ -586,6 +593,11 @@ impl PreviewHandle {
 type LaunchResult = Result<ChildHandle, children::LaunchError>;
 
 struct Actor {
+    capture_token: Option<String>,
+    capture_pending: Option<capture::actor::Pending>,
+    captures: capture::Artifacts,
+    next_capture: u64,
+
     config: PreviewConfig,
     /// Taken while a blocking sample runs; back afterwards.
     meter: Option<Box<dyn Meter>>,
@@ -626,12 +638,17 @@ impl Actor {
             self.drive_coded_load();
             self.drive_load();
             self.drive_controls();
-            let control_deadline = self.controls.deadline().or_else(|| {
-                self.lease
-                    .as_ref()
-                    .and_then(|l| l.coded.as_ref())
-                    .and_then(coded::Loaded::deadline)
-            });
+            let control_deadline = self
+                .capture_pending
+                .as_ref()
+                .map(|p| p.deadline)
+                .or_else(|| self.controls.deadline())
+                .or_else(|| {
+                    self.lease
+                        .as_ref()
+                        .and_then(|l| l.coded.as_ref())
+                        .and_then(coded::Loaded::deadline)
+                });
             tokio::select! {
                 msg = rx.recv() => match msg {
                     None => { self.teardown().await; return; }
@@ -640,11 +657,12 @@ impl Actor {
                         let _ = done.send(());
                         return;
                     }
-                    Some(Msg::Start(start, reply)) => { let _ = reply.send(self.start(start)); }
-                    Some(Msg::LoadCoded(identity, draft, reply)) => { let _ = reply.send(self.load_coded(identity, draft)); }
-                    Some(Msg::PlayCoded(command, reply)) => self.play_coded(command, reply),
-                    Some(Msg::Control(request, reply)) => self.queue_control(request, reply),
-                    Some(Msg::LoadDraft(identity, draft, reply)) => { let _ = reply.send(self.load_draft(identity, draft)); }
+                    Some(Msg::Capture(message))=>self.capture_message(message).await,
+                    Some(Msg::Start(start, reply)) => { let result=if self.capture_token.is_none(){self.start(start)}else{Err(PreviewError::Unavailable)};let _ = reply.send(result); }
+                    Some(Msg::LoadCoded(identity, draft, reply)) => { let result=if self.capture_token.is_none(){self.load_coded(identity,draft)}else{Err(PreviewError::Unavailable)}; let _ = reply.send(result); }
+                    Some(Msg::PlayCoded(command, reply)) => {if self.capture_token.is_none(){self.play_coded(command,reply)}else{let _=reply.send(Err(PreviewError::Unavailable));}},
+                    Some(Msg::Control(request, reply)) => {if self.capture_token.is_none(){self.queue_control(request,reply)}else{let _=reply.send(Err(PreviewError::Unavailable));}},
+                    Some(Msg::LoadDraft(identity, draft, reply)) => { let result=if self.capture_token.is_none(){self.load_draft(identity,draft)}else{Err(PreviewError::Unavailable)};let _ = reply.send(result); }
                     Some(Msg::Renew(id, reply)) => { let _ = reply.send(self.renew(&id)); }
                     Some(Msg::Stop(id, reply)) => { let _ = reply.send(self.stop(&id).await); }
                     Some(Msg::State(id, reply)) => { let _ = reply.send(self.state_of(&id)); }
@@ -1069,6 +1087,8 @@ impl Actor {
     }
 
     fn fail(&mut self, reason_code: &str, reason: &str, technical: Option<String>) {
+        self.cancel_native_capture();
+        self.capture_token = None;
         self.controls.cancel(PreviewError::LeaseGone);
         if let Some(t) = &technical {
             tracing::warn!(reason_code, "{reason} ({t})");
@@ -1242,10 +1262,8 @@ impl Actor {
                     format!("editor page: {text}"),
                 );
             }
-            Event::EditorCaptured { request, .. } | Event::EditorCaptureFailed { request, .. } => {
-                // Captures are asked for by a later slice (thumbnails, CaptureEditor); none is
-                // outstanding yet, so a result here is logged, never acted on.
-                tracing::debug!(request, "editor capture result with no request outstanding");
+            event @ (Event::EditorCaptured { .. } | Event::EditorCaptureFailed { .. }) => {
+                self.captured_event(event)
             }
             Event::EditorClosed | Event::Console { error: false, .. } => {}
             other => tracing::debug!(?other, "editor tree event ignored"),
@@ -1269,6 +1287,8 @@ impl Actor {
     }
 
     async fn teardown(&mut self) {
+        self.cancel_native_capture();
+        self.capture_token = None;
         self.controls.cancel(PreviewError::LeaseGone);
         if let Some(job) = self.loading.take() {
             job.abort();
@@ -1290,6 +1310,17 @@ impl Actor {
         }
         if let Some(tree) = self.tree.take() {
             let _ = tree.shutdown().await;
+        }
+        // Only after this tree exits: a late native writer must not recreate an orphan PNG.
+        let cache = self.config.cache_dir.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || capture::actor::cleanup_spool(&cache)).await,
+            Ok(Ok(()))
+        ) {
+            tracing::warn!(
+                operation = "editor capture cleanup",
+                "editor capture spool could not be removed"
+            );
         }
     }
 
@@ -1329,6 +1360,7 @@ impl Actor {
 
     async fn on_tick(&mut self) {
         let now = Instant::now();
+        self.captures.prune(now);
         // Lease expiry (ADR 0145 §2): a UI that stopped renewing lost the preview; the tree
         // goes at once and the lease ends.
         if let Some(l) = &self.lease

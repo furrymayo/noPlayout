@@ -15,6 +15,21 @@ pub(super) struct Request {
     kind: CommandKind,
 }
 impl Request {
+    /// Capture rollback only. Resume is private, not an additive public PreviewCommand.
+    pub(super) fn resume(mut identity: PreviewIdentity, hash: String) -> Self {
+        identity.request_id = crate::new_token();
+        Self {
+            identity,
+            hash,
+            kind: CommandKind::Resume,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn kind(&self) -> &CommandKind {
+        &self.kind
+    }
+
     pub fn parse(command: PreviewCommand) -> Result<Self, PreviewError> {
         use PreviewCommand as C;
         let (lease_id, document_revision, request_id, edit_sequence, hash) = match &command {
@@ -211,6 +226,9 @@ pub(super) struct Controls {
     active: Option<Active>,
 }
 impl Controls {
+    pub(super) fn idle(&self) -> bool {
+        self.active.is_none() && self.pending.is_empty()
+    }
     fn enqueue(&mut self, queued: Queued) {
         if queued.reply.is_closed() {
             return;
@@ -349,6 +367,21 @@ impl Actor {
         }
         let active = self.controls.active.take().expect("checked");
         let lease = self.lease.as_mut().expect("active command");
+        if let Some(loaded) = &mut lease.loaded {
+            match &active.queued.request.kind {
+                CommandKind::SetData { data } => {
+                    if let (Some(stored), Some(update)) =
+                        (loaded.data.as_object_mut(), data.as_object())
+                    {
+                        stored.extend(update.clone());
+                    }
+                }
+                CommandKind::SetPresentation {
+                    hidden_element_ids, ..
+                } => loaded.hidden = hidden_element_ids.clone(),
+                _ => {}
+            }
+        }
         lease.phase = Phase::Running(active.paint.expect("checked"));
         self.publish_identity();
         self.announce();
@@ -507,6 +540,26 @@ mod tests {
         r.identity.document_revision -= 1;
         r.identity.request_id.clear();
         assert_eq!(r.validate(&l), Err(PreviewError::Invalid));
+    }
+    #[test]
+    fn private_resume_has_fresh_identity_and_the_same_loaded_scope_checks() {
+        let l = loaded();
+        let mut r = Request::resume(l.identity.clone(), l.draft.hash().into());
+        assert!(matches!(r.kind, CommandKind::Resume));
+        assert_ne!(r.identity.request_id, l.identity.request_id);
+        assert!(r.validate(&l).is_ok());
+        r.hash = "0".repeat(64);
+        assert_eq!(r.validate(&l), Err(PreviewError::Stale));
+        r.hash = l.draft.hash().into();
+        r.identity.edit_sequence += 1;
+        assert_eq!(r.validate(&l), Err(PreviewError::Stale));
+        assert!(
+            serde_json::from_value::<PreviewCommand>(serde_json::json!({
+                "kind":"resume", "leaseId":"lease", "documentRevision":3,
+                "requestId":"not-public", "editSequence":8, "draftHash":l.draft.hash()
+            }))
+            .is_err()
+        );
     }
     fn loaded() -> load::Loaded {
         use crate::editor::{package::Sources, runtime::RuntimeArtifact, testing};
