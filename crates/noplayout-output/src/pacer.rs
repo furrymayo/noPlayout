@@ -584,39 +584,10 @@ fn run(
             }
             pick = history.get(delay).or(history.back()).cloned();
             if let Some((m, conv)) = pick.clone() {
-                let spliced: Option<Rows> = match f.kind {
-                    Kind::KeyPrev => match key_prev_source(&history, delay, &m) {
-                        Some(prev) => Some(splice(&conv, prev, |cur, other| Converted {
-                            fill: cur.fill.clone(),
-                            key: other.key.clone(),
-                        })),
-                        None => {
-                            whole_line(not_applied_line(f.kind, k, &m, "older"));
-                            None
-                        }
-                    },
-                    Kind::Tear => match tear_source(&history, delay, &m) {
-                        Some(next) => Some(splice(&conv, next, |cur, other| {
-                            let half = cur.fill.len() / 2;
-                            let mut fill = cur.fill.clone();
-                            fill[half..].copy_from_slice(&other.fill[half..]);
-                            let key = cur.key.as_ref().map(|k| {
-                                let khalf = k.len() / 2;
-                                let mut key = k.clone();
-                                if let Some(ok) = &other.key {
-                                    key[khalf..].copy_from_slice(&ok[khalf..]);
-                                }
-                                key
-                            });
-                            Converted { fill, key }
-                        })),
-                        None => {
-                            whole_line(not_applied_line(f.kind, k, &m, "newer"));
-                            None
-                        }
-                    },
-                    _ => None,
-                };
+                let (spliced, loud) = inject_splice(f.kind, k, &history, delay, &m, &conv);
+                for line in loud {
+                    whole_line(line);
+                }
                 if let Some(c) = spliced {
                     pick = Some((m, c));
                 }
@@ -660,17 +631,82 @@ fn run(
     sent
 }
 
+/// Injections 4 and 5 on the aired paint `(m, conv)` (`history[delay]`): the spliced rows, or
+/// `None` with nothing to splice, plus the loud lines for whatever went out clean. The caller
+/// writes the lines; a self-test fault must never air a silent clean frame.
+fn inject_splice(
+    kind: Kind,
+    k: u64,
+    history: &VecDeque<(PaintMeta, Rows)>,
+    delay: usize,
+    m: &PaintMeta,
+    conv: &Rows,
+) -> (Option<Rows>, Vec<String>) {
+    let (source, side, f): (_, _, fn(&Converted, &Converted) -> Converted) = match kind {
+        Kind::KeyPrev => (key_prev_source(history, delay, m), "older", key_prev),
+        Kind::Tear => (tear_source(history, delay, m), "newer", tear),
+        _ => return (None, Vec::new()),
+    };
+    let Some(other) = source else {
+        let why = format!("no distinct {side} paint in the delay line; this slot went out clean");
+        return (None, vec![not_applied_line(kind, k, m, &why)]);
+    };
+    let out = splice(conv, other, f);
+    let loud = conv
+        .iter()
+        .zip(out.iter())
+        .filter(|((_, c), (_, o))| c == o)
+        .map(|((row, _), _)| {
+            let why = format!("the splice left row {row:?} identical to the clean frame");
+            not_applied_line(kind, k, m, &why)
+        })
+        .collect();
+    (Some(out), loud)
+}
+
+/// Injection 4 on one row: this paint's FILL, the source paint's KEY.
+fn key_prev(cur: &Converted, other: &Converted) -> Converted {
+    Converted {
+        fill: cur.fill.clone(),
+        key: other.key.clone(),
+    }
+}
+
+/// Injection 5 on one row: the lower half of FILL (and KEY) from the source paint.
+fn tear(cur: &Converted, other: &Converted) -> Converted {
+    let half = cur.fill.len() / 2;
+    let mut fill = cur.fill.clone();
+    fill[half..].copy_from_slice(&other.fill[half..]);
+    let key = cur.key.as_ref().map(|k| {
+        let khalf = k.len() / 2;
+        let mut key = k.clone();
+        if let Some(ok) = &other.key {
+            key[khalf..].copy_from_slice(&ok[khalf..]);
+        }
+        key
+    });
+    Converted { fill, key }
+}
+
 /// Rows of `cur` with each row rebuilt from its own and `other`'s same-row pixels (fault
-/// injections 4 and 5). A row `other` lacks is left as is.
+/// injections 4 and 5). A row `other` lacks (the lane set changed between the two paints,
+/// review t_eb34df75) is first derived from `other`'s first row, exactly as a held paint's
+/// are ([`complete_rows`]), so the fault reaches every row the aired paint carries. Only an
+/// `other` with no rows at all leaves a row as is; [`inject_splice`] reports any row that
+/// comes out unchanged.
 fn splice(cur: &Rows, other: &Rows, f: impl Fn(&Converted, &Converted) -> Converted) -> Rows {
     Arc::new(
         cur.iter()
             .map(|(row, c)| {
-                let o = other
-                    .iter()
-                    .find(|(r, _)| r == row)
-                    .map(|(_, o)| f(c, o))
-                    .unwrap_or_else(|| (**c).clone());
+                let o = match other.iter().find(|(r, _)| r == row) {
+                    Some((_, o)) => f(c, o),
+                    None => match other.first() {
+                        Some((from_row, from)) => {
+                            f(c, &noplayout_pixels::derive(from, *from_row, *row))
+                        }
+                        None => (**c).clone(),
+                    },
+                };
                 (*row, Arc::new(o))
             })
             .collect(),
@@ -713,12 +749,13 @@ fn tear_source<'h>(
         .map(|(_, rows)| rows)
 }
 
-/// The loud line for an injection that found nothing to splice (instead of a silent clean
-/// frame). The kit's must-fail rows (`ndi_oracle`) look for `fault not applied`.
-fn not_applied_line(kind: Kind, k: u64, m: &PaintMeta, side: &str) -> String {
+/// The loud line for an injection that aired a clean frame or row (nothing distinct to splice,
+/// or a splice that changed nothing) instead of a silent one. The kit's must-fail rows
+/// (`ndi_oracle`) look for `fault not applied`.
+fn not_applied_line(kind: Kind, k: u64, m: &PaintMeta, why: &str) -> String {
     format!(
-        "noplayout-output: fault-inject: {kind:?} fault not applied at slot {k}: no distinct \
-         {side} paint in the delay line (aired paint inc {} seq {}); this slot went out clean",
+        "noplayout-output: fault-inject: {kind:?} fault not applied at slot {k}: {why} \
+         (aired paint inc {} seq {})",
         m.inc, m.paint_seq
     )
 }
@@ -941,11 +978,127 @@ mod inject_tests {
 
     #[test]
     fn the_not_applied_line_is_loud() {
-        let l = not_applied_line(Kind::KeyPrev, 57, &meta(3, 172), "older");
+        let l = not_applied_line(Kind::KeyPrev, 57, &meta(3, 172), "no distinct older paint");
         assert!(l.contains("fault not applied"), "{l}");
         assert!(
             l.contains("KeyPrev") && l.contains("slot 57") && l.contains("seq 172"),
             "{l}"
+        );
+    }
+
+    // Review t_eb34df75: a lane set that changed between two paints (a FillKey sender
+    // switching Unshaped → Shaped) leaves the splice source without the aired paint's newest
+    // row. The fixed dump row is in both.
+    const FIXED: Row = DUMP_ROW;
+    const OLD: Row = (
+        noplayout_pixels::Layout::FillAlpha,
+        noplayout_pixels::FillType::Unshaped,
+    );
+    const NEW: Row = (
+        noplayout_pixels::Layout::FillKey,
+        noplayout_pixels::FillType::Shaped,
+    );
+
+    /// A 2×1 premultiplied paint (valid: every colour ≤ its alpha, 60·s), its alpha and its
+    /// un-premultiplied colour distinct per seq, converted for `rows` as the pacer does.
+    fn paint(s: u8, rows: &[Row]) -> (PaintMeta, Rows) {
+        let a = 60 * s;
+        let src = [20, 30, 10 * s + 5, a, s + 6, 9, 11, a - 1];
+        let m = PaintMeta {
+            width: 2,
+            stride: 8,
+            ..meta(1, u64::from(s))
+        };
+        (m, convert_rows(&src, &m, rows))
+    }
+
+    fn row(r: &Rows, want: Row) -> &Converted {
+        &r.iter().find(|(x, _)| *x == want).expect("row present").1
+    }
+
+    /// The reviewer's probe: newest-first seqs 3, 2, 1, delay 1. Paint 2 airs with rows
+    /// `[FIXED, NEW]`; paint 1, the KEY source, has only `[FIXED, OLD]`. Every aired row must
+    /// carry paint 1's KEY, the new row included (derived exactly from paint 1), and nothing
+    /// is reported as not applied.
+    #[test]
+    fn key_prev_reaches_a_row_the_older_paint_lacks() {
+        let h: VecDeque<_> = [
+            paint(3, &[FIXED, NEW]),
+            paint(2, &[FIXED, NEW]),
+            paint(1, &[FIXED, OLD]),
+        ]
+        .into();
+        let (m, conv) = h[1].clone();
+        assert!(
+            !h[2].1.iter().any(|(r, _)| *r == NEW),
+            "precondition: the source lacks the new row"
+        );
+        let (out, loud) = inject_splice(Kind::KeyPrev, 9, &h, 1, &m, &conv);
+        let out = out.expect("a distinct older paint exists");
+        assert!(loud.is_empty(), "{loud:?}");
+        assert_eq!(out.len(), conv.len(), "the aired rows, no more");
+        let src = paint(1, &[FIXED, NEW]).1;
+        for &r in &[FIXED, NEW] {
+            let (o, clean) = (row(&out, r), row(&conv, r));
+            assert_eq!(o.fill, clean.fill, "{r:?}: FILL is the aired paint's");
+            assert_ne!(o.key, clean.key, "{r:?}: KEY was faulted");
+            assert_eq!(o.key, row(&src, r).key, "{r:?}: KEY is paint 1's");
+        }
+    }
+
+    /// The same for injection 5: the newer paint (seq 3) lost the aired paint's row.
+    #[test]
+    fn tear_reaches_a_row_the_newer_paint_lacks() {
+        let h: VecDeque<_> = [
+            paint(3, &[FIXED, OLD]),
+            paint(2, &[FIXED, NEW]),
+            paint(1, &[FIXED, NEW]),
+        ]
+        .into();
+        let (m, conv) = h[1].clone();
+        let (out, loud) = inject_splice(Kind::Tear, 9, &h, 1, &m, &conv);
+        let out = out.expect("a distinct newer paint exists");
+        assert!(loud.is_empty(), "{loud:?}");
+        let src = paint(3, &[FIXED, NEW]).1;
+        for &r in &[FIXED, NEW] {
+            let (o, clean, s) = (row(&out, r), row(&conv, r), row(&src, r));
+            let half = clean.fill.len() / 2;
+            assert_eq!(o.fill[..half], clean.fill[..half], "{r:?}: top half stays");
+            assert_eq!(
+                o.fill[half..],
+                s.fill[half..],
+                "{r:?}: bottom half is paint 3's"
+            );
+            assert_ne!(o.fill, clean.fill, "{r:?}: FILL was faulted");
+        }
+    }
+
+    /// A row the splice cannot change (no KEY plane under injection 4; equal pixels from a
+    /// distinct paint) is named in a loud line, never aired clean in silence.
+    #[test]
+    fn a_row_the_splice_leaves_clean_is_reported() {
+        let h: VecDeque<_> = [paint(2, &[OLD, FIXED]), paint(1, &[OLD, FIXED])].into();
+        let (m, conv) = h[0].clone();
+        let (out, loud) = inject_splice(Kind::KeyPrev, 7, &h, 0, &m, &conv);
+        assert!(out.is_some());
+        assert_eq!(loud.len(), 1, "{loud:?}");
+        let l = &loud[0];
+        assert!(
+            l.contains("KeyPrev fault not applied at slot 7") && l.contains(&format!("{OLD:?}")),
+            "{l}"
+        );
+        assert!(!l.contains(&format!("{FIXED:?}")), "FIXED was faulted: {l}");
+
+        // Two distinct paints with identical pixels: every row went out clean, each named.
+        let (m3, rows3) = paint(2, &[FIXED, NEW]);
+        let m3 = PaintMeta { paint_seq: 3, ..m3 };
+        let h: VecDeque<_> = [(m3, rows3), paint(2, &[FIXED, NEW])].into();
+        let (m, conv) = h[1].clone();
+        let (_, loud) = inject_splice(Kind::Tear, 8, &h, 1, &m, &conv);
+        assert_eq!(loud.len(), 2, "{loud:?}");
+        assert!(
+            loud.iter()
+                .all(|l| l.contains("Tear fault not applied at slot 8"))
         );
     }
 }

@@ -795,8 +795,9 @@ fn receiver_oracle_against_a_real_engine_and_renderer() {
                 "{tag}: the output never reported firing the injection"
             ));
         }
-        // An injection with nothing to splice (KeyPrev/Tear on held paints) says so loudly
-        // instead of airing a clean frame (t_c2d058d4); the row names it as the reason.
+        // An injection that aired a clean frame or row (KeyPrev/Tear on held paints, or a row
+        // the splice left unchanged) says so loudly (t_c2d058d4, t_eb34df75); the row names it
+        // as the reason.
         for line in not_applied(&run.engine_log) {
             bad.push(format!("{tag}: {line}"));
         }
