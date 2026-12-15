@@ -1,10 +1,40 @@
 """Receipt controls are unit vectors, not native/NDI proof."""
 import hashlib
 import importlib
+
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 class CaptureReceiptTests(unittest.TestCase):
     def adapter(self):return importlib.import_module('receiver_adapter')
+    def test_editor_setup_has_no_blocking_wait_after_lease_creation(self):
+        m=self.adapter();events=[];png=b'\x89PNG\r\n\x1a\nunit-vector'
+        def request(op,*args,**kwargs):
+            events.append(op)
+            return {'editorDocument':dict(revision=1,document=dict(id='unit',raster={})),
+                    'editorStart':dict(leaseId='unit'),
+                    'captureAtDecodedTime':dict(m5IdentityAction=37,hash=hashlib.sha256(png).hexdigest(),downloadUrl='/api/v1/unit'),
+                    'captureArtifact':png}.get(op,{})
+        with tempfile.TemporaryDirectory() as tmp,patch.object(m,'quiet',side_effect=lambda:events.append('quiet')),patch('api_author.start_viewer',return_value=None),patch('api_author.stop_viewer'),patch('api_author.wait_loaded',return_value=dict(draftHash='unit')):
+            self.assertEqual(m.editor_capture(SimpleNamespace(request=request),Path(tmp),dict(v_noplayout_designed=dict(documentId='unit',documentRevision=1)),'in',0),37)
+        start=events.index('editorStart');load=events.index('editorLoad')
+        self.assertNotIn('quiet',events[start+1:load])
+    def test_selector_is_ready_before_program_load_and_natural_entry(self):
+        m=self.adapter();events=[]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'dump').mkdir();(root/'dump/fill.jsonl').touch()
+            def complete(timeout):
+                (root/'selection.json').write_text('[]');return ('unit-selector-tail',None)
+            process=SimpleNamespace(stdout=iter(['M5_SELECTOR_READY\n']),communicate=complete,returncode=0,poll=lambda:0)
+            def spawn(*args,**kwargs):events.append('selector');return process
+            def request(body):
+                events.append('play');return dict(dispatched=dict(seq=7),result=dict(seq=7,statusCode=200))
+            with patch.object(m,'quiet',side_effect=lambda:events.append('quiet')),patch.object(m.subprocess,'Popen',side_effect=spawn):
+                m.natural_samples(root,SimpleNamespace(request=request),Path('unit-executable'),{},before_play=lambda:events.append('load'))
+            self.assertEqual(events,['quiet','selector','load','play'])
     def test_positive_receiver_refuses_missing_or_explicit_cut_entry_receipts(self):
         m=self.adapter()
         for receipt in (None,{},dict(entryMode='explicitCut'),dict(entryMode=None),dict(entryMode='natural'),dict(entryMode='natural',response={'result':{'statusCode':504}})):

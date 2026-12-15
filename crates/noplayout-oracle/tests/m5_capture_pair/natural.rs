@@ -10,6 +10,40 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn partial_raw_files_cannot_be_selected_as_complete_pair() {
+    let root = std::env::temp_dir().join(format!(
+        "m5-pair-short-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    struct Remove(std::path::PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _remove = Remove(root.clone());
+    fs::create_dir(root.join("fill")).unwrap();
+    fs::create_dir(root.join("key")).unwrap();
+    fs::write(root.join("fill/00000001.raw"), [0, 0, 0]).unwrap();
+    fs::write(root.join("key/00000001.raw"), [255]).unwrap();
+    fs::write(
+        root.join("key.jsonl"),
+        "{\"k\":1,\"width\":1,\"height\":1,\"bpp\":1}\n",
+    )
+    .unwrap();
+    let row = json!({"k":1,"width":1,"height":1,"bpp":4});
+    assert!(
+        save_pair(&root, &root, &row, "sample").is_err(),
+        "metadata publication is not proof that the full raw write finished"
+    );
+}
+
 fn save_pair(root: &Path, base: &Path, row: &Value, name: &str) -> Result<Value, String> {
     let k = number(row, "k")?;
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -25,11 +59,25 @@ fn save_pair(root: &Path, base: &Path, row: &Value, name: &str) -> Result<Value,
             }
         }
         if let Some(value) = found {
-            break value;
+            let size = |meta: &Value| -> Result<u64, String> {
+                number(meta, "width")?
+                    .checked_mul(number(meta, "height")?)
+                    .and_then(|n| n.checked_mul(meta["bpp"].as_u64()?))
+                    .ok_or("raw plane size overflow".into())
+            };
+            let fill_len = fs::metadata(base.join(format!("fill/{k:08}.raw")))
+                .map_err(|e| e.to_string())?
+                .len();
+            let key_len = fs::metadata(base.join(format!("key/{k:08}.raw")))
+                .map_err(|e| e.to_string())?
+                .len();
+            if fill_len == size(row)? && key_len == size(&value)? {
+                break value;
+            }
         }
         if Instant::now() >= deadline {
             return Err(
-                "first selected FILL has no matching KEY within existing 10s pair bound".into(),
+                "first selected FILL/KEY is not complete within existing 10s pair bound".into(),
             );
         }
         thread::sleep(Duration::from_millis(2));

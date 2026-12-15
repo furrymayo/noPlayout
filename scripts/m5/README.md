@@ -53,12 +53,18 @@ the real sender receipt declaring natural entry; explicitCut/missing is refused.
 One sample per target, retained failure and STOP, no re-sample. No tolerance,
 identity, document, reference frame, clock or captured pixel is changed.
 Four-plane positives/negative/ordinary qualification still require real execution.
-The first natural F4 attempt instead received a real 504 method timeout after
-5000 ms: Designed play completes after its 65000 ms segment, while the host bounds
+The historical first natural F4 attempt received a real 504 method timeout after
+5000 ms: Designed play completed after its 65000 ms segment, while the host bounds
 each method at 5000 ms. See runtime.ts:70-78,124-125 (Designed) and
-host/runtime.ts:245-257. This is a separate natural-action STOP, not the r12 cut
+host/runtime.ts:245-257. That was a separate natural-action STOP, not the r12 cut
 diagnostic or E's workspace test timeouts. No method bound or clock was changed;
-no natural comparison completed and the other positive/negative lanes remain open.
+no natural comparison completed in that attempt. R15 merges R68d3e31: long play/
+jump now resolve at entry; long OUT stop resolves at its 4000 ms original-timestamp
+cap and the actor then disposes it. Visual OUT is truncated at four seconds by
+design; record any such authored OUT rather than authoring around it. Host bounds,
+clock/evaluation behaviour and pixel/timing tolerances stay unchanged. Rebuild and
+author/export new packages: immutable K13/K14 ZIPs keep the historical runtime.
+Fresh natural comparisons and the complete positive/negative lanes remain open.
 
 The overall ready guard deliberately remains false; only the
 previously approved NATIVE candidate launcher may run before qualification.

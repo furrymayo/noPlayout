@@ -6,6 +6,10 @@ from typing import Any
 import kit
 
 class ReceiverStopTests(unittest.TestCase):
+    def test_r15_merged_method_fix_is_not_still_reported_as_a_live_504_stop(self):
+        self.assertIn('68d3e31',kit.RECEIVER_STOP)
+        self.assertIn('fresh natural',kit.RECEIVER_STOP)
+        self.assertNotIn('K r13 natural F4 real play returns 504',kit.RECEIVER_STOP)
     def test_r13_cut_capture_is_retained_as_out_of_domain_not_a_defect(self):
         self.assertIn('out-of-domain diagnostic',kit.RECEIVER_STOP)
         self.assertIn('natural',kit.RECEIVER_STOP)

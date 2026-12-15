@@ -146,7 +146,7 @@ def editor_capture(client,out,manifest,segment,time_us,data=None):
     path=base+'/preview/leases/'+opened['leaseId'];identity=dict(leaseId=opened['leaseId'],documentRevision=saved['revision'],requestId='load',editSequence=1)
     viewer=None
     try:
-        quiet();viewer=start_viewer(client,opened['leaseId'],out)
+        viewer=start_viewer(client,opened['leaseId'],out)
         client.request('editorLoad','POST',path+'/load',dict(identity,kind='load',document=document))
         loaded=wait_loaded(client,path,identity)
         if data:client.request('editorData','POST',path+'/data',dict(identity,kind='setData',data=data))
@@ -161,13 +161,20 @@ def editor_capture(client,out,manifest,segment,time_us,data=None):
 
 def author_all(out):
     import api_author
-    original=api_author.engine;seeds=[]
+    original=api_author.engine;request=api_author.Client.request;run=subprocess.run;seeds=[]
     @contextmanager
     def recorded(*args):
+        quiet()
         with original(*args) as client:
             if args[1].name=='author':seeds.append(client.profile/'editor/designed')
             yield client
-    with patch.object(api_author,'engine',recorded),patch.object(sys,'argv',['api_author.py','--output',str(out)]):
+    def gated_request(client,op,*args,**kwargs):
+        if op=='previewStart':quiet()
+        return request(client,op,*args,**kwargs)
+    def gated_run(argv,*args,**kwargs):
+        if argv[0]=='node':quiet()
+        return run(argv,*args,**kwargs)
+    with patch.object(api_author,'engine',recorded),patch.object(api_author.Client,'request',gated_request),patch.object(subprocess,'run',gated_run),patch.object(sys,'argv',['api_author.py','--output',str(out)]):
         if api_author.main()!=0:raise ValueError('real authoring failed; retained')
     if len(seeds)!=1:raise ValueError('owned authoring document seed unknown')
     return seeds[0]
@@ -182,7 +189,7 @@ def build_bridge(out):
     if len(paths)!=1:raise ValueError('capture bridge executable is not uniquely identified')
     return Path(paths.pop())
 
-def natural_samples(case,ctl,executable,plan):
+def natural_samples(case,ctl,executable,plan,before_play=None):
     indices=list((case/'dump').rglob('fill.jsonl'))
     if len(indices)!=1:raise ValueError('owned output index not unique')
     plan=dict(plan,index=str(indices[0].relative_to(case)))
@@ -199,6 +206,9 @@ def natural_samples(case,ctl,executable,plan):
             if line.strip()=='M5_SELECTOR_READY':break
         else:raise ValueError('selector did not become ready; original log retained')
         gate.touch()
+        # The selector is already running/ready before load. Do not spend a new
+        # blocking quiet wait after starting real-time clocks in the graphic.
+        if before_play is not None:before_play()
         with ThreadPoolExecutor(max_workers=1) as pool:
             pending=pool.submit(ctl.request,request)
             try:
@@ -231,10 +241,12 @@ def preflight(authored,seed,hook,out,fixtures):
         targets=[0,10000000,65000000] if fixture=='F4' else [target_us(segment['durationMs'])]
         plan=dict(fixture=entry['fixture'],revision=receipt['revision'],segment=entry['segments'][segment['id']],durationUs=target_us(segment['durationMs']),targets=targets,rateNum=rate['numerator'],rateDen=rate['denominator'])
         with engine(hook,profile,registry,case,seed) as (client,ctl):
-            imported=ctl('import',authored/fixture/'export.zip');loaded=ctl('load','10',imported['manifestUrl'])
-            write(case/'load-receipt.json',loaded)
-            if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
-            played,samples=natural_samples(case,ctl,executable,plan)
+            imported=ctl('import',authored/fixture/'export.zip')
+            def load():
+                loaded=ctl('load','10',imported['manifestUrl'])
+                write(case/'load-receipt.json',loaded)
+                if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
+            played,samples=natural_samples(case,ctl,executable,plan,before_play=load)
             for sample in samples:
                 destination=case/sample['directory'];observed=sample['decoded']
                 sender=json.loads((case/'sender-receipt.json').read_text());write(destination/'sender-receipt.json',sender)

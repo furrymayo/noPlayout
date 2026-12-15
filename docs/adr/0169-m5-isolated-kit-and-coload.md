@@ -306,6 +306,22 @@ natural sender receipt. No pixel comparison or substitute/re-sample is claimed.
 K does not patch product completion semantics or the existing deadline; parent/R
 must disposition this new seam gap before the remaining matrix/four-plane proof.
 
+### Proposed r15 amendment: fresh exports and natural lifecycle setup
+
+R68d3e31 and its parent completion fix supersede the historical natural504 STOP.
+Long play/jump resolve at entry; long OUT stop resolves at its4000ms cap, after
+which the actor removes the graphic (ADR0144 amendment r12). Record an authored
+OUT longer than4000ms as truncated by design; never alter a fixture to avoid it.
+All prior attempts remain retained, and new exports must embed the rebuilt runtime.
+
+Quiet gating happens before a native session begins, not between its live lease
+setup/load steps. The program selector is ready before loading the graphic, so no
+new blocking quiet wait is inserted after its real-time clocks start. Metadata
+publication alone does not prove a raw plane's buffered write finished: keep the
+first selected slot and wait for exact complete FILL/KEY sizes under the existing
+10s pairing bound. Never choose a later replacement frame. No source clock,
+host/deadline, existing timing/tolerance assertion or comparison rule changes.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,
