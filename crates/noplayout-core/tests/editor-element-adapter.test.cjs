@@ -18,7 +18,7 @@ function attach(r, observation, stamp = { mono: { run: 'run-a', us: 42 } }) {
   const element = { v_noplayoutEditor: { attachController: value => { controller = value; }, observe: value => seen.push(value) } };
   r.context.v_noplayout_prepare_editor(element, 'a'.repeat(64), `https://fixture.invalid/editor/drafts/lease/${'b'.repeat(64)}/graphic.mjs`, { v_noplayout: { ts: stamp } });
   const presentations = [];
-  const original = { setPresentation: value => { presentations.push(value); element.v_noplayoutEditor.observe(observation); }, seek() {}, play() {}, pause() {}, loop() {}, setData() {} };
+  const original = { setPresentation: value => { presentations.push(value); element.v_noplayoutEditor.observe(observation); }, seek() {}, play() {}, resume() {}, pause() {}, loop() {}, setData() {} };
   element.v_noplayoutEditor.attachController(original);
   return { element, controller, original, presentations, seen };
 }
@@ -60,6 +60,23 @@ test('page controls invalidate an in-flight ticket; sampler refresh does not', (
   const before = r.logs.length;
   r.frame(10, () => a.element.v_noplayoutEditorFrame());
   assert.equal(r.logs.length, before, 'private paused refresh must not cancel its own frame');
+});
+
+test('private resume invalidates the preceding ticket and advances its own command identity', () => {
+  const r = rig(); const a = attach(r, { segmentId: 'in', timeMs: 250, paused: true, loop: false });
+  a.controller.seek('in', 250);
+  r.frame(10, () => assert.equal(a.element.v_noplayoutEditorFrame().commandSeq, 1));
+  const before = r.logs.length;
+  a.controller.resume();
+  assert.equal(r.logs.length, before + 1);
+  assert.equal(r.logs.at(-1), 'noplayout-editor-frame-command');
+  r.frame(20, () => {
+    a.element.v_noplayoutEditor.observe({ segmentId: 'in', timeMs: 275, paused: false, loop: false });
+    const frame = a.element.v_noplayoutEditorFrame();
+    assert.equal(frame.commandSeq, 2);
+    assert.equal(frame.paused, false);
+    assert.equal(frame.timeMs, 275);
+  });
 });
 
 test('identical draft reloads retain their distinct original host-load stamp', () => {

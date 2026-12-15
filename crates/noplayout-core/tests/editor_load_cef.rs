@@ -4,6 +4,8 @@
 mod capture;
 #[path = "editor_load_cef/capture-coded.rs"]
 mod capture_coded;
+#[path = "editor_load_cef/capture-restore.rs"]
+mod capture_restore;
 #[path = "editor_load_cef/coded.rs"]
 mod coded;
 #[path = "editor_load_cef/controls.rs"]

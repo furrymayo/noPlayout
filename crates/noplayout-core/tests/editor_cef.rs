@@ -24,6 +24,8 @@ use noplayout_core::{
 };
 use noplayout_proto::{Down, EditorConfig, Event, MonitorConfig, MonitorSource};
 use serde_json::{Value, json};
+#[path = "editor_cef/capture-phases.rs"]
+mod capture_phases;
 #[path = "editor_cef/memory.rs"]
 mod memory;
 #[path = "editor_cef/shutdown.rs"]
@@ -155,8 +157,11 @@ impl Rig {
         let frames = hub
             .subscribe("fixture-lease", MonitorSource::Preview)
             .unwrap();
-        let renderer =
-            repo().join("target/debug/noplayout-renderer.app/Contents/MacOS/noplayout-renderer");
+        let renderer = std::env::var_os(children::ENV_RENDERER)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                repo().join("target/debug/noplayout-renderer.app/Contents/MacOS/noplayout-renderer")
+            });
         assert!(renderer.is_file(), "cargo xtask bundle first");
         let tree = children::launch_within(
             Launch {

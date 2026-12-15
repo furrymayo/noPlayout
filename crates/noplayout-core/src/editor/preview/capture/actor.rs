@@ -218,9 +218,6 @@ impl Actor {
         } else if snapshot.source_kind != PreviewSourceKind::Designed {
             return Err(PreviewError::Unavailable);
         }
-        if snapshot.source_kind == PreviewSourceKind::Designed {
-            restoration_supported(snapshot.live.paused)?;
-        }
         self.capture_token = Some(token);
         Ok(Some(snapshot))
     }
@@ -435,7 +432,13 @@ fn validate_proof(
         || frame.paused != pending.live.paused
         || frame.looping != pending.live.looping
         || (pending.source_kind == PreviewSourceKind::Designed
-            && (frame.time_ms_bits != pending.live.time_ms.to_bits() || !frame.paused))
+            && if pending.live.paused {
+                frame.time_ms_bits != pending.live.time_ms.to_bits()
+            } else {
+                // Capture-current never pauses a playing source. Its own identified paint
+                // may advance (or wrap with loop), not borrow an older non-looping pose.
+                !pending.live.looping && f64::from_bits(frame.time_ms_bits) < pending.live.time_ms
+            })
     {
         return Err(PreviewError::Stale);
     }

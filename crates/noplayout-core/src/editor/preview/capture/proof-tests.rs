@@ -39,6 +39,24 @@ fn expected_capture() -> Pending {
         deadline: Instant::now() + crate::editor::session::COMMAND_TIMEOUT,
     }
 }
+#[test]
+fn playing_current_requires_its_own_paint_and_non_looping_time_never_goes_backwards() {
+    let mut pending = expected_capture();
+    pending.live.paused = false;
+    let mut frame = captured_frame();
+    frame.paused = false;
+    frame.time_ms_bits = 275f64.to_bits();
+    assert_eq!(validate_proof(&pending, "run/42/3", &frame), Ok(()));
+    frame.time_ms_bits = 249f64.to_bits();
+    assert_eq!(validate_proof(&pending, "run/42/3", &frame), Err(PreviewError::Stale));
+    pending.live.looping = true;
+    frame.looping = true;
+    frame.time_ms_bits = 0f64.to_bits();
+    assert_eq!(validate_proof(&pending, "run/42/3", &frame), Ok(()));
+    assert_eq!(validate_proof(&pending, "run/42/2", &frame), Err(PreviewError::Stale));
+    frame.frame_seq = pending.live.frame_seq;
+    assert_eq!(validate_proof(&pending, "run/42/3", &frame), Err(PreviewError::Stale));
+}
 fn captured_frame() -> noplayout_proto::EditorPaint {
     noplayout_proto::EditorPaint {
         frame_seq: 91,

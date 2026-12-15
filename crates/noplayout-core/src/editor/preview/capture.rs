@@ -50,16 +50,6 @@ fn verify_png(bytes: &[u8], hash: &str, width: u32, height: u32) -> Result<(), P
     }
     Ok(())
 }
-fn restoration_supported(paused: bool) -> Result<(), PreviewError> {
-    // Refuse playing before mutation until the private resume call site in transaction.rs
-    // is integrated. Never approximate restoration by restarting a segment.
-    if paused {
-        Ok(())
-    } else {
-        Err(PreviewError::Unavailable)
-    }
-}
-
 #[derive(Clone)]
 pub(super) struct Snapshot {
     identity: PreviewIdentity,
@@ -198,11 +188,6 @@ mod tests {
         assert!(cache.get("first", now).is_none(), "oldest entry is evicted");
         assert!(cache.get("second", now).is_some());
         assert!(cache.get("third", now).is_some());
-    }
-    #[test]
-    fn playing_restoration_is_refused_before_any_capture_mutation_until_cr1() {
-        assert_eq!(restoration_supported(false), Err(PreviewError::Unavailable));
-        assert_eq!(restoration_supported(true), Ok(()));
     }
     #[test]
     fn native_png_verification_rejects_wrong_hash_raster_and_empty_bytes() {

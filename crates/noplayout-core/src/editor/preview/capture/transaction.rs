@@ -1,6 +1,10 @@
 //! Capture saga runs outside the actor; cancellation of an HTTP waiter cannot skip cleanup.
 use super::*;
 use serde_json::{Value, json};
+#[cfg(test)]
+#[path = "restore-tests.rs"]
+mod tests;
+
 struct Context {
     identity: PreviewIdentity,
     hash: String,
@@ -130,10 +134,18 @@ impl PreviewHandle {
             )
             .await?;
         }
-        // TODO(M5-E CR1): wire and qualify playing-at-time rollback here via private resume.
-        // R's wire/runtime are integrated; this paused-only slice still refuses playing
-        // before mutation rather than substituting play/restarting the segment; see STATUS.md.
-        restoration_supported(original.live.paused)?;
+        if !original.live.paused {
+            // Seek above restored the captured canonical position while paused. Resume
+            // retains it; Play would incorrectly restart the segment. The same control
+            // actor requires this command's own load/command-bound paint before replying.
+            let request = control::Request::resume(context.identity, context.hash);
+            tracing::debug!(operation = "resume", "editor capture control queued");
+            let result = self
+                .capture_ask(|reply| Message::Control(token.into(), request, reply))
+                .await;
+            tracing::debug!(operation = "resume", cause=?result.as_ref().err(), "editor capture control finished");
+            result?;
+        }
         Ok(())
     }
     pub(super) async fn capture_transaction(
