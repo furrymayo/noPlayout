@@ -270,6 +270,7 @@ pub(super) enum Msg {
     MediaDone {
         url: String,
         kind: FetchKind,
+        ticket: u64,
         result: FetchResult,
     },
 }
@@ -1216,7 +1217,12 @@ impl Actor {
                 let _ = reply.send(self.media_use_previous(url).await);
             }
             Msg::SetLanImageHosts(hosts) => self.set_lan_hosts(hosts),
-            Msg::MediaDone { url, kind, result } => self.media_done(url, kind, result),
+            Msg::MediaDone {
+                url,
+                kind,
+                ticket,
+                result,
+            } => self.media_done(url, kind, ticket, result),
             Msg::RestoreOffer(reply) => {
                 let _ = reply.send(Ok(self.restore.as_ref().map(|(o, _)| o.clone())));
             }

@@ -211,6 +211,7 @@ struct Pass {
 }
 
 struct InFlight {
+    ticket: u64,
     host: String,
     task: tokio::task::JoinHandle<()>,
 }
@@ -241,6 +242,8 @@ pub(super) struct Runtime {
     /// Fetches waiting for a concurrency slot.
     queue: VecDeque<(String, FetchKind)>,
     in_flight: BTreeMap<String, InFlight>,
+    /// Fetch identity survives show reset so queued completions can never match a new fetch.
+    next_ticket: u64,
     /// Definition-level links and warnings; never rebuilt by Health publication.
     pub(super) definitions: BTreeMap<Uuid, crate::playout::effective::Effective>,
     uses: BTreeMap<String, Vec<(Uuid, String)>>,
@@ -273,6 +276,7 @@ impl Runtime {
             pending: BTreeMap::new(),
             queue: VecDeque::new(),
             in_flight: BTreeMap::new(),
+            next_ticket: 0,
             definitions: BTreeMap::new(),
             uses: BTreeMap::new(),
             pin_limit: BTreeSet::new(),
@@ -826,14 +830,18 @@ impl Actor {
                 deferred.push_back((url, kind));
                 continue;
             }
-            let task = self.media_spawn(&url, kind);
-            self.media.in_flight.insert(url, InFlight { host, task });
+            let ticket = self.media.next_ticket;
+            self.media.next_ticket = ticket.checked_add(1).expect("media fetch ticket exhausted");
+            let task = self.media_spawn(&url, kind, ticket);
+            self.media
+                .in_flight
+                .insert(url, InFlight { ticket, host, task });
         }
         deferred.append(&mut self.media.queue);
         self.media.queue = deferred;
     }
 
-    fn media_spawn(&self, url: &str, kind: FetchKind) -> tokio::task::JoinHandle<()> {
+    fn media_spawn(&self, url: &str, kind: FetchKind, ticket: u64) -> tokio::task::JoinHandle<()> {
         let fetcher = self.media.fetcher.clone();
         let store = self.media.store.clone();
         let tx = self.tx.clone();
@@ -843,12 +851,29 @@ impl Actor {
         let url = url.to_owned();
         tokio::spawn(async move {
             let result = fetch_task(fetcher, store, parsed, pin, kind, lan_hosts).await;
-            let _ = tx.send(Msg::MediaDone { url, kind, result }).await;
+            let _ = tx
+                .send(Msg::MediaDone {
+                    url,
+                    kind,
+                    ticket,
+                    result,
+                })
+                .await;
         })
     }
 
     /// A fetch task finished (§6): record the outcome, pin, notify, start the next fetch.
-    pub(super) fn media_done(&mut self, url: String, kind: FetchKind, result: FetchResult) {
+    pub(super) fn media_done(
+        &mut self,
+        url: String,
+        kind: FetchKind,
+        ticket: u64,
+        result: FetchResult,
+    ) {
+        if self.media.in_flight.get(&url).map(|f| f.ticket) != Some(ticket) {
+            tracing::debug!(url = %loggable(&url), "stale web image completion ignored");
+            return;
+        }
         self.media.in_flight.remove(&url);
         let verified = matches!(result, FetchResult::Verified);
         let failed = matches!(result, FetchResult::Failed(_) | FetchResult::StoreFailed);

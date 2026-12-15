@@ -1,6 +1,6 @@
 use super::*;
 
-fn summaries(rx: &mut broadcast::Receiver<PlayoutEvent>) -> Vec<Value> {
+pub(super) fn summaries(rx: &mut broadcast::Receiver<PlayoutEvent>) -> Vec<Value> {
     let mut result = vec![];
     while let Ok(event) = rx.try_recv() {
         if let Some(summary) = event.payload.get("summary") {
@@ -10,7 +10,7 @@ fn summaries(rx: &mut broadcast::Receiver<PlayoutEvent>) -> Vec<Value> {
     result
 }
 
-fn failed() -> FetchResult {
+pub(super) fn failed() -> FetchResult {
     FetchResult::Failed(FetchError {
         category: ErrorCategory::Unreachable,
         status: None,
@@ -28,11 +28,26 @@ async fn show_open_summary_waits_for_all_fetches() {
         summaries(&mut rx).is_empty(),
         "no immediate summary while checks run"
     );
-    actor.media_done("https://img.test/0.png".into(), FetchKind::Pin, failed());
+    complete_fetch(
+        &mut actor,
+        "https://img.test/0.png".into(),
+        FetchKind::Pin,
+        failed(),
+    );
     assert!(summaries(&mut rx).is_empty());
-    actor.media_done("https://img.test/1.png".into(), FetchKind::Pin, failed());
+    complete_fetch(
+        &mut actor,
+        "https://img.test/1.png".into(),
+        FetchKind::Pin,
+        failed(),
+    );
     assert!(summaries(&mut rx).is_empty());
-    actor.media_done("https://img.test/2.png".into(), FetchKind::Pin, failed());
+    complete_fetch(
+        &mut actor,
+        "https://img.test/2.png".into(),
+        FetchKind::Pin,
+        failed(),
+    );
     assert_eq!(
         summaries(&mut rx),
         vec![
@@ -50,7 +65,8 @@ async fn check_all_summary_supersedes_unfinished_open_pass() {
     actor.media_refresh(None).unwrap();
     assert!(summaries(&mut rx).is_empty());
     for i in 0..2 {
-        actor.media_done(
+        complete_fetch(
+            &mut actor,
             format!("https://img.test/{i}.png"),
             FetchKind::Pin,
             failed(),
@@ -65,7 +81,7 @@ async fn check_all_summary_supersedes_unfinished_open_pass() {
     actor.media.reset();
 }
 
-fn stored(side: u32) -> FetchResult {
+pub(super) fn stored(side: u32) -> FetchResult {
     FetchResult::Stored {
         sha256: crate::media::sha256_hex(&png(side, side)),
         media_type: crate::media::MediaType::Png,
@@ -82,16 +98,27 @@ async fn show_open_summary_waits_for_unused_checks_without_counting_their_outcom
     for result in [stored(16), failed()] {
         let mut actor = actor_with_items(1);
         let unused = "https://img.test/unused.png";
-        actor.media_done(unused.into(), FetchKind::Pin, stored(8));
+        actor.media_enqueue(unused.into(), FetchKind::Pin);
+        complete_fetch(&mut actor, unused.into(), FetchKind::Pin, stored(8));
         let mut rx = actor.events.subscribe();
         actor.media_open_pass();
-        actor.media_done("https://img.test/0.png".into(), FetchKind::Pin, stored(8));
+        complete_fetch(
+            &mut actor,
+            "https://img.test/0.png".into(),
+            FetchKind::Pin,
+            stored(8),
+        );
         assert!(actor.media.in_flight.contains_key(unused));
         assert!(
             summaries(&mut rx).is_empty(),
             "every check queued at open must finish before the summary"
         );
-        actor.media_done(unused.into(), FetchKind::VerifyThenFetch, result);
+        complete_fetch(
+            &mut actor,
+            unused.into(),
+            FetchKind::VerifyThenFetch,
+            result,
+        );
         assert_eq!(
             summaries(&mut rx),
             vec![
@@ -106,11 +133,17 @@ async fn show_open_summary_waits_for_unused_checks_without_counting_their_outcom
 async fn check_all_summary_does_not_inherit_unused_open_checks() {
     let mut actor = actor_with_items(1);
     let unused = "https://img.test/unused.png";
-    actor.media_done(unused.into(), FetchKind::Pin, stored(8));
+    actor.media_enqueue(unused.into(), FetchKind::Pin);
+    complete_fetch(&mut actor, unused.into(), FetchKind::Pin, stored(8));
     let mut rx = actor.events.subscribe();
     actor.media_open_pass();
     actor.media_refresh(None).unwrap();
-    actor.media_done("https://img.test/0.png".into(), FetchKind::Pin, stored(8));
+    complete_fetch(
+        &mut actor,
+        "https://img.test/0.png".into(),
+        FetchKind::Pin,
+        stored(8),
+    );
     assert!(actor.media.in_flight.contains_key(unused));
     assert_eq!(
         summaries(&mut rx),
@@ -118,7 +151,12 @@ async fn check_all_summary_does_not_inherit_unused_open_checks() {
             json!({"trigger":"checkAll","total":1,"saved":1,"notSaved":0,"blanked":0,"changed":0,"failedKeptCopy":0})
         ]
     );
-    actor.media_done(unused.into(), FetchKind::VerifyThenFetch, stored(16));
+    complete_fetch(
+        &mut actor,
+        unused.into(),
+        FetchKind::VerifyThenFetch,
+        stored(16),
+    );
     assert!(summaries(&mut rx).is_empty());
     actor.media.reset();
 }
@@ -127,7 +165,9 @@ async fn check_all_summary_does_not_inherit_unused_open_checks() {
 async fn check_all_summary_counts_changed_failed_kept_and_blanked() {
     let mut actor = actor_with_items(3);
     for i in 0..2 {
-        actor.media_done(
+        actor.media_enqueue(format!("https://img.test/{i}.png"), FetchKind::Pin);
+        complete_fetch(
+            &mut actor,
             format!("https://img.test/{i}.png"),
             FetchKind::Pin,
             stored(8),
@@ -135,11 +175,22 @@ async fn check_all_summary_counts_changed_failed_kept_and_blanked() {
     }
     let mut rx = actor.events.subscribe();
     actor.media_refresh(None).unwrap();
-    actor.media_done("https://img.test/0.png".into(), FetchKind::Pin, stored(16));
+    complete_fetch(
+        &mut actor,
+        "https://img.test/0.png".into(),
+        FetchKind::Pin,
+        stored(16),
+    );
     assert!(summaries(&mut rx).is_empty());
-    actor.media_done("https://img.test/1.png".into(), FetchKind::Pin, failed());
+    complete_fetch(
+        &mut actor,
+        "https://img.test/1.png".into(),
+        FetchKind::Pin,
+        failed(),
+    );
     assert!(summaries(&mut rx).is_empty());
-    actor.media_done(
+    complete_fetch(
+        &mut actor,
         "https://img.test/2.png".into(),
         FetchKind::Pin,
         FetchResult::Failed(FetchError {

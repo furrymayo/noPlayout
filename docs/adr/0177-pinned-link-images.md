@@ -85,7 +85,7 @@ With a saved copy, every failure keeps the copy. Media warnings are a separate l
 - body cap **16 MiB** counted on the bytes read (not on Content-Length), **2 MiB** for SVG;
 - type from **magic bytes**, Content-Type ignored: PNG, JPEG, GIF, WebP, AVIF; SVG when the document, after an optional UTF-8 BOM, XML declaration, comments and whitespace, starts with an `svg` element. Anything else is "not an image";
 - dimensions read from the header without decoding (the `imagesize` crate or an equivalent pinned header reader); **width × height ≤ 16,777,216** (the ADR 0143 §10 raster limit), else "too large". AVIF uses the maximum width and maximum height across every `ispe` in `ipco`, conservatively including thumbnails and auxiliary properties. Above 2048 × 2048 the pin carries a soft "large image" warning for the 8 GB M2;
-- **SVG is rejected, not sanitised.** Parse it with `quick-xml` (already in `Cargo.lock`) and reject on any DOCTYPE or ENTITY declaration, a `script` or `foreignObject` element, any attribute whose name starts with `on`, any `href`/`xlink:href` that isn't a `#fragment` or a checked base64 `data:image/` raster URI, any `javascript:` value, any unclosed element at EOF, or any parse error. Non-UTF-8 SVG is rejected. Each nested raster must base64-decode successfully, identify as PNG, JPEG, GIF, WebP or AVIF by magic bytes with matching declared type, and have readable header dimensions. Nested SVG and other types are refused. Each nested image and the running sum of nested image pixels across the document must stay at or below the same 16,777,216-pixel cap. Refuse `@import` and any `url(` target other than a same-document `#fragment` in `<style>` text (including CDATA), `style` attributes and presentation attributes (`fill`, `stroke`, `filter`, `clip-path`, `mask`, `marker-*`). CSS comments are removed before checking; CSS escapes are refused rather than interpreted. Rejecting keeps one rule we can test; logos don't need script.
+- **SVG is rejected, not sanitised.** Parse it with `quick-xml` (already in `Cargo.lock`) and reject on any DOCTYPE or ENTITY declaration, a `script` or `foreignObject` element, any attribute whose name starts with `on`, any `href`/`xlink:href` that isn't a `#fragment` or a checked base64 `data:image/` raster URI, any `javascript:` value, any unclosed element at EOF, or any parse error. Non-UTF-8 SVG is rejected. Each nested raster must base64-decode successfully, identify as PNG, JPEG, GIF, WebP or AVIF by magic bytes with matching declared type, and have readable header dimensions. Nested SVG and other types are refused. Each nested image and the running sum of nested image pixels across the document must stay at or below the same 16,777,216-pixel cap. Refuse `@import` and any `url(` target other than a same-document `#fragment` in `<style>` text (including CDATA), `style` attributes and presentation attributes (`fill`, `stroke`, `filter`, `clip-path`, `mask`, `cursor`, `marker-*`). CSS comments are removed before checking; CSS escapes are refused rather than interpreted. Refuse the CSS function tokens `image-set()`, `-webkit-image-set()`, `image()` and `cross-fade()`, refuse `href` and `xlink:href` animation targets on `set`, `animate`, `animateTransform` and `animateMotion`, and check their `to`, `from`, `by` and `values` as CSS. Rejecting keeps one rule we can test; logos don't need script.
 
 4.6 Concurrency: at most 4 fetches in flight, 2 per host. Fetching runs on the engine's tokio runtime, off the actor; results come back to the actor as messages.
 
@@ -210,6 +210,15 @@ Details the rules leave open, settled in code; none of the numbered rules change
   table. Link-warning values that parse as http(s) addresses use the engine loggable form
   (scheme, host, port and path only; no userinfo, query or fragment). The six unapproved API /
   limit placeholders retain their text with explicit WORDING markers.
+- **Round 5.** Each spawned fetch gets a monotonically increasing `u64` ticket that survives
+  show reset; the actor discards a completion unless its URL still has that exact in-flight
+  ticket, before changing any tracking, pin, verification, count, pass, event or Health state.
+  SVG checks additionally refuse the CSS image functions and animated reference targets in
+  §4.5, inspect animation values and `cursor`, and keep function-token boundaries intact.
+  The UI removes one trailing DNS dot when comparing a typed host with the engine approval
+  key, so it selects the existing typed-host wording rather than redirect wording. The media
+  route reads and hashes each file together on the blocking pool, without memoisation and
+  with unchanged missing/damaged-file responses, headers and HEAD behaviour.
 - **Pin cap (2.4).** `show::limits::MAX_MEDIA_PINS = 512` is refused at load and by
   `store_media_pins`; a 513th fetch result is dropped with a log line and the link stays "not
   saved".

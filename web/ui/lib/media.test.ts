@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { copyUrl, fieldMedia, mediaTags, normalizeWebAddress } from './media.ts';
+import { copyUrl, fieldMedia, mediaTags, normalizeWebAddress, typedHost } from './media.ts';
 import type { MediaEntry } from './types.ts';
 const url = 'https://example.test/image.png';
 const image: MediaEntry = { url, state: 'notSaved', category: null, copy: null, checkedAt: null, previous: null, approvalHost: null, blanked: false, changedAtOpen: false, large: false, items: ['one'], fields: [{ item: 'one', key: 'logo', onAir: null }], pinLimit: false };
 describe('media edge mapping', () => {
+  it.each([
+    ['http://nas.local./x.png', 'nas.local:80'],
+    ['https://NAS.Local.:8443/x.png', 'nas.local:8443'],
+  ])('uses the typed-host approval variant for %s (D64-29, not D64-31)', (url, approvalHost) => {
+    expect(typedHost(url)).toBe(approvalHost.toLowerCase());
+  });
+  it('keeps host controls and strips exactly one trailing dot', () => {
+    expect(typedHost('http://nas.local/x.png')).toBe('nas.local:80');
+    expect(typedHost('http://[::ffff:10.0.0.5]/x.png')).toBe('[::ffff:a00:5]:80');
+    expect(typedHost('http://nas.local../x.png')).toBe('nas.local.:80');
+    expect(typedHost('not a URL')).toBeNull();
+  });
   it('matches authoritative item/key, never another field with the same stale URL', () => {
     expect(fieldMedia([image], 'one', 'logo', url)).toBe(image);
     expect(fieldMedia([image], 'one', 'other', url)).toBeNull();

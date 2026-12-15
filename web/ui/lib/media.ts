@@ -28,7 +28,7 @@ export function normalizeWebAddress(value: unknown): string | null {
 /** Display only. Approval requests always use the original approvalHost, including its port. */
 export function displayHost(host: string): string { return host.toLowerCase().replace(/:(80|443)$/, ''); }
 export function typedHost(url: string): string | null {
-  try { const u = new URL(url); return `${u.hostname.toLowerCase()}:${u.port || (u.protocol === 'https:' ? '443' : '80')}`; }
+  try { const u = new URL(url); return `${u.hostname.toLowerCase().replace(/\.$/, '')}:${u.port || (u.protocol === 'https:' ? '443' : '80')}`; }
   catch { return null; }
 }
 
