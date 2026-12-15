@@ -126,8 +126,8 @@ of these signals, counted ONCE per interval even if several roles/channels chang
   or outputGeneration; increase of promotions+coldRestores; a new supervisor record;
   or launchFailures becoming positive after zero.
 - Engine PID or process epoch changes (the API serializes the epoch at Health.epoch).
-- After the first non-null editor PID, a different editor PID or transition to null;
-  or editor.state entering failed. Initial editor acquisition is not a replacement.
+- Editor handling originally followed the r8 PID-to-null rule. This bullet is
+  superseded by the proposed r9 logged-step ruling immediately below.
 
 PID/incarnation/generation changes retain replacement evidence at the next sample
 even if a replaced parent itself was missed. Coverage explicitly excludes CEF GPU,
@@ -165,8 +165,9 @@ each source has source, rateNum, rateDen and its real analyze::Report under repo
 source sets must match Health's configured sender names exactly; all source rates
 must match the channels, timestamps must be no older than2.5s, and report.pass must
 be boolean. Connectivity counts never imply PASS. Fake files exercise this consumer
-only; no live producer or fixture receiver is supplied here. That wiring stays
-PENDING(K adapter) after R's identity seam, and overall ready remains false.
+only; no live producer or fixture receiver is supplied here. The r9 investigation
+below makes that wiring STOP(R/K) on the editor identity plane, not a physical
+acceptance task for Caleb. Overall ready remains false.
 
 COLOAD invokes the inventory-required observer itself, with no path prompt. It
 discovers only a unique live engine under this kit's isolated profiles and verifies
@@ -176,12 +177,48 @@ A unique nocommsd name match requires operator confirmation; only no/ambiguous
 matches prompt for a PID, which is validated again. Neither the
 engine nor noComms is killed, reprioritized or configured by this discovery.
 
-The ruling includes editor PID-to-null even when the operator intentionally leaves
-Edit. There is deliberately no phase-boundary exemption: such an observed interval
-increments childRestarts and fails the existing zero-replacement bar. Its consequence
-for a successful baseline/Edit/after run is an explicit open question for franky;
-the harness does not silently waive or reset this signal. Existing RSS, swap,
-pressure, pacing and recovery fail lines remain unchanged.
+### Proposed r9 amendment: logged editor entry and bounded teardown
+
+Franky's2026-12-15 r9 ruling supersedes only the editor bullet above. A measured
+null-to-PID transition during the runner's logged enter Edit step increments
+editorStarts, informational only. PID-to-null increments editorTeardowns rather
+than childRestarts ONLY on the first null sample when the product explicitly
+reports idle/stopped, the process table shows no editor tree under the engine,
+and the sample lies between the logged leave Edit start and start+5s inclusive.
+PID swaps, acquisition outside enter Edit, uncommanded null, and entry into failed
+remain replacements. A leave window without confirmed inactive/no-tree completion
+within5s exits nonzero with editor-teardown-incomplete. No retry, counter reset,
+extra time/count allowance, or other resource/recovery/timing-rule change is made.
+
+The runner flushes a run-bound sequenced runner-steps.jsonl before sending each
+step ID. The observer corroborates it instead of trusting a phase label or caller
+timestamp. Sampling continues while prompts are open. For teardown, the operator
+first confirms readiness without leaving Edit; only then does the runner log the
+five-second window and instruct the operator to leave. Completion is observed
+before the end event is logged. Start/teardown totals stay in diagnostics, never
+in the OBSERVER key set or memory/pacing judge. Missing/inconsistent facts still
+fail closed; they are never synthesized into a successful teardown.
+
+### Proposed r9 registry writer and remaining receiver STOP
+
+registry.py reads exact own-export bytes and real API receipts, checks export and
+document hashes, receipt/manifest/document IDs and u32 revision ranges, and uses the
+known authoring scenario argument for F1=1 through F7=7, F4-linked=8. Segment bytes
+come from the authored exported segments array's one-based order, never display
+names or guessed UUID prefixes. Missing/duplicate identities, zero/out-of-range
+bytes, duplicate segment bytes and incomplete fixture sets are refused. A schema-
+driven validator interprets every vocabulary item used by R's frozen registry-v1
+schema and refuses unsupported vocabulary; no new dependency is added. The real
+authoring loop retains identityRegistryEntry and writes a hash-bound aggregate.
+Action range checking is available for the later adapter; no host action is invented.
+
+The four-plane adapter is STOP, not complete: m5.rs judge decodes the editor plane
+as well as the received plane, while ADR0184's module injection selects only the
+program role. The private editor render branch has no identity painter/binding.
+Writing a registry does not close that seam. No capture is stamped after rendering,
+no source plane is duplicated as an independent reference, and no judge assertion
+or product source is changed here. R must supply or identify the approved private
+editor identity path before Studio NDI/software rows can qualify. ready remains false.
 
 ## Verification and limits
 

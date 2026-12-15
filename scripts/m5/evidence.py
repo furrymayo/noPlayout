@@ -50,6 +50,8 @@ def software_rows(root,head):
         from api_author import qualify,reference_points
         for row in report['fixtures']:
             assert row['status']=='PASS';case=base/'api'/row['fixture'];receipt=obj(case,'receipt.json');qualify(receipt)
+            from registry import entry_from_export
+            assert receipt['identityRegistryEntry']==entry_from_export(row['fixture'],receipt,read(case,'export.zip'))
             assert hashlib.sha256(read(case,'export.zip')).hexdigest()==receipt['exportSha256']==row['exportSha256']
             refs=obj(case,'references.json');assert [r['name'] for r in refs]==[r['name'] for r in reference_points(row['fixture'])]
             for ref in refs:
@@ -60,6 +62,17 @@ def software_rows(root,head):
                 assert ref['identity']['raster']['width']==1920 and ref['identity']['raster']['height']==1080
             assert obj(case,'readback.json')['verdict']=='PASS'
         return 'eight real Edit API create/load/save/export/schema-reimports with independent native PNG references; not Tauri gestures or NDI'
+    def registry_proof():
+        from registry import assemble,entry_from_export,parse,schema,validate
+        proof=obj(base,'api/identity-registry-receipt.json');raw=read(base,'api/identity-registry.json')
+        assert proof['head']==head and proof['registrySha256']==hashlib.sha256(raw).hexdigest()
+        assert proof['schemaSha256']==hashlib.sha256((root/'schemas/m5-identity-registry-v1.schema.json').read_bytes()).hexdigest()
+        document=parse(raw);validate(document,schema());entries=[]
+        for fixture in FIXTURES:
+            case=base/'api'/fixture;receipt=obj(case,'receipt.json')
+            entries.append(entry_from_export(fixture,receipt,read(case,'export.zip')))
+        assert document==assemble(entries)
+        return 'eight real authoring receipts, exact exported document/segment IDs and hashes; validated against R registry schema; not NDI qualification'
     def smoke():
         run=obj(base,'thirdparty/result.json');browser=obj(base,'thirdparty/browser/result.json');expected=obj(base,'api/F7/F7-expectations.json')
         assert run['verdict']=='PASS' and run['removed'] is True and run['sourceCommit']==PIN and run['smokeExit']==0
@@ -71,6 +84,7 @@ def software_rows(root,head):
         return 'actual API-authored F7; pinned server; eight stages/two fresh observations each; unchanged pixel/error rules; owned container removal verified; online lane only'
     check('previewCapture','E','native.json',native)
     check('apiExports','K','api/result.json',api)
+    check('identityRegistry','K','api/identity-registry-receipt.json',registry_proof)
     check('thirdPartyF7','K','thirdparty/result.json',smoke)
     return rows
 

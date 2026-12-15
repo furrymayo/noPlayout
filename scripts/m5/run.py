@@ -194,6 +194,12 @@ def recovery_environment(root):
     return dict(NOPLAYOUT_BIN=str(engine.parent),NOPLAYOUT_OUTPUT=str(root/'bin/noplayout-output'),
                 NOPLAYOUT_RENDERER=str(root/'bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer'))
 
+def subprocess_stdio(mode,log) -> dict[str,Any]:
+    # COLOAD has live readiness/leave prompts; hiding stdout in a file would
+    # consume its five-second teardown window before the operator could see it.
+    # Structured samples, step events, observer errors and result stay on disk.
+    return dict(stdout=None,stderr=None) if mode=='coload' else dict(stdout=log,stderr=subprocess.STDOUT)
+
 def main():
     if ROOT!=Path('/Users')/'Shared'/'noplayout-kit-m5':raise ValueError('run only from the installed isolated M5 kit')
     mode=sys.argv[1]
@@ -206,7 +212,7 @@ def main():
     def call(argv):
         index=len(report['checks'])
         with (result_dir/(str(index)+'.log')).open('x') as log:
-            result=subprocess.run(argv,env=env,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,timeout=2100 if mode=='coload' else 600)
+            result=subprocess.run(argv,env=env,cwd=ROOT,**subprocess_stdio(mode,log),timeout=2100 if mode=='coload' else 600)
         report['checks'].append(dict(command=Path(argv[0]).name,exitCode=result.returncode))
         if result.returncode:raise ValueError('A required M5 operation failed; retained its log.')
     try:

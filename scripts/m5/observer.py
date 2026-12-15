@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 import hashlib
 import http.client
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -153,14 +154,75 @@ def health_read(profile):
         if timer is not None:timer.cancel();timer.join()
         connection.close()
 
+class StepLog:
+    """Runner-owned, flushed before a step ID can authorize any observation."""
+    def __init__(self,path,run_id,clock=time.monotonic):
+        self.path=path;self.run_id=run_id;self.clock=clock;self.seq=0
+        with path.open('x'):pass
+    def record(self,kind,event):
+        self.seq+=1
+        row=dict(format='m5-coload-step/1',runId=self.run_id,seq=self.seq,kind=kind,event=event,startedMono=self.clock())
+        with self.path.open('a') as stream:stream.write(json.dumps(row)+'\n');stream.flush()
+        return self.seq
+
+class EditorLifecycle:
+    def __init__(self,path,run_id,clock):
+        self.path=path;self.run_id=run_id;self.clock=clock;self.seq=0
+        self.active=None;self.leave=None;self.previous=None;self.starts=0;self.teardowns=0
+    def step(self,seq):
+        if seq is None:
+            require(self.seq==0,'missing runner step sequence')
+            return
+        integer(seq,'step sequence',1)
+        rows=[decode(line,'runner step') for line in read_bytes(self.path,65536,'runner step log').splitlines()]
+        require(bool(rows) and field(rows[-1],'seq')==seq and seq>=self.seq,'stale or missing runner step')
+        for index,row in enumerate(rows,1):
+            require(field(row,'format')=='m5-coload-step/1' and field(row,'runId')==self.run_id,'runner step run mismatch')
+            require(field(row,'seq')==index,'runner step sequence mismatch')
+            if index<=self.seq:continue
+            kind=field(row,'kind');event=field(row,'event');stamp=field(row,'startedMono')
+            require(kind in ('enter Edit','leave Edit') and event in ('start','end'),'invalid runner step')
+            require(type(stamp) in (int,float) and math.isfinite(stamp) and 0<=stamp<=self.clock(),'invalid runner step timestamp')
+            if event=='start':
+                if kind=='leave Edit':
+                    require(self.leave is None or self.leave['complete'],'editor-teardown-incomplete')
+                    self.leave=dict(start=stamp,complete=False)
+                self.active=dict(kind=kind,start=stamp)
+            else:
+                require(self.active is not None and self.active['kind']==kind,'runner step end mismatch')
+                self.active=None
+            self.seq=index
+    def observe(self,process,state,tree_present,step=None):
+        self.step(step);now=self.clock();changed=False
+        if self.previous is not None:
+            old_pid,old_state=self.previous
+            if process!=old_pid:
+                if old_pid is None and process is not None:
+                    if self.active is not None and self.active['kind']=='enter Edit':self.starts+=1
+                    else:changed=True
+                elif process is None:
+                    normal=self.active is not None and self.active['kind']=='leave Edit' and self.leave is not None and now-self.leave['start']<=5 and state in ('idle','stopped') and not tree_present
+                    if normal and self.leave is not None:self.teardowns+=1;self.leave['complete']=True
+                    else:changed=True
+                else:changed=True
+            if state=='failed' and old_state!='failed':changed=True
+        # Reaching explicit inactive/no-tree inside the window also completes a
+        # leave step if it began with an already-inactive editor; no fake teardown.
+        if self.leave is not None and not self.leave['complete']:
+            if now-self.leave['start']<=5 and process is None and state in ('idle','stopped') and not tree_present:self.leave['complete']=True
+            require(self.leave['complete'] or now-self.leave['start']<5,'editor-teardown-incomplete')
+        self.previous=(process,state)
+        return changed
+
 class Sampler:
-    def __init__(self,kit,profile,output,run_id,probe=None,clock=time.monotonic):
+    def __init__(self,kit,profile,output,run_id,probe=None,clock=time.monotonic,step_log=None):
         self.kit=Path(kit).resolve();self.profile=contained(self.kit,profile);self.output=contained(self.kit,output)
         require(self.kit/'work/profiles' in self.profile.parents,'profile outside isolated kit profiles')
         require(self.kit/'results' in self.output.parents,'output outside kit results')
         require(re.fullmatch(r'[A-Za-z0-9_-]{1,96}',run_id) is not None,'invalid run id')
         self.run_id=run_id;self.probe=probe if probe is not None else ProcessProbe();self.clock=clock
-        self.previous=None;self.last=None;self.count=0;self.editor_seen=False;self.helpers={};self.failed=False
+        self.previous=None;self.last=None;self.count=0;self.helpers={};self.failed=False
+        self.lifecycle=EditorLifecycle(contained(self.kit,step_log) if step_log is not None else self.output/'runner-steps.jsonl',run_id,clock)
         self.diagnostics=self.output/'helper-churn.jsonl'
         try:
             with self.diagnostics.open('x'):pass
@@ -192,17 +254,17 @@ class Sampler:
             passed=passed and verdict
         require(len(names)==len(set(names)) and set(names)==source_names,'receiver source mismatch')
         return passed
-    def sample(self,phase):
+    def sample(self,phase,step=None):
         require(not self.failed,'previous observer sample failed')
         self.failed=True
         require(phase in PHASES,'invalid phase')
         if self.last is not None:require(self.clock()-self.last<=MAX_GAP,'stale observer sample gap')
-        try:result=self._sample(phase)
+        try:result=self._sample(phase,step)
         except (KeyError,TypeError,UnicodeError,AttributeError,RecursionError):raise ObservationError('unparseable required health/process fact') from None
         except OSError:raise ObservationError('observer file/process fact unavailable') from None
         self.failed=False
         return result
-    def _sample(self,phase):
+    def _sample(self,phase,step):
         health,expected=health_read(self.profile);rows=self.probe.snapshot()
         engine=field(health,'engine');engine_pid=integer(field(engine,'pid'),'engine pid',1)
         require(engine_pid==expected and engine_pid in rows,'missing or stale engine process')
@@ -277,20 +339,21 @@ class Sampler:
                 before=old['channels'][id]
                 require(new['recoveries']>=before['recoveries'] and new['records']>=before['records'],'stale/reset recovery records')
                 changed=changed or any(new[k]!=before[k] for k in ('renderer','standby','generation')) or new['recoveries']>before['recoveries'] or bool(new['records']-before['records']) or (before['failures']==0 and new['failures']>0)
-            if self.editor_seen and editor_pid!=old['editor'][0]:changed=True
-            if state=='failed' and old['editor'][1]!='failed':changed=True
+        editor_changed=self.lifecycle.observe(editor_pid,state,bool(extra),step)
+        changed=changed or editor_changed
         oracle=self.receiver(phase,sources,(num,den))
         now=self.clock()
         if self.last is not None:require(now-self.last<=MAX_GAP,'stale observer sample gap')
         # One interval, one count, irrespective of how many signals changed.
-        self.count+=bool(changed);self.editor_seen=self.editor_seen or editor_pid is not None
+        self.count+=bool(changed)
         helper_sets={p:{(q,rows[q]['birth']) for q in descendants(rows,p)} for p in parents|({editor_pid} if editor_pid else set())}
         churn=[]
         for parent in set(helper_sets)|set(self.helpers):
             before=self.helpers.get(parent,set());after=helper_sets.get(parent,set())
             if self.previous is not None and before!=after:
                 churn.append(dict(parentPid=parent,added=[dict(pid=p,birth=b) for p,b in sorted(after-before)],removed=[dict(pid=p,birth=b) for p,b in sorted(before-after)]))
-        line=json.dumps(dict(sampledMonoNs=int(now*1e9),phase=phase,helperChurn=churn))+'\n'
+        line=json.dumps(dict(sampledMonoNs=int(now*1e9),phase=phase,helperChurn=churn,
+                             editorStarts=self.lifecycle.starts,editorTeardowns=self.lifecycle.teardowns,stepSequence=self.lifecycle.seq))+'\n'
         require(len(line)<=64*1024,'oversized helper diagnostics')
         require(not self.diagnostics.is_symlink() and self.diagnostics.is_file(),'invalid helper diagnostics')
         with self.diagnostics.open('a') as log:log.write(line)
@@ -303,12 +366,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--config',type=Path,required=True);parser.add_argument('--stream',action='store_true')
     args=parser.parse_args()
     config=decode(read_bytes(args.config,8192,'observer config'),'observer config')
-    sampler=Sampler(config['kit'],config['profile'],config['output'],config['runId'])
+    sampler=Sampler(config['kit'],config['profile'],config['output'],config['runId'],step_log=config.get('stepLog'))
     require(args.stream,'observer requires persistent stream mode')
     for line in sys.stdin:
         require(len(line)<=256,'oversized observer request')
-        request=decode(line,'observer request');require(isinstance(request,dict) and set(request)=={'phase'},'invalid observer request')
-        print(json.dumps(sampler.sample(request['phase'])),flush=True)
+        request=decode(line,'observer request');require(isinstance(request,dict) and set(request) in ({'phase'},{'phase','step'}),'invalid observer request')
+        print(json.dumps(sampler.sample(request['phase'],step=request.get('step'))),flush=True)
     return 0
 
 if __name__=='__main__':
