@@ -7,9 +7,12 @@ on run argv
       return "ready"
     end tell
   end if
-  if (count of argv) is not 2 then error "invalid-picker-request"
+  if (count of argv) is not 2 and (count of argv) is not 3 then error "invalid-picker-request"
   set targetPid to (item 1 of argv) as integer
   set inputPath to item 2 of argv
+  set actionName to "file"
+  if (count of argv) is 3 then set actionName to item 3 of argv
+  if actionName is not "file" and actionName is not "folder" and actionName is not "cancel" then error "invalid-picker-action"
   tell application "System Events"
     if UI elements enabled is false then error "accessibility-preflight-required"
     if (count of application processes whose unix id is targetPid) is not 1 then error "owned-process-missing"
@@ -26,6 +29,12 @@ on run argv
     end repeat
     if opened is false then error "native-picker-not-open"
     if (unix id of first application process whose frontmost is true) is not targetPid then error "owned-picker-lost-focus"
+    if actionName is not "file" then delay 5
+    if (unix id of first application process whose frontmost is true) is not targetPid then error "owned-picker-lost-focus"
+    if actionName is "cancel" then
+      key code 53
+      return "cancelled"
+    end if
     keystroke "g" using {command down, shift down}
     delay 0.2
     if (unix id of first application process whose frontmost is true) is not targetPid then error "owned-picker-lost-focus"

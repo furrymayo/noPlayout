@@ -1,6 +1,10 @@
-//! One compiled bootstrap scenario in the actual embedded UI. No engine or live-profile access.
-//! This is a driver spike, NOT F1–F7 authoring evidence (ADR 0166).
+//! Feature-only scenarios in the actual embedded UI; never a live profile.
+//! Bootstrap is engine-free; native transfer uses only its isolated show through ordinary APIs.
+//! Driver/tooling evidence is NOT F1–F7 authoring or physical M2 qualification (ADR 0166).
 use serde::{Deserialize, Serialize};
+#[path = "acceptance_native.rs"]
+mod native;
+use native::valid_row as native_row_valid;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -89,7 +93,17 @@ use std::{
     },
 };
 
-const SCENARIOS: &[&str] = &["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F4-linked"];
+const SCENARIOS: &[&str] = &[
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F4-linked",
+    "native-transfer",
+];
 const EXPORT_LIMIT: usize = 2 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -176,7 +190,9 @@ fn m5_scenario_finish(
         || !["passed", "failed", "blocked"].contains(&report.status.as_str())
         || report.actions.len() > 2048
         || encoded.len() > 256 * 1024
+        || (passed && state.id == "native-transfer" && !native::complete(&state))
         || (passed
+            && state.id != "native-transfer"
             && (!state.directory.join(format!("{}.zip", state.id)).is_file()
                 || report
                     .actions
@@ -245,6 +261,32 @@ fn decode_export(text: &str) -> Result<Vec<u8>, &'static str> {
         return Err("captured download is not a bounded ZIP");
     }
     Ok(out)
+}
+
+#[tauri::command]
+fn m5_native_emit(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, ScenarioRun>,
+    row: serde_json::Value,
+) -> Result<(), &'static str> {
+    native::emit(window, state, row)
+}
+#[tauri::command]
+async fn m5_native_ready(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, ScenarioRun>,
+) -> Result<PickerReceipt, &'static str> {
+    native::ready(window, state).await
+}
+#[tauri::command]
+async fn m5_native_check(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, ScenarioRun>,
+    op: String,
+    writing_seen: bool,
+    named_exists: bool,
+) -> Result<(), &'static str> {
+    native::check(window, state, op, writing_seen, named_exists).await
 }
 
 #[tauri::command]
@@ -374,6 +416,9 @@ async fn m5_picker(
         "forbidden-font" => "forbidden.ttf",
         "invalid-package" => "invalid.zip",
         "coded-package" => "coded.zip",
+        "native-destination" | "native-cancel" if state.id == "native-transfer" => {
+            "native-destination"
+        }
         _ => return Err("unknown compiled input asset"),
     };
     let inputs = state
@@ -385,7 +430,11 @@ async fn m5_picker(
         .map_err(|_| "compiled picker input missing")?
         .file_type()
         .is_symlink()
-        || !file.is_file()
+        || !(if asset.starts_with("native-") {
+            file.is_dir()
+        } else {
+            file.is_file()
+        })
     {
         return Err("picker input refused");
     }
@@ -406,6 +455,13 @@ async fn m5_picker(
                 .arg(script)
                 .arg(std::process::id().to_string())
                 .arg(file)
+                .args(if asset == "native-cancel" {
+                    vec!["cancel"]
+                } else if asset == "native-destination" {
+                    vec!["folder"]
+                } else {
+                    vec![]
+                })
                 .output()
                 .ok()
         } else {
@@ -445,8 +501,16 @@ pub(super) fn attach(
         m5_scenario_finish,
         m5_export_capture,
         m5_picker,
-        m5_picker_preflight
+        m5_picker_preflight,
+        m5_native_ready,
+        m5_native_emit,
+        m5_native_check
     ];
+    let operation_seconds = if run.id == "native-transfer" {
+        1200
+    } else {
+        300
+    };
     builder
         .manage(run)
         .append_invoke_initialization_script(init)
@@ -456,6 +520,9 @@ pub(super) fn attach(
                 "m5_export_capture",
                 "m5_picker",
                 "m5_picker_preflight",
+                "m5_native_ready",
+                "m5_native_emit",
+                "m5_native_check",
             ]
             .contains(&invoke.message.command())
             {
@@ -464,10 +531,10 @@ pub(super) fn attach(
                 ordinary(invoke)
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(300));
+                std::thread::sleep(std::time::Duration::from_secs(operation_seconds));
                 handle.exit(2);
             });
             Ok(())
@@ -479,6 +546,22 @@ use tauri::Manager;
 #[cfg(test)]
 mod scenario_tests {
     use super::*;
+    #[test]
+    fn native_rows_allow_only_bounded_sanitized_observations() {
+        assert!(native_row_valid(
+            &serde_json::json!({"kind":"sample","atMs":100,"apiRttMs":2,"paints":10,"takeSeq":3})
+        ));
+        assert!(!native_row_valid(
+            &serde_json::json!({"kind":"sample","atMs":100,"token":"not-a-real-token"})
+        ));
+        assert!(!native_row_valid(
+            &serde_json::json!({"kind":"eval","atMs":100})
+        ));
+        assert!(!native_row_valid(
+            &serde_json::json!({"kind":"sample","atMs":100,"apiRttMs":-1,"paints":10,"takeSeq":3})
+        ));
+    }
+
     #[test]
     fn manual_reply_is_strict_and_bound_to_the_owned_request() {
         assert_eq!(

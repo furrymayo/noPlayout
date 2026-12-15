@@ -13,10 +13,19 @@ Use Node24. `runtime-gate.mjs` requires the exact current playable R artifact; a
 A0 TODO artifact is intentionally rejected. `cargo xtask kit-m5 --dry-run` reports
 source build products, canonical runtime verification and the exact-head stage inventory
 separately. Missing recovery executables or incomplete preview/authoring integration
-exit1 even when runtime verification passes; this is not successful assembly. Full
+fail even when runtime verification passes; this is not successful assembly. Full
 kit-m5 builds available release components, then refuses missing required test targets
 or unfinished authoring. Its feature-app phase restores production web output on error
 as well as success. No operator installation occurs implicitly.
+
+For a local, unqualified candidate use `cargo xtask kit-m5 --candidate`: a clean head,
+real products and full safe inventory are mandatory; no archive is created. Dry run
+prints PASS/FAIL/PENDING-with-owner, not an acceptance pass based on inventory. Only
+RUN-M5-NATIVE.command can launch this unqualified candidate; the ordinary launchers
+keep their ready guard. Franky reviews and stages it, with explicit `install --candidate`
+if appropriate; K never runs that command. NATIVE-M2.md has Caleb's six physical steps.
+On Studio export NOPLAYOUT_M5_QUIET_WINDOW to the approved foreground waiter before
+kit-m5; every nested build/check waits again and exit75 retries the waiter.
 
 `python3 scripts/m5/co-load.py --dry-run --output <new-task-scratch-directory>` reads
 actual macOS memory counters, never synthesizes app load. It labels the result
@@ -54,11 +63,11 @@ or a generated document for editor-authored F7. Browser console/page errors fail
 
 Operator install is ONLY /Users/Shared/noplayout-kit-m5, never M4/S1 or Application
 Support. Installation refuses an existing M5 folder, no overwrite or fallback.
-All five launchers use that absolute root. Parent stages after review; K does not
+All six launchers use that absolute root. Parent stages after review; K does not
 access the M2. Run profiles/results are inside this root. No live profile is read.
 
 Remaining blockers
-  Actual Tauri New/Library/Coded/transfer proof and native picker delivery.
+  Actual Tauri New/Library/Coded/transfer proof and physical M2 native picker qualification.
   F1-F7 recordings exist in web/ui/acceptance/scenarios.ts; real authoring is unverified.
   Feature-only --m5-scenario uses a fresh explicit NOPLAYOUT_DATA_DIR sandbox.
   Picker inputs require NOPLAYOUT_M5_INPUTS inside the same allowed scratch/kit boundary.
@@ -77,7 +86,8 @@ Remaining blockers
   timestamp used for its paint, with no added tolerance. Warm default-interval adds a third
   promotion because its pre-cut rebuilt standby does not upgrade in place; this proves both
   replayedTimed and checkpointExact copies. Fixture validation stays in the ordinary suite.
-  The full three-role protocol/presentation matrix remains TODO(M5-R). E's shared fix makes the
+  R delivered the full three-role protocol/presentation matrix with CR1 receipts; those
+  prior-head development receipts do not qualify this candidate on the M2. E's shared fix makes the
   unwrapped production export load successfully on real CEF. The probe now uses E's exact
   generated class with only a test factory decorator; it has no separate mounting adapter.
   Recovery mode selects each target's ignored cases plus empty-receipt initialization. Every
@@ -87,7 +97,7 @@ Remaining blockers
   head used for the kit stage. Recovery mode runs/collects BOTH targets even after a nonzero
   exit, timeout or launch error, retains each exact target's receipt/errors in the report,
   and fails the aggregate on any error, missing/stale/empty/malformed/failed receipt.
-  K integration still needed: a separate recovery engine built with `NOPLAYOUT_M5_TEST_HOOKS=1`,
+  The builder now supplies a separate recovery engine built with `NOPLAYOUT_M5_TEST_HOOKS=1`,
   never the ordinary on-air engine. Runtime variables alone cannot enable these hooks.
   `NOPLAYOUT_BIN`/`NOPLAYOUT_HOST_DIR` locate kit binaries/pages; probe inputs are embedded.
   Item 11 (M2 kill/rebuild/second kill with NDI evidence) is not yet exercised. E sanitized

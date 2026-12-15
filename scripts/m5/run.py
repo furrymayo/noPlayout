@@ -19,7 +19,8 @@ from typing import Any
 ROOT=Path(__file__).resolve().parents[2]
 INPUTS={'image-a':'image-a.png','image-b':'image-b.png','reference':'reference.png',
         'reference-video':'reference.mp4','forbidden-font':'forbidden.ttf',
-        'invalid-package':'invalid.zip','coded-package':'coded.zip'}
+        'invalid-package':'invalid.zip','coded-package':'coded.zip',
+        'native-ready':'native-ready','native-destination':'native-destination','native-cancel':'native-destination'}
 
 def respond_manual(request,inputs,record,prompt=input):
     if request.is_symlink() or request.stat().st_size>4096:raise ValueError('manual picker request refused')
@@ -27,8 +28,15 @@ def respond_manual(request,inputs,record,prompt=input):
     if set(body)!={'requestId','asset','filename'} or type(body['requestId']) is not int or body['requestId']<=0:raise ValueError('invalid manual picker request')
     if INPUTS.get(body['asset'])!=body['filename']:raise ValueError('unknown manual picker input')
     selected=inputs/body['filename']
-    if selected.is_symlink() or not selected.is_file():raise ValueError('manual picker input missing')
-    answer=prompt("Couldn't choose the file automatically. In noPlayout, choose this file:\n  "+str(selected)+"\nThen press Enter here. To stop, type cancel and press Enter:")
+    folder=body['asset'] in ('native-destination','native-cancel')
+    if selected.is_symlink() or not (selected.is_dir() if folder else selected.is_file()):raise ValueError('manual picker input missing')
+    if body['asset']=='native-ready':
+        from native import INSTRUCTIONS
+        message=INSTRUCTIONS
+    elif body['asset']=='native-cancel':message='Keep the sheet open at least five seconds while test graphics advance, click Cancel in that sheet, then press Enter here. Type cancel to abort the test: '
+    elif folder:message='Keep the sheet open at least five seconds while test graphics advance, choose '+str(selected)+', then press Enter here. Type cancel to abort: '
+    else:message="Couldn't choose the file automatically. In noPlayout, choose this file:\n  "+str(selected)+"\nThen press Enter here. To stop, type cancel and press Enter:"
+    answer=prompt(message)
     reply=dict(requestId=body['requestId'],confirmed=answer.strip()=='')
     record(dict(path='manual',asset=body['asset'],**reply))
     response=request.with_name('manual-response-'+str(body['requestId'])+'.json')
@@ -40,14 +48,19 @@ def respond_manual(request,inputs,record,prompt=input):
 
 def run_app(argv,env,log,picker_log,prompt=input):
     profile=Path(env['NOPLAYOUT_DATA_DIR']);seen=set();started=time.monotonic()
+    native_mode=argv[-1]=='native-transfer';checks=None
+    if native_mode:
+        from native_runner import Checkpoints
+        checks=Checkpoints(profile,Path(env['NOPLAYOUT_M5_INPUTS']),picker_log)
     with subprocess.Popen(argv,env=env,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,start_new_session=True) as child:
         try:
             while child.poll() is None:
-                if time.monotonic()-started>330:raise ValueError('authoring app exceeded operation bound')
+                if time.monotonic()-started>(1230 if native_mode else 330):raise ValueError('authoring app exceeded operation bound')
                 for request in sorted((profile/'m5-acceptance').glob('manual-request-*.json')):
                     if request.name in seen:continue
                     respond_manual(request,Path(env['NOPLAYOUT_M5_INPUTS']),picker_log,prompt)
                     seen.add(request.name)
+                if checks:checks.process(prompt)
                 time.sleep(.1)
             return child.returncode
         finally:
@@ -152,6 +165,12 @@ def collect_recovery(root,profile,head,call,collected):
     if any(row['errors'] for row in collected):
         raise ValueError('Recovery failed; both targets and their receipt outcomes were retained.')
 
+def recovery_environment(root):
+    engine=root/'bin/recovery/noplayout-engine'
+    if not engine.is_file() or engine.is_symlink():raise ValueError('dedicated recovery engine missing; ordinary engine is not a fallback')
+    return dict(NOPLAYOUT_BIN=str(engine.parent),NOPLAYOUT_OUTPUT=str(root/'bin/noplayout-output'),
+                NOPLAYOUT_RENDERER=str(root/'bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer'))
+
 def main():
     if ROOT!=Path('/Users')/'Shared'/'noplayout-kit-m5':raise ValueError('run only from the installed isolated M5 kit')
     mode=sys.argv[1]
@@ -169,6 +188,7 @@ def main():
         if result.returncode:raise ValueError('A required M5 operation failed; retained its log.')
     try:
         if mode=='recovery':
+            env.update(recovery_environment(ROOT))
             report['recoveryReceipts']=[]
             collect_recovery(ROOT,profile,report['head'],call,report['recoveryReceipts'])
         elif mode=='ndi':
@@ -179,6 +199,10 @@ def main():
             outcomes=author_scenarios(ROOT,profile,result_dir,env)
             report['checks']=outcomes
             if any(row['verdict']!='PASS' for row in outcomes):raise ValueError('At least one real authoring/read-back scenario failed; see retained logs.')
+        elif mode=='native-transfer':
+            from native_runner import run_native
+            report['checks']=run_native(ROOT,profile,result_dir,env,run_app,test_settings)
+            if any(row['verdict']!='PASS' for row in report['checks']):raise ValueError('Native no-hang or filesystem evidence failed; see retained samples/audit.')
         elif mode=='coload':
             print('Leave noComms and both playout channels running. Supply its process id and the sanitized observer executable.')
             pid=str(int(input('noComms PID: ')));observer=Path(input('Observer executable: ')).resolve()

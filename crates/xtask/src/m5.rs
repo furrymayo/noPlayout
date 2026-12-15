@@ -2,6 +2,71 @@
 use anyhow::{Context, Result, bail};
 use std::{fs, process::Command};
 
+fn quiet_window() -> Result<()> {
+    let Some(script) = std::env::var_os("NOPLAYOUT_M5_QUIET_WINDOW") else {
+        return Ok(());
+    };
+    loop {
+        let status = Command::new("bash").arg(&script).status()?;
+        match status.code() {
+            Some(0) => return Ok(()),
+            Some(75) => {
+                eprintln!("M5: quiet window remains held; calling the foreground waiter again")
+            }
+            _ => bail!("M5 quiet-window check failed: {status}"),
+        }
+    }
+}
+
+fn quiet_status(command: Command) -> Result<()> {
+    quiet_window()?;
+    super::status(command)
+}
+
+fn ordinary_web() -> Result<()> {
+    quiet_window()?;
+    super::web()
+}
+
+fn recovery_engine_command(hooks: bool) -> Command {
+    let mut command = super::cargo();
+    command.args([
+        "build",
+        "--release",
+        "--locked",
+        "-p",
+        "noplayout-core",
+        "--bin",
+        "noplayout-engine",
+    ]);
+    if hooks {
+        command.env("NOPLAYOUT_M5_TEST_HOOKS", "1");
+    } else {
+        command.env_remove("NOPLAYOUT_M5_TEST_HOOKS");
+    }
+    command
+}
+
+fn build_recovery_engine() -> Result<()> {
+    let outcome: Result<()> = (|| {
+        quiet_status(recovery_engine_command(true))?;
+        let destination = super::root().join("target/m5-tests/noplayout-engine-recovery");
+        fs::create_dir_all(destination.parent().context("recovery engine parent")?)?;
+        fs::copy(
+            super::profile_dir(true).join("noplayout-engine"),
+            destination,
+        )?;
+        Ok(())
+    })();
+    // Restore ordinary release output even if the instrumented build or copy failed.
+    let restored = quiet_status(recovery_engine_command(false));
+    if let Err(error) = &restored {
+        eprintln!("M5 ordinary engine restore failed: {error}");
+    }
+    outcome?;
+    restored
+}
+
 fn with_restored_ui<T>(
     operation: impl FnOnce() -> Result<T>,
     restore: impl FnOnce() -> Result<()>,
@@ -43,22 +108,23 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
         command
             .arg(super::root().join("scripts/m5/kit.py"))
             .arg("dry-run");
-        return super::status(command);
+        return quiet_status(command);
     }
-    if !args.is_empty() {
-        bail!("usage: cargo xtask kit-m5 [--dry-run]");
+    let candidate = args == ["--candidate"];
+    if !args.is_empty() && !candidate {
+        bail!("usage: cargo xtask kit-m5 [--dry-run | --candidate]");
     }
     if !cfg!(target_os = "macos") {
         bail!("M5 operator kit requires macOS");
     }
-    super::web()?;
+    ordinary_web()?;
     let mut gate = Command::new("node");
     gate.current_dir(super::root())
         .arg("scripts/m5/runtime-gate.mjs");
-    super::status(gate)?;
+    quiet_status(gate)?;
     // Runtime gate precedes any costly native build and refuses the frozen A0 stub.
     let mut build = super::cargo();
-    build.args([
+    build.env_remove("NOPLAYOUT_M5_TEST_HOOKS").args([
         "build",
         "--release",
         "--locked",
@@ -71,15 +137,16 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
         "-p",
         "noplayout-conformance",
     ]);
-    super::status(build)?;
+    quiet_status(build)?;
+    quiet_window()?;
     super::bundle(true)?;
     with_restored_ui(
         || {
             let mut ui = super::npm();
             ui.args(["exec", "--", "vite", "build", "--mode", "m5-acceptance"]);
-            super::status(ui)?;
+            quiet_status(ui)?;
             let mut app = super::cargo();
-            app.args([
+            app.env_remove("NOPLAYOUT_M5_TEST_HOOKS").args([
                 "build",
                 "--release",
                 "--locked",
@@ -88,10 +155,11 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
                 "--features",
                 "m5-acceptance",
             ]);
-            super::status(app)
+            quiet_status(app)
         },
-        super::web,
+        ordinary_web,
     )?;
+    build_recovery_engine()?;
     // Read once BEFORE compiling both executables; use this same identity for the stage.
     let head = Command::new("git")
         .current_dir(super::root())
@@ -103,6 +171,7 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
     let head = String::from_utf8(head.stdout)?;
     let head = head.trim();
     let mut tests = recovery_test_command(head)?;
+    quiet_window()?;
     let output = tests
         .output()
         .context("build R's exact M5 test executables")?;
@@ -143,12 +212,33 @@ pub(super) fn kit(args: &[String]) -> Result<()> {
         .arg(super::root().join("scripts/m5/kit.py"))
         .args(["package", "--stage"])
         .arg(stage);
-    super::status(package)
+    if candidate {
+        package.arg("--candidate");
+    }
+    quiet_status(package)
 }
 
 #[cfg(test)]
 mod tests {
     use super::with_restored_ui;
+
+    #[test]
+    fn recovery_engine_build_opt_in_is_not_inherited_by_ordinary_engine() {
+        for hooks in [true, false] {
+            let command = super::recovery_engine_command(hooks);
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, value)| key == "NOPLAYOUT_M5_TEST_HOOKS"
+                        && value == hooks.then_some(std::ffi::OsStr::new("1")))
+            );
+            let args: Vec<_> = command
+                .get_args()
+                .map(|v| v.to_string_lossy().into_owned())
+                .collect();
+            assert!(args.windows(2).any(|a| a == ["--bin", "noplayout-engine"]));
+        }
+    }
 
     #[test]
     fn both_recovery_executables_receive_the_exact_validated_build_head() {

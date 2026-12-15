@@ -20,7 +20,7 @@ CEF/recovery executables, then packages an explicit source inventory. No implici
 installation. `--dry-run` is read-only inventory inspection and exits nonzero if any
 required binary/runtime/script/scenario inventory is missing. A TODO runtime is refused.
 
-Five RUN-M5 launchers invoke only the fixed M5 sandbox, never current-directory fallback.
+Six RUN-M5 launchers invoke only the fixed M5 sandbox, never current-directory fallback.
 Installation is only into the separate M5 root named in the package brief, refuses an
 existing destination, and rejects symlink escape. Profiles/work/results are created
 inside it, with inherited NOPLAYOUT settings stripped. No live directory/token copied.
@@ -49,6 +49,37 @@ Export read-back imports the canonical frozen GDD projection and checks all seve
 field kinds, defaults and bindings, image paths and sidecar byte identity. These checks
 are not receiver/pixel acceptance. A deliberately not-ready scenario manifest and
 missing build dependencies refuse packaging before creating a partial stage.
+
+Round 5 adds an explicitly unqualified `--candidate` path: it requires real build
+products, a clean source worktree and the same complete safe file/hash inventory, but
+does not require `scenarios.ready=true`, create an archive or claim acceptance. This
+breaks the bootstrap cycle where the physical acceptance launcher could not run until
+its own physical qualification had already passed. Only the native-transfer launcher
+may use such a candidate; ordinary authoring/recovery/NDI modes retain their existing
+ready guard. Installing a candidate requires an explicit `--candidate` flag, and is
+still parent-owned after review. K does not install or stage to the M2. Dry run emits
+a per-item PASS/FAIL/PENDING table with an owner on every PENDING row; an existing
+binary never turns preview, native, receiver or co-load qualification into PASS.
+
+R's exact `cef_designed_protocol` and `designed_recovery` targets are stamped with one
+source head. A dedicated recovery-only engine is built with the compile-time test-hook
+opt-in, copied to `bin/recovery`, and ordinary engine output is rebuilt without it even
+if that copy/build fails. Recovery explicitly selects that separate engine and ordinary
+renderer/output paths; it never falls back to the ordinary engine. No detector,
+renderer-pump or recovery-threshold source is changed. Studio callers supply the
+foreground quiet waiter through `NOPLAYOUT_M5_QUIET_WINDOW`; each new build/runtime
+check honours it, and exit75 calls it again rather than bypassing the lease.
+
+`RUN-M5-NATIVE.command` drives ordinary Export/Folder/ZIP/repeat/Reveal controls in a
+fresh isolated show. System Events selects/cancels only the owned native sheet, with
+a recorded manual fallback. Its six ordered filesystem checkpoints enforce Cancel's
+no-fetch/write-phase/no-residue result and unchanged originals on same-name failure.
+The actual app records bounded sanitized Health/playout round trips, committed loaded
+take sequence and renderer paint counts throughout baseline, sheet and Reveal intervals.
+Samples bracket every interval; the declared 1s cadence bound must hold in the baseline
+and every operation, with no averaging, counter reset or short-interval substitute.
+This is API/renderer-output no-hang evidence, not an independent NDI-pixel pass. First
+physical native exercise remains Caleb's M2 run; see `scripts/m5/NATIVE-M2.md`.
 
 `co-load.py` uses Python3.9 stdlib, samples at1Hz, tracks process membership by PID+birth,
 records per-process RSS/nice, summed sampled peak RSS, compressor use, swap and pressure.
