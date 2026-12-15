@@ -50,6 +50,21 @@ field kinds, defaults and bindings, image paths and sidecar byte identity. These
 are not receiver/pixel acceptance. A deliberately not-ready scenario manifest and
 missing build dependencies refuse packaging before creating a partial stage.
 
+Round6 adds the compiled behaviour scenario and generated picker inputs, retains the
+real D15 native ZIP rather than a browser-download observation, and distinguishes
+`recordingsIntegrated` from the overall `ready` guard. The latter stays false while
+the receiver pipeline is incomplete; only NATIVE may launch the unqualified candidate.
+Exact-head software rows are computed from `target/m5-evidence/<head>`: nonempty real
+`editor_cef`/`editor_load_cef` runs including playing-nonzero restoration, eight real
+API export/schema-reimport receipts with hashed native PNG references, and the actual
+pinned F7 smoke/owned-container removal. Missing/stale/empty receipts never pass.
+The candidate carries curated authored ZIPs, references and software-row summaries,
+never the engines' credential-bearing scratch profiles. Physical rows stay PENDING
+with Caleb as owner. Receiver preparation stays PENDING(R/K), because the oracle's
+timeline patch encoder has no canonical-runtime call site and ordinary `send-ref`
+emits a timing pattern instead of the authored fixture. This is not papered over by
+post-painting captured PNGs or by calling a synthetic receipt physical evidence.
+
 Round 5 adds an explicitly unqualified `--candidate` path: it requires real build
 products, a clean source worktree and the same complete safe file/hash inventory, but
 does not require `scenarios.ready=true`, create an archive or claim acceptance. This

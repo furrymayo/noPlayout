@@ -59,17 +59,29 @@ the picker waiter BEFORE clicking Add image and waits for exactly one new tree e
 F2 explicitly enables and reads back shrink-to-fit and the twenty-digit box width;
 the nominal width comes from the reviewed bundled Barlow TTF's hmtx/em metrics.
 
-Test-only download observation captures the ordinary export anchor's actual ZIP Blob (bounded
-to 2 MiB for these fixtures), avoiding the user's Downloads folder. A passed authoring report
+The r6 native recorder uses D15's actual ZIP folder picker, not the obsolete browser
+anchor hook. Each fixture gets its own fresh input/destination directory. The feature
+result handler retains only the fixed native output basename, with canonical/no-symlink
+checks, a valid ZIP container, the existing 2 MiB bound and create-new writes. It adds
+no path/byte-reading IPC or capabilities. A passed authoring report
 requires both the retained export and the final download control action. Reports and artifacts
 use create-new writes; an old failure cannot be overwritten. The operation bound is 300 s,
 not a playout timing tolerance. These result commands exist only in the feature build while a
 compiled scenario is active. No capability or credential policy is changed. The new
 operator fallback prompt is provisional wording, listed for Usopp review.
 
-TODO(M5-K): recorded F1–F7 sequences still need integrated U/E/R controls and real export
-identity/pixel assertions; behaviour sequences and picker delivery remain incomplete (see
-STATUS.md). D1's linked F4 sequence is defined with seconds but awaits R/U1 integration.
+The r6 registry wires F1–F7, dedicated linked-F4 binding/unit selectors and the seven
+PLAN behaviour cases. F7 records In/Out opacity tracks and a Step track, not just a
+lower-third inventory. List and Choice authoring create editable values; image
+creation waits for the real new tree item instead of clicking a hidden file input.
+Behaviours assert grid/safe positions, lock/hide results, the forbidden-font message,
+the Coded-only pane and the import issue list, then export a reference-bearing draft;
+the controller separately rejects editor/reference state and image bytes in that ZIP.
+Derived rejection inputs never alter a pinned fixture or font. These are compiled
+recordings, not a claim that their physical WKWebView execution passed.
+TODO(M5-K): independent receiver capture/reference sender depends on R's missing
+canonical-evaluation timeline patch hook. No ordinary export is post-painted to fake
+identity. Physical native authoring/picker/behaviour runs remain Caleb's M2 gate.
 The earlier real Tauri bootstrap passes. D6 holds native scenario/picker exercise for
 Caleb's M2 run; this round's protocol/DOM tests never run System Events or a Studio probe.
 

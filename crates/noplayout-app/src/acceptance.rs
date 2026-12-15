@@ -102,9 +102,49 @@ const SCENARIOS: &[&str] = &[
     "F6",
     "F7",
     "F4-linked",
+    "behaviours",
     "native-transfer",
 ];
 const EXPORT_LIMIT: usize = 2 * 1024 * 1024;
+
+/// Observe D15's real native ZIP in the explicit run inputs. No arbitrary path/IPC.
+fn retain_native_export(inputs: &Path, directory: &Path, id: &str) -> Result<(), &'static str> {
+    use std::io::Read;
+    if !SCENARIOS.contains(&id) || id == "native-transfer" {
+        return Err("unknown authoring export");
+    }
+    let source = inputs.join("native-destination/M5-fixture.zip");
+    if source.canonicalize().map_err(|_| "native ZIP missing")? != source {
+        return Err("native ZIP symlink refused");
+    }
+    let metadata = fs::symlink_metadata(&source).map_err(|_| "native ZIP missing")?;
+    if !metadata.is_file() || metadata.len() > EXPORT_LIMIT as u64 {
+        return Err("native ZIP exceeds capture bound");
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut bytes = Vec::new();
+    options
+        .open(source)
+        .map_err(|_| "native ZIP open failed")?
+        .take(EXPORT_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "native ZIP read failed")?;
+    if bytes.len() > EXPORT_LIMIT || zip::ZipArchive::new(std::io::Cursor::new(&bytes)).is_err() {
+        return Err("native ZIP is invalid");
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(format!("{id}.zip")))
+        .and_then(|mut file| file.write_all(&bytes))
+        .map_err(|_| "native ZIP retention failed")
+}
 
 #[derive(Clone)]
 pub(super) struct ScenarioRun {
@@ -193,13 +233,22 @@ fn m5_scenario_finish(
         || (passed && state.id == "native-transfer" && !native::complete(&state))
         || (passed
             && state.id != "native-transfer"
-            && (!state.directory.join(format!("{}.zip", state.id)).is_file()
-                || report
-                    .actions
-                    .last()
-                    .is_none_or(|a| a["action"]["target"] != "u2-export-download")))
+            && (report
+                .actions
+                .last()
+                .is_none_or(|a| a["action"]["target"] != "u2-export-download")))
     {
         return Err("invalid or incomplete scenario result");
+    }
+    if passed && state.id != "native-transfer" {
+        retain_native_export(
+            state.inputs.as_deref().ok_or("owned inputs missing")?,
+            &state.directory,
+            &state.id,
+        )?;
+        if !state.directory.join(format!("{}.zip", state.id)).is_file() {
+            return Err("native ZIP retention missing");
+        }
     }
     fs::OpenOptions::new()
         .write(true)
@@ -546,6 +595,45 @@ use tauri::Manager;
 #[cfg(test)]
 mod scenario_tests {
     use super::*;
+    #[test]
+    fn native_export_retention_requires_real_owned_zip_and_never_overwrites() {
+        let root = std::env::temp_dir().join(format!(
+            "m5-retain-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let inputs = root.join("inputs");
+        let output = root.join("result");
+        fs::create_dir_all(inputs.join("native-destination")).unwrap();
+        fs::create_dir(&output).unwrap();
+        assert!(retain_native_export(&inputs, &output, "F1").is_err());
+        fs::write(
+            inputs.join("native-destination/M5-fixture.zip"),
+            b"not a ZIP",
+        )
+        .unwrap();
+        assert!(retain_native_export(&inputs, &output, "F1").is_err());
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        archive
+            .start_file(
+                "synthetic-test-vector.txt",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+        archive
+            .write_all(b"retention unit vector; NOT authoring acceptance")
+            .unwrap();
+        let bytes = archive.finish().unwrap().into_inner();
+        fs::write(inputs.join("native-destination/M5-fixture.zip"), &bytes).unwrap();
+        retain_native_export(&inputs, &output, "F1").unwrap();
+        assert_eq!(fs::read(output.join("F1.zip")).unwrap(), bytes);
+        assert!(retain_native_export(&inputs, &output, "F1").is_err());
+        assert!(retain_native_export(&inputs, &output, "../escape").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn native_rows_allow_only_bounded_sanitized_observations() {
         assert!(native_row_valid(

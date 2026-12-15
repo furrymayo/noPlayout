@@ -6,12 +6,18 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 'm5-build-'));
 const web = join(root, 'web');
 process.chdir(web);
 try {
   for (const mode of ['production', 'm5-acceptance']) {
+    if(process.env.NOPLAYOUT_M5_QUIET_WINDOW){
+      let rc;
+      do{rc=spawnSync('bash',[process.env.NOPLAYOUT_M5_QUIET_WINDOW],{stdio:'inherit'}).status;}while(rc===75);
+      assert.equal(rc,0,'Studio quiet waiter failed');
+    }
     const out = join(scratch, mode);
     await build({ configFile: join(web, 'vite.config.ts'), mode, build: {outDir: out} });
     const html = readFileSync(join(out, 'index.html'), 'utf8');
