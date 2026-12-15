@@ -32,7 +32,7 @@
   <p class="hint">{N.fontFileHint}</p>
   <label class="permission"><input data-testid="import-font-permission" type="checkbox" bind:checked={permission} disabled={busy} />{N.fontLicence}</label>
   {#if error}<p role="alert" data-testid="import-font-error">{error}</p>{/if}
-  <div class="buttons"><button data-dialog-cancel data-testid="import-font-cancel" onclick={close}>{W.cancel}</button><button data-testid="import-font-confirm" disabled={!file||!permission||busy} title={!file||!permission?N.importFontNotReady:undefined} onclick={upload}>{busy?W.working:N.importFontConfirm}</button></div>
+  <div class="buttons"><button data-dialog-cancel data-testid="import-font-cancel" onclick={close}>{W.cancel}</button><button class="primary" data-testid="import-font-confirm" disabled={!file||!permission||busy} title={!file||!permission?N.importFontNotReady:undefined} onclick={upload}>{busy?W.working:N.importFontConfirm}</button></div>
 </Modal>
 <style>
   .hint {color:var(--text-2);font-size:var(--size-small);}

@@ -8,6 +8,7 @@
   import {evaluateTransforms as sharedTransforms} from '../../designed/evaluator';
   import { changeProperty, translate } from './model/draft';
   import { editWords as W, wordingNeeded as N } from '../wording/edit-canvas';
+  import ErrorGlyph from './ErrorGlyph.svelte';
   interface Props { document: Document; selectedIds: string[]; data?: Data; scrubPoint?: CanvasPoint; evaluateTransforms?: EvaluateTransforms; frame?: MonitorFrame; preview?: PreviewStatus; previewFailed?: boolean; zoom: Zoom; safe: boolean; grid: boolean; referenceUrl?: string; onSelect(ids: string[]): void; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onRetry?(): void }
   let { document: doc, selectedIds, data = {}, scrubPoint, evaluateTransforms: evaluateOverride, frame, preview, previewFailed = false, zoom, safe, grid, referenceUrl, onSelect, onDocumentChange, onError, onRetry }: Props = $props();
   let host: HTMLDivElement, width = $state(1), height = $state(1), surface: HTMLDivElement;
@@ -66,7 +67,7 @@
   <div class="scroll">
     <div class="surface" class:running={!!frame} bind:this={surface} data-testid="edit-canvas" data-raster-width={doc.raster.width} data-raster-height={doc.raster.height} data-scale={viewport.scale} style:width="{viewport.width}px" style:height="{viewport.height}px" role="application" aria-label="Canvas" onpointerdown={ev => start(ev)} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end}>
       {#if frame}<img class="picture" src={frame.frameUrl} alt="Preview renderer" draggable="false" />
-      {:else}<div class="state" data-testid="preview-state">{#if previewFailed || preview?.state === 'failed'}<span>{W.FAILED}</span><button data-testid="preview-retry" onclick={onRetry}>{W.RETRY}</button><a href="#/health">{W.DETAILS_HEALTH}</a>{:else}{W.STARTING}{/if}</div>{/if}
+      {:else}<div class="state" data-testid="preview-state">{#if previewFailed || preview?.state === 'failed'}<span class="failed"><ErrorGlyph />{W.FAILED}</span><button data-testid="preview-retry" onclick={onRetry}>{W.RETRY}</button><a href="#/health">{W.DETAILS_HEALTH}</a>{:else}{W.STARTING}{/if}</div>{/if}
       {#if referenceUrl}<img class="reference" src={referenceUrl} alt="" draggable="false" data-testid="canvas-reference" />{/if}
       <svg class="overlays" viewBox="0 0 {doc.raster.width} {doc.raster.height}" aria-hidden="true">
         {#if grid}<defs><pattern id="editor-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" class="grid-line" /></pattern></defs><rect width="100%" height="100%" fill="url(#editor-grid)" />{/if}
@@ -79,6 +80,7 @@
 </div>
 <p class="caption" data-testid="canvas-caption">Preview renderer · {doc.raster.width} × {doc.raster.height} · {Math.round(viewport.scale*100)}%</p>
 <style>
+  .failed {color:var(--error);}
   .canvas-host { min-height: 0; flex: 1; overflow: auto; } .scroll { display: grid; place-items: center; min-width: 100%; min-height: 100%; padding: 16px; width: max-content; }
   .surface { position: relative; background: #000; flex: none; touch-action: none; outline: 1px solid var(--border); } .surface.running { background: repeating-conic-gradient(var(--checker-a) 0 25%,var(--checker-b) 0 50%) 0 0 / 24px 24px; }
   .picture, .reference, .overlays { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .reference { opacity: 0.5; object-fit: contain; } .state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; gap: 8px; color: var(--text-2); font-size: var(--size-small); }

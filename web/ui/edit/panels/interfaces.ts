@@ -25,5 +25,6 @@ export interface ExportContext { dirty: boolean; revision: number }
 export type TransferProps = ImportExportDialogsProps & {
   exportContext?: ExportContext; native?: NativeEditorService; onSaveFirst?(): void; issueSource?: IssuesSource;
   statusInDialog?: boolean;
+  libraryHeader?: boolean;
 };
 export type LibraryProps = LibraryPaneProps & { native?: NativeEditorService; raster?: Document['raster']; fonts?: FontRecord[]; onImportFont?():void };

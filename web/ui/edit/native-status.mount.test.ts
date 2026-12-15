@@ -71,7 +71,7 @@ it.each(cases)('Edit exposes and politely announces the native $phase caption ou
   const service={libraryList:async()=>({ok:true,value:[]}),fontsList:async()=>({ok:true,value:[]}),documentGet:async()=>({ok:true,value:{id:doc.id,document:doc,revision:4}}),previewStart:async()=>({ok:false,error:{type:'about:blank',status:503,title:'Mock preview unavailable'}}),exportPrepare:async({body}:Parameters<EditorService['exportPrepare']>[0])=>({ok:true,value:job(body.requestId)})}as unknown as EditorService;
   const editor=new EditorWorkspace(service,()=>1);await editor.select({documentId:doc.id,elementIds:[]});
   mounts.push(mount(Edit,{target:document.body,props:{editor,components:{ImportExportDialogs:Transfer}}}));await turns();
-  click('edit-export');await turns();click('u2-export-folder');click('u2-export-download');await turns();held.setPhase(nativePhase);
+  click('edit-export');await turns();click('u2-export-folder');click('u2-export-prepare');await turns();click('u2-export-download');await turns();held.setPhase(nativePhase);
   expect(held.native.materialize).toHaveBeenCalledOnce();
   expect(getComputedStyle(document.querySelector('.transfer-dialogs .transfer-buttons')!).display).toBe('none');
   const status=announcedStatus(text);
@@ -82,8 +82,8 @@ it.each(cases)('Edit exposes and politely announces the native $phase caption ou
 
 it('non-Edit transfer keeps one announced caption beside its visible buttons across choosing and saving, then clears it',async()=>{
   applyEditStyles();const held=heldNative();
-  mounts.push(mount(Transfer,{target:document.body,props:{service:{}as EditorService,selection:{documentId:example.id,elementIds:[]},issues:[],onLibraryChange:vi.fn(),onSelectionChange:vi.fn(),exportContext:{dirty:false,revision:4},exportState:job('mock-request')}}));flushSync();
-  click('u2-export-folder');click('u2-export-download');await turns();
+  mounts.push(mount(Transfer,{target:document.body,props:{service:{exportPrepare:async({body}:Parameters<EditorService['exportPrepare']>[0])=>({ok:true,value:job(body.requestId)})}as unknown as EditorService,selection:{documentId:example.id,elementIds:[]},issues:[],onLibraryChange:vi.fn(),onSelectionChange:vi.fn(),exportContext:{dirty:false,revision:4},exportState:job('mock-request')}}));flushSync();
+  click('u2-export-folder');click('u2-export-prepare');await turns();click('u2-export-download');await turns();
   for(const {nativePhase,text}of cases){held.setPhase(nativePhase);const status=announcedStatus(text);expect(status.closest('[data-testid="u2-transfer-controls"]')).not.toBeNull();expect(status.closest('[role="dialog"]')).toBeNull();}
   expect(held.native.materialize).toHaveBeenCalledOnce();
   finishes.splice(0).forEach(finish=>finish());await turns();
