@@ -186,6 +186,8 @@ async fn renderer_pair_drop_counts_reach_only_editor_health_and_never_decrease()
 async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     let _fork = crate::FORK_GUARD.read().await;
     let fx = Fx::new();
+    // A slow launch-log append must finish before Hello makes its PID visible in Health.
+    std::fs::write(fx.root.join("delay-editor-launch-log"), b"").unwrap();
     let tree_mib = Arc::new(AtomicU64::new(100));
     let prio = priority(false);
     let handle = fx.handle(meter(&tree_mib, 1000), prio.clone());

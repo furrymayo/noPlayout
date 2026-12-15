@@ -324,7 +324,12 @@ fn fake_child_process() {
             token,
         })
     };
-    proto::write_frame(&mut stream, &Up::Hello(hello)).unwrap();
+    let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
+    // M5-only scheduling fault: delay the fixture's launch-log append.
+    // The marker belongs to one editor fixture, never a program/standby launch.
+    if role == "renderer" && log_path.with_file_name("delay-editor-launch-log").exists() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     fn record(log: &mut fs::File, value: serde_json::Value) {
         // One append write per record: output and both renderer processes share this file.
         log.write_all(format!("{value}\n").as_bytes()).unwrap();
@@ -342,9 +347,11 @@ fn fake_child_process() {
             "rate":std::env::var(proto::Format::ENV_RATE).ok(),
             "size":std::env::var(proto::Format::ENV_SIZE).ok()}),
     );
+    // Hello publishes readiness to callers. Complete the unbuffered launch record first:
+    // observing the PID/priority in Health must also make its fixture receipt readable.
+    proto::write_frame(&mut stream, &Up::Hello(hello)).unwrap();
     let mut current = None;
     // `fake-pages` marker (ADR 0124 tests): run the pages a real renderer would.
-    let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
     let root = log_path.parent().unwrap().to_path_buf();
     let pages = root.join("fake-pages").exists();
     let mut channel_and_port: Option<(String, u16)> = None;
