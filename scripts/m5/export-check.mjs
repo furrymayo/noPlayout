@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {gddSchema} from '../../web/shared/designed.ts';
 export function verifyReadback(payload,fixture){
-  assert.match(fixture,/^(?:F[1-7]|F4-linked)$/);
+  assert.match(fixture,/^(?:F[1-7]|F4-linked|behaviours)$/);
   const {manifest,documentText,inventory}=payload;
   const document=JSON.parse(documentText);
   assert.equal(manifest.v_noplayout_designed.documentFile,'noplayout.designed.json');
@@ -13,6 +13,10 @@ export function verifyReadback(payload,fixture){
   assert(inventory.includes(manifest.main)&&inventory.includes('noplayout.designed.json'));
   assert.equal(document.editor,undefined,'editor presentation/reference state leaked');
   assert.equal(document.variables,undefined);assert.equal(document.links,undefined);
+  if(fixture==='behaviours'){
+    assert.deepEqual(document.assets,{},'reference-only image must not become a public graphic asset');
+    assert.deepEqual(inventory.filter(p=>p.endsWith('.png')),['thumbnail.png'],'reference image bytes leaked');
+  }
   const projected=gddSchema(document);
   assert.deepEqual(manifest.schema,projected,'exported field schema differs from the canonical projection');
   if(fixture==='F5'){

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from typing import Any
 
 ROOT=Path(__file__).resolve().parents[2]
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
@@ -23,6 +24,7 @@ REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin
           'bin/recovery/noplayout-engine',
           'scripts/m5/kit.py','scripts/m5/co-load.py','scripts/m5/run.py',
           'scripts/m5/native.py','scripts/m5/native_runner.py','scripts/m5/NATIVE-M2.md',
+          'fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt',
           'fixtures/basketball-ograf-package/bball-lower-third/bball-lower-third.ograf.json',
           'fixtures/basketball-ograf-package/bball-sponsor-bug/bball-sponsor-bug.ograf.json',
           'scripts/m5/export-check.mjs','scripts/lib/show-kit.py','web/shared/designed.ts',
@@ -69,17 +71,18 @@ def inspect(root,require_ready=True):
     return dict(verdict='FAIL' if missing or errors else 'PASS',missing=missing,errors=errors,
                 evidence='inventory-only, not M2/NDI/authoring acceptance')
 
-def source_readiness(root):
+def source_readiness(root) -> dict[str,Any]:
     missing=[name for name in BUILD_PRODUCTS if not (root/name).is_file() or (root/name).is_symlink()]
-    blocks=[]
+    blocks=[];recordings=False
     try:
         manifest=json.loads((root/'fixtures/designed/acceptance/scenarios.json').read_text())
+        recordings=manifest.get('recordingsIntegrated') is True
         if manifest.get('ready') is not True:
-            blocks=['authoring scenarios not integrated']+list(manifest.get('pending',[]))
+            blocks=['receiver pipeline incomplete' if recordings else 'authoring scenarios not integrated']+list(manifest.get('pending',[]))
     except FileNotFoundError:blocks=['scenario manifest missing']
     except (OSError,ValueError,AttributeError):blocks=['scenario manifest invalid']
     return dict(verdict='FAIL' if missing or blocks else 'PASS',missingBuildProducts=missing,
-                integrationBlocks=blocks,evidence='source inventory and declared integration only; not preview/authoring qualification')
+                integrationBlocks=blocks,recordingsIntegrated=recordings,evidence='source inventory and declared integration only; not preview/authoring qualification')
 
 def check_runtime(root):
     try:
@@ -104,15 +107,23 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         'canonicalRuntime':row(runtime['verdict'],'R','canonical source/output verifier; not pixel qualification'),
         'candidateInventory':row(inventory['verdict'] if stage.exists() else 'PENDING','K',
                                  'exact-head candidate files and hashes' if stage.exists() else 'candidate has not been assembled'),
-        'authoringIntegration':row('PENDING' if source['integrationBlocks'] else 'PASS','K','; '.join(source['integrationBlocks']) or 'scenario integration declared'),
+        'authoringIntegration':row('PASS' if source['recordingsIntegrated'] else 'PENDING','K','compiled F1-F7, linked-F4 and behaviour controls integrated; native physical execution is separate' if source['recordingsIntegrated'] else '; '.join(source['integrationBlocks'])),
         'previewCapture':row('PENDING','E','playing-at-nonzero capture/restore needs E r9 and fresh integrated evidence; not inferred from a compiled binary'),
         'nativeTransfer':row('PENDING','Caleb','required M2 Cancel/Folder/ZIP/repeat/Reveal plus live API/output no-hang run; RUN-M5-NATIVE.command'),
-        'ndiF1F7':row('PENDING','K/Caleb','finish authoring integration, then real M2 NDI receiver/reference comparison'),
+        'ndiF1F7':row('PENDING','Caleb','physical M2 NDI receiver/reference comparison; receiverPreparation must be resolved first'),
         'recoveryOnM2':row('PENDING','Caleb','real R targets are built, not run or qualified on the M2 by inventory'),
         'coLoadOnM2':row('PENDING','Caleb','measured M2 co-load, noComms and sustained-RSS judgement required'),
         'thirdPartyF7':row('PENDING','K','real UI-authored F7 package and pinned ograf-server smoke required'),
+        'apiExports':row('PENDING','K','exact-head real Edit API exports and native references required'),
+        'receiverPreparation':row('PENDING','R/K','R canonical-evaluation timeline patch hook and K fixture reference sender/receiver still required; ordinary send-ref produces the timing pattern, not F1-F7'),
+        'nativeAuthoringAndBehaviours':row('PENDING','Caleb','scripted native F1-F7, linked-F4 and seven behaviour cases; no Studio picker probe'),
         'reviewAndStaging':row('PENDING','franky','review candidate before staging; no KIT READY or merge claim'),
     }
+    try:
+        head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
+        from evidence import software_rows
+        readiness.update(software_rows(root,head))
+    except subprocess.CalledProcessError:pass # Logic-only unit fixture is not a source checkout.
     statuses=[r['status'] for r in readiness.values()]
     verdict='FAIL' if 'FAIL' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
     return dict(inventory,verdict=verdict,readiness=readiness,
@@ -132,7 +143,7 @@ def package(stage,candidate=False):
     sources=BUILD_PRODUCTS+[
         'web/dist/host/renderer.html','web/dist/host/ograf-host.js','web/dist/designed/runtime.mjs',
         'web/dist/designed/runtime.sources.json','fixtures/designed/acceptance/scenarios.json',
-        'scripts/lib/show-kit.py','web/shared/designed.ts']
+        'scripts/lib/show-kit.py','web/shared/designed.ts','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt']
     missing=[p for p in sources if not (ROOT/p).is_file()]
     if missing:raise ValueError('missing kit build dependencies: '+', '.join(missing))
     if not candidate and json.loads((ROOT/'fixtures/designed/acceptance/scenarios.json').read_text()).get('ready') is not True:raise ValueError('scenario integration is not ready; no archive produced')
@@ -146,7 +157,7 @@ def package(stage,candidate=False):
     for directory in ('host','designed'):shutil.copytree(ROOT/'web/dist'/directory,stage/'bin'/directory)
     for directory in ('scripts/m5','tests/third-party/ograf-server','fixtures/designed/acceptance','fixtures/basketball-ograf-package'):
         shutil.copytree(ROOT/directory,stage/directory,ignore=shutil.ignore_patterns('__pycache__','*.pyc','test_*'))
-    for name in ('scripts/lib/show-kit.py','web/shared/designed.ts'):
+    for name in ('scripts/lib/show-kit.py','web/shared/designed.ts','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt'):
         destination=stage/name;destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,destination)
     for name in LAUNCHERS:
         shutil.copy2(ROOT/'scripts/kit'/name,stage/name);(stage/name).chmod(0o755)
@@ -159,6 +170,19 @@ def package(stage,candidate=False):
         shutil.copy2(ROOT/'target/m5-tests'/name,destination)
     recovery=stage/'bin/recovery/noplayout-engine';recovery.parent.mkdir()
     shutil.copy2(ROOT/'target/m5-tests/noplayout-engine-recovery',recovery)
+    from evidence import software_rows
+    software=software_rows(ROOT,head)
+    if software:
+        destination=stage/'work/prepared';destination.mkdir(parents=True)
+        (destination/'software.json').write_text(json.dumps(dict(head=head,rows=software),indent=2)+'\n')
+        if software.get('apiExports',{}).get('status')=='PASS':
+            source=ROOT/'target/m5-evidence'/head/'api'
+            for fixture in ('F1','F2','F3','F4','F5','F6','F7','F4-linked'):
+                target=destination/fixture;target.mkdir()
+                for name in ('export.zip','receipt.json','references.json','readback.json'):
+                    shutil.copy2(source/fixture/name,target/name)
+                shutil.copytree(source/fixture/'refs',target/'refs')
+                if fixture=='F7':shutil.copy2(source/fixture/'F7-expectations.json',target/'F7-expectations.json')
     write_inventory(stage)
     result=inspect(stage,require_ready=not candidate)
     if result['verdict']!='PASS':raise ValueError(json.dumps(result))

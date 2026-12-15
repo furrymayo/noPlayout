@@ -5,6 +5,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
+import {allowRequest,stockLogo,verifyAuthoring} from './smoke-proof.mjs';
 const require = createRequire(new URL('../../../web/package.json', import.meta.url));
 const { chromium } = require('playwright');
 const [base, archive, expectedPath, out] = process.argv.slice(2);
@@ -13,12 +14,12 @@ const origin = new URL(base);
 assert(origin.protocol === 'http:' && (origin.hostname === 'localhost' || origin.hostname.startsWith('127.')), 'local-only HTTP server required');
 const expected = JSON.parse(readFileSync(expectedPath, 'utf8'));
 const bytes = readFileSync(archive);
-assert(expected.fixture === 'M5-F7' && expected.authoringEvidence === 'real-tauri-controls', 'real authoring receipt required');
+verifyAuthoring(expected);
 assert(expected.exportSha256 === createHash('sha256').update(bytes).digest('hex'), 'export differs from authoring receipt');
 assert(expected.graphicId && expected.data && expected.update && expected.actionId && Array.isArray(expected.stages), 'complete F7 expectation inventory required');
 assert.deepEqual(expected.stages.map((s) => s.name), ['empty', 'load', 'play', 'step', 'update', 'action', 'stop', 'clear']);
 mkdirSync(out, {recursive: false});
-const report = { fixture: 'M5-F7', sourceCommit: '7a5bc8876d434df1cc3d05624c865aa8dfab39d2', verdict: 'FAIL', stages: [], errors: [] };
+const report = { fixture: 'M5-F7', sourceCommit: '7a5bc8876d434df1cc3d05624c865aa8dfab39d2', verdict: 'FAIL', stages: [], errors: [], blockedRequests: [], onlineHostLogoStatus:null };
 let browser;
 try {
   const upload = new FormData();
@@ -30,9 +31,12 @@ try {
   const page = await browser.newPage({viewport:{width:1920,height:1080}});
   page.on('pageerror', (error) => report.errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') report.errors.push(message.text()); });
+  page.on('response',response=>{if(stockLogo(response.url()))report.onlineHostLogoStatus=response.status();});
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    return url.origin === origin.origin || ['data:', 'blob:'].includes(url.protocol) ? route.continue() : route.abort();
+    const allowed=allowRequest(url.href,route.request().resourceType(),origin.origin);
+    if(!allowed)report.blockedRequests.push({kind:route.request().resourceType(),publicOrigin:url.origin,path:url.pathname,queryKeys:[...url.searchParams.keys()]});
+    return allowed ? route.continue() : route.abort();
   });
   await page.goto(new URL('/renderer/default/?id=m5-f7&name=m5-f7', base).href);
   const api = new URL('/api/ograf/v1/', base).href;
@@ -53,6 +57,7 @@ try {
     const stage=expected.stages.find((s)=>s.name===name);
     assert(stage && stage.png && stage.region, 'stage needs independent noPlayout PNG and content region');
     const reference=readFileSync(resolve(dirname(expectedPath),stage.png)).toString('base64');
+    if(stage.captureIdentity)assert.equal(createHash('sha256').update(Buffer.from(reference,'base64')).digest('hex'),stage.captureIdentity.hash,'reference differs from independent CEF capture');
     // Two fresh browser captures, independently compared, not a cached JPEG or a hash-change proxy.
     for (let observation=0;observation<2;observation++) {
       await page.waitForTimeout(1000);

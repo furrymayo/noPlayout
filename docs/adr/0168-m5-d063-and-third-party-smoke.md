@@ -33,12 +33,19 @@ actual detached HEAD and records git-archive, yarn.lock and LICENSE SHA256 value
 Build uses upstream Yarn4.9.1 and the recipe's frozen-lockfile command unchanged.
 
 `smoke.mjs` accepts an actual F7 ZIP whose SHA matches its real-Tauri-authoring receipt,
+or, for the r6 software lane expressly requested by franky, a real-Edit-API receipt
+with create/load/save/export/download and vendored-schema reimport operations. API
+receipts do not qualify Tauri gestures or physical NDI. Both paths require the same
+independent captures and unchanged pixel/visibility/error assertions,
 plus independent noPlayout reference PNGs for empty/load/play/step/update/action/stop/
 clear. It uploads through the documented multipart route, opens the actual browser
 renderer, waits for registration, asserts no noPlayout host extension, performs each
 API action, takes two fresh full-raster screenshots per stage, checks a declared
 content region against reference ±2 LSB and checks expected visibility and zero console/
-page errors. Hash-change alone cannot pass. Non-local browser requests are blocked.
+page errors. Hash-change alone cannot pass. Non-local browser requests are blocked,
+except the pinned renderer's stock online-indicator SVG image, with only its numeric
+`t` cache-buster. The real upstream response status is retained; no fulfilled/fake
+response, error filtering, image substitution or larger tolerance is permitted.
 No controller UI or network CI lane is added; offline browser behavior remains a real
 unexercised gate, not inferred from route blocking.
 
@@ -53,7 +60,13 @@ while absolute NDI fails, and missing reference fails. Two D-063 tests retain th
 literal2LSB limit. Recipe tests reject missing *.ograf.json and unsafe ZIP entries.
 Actual prepare verified the pin and hashes; actual Docker build succeeded on this Mac
 with image8c14200dad54afc18d3998774e5036e07818dc950b15170336867a8319daece3
-(cache reused). No F7 export or browser playback was exercised: authoring is not yet
-integrated. No container was started or stopped by K. amd64/offline CI are unexercised.
+(cache reused). The r6 real-API lane authored and schema-reimported F1–F7 plus the
+linked-F4 variant, captured independent native editor references (including all twenty
+F6 points), and played its authored F7 in the pinned server. All eight stages passed
+their two screenshot comparisons with zero console/page errors. The script creates
+only its own uniquely named container, loopback-publishes its port, uses `--rm` plus
+an in-container operation timeout, and removes/verifies that exact container in cleanup.
+The authored F7 base is initially transparent, as required for Load before In.
+amd64/offline CI, native picker delivery and physical NDI remain unexercised.
 No tolerance or program timing/recovery behavior changed. Rollback omits K's additive
 commits; no operator profile migration or deployed state exists.
