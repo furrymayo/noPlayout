@@ -12,6 +12,11 @@ def module(name):
     m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
 
 class IntegrationTests(unittest.TestCase):
+    def test_physical_coload_prompts_are_not_hidden_in_a_redirected_log(self):
+        import io
+        run=module('run');log=io.StringIO()
+        self.assertEqual(run.subprocess_stdio('coload',log),dict(stdout=None,stderr=None))
+        self.assertIs(run.subprocess_stdio('author',log)['stdout'],log)
     def test_observer_packaged_without_operator_path_prompt(self):
         kit=module('kit')
         self.assertIn('scripts/m5/observer.py',kit.REQUIRED)

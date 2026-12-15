@@ -260,7 +260,9 @@ def author(client,validator,doc,out,fixture):
         if imported.get('issues') or len(imported['rows'])!=1:raise ValueError('export failed production vendored-v1 validation/reimport')
         resource2=validator.request('documentGet','GET',base+'/documents/'+doc['id'])
         assert resource2['document']['fields']==saved['document']['fields']
-        receipt=dict(evidence='real-edit-api',schemaValidated=True,operations=client.operations[start:]+['schemaReimport'],exportSha256=hashlib.sha256(data).hexdigest(),documentId=doc['id'],revision=1,manifest=manifest)
+        receipt:dict[str,Any]=dict(evidence='real-edit-api',schemaValidated=True,operations=client.operations[start:]+['schemaReimport'],exportSha256=hashlib.sha256(data).hexdigest(),documentId=doc['id'],revision=1,manifest=manifest)
+        from registry import entry_from_export
+        receipt['identityRegistryEntry']=entry_from_export(fixture,receipt,data)
         qualify(receipt);(out/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
         if fixture=='F7':
             source_head=subprocess.check_output(['git','-C',str(Path(__file__).resolve().parents[2]),'rev-parse','HEAD'],text=True).strip()
@@ -294,7 +296,12 @@ def main():
             except (ValueError,AssertionError,subprocess.SubprocessError,urllib.error.URLError) as error:
                 row['reason']=str(error);results.append(row);break # Product/authorship gaps STOP, not patched or waived.
             results.append(row)
-    report=dict(evidence='real-edit-api; not Tauri gestures or physical NDI acceptance',head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),fixtures=results)
-    (out/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))
+    report:dict[str,Any]=dict(evidence='real-edit-api; not Tauri gestures or physical NDI acceptance',head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),fixtures=results)
+    (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
+    if len(results)==len(FIXTURES) and all(r['status']=='PASS' for r in results):
+        from registry import write_from_run
+        report['identityRegistry']=write_from_run(out)
+        (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
+    print(json.dumps(report,indent=2))
     return 0 if len(results)==len(args.fixtures.split(',')) and all(r['status']=='PASS' for r in results) else 1
 if __name__=='__main__':raise SystemExit(main())

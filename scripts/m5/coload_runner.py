@@ -41,7 +41,8 @@ def run_coload(root,result_dir,run_id,call,prompt=input,probe=None):
     probe=probe if probe is not None else ProcessProbe()
     profile=active_profile(root,probe);process=nocomms_pid(probe.snapshot(),prompt)
     config=result_dir/'observer.json'
-    with config.open('x') as out:json.dump(dict(kit=str(root),profile=str(profile),output=str(result_dir),runId=run_id),out)
+    with config.open('x') as out:json.dump(dict(kit=str(root),profile=str(profile),output=str(result_dir),runId=run_id,
+                                            stepLog=str(result_dir/'coload/runner-steps.jsonl')),out)
     call([sys.executable,str(root/'scripts/m5/co-load.py'),'--output',str(result_dir/'coload'),
-          '--nocomms-pid',str(process),'--observer',sys.executable,str(root/'scripts/m5/observer.py'),
+          '--nocomms-pid',str(process),'--run-id',run_id,'--observer',sys.executable,str(root/'scripts/m5/observer.py'),
           '--config',str(config),'--stream'])

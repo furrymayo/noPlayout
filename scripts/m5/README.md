@@ -70,7 +70,7 @@ as well as success. No operator installation occurs implicitly.
 
 For a local, unqualified candidate use `cargo xtask kit-m5 --candidate`: a clean head,
 real products and full safe inventory are mandatory; no archive is created. Dry run
-prints PASS/FAIL/PENDING-with-owner, not an acceptance pass based on inventory. Only
+prints PASS/FAIL/PENDING/STOP-with-owner, not an acceptance pass based on inventory. Only
 RUN-M5-NATIVE.command can launch this unqualified candidate; the ordinary launchers
 keep their ready guard. Franky reviews and stages it, with explicit `install --candidate`
 if appropriate; K never runs that command. NATIVE-M2.md has Caleb's six physical steps.
@@ -99,15 +99,40 @@ childRestarts counts observed role-replacement intervals per ADR0169, not every 
 spawn. Helpers' PID+birth churn is informational helper-churn.jsonl, not judged.
 Operator phase prompts do not suspend sampling or reset the observer.
 
-Live oracle wiring is PENDING(K adapter), not Caleb's task: the future independent
+Live oracle wiring is STOP(R/K), not Caleb's task: the future independent
 producer must write this run's receiver/<phase>.json envelope with runId, phase,
 writtenUnixMs and all sources, each with source/rateNum/rateDen/report.pass.
 Missing, mismatched or stale files fail; connectivity is never substituted.
-Only fake report files have exercised this consumer. No fixture receiver/sender
-adapter is started before R lands; ready=false and the native-only guard remain.
-The literal r8 rule counts editor PID-to-null on leaving Edit, without an after-
-phase exemption. That currently fails co-load's zero-replacement gate; disposition
-is pending franky, not an excuse to alter a threshold or reset the counter.
+Only fake report files have exercised this consumer. R's program identity seam has
+landed, but the judge requires a decoded editor patch and R's injection is explicitly
+program-only. The private editor branch has no identity painter/binding. No capture
+is stamped afterward and no judge assertion is changed to hide that gap. The adapter
+is stopped until R identifies/supplies that source; ready=false and all guards remain.
+
+R9 supersedes the editor-only r8 rule: a logged enter Edit step may count an observed
+start informationally. Normal teardown is informational only on the first null-PID
+sample with explicit idle/stopped, no editor tree, and inside the logged leave Edit
+window of five seconds. Missing those conditions is still a replacement; failure to
+complete teardown within five seconds exits editor-teardown-incomplete. The runner
+logs step events before authorizing them, keeps sampling, and shows readiness prompts
+in Terminal rather than hiding them in a log. Diagnostics retain editorStarts and
+editorTeardowns without adding judged OBSERVER fields.
+
+The ordinary API authoring run now records identityRegistryEntry from each exact
+export's document ID/hash/revision and actual segment IDs/order. registry.py validates
+the aggregate m5-identity-registry/1 against R's checked-in schema and rejects missing,
+duplicate or out-of-range values. A registry is not receiver qualification.
+
+M2 double-click order, AFTER franky supplies and authorizes a qualified isolated kit:
+1. RUN-M5-NATIVE.command: set up the two packaged test graphics; Cancel, Folder, ZIP, repeat and Reveal are checked. Allow up to1230s of app time plus manual confirmations.
+2. RUN-M5-AUTHOR.command: author the seven fixtures, linked clock and behaviours; complete each native picker. Nine cases each have a330s app bound and30s read-back bound; M2 elapsed time is not yet measured.
+3. RUN-M5-NDI.command: STOP in this candidate. The receiver adapter must pass Studio first; neither a working M2 duration nor turnkey capture is established. Do not supply raw files manually.
+4. RUN-M5-RECOVERY.command: only with that qualified follow-up kit, run both recovery targets and retain both receipts. Each target has a600s runner bound; current physical elapsed time is not yet measured.
+5. RUN-M5-COLOAD.command: only after receiver wiring is qualified, confirm noComms and follow the entry/leave prompts. Ten minutes baseline, ten minutes Edit and ten minutes after, plus readiness prompts; leave within the logged five-second window.
+6. Return each new results directory, including failures and screenshots. Never return work/profiles or token/settings files. THIRDPARTY is the refreshed Studio software lane; no extra M2 Docker run is requested.
+
+These are runner bounds and the configured30-minute co-load schedule, not invented
+M2 benchmarks. This candidate is not staged and must not be run around its guard.
 
 `m5-judge <capture-directory>` consumes strict sample.json and four relative BGRA8
 files (editor, program, NDI, reference) at one decoded timeline identity. Required

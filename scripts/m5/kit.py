@@ -12,6 +12,9 @@ import tarfile
 from typing import Any
 
 ROOT=Path(__file__).resolve().parents[2]
+RECEIVER_STOP=('editor identity plane unavailable: crates/noplayout-oracle/src/m5.rs:195 requires decode_patch(editor), '
+               'but crates/noplayout-core/src/m5_identity/runtime.rs:76 injects program-only and '
+               'web/designed/runtime.ts:43-49 has no private-editor identity painter; no post-capture stamping permitted')
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
@@ -24,6 +27,7 @@ REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin
           'bin/recovery/noplayout-engine',
           'scripts/m5/kit.py','scripts/m5/co-load.py','scripts/m5/run.py',
           'scripts/m5/observer.py','scripts/m5/coload_runner.py',
+          'scripts/m5/registry.py','schemas/m5-identity-registry-v1.schema.json',
           'scripts/m5/native.py','scripts/m5/native_runner.py','scripts/m5/NATIVE-M2.md',
           'fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt',
           'fixtures/basketball-ograf-package/bball-lower-third/bball-lower-third.ograf.json',
@@ -114,13 +118,14 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         'ndiF1F7':row('PENDING','Caleb','physical M2 NDI receiver/reference comparison; receiverPreparation must be resolved first'),
         'recoveryOnM2':row('PENDING','Caleb','real R targets are built, not run or qualified on the M2 by inventory'),
         'coLoadObserver':row('PASS' if all((root/'scripts/m5'/name).is_file() for name in ('observer.py','coload_runner.py')) else 'PENDING','K','observer/launcher source inventory only; sampled replacement scope ADR0169, not live qualification'),
-        'coLoadReceiver':row('PENDING','K adapter','independent receiver report producer/run-phase-source-rate-freshness live wiring remains TODO(M5-K); fake-report tests are not live evidence'),
+        'coLoadReceiver':row('STOP','R/K',RECEIVER_STOP),
         'coLoadOnM2':row('PENDING','Caleb','blocked on coLoadReceiver, then measured M2 noComms/RSS/oracle qualification; no observer path prompt'),
         'thirdPartyF7':row('PENDING','K','real UI-authored F7 package and pinned ograf-server smoke required'),
         'apiExports':row('PENDING','K','exact-head real Edit API exports and native references required'),
-        'receiverPreparation':row('PENDING','R/K','R canonical-evaluation timeline patch hook and K fixture reference sender/receiver still required; ordinary send-ref produces the timing pattern, not F1-F7'),
+        'receiverPreparation':row('STOP','R/K',RECEIVER_STOP),
+        'identityRegistry':row('PENDING','K','fresh actual authoring receipts and R-schema-validated registry required'),
         'nativeAuthoringAndBehaviours':row('PENDING','Caleb','scripted native F1-F7, linked-F4 and seven behaviour cases; no Studio picker probe'),
-        'reviewAndStaging':row('PENDING','franky','review candidate before staging; no KIT READY or merge claim'),
+        'reviewAndStaging':row('STOP','franky','receiver identity seam blocks qualification; review candidate only, staging/archive explicitly out of scope; no KIT READY or merge claim'),
     }
     try:
         head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
@@ -128,7 +133,7 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         readiness.update(software_rows(root,head))
     except subprocess.CalledProcessError:pass # Logic-only unit fixture is not a source checkout.
     statuses=[r['status'] for r in readiness.values()]
-    verdict='FAIL' if 'FAIL' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
+    verdict='FAIL' if 'FAIL' in statuses else 'STOP' if 'STOP' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
     return dict(inventory,verdict=verdict,readiness=readiness,
                 stage=str(stage),sourceReadiness=source,runtime=runtime)
 
@@ -146,7 +151,7 @@ def package(stage,candidate=False):
     sources=BUILD_PRODUCTS+[
         'web/dist/host/renderer.html','web/dist/host/ograf-host.js','web/dist/designed/runtime.mjs',
         'web/dist/designed/runtime.sources.json','fixtures/designed/acceptance/scenarios.json',
-        'scripts/lib/show-kit.py','web/shared/designed.ts','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt']
+        'scripts/lib/show-kit.py','web/shared/designed.ts','schemas/m5-identity-registry-v1.schema.json','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt']
     missing=[p for p in sources if not (ROOT/p).is_file()]
     if missing:raise ValueError('missing kit build dependencies: '+', '.join(missing))
     if not candidate and json.loads((ROOT/'fixtures/designed/acceptance/scenarios.json').read_text()).get('ready') is not True:raise ValueError('scenario integration is not ready; no archive produced')
@@ -160,7 +165,7 @@ def package(stage,candidate=False):
     for directory in ('host','designed'):shutil.copytree(ROOT/'web/dist'/directory,stage/'bin'/directory)
     for directory in ('scripts/m5','tests/third-party/ograf-server','fixtures/designed/acceptance','fixtures/basketball-ograf-package'):
         shutil.copytree(ROOT/directory,stage/directory,ignore=shutil.ignore_patterns('__pycache__','*.pyc','test_*'))
-    for name in ('scripts/lib/show-kit.py','web/shared/designed.ts','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt'):
+    for name in ('scripts/lib/show-kit.py','web/shared/designed.ts','schemas/m5-identity-registry-v1.schema.json','fixtures/designed/fonts/Barlow-SemiBold.ttf','fixtures/designed/fonts/OFL-Barlow.txt'):
         destination=stage/name;destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,destination)
     for name in LAUNCHERS:
         shutil.copy2(ROOT/'scripts/kit'/name,stage/name);(stage/name).chmod(0o755)
@@ -180,6 +185,8 @@ def package(stage,candidate=False):
         (destination/'software.json').write_text(json.dumps(dict(head=head,rows=software),indent=2)+'\n')
         if software.get('apiExports',{}).get('status')=='PASS':
             source=ROOT/'target/m5-evidence'/head/'api'
+            for name in ('identity-registry.json','identity-registry-receipt.json'):
+                shutil.copy2(source/name,destination/name)
             for fixture in ('F1','F2','F3','F4','F5','F6','F7','F4-linked'):
                 target=destination/fixture;target.mkdir()
                 for name in ('export.zip','receipt.json','references.json','readback.json'):

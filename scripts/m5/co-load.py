@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from observer import StepLog
 
 CITATION='ADR0145 Measurement and acceptance, fail paragraph; D-021; D-063'
 
@@ -127,22 +128,30 @@ def validate_observation(text):
 class ObserverStream:
     """One owned child per window; no per-invocation counter reset."""
     def __init__(self,argv,output):
-        self.errors=(output/'observer-errors.log').open('xb')
+        self.error_path=output/'observer-errors.log'
+        self.errors=self.error_path.open('xb')
         try:self.child=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.errors)
         except BaseException:self.errors.close();raise
         assert self.child.stdin is not None and self.child.stdout is not None
         self.stdin=self.child.stdin;self.stdout=self.child.stdout
         self.buffer=b'';self.selector=selectors.DefaultSelector()
         self.selector.register(self.stdout,selectors.EVENT_READ)
-    def sample(self,phase):
-        try:self.stdin.write((json.dumps(dict(phase=phase))+'\n').encode());self.stdin.flush()
+    def sample(self,phase,step=None):
+        request=dict(phase=phase)
+        if step is not None:request['step']=step
+        try:self.stdin.write((json.dumps(request)+'\n').encode());self.stdin.flush()
         except (OSError,ValueError):raise ValueError('observer stream failed before sample') from None
         deadline=time.monotonic()+2.5
         while b'\n' not in self.buffer:
             remaining=deadline-time.monotonic()
             if remaining<=0 or not self.selector.select(remaining):raise ValueError('observer sample timeout/stale')
             data=os.read(self.stdout.fileno(),8193)
-            if not data:raise ValueError('observer failed/closed; retained sanitized observer-errors.log')
+            if not data:
+                self.errors.flush()
+                # Forward only this fixed reason code, never arbitrary child stderr.
+                with self.error_path.open('rb') as errors:reason=errors.read(4096)
+                if b'observer: editor-teardown-incomplete' in reason:raise ValueError('editor-teardown-incomplete')
+                raise ValueError('observer failed/closed; retained sanitized observer-errors.log')
             self.buffer+=data
             if len(self.buffer)>8192:raise ValueError('oversized observer stream response')
         line,self.buffer=self.buffer.split(b'\n',1)
@@ -157,24 +166,32 @@ class ObserverStream:
             except subprocess.TimeoutExpired:self.child.kill();self.child.wait()
         finally:self.stdout.close();self.errors.close()
 
-def phase_steps(seconds,prompt=input):
-    """Keep sampling while the operator acknowledges a phase change."""
+def phase_steps(seconds,steps,context,prompt=input):
+    """Keep sampling through logged entry and the bounded five-second teardown."""
     for phase in ('baseline','edit','after'):
-        start=time.monotonic();deadline=start;ack=None;errors=[]
+        start=time.monotonic();deadline=start;ack=None;errors=[];leaving=False
         while True:
             if time.monotonic()-start>=seconds:
                 if phase=='after':break
                 if ack is None:
                     ack=threading.Event()
-                    def ask(event=ack,message=('Start the compiled Edit workload, then press Enter.' if phase=='baseline' else 'Leave Edit, then press Enter.')):
+                    if phase=='baseline':steps.record('enter Edit','start')
+                    def ask(event=ack,message=('Enter Edit, then press Enter.' if phase=='baseline' else 'Prepare to leave Edit, then press Enter. Do not leave yet.')):
                         try:prompt(message)
                         except (EOFError,OSError):errors.append('phase confirmation unavailable')
                         finally:event.set()
                     threading.Thread(target=ask,daemon=True).start()
                 if ack.is_set():
                     if errors:raise ValueError(errors[0])
-                    break
-            yield phase,start
+                    if phase=='baseline' and context.get('editorPid') is not None:
+                        steps.record('enter Edit','end');break
+                    if phase=='edit':
+                        if not leaving:
+                            steps.record('leave Edit','start');leaving=True
+                            print('Leave Edit now. The editor tree must stop within five seconds.',flush=True)
+                        elif context.get('editorPid') is None and context.get('editorState')=='stopped':
+                            steps.record('leave Edit','end');break
+            yield phase,start,steps.seq or None
             deadline+=1;time.sleep(max(0,deadline-time.monotonic()))
 
 def main():
@@ -182,6 +199,7 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--nocomms-pid',type=int)
     parser.add_argument('--phase-seconds',type=int,default=600)
+    parser.add_argument('--run-id')
     parser.add_argument('--dry-run',action='store_true')
     parser.add_argument('--observer',nargs=argparse.REMAINDER,help='persistent observer command and arguments; must be last')
     args=parser.parse_args()
@@ -206,13 +224,16 @@ def main():
         print('NOT_YET_EXERCISED: development memory plumbing collected; no co-load verdict')
         print('Sampled peak RSS: not measured; total seconds over 6144 MiB: not measured')
         return 0
-    if not args.observer or not args.nocomms_pid or args.phase_seconds<600:raise ValueError('observer, noComms root and 600 seconds per phase required')
+    if not args.observer or not args.nocomms_pid or args.phase_seconds<600 or not args.run_id:raise ValueError('observer, run id, noComms root and 600 seconds per phase required')
     if Path(command(['ps','-p',str(args.nocomms_pid),'-o','comm=']).strip()).name!='nocommsd':raise ValueError('noComms root does not identify nocommsd')
-    samples=[];trees={};fixed_roots=None;stream=ObserverStream(args.observer,args.output)
+    samples=[];trees={};fixed_roots=None;context={}
+    steps=StepLog(args.output/'runner-steps.jsonl',args.run_id)
+    stream=ObserverStream(args.observer,args.output)
     with (args.output/'samples.jsonl').open('x') as log:
         try:
-            for phase,start in phase_steps(args.phase_seconds):
-                facts=stream.sample(phase)
+            for phase,start,step in phase_steps(args.phase_seconds,steps,context):
+                facts=stream.sample(phase,step)
+                context.update(editorPid=facts['editorPid'],editorState=facts['editorState'])
                 processes=parse_ps(command(['ps','-axo','pid=,ppid=,rss=,ni=,lstart=']))
                 roots=tuple(sorted(set(facts.pop('playoutPids'))|{args.nocomms_pid}))
                 if fixed_roots is None:fixed_roots=roots
