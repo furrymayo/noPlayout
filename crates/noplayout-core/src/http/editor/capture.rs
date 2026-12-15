@@ -49,8 +49,7 @@ pub(super) async fn download(
 ) -> Result<Response, ApiProblem> {
     // Opaque lookup only: no part of a caller's id is ever resolved as a filesystem path.
     let bytes = preview(&state)?.capture_asset(id).await.ok_or_else(|| {
-        // wording_needed (Usopp): placeholder for an expired/evicted/missing capture.
-        ApiProblem::not_found("Capture unavailable.").with_extra("kind", json!("notFound"))
+        ApiProblem::not_found("That capture is no longer available. Captures are kept for a few minutes only. Capture from canvas again.").with_extra("kind", json!("notFound"))
     })?;
     Ok((
         [
@@ -60,4 +59,40 @@ pub(super) async fn download(
         bytes,
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod wording_tests {
+    use super::*;
+    #[tokio::test]
+    async fn missing_capture_explains_retention_and_how_to_capture_again() {
+        use crate::editor::preview::{OsPriority, PreviewConfig, PreviewHandle, SysinfoMeter};
+        let root = crate::editor::testing::temp_dir("uf-capture-wording");
+        let preview = PreviewHandle::start(
+            PreviewConfig::new(root.join("unused-renderer"), root.join("cache")),
+            Box::new(SysinfoMeter::default()),
+            Arc::new(OsPriority),
+            crate::health::HealthState::new(),
+        );
+        let state = Arc::new(crate::http::ApiState {
+            preview: Some(preview.clone()),
+            ..Default::default()
+        });
+        let response = download(State(state), Path("unknown-capture".into()))
+            .await
+            .unwrap_err()
+            .into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let problem: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(problem["kind"], "notFound");
+        assert_eq!(
+            problem["title"],
+            "That capture is no longer available. Captures are kept for a few minutes only. Capture from canvas again."
+        );
+        preview.shutdown().await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

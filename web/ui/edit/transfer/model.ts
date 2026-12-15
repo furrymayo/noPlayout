@@ -1,6 +1,7 @@
 import type { ExportChecklist, Issue, PortableFile } from '../../../shared/editor-api';
 import {panels as W} from '../../wording/edit-panels';
 import { insist } from '../fields/model';
+export type IssuesSource = 'import'|'save'|'preview';
 export function exportAllowed(c: ExportChecklist): boolean { return !!c && c.manifestValid === 'pass' && c.noExternalDependencies === 'pass' && c.thumbnailRendered === 'pass' && c.fontEmbedding === 'pass'; }
 export function fontFallbackAllowed(c: ExportChecklist): boolean { return c.manifestValid === 'pass' && c.noExternalDependencies === 'pass' && c.thumbnailRendered === 'pass' && c.fontEmbedding === 'warning'; }
 export function importReport(issues: Issue[]): string {

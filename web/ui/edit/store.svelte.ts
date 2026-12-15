@@ -5,6 +5,7 @@ import type { LibraryGraphic } from '../lib/types';
 import { call } from '../lib/api';
 import { store } from '../lib/store.svelte';
 import { createEditorService } from './api';
+import type { IssuesSource } from './transfer/model';
 import { FrameGuard } from './preview-client';
 import { DraftHistory } from './model/draft';
 import type { RegisterSaveGuard, SaveGuard } from './composition';
@@ -22,7 +23,8 @@ export class EditorWorkspace {
   preview = $state.raw<PreviewStatus>();
   frame = $state.raw<MonitorFrame>();
   scrubPoint = $state.raw<EditorScrubPoint>();
-  problem = $state.raw<EditorProblem>();
+  // UI-only origin travels atomically with the error; never serialized into the API.
+  problem = $state.raw<EditorProblem & {issueSource?:IssuesSource}>();
   coded = $state.raw<{ row: Extract<LibraryRow,{kind:'coded'}>; metadata: CodedMetadata; detail: LibraryGraphic; editSequence: number; dirty: boolean }>();
   saving = $state(false);
   canUndo = $state(false); canRedo = $state(false);
@@ -128,12 +130,12 @@ export class EditorWorkspace {
       if (draft) {
         const result = await this.service.documentSave({params:{id:draft.document.id},headers:{'If-Match':`"${draft.documentRevision}"`},body:draft.document});
         if (epoch !== this.epoch() || selection !== this.selectionVersion || history !== this.history) return;
-        if (!result.ok) { this.problem=result.error; return; }
+        if (!result.ok) { this.problem={...result.error,issueSource:'save'}; return; }
         history!.markSaved(draft.document,result.value.revision); this.sync();
       } else if (coded) {
         const result=await this.service.codedMetadataSave({params:{id:coded.row.id},headers:{'If-Match':`"${coded.row.revision}"`},body:coded.metadata});
         if (epoch !== this.epoch() || selection !== this.selectionVersion) return;
-        if (!result.ok) {this.problem=result.error;return;}
+        if (!result.ok) {this.problem={...result.error,issueSource:'save'};return;}
         if (this.coded) this.coded={...this.coded,row:result.value as typeof coded.row,dirty:this.coded.editSequence !== coded.editSequence};
       }
       this.stopPreview(); if(this.visible) void this.startPreview(); await this.refresh();
@@ -204,7 +206,7 @@ export class EditorWorkspace {
     const s=this.snapshot(); if(status.state==='running' && s) this.frameGuard.expect({...status,raster:s.raster,frameSeq:0,segmentId:status.segmentId??'in',timeMs:status.timeMs},this.epoch());
   }
   private fail(problem: EditorProblem): void {
-    this.problem=problem; const lease=this.lease; this.stopPreview(); this.previewFailed=true;
+    this.problem={...problem,issueSource:'preview'}; const lease=this.lease; this.stopPreview(); this.previewFailed=true;
     if(lease) {this.preview={...lease,state:'failed',issues:problem.issues??[]};editorHealth.status=this.preview;}
   }
   private async consume(leaseId:string,abort:AbortController,version:number,epoch:number): Promise<void> {
