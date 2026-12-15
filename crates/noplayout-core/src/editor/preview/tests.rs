@@ -28,7 +28,7 @@ impl Fx {
         // `exit-early` marker: the renderer refuses the role (what a build without the editor
         // role does today).
         let script = format!(
-            "#!/bin/sh\nexport C0_FAKE_ROLE='renderer'\nexport C0_FAKE_LOG='{}'\nexport C0_FAKE_ARGS=\"$*\"\ntest ! -f '{root}'/exit-early || exit 1\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
+            "#!/bin/sh\nexport C0_FAKE_ROLE='renderer'\nexport C0_FAKE_LOG='{}'\nexport C0_FAKE_ARGS=\"$*\"\nprintf 'wrapper-start %s\\n' \"$$\" >> '{root}'/launch.trace\nif test -f '{root}'/delay-editor-startup; then printf 'held-before-exec\\n' >> '{root}'/launch.trace; sleep 5; fi\ntest ! -f '{root}'/exit-early || exit 1\nprintf 'before-exec %s\\n' \"$$\" >> '{root}'/launch.trace\nexec '{}' --exact channels::process_tests::fake_child_process --ignored --nocapture\n",
             root.join("events.jsonl").display(),
             exe.display(),
             root = root.display(),
@@ -36,6 +36,9 @@ impl Fx {
         let p = root.join("renderer");
         std::fs::write(&p, script).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if std::env::var_os("NOPLAYOUT_E_R11_SLOW_START").is_some() {
+            std::fs::write(root.join("delay-editor-startup"), b"").unwrap();
+        }
         Self {
             root,
             health: HealthState::new(),
@@ -44,8 +47,8 @@ impl Fx {
     fn config(&self) -> PreviewConfig {
         let mut c = PreviewConfig::new(self.root.join("renderer"), self.root.join("cef-cache"));
         c.tick = Duration::from_millis(50);
-        // Shorter than ADR 0145's 6 s so the expiry case runs in seconds, but longer than a
-        // launch: an unrenewed lease must not expire while its tree is still starting here.
+        // Shorter than ADR 0145's 6 s so expiry runs in seconds. Active clients must renew
+        // during startup too: the separately bounded Hello may take longer than this TTL.
         c.lease_ttl = Duration::from_secs(4);
         // The first exec of a freshly linked test binary can be slow on macOS; the engine's
         // own bound is `Kind::Renderer.hello_timeout()`.
@@ -68,6 +71,14 @@ impl Fx {
 }
 impl Drop for Fx {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!(
+                "E_R11_FIXTURE test={} launch_trace={:?} launch_log_present={}",
+                std::thread::current().name().unwrap_or("unnamed"),
+                std::fs::read_to_string(self.root.join("launch.trace")).unwrap_or_default(),
+                self.root.join("events.jsonl").exists()
+            );
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -140,14 +151,55 @@ fn lease_id(status: &PreviewStatus) -> String {
     }
 }
 
+/// The live UI renews independently of a pending launch/load/state request.
+/// Model that protocol, not a retry or a longer timeout. Drop this before observing expiry.
+struct LeaseClient(tokio::task::JoinHandle<()>);
+
+impl Drop for LeaseClient {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn live_client(handle: &PreviewHandle, lease: &str) -> LeaseClient {
+    let handle = handle.clone();
+    let lease = lease.to_owned();
+    LeaseClient(tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            if handle.renew(lease.clone()).await.is_err() {
+                break;
+            }
+        }
+    }))
+}
+
 async fn wait_for(
     handle: &PreviewHandle,
     lease: &str,
     ready: impl Fn(&PreviewStatus) -> bool,
 ) -> PreviewStatus {
+    let began = std::time::Instant::now();
+    let mut previous = None;
     tokio::time::timeout(Duration::from_secs(40), async {
         loop {
             let s = handle.state(lease.into()).await.unwrap();
+            let tag = match &s {
+                PreviewStatus::Starting { .. } => "starting",
+                PreviewStatus::Running { .. } => "running",
+                PreviewStatus::Failed { .. } => "failed",
+                PreviewStatus::Stopped { .. } => "stopped",
+            };
+            if previous != Some(tag) {
+                eprintln!(
+                    "E_R11_WAIT test={} elapsed_ms={} state={tag}",
+                    std::thread::current().name().unwrap_or("unnamed"),
+                    began.elapsed().as_millis()
+                );
+                previous = Some(tag);
+            }
             if ready(&s) {
                 return s;
             }
@@ -188,6 +240,8 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
     let fx = Fx::new();
     // A slow launch-log append must finish before Hello makes its PID visible in Health.
     std::fs::write(fx.root.join("delay-editor-launch-log"), b"").unwrap();
+    // A legal cold start exceeds the lease but not the separately bounded Hello.
+    std::fs::write(fx.root.join("delay-editor-startup"), b"").unwrap();
     let tree_mib = Arc::new(AtomicU64::new(100));
     let prio = priority(false);
     let handle = fx.handle(meter(&tree_mib, 1000), prio.clone());
@@ -196,6 +250,7 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
 
     let started = handle.start_preview(designed_start()).await.unwrap();
     let lease = lease_id(&started);
+    let _client = live_client(&handle, &lease);
     // The lease's editor session is open (ADR 0156 §11), named by the lease id, no page yet.
     assert_eq!(
         handle.sessions().info(&lease),
@@ -217,9 +272,16 @@ async fn one_lease_launches_a_niced_tree_renews_and_stops_it_whole() {
         Err(PreviewError::LeaseHeld)
     );
     // The tree comes up, says hello and is niced; health shows the pid and the figures.
+    let began = std::time::Instant::now();
+    let mut previous = None;
     let health = tokio::time::timeout(Duration::from_secs(40), async {
         loop {
             let h = fx.editor_health();
+            let tag = h["state"].as_str().unwrap_or("unset").to_owned();
+            if previous.as_ref() != Some(&tag) {
+                eprintln!("E_R11_HEALTH test={} elapsed_ms={} state={} pid_present={} priority_present={}", std::thread::current().name().unwrap_or("unnamed"), began.elapsed().as_millis(), tag, h["pid"].is_number(), h["priority"].is_string());
+                previous = Some(tag);
+            }
             if h["pid"].is_number() && h["priority"].is_string() {
                 return h;
             }
@@ -363,6 +425,7 @@ async fn a_renderer_that_refuses_the_role_fails_plainly_and_a_retry_is_a_new_lea
     let tree_mib = Arc::new(AtomicU64::new(0));
     let handle = fx.handle(meter(&tree_mib, 0), priority(false));
     let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    let _client = live_client(&handle, &lease);
     let failed = wait_for(&handle, &lease, |s| {
         matches!(s, PreviewStatus::Failed { .. })
     })
@@ -405,6 +468,7 @@ async fn a_priority_failure_fails_closed_and_a_crash_ends_only_this_tree() {
     // Priority cannot be applied: the tree is closed again and the lease fails (ADR 0145 §5).
     let handle = fx.handle(meter(&tree_mib, 0), priority(true));
     let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    let _client = live_client(&handle, &lease);
     let failed = wait_for(&handle, &lease, |s| {
         matches!(s, PreviewStatus::Failed { .. })
     })
@@ -420,6 +484,7 @@ async fn a_priority_failure_fails_closed_and_a_crash_ends_only_this_tree() {
     // A running tree that dies: failed with the crash wording, nothing restarted by itself.
     let handle = fx.handle(meter(&tree_mib, 0), priority(false));
     let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    let _crash_client = live_client(&handle, &lease);
     let pid = tokio::time::timeout(Duration::from_secs(40), async {
         loop {
             if let Some(pid) = fx.editor_health()["pid"].as_u64() {
@@ -456,6 +521,7 @@ async fn two_samples_over_the_stop_line_close_the_tree_and_an_unrenewed_lease_ex
     let tree_mib = Arc::new(AtomicU64::new(700));
     let handle = fx.handle(meter(&tree_mib, 7000), priority(false));
     let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    let client = live_client(&handle, &lease);
     let pid = tokio::time::timeout(Duration::from_secs(40), async {
         loop {
             let h = fx.editor_health();
@@ -504,8 +570,10 @@ async fn two_samples_over_the_stop_line_close_the_tree_and_an_unrenewed_lease_ex
     );
 
     // Expiry: a lease that is not renewed within the TTL ends and its tree closes.
+    drop(client);
     tree_mib.store(10, Ordering::Relaxed);
     let lease = lease_id(&handle.start_preview(designed_start()).await.unwrap());
+    let client = live_client(&handle, &lease);
     tokio::time::timeout(Duration::from_secs(40), async {
         while fx.editor_health()["pid"].is_null() {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -513,6 +581,7 @@ async fn two_samples_over_the_stop_line_close_the_tree_and_an_unrenewed_lease_ex
     })
     .await
     .unwrap();
+    drop(client);
     let stopped = wait_for(&handle, &lease, |s| {
         matches!(s, PreviewStatus::Stopped { .. })
     })
