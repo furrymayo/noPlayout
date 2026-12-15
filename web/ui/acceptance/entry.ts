@@ -13,6 +13,11 @@ if(flags.__NOPLAYOUT_M5_BOOTSTRAP__){
 }else if(flags.__NOPLAYOUT_M5_SCENARIO__){
   void(async()=>{
     const scenario=flags.__NOPLAYOUT_M5_SCENARIO__!;
+    if(scenario==='native-transfer'){
+      const {runNative}=await import('./native-transfer');
+      const result=await runNative().catch(()=>({status:'failed',reason:'native scenario initialization failed',actions:[]}));
+      await invoke('m5_scenario_finish',{report:{scenario,evidence:'real-tauri-control-sequence',...result}});return;
+    }
     const capture=captureDownload(base64=>invoke('m5_export_capture',{base64}));
     let result:Execution={status:'blocked',reason:'compiled scenario unavailable',actions:[]};
     try{

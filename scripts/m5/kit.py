@@ -12,15 +12,19 @@ import tarfile
 
 ROOT=Path(__file__).resolve().parents[2]
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
-LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY')]
+LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[
     'target/release/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
-    'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery']
+    'target/m5-tests/cef_designed_protocol','target/m5-tests/designed_recovery','target/m5-tests/noplayout-engine-recovery']
 REQUIRED=['bin/noplayout-app','bin/noplayout-engine','bin/noplayout-output','bin/noplayout-oracle','bin/m5-judge',
           'bin/host/renderer.html','bin/host/ograf-host.js','bin/designed/runtime.mjs',
           'bin/designed/runtime.sources.json','bin/noplayout-renderer.app/Contents/MacOS/noplayout-renderer',
           'bin/tests/cef_designed_protocol','bin/tests/designed_recovery',
+          'bin/recovery/noplayout-engine',
           'scripts/m5/kit.py','scripts/m5/co-load.py','scripts/m5/run.py',
+          'scripts/m5/native.py','scripts/m5/native_runner.py','scripts/m5/NATIVE-M2.md',
+          'fixtures/basketball-ograf-package/bball-lower-third/bball-lower-third.ograf.json',
+          'fixtures/basketball-ograf-package/bball-sponsor-bug/bball-sponsor-bug.ograf.json',
           'scripts/m5/export-check.mjs','scripts/lib/show-kit.py','web/shared/designed.ts',
           'fixtures/designed/acceptance/inputs/image-a.png','fixtures/designed/acceptance/inputs/image-b.png',
           'tests/third-party/ograf-server/smoke.mjs','tests/third-party/ograf-server/Dockerfile',
@@ -43,7 +47,7 @@ def safe_entry(name):
     if any(part.startswith('.') or part in ('token','profile','settings.json','settings.last-good.json') for part in path.parts):raise ValueError('profile/credential entry not allowed')
     return name
 
-def inspect(root):
+def inspect(root,require_ready=True):
     missing=[name for name in REQUIRED if not (root/name).is_file()]
     errors=[]
     for item in root.rglob('*'):
@@ -60,7 +64,7 @@ def inspect(root):
             head=(root/'VERSION').read_text().strip()
             if len(head)!=40 or any(c not in '0123456789abcdef' for c in head):errors.append('invalid head stamp')
             scenarios=json.loads((root/'fixtures/designed/acceptance/scenarios.json').read_text())
-            if scenarios.get('ready') is not True:errors.append('authoring scenarios not integrated')
+            if require_ready and scenarios.get('ready') is not True:errors.append('authoring scenarios not integrated')
         except (ValueError,OSError):errors.append('invalid identity/scenario manifest')
     return dict(verdict='FAIL' if missing or errors else 'PASS',missing=missing,errors=errors,
                 evidence='inventory-only, not M2/NDI/authoring acceptance')
@@ -92,8 +96,26 @@ def dry_run(root,stage=None,runtime_checker=check_runtime):
         head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
         if len(head)!=40 or any(c not in '0123456789abcdef' for c in head):raise ValueError('invalid source head')
         stage=root/'target/kit'/('m5-'+head)
-    inventory=inspect(stage);source=source_readiness(root);runtime=runtime_checker(root)
-    return dict(inventory,verdict='PASS' if all(row['verdict']=='PASS' for row in (inventory,source,runtime)) else 'FAIL',
+    inventory=inspect(stage,require_ready=False);source=source_readiness(root);runtime=runtime_checker(root)
+    def row(status,owner,reason):return dict(status=status,owner=owner,reason=reason)
+    readiness={
+        'sourceBuildProducts':row('FAIL' if source['missingBuildProducts'] else 'PASS','K',
+                                  'missing: '+', '.join(source['missingBuildProducts']) if source['missingBuildProducts'] else 'release binaries, CEF bundle and exact R test executables exist'),
+        'canonicalRuntime':row(runtime['verdict'],'R','canonical source/output verifier; not pixel qualification'),
+        'candidateInventory':row(inventory['verdict'] if stage.exists() else 'PENDING','K',
+                                 'exact-head candidate files and hashes' if stage.exists() else 'candidate has not been assembled'),
+        'authoringIntegration':row('PENDING' if source['integrationBlocks'] else 'PASS','K','; '.join(source['integrationBlocks']) or 'scenario integration declared'),
+        'previewCapture':row('PENDING','E','playing-at-nonzero capture/restore needs E r9 and fresh integrated evidence; not inferred from a compiled binary'),
+        'nativeTransfer':row('PENDING','Caleb','required M2 Cancel/Folder/ZIP/repeat/Reveal plus live API/output no-hang run; RUN-M5-NATIVE.command'),
+        'ndiF1F7':row('PENDING','K/Caleb','finish authoring integration, then real M2 NDI receiver/reference comparison'),
+        'recoveryOnM2':row('PENDING','Caleb','real R targets are built, not run or qualified on the M2 by inventory'),
+        'coLoadOnM2':row('PENDING','Caleb','measured M2 co-load, noComms and sustained-RSS judgement required'),
+        'thirdPartyF7':row('PENDING','K','real UI-authored F7 package and pinned ograf-server smoke required'),
+        'reviewAndStaging':row('PENDING','franky','review candidate before staging; no KIT READY or merge claim'),
+    }
+    statuses=[r['status'] for r in readiness.values()]
+    verdict='FAIL' if 'FAIL' in statuses else 'PENDING' if 'PENDING' in statuses else 'PASS'
+    return dict(inventory,verdict=verdict,readiness=readiness,
                 stage=str(stage),sourceReadiness=source,runtime=runtime)
 
 def write_inventory(stage):
@@ -104,7 +126,7 @@ def write_inventory(stage):
         if name!='inventory.json':inventory[name]=hashlib.sha256(path.read_bytes()).hexdigest()
     (stage/'inventory.json').write_text(json.dumps(inventory,sort_keys=True,indent=2)+'\n')
 
-def package(stage):
+def package(stage,candidate=False):
     # Called only after xtask rebuilt the actual binaries, runtime and CEF bundle.
     if stage.exists():raise ValueError('kit stage must be new')
     sources=BUILD_PRODUCTS+[
@@ -113,7 +135,7 @@ def package(stage):
         'scripts/lib/show-kit.py','web/shared/designed.ts']
     missing=[p for p in sources if not (ROOT/p).is_file()]
     if missing:raise ValueError('missing kit build dependencies: '+', '.join(missing))
-    if json.loads((ROOT/'fixtures/designed/acceptance/scenarios.json').read_text()).get('ready') is not True:raise ValueError('scenario integration is not ready; no archive produced')
+    if not candidate and json.loads((ROOT/'fixtures/designed/acceptance/scenarios.json').read_text()).get('ready') is not True:raise ValueError('scenario integration is not ready; no archive produced')
     if subprocess.check_output(['git','-C',str(ROOT),'status','--porcelain'],text=True).strip():raise ValueError('source worktree is dirty; cannot stamp an archive with HEAD')
     stage.mkdir(parents=True)
     profile=ROOT/'target/release'
@@ -122,7 +144,7 @@ def package(stage):
         shutil.copy2(profile/name,destination)
     shutil.copytree(profile/'noplayout-renderer.app',stage/'bin/noplayout-renderer.app',symlinks=False)
     for directory in ('host','designed'):shutil.copytree(ROOT/'web/dist'/directory,stage/'bin'/directory)
-    for directory in ('scripts/m5','tests/third-party/ograf-server','fixtures/designed/acceptance'):
+    for directory in ('scripts/m5','tests/third-party/ograf-server','fixtures/designed/acceptance','fixtures/basketball-ograf-package'):
         shutil.copytree(ROOT/directory,stage/directory,ignore=shutil.ignore_patterns('__pycache__','*.pyc','test_*'))
     for name in ('scripts/lib/show-kit.py','web/shared/designed.ts'):
         destination=stage/name;destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,destination)
@@ -135,9 +157,14 @@ def package(stage):
     for name in ('cef_designed_protocol','designed_recovery'):
         destination=stage/'bin/tests'/name;destination.parent.mkdir(exist_ok=True)
         shutil.copy2(ROOT/'target/m5-tests'/name,destination)
+    recovery=stage/'bin/recovery/noplayout-engine';recovery.parent.mkdir()
+    shutil.copy2(ROOT/'target/m5-tests/noplayout-engine-recovery',recovery)
     write_inventory(stage)
-    result=inspect(stage)
+    result=inspect(stage,require_ready=not candidate)
     if result['verdict']!='PASS':raise ValueError(json.dumps(result))
+    if candidate:
+        return dict(verdict='PENDING',owner='franky',head=head,inventory=result,
+                    reason='unqualified local candidate only; review before staging, physical M2 acceptance still required; no archive produced')
     archive=stage.with_suffix('.tar.gz')
     with tarfile.open(archive,'w:gz') as out:out.add(stage,arcname='noplayout-kit-m5')
     return dict(result,archive=archive.name,archiveSha256=hashlib.sha256(archive.read_bytes()).hexdigest(),head=head)
@@ -146,27 +173,28 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='op',required=True)
     dry=sub.add_parser('dry-run');dry.add_argument('--stage',type=Path)
-    pack=sub.add_parser('package');pack.add_argument('--stage',type=Path,required=True)
-    install=sub.add_parser('install');install.add_argument('source',type=Path)
-    launch=sub.add_parser('launch');launch.add_argument('mode',choices=['author','ndi','recovery','coload','thirdparty'])
+    pack=sub.add_parser('package');pack.add_argument('--stage',type=Path,required=True);pack.add_argument('--candidate',action='store_true')
+    install=sub.add_parser('install');install.add_argument('source',type=Path);install.add_argument('--candidate',action='store_true')
+    launch=sub.add_parser('launch');launch.add_argument('mode',choices=['author','ndi','recovery','coload','thirdparty','native-transfer'])
     args=parser.parse_args()
     if args.op=='dry-run':result=dry_run(ROOT,args.stage)
-    elif args.op=='package':result=package(args.stage)
+    elif args.op=='package':result=package(args.stage,args.candidate)
     elif args.op=='install':
-        result=inspect(args.source)
+        result=inspect(args.source,require_ready=not args.candidate)
         if result['verdict']!='PASS':raise ValueError('incomplete kit refused')
         inside(INSTALL,INSTALL)
         if INSTALL.exists():raise ValueError('M5 folder already exists; no overwrite or live-profile fallback')
         shutil.copytree(args.source,INSTALL,symlinks=False)
-        result=inspect(INSTALL)
+        result=inspect(INSTALL,require_ready=not args.candidate)
+        if args.candidate and result['verdict']=='PASS':result=dict(verdict='PENDING',owner='Caleb',inventory=result,reason='candidate installed; physical acceptance not yet exercised')
     else:
         if ROOT!=inside(INSTALL,INSTALL):raise ValueError('launch only from the fixed installed M5 sandbox')
-        result=inspect(INSTALL)
+        result=inspect(INSTALL,require_ready=args.mode!='native-transfer')
         if result['verdict']!='PASS':raise ValueError('kit failed inventory checks')
         # Runner owns isolated profile/results, refuses missing compiled scenario/evidence.
         return subprocess.call([sys.executable,str(INSTALL/'scripts/m5/run.py'),args.mode],
                                cwd=INSTALL,env={k:v for k,v in os.environ.items() if not k.startswith('NOPLAYOUT_')})
-    print(json.dumps(result,indent=2));return 0 if result['verdict']=='PASS' else 1
+    print(json.dumps(result,indent=2));return 0 if result['verdict'] in ('PASS','PENDING') else 1
 if __name__=='__main__':
     try:sys.exit(main())
     except (ValueError,OSError,subprocess.SubprocessError) as error:
