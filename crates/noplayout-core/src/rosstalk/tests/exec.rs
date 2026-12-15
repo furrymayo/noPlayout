@@ -140,7 +140,7 @@ async fn unknown_take_ids_and_out_of_range_numbers_are_refused_with_the_same_wor
     rig.gate.hold("1", true);
     assert_eq!(
         run(&rig, "TAKE 1").await,
-        Outcome::Refused("Channel 1 is being changed. Try again in a moment.".into())
+        Outcome::Refused("Settings for Channel 1 are being applied. Try again in a moment.".into())
     );
     rig.gate.hold("1", false);
     assert_eq!(rig.last_seq("1").await, seq, "nothing sent");

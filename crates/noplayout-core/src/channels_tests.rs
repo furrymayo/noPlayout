@@ -351,8 +351,21 @@ fn fake_child_process() {
     let mut preview_open: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
     let page_run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let mut order = 0u64;
+    // A slow acknowledgement (`STRAY`'s real ack, `DELAY`) is held here, not slept on: the
+    // child keeps answering Pings while it waits. A blocking 200 ms sleep used 200 ms or more
+    // of the supervisor's 500 ms K6 Pong deadline, so on a loaded host K6 recycled the output
+    // mid-configure and the configure was restored instead of acked (t_c0335707).
+    let mut held: Option<(std::time::Instant, Up)> = None;
     while let Ok(msg) = proto::read_frame::<_, Down>(&mut stream) {
         order += 1;
+        // Pings arrive every 100 ms, so a held ack goes out 200-300 ms after its configure.
+        if held
+            .as_ref()
+            .is_some_and(|(due, _)| std::time::Instant::now() >= *due)
+            && let Some((_, ack)) = held.take()
+        {
+            proto::write_frame(&mut stream, &ack).unwrap();
+        }
         match msg {
             Down::Ping { seq } => proto::write_frame(
                 &mut stream,
@@ -368,6 +381,10 @@ fn fake_child_process() {
                     &mut log,
                     serde_json::json!({"pid":pid,"role":role,"config":config}),
                 );
+                // Acks stay in configure order: an earlier held ack goes out first.
+                if let Some((_, ack)) = held.take() {
+                    proto::write_frame(&mut stream, &ack).unwrap();
+                }
                 let name = config.ndi.as_ref().map(|n| n.name.as_str()).unwrap_or("");
                 if name == "TIMEOUT" {
                     continue;
@@ -384,21 +401,20 @@ fn fake_child_process() {
                         }),
                     )
                     .unwrap();
-                    std::thread::sleep(Duration::from_millis(200));
                 }
-                if name == "DELAY" {
-                    std::thread::sleep(Duration::from_millis(200));
-                }
+                let slow = name == "STRAY" || name == "DELAY";
                 // Every "NACK…" name is refused, so a channel can start on a nacking config
                 // (startup ignores the ack) and then nack on both configure and restore.
                 let ok = !name.starts_with("NACK");
                 let why = (!ok).then(|| "the name is in use".to_owned());
                 current = Some(config.clone());
-                proto::write_frame(
-                    &mut stream,
-                    &Up::Event(Event::OutputConfigured { config, ok, why }),
-                )
-                .unwrap();
+                let ack = Up::Event(Event::OutputConfigured { config, ok, why });
+                if slow {
+                    let due = std::time::Instant::now() + Duration::from_millis(200);
+                    held = Some((due, ack));
+                } else {
+                    proto::write_frame(&mut stream, &ack).unwrap();
+                }
             }
             Down::NdiCheckAgain
                 if current

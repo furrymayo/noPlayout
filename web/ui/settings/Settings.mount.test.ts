@@ -43,10 +43,15 @@ it.each([false, true])('General previews follow engine effective=%s and persist 
   const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
   expect(input.checked).toBe(effective);
   expect(input.closest('details')).toBeNull();
-  expect(document.body.textContent?.includes('Off by default on every computer for now, so the program outputs keep their headroom.')).toBe(!effective);
+  expect(document.body.textContent?.includes('Off by default on every computer for now, to keep air running smoothly.')).toBe(!effective);
+  // Usopp t_0b5dd061 B: the warning shows only while previews are on by hand (not automatic).
+  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')).toBeNull();
   input.click(); flushSync();
   expect(input.checked).toBe(!effective);
   expect(document.body.textContent).not.toContain('Off by default on every computer');
+  // An unsaved switch-on is only a draft: Health still says previews are off, so no "On by your choice" yet
+  // (PR #24 review F1). Switching off from automatic-on shows nothing either.
+  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')).toBeNull();
   await click('Apply');
   expect(saved.ui.previewMonitors).toBe(!effective);
   expect(ui.dialogs).toHaveLength(0);
@@ -58,6 +63,72 @@ it('General shows the effective off state even when a saved override says on', (
   start('general');
   expect(document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!.checked).toBe(false);
   expect(document.body.textContent).not.toContain('Off by default on every computer');
+  // Forced off by the engine: no "On by your choice" beside an unticked box.
+  expect(document.querySelector('[data-testid=preview-monitors-manual-on]')).toBeNull();
+});
+// PR #24 review F1: the manual-on hint states a running fact, so it needs the saved override to be true AND
+// Health to report previews effective. The checkbox itself stays draft-aware.
+const manualOn = () => document.querySelector('[data-testid=preview-monitors-manual-on]');
+const health = (effective: boolean, automatic: boolean) => {
+  store.health = { engine: { state: 'running', previewMonitorsEffective: effective, previewMonitorsAutomatic: automatic } } as never;
+};
+it.each([false, null])('manual-on hint stays absent after an unsaved switch-on from saved %s while Health says off', (savedValue) => {
+  saved.ui.previewMonitors = savedValue;
+  health(false, savedValue === null);
+  start('general');
+  const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
+  expect(input.checked).toBe(false);
+  expect(manualOn()).toBeNull();
+  input.click(); flushSync();
+  expect(input.checked).toBe(true);
+  expect(store.health?.engine.previewMonitorsEffective).toBe(false);
+  expect(manualOn()).toBeNull();
+  expect(button('Apply').disabled).toBe(false);
+});
+it('manual-on hint stays absent when a saved true is forced off, even after re-ticking the draft', () => {
+  saved.ui.previewMonitors = true;
+  health(false, false);
+  start('general');
+  const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
+  expect(input.checked).toBe(false);
+  input.click(); flushSync(); // draft true equals saved true: still forced off by the engine
+  expect(store.health?.engine.previewMonitorsEffective).toBe(false);
+  expect(manualOn()).toBeNull();
+});
+it.each([false, true])('manual-on hint stays absent without a Health answer (saved %s)', (savedValue) => {
+  saved.ui.previewMonitors = savedValue;
+  expect(store.health).toBeNull();
+  start('general');
+  expect(manualOn()).toBeNull();
+  const input = document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!;
+  if (!savedValue) { input.click(); flushSync(); expect(input.checked).toBe(true); }
+  expect(manualOn()).toBeNull();
+});
+it('manual-on hint shows the approved text only for a saved true that Health reports effective', () => {
+  saved.ui.previewMonitors = true;
+  health(true, false);
+  start('general');
+  expect(document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!.checked).toBe(true);
+  expect(manualOn()?.textContent).toBe('On by your choice. Previews can slow air output.');
+  expect(document.body.textContent).not.toContain('Off by default on every computer');
+});
+it('manual-on hint stays absent when previews are effective automatically (saved null)', () => {
+  saved.ui.previewMonitors = null;
+  health(true, true);
+  start('general');
+  expect(document.querySelector<HTMLInputElement>('[data-testid=preview-monitors]')!.checked).toBe(true);
+  expect(manualOn()).toBeNull();
+  expect(document.body.textContent).not.toContain('Off by default on every computer');
+});
+it('manual-on hint follows live Health: effective false -> true -> false', () => {
+  saved.ui.previewMonitors = true;
+  health(false, false);
+  start('general');
+  expect(manualOn()).toBeNull();
+  health(true, false); flushSync();
+  expect(manualOn()?.textContent).toBe('On by your choice. Previews can slow air output.');
+  health(false, false); flushSync();
+  expect(manualOn()).toBeNull();
 });
 it('channel format and layers stay editable in Advanced with NDI turned off', async () => {
   start('outputs');
@@ -104,11 +175,13 @@ it('rotation asks before POST, changes the session token, never toasts it, clear
   start('remote'); await click('Change access key…');
   expect(requests).toHaveLength(0);
   const confirm = currentDialog()!;
-  expect([confirm.title, ...(confirm.body ?? [])].join(' ')).toBe('Change the access key? Every controller and Companion button that uses the old key stops working until you give it the new one.');
+  expect([confirm.title, ...(confirm.body ?? [])].join(' ')).toBe("Change the access key? The old key stops working at once. Anything on this computer that uses it, such as Companion or a script, can't control noPlayout until you give it the new key. noPlayout's own windows switch over by themselves. Nothing on air changes.");
+  // W6: the confirming button repeats the verb and names the object; Cancel is the default.
+  expect(confirm.buttons?.map((b) => b.label)).toEqual(['Cancel', 'Change access key']);
   closeDialog(confirm.id, { button: 'rotate' }); await settle();
   expect(requests.filter((r) => r.path.endsWith('/token/rotate'))).toHaveLength(1);
   expect(store.engine.token).toBe('test-key-returned-once');
-  expect(document.body.textContent).toContain("New access key: test-key-returned-once. Copy it now; it isn't shown again.");
+  expect(document.body.textContent).toContain("New access key: test-key-returned-once. Copy it now and paste it into Companion or any script on this computer that used the old key. noPlayout doesn't show it again.");
   expect(ui.toasts.some((t) => t.text.includes('test-key'))).toBe(false);
   await click('Done'); expect(document.body.textContent).not.toContain('test-key-returned-once');
 });

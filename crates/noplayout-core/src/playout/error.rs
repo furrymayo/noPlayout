@@ -136,8 +136,10 @@ pub mod wording {
     pub const ANSWER_RESTORE_FIRST: &str = "Answer the restore prompt first."; // WORDING: Usopp to confirm
     /// Package decision 7 (TAKE & ADVANCE at the last item; UI.md §2.2 "Disabled on the last item").
     pub const LAST_ITEM: &str = "This is the last item."; // WORDING: Usopp to confirm
-    /// Package decision 12, `{n}` is the channel id.
-    pub const CHANNEL_HELD: &str = "Channel {n} is being changed. Try again in a moment."; // WORDING: Usopp to confirm
+    /// Package decision 12; final (m4-wording §5.2). `{channel}` is the channel's name (W1),
+    /// "Channel {id}" only when the name can't be had ([`channel_label`]).
+    pub const CHANNEL_HELD: &str =
+        "Settings for {channel} are being applied. Try again in a moment.";
     /// Package decision 12, `{n}` is the channel id.
     pub const CHANNEL_NOT_RUNNING: &str = "Channel {n} isn't running."; // WORDING: Usopp to confirm
     /// Package decision 11, `{item}` is "10 Scorebug"; `{op}` is Undo or Redo.
@@ -183,6 +185,13 @@ pub mod wording {
     /// On-air strip name of an instance not from the rundown (PLAN §2.9.1); `{name}` graphic name.
     pub const API_INSTANCE: &str = "API: {name}";
 
+    /// m4-wording W1: a channel's name on any surface a person reads; `Channel {id}` only as
+    /// the fallback when the name isn't known (same rule as the UI's `channelLabel`).
+    pub fn channel_label(id: &str, name: Option<String>) -> String {
+        name.filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| format!("Channel {id}"))
+    }
+
     pub fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
         let mut s = template.to_owned();
         for (k, v) in pairs {
@@ -195,6 +204,31 @@ pub mod wording {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_label_names_the_channel_and_falls_back_to_its_id_w1() {
+        let held = |name: Option<&str>| {
+            wording::fill(
+                wording::CHANNEL_HELD,
+                &[(
+                    "channel",
+                    &wording::channel_label("2", name.map(str::to_owned)),
+                )],
+            )
+        };
+        assert_eq!(
+            held(Some("Video Board")),
+            "Settings for Video Board are being applied. Try again in a moment."
+        );
+        assert_eq!(
+            held(None),
+            "Settings for Channel 2 are being applied. Try again in a moment."
+        );
+        assert_eq!(
+            held(Some("  ")),
+            "Settings for Channel 2 are being applied. Try again in a moment."
+        );
+    }
 
     #[test]
     fn kinds_serialize_camel_case_and_show_errors_map_to_kinds() {

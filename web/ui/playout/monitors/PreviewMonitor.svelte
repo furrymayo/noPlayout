@@ -101,7 +101,11 @@
         <div class="note">{R.PREVIEW_RESTARTING_NOTE}</div>
       </div>
     {:else if overlay === 'unavailable'}
-      <div class="overlay"><div class="plain">{previewOff ? R.PREVIEW_OFF : R.PREVIEW_UNAVAILABLE}</div></div>
+      {#if previewOff}
+        <div class="overlay"><div class="plain">{R.PREVIEW_OFF}</div><div class="plain">{R.PREVIEW_OFF_HOW}</div></div>
+      {:else}
+        <div class="overlay"><div class="plain">{R.PREVIEW_UNAVAILABLE}</div></div>
+      {/if}
     {:else if overlay === 'nothing'}
       <div class="overlay"><div class="plain">{W.NOTHING_CUED}</div></div>
     {/if}

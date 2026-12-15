@@ -184,6 +184,9 @@ async fn openapi_wire_fixtures_match_real_handlers() {
     // stays loaded. The events stream may coalesce away loading before it is sampled, so
     // wait for loaded rather than whichever non-empty frame wins that scheduling race.
     // Its non-empty channel map must compile against precisely the snapshot slice type.
+    // Sample the settled `loaded` frame: the fake page answers the load at once, and the
+    // playout actor mirrors the bus through a watch that keeps only the latest value, so a
+    // loaded host can skip the transient `loading` frame entirely (t_c0335707).
     use futures_util::StreamExt;
     let (mut socket, _) =
         tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws/events", h.port))
