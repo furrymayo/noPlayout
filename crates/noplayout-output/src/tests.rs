@@ -183,6 +183,122 @@ fn run_pacer(fault: Option<Fault>, frames: u64) -> (Vec<Row>, Vec<Event>) {
     (v, events)
 }
 
+/// The lockstep test clock for the fault-injection checks (t_c2d058d4): virtual time; before
+/// each slot every lane has finished the previous one, then the paints due by then are
+/// published, one distinct paint per slot at `T_k − P/2` (named like [`painter`]'s). Nothing
+/// depends on the host's scheduling: no slot is held, skipped or displaced unless the test asks.
+/// Time stands still until [`Lockstep::arm`], so sent slot `s` ≥ 1 airs paint `s` through the
+/// one-slot fault delay line. Paints in `skip` are never published (that slot holds).
+struct Lockstep {
+    now: Mutex<u64>,
+    epoch: u64,
+    writer: Mutex<(Writer, u64)>,
+    skip: Vec<u64>,
+    lanes: std::sync::OnceLock<Vec<(Plane, Arc<Lane>)>>,
+    armed: AtomicBool,
+}
+
+const LOCKSTEP_RATE: Rate = Rate::P50;
+
+impl Lockstep {
+    fn arm(&self, lanes: Vec<(Plane, Arc<Lane>)>) {
+        let _ = self.lanes.set(lanes);
+        self.armed.store(true, Ordering::Release);
+    }
+}
+
+impl pacer::Clock for Lockstep {
+    fn now(&self) -> u64 {
+        *self.now.lock().unwrap()
+    }
+    fn wait_until(&self, t: u64) -> u64 {
+        // Bounded only against a hung test: a slow host just takes longer.
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        let idle = || {
+            self.armed.load(Ordering::Acquire)
+                && self
+                    .lanes
+                    .get()
+                    .is_some_and(|l| l.iter().all(|(_, l)| l.is_idle()))
+        };
+        while std::time::Instant::now() < until && !idle() {
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        let lead = LOCKSTEP_RATE.period_ns() / 2;
+        let mut g = self.writer.lock().unwrap();
+        let (w, next) = &mut *g;
+        while clock::t_k(self.epoch, *next, LOCKSTEP_RATE) - lead <= t {
+            let n = *next;
+            *next += 1;
+            if self.skip.contains(&n) {
+                continue;
+            }
+            let at = clock::t_k(self.epoch, n, LOCKSTEP_RATE) - lead;
+            if let Some(mut s) = w.begin() {
+                let v = 50 + (n % 200) as u8;
+                for px in s.pixels()[..8 * 8 * 4].chunks_mut(4) {
+                    px.copy_from_slice(&[0, 0, 0, v]);
+                }
+                s.pixels()[..4].copy_from_slice(&[v, 0, 0, 255]);
+                s.publish(at, 8, 8, 32);
+            }
+        }
+        *self.now.lock().unwrap() = t;
+        0
+    }
+}
+
+/// [`run_pacer`] on the [`Lockstep`] clock, mode A.
+fn run_lockstep(fault: Option<Fault>, frames: u64, skip: &[u64]) -> (Vec<Row>, Vec<Event>) {
+    let name = unique("l");
+    let epoch = 1_000_000_000_000u64;
+    let clk = Arc::new(Lockstep {
+        now: Mutex::new(epoch),
+        epoch,
+        writer: Mutex::new((Writer::create(&name, 7, 8, 8).unwrap(), 1)),
+        skip: skip.to_vec(),
+        lanes: std::sync::OnceLock::new(),
+        armed: AtomicBool::new(false),
+    });
+    let rec = Record::default();
+    let (tx, rx) = mpsc::channel();
+    let p = pacer::start(
+        pacer::Config {
+            rate: LOCKSTEP_RATE,
+            epoch_mono_ns: epoch,
+            u0_100ns: 1_000,
+            frames: Some(frames),
+            start_after: None,
+            fault,
+            clock: clk.clone(),
+        },
+        vec![
+            (Plane::Fill, Box::new(NullSink) as Box<dyn FrameSink>),
+            (Plane::Key, Box::new(rec.clone())),
+        ],
+        tx,
+    )
+    .unwrap();
+    *p.control.activate.lock().unwrap() = Some((name.clone(), 7, DriveMode::A));
+    clk.arm(pacer::lane_pairs(&p));
+    let mut events = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Event::DumpComplete { frames: f }) => {
+                assert_eq!(f, frames);
+                break;
+            }
+            Ok(e) => events.push(e),
+            Err(_) => assert!(std::time::Instant::now() < deadline, "pacer did not finish"),
+        }
+    }
+    p.control.stop.store(true, Ordering::Relaxed);
+    let _ = noplayout_frames::shm::unlink(&name);
+    let v = rec.0.lock().unwrap().clone();
+    (v, events)
+}
+
 #[test]
 fn pacer_sends_newest_paint_each_slot_with_tc_from_k() {
     let (v, _) = run_pacer(None, 40);
@@ -204,47 +320,151 @@ fn pacer_sends_newest_paint_each_slot_with_tc_from_k() {
 
 #[test]
 fn fault_repeat_and_key_prev_and_tc_bump() {
-    let (v, _) = run_pacer(
+    // On the lockstep clock (t_c2d058d4): every slot carries its own paint, so the faulty
+    // slot's neighbours differ whatever the host's scheduling, and each check below states
+    // that precondition first. Rows: sent slot s airs paint s (the one-slot delay line; rows
+    // 0 and 1 both air paint 1).
+    let (v, _) = run_lockstep(
         Some(Fault {
             kind: Kind::Repeat,
             at: 10,
         }),
         20,
+        &[],
     );
-    let repeats = v.windows(2).filter(|w| w[0].2 == w[1].2).count();
-    assert!(repeats >= 1, "the injected repeat shows");
-    assert_eq!(v[10].2, v[9].2, "slot 10 resends slot 9's paint");
+    assert_eq!(v.len(), 20);
+    assert_ne!(v[9].2, v[8].2, "precondition: slot 9 airs a new paint");
+    assert!(v.iter().all(|r| !r.3), "precondition: no slot held: {v:?}");
+    let repeats: Vec<usize> = (2..v.len()).filter(|&i| v[i].2 == v[i - 1].2).collect();
+    assert_eq!(repeats, vec![10], "exactly the injected repeat: {v:?}");
 
-    let (v, _) = run_pacer(
+    let (v, _) = run_lockstep(
         Some(Fault {
             kind: Kind::KeyPrev,
             at: 10,
         }),
         20,
+        &[],
+    );
+    assert_eq!(v.len(), 20);
+    assert_ne!(
+        v[9].4, v[10].4,
+        "precondition: the previous slot's paint differs: {v:?}"
     );
     let mixed: Vec<usize> = (0..v.len()).filter(|&i| v[i].4 != v[i].5).collect();
     assert_eq!(
-        mixed.len(),
-        1,
-        "exactly one slot pairs FILL with another paint's KEY"
+        mixed,
+        vec![10],
+        "exactly one slot pairs FILL with another paint's KEY: {v:?}"
     );
-    let i = mixed[0];
-    assert_eq!(v[i].5, v[i - 1].4, "KEY is the previous slot's paint");
+    assert_eq!(v[10].5, v[9].4, "KEY is the previous slot's paint");
 
-    let (v, _) = run_pacer(
+    let (v, _) = run_lockstep(
         Some(Fault {
             kind: Kind::TcBump,
             at: 10,
         }),
         20,
+        &[],
     );
-    // Slots may be held or skipped on a loaded machine, so compare each tc with tc(k).
-    let bumped: Vec<i64> = v
+    assert_eq!(v.len(), 20);
+    assert!(
+        v.windows(2).all(|w| w[1].0 == w[0].0 + 1),
+        "precondition: consecutive slots: {v:?}"
+    );
+    let bumped: Vec<(usize, i64)> = v
         .iter()
-        .map(|r| r.1 - (1_000 + r.0 as i64 * 200_000))
-        .filter(|d| *d != 0)
+        .enumerate()
+        .map(|(i, r)| (i, r.1 - (1_000 + r.0 as i64 * 200_000)))
+        .filter(|(_, d)| *d != 0)
         .collect();
-    assert_eq!(bumped, vec![200_000], "exactly one tc is a period ahead");
+    assert_eq!(
+        bumped,
+        vec![(10, 200_000)],
+        "exactly the fault slot's tc is a period ahead"
+    );
+}
+
+/// Injection 4 with nothing to splice says so on stderr instead of airing a silent clean frame
+/// (t_c2d058d4). The line is written straight to stderr, so the run happens in a child copy of
+/// this test binary and the parent reads the child's stderr.
+#[test]
+fn key_prev_with_no_distinct_older_paint_says_fault_not_applied() {
+    if std::env::var_os("NOPLAYOUT_TEST_NOT_APPLIED_CHILD").is_some() {
+        // Sent slots 0 and 1 both air paint 1 (time stands still until the clock is armed):
+        // at slot 1 the delay line holds no older paint that differs.
+        let (v, _) = run_lockstep(
+            Some(Fault {
+                kind: Kind::KeyPrev,
+                at: 1,
+            }),
+            6,
+            &[],
+        );
+        assert_eq!(
+            v[0].4, v[1].4,
+            "precondition: slots 0 and 1 air one paint: {v:?}"
+        );
+        assert!(v.iter().all(|r| r.4 == r.5), "nothing was spliced: {v:?}");
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::key_prev_with_no_distinct_older_paint_says_fault_not_applied",
+            "--nocapture",
+            "--test-threads",
+            "1",
+        ])
+        .env("NOPLAYOUT_TEST_NOT_APPLIED_CHILD", "1")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "child failed:\n{stdout}\n{err}");
+    assert!(
+        stdout.contains("running 1 test"),
+        "the child ran the case:\n{stdout}"
+    );
+    let lines: Vec<&str> = err
+        .lines()
+        .filter(|l| l.contains("fault not applied"))
+        .collect();
+    assert_eq!(lines.len(), 1, "one loud line:\n{err}");
+    assert!(
+        lines[0].contains("KeyPrev fault not applied at slot"),
+        "{}",
+        lines[0]
+    );
+}
+
+/// Injection 4 on a held slot (t_c2d058d4 root cause 2): the slot before the fault held its
+/// paint, so the delay line carries that paint twice. KEY must come from the newest *distinct*
+/// older paint; a splice of the held paint with itself would air a clean frame.
+#[test]
+fn key_prev_after_a_held_slot_takes_the_previous_distinct_paint() {
+    // Paint 10 is never published: sent slot 9 holds paint 9, and slot 10 airs paint 9 again.
+    let (v, _) = run_lockstep(
+        Some(Fault {
+            kind: Kind::KeyPrev,
+            at: 10,
+        }),
+        20,
+        &[10],
+    );
+    assert_eq!(v.len(), 20);
+    assert!(v[9].3, "precondition: slot 9 is a hold: {v:?}");
+    assert_eq!(
+        v[10].4, v[9].4,
+        "precondition: slots 9 and 10 air the same paint: {v:?}"
+    );
+    assert_ne!(
+        v[9].4, v[8].4,
+        "precondition: slot 8's paint differs: {v:?}"
+    );
+    let mixed: Vec<usize> = (0..v.len()).filter(|&i| v[i].4 != v[i].5).collect();
+    assert_eq!(mixed, vec![10], "the injection landed: {v:?}");
+    assert_eq!(v[10].5, v[8].4, "KEY is the newest distinct older paint");
 }
 
 #[test]
