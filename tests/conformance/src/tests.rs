@@ -193,3 +193,27 @@ fn poison_action_accepts_both_valid_sequences_only() {
     assert!(poison_sequence(&json!({"records": [k3b(1), k3b(4)]})).is_err());
     assert!(poison_sequence(&json!({"records": []})).is_err());
 }
+
+#[test]
+fn s7a_rows_take_their_own_run_window_and_others_keep_theirs() {
+    // ADR 0180: S7a rows print in one burst, so their sequential window is replaced by the
+    // case's own; a name that is not in the report changes nothing.
+    let mut report = vec![
+        json!({"name": "recovery/poison-action", "failures": [], "windowUtcMs": [100, 200]}),
+        json!({"name": "recovery/kill-mid-intro-k1", "failures": ["x"], "windowUtcMs": [200, 900]}),
+        json!({"name": "recovery/k3a-mid-intro", "failures": [], "windowUtcMs": [900, 901]}),
+    ];
+    crate::with_own_windows(
+        &mut report,
+        &[
+            ("recovery/kill-mid-intro-k1", json!([210, 500])),
+            ("recovery/k3a-mid-intro", json!([500, 890])),
+            ("recovery/not-run", json!([1, 2])),
+        ],
+    );
+    assert_eq!(report[0]["windowUtcMs"], json!([100, 200]));
+    assert_eq!(report[1]["windowUtcMs"], json!([210, 500]));
+    assert_eq!(report[1]["failures"], json!(["x"]));
+    assert_eq!(report[2]["windowUtcMs"], json!([500, 890]));
+    assert_eq!(report.len(), 3);
+}
