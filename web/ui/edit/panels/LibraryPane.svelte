@@ -52,7 +52,7 @@
 {#if revealError}<Modal title={W.nativeRevealTitle} testId="u2-native-reveal-error" onClose={()=>revealError=''}><p role="alert"><ErrorGlyph />{revealError}</p><div class="row"><button class="primary" data-dialog-cancel onclick={()=>revealError=''}>{W.close}</button></div></Modal>{/if}
 <section class="library" aria-label={W.library} data-testid="u2-library">
   <header><h2>{W.library}</h2><ImportExportDialogs libraryHeader {service} {selection} {onSelectionChange} issues={[]} onLibraryChange={next=>visible=next} /><button data-testid="u2-library-new" disabled={busy} onclick={()=>open('new')}>{W.newShort}</button></header>
-  {#if !native?.available}<p class="usage native-hint" title={W.nativeNeeded}>{W.nativeNeeded}</p>{/if}
+
   <ul class="graphics">{#each visible as row(row.id)}<li class:selected={selection.libraryGraphicId===row.id}>
     <button class="graphic" data-testid={`u2-library-select-${row.id}`} onclick={()=>choose(row)}>
       {#if safeThumbnail(row.thumbnailUrl)}<img src={safeThumbnail(row.thumbnailUrl)} alt="" loading="lazy" />{/if}
@@ -62,7 +62,8 @@
       <button data-testid={`u2-library-duplicate-${row.id}`} disabled={busy} onclick={()=>open('duplicate',row)}>{W.duplicate}</button>
       <button data-testid={`u2-library-rename-${row.id}`} disabled={busy} onclick={()=>open('rename',row)}>{W.rename}</button>
       <button data-testid={`u2-library-delete-${row.id}`} disabled={busy} onclick={()=>open('delete',row)}>{W.delete}</button>
-      <button data-testid={`u2-library-reveal-${row.id}`} disabled={busy||!native?.available} onclick={()=>reveal(row)}>{W.reveal}</button>
+      <button data-testid={`u2-library-reveal-${row.id}`} title={!native?.available?W.nativeNeeded:undefined} aria-describedby={!native?.available?`u2-library-reveal-caption-${row.id}`:undefined} disabled={busy||!native?.available} onclick={()=>reveal(row)}>{W.reveal}</button>
+      {#if !native?.available}<p class="reveal-caption" id={`u2-library-reveal-caption-${row.id}`} data-testid={`u2-library-reveal-caption-${row.id}`}>{W.revealDesktopOnly}</p>{/if}
     </details>
     {#if row.usedInRundownItems>0}<p class="usage">{W.usage(row.usedInRundownItems)}</p>{/if}
     {#if row.warnings.length}<ul class="warnings">{#each row.warnings as issue,i(i)}<li>▲ {issue.reason}</li>{/each}</ul>{/if}
@@ -83,13 +84,13 @@
 {/if}
 <style>
   .library { min-width:0;min-height:100%;padding:var(--space-3);background:var(--surface-1); }
-  header {display:flex;align-items:center;gap:4px;min-width:0;} header h2 {margin:0 auto 0 0;} header button {padding:0 6px;font-size:var(--size-small);white-space:nowrap;} header :global(.transfer-buttons) {margin:0;flex-wrap:nowrap;} header :global(.import-control > button) {padding:0 6px;font-size:var(--size-small);white-space:nowrap;} .graphics {min-height:204px;} .native-hint {color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  header {display:flex;align-items:center;gap:4px;min-width:0;} header h2 {margin:0 auto 0 0;} header button {padding:0 6px;font-size:var(--size-small);white-space:nowrap;} header :global(.transfer-buttons) {margin:0;flex-wrap:nowrap;} header :global(.import-control > button) {padding:0 6px;font-size:var(--size-small);white-space:nowrap;} .graphics {min-height:204px;} .reveal-caption {color:var(--text-3);font-size:var(--size-small);margin:4px 8px;}
   h2 { font-size:var(--size-label);color:var(--text-3);text-transform:uppercase;letter-spacing:var(--tracking-label);margin:0 0 var(--space-3); }
   ul { list-style:none;padding:0;margin:var(--space-2) 0; } li { position:relative;border-bottom:1px solid var(--border); }
   .graphic { display:flex;width:100%;height:auto;padding:var(--space-2);gap:var(--space-2);align-items:center;text-align:left;border:none;background:transparent;overflow-wrap:anywhere; }
   img { width:48px;height:27px;object-fit:contain;background:var(--checker-a); } .badge { display:block;color:var(--text-2);font-size:var(--size-small); }
   .selected { outline:2px solid var(--focus);outline-offset:-2px; } .menu button { display:block;width:100%; }
-  summary { cursor:pointer; } .menu {position:absolute;top:4px;right:4px;margin:0;} .menu summary {padding:0 4px;min-height:28px;} .menu[open] {z-index:5;width:200px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--radius-control);padding:4px;} .graphic > span {min-width:0;padding-right:24px;} .usage { font-size:var(--size-small);color:var(--text-2);margin:var(--space-1) 0; } .usage.native-hint {color:var(--text-3);}
+  summary { cursor:pointer; } .menu {position:absolute;top:4px;right:4px;margin:0;} .menu summary {padding:0 4px;min-height:28px;} .menu[open] {z-index:5;width:200px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--radius-control);padding:4px;} .graphic > span {min-width:0;padding-right:24px;} .usage { font-size:var(--size-small);color:var(--text-2);margin:var(--space-1) 0; }
   .warnings { color:var(--warn);font-size:var(--size-small); } .row { display:flex;gap:var(--space-2);margin-top:var(--space-4);justify-content:flex-end; }
   .row button { height:var(--control-height-dialog); } label { display:flex;flex-direction:column;gap:var(--space-2); }
   .fonts {border-top:1px solid var(--border);margin-top:var(--space-4);padding-top:var(--space-3);font-size:var(--size-small);color:var(--text-2);}

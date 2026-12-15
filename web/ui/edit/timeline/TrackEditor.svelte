@@ -13,6 +13,7 @@
   } = $props();
   let elementId = $state(''), property = $state<Property>('x'), selected = $state(0), keyIndex = $state(0), error = $state('');
   let time = $state('0'), value = $state<unknown>(0), easing = $state<Easing['kind']>('linear'), curve = $state(['0.25', '0.1', '0.25', '1']);
+  let trackPickerOpen=$state(false);
   const element = $derived(design.elements.find(e => e.id === elementId) ?? design.elements[0]);
   const properties = $derived(element ? Object.keys(propertyKinds(element)) as Property[] : []);
   const chosenProperty = $derived(properties.includes(property) ? property : properties[0]);
@@ -69,6 +70,10 @@
   {/each}
   </div>
   <div class="track-tools">
+  {#if ruler}<div class="track-add-controls" class:expanded={trackPickerOpen}>
+    <button class="track-toggle" data-testid={`${prefix}-track-toggle`} aria-expanded={trackPickerOpen} aria-controls={`${prefix}-track-form`} onclick={()=>trackPickerOpen=!trackPickerOpen}>{W.addTrack}</button>
+    {@render trackForm()}
+  </div>{/if}
   {#if track && trackElement}
     <div class="row">
       <button data-testid={`${prefix}-key-add`} onclick={() => applyKey(true)}>{W.addKey}</button>
@@ -86,17 +91,22 @@
       {#if easing === 'cubic-bezier'}<fieldset><legend>{W.curve}</legend>{#each curve as coordinate, i (i)}<label>{W.curveCoordinates[i]}<input data-testid={`${prefix}-key-curve-${i}`} value={coordinate} oninput={e => curve[i] = e.currentTarget.value} /></label>{/each}</fieldset>{/if}
     </details>
   {/if}
-  <div class="row">
+  {#if !ruler}{@render trackForm()}{/if}
+  {#if error}<p role="alert">{error}</p>{/if}
+  </div>
+</div>
+{#snippet trackForm()}
+  <div class="row track-form" id={`${prefix}-track-form`} data-testid={`${prefix}-track-form`}>
     <label>{W.element}<select data-testid={`${prefix}-track-element`} value={element?.id} onchange={e => elementId = e.currentTarget.value}>{#each design.elements as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></label>
     <label>{W.property}<select data-testid={`${prefix}-track-property`} value={chosenProperty} onchange={e => property = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{propertyLabel(p)}</option>{/each}</select></label>
     <button data-testid={`${prefix}-track-add`} disabled={!element} onclick={addTrack}>{W.addTrack}</button>
   </div>
-  {#if error}<p role="alert">{error}</p>{/if}
-  </div>
-</div>
+{/snippet}
 <style>
   .tracks { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
   .track-lanes,.track-tools {min-width:0;display:flex;flex-direction:column;gap:4px;flex-shrink:0;} .lane.ruler {height:28px;} .track-row > span {color:var(--text-2);font-size:var(--size-small);} @media(min-width:1800px){.tracks.withRuler {display:grid;grid-template-columns:minmax(0,1fr) 520px;gap:16px;}}
+  .track-add-controls {display:grid;grid-template-columns:200px minmax(0,1fr);gap:var(--space-2);align-items:end;} .track-toggle {grid-column:1;grid-row:1;} .track-add-controls .track-form {display:none;grid-column:2;grid-row:1;} .track-add-controls.expanded .track-form {display:flex;}
+  @media(min-width:1800px){.tracks.withRuler .track-add-controls {display:block;} .tracks.withRuler .track-add-controls .track-form {display:flex;} .tracks.withRuler .track-toggle {display:none;}}
   .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
   label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-2); font-size: var(--size-small); }
   input, select { max-width: 180px; min-width: 0; }

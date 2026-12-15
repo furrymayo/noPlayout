@@ -136,7 +136,7 @@
 {/snippet}
 <style>
   .panel { min-width: 0; min-height:100%; padding:var(--space-3); background: var(--surface-1); }
-  h2 { margin: 0 0 var(--space-3); font-size: var(--size-label); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--text-3); }
+  h2 { position:sticky;top:0;background:var(--surface-1);z-index:2;margin: 0 0 var(--space-3); font-size: var(--size-label); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--text-3); }
   .fields { list-style: none; margin: 0 0 var(--space-2); padding: 0; max-height:160px;overflow:auto; }
   .fields button { width: 100%; display: flex; justify-content: space-between; height: auto; min-height: var(--control-height); text-align: left; }
   .fields span { color: var(--text-2); }
