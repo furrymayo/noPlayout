@@ -32,13 +32,14 @@ and changed values of each F5 field kind. Every reference records the exact data
 actually applied. These are clean lossless editor references, not a physical
 receiver verdict. The candidate copies only curated exports/references/receipts.
 
-Receiver preparation is blocked: m5-judge requires the M5T1 timeline pixels, but
-paint_patch currently has no canonical-runtime call site; ordinary send-ref sends
-the timing-oracle pattern rather than these authored frames. K cannot patch the
-production runtime under r6. Do not post-paint references/received pixels to fake
-that identity, and do not ask Caleb to collect four raw files manually as if the
-receiver path were ready. R's canonical sample hook must precede K's fixture sender/
-receiver adapter. The overall ready guard deliberately remains false; only the
+Receiver preparation is STOP: R's test-hook program identity seam is present, but
+R r10 stopped before the private-editor painter and own-action API receipt existed.
+The judge still requires an editor patch. Its planned expected_editor_action
+argument and the dual-plane ordinary-refusal invocation are not implemented.
+R's k-interface.md/report-e6488dd.txt require a decision on CR1 Seek/Resume action
+identity before an adapter can be built. No post-capture stamping or guessed
+receipt field may replace it. The ordinary timing-pattern send-ref is not F1–F7.
+The overall ready guard deliberately remains false; only the
 previously approved NATIVE candidate launcher may run before this is resolved.
 
 The smoke helper starts only its uniquely named m5k- container, publishes only
@@ -124,6 +125,11 @@ the aggregate m5-identity-registry/1 against R's checked-in schema and rejects m
 duplicate or out-of-range values. A registry is not receiver qualification.
 
 M2 double-click order, AFTER franky supplies and authorizes a qualified isolated kit:
+RECOVERY now supplies the packaged receipt-bound registry, after checking its kit
+inventory hash, writer receipt, schema hash and source head. A missing, altered,
+stale or symlinked input refuses launch; there is no ordinary-engine fallback.
+Startup controls are software evidence only, not full recovery or M2 acceptance.
+
 1. RUN-M5-NATIVE.command: set up the two packaged test graphics; Cancel, Folder, ZIP, repeat and Reveal are checked. Allow up to1230s of app time plus manual confirmations.
 2. RUN-M5-AUTHOR.command: author the seven fixtures, linked clock and behaviours; complete each native picker. Nine cases each have a330s app bound and30s read-back bound; M2 elapsed time is not yet measured.
 3. RUN-M5-NDI.command: STOP in this candidate. The receiver adapter must pass Studio first; neither a working M2 duration nor turnkey capture is established. Do not supply raw files manually.

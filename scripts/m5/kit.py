@@ -14,7 +14,9 @@ from typing import Any
 ROOT=Path(__file__).resolve().parents[2]
 RECEIVER_STOP=('editor identity plane unavailable: crates/noplayout-oracle/src/m5.rs:195 requires decode_patch(editor), '
                'but crates/noplayout-core/src/m5_identity/runtime.rs:76 injects program-only and '
-               'web/designed/runtime.ts:43-49 has no private-editor identity painter; no post-capture stamping permitted')
+               'web/designed/runtime.ts:43-49 has no private-editor identity painter; no post-capture stamping permitted; '
+               'R r10 k-interface.md and report-e6488dd.txt STOP: CR1 Seek/Resume action identity domain unresolved, '
+               'no editor receipt field, expected_editor_action judge argument or dual-plane ordinary invocation delivered')
 INSTALL=Path('/Users')/'Shared'/'noplayout-kit-m5'
 LAUNCHERS=['RUN-M5-'+name+'.command' for name in ('AUTHOR','NDI','RECOVERY','COLOAD','THIRDPARTY','NATIVE')]
 BUILD_PRODUCTS=['target/release/'+name for name in ('noplayout-app','noplayout-engine','noplayout-output','noplayout-oracle','m5-judge')]+[

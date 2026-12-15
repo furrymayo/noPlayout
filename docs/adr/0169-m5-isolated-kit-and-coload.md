@@ -220,6 +220,23 @@ no source plane is duplicated as an independent reference, and no judge assertio
 or product source is changed here. R must supply or identify the approved private
 editor identity path before Studio NDI/software rows can qualify. ready remains false.
 
+### Proposed r10 amendment: recovery registry provenance and R interface STOP
+
+The recovery launcher supplies the exact packaged identity-registry.json under
+work/prepared, never a default or a new registry inferred at launch. It requires
+inventory hashes for the registry, its writer receipt and R's schema, the receipt's
+registry/schema hashes, matching receipt head and kit VERSION, and schema validation.
+Missing, altered, stale or symlinked inputs refuse launch with a named registry
+failure; the ordinary engine is never a fallback. This changes harness environment
+wiring only, not the recovery tests, product startup or identity semantics.
+
+R r10's k-interface.md and report-e6488dd.txt are a STOP, not an implemented API.
+Private Host Action.seq exists for load/dispose, but CR1 Seek/Resume commands are a
+separate path. No ruling yet chooses their action identity. No new editor action
+receipt, expected_editor_action judge argument or ordinary dual-plane negative
+invocation was delivered. The adapter and positive/negative/ordinary receiver
+controls remain STOP; no command counter, receipt field or pixel plane is invented.
+
 ## Verification and limits
 
 Synthetic tests cover clean/failing gates, missing phases, counter reset/head change,
