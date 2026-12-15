@@ -15,8 +15,10 @@ export type TimelineProps = TimelinePaneProps & GuardProps & { scrubPoint?: Canv
 export type CodedProps = CodedPaneProps & GuardProps & { linkedUses?: LinkedUse[] };
 export interface NativeEditorService {
   available: boolean;
+  folderExportAvailable: boolean;
   reveal(intent: RevealIntent, signal: AbortSignal): Promise<EditorResult<void>>;
-  materialize(intent: FolderExportIntent, signal: AbortSignal): Promise<EditorResult<void>>;
+  // D12b shell options extend the LOCAL adapter only; frozen A0 intent is unchanged.
+  materialize(intent: FolderExportIntent & { fileName: string; zip: boolean; byteLength: number }, signal: AbortSignal, onPhase?: (phase: 'choosing'|'writing') => void): Promise<EditorResult<void>>;
 }
 export interface ExportContext { dirty: boolean; revision: number }
 export type TransferProps = ImportExportDialogsProps & {

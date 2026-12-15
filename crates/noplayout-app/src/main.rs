@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(feature = "m5-acceptance")]
 mod acceptance;
+mod editor_export;
 mod engine;
 mod shell;
 #[cfg(test)]
@@ -101,6 +102,8 @@ fn main() {
         shell::lan_addresses,
         shell::open_external,
         shell::reveal_path,
+        editor_export::export_to_folder,
+        editor_export::reveal::reveal_editor_resource,
         shell::copy_text,
         shell::open_window,
         shell::ui_trace_enabled,
@@ -123,8 +126,13 @@ fn main() {
         .expect("the noPlayout window could not be created");
     let mut startup = None;
     app.run(move |_handle, event| match event {
-        RunEvent::Ready => startup = BackgroundStartup::start(engine.clone()),
+        RunEvent::Ready => {
+            editor_export::runtime::app_running(true);
+            startup = BackgroundStartup::start(engine.clone());
+        }
+        RunEvent::ExitRequested { .. } => editor_export::runtime::app_running(false),
         RunEvent::Exit => {
+            editor_export::runtime::app_running(false);
             // Cancel/join first, so a startup racing Exit cannot publish an orphan child.
             drop(startup.take());
             if let Ok(mut engine) = engine.lock() {

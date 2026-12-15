@@ -7,12 +7,14 @@
   import { copyText } from '../../lib/app';
   import { freshId } from '../fields/model';
   import { Operation } from '../library/operation';
+  import { createNativeEditorService, nativeErrorMessage } from '../transfer/native';
   import { exportAllowed, fontFallbackAllowed, importReport, MAX_TRANSFER_BYTES, portableFiles, safeFilename } from '../transfer/model';
   import Modal from '../transfer/Modal.svelte';
   import FilePicker from '../FilePicker.svelte';
-  let { service, selection, exportState, issues, onLibraryChange, exportContext, native, onSaveFirst }: TransferProps = $props();
+  let { service, selection, exportState, issues, onLibraryChange, exportContext, native = createNativeEditorService(), onSaveFirst }: TransferProps = $props();
   let view = $state<'errors'|'export'|'save'|undefined>(), localIssues = $state<Issue[]>([]), job = $state<ExportState>();
   let busy=$state(false), error=$state(''), fileName=$state('graphic'), zip=$state(true), fallback=$state(false);
+  let nativePhase=$state<'choosing'|'writing'>();
   const operation=new Operation(); let downloadUrl:string|undefined;
   const identity=()=>[selection.documentId,selection.libraryGraphicId,exportContext?.revision,exportContext?.dirty].join('|');
   const eligible=$derived(exportContext?.dirty===false && Number.isInteger(exportContext.revision) && exportContext.revision>=1);
@@ -24,7 +26,7 @@
   $effect(()=>{if(issues.length){localIssues=issues;view='errors';}});
   $effect(()=>{if(exportState){job=exportState;view='export';}});
   onDestroy(()=>{operation.cancel();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
-  function close(){operation.cancel();busy=false;view=undefined;error='';if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=undefined;}}
+  function close(){if(nativePhase)return;operation.cancel();busy=false;view=undefined;error='';if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=undefined;}}
   function openExport(){error='';view=eligible?'export':'save';}
   async function importFiles(files:File[],folder:boolean){
     if(busy||files.length===0)return;busy=true;error='';const requested=identity();
@@ -69,20 +71,30 @@
   async function download(){
     if(!ready||busy||!job?.artifact||!eligible)return;busy=true;error='';const requested=identity(),artifact=job.artifact;
     try{
-      if(!zip){if(!native?.available)throw new Error();const result=await operation.run(signal=>native!.materialize({artifactId:artifact.artifactId},signal));if(!result.ok)throw new Error();return;}
+      if(native?.folderExportAvailable){
+        const intent={artifactId:artifact.artifactId,fileName,zip,byteLength:artifact.byteLength},expected=zip?`${fileName}.zip`:fileName;
+        // The open AppKit sheet has no deadline. The service starts its bounded
+        // watchdog only on Rust's write-phase notification; do not wrap it in
+        // Operation's generic 30s timer or pretend that closing UI cancels IPC.
+        const result=await native.materialize(intent,new AbortController().signal,phase=>{nativePhase=phase;});
+        if(identity()!==requested||view!=='export')return;
+        if(!result.ok&&!result.error.cancelled)error=result.error.nativeTarget===expected?W.nativeExists(expected):nativeErrorMessage(result.error.nativeCode);
+        return;
+      }
+      if(!zip)throw new Error();
       const result=await operation.run(signal=>service.artifactDownload({params:{artifactId:artifact.artifactId},signal}));
       if(identity()!==requested||view!=='export')return;
       if(!result.ok||result.value.size!==artifact.byteLength||result.value.type!=='application/zip')throw new Error();
       downloadUrl=URL.createObjectURL(result.value);const anchor=document.createElement('a');anchor.href=downloadUrl;anchor.download=`${safeFilename(fileName).replace(/\.zip$/i,'')}.zip`;document.body.append(anchor);anchor.click();anchor.remove();
       const retiring=downloadUrl;downloadUrl=undefined;setTimeout(()=>URL.revokeObjectURL(retiring),0);
-    }catch{if(identity()===requested&&view)error=W.downloadFailed;}finally{if(identity()===requested)busy=false;}
+    }catch{if(identity()===requested&&view)error=W.downloadFailed;}finally{nativePhase=undefined;if(identity()===requested)busy=false;}
   }
 </script>
 <div class="transfer-buttons" data-testid="u2-transfer-controls">
   <FilePicker testId="u2-import-zip" label={W.importZip} accept=".zip,application/zip" disabled={busy} onFiles={files=>{void importFiles(files,false);}} />
   <FilePicker testId="u2-import-folder" label={W.importFolder} multiple directory disabled={busy} onFiles={files=>{void importFiles(files,true);}} />
   <button data-testid="u2-export-open" disabled={!selection.documentId&&!selection.libraryGraphicId} onclick={openExport}>{W.exportButton}</button>
-  {#if busy}<span role="status">{W.working}</span>{/if}
+  {#if busy}<span role="status">{nativePhase==='choosing'?W.nativeChoosing:nativePhase==='writing'?W.nativeExporting:W.working}</span>{/if}
   {#if error&&!view}<p role="alert">{error}</p>{/if}
 </div>
 {#if view==='errors'}
@@ -98,17 +110,17 @@
 {:else if view==='export'}
   <Modal title={W.exportTitle} testId="u2-export-dialog" onClose={close}>
     <label>{W.fileName}<input data-testid="u2-export-name" bind:value={fileName} maxlength="120" /></label>
-    <div class="row"><button data-testid="u2-export-folder" disabled={!native?.available} onclick={()=>zip=false}>{W.folder}</button><label class="row"><input data-testid="u2-export-zip" type="checkbox" checked={zip} onchange={e=>{if(e.currentTarget.checked||native?.available)zip=e.currentTarget.checked;}} />{W.zip}</label></div>
-    {#if !native?.available}<p class="technical">{W.nativeNeeded}</p>{/if}
+    <div class="row"><button data-testid="u2-export-folder" disabled={!native?.folderExportAvailable||busy} onclick={()=>zip=false}>{W.folder}</button><label class="row"><input data-testid="u2-export-zip" type="checkbox" checked={zip} disabled={busy} onchange={e=>{if(e.currentTarget.checked||native?.folderExportAvailable)zip=e.currentTarget.checked;}} />{W.zip}</label></div>
+    {#if !native?.folderExportAvailable}<p class="technical">{W.nativeNeeded}</p>{/if}
     {#if !eligible}<p role="status">{W.saveFirst}</p>{/if}
     {#if job}<ul class="checks" data-testid="u2-export-checklist">{#each Object.entries(W.checklist) as [key,label](key)}{@const status=job.checklist[key as keyof typeof job.checklist]}<li data-testid={`u2-check-${key}`} class:warning={status==='warning'} class:failure={status==='fail'}>{status==='pass'?'✓':status==='warning'?'⚠':status==='fail'?'!':'◌'} {label} · {status==='pass'?W.passed:status==='warning'?W.warning:status==='fail'?W.failedCheck:W.pending}</li>{/each}</ul>
       {#each job.issues as issue,i(i)}<p class="warning">{issue.reason}</p>{/each}
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
-    <div class="buttons"><button data-dialog-cancel data-testid="u2-export-cancel" onclick={close}>{W.cancel}</button>
+    <div class="buttons"><button data-dialog-cancel data-testid="u2-export-cancel" disabled={!!nativePhase} onclick={close}>{W.cancel}</button>
       {#if job&&fontFallbackAllowed(job.checklist)&&!fallback}<button data-testid="u2-export-anyway" disabled={busy||!eligible||!currentJob} onclick={()=>prepare(true)}>{W.exportAnyway}</button>{/if}
       <button data-testid="u2-export-prepare" disabled={busy||!eligible} onclick={()=>prepare()}>{busy?W.working:W.export}</button>
-      <button data-testid="u2-export-download" disabled={!ready||!eligible||busy||(!zip&&!native?.available)} onclick={download}>{zip?W.zip:W.folder}</button>
+      <button data-testid="u2-export-download" disabled={!ready||!eligible||busy||(!zip&&!native?.folderExportAvailable)} onclick={download}>{zip?W.zip:W.folder}</button>
     </div>
   </Modal>
 {/if}
