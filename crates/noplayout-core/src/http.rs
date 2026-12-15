@@ -657,13 +657,17 @@ async fn media_file(
     let data = state.data.clone().ok_or(StatusCode::NOT_FOUND)?;
     let path = crate::media::store::MediaStore::new(Arc::new(crate::settings::fs::RealFs), &data)
         .path(&sha, media_type);
-    let bytes = tokio::fs::read(&path)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    // A damaged content-addressed file is not the copy this route names.
-    if crate::media::sha256_hex(&bytes) != sha {
-        return Err(StatusCode::NOT_FOUND);
-    }
+    // Read and hash together off the async workers, including for HEAD requests.
+    let bytes = tokio::task::spawn_blocking(move || {
+        let bytes = std::fs::read(path).map_err(|_| StatusCode::NOT_FOUND)?;
+        // A damaged content-addressed file is not the copy this route names.
+        if crate::media::sha256_hex(&bytes) != sha {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        Ok(bytes)
+    })
+    .await
+    .map_err(|_| StatusCode::NOT_FOUND)??;
     let mut response = (
         [
             ("content-type", media_type.mime()),
