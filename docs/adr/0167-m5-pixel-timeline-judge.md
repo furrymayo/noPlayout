@@ -100,6 +100,38 @@ out-of-domain diagnostic, not a product defect or acceptance pass/fail sample.
 OCR remains diagnostic-only and is never judge input. Rollback: retain the raw
 evidence and withhold qualification; never change a clock to match a cut picture.
 
+## R16 amendment: history-free initial clock state
+
+Franky's r16 ruling (2026-12-15) accepts the r13 natural-only amendment above
+as written and adds this structural condition. An identity positive requires
+evaluated state to be a function of document revision, applied action, segment
+time and data only. Any exported internal clock with base `running: true`
+carries the original load-to-entry interval, outside that key. Such a document
+is outside the identity-positive domain, even for natural entry. This is not a
+product-clock defect or permission to change clock/evaluator behaviour.
+
+Before native preflight or receiver pixel judging, validate the actual ZIP
+against its authoring receipt (archive hash, manifest, document hash/identity,
+revision and registry entry). Inspect that exported document, not a detached
+draft or its pixels. Refuse a base-running internal clock with the named reason
+`identity positive refused: base-running internal clock`. Missing/unbound source
+evidence never qualifies a positive. The retained r15 F4 export is a mechanical
+RED-to-GREEN refusal control against the earlier and new paths respectively.
+
+All identity fixture internal clocks have base `running: false` and one boolean
+`running: true` key at `timeMs: 0` in the IN segment, with unchanged initialMs,
+direction and display. Author and validate through the real Edit API; refusal
+of the boolean track is a STOP, never a reason to bypass that API. Linked/data
+clocks are not running internal clocks. The load-armed path remains covered by
+R's ADR0144 unit/property tests and load-frontier edge rows, not these identity
+positives. Whether on-air clock arming should change is a separate Caleb decision.
+
+Natural-02 is closed as retained diagnostic evidence: its original failed F4
+ten-second pair/hash stays intact, and its preselected 65-second frame remains
+unjudged. Natural-03 uses fresh exports of all eight fixtures and freezes order
+and targets before capture. This amendment changes no judge, readClock,
+enterSegment, canonicalState, first-eligible selection, tolerance or deadline.
+
 ## Alternatives considered
 
 NDI metadata, nearest-looking frame selection, a configurable bad-pixel allowance or calling

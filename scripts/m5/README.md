@@ -53,6 +53,15 @@ the real sender receipt declaring natural entry; explicitCut/missing is refused.
 One sample per target, retained failure and STOP, no re-sample. No tolerance,
 identity, document, reference frame, clock or captured pixel is changed.
 Four-plane positives/negative/ordinary qualification still require real execution.
+R16 also checks the actual receipt-bound exported document before preflight and
+receiver judging: a base-running internal clock is refused by name, because its
+load-to-entry history is not in the identity key. Identity fixtures instead arm
+paused internal clocks with a boolean running=true IN key at time zero, through
+the real Edit API. Initial values/direction/display and product clock behaviour
+stay unchanged. Natural-02 is a retained diagnostic, including its failed ten-
+second pair and unjudged 65-second frame. Natural-03 uses all fresh exports and
+predeclared order/targets. Load-armed clock coverage remains R's unit/property and
+load-frontier edge tests, not identity positives (ADR0167 r16 amendment).
 The historical first natural F4 attempt received a real 504 method timeout after
 5000 ms: Designed play completed after its 65000 ms segment, while the host bounds
 each method at 5000 ms. See runtime.ts:70-78,124-125 (Designed) and
