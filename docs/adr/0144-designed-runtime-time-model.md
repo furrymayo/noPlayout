@@ -136,3 +136,55 @@ process; any stronger cross-reboot clock guarantee needs a separate Caleb decisi
 Per-export source generation, CSS timers, free-running WAAPI as durable state and public editor
 custom actions all introduce a second behaviour or recovery hole. Replaying every call as a
 terminal cut loses a mid-animation state. These are rejected in favor of timestamp evaluation.
+
+## Amendment r12 (2026-12-15)
+
+Decision owner: franky. This amends §3 completion readiness, not the segment time model.
+OGraf v1 `playAction` says the resolve point “SHOULD indicate that the graphic is ready to
+execute another action” and: “If the graphic has a long or infinite animation ... the
+Promise SHOULD NOT wait for that long animation to finish, but instead resolve instantly
+(or after an in-animation).”
+
+ADR0062 bounds page graphic methods at 5000 ms; the engine deadline remains 7 s. Neither
+bound nor ADR0062 changes. Designed segment durations have no schema maximum, so waiting
+for an entire 65000 ms segment incorrectly produces a 504, prevents committed host step
+state and defers checkpoints despite the animation already running.
+
+The single named runtime constant `DESIGNED_COMPLETION_MAX_MS = 4000` reserves 1 s below
+the page bound. R13 frontier review corrects the per-caller rule: OGraf's long-animation
+readiness note is about play, whereas the host uses the stop result to remove the graphic.
+
+- `playAction` and custom `jumpToSegment` use the entered segment's full duration:
+  `durationMs <= 4000` waits its remaining original-timestamp duration (4000 itself waits);
+  `durationMs > 4000` resolves at entry after synchronous state commit and `draw()`, with
+  the same per-call payload/currentStep. This does not cut the visual timeline.
+- `stopAction` waits until `min(durationMs, 4000)` from the stop's own original `ts`:
+  remaining wait is `max(0, min(durationMs, 4000) - elapsedMs(serverNow, ts))`. An OUT of
+  2000 ms still waits 2000 ms; 4000 and 4001 ms both wait 4000 ms. A 65000 ms OUT issued
+  with its timestamp 1500 ms in the past waits only 2500 ms more, not another 4000 ms.
+  This stop-only completion cap does not set explicitCut or shorten evaluator time.
+- Explicit cut/skipAnimation completion remains immediate for every caller.
+
+Reason: PLAN §2.7 / the playout actor disposes after the stop result, with an unchanged
+5 s `OUT_DISPOSE_FALLBACK`. Resolving a long stop at entry would dispose immediately and
+hide the OUT animation. OUT segments longer than 4000 ms are truncated at 4000 ms on air;
+previously they played approximately 5 s with a 504 and fallback disposal. Neither the
+actor nor its fallback changes. An editor warning for long OUT segments is a possible
+later UI item; no UI work is part of this amendment.
+
+Generation-bound completion, overlapping-call payloads and resolution of every earlier
+promise remain unchanged. Visual tracks, clocks and evaluator time continue from their
+original timestamps (ADR0113 and §5); a completion Promise is not the time authority.
+No schema maximum, UI warning or private editor controller change is introduced.
+Consequence for ADR0079: long play/jump segments are no longer Not-ready for their full
+animation length; their methods are ready at entry while the visual animation continues.
+Stops retain the capped readiness/removal interval above. Short play/jump segments retain
+their existing readiness interval. ADR0149 checkpoint admission
+still waits for genuinely unsettled calls; this amendment removes the unintended long
+Designed method wait rather than weakening checkpoint admission.
+
+Verification includes fake-clock 4000/4001/65000 boundaries, all three finish callers,
+overlap and original-timestamp remaining time; the real HostRuntime invoke path must
+commit a natural long take and allow a checkpoint without a 504. Real CEF additionally
+qualifies a natural long take within 1 s, preserves a 2 s play's natural wait and requires
+a natural long OUT stop to return 200 at approximately 4 s, not at entry or with a 504.

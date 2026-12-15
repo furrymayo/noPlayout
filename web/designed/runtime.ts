@@ -6,6 +6,9 @@ import { advance, canonicalState, elapsedMs, enterSegment, evaluate, initialStat
 import { EDITOR_HOOK, type EditorMount, type EditorMountHook } from './editor-hook';
 import { DesignedSurface } from './surface';
 
+// Promise readiness only; segment evaluation/animation remains timestamp-driven (ADR0144 r12).
+const DESIGNED_COMPLETION_MAX_MS = 4000;
+
 /** Operation-specific refusal: a fixed safe reason for the host's Result/log, never data, paths or a stack. */
 function refuse(operation: string, cause: unknown): { statusCode: 422; statusMessage: string } {
   const reason = cause instanceof Error ? cause.message : 'unexpected failure';
@@ -67,10 +70,11 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
     render();
     if (raf === undefined && moving() && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(() => { raf = undefined; draw(); });
   };
-  /** Generation-bound completion: resolve this call's own result after the REMAINING original-timestamp duration (ADR 0144 §3). */
-  const finish = <T extends ReturnPayload>(durationMs: number, t: HostTiming, cut: boolean, result: T): Promise<T> => {
+  /** Play/jump signal readiness; stop waits its timestamp-bound capped OUT before host disposal (ADR0144 r12/r13). */
+  const finish = <T extends ReturnPayload>(durationMs: number, t: HostTiming, cut: boolean, result: T, cap = false): Promise<T> => {
     draw();
-    const remaining = cut ? 0 : durationMs - elapsedMs(t.serverNow(), t.ts);
+    const remaining = cut || (!cap && durationMs > DESIGNED_COMPLETION_MAX_MS) ? 0
+      : (cap ? Math.min(durationMs, DESIGNED_COMPLETION_MAX_MS) : durationMs) - elapsedMs(t.serverNow(), t.ts);
     if (remaining <= 0) return Promise.resolve(result);
     return new Promise<T>(resolve => {
       const complete = () => { completions.delete(timer); resolve(result); };
@@ -128,7 +132,7 @@ export function createDesignedRuntime(document: Document, injection: RuntimeInje
     stopAction(input) {
       try {
         const t = timing(input); const segment = document.segments.find(s => s.kind === 'out')!; const cut = explicit(input);
-        state = enterSegment(document, required(), segment.id, t.ts, cut); return finish(segment.durationMs, t, cut || !!input.skipAnimation, { statusCode: 200 });
+        state = enterSegment(document, required(), segment.id, t.ts, cut); return finish(segment.durationMs, t, cut || !!input.skipAnimation, { statusCode: 200 }, true);
       } catch (cause) { return Promise.resolve(refuse('stopAction', cause)); }
     },
     updateAction(input) {
