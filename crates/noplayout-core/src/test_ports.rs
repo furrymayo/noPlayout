@@ -4,15 +4,20 @@
 //! a `Server`/`RossTalk` config) reserves the whole socket set here instead of binding port 0,
 //! reading the number and dropping the socket. The reservation keeps every socket the real
 //! bind would open: TCP is bound but **not listening** (a connect is refused, so "nothing
-//! listens" assertions still hold; another bind of the port fails), UDP is bound. The real
-//! bind paths (`http::rebind`, `rosstalk::listener`) take the held socket for the exact
-//! address under `cfg(test)` and start listening on it, so no other test can take the port in
-//! between. A test that plays "another program holding the port" lends one socket out
-//! (`lend_tcp`/`lend_udp`) and may hand it back (`restore_tcp`), still without a gap.
+//! listens" assertions still hold; another bind of the same address and port fails), UDP is
+//! bound. The real bind paths (`http::rebind`, `rosstalk::listener`) take the held socket for
+//! the exact address under `cfg(test)` and start listening on it, so that socket is never
+//! released between reservation and handoff. A test that plays "another program holding the
+//! port" lends one socket out (`lend_tcp`/`lend_udp`) and may hand it back (`restore_tcp`),
+//! still without a gap.
 //!
-//! Sockets are bound without `SO_REUSEADDR` so that no reuse-address bind elsewhere (another
-//! test's suggestion probe, a real `TcpListener::bind`) can share the port while it is held;
-//! `listen` sets it afterwards on Unix, which is the state tokio's own bind leaves.
+//! Sockets are bound without `SO_REUSEADDR` so that a reuse-address bind of the same address
+//! and port elsewhere (another test's suggestion probe, a real `TcpListener::bind`) fails while
+//! it is held; `listen` sets it afterwards on Unix, which is the state tokio's own bind leaves.
+//! This is an exact-address guarantee only, not exclusion of every bind of the port number: on
+//! Darwin a reuse-address bind of a specific address (e.g. `127.0.0.1`) can coexist with a held,
+//! non-listening IPv4 wildcard socket (review t_ab8601ad). What the registry relies on is
+//! continuous ownership of the exact sockets the real bind uses.
 
 use crate::settings::Scope;
 use std::collections::HashMap;

@@ -36,7 +36,13 @@ Option 3: `crates/noplayout-core/src/test_ports.rs`, compiled only for `cfg(test
   IPv4 wildcard otherwise; TCP for the public server, TCP and UDP for RossTalk. A collision on
   a second socket drops the attempt and picks another port; nothing is released in between.
 - Held TCP sockets are bound but not listening: a connect is refused (so "nothing listens"
-  assertions hold) and every other bind of that port fails (no `SO_REUSEADDR` until `listen`).
+  assertions hold) and a competing bind of the same address and port fails while the socket is
+  held (no `SO_REUSEADDR` until `listen`). The guarantee is exact-address ownership plus the
+  in-place handoff below, not exclusion of every other bind of that port number: whether a bind
+  to a different address of the same port is refused is OS-dependent. On Darwin a bind with
+  `SO_REUSEADDR` to a specific address (e.g. `127.0.0.1`) succeeds while the IPv4 wildcard
+  socket is held bound and not listening (reproduced in review t_ab8601ad). Nothing here relies
+  on cross-address exclusion.
 - `http::rebind` and `rosstalk::listener` bind through small `bind_tcp`/`bind_udp` helpers. Under
   `cfg(test)` they first take a reserved socket for the exact address and listen on it; outside
   tests they are the same tokio binds as before. A reserved port requested at an address it was
