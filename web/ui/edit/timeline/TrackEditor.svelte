@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, tick, type Snippet } from 'svelte';
   import type { GuardProps } from '../panels/interfaces';
   import { propertyLabels } from '../../wording/edit-canvas';
   import { propertyKinds, type Document, type Easing, type Keyframe, type Property, type ScalarSpec, type Track } from '../../../shared/designed';
@@ -7,8 +7,9 @@
   import ScalarInput from '../fields/ScalarInput.svelte';
   import { enumValues, finite, propertyValid } from '../fields/model';
   import { putKeyframe, trackValue } from './model';
-  let { document: design, tracks, durationMs, timeMs = 0, prefix = 'u2', onChange, registerSaveGuard, onPendingChange }: GuardProps & {
-    document: Document; tracks: Track[]; durationMs: number; timeMs?: number; prefix?: string; onChange(tracks: Track[]): void;
+  import {timePercent} from './geometry';
+  let { document: design, tracks, durationMs, timeMs = 0, prefix = 'u2', ruler, onChange, registerSaveGuard, onPendingChange }: GuardProps & {
+    document: Document; tracks: Track[]; durationMs: number; timeMs?: number; prefix?: string; ruler?:Snippet; onChange(tracks: Track[]): void;
   } = $props();
   let elementId = $state(''), property = $state<Property>('x'), selected = $state(0), keyIndex = $state(0), error = $state('');
   let time = $state('0'), value = $state<unknown>(0), easing = $state<Easing['kind']>('linear'), curve = $state(['0.25', '0.1', '0.25', '1']);
@@ -55,25 +56,25 @@
     } catch { error = W.invalid; return false; }
   }
 </script>
-<div class="tracks" data-testid={`${prefix}-tracks`}>
+<div class="tracks" class:withRuler={!!ruler} data-testid={`${prefix}-tracks`}>
+  <div class="track-lanes">
+  {#if ruler}<div class="track-row" data-testid={`${prefix}-ruler`}><span>{W.timeline}</span><div class="lane ruler">{@render ruler()}</div></div>{/if}
   {#each tracks as t, i (`${t.elementId}-${t.property}`)}
     <div class="track-row">
       <button data-testid={`${prefix}-track-select-${i}`} class:chosen={selected === i} onclick={() => { selected = i; keyIndex = 0; }}>{trackCaption(design.elements.find(e => e.id === t.elementId)?.name ?? '', t.property)}</button>
       <div class="lane" role="group" aria-label={W.timeline}>
-        {#each t.keyframes as k, n (k.timeMs)}<button class="key" style:left={`${durationMs === 0 ? 0 : k.timeMs / durationMs * 100}%`} data-testid={`${prefix}-key-select-${i}-${n}`} aria-label={W.keyAccessible(k.timeMs)} onclick={() => { selected = i; keyIndex = n; }}>◆</button>{/each}
+        {#each t.keyframes as k, n (k.timeMs)}<button class="key" style:left={`${timePercent(k.timeMs, durationMs)}%`} data-testid={`${prefix}-key-select-${i}-${n}`} aria-label={W.keyAccessible(k.timeMs)} onclick={() => { selected = i; keyIndex = n; }}>◆</button>{/each}
       </div>
     </div>
   {/each}
-  <div class="row">
-    <label>{W.element}<select data-testid={`${prefix}-track-element`} value={element?.id} onchange={e => elementId = e.currentTarget.value}>{#each design.elements as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></label>
-    <label>{W.property}<select data-testid={`${prefix}-track-property`} value={chosenProperty} onchange={e => property = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{propertyLabel(p)}</option>{/each}</select></label>
-    <button data-testid={`${prefix}-track-add`} disabled={!element} onclick={addTrack}>{W.addTrack}</button>
   </div>
+  <div class="track-tools">
   {#if track && trackElement}
     <div class="row">
       <button data-testid={`${prefix}-key-add`} onclick={() => applyKey(true)}>{W.addKey}</button>
       <button data-testid={`${prefix}-track-remove`} onclick={() => { const removed = selected; selected = 0; keyIndex = 0; onChange(tracks.filter((_t, i) => i !== removed)); }}>{W.removeTrack}</button>
       <ScalarInput {spec} {value} document={design} label={W.value} testId={`${prefix}-key-value`} onChange={v => value = v} />
+      <label>{W.time}<input data-testid={`${prefix}-key-time`} bind:value={time} /></label>
       <label>{W.easing}<select data-testid={`${prefix}-key-easing`} bind:value={easing}>
         {#each Object.entries(W.presets).filter(([k]) => kind === 'number' || kind === 'colour' || k === 'snap') as [value, label] (value)}<option {value}>{label}</option>{/each}
         {#if kind === 'number' || kind === 'colour'}<option value="cubic-bezier">{W.curve}</option>{/if}
@@ -82,14 +83,20 @@
       <button data-testid={`${prefix}-key-remove`} disabled={!key} onclick={() => { onChange(tracks.map((t, i) => i === selected ? { ...t, keyframes: t.keyframes.filter((_k, n) => n !== keyIndex) } as Track : t)); keyIndex = 0; }}>{W.removeKey}</button>
     </div>
     <details data-testid={`${prefix}-key-advanced`}><summary>{W.advanced}</summary>
-      <label>{W.time}<input data-testid={`${prefix}-key-time`} bind:value={time} /></label>
       {#if easing === 'cubic-bezier'}<fieldset><legend>{W.curve}</legend>{#each curve as coordinate, i (i)}<label>{W.curveCoordinates[i]}<input data-testid={`${prefix}-key-curve-${i}`} value={coordinate} oninput={e => curve[i] = e.currentTarget.value} /></label>{/each}</fieldset>{/if}
     </details>
   {/if}
+  <div class="row">
+    <label>{W.element}<select data-testid={`${prefix}-track-element`} value={element?.id} onchange={e => elementId = e.currentTarget.value}>{#each design.elements as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></label>
+    <label>{W.property}<select data-testid={`${prefix}-track-property`} value={chosenProperty} onchange={e => property = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{propertyLabel(p)}</option>{/each}</select></label>
+    <button data-testid={`${prefix}-track-add`} disabled={!element} onclick={addTrack}>{W.addTrack}</button>
+  </div>
   {#if error}<p role="alert">{error}</p>{/if}
+  </div>
 </div>
 <style>
   .tracks { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+  .track-lanes,.track-tools {min-width:0;display:flex;flex-direction:column;gap:4px;flex-shrink:0;} .lane.ruler {height:28px;} .track-row > span {color:var(--text-2);font-size:var(--size-small);} @media(min-width:1800px){.tracks.withRuler {display:grid;grid-template-columns:minmax(0,1fr) 520px;gap:16px;}}
   .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
   label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-2); font-size: var(--size-small); }
   input, select { max-width: 180px; min-width: 0; }

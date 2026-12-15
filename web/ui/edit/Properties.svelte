@@ -6,12 +6,16 @@
   import { editorFlag } from './canvas/geometry';
   import { editWords as W, wordingNeeded as N, propertyLabels, choiceLabel } from '../wording/edit-canvas';
   import FilePicker from './FilePicker.svelte';
+  import {panels as P} from '../wording/edit-panels';
   interface Props { document: Document; elementId?: string; fonts?: FontRecord[]; onDocumentChange(next: Document, change: DocumentChange): void; onError(error: string): void; onImageFile?(file: File, elementId: string): void; onImportFont?(elementId: string): void }
   let { document: doc, elementId, fonts = [], onDocumentChange, onError, onImageFile, onImportFont }: Props = $props();
   const e = $derived(doc.elements.find(e => e.id === elementId));
   const locked = $derived(!e || editorFlag(doc, e.id, 'locked'));
   const advanced = new Set<Property>(['rotation','blend','anchorX','anchorY','overflow','mask']);
   const propertyList = $derived(e ? Object.keys(propertyKinds(e)) as Property[] : []);
+  const geometry=new Set<Property>(['x','y','width','height','opacity']);
+  const ownOrder:Property[]=['text','direction','display','valueMs','running','assetHash','fit','fillColour','borderColour','borderWidth','radius','fontSize','fontWeight','tracking','align','shrinkToFit','colour'];
+  const own=$derived(propertyList.filter(p=>!advanced.has(p)&&!geometry.has(p)).sort((a,b)=>ownOrder.indexOf(a)-ownOrder.indexOf(b)));
   let error = $state(''), bindingOpen = $state<Property | undefined>();
   function commit(next: Document) { onDocumentChange(next, { transactionId: crypto.randomUUID() }); error = ''; }
   function attempt(fn: () => Document) { if(locked)return; try { commit(fn()); } catch { error = N.invalidValue; onError(error); } }
@@ -47,7 +51,7 @@
 <section class="properties" data-testid="properties">
   <h2>{W.PROPERTIES}</h2>
   {#if e}
-    <p class="element-name">{e.name}</p>
+    <p class="element-name">{P.elementKinds[e.kind]} · {e.name}</p>
     {#if error}<p role="alert">{error}</p>{/if}
     <fieldset disabled={locked}>
       {#if e.kind === 'rectangle'}
@@ -55,22 +59,25 @@
         {#if e.properties.fill.kind === 'linear'}
           <label>{N.angle}<input data-testid="gradient-angle" type="number" value={e.properties.fill.angle} onchange={ev => editGradient(f => { f.angle = ev.currentTarget.valueAsNumber; })} /></label>
           {#each e.properties.fill.stops as stop, i}
-            <div class="stop"><label>{N.offset}<input data-testid="gradient-offset-{i}" type="number" step="0.01" min="0" max="1" value={stop.offset} onchange={ev => editGradient(f => { f.stops[i].offset = ev.currentTarget.valueAsNumber; })} /></label><input aria-label={propertyLabels.colour} data-testid="gradient-colour-{i}" type="color" value={stop.colour} onchange={ev => editGradient(f => { f.stops[i].colour = ev.currentTarget.value; })} /><button data-testid="gradient-remove-{i}" disabled={e.properties.fill.stops.length <= 2} onclick={() => editGradient(f => { f.stops.splice(i,1); })}>{N.remove}</button></div>
+            <div class="stop"><label>{N.offset}<input data-testid="gradient-offset-{i}" type="number" step="0.1" min="0" max="100" value={stop.offset*100} onchange={ev => editGradient(f => { f.stops[i].offset = ev.currentTarget.valueAsNumber/100; })} /></label><input aria-label={propertyLabels.colour} data-testid="gradient-colour-{i}" type="color" value={stop.colour} onchange={ev => editGradient(f => { f.stops[i].colour = ev.currentTarget.value; })} /><button data-testid="gradient-remove-{i}" disabled={e.properties.fill.stops.length <= 2} onclick={() => editGradient(f => { f.stops.splice(i,1); })}>{N.remove}</button></div>
           {/each}
           <button data-testid="gradient-add" onclick={() => editGradient(f => { f.stops.push({ offset: 1, colour: '#000000' }); })}>{N.addStop}</button>
         {/if}
       {/if}
-      {#if 'style' in e.properties}
-        <label>Font<select data-testid="property-font" value={e.properties.style.font.hash} onchange={ev => font(ev.currentTarget.value)}>{#each [...doc.fonts, ...fonts.filter(f => !doc.fonts.some(n => n.hash === f.hash))] as f (f.hash)}<option value={f.hash}>{f.family} · {f.weight}</option>{/each}</select></label>
-        {#if onImportFont}<button data-testid="property-import-font" onclick={()=>{if(e&&!locked)onImportFont?.(e.id);}}>{N.importFont}</button>{/if}
-      {/if}
-      {#if e.kind === 'image' && onImageFile}{#key e.id}<FilePicker testId="image-file" label={W.CHOOSE} accept="image/png,image/jpeg,image/webp" onFiles={files=>{if(e&&!locked)onImageFile?.(files[0],e.id);}} />{/key}{/if}
+      {#if e.kind==='text'}{@render property('text')}{/if}
       {#if e.kind === 'clock'}
         <label>{N.source}<select data-testid="clock-source" value={e.properties.source} onchange={ev => { const source = ev.currentTarget.value as 'internal' | 'data'; attempt(() => { const next = structuredClone(doc), clock = next.elements.find(n => n.id === e!.id); if (clock?.kind === 'clock') clock.properties.source = source; return next; }); }}><option value="internal">{N.internal}</option><option value="data">{N.data}</option></select></label>
         {#if e.properties.valueField}<label>{N.valueIn}<select data-testid="clock-value-unit" value={e.properties.valueUnit ?? 'ms'} onchange={ev => attempt(() => changeClockValueUnit(doc,e!.id,ev.currentTarget.value))}><option value="ms">{N.milliseconds}</option><option value="s">{N.seconds}</option></select></label>{/if}
+        {#each own.filter(p=>['direction','display','valueMs','running'].includes(p)) as p}{@render property(p)}{/each}
       {/if}
-      {#each propertyList.filter(p => !advanced.has(p)) as p}{@render property(p)}{/each}
-      {#key e.id}<details data-testid="properties-advanced"><summary>{W.ADVANCED}</summary>{#each propertyList.filter(p => advanced.has(p)) as p}{@render property(p)}{/each}</details>{/key}
+      {#if e.kind==='image'}{@render property('assetHash')}{#if onImageFile}{#key e.id}<FilePicker testId="image-file" label={W.CHOOSE} accept="image/png,image/jpeg,image/webp" onFiles={files=>{if(e&&!locked)onImageFile?.(files[0],e.id);}} />{/key}{/if}{/if}
+      {#if 'style' in e.properties}<div class="font-choice"><label>Font<select data-testid="property-font" value={e.properties.style.font.hash} onchange={ev => font(ev.currentTarget.value)}>{#each [...doc.fonts, ...fonts.filter(f => !doc.fonts.some(n => n.hash === f.hash))] as f (f.hash)}<option value={f.hash}>{f.family} · {f.weight}</option>{/each}</select></label>{#if onImportFont}<button data-testid="property-import-font" onclick={()=>{if(e&&!locked)onImportFont?.(e.id);}}>{N.importFont}</button>{/if}</div>
+        <div class="pair">{@render property('fontSize')}{@render property('fontWeight')}</div>
+      {/if}
+      {#if e.kind==='rectangle'}{#if propertyList.includes('fillColour')}{@render property('fillColour')}{/if}<div class="pair">{@render property('borderColour')}{@render property('borderWidth')}</div>{/if}
+      {#each own.filter(p=>!['fontSize','fontWeight'].includes(p)&&!(e.kind==='text'&&p==='text')&&!(e.kind==='image'&&p==='assetHash')&&!(e.kind==='rectangle'&&['fillColour','borderColour','borderWidth'].includes(p))&&!(e.kind==='clock'&&['direction','display','valueMs','running'].includes(p))) as p}{@render property(p)}{/each}
+      <div class="pair">{@render property('x')}{@render property('y')}</div><div class="pair">{@render property('width')}{@render property('height')}</div>{@render property('opacity')}
+      {#key e.id}<details data-testid="properties-advanced"><summary>{W.ADVANCED}</summary><div class="pair">{#each propertyList.filter(p=>p==='rotation'||p==='blend') as p}{@render property(p)}{/each}</div><div class="pair">{#each propertyList.filter(p=>p==='anchorX'||p==='anchorY') as p}{@render property(p)}{/each}</div>{#each propertyList.filter(p=>advanced.has(p)&&!['rotation','blend','anchorX','anchorY'].includes(p)) as p}{@render property(p)}{/each}</details>{/key}
     </fieldset>
   {:else}<p>{N.selectElement}</p>{/if}
 </section>
@@ -80,19 +87,19 @@
     {@const value = propertyValue(e, p)}
     {@const binding = bound(p)}
     <div class="property-row">
-      <label for="prop-{e.id}-{p}" title={p === 'anchorX' ? '0 = left edge, 0.5 = centre, 1 = right edge. The element rotates and scales around this point.' : p === 'anchorY' ? '0 = top edge, 0.5 = centre, 1 = bottom edge. The element rotates and scales around this point.' : undefined}>{propertyLabels[p]}</label><button class="bind" data-testid="bind-{p}" title={N.binding} aria-label="{N.binding} {propertyLabels[p]}" aria-expanded={bindingOpen === p} onclick={() => bindingOpen = bindingOpen === p ? undefined : p}>🔗</button>
-      {#if kind === 'boolean'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="checkbox" checked={value === true} onchange={ev => set(p, ev.currentTarget.checked)} />
-      {:else if kind === 'number'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="number" step={p === 'opacity' || p === 'anchorX' || p === 'anchorY' ? '0.01' : 'any'} value={value as number} onchange={ev => set(p, ev.currentTarget.valueAsNumber)} />
+      <label class:check={kind==='boolean'} for="prop-{e.id}-{p}" title={p === 'anchorX' ? '0 = left edge, 0.5 = centre, 1 = right edge. The element rotates and scales around this point.' : p === 'anchorY' ? '0 = top edge, 0.5 = centre, 1 = bottom edge. The element rotates and scales around this point.' : undefined}>{#if kind==='boolean'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="checkbox" checked={value === true} onchange={ev => set(p, ev.currentTarget.checked)} />{/if}{propertyLabels[p]}</label><button class="bind" data-testid="bind-{p}" title={N.binding} aria-label="{N.binding} {propertyLabels[p]}" aria-expanded={bindingOpen === p} onclick={() => bindingOpen = bindingOpen === p ? undefined : p}>🔗</button>
+      {#if kind === 'number'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type="number" step={p === 'opacity' || p === 'anchorX' || p === 'anchorY' ? '0.01' : 'any'} value={value as number} onchange={ev => set(p, ev.currentTarget.valueAsNumber)} />
       {:else if kind && kind in DOMAINS}<select id="prop-{e.id}-{p}" data-testid="property-{p}" value={String(value)} onchange={ev => set(p, ev.currentTarget.value)}>{#each DOMAINS[kind as keyof typeof DOMAINS] as option}<option value={option}>{choiceLabel(option)}</option>{/each}</select>
       {:else if kind === 'image'}<select id="prop-{e.id}-{p}" data-testid="property-{p}" value={String(value)} onchange={ev => set(p, ev.currentTarget.value)}>{#each Object.keys(doc.assets) as hash, i}<option value={hash}>Image {i+1}</option>{/each}</select>
-      {:else}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type={kind === 'colour' ? 'color' : 'text'} value={String(value ?? '')} onchange={ev => set(p, ev.currentTarget.value)} />{/if}
+      {:else if kind!=='boolean'}<input id="prop-{e.id}-{p}" data-testid="property-{p}" type={kind === 'colour' ? 'color' : 'text'} value={String(value ?? '')} onchange={ev => set(p, ev.currentTarget.value)} />{/if}
       {#if binding}<span class="bound" data-testid="bound-{p}">← {doc.fields.find(f => f.id === binding.fieldId)?.label ?? ''}{binding.index !== undefined ? ` · ${binding.index+1}` : ''}</span>{/if}
       {#if bindingOpen === p}<select class="binding" data-testid="binding-{p}" aria-label={N.binding} value={binding ? `${binding.fieldId}${binding.index !== undefined ? `:${binding.index}` : ''}` : ''} onchange={ev => bind(p, ev.currentTarget.value)}><option value="">{N.unbind}</option>{#each choices(p) as option}<option value={option.key}>{option.label}</option>{/each}</select>{/if}
     </div>
   {/if}
 {/snippet}
 <style>
-  .properties { padding: 16px; } h2 { font-size: var(--size-label); letter-spacing: var(--tracking-label); margin: 0 0 12px; } .element-name { color: var(--text-2); }
+  .properties { padding:12px; } h2 { font-size: var(--size-label); letter-spacing: var(--tracking-label); margin: 0 0 8px; } .element-name {color:var(--text);margin:0 0 8px;}
+  .pair {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;} .font-choice {display:flex;gap:4px;align-items:end;flex-wrap:wrap;} .font-choice label {flex:1;min-width:100px;} .font-choice button {font-size:var(--size-small);padding:0 6px;} .check {display:flex;align-items:center;gap:6px;} .check input {width:16px;height:16px;min-height:16px;flex:none;}
   fieldset { padding: 0; border: 0; min-width: 0; } label { display: block; color: var(--text-2); font-size: var(--size-small); margin: 8px 0 4px; } input:not([type='checkbox']), select { width: 100%; min-width: 0; }
   .property-row { display: grid; grid-template-columns: 1fr 32px; align-items: center; gap: 4px; margin: 8px 0; } .property-row label { margin: 0; } .property-row > input:not([type='checkbox']), .property-row > select, .bound { grid-column: 1 / -1; }
   .bind { padding: 0; } .bound { color: var(--text-2); font-size: var(--size-small); } details { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; } summary { cursor: pointer; color: var(--text-2); }

@@ -21,7 +21,7 @@ function rig(kind:typeof kinds[number]){
    id=`u2-import-${kind}`;file=new File(['{}'],kind==='zip'?'review.zip':'manifest.json',{type:kind==='zip'?'application/zip':'application/json'});name=kind==='zip'?file.name:'package';request=kind==='zip'?zip:folder;
    if(kind==='folder'){Object.defineProperty(file,'webkitRelativePath',{value:'package/manifest.json'});Object.defineProperty(file,'arrayBuffer',{value:async()=>new Uint8Array([123,125]).buffer});}
  }else if(kind==='image'){
-   const props:DraftPanelProps={draft:{document:structuredClone(example)as Document,documentRevision:4,editSequence:9,dirty:false},selection:{elementIds:[]},service,data:{},preview:undefined,onDocumentChange:changed,onSelectionChange:vi.fn(),onPreviewData:vi.fn(),onPreviewCommand:vi.fn()};instances.push(mount(Fields,{target:document.body,props}));id='u2-field-image-upload';file=new File(['image fixture'],'review.png',{type:'image/png'});name=file.name;request=upload;
+   const props:DraftPanelProps={draft:{document:structuredClone(example)as Document,documentRevision:4,editSequence:9,dirty:false},selection:{elementIds:[],fieldId:example.fields.find(field=>field.kind==='image')!.id},service,data:{},preview:undefined,onDocumentChange:changed,onSelectionChange:vi.fn(),onPreviewData:vi.fn(),onPreviewCommand:vi.fn()};instances.push(mount(Fields,{target:document.body,props}));id='u2-field-image-upload';file=new File(['image fixture'],'review.png',{type:'image/png'});name=file.name;request=upload;
  }else if(kind==='font'){
    instances.push(mount(Fonts,{target:document.body,props:{service,onImported:changed,onClose:vi.fn()}}));id='import-font-file';file=new File(['font fixture'],'Review.ttf',{type:'font/ttf'});name=file.name;request=font;
  }else{

@@ -20,7 +20,7 @@
   const emptyFonts=fontMode;
   const design=structuredClone(example)as Document;
   design.name='Lower third';design.editor={elements:{}};
-  design.fields[0].label='name';design.fields[0].default='PLAYER NAME';
+  design.fields[0].label='Player name';design.fields[0].default='PLAYER NAME';
   design.fields.find(f=>f.id==='accent')!.default='#ffffff';
   const root=design.elements.find(e=>e.id==='root')!;root.name='Lower third';
   const bar=design.elements.find(e=>e.id==='bar')!;bar.bindings={};bar.transform={...bar.transform,x:180,y:700,width:1480,height:220};
@@ -33,7 +33,7 @@
   if(emptyFonts){design.elements=[];design.fields=[];design.fonts=[];design.assets={};design.segments.forEach(s=>s.tracks=[]);design.actions=[];design.updateTransitions=[];fonts=[];}
   const importedFont:FontRecord={...structuredClone(example.fonts[0])as FontRecord,hash:'b'.repeat(64),family:'Example Sans',weight:700,extension:'otf',mediaType:'font/otf',embedding:{...example.fonts[0].embedding,verdict:'allowed',licence:'attested'}}as FontRecord;
   const warning:Issue={reasonCode:'thumbnailMissing',where:'Thumbnail',reason:'No thumbnail'};
-  const rows:LibraryRow[]=[{id:'designed',documentId:design.id,kind:'designed',name:design.name,revision:4,warnings:mode==='s34-import-warning'?[warning]:[],thumbnailUrl:'/api/v1/edit-screens-thumbnail',usedInRundownItems:3},{id:'coded',kind:'coded',name:'Scorebug',revision:4,warnings:[],usedInRundownItems:0}];
+  const rows:LibraryRow[]=[{id:'designed',documentId:design.id,kind:'designed',name:design.name,revision:4,warnings:mode==='s34-import-warning'?[warning]:[],thumbnailUrl:'/api/v1/edit-screens-thumbnail',usedInRundownItems:3},{id:'coded',kind:'coded',name:'Scorebug',revision:4,warnings:[],usedInRundownItems:0},{id:'matchup',kind:'coded',name:'Matchup',revision:4,warnings:[],usedInRundownItems:0}];
   const codedDetail={id:'coded',name:'Scorebug',manifestId:'scorebug-example',current:'c'.repeat(64),manifestUrl:'/library/scorebug/manifest.json',versions:[],thumbnails:[],manifest:{id:'scorebug-example',name:'Scorebug',stepCount:2,schema:gddSchema({...design,fields:[design.fields[0],design.fields[2]].filter(Boolean)})}};
   const calls:unknown[]=[];
   const ok=<T,>(value:T)=>({ok:true as const,value});
@@ -74,7 +74,7 @@
     return ok(running(body,sourceKind));
   }
   const exportReply=(body:{documentRevision?:number;graphicRevision?:number;requestId:string;allowFontFallback:boolean}):ExportPreparation=>{
-    const fontWarning=mode==='s34-export-font'&&!body.allowFontFallback;
+    const fontWarning=(mode==='s34-export-font'||mode==='s34-export-accepted')&&!body.allowFontFallback;
     return {jobId:'mock-export',documentId:design.id,documentRevision:4,requestId:body.requestId,checklist:{manifestValid:'pass',noExternalDependencies:'pass',thumbnailRendered:'pass',fontEmbedding:fontWarning?'warning':'pass'},issues:fontWarning?[{reasonCode:'fontFallback',where:'Font',reason:'Font "Example Sans" can\'t be embedded (licence forbids it). The package will use a fallback font on other systems.'}]:[],...(fontWarning?{}:{artifact:{artifactId:'mock-prepared',hash:'e'.repeat(64),byteLength:3,mediaType:'application/zip',downloadUrl:'/api/v1/editor/artifacts/mock-prepared'}})};
   };
   const handlers:Partial<EditorService>={
@@ -110,7 +110,7 @@
   store.settings.document=defaultSettings();
   store.engine.state='running';store.link='live';
   const editor=new EditorWorkspace(service,()=>store.generation);
-  const linked:LinkedUse={fieldId:'headline',fieldLabel:'name',itemId:'mock-item',itemName:'Scorebug',takeId:10,variableId:'mock-variable',variableName:'Home score',variableType:'text',format:'identity',resolves:true};
+  const linked:LinkedUse={fieldId:'headline',fieldLabel:'Player name',itemId:'mock-item',itemName:'Scorebug',takeId:10,variableId:'mock-variable',variableName:'Home score',variableType:'text',format:'identity',resolves:true};
   const linkService:LinkImpactService={inspect:async document=>ok({showId:'mock-show',uses:mode.startsWith('s36-')?[linked]:[],breaks:mode.startsWith('s36-')&&!document.fields.some(f=>f.id==='headline')?[{...linked,reason:'the id changes',control:'id'}]:[]})};
   const listeners=new Set<(event:{payload:{requestId:string;phase:string;budgetMs:number}})=>void>();
   const bridge={

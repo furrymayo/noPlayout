@@ -96,16 +96,19 @@
       <label>{W.type}<select data-testid="u2-field-kind" value={edit.kind} onchange={e => switchKind(e.currentTarget.value as Field['kind'])}>{#each Object.entries(W.kinds) as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>
       {#if fieldBreaks.some(use => use.control === 'kind')}<p class="link-warning" data-testid="u2-link-inline-kind">{inlineBreak(fieldBreaks.filter(use => use.control === 'kind'))}</p>{/if}
       <ValueEditor field={edit} value={edit.default} document={draft.document} testId="u2-field-default" onChange={v => { if (edit) edit = { ...edit, default: v as DataValue } as Field; }} />
+      {#if spec.kind==='image'}<div class="file"><FilePicker testId="u2-field-image-upload" label={W.addGraphicImage} accept="image/png,image/jpeg,image/webp" disabled={busy} onFiles={files=>{void upload(files[0]);}} /></div>{/if}
       <details data-testid="u2-field-advanced"><summary>{W.advanced}</summary>
         <label>{W.fieldId}<input data-testid="u2-field-id" maxlength="128" bind:value={edit.id} /></label>
         <FieldLinkTag uses={linkReport?.uses.filter(use => use.fieldId === sourceField(selected?.id ?? '')) ?? []} fieldId={`${selected.id}-advanced`} advanced />
         {#if fieldBreaks.some(use => use.control === 'id')}<p class="link-warning" data-testid="u2-link-inline-id">{inlineBreak(fieldBreaks.filter(use => use.control === 'id'))}</p>{/if}
-        <label>{W.gddType}<output data-testid="u2-field-gdd">{gddSchema({ ...draft.document, fields: [edit] }).properties[edit.id]?.gddType ?? gddSchema({ ...draft.document, fields: [edit] }).properties[edit.id]?.items?.gddType ?? '—'}</output></label>
-        <label class="row"><input type="checkbox" data-testid="u2-field-required" bind:checked={edit.required} />{W.required}</label>
+        <div class="advanced-meta"><label>{W.gddType}<output data-testid="u2-field-gdd">{gddSchema({ ...draft.document, fields: [edit] }).properties[edit.id]?.gddType ?? gddSchema({ ...draft.document, fields: [edit] }).properties[edit.id]?.items?.gddType ?? '—'}</output></label>
+        <label class="row"><input type="checkbox" data-testid="u2-field-required" bind:checked={edit.required} />{W.required}</label></div>
         {#if edit.kind === 'list'}<label>{W.itemType}<select data-testid="u2-field-item-kind" value={edit.items.kind} onchange={e => setSpec(makeSpec(e.currentTarget.value as ScalarSpec['kind']))}>{#each Object.entries(W.kinds).filter(([k]) => k !== 'list') as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>{/if}
         {#if spec.kind === 'number'}
+          <div class="choice">
           <label>{W.min}<input data-testid="u2-field-min" value={spec.min ?? ''} oninput={e => setSpec({ ...spec, min: e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value) })} /></label>
           <label>{W.max}<input data-testid="u2-field-max" value={spec.max ?? ''} oninput={e => setSpec({ ...spec, max: e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value) })} /></label>
+          </div>
         {:else if spec.kind === 'text'}<label class="row"><input type="checkbox" data-testid="u2-field-multiline" checked={spec.multiline} onchange={e => setSpec({ ...spec, multiline: e.currentTarget.checked })} />{W.multiline}</label>
         {:else if spec.kind === 'choice'}
           <fieldset><legend>{W.choices}</legend>
@@ -114,33 +117,37 @@
             <button data-testid="u2-choice-add" onclick={() => setSpec({ ...spec, choices: [...spec.choices, { value: `option${spec.choices.length + 1}`, label: `${spec.choices.length + 1}` }] })}>{W.add}</button>
           </fieldset>
         {/if}
+        {@render fieldBinding()}
       </details>
       <div class="row"><button data-testid="u2-field-apply" onclick={applyField}>{W.apply}</button><button data-testid="u2-field-cancel" onclick={() => { edit = structuredClone($state.snapshot(selected!)); error = ''; }}>{W.cancel}</button><button data-testid="u2-field-remove" onclick={() => selected && attempt(() => removeField(draft.document, selected.id))}>{W.remove}</button></div>
     </div>
   {/if}
-  <details data-testid="u2-bindings"><summary>🔗 {W.binding}</summary>
+  {#if draft.document.actions.length}<footer data-testid="u2-field-actions"><h3>{W.tryAction}</h3>{#each draft.document.actions as a (a.id)}<button data-testid={`u2-field-action-${a.id}`} disabled={!previewIdentity(draft, preview)} onclick={() => { const identity = previewIdentity(draft, preview); if (!identity) return; if (a.kind === 'jumpToSegment') onPreviewCommand({ ...identity, kind: 'play', segmentId: a.segmentId }); else onPreviewData({ ...data, [a.fieldId]: a.value }); }}>{a.name}</button>{/each}</footer>{/if}
+  {#if error}<p role="alert" data-testid="u2-fields-error">{error}</p>{/if}
+</section>
+{#snippet fieldBinding()}
+  <details data-testid="u2-bindings"><summary>🔗 {W.bindField}</summary>
     <label>{W.element}<select data-testid="u2-binding-element" value={element?.id ?? ''} onchange={e => bindElement = e.currentTarget.value}>{#each draft.document.elements as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></label>
     <label>{W.property}<select data-testid="u2-binding-property" value={property} onchange={e => bindProperty = e.currentTarget.value as Property}>{#each properties as p (p)}<option value={p}>{propertyLabel(p)}</option>{/each}</select></label>
     <label>{W.fields}<select data-testid="u2-binding-field" bind:value={bindId}><option value="">{W.none}</option>{#each draft.document.fields.filter(f => bindingFields.includes(f.id)) as f (f.id)}<option value={f.id}>{f.label}</option>{/each}</select></label>
     {#if draft.document.fields.find(f => f.id === bindId)?.kind === 'list'}<label>{W.itemIndex}<input data-testid="u2-binding-index" bind:value={bindIndex} /></label>{/if}
     <button data-testid="u2-binding-apply" disabled={!element || !property} onclick={() => element && property && attempt(() => bindField(draft.document, element.id, property, bindId || undefined, draft.document.fields.find(f => f.id === bindId)?.kind === 'list' ? Number(bindIndex) : undefined))}>{W.apply}</button>
   </details>
-  <div class="file"><FilePicker testId="u2-field-image-upload" label={W.chooseImage} accept="image/png,image/jpeg,image/webp" disabled={busy} onFiles={files=>{void upload(files[0]);}} /></div>
-  {#if draft.document.actions.length}<footer data-testid="u2-field-actions">{#each draft.document.actions as a (a.id)}<button data-testid={`u2-field-action-${a.id}`} disabled={!previewIdentity(draft, preview)} onclick={() => { const identity = previewIdentity(draft, preview); if (!identity) return; if (a.kind === 'jumpToSegment') onPreviewCommand({ ...identity, kind: 'play', segmentId: a.segmentId }); else onPreviewData({ ...data, [a.fieldId]: a.value }); }}>{a.name}</button>{/each}</footer>{/if}
-  {#if error}<p role="alert" data-testid="u2-fields-error">{error}</p>{/if}
-</section>
+{/snippet}
 <style>
-  .panel { min-width: 0; height: 100%; overflow: auto; padding: var(--space-4); background: var(--surface-1); }
+  .panel { min-width: 0; min-height:100%; padding:var(--space-3); background: var(--surface-1); }
   h2 { margin: 0 0 var(--space-3); font-size: var(--size-label); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--text-3); }
-  .fields { list-style: none; margin: 0 0 var(--space-2); padding: 0; }
+  .fields { list-style: none; margin: 0 0 var(--space-2); padding: 0; max-height:160px;overflow:auto; }
   .fields button { width: 100%; display: flex; justify-content: space-between; height: auto; min-height: var(--control-height); text-align: left; }
   .fields span { color: var(--text-2); }
   .chosen { outline: 2px solid var(--focus); outline-offset: -2px; }
   .row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+  label.row {flex-direction:row;} .row select {width:auto;flex:1;min-width:0;} h3 {font-size:var(--size-small);font-weight:600;margin:0;color:var(--text-2);}
+  .advanced-meta {display:flex;justify-content:space-between;align-items:center;gap:8px;}
   .editor, details, footer { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
   label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-2); font-size: var(--size-small); min-width: 0; }
   input, select { min-width: 0; max-width: 100%; width: 100%; }
-  input[type='checkbox'] { width: var(--control-height); }
+  input[type='checkbox'] {width:16px;height:16px;min-height:16px;flex:none;}
   .choice { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
   fieldset { min-width: 0; border: 1px solid var(--border); padding: var(--space-2); }
   summary { cursor: pointer; color: var(--text-2); }

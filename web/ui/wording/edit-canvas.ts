@@ -8,10 +8,10 @@ export const editWords = {
 } as const;
 export const wordingNeeded = {
   requestFailed: "noPlayout couldn't finish that. Your edits are still here. Try again.", invalidValue: "That value can't be used here. The last good value is kept.",
-  selectGraphic: 'Choose a graphic in the Library, or make a New graphic.', selectElement: 'Select an element on the canvas or in Elements.',
+  selectGraphic: 'Choose a graphic in the Library, or make a New graphic.', noGraphic: 'No graphic open', selectElement: 'Select an element on the canvas or in Elements.',
   unsavedSelection: 'This graphic has unsaved changes. Save them before you open another graphic.', conflict: 'This graphic changed outside this editor. Open it again from the Library before you save.',
   undo: 'Undo', redo: 'Redo',
-  show: 'Show in editor', lock: 'Lock', parent: 'Inside group', root: 'None (top level)', moveUp: 'Move up', moveDown: 'Move down',
+  show: 'Show in editor', hide: 'Hide in editor', lock: 'Lock', parent: 'Inside group', root: 'None (top level)', moveUp: 'Move up', moveDown: 'Move down',
   referenceTime: 'Still at (s)', referenceFrame: 'Use this frame',
   unsupportedImage: "This file can't be used. Choose a PNG, JPEG or WebP image no larger than 8192 × 8192 pixels.",
   unsupportedReference: "This file can't be used. Choose a PNG, JPEG or WebP image no larger than 8192 × 8192 pixels; for a reference, an MP4, MOV or WebM video also works.",
@@ -23,7 +23,7 @@ export const wordingNeeded = {
   unsupportedFont: 'Choose a TTF or OTF font file of 16 MB or less.', fontRequired: 'Text and clocks need a font. Import one first.',
   source: 'Driven by', initialMs: 'Start time (ms)', valueIn: 'Data field counts in', milliseconds: 'Milliseconds', seconds: 'Seconds',
   internal: 'Its own timer', data: 'A data field', running: 'Running', gradient: 'Gradient', solid: 'Solid colour', angle: 'Angle (°)',
-  offset: 'Position (0–1)', addStop: '+ Colour stop', remove: 'Remove', binding: 'Bind to a data field', unbind: 'Not bound', resize: 'Resize handle',
+  offset: 'Position (%)', addStop: '+ Colour stop', remove: 'Remove', binding: 'Bind to a data field', unbind: 'Not bound', resize: 'Resize handle',
   healthState: 'State', healthMemory: 'Memory', healthPriority: 'Priority', healthLag: 'Behind by',
   healthStates: {starting:'Starting',running:'Running',failed:'Failed',stopped:'Stopped'},
 } as const;

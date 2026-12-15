@@ -45,7 +45,7 @@
   function play(target:{segment:'in'|'out'}|{segment:'step';step:number}){if(running)onPreviewCommand({kind:'playCoded',leaseId:running.leaseId,documentRevision:running.documentRevision,editSequence:running.editSequence,draftHash:running.draftHash,requestId:freshId('play'),target});}
 </script>
 <section class="coded" data-testid="u2-coded" aria-label={W.coded}>
-  <p class="banner" data-testid="u2-coded-banner">{W.codedBanner}</p>
+
   <label>{W.name}<input data-testid="u2-coded-name" bind:value={name} maxlength="256" /></label>
   <fieldset><legend>{W.thumbnail}</legend><div class="row"><button data-testid="u2-coded-capture" disabled={!running||busy} onclick={capture}>{W.capture}</button><FilePicker testId="u2-coded-thumbnail-file" label={W.chooseImage} accept="image/png,image/jpeg,image/webp" disabled={busy} onFiles={files=>{void upload(files[0]);}} /></div></fieldset>
   <div data-testid="u2-coded-defaults">{#each fields as field (field.key)}<SchemaForm fields={[field]} {errors} bind:values /><FieldLinkTag uses={linkedUses.filter(use=>use.fieldId===field.key)} fieldId={`coded-${field.key}`} />{/each}</div>
@@ -56,7 +56,7 @@
 </section>
 <style>
   .coded { display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-4);height:100%;overflow:auto;background:var(--surface-1);min-width:0; }
-  .banner { margin:0;padding:var(--space-3);background:var(--surface-3);color:var(--text-2);border-left:3px solid var(--border-strong); }
+
   label { display:flex;flex-direction:column;gap:var(--space-1);color:var(--text-2);font-size:var(--size-small); }
   .row,.segments { display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2); }
   fieldset { border:1px solid var(--border);min-width:0; }

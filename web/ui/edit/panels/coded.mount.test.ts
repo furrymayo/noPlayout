@@ -11,9 +11,9 @@ describe('U2 coded lock',()=>{
   it('shows Coded field links as read-only tags without adding any field-definition editor',()=>{
     const p=props();instances.push(mount(CodedPane,{target:document.body,props:{...p,linkedUses:[{fieldId:'score',fieldLabel:'Score',itemId:'item',itemName:'Scorebug',takeId:10,variableId:'v',variableName:'Home score'}]}}));flushSync();expect(document.body.textContent).toContain('⇄ Home score');expect(document.querySelector('[data-testid="u2-field-id"]')).toBeNull();
   });
-  it('uses real manifest stepCount, exact banner and schema form, without design tree/toolbar/seek/pause/loop',()=>{
+  it('uses real manifest stepCount and schema form, without a duplicate banner or design tree/toolbar/seek/pause/loop',()=>{
     const p=props();instances.push(mount(CodedPane,{target:document.body,props:p}));flushSync();
-    expect(document.body.textContent).toContain('Coded graphic: built outside noPlayout. You can change its name, thumbnail and default data. The design is locked.');
+    expect(el('u2-coded-banner')).toBeNull();
     expect(el('u2-coded-step-2')).toBeTruthy();expect(el('u2-coded-step-3')).toBeNull();click('u2-coded-step-2');
     expect(p.onPreviewCommand).toHaveBeenCalledWith(expect.objectContaining({kind:'playCoded',target:{segment:'step',step:2},leaseId:'lease',draftHash:'a'.repeat(64)}));
     for(const id of ['u2-scrub','u2-pause','u2-loop','elements','toolbar'])expect(el(id)).toBeNull();

@@ -10,6 +10,7 @@
   import { previewIdentity } from '../timeline/preview';
   import TrackEditor from '../timeline/TrackEditor.svelte';
   import ActionsEditor from '../timeline/ActionsEditor.svelte';
+  import {timePercent} from '../timeline/geometry';
   let { draft, selection, preview, onDocumentChange, onSelectionChange, onPreviewCommand, registerSaveGuard, onPendingChange, scrubPoint, onScrubPoint }: TimelineProps = $props();
   const segment = $derived(draft.document.segments.find(s => s.id === selection.segmentId) ?? draft.document.segments[0]);
   const identity = $derived(previewIdentity(draft, preview));
@@ -87,10 +88,14 @@
     <button data-testid="u2-pause" disabled={!identity} aria-label={W.pause} onclick={() => identity && onPreviewCommand({ ...identity, requestId: freshId('pause'), kind: 'pause' })}>❚❚</button>
     <label class="row"><input data-testid="u2-loop" type="checkbox" disabled={!identity} checked={preview?.state === 'running' && preview.loop} onchange={e => identity && onPreviewCommand({ ...identity, requestId: freshId('loop'), kind: 'loop', enabled: e.currentTarget.checked })} />{W.loop}</label>
     <output class="num" data-testid="u2-time">{scrub.toFixed(0)} ms</output>
+    <div class="duration"><label>{W.duration}<input data-testid="u2-duration" bind:value={duration} /></label><button data-testid="u2-duration-apply" onclick={() => attempt(() => setDuration(draft.document, segment.id, finite(duration)))}>{W.apply}</button></div>
   </div>
-  <label class="scrub">{W.timeline}<input data-testid="u2-scrub" type="range" min="0" max={segment.durationMs} step="1" value={scrub} disabled={!identity && !onScrubPoint} oninput={e => seek(e.currentTarget.value)} /></label>
-  <div class="duration"><label>{W.duration}<input data-testid="u2-duration" bind:value={duration} /></label><button data-testid="u2-duration-apply" onclick={() => attempt(() => setDuration(draft.document, segment.id, finite(duration)))}>{W.apply}</button></div>
-  <TrackEditor document={draft.document} tracks={segment.tracks} durationMs={segment.durationMs} timeMs={scrub} registerSaveGuard={trackRegister} onPendingChange={next => parts.track = next} onChange={tracks => commit({ ...draft.document, segments: draft.document.segments.map(s => s.id === segment.id ? { ...s, tracks } : s) })} />
+  {#snippet ruler()}<div class="ruler-scale">
+    {#each [0,.25,.5,.75,1] as fraction}<span class="tick" style:left={`${timePercent(fraction*segment.durationMs,segment.durationMs)}%`}>{Math.round(fraction*segment.durationMs)}</span>{/each}
+    <span class="playhead" data-testid="u2-playhead" style:left={`${timePercent(scrub, segment.durationMs)}%`} aria-hidden="true"></span>
+    <input aria-label={W.timeline} data-testid="u2-scrub" type="range" min="0" max={segment.durationMs} step="1" value={scrub} disabled={!identity && !onScrubPoint} oninput={e => seek(e.currentTarget.value)} />
+  </div>{/snippet}
+  <TrackEditor {ruler} document={draft.document} tracks={segment.tracks} durationMs={segment.durationMs} timeMs={scrub} registerSaveGuard={trackRegister} onPendingChange={next => parts.track = next} onChange={tracks => commit({ ...draft.document, segments: draft.document.segments.map(s => s.id === segment.id ? { ...s, tracks } : s) })} />
   <details data-testid="u2-update"><summary>{W.updates}</summary>
     <div class="row">
       {#each draft.document.updateTransitions as u, i (`${u.fieldId}-${u.segmentId}`)}<button data-testid={`u2-update-select-${i}`} onclick={() => { editingUpdate = { fieldId: u.fieldId, segmentId: u.segmentId }; updateField = u.fieldId; updateSegment = u.segmentId; updateDuration = String(u.durationMs); updateTracks = structuredClone($state.snapshot(u.tracks)); updateBaseline = JSON.stringify([u.fieldId, u.segmentId, String(u.durationMs), u.tracks]); updateActive = false; }}>{draft.document.fields.find(f => f.id === u.fieldId)?.label} · transition {draft.document.segments.findIndex(s => s.id === u.segmentId) + 1}</button>{/each}
@@ -107,12 +112,12 @@
   {#if error}<p role="alert">{error}</p>{/if}
 </section>
 <style>
-  .timeline { padding: var(--space-4); background: var(--surface-1); border-top: 1px solid var(--border); overflow: auto; min-width: 0; height: 100%; display: flex; flex-direction: column; gap: var(--space-2); }
+  .timeline { padding:var(--space-3); background: var(--surface-1); border-top: 1px solid var(--border); overflow: auto; min-width: 0; height: 100%; display: flex; flex-direction: column; gap:var(--space-2); }
   .strip, .row, .duration { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
   .segment { display: flex; border-radius: var(--radius-control); } .segment.chosen { outline: 2px solid var(--focus); }
   label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-2); font-size: var(--size-small); }
-  .scrub input { width: 100%; padding: 0; } .duration { align-items: end; }
-  .row input[type='checkbox'] { width: var(--control-height); }
+  .strip {flex-shrink:0;gap:4px;} .strip button {padding:0 8px;font-size:var(--size-small);} .duration {margin-left:auto;align-items:center;flex-wrap:nowrap;} .duration label {flex-direction:row;align-items:center;} .duration input {width:72px;} label.row {flex-direction:row;gap:4px;} .row input[type='checkbox'] {width:16px;height:16px;min-height:16px;}
+  .ruler-scale {position:relative;height:100%;width:100%;} .tick {position:absolute;bottom:2px;transform:translateX(-50%);font-size:11px;color:var(--text-3);pointer-events:none;} .tick:first-child {transform:none;} .tick:nth-child(5) {transform:translateX(-100%);} .playhead {position:absolute;top:0;bottom:0;width:2px;background:var(--focus);transform:translateX(-50%);pointer-events:none;} .ruler-scale input {position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;appearance:none;opacity:0;cursor:ew-resize;} .ruler-scale input::-webkit-slider-thumb {appearance:none;width:0;height:24px;} .ruler-scale input::-moz-range-thumb {width:0;border:0;} .ruler-scale:focus-within {outline:2px solid var(--focus);}
   input:not([type='range']), select { max-width: 180px; } summary { color: var(--text-2); cursor: pointer; }
   [role='alert'] { color: var(--error); }
 </style>

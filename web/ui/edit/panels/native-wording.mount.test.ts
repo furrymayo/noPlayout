@@ -24,7 +24,7 @@ it('N2 unknown Reveal failure uses Reveal wording rather than folder-export word
  const bridge=native(false);bridge.reveal=vi.fn(async()=>({ok:false as const,error:{type:'about:blank',status:503,title:'private fixture',nativeCode:'new-unknown-code'}}));
  const service={libraryLocation:async()=>({ok:true,value:{resourceId:`library-${'a'.repeat(64)}`}})}as unknown as EditorService;
  instances.push(mount(Library,{target:document.body,props:{rows:[{id:'local',kind:'coded',name:'Graphic',revision:1,warnings:[],usedInRundownItems:0}],service,selection:{elementIds:[]},onSelectionChange:vi.fn(),native:bridge}}));flushSync();
- (document.querySelector('[data-testid="u2-library-reveal-local"]')as HTMLButtonElement).click();await vi.waitFor(()=>expect(document.querySelector('[data-testid="u2-native-reveal-error"] [role="alert"]')?.textContent).toBe(revealFailed));
+ (document.querySelector('[data-testid="u2-library-reveal-local"]')as HTMLButtonElement).click();await vi.waitFor(()=>expect(document.querySelector('[data-testid="u2-native-reveal-error"] [role="alert"]')?.textContent).toBe('!'+revealFailed));
  expect(document.body.textContent).not.toContain('private fixture');expect(document.body.textContent).not.toContain('Saving to a folder');
 });
 it.each([0,3])('N4 browser Library shows one native hint above its list for %s rows',count=>{
