@@ -9,8 +9,12 @@ pub mod wire;
 #[cfg(test)]
 mod tests;
 
+#[cfg(noplayout_m5_identity)]
+use crate::m5_identity::wire::message as encode_page_message;
 use crate::time::TimeSource;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+#[cfg(not(noplayout_m5_identity))]
+use serde_json::to_string as encode_page_message;
 use state::{
     ChannelState, CmdError, Command, ConnId, Counters, Dispatched, InstanceView, LayersView,
     LoadOrigin, Out,
@@ -664,7 +668,7 @@ impl Actor {
     }
 
     fn send(&mut self, conn: ConnId, msg: &HostDown) {
-        let Ok(text) = serde_json::to_string(msg) else {
+        let Ok(text) = encode_page_message(msg) else {
             return;
         };
         self.send_text(conn, text.into());
@@ -720,7 +724,7 @@ impl Actor {
         for (conn, msg) in &out.sends {
             let text = match &last {
                 Some((p, t)) if *p == msg => t.clone(),
-                _ => match serde_json::to_string(msg) {
+                _ => match encode_page_message(msg) {
                     Ok(t) => {
                         let t: Arc<str> = t.into();
                         last = Some((msg, t.clone()));

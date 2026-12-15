@@ -1,0 +1,14 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"M5 identity registry, version 1 (ADR 0184)",
+  "$comment":"Rust parser also enforces unique documentId across documents and unique segment byte values within each document. Duplicate JSON object members are invalid. Example IDs are illustrative, not authoring evidence.",
+  "type":"object","additionalProperties":false,"required":["format","documents"],
+  "properties":{
+    "format":{"const":"m5-identity-registry/1"},
+    "documents":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["documentId","fixture","segments"],"properties":{
+      "documentId":{"type":"string"},
+      "fixture":{"type":"integer","minimum":1,"maximum":8},
+      "segments":{"type":"object","additionalProperties":{"type":"integer","minimum":1,"maximum":255}}
+    }}}
+  }
+}

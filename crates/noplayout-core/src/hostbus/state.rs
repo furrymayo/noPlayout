@@ -1240,7 +1240,16 @@ impl ChannelState {
                 generation: i.generation,
                 graphic_url: i.graphic_url.clone(),
                 data_at_load: i.data_at_load.clone(),
-                render_characteristics: i.render_characteristics.clone(),
+                render_characteristics: {
+                    let value = i.render_characteristics.clone();
+                    #[cfg(noplayout_m5_identity)]
+                    let value = crate::m5_identity::wire::characteristics(
+                        value,
+                        i.load_seq,
+                        checkpoint.as_ref().map(|entry| entry.frontier_seq),
+                    );
+                    value
+                },
                 load_ts: i.load_ts.clone(),
                 journal: i
                     .journal

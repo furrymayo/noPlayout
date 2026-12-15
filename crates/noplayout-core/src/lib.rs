@@ -19,6 +19,8 @@ pub mod http;
 pub mod instance;
 pub mod library;
 pub mod logging;
+#[cfg(any(test, noplayout_m5_identity))]
+pub mod m5_identity;
 pub mod monitor;
 pub mod outputs;
 pub mod paths;

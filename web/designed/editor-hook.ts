@@ -13,6 +13,8 @@ export interface EditorObservation { segmentId?: string; timeMs: number; paused:
 export interface EditorMountHook {
   attachController(controller: EditorController): void;
   observe?(observation: EditorObservation): void;
+  /** Synchronous read-only sample sink. Only Rust's cfg-only module injection supplies it. */
+  programSample?(sample: { segmentId?: string; timeMs: number }): void;
 }
 export const EDITOR_HOOK = 'v_noplayoutEditor';
 export type EditorMount = HTMLElement & { [EDITOR_HOOK]?: EditorMountHook };

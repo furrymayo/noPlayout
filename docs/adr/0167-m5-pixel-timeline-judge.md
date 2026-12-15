@@ -41,8 +41,8 @@ A sample with codec offset5 fails absolute while matching reference offset4 diff
 These are logic tests, not CEF/NDI hardware evidence. Raw captures, PNG/delta materialization
 and reference sender/receiver orchestration must preserve each frame's source identities.
 
-TODO(M5-K): wire R's test observer and E's lossless capture to the real NDI harness, with
-reference/received/delta artifacts and two fresh static observations (see STATUS.md).
+[ADR 0184](0184-m5-program-identity-binding.md) specifies the test-only program identity
+seam and real-receipt registry binding.
 No old thresholds or content tolerances are changed.
 
 ## Alternatives considered
