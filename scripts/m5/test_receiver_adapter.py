@@ -13,6 +13,11 @@ class CaptureReceiptTests(unittest.TestCase):
             with self.subTest(value=value),self.assertRaisesRegex(ValueError,'capture.*action'):
                 m.capture_action(dict(receipt,m5IdentityAction=value),png)
         with self.assertRaisesRegex(ValueError,'capture.*action'):m.capture_action(dict(hash=receipt['hash'],commandSeq=37),png)
+    def test_each_native_attempt_gets_a_fresh_owned_profile_path(self):
+        m=self.adapter()
+        first=m.profile_path('F1');second=m.profile_path('F1')
+        self.assertNotEqual(first,second)
+        self.assertFalse(first.exists());self.assertFalse(second.exists())
     def test_declared_millisecond_target_serializes_as_integer_microseconds(self):
         m=self.adapter()
         self.assertEqual(m.target_us(1000.0),1000000)

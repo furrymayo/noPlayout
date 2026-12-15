@@ -18,6 +18,7 @@ import urllib.request
 from urllib.parse import urlsplit
 from unittest.mock import patch
 import zipfile
+import uuid
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -31,6 +32,11 @@ def target_us(milliseconds):
     if type(milliseconds) not in (int,float) or not math.isfinite(milliseconds) or not 0<=milliseconds<=9007199254740:
         raise ValueError('declared capture target is not a bounded finite millisecond value')
     return math.floor(milliseconds*1000+.5)
+
+def profile_path(fixture):
+    from registry import FIXTURE_IDS
+    if fixture not in FIXTURE_IDS:raise ValueError('unknown fixture for owned profile')
+    return Path(os.environ['TMPDIR'])/('pair-'+uuid.uuid4().hex+'-'+fixture)
 
 def write(path,value):path.write_text(json.dumps(value,indent=2)+'\n')
 
@@ -146,10 +152,10 @@ def author_all(out):
 def preflight(authored,seed,hook,out,fixtures):
     registry=authored/'identity-registry.json';binding=json.loads(registry.read_text());results=[]
     for fixture in fixtures:
+        profile=profile_path(fixture)
         case=out/fixture;case.mkdir();receipt=json.loads((authored/fixture/'receipt.json').read_text());manifest=receipt['manifest']
         entry=next(r for r in binding['documents'] if r['documentId']==receipt['documentId'])
         with zipfile.ZipFile(authored/fixture/'export.zip') as archive:doc=json.loads(archive.read('noplayout.designed.json'))
-        profile=Path(os.environ['TMPDIR'])/('pair-'+out.name+'-'+fixture)
         with engine(hook,profile,registry,case,seed) as (client,ctl):
             imported=ctl('import',authored/fixture/'export.zip');loaded=ctl('load','10',imported['manifestUrl'])
             played=ctl('play','10','--goto','0','--skip')
