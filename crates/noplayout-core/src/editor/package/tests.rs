@@ -223,6 +223,11 @@ fn stub_or_missing_runtime_refuses_export() {
         build(&draft).err().unwrap().issues[0].reason_code,
         "documentInvalid"
     );
+    assert_eq!(
+        build(&draft).unwrap_err().issues[0].reason,
+        "noPlayout couldn't package this graphic (its final check failed). Copy the report and send it to whoever looks after noPlayout."
+    );
+    assert_eq!(wording::MANIFEST_VALID, "Manifest valid against OGraf v1");
 }
 
 #[test]

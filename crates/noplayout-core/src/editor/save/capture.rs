@@ -29,7 +29,7 @@ fn unavailable(cause: &str) -> Issue {
     );
     Issue {
         reason_code: "thumbnailUnavailable".into(),
-        reason: package::wording::THUMBNAIL_INVALID.into(),
+        reason: package::wording::THUMBNAIL_UNAVAILABLE.into(),
         r#where: "Package".into(),
         technical: Some(cause.into()),
         schema_path: None,
@@ -103,6 +103,24 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn thumbnail_unavailable_has_its_own_retry_words_without_changing_invalid_png_words() {
+        let document = crate::editor::testing::example_document();
+        for error in [
+            NoThumbnailer.capture(&document).await.unwrap_err(),
+            unavailable("fixture cause"),
+        ] {
+            assert_eq!(error.reason_code, "thumbnailUnavailable");
+            assert_eq!(
+                error.reason,
+                "The thumbnail couldn't be captured from the preview. Wait until the preview shows the graphic, then Save again."
+            );
+        }
+        assert_eq!(
+            package::wording::THUMBNAIL_INVALID,
+            "The thumbnail couldn't be rendered."
+        );
+    }
     #[tokio::test]
     async fn preparation_is_bounded_before_any_asset_io_or_renderer_launch() {
         let root = crate::editor::testing::temp_dir("thumbnail-admission");

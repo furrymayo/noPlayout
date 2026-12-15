@@ -7,9 +7,9 @@ import {panels as W} from '../../wording/edit-panels';
 import type {EditorResult} from '../../../shared/editor-ui';
 import type {NativeEditorService} from '../panels/interfaces';
 
-export function nativeErrorMessage(code:unknown):string{
-  const messages={busy:W.nativeBusy,finishing:W.nativeFinishing,pickerParent:W.nativeParent,download:W.nativeFetch,fetchTimeout:W.nativeFetchTimeout,write:W.nativeWrite,timeout:W.nativeTimeout,unavailable:W.nativeUnavailable,unsupported:W.nativeNeeded,name:W.nativeName,archive:W.nativeArchive,revealMissing:W.nativeRevealMissing,revealSpawn:W.nativeRevealSpawn,revealFailed:W.nativeRevealFailed,revealTimeout:W.nativeRevealTimeout};
-  return typeof code==='string'&&Object.hasOwn(messages,code)?messages[code as keyof typeof messages]:W.nativeUnavailable;
+export function nativeErrorMessage(code:unknown,fallback:string=W.nativeUnavailable):string{
+  const messages={busy:W.nativeBusy,finishing:W.nativeFinishing,pickerParent:W.nativeParent,download:W.nativeFetch,fetchTimeout:W.nativeFetchTimeout,write:W.nativeWrite,timeout:W.nativeTimeout,unavailable:W.nativeUnavailable,unsupported:W.nativeMacOnly,name:W.nativeName,archive:W.nativeArchive,revealMissing:W.nativeRevealMissing,revealSpawn:W.nativeRevealSpawn,revealFailed:W.nativeRevealFailed,revealTimeout:W.nativeRevealTimeout};
+  return typeof code==='string'&&Object.hasOwn(messages,code)?messages[code as keyof typeof messages]:fallback;
 }
 function failure(nativeCode:unknown,nativeTarget?:string):EditorResult<void>{const detail=nativeErrorMessage(nativeCode);return{ok:false,error:{type:'about:blank',title:detail,status:503,kind:'failed',nativeCode,nativeTarget}};}
 const cancelled=():EditorResult<void>=>({ok:false,error:{type:'about:blank',title:W.failed,status:499,kind:'failed',cancelled:true}});
