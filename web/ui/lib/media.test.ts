@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { checkedSummary, copyUrl, fieldMedia, mediaStatus, mediaTags, normalizeWebAddress, onAirLine, typedHost } from './media.ts';
+import { checkedSummary, copyUrl, fieldMedia, mediaHealthNote, mediaStatus, mediaTags, normalizeWebAddress, onAirLine, typedHost } from './media.ts';
+import { mediaHealthError, mediaHealthNoWarning, mediaHealthWarn } from './__fixtures__/engine-wire.ts';
 import type { MediaEntry } from './types.ts';
 const url = 'https://example.test/image.png';
 const image: MediaEntry = { url, state: 'notSaved', category: null, copy: null, checkedAt: null, previous: null, approvalHost: null, blanked: false, changedAtOpen: false, large: false, items: ['one'], fields: [{ item: 'one', key: 'logo', onAir: null }], pinLimit: false };
 describe('media edge mapping', () => {
+  it('carries engine-produced Health warning tones through presentation', () => {
+    const error = mediaHealthError.playout.instances[0]!;
+    const warn = mediaHealthWarn.playout.instances[0]!;
+    expect(mediaHealthNote(error.warning, error.warningTone)).toEqual({ text: `● ! ${error.warning}`, tone: 'error' });
+    expect(mediaHealthNote(warn.warning, warn.warningTone)).toEqual({ text: warn.warning, tone: 'warn' });
+    expect(mediaHealthNoWarning.playout.instances[0]).not.toHaveProperty('warningTone');
+  });
   it.each([
     ['none', 'copy', null, 'D64-79', 'On air it shows no image. The next TAKE shows the saved copy.'],
     ['none', 'web', null, 'D64-80', 'On air it shows no image. The next TAKE loads the image from the web.'],

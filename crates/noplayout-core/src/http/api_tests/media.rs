@@ -878,5 +878,57 @@ pub(super) async fn samples() -> Vec<(&'static str, &'static str, Value)> {
         assert_eq!(r.status, status, "{name}: {r:?}");
         samples.push((name, ty, r.body));
     }
+    let refused_id = serde_json::from_value(added.body["insertedItems"][0].clone()).unwrap();
+    h.rig
+        .handle
+        .take(crate::playout::Selector::Item {
+            item_id: refused_id,
+        })
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    h.rig.handle.save_now().await.unwrap();
+    super::wire_fixtures::saved(&h).await;
+    let warning = h.get("/api/v1/health").await;
+    assert_eq!(
+        warning.body["playout"]["instances"][0]["warningTone"],
+        "warn"
+    );
+    samples.push(("mediaHealthWarn", "HealthView", warning.body));
+    h.rig
+        .handle
+        .edit(crate::show::Edit::SetLiveUpdate {
+            item_id: refused_id,
+            live_update: false,
+        })
+        .await
+        .unwrap();
+    h.rig
+        .handle
+        .edit_data(refused_id, "logo", Some(json!(saved_url)))
+        .await
+        .unwrap();
+    h.rig.handle.save_now().await.unwrap();
+    super::wire_fixtures::saved(&h).await;
+    let warning = h.get("/api/v1/health").await;
+    assert_eq!(
+        warning.body["playout"]["instances"][0]["warningTone"],
+        "error"
+    );
+    samples.push(("mediaHealthError", "HealthView", warning.body));
+    let saved_id = serde_json::from_value(saved.body["insertedItems"][0].clone()).unwrap();
+    h.rig
+        .handle
+        .take(crate::playout::Selector::Item { item_id: saved_id })
+        .await
+        .unwrap();
+    h.rig.settle().await;
+    let warning = h.get("/api/v1/health").await;
+    assert!(
+        warning.body["playout"]["instances"][0]
+            .get("warningTone")
+            .is_none()
+    );
+    samples.push(("mediaHealthNoWarning", "HealthView", warning.body));
     samples
 }

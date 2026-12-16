@@ -938,7 +938,7 @@ export interface PlayoutHealth {
   autosave: { state: string; reason?: string };
   restoreOfferPending: boolean;
   refusedShowFile?: { file: string; reason: string };
-  instances: { channel: ChannelId; layer: number; name: string; journalLen: number; warning?: string }[];
+  instances: { channel: ChannelId; layer: number; name: string; journalLen: number; warning?: string; warningTone?: 'warn' | 'error' }[];
   unknownTakeIds: { takeId: TakeId; atUtcMs: UtcMs }[];
   /** ADR 0177 §8: distinct web images in the open show. */
   mediaTotal?: number;

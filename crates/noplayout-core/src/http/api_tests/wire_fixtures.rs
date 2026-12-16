@@ -72,7 +72,7 @@ fn wire_media_time_normalization_preserves_copy_src_and_state() {
 
 /// A wire fixture samples quiescent state, never a race against the initial write or a
 /// real autosave debounce. Preserve every state/revision field and wait for real completion.
-async fn saved(h: &HttpRig) {
+pub(super) async fn saved(h: &HttpRig) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let snapshot = h.rig.handle.snapshot().await.unwrap();
@@ -106,6 +106,13 @@ async fn openapi_wire_fixtures_match_real_handlers() {
     );
     let mut ids = BTreeMap::new();
     let mut add = |name: &str, ty: &str, mut body: Value| {
+        if name.starts_with("mediaHealth") {
+            // Only event wall times vary in these real on-air Health samples.
+            for event in body["events"].as_array_mut().unwrap() {
+                assert!(event["atUtcMs"].is_number());
+                event["atUtcMs"] = json!(0);
+            }
+        }
         if name == "mediaList" {
             // Only this owned server's ephemeral bind port is nondeterministic. Preserve
             // the typed host/path and all delivery/state fields from the real handler.

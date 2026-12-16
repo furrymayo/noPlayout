@@ -648,6 +648,16 @@ pub struct PlayoutInstanceHealth {
     pub journal_len: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// Worst contributing warning: a blank-held image is an error, all others are warnings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning_tone: Option<PlayoutWarningTone>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayoutWarningTone {
+    Warn,
+    Error,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

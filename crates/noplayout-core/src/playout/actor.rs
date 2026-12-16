@@ -22,7 +22,7 @@ use super::restore::RestoreOffer;
 use super::{ActionTarget, ChannelGate, Config, CueOverride, Direction, PlayoutOptions, Selector};
 use crate::health::{
     PlayoutAutosaveHealth, PlayoutHealth, PlayoutInstanceHealth, PlayoutShowHealth,
-    RefusedShowFile, UnknownTakeId,
+    PlayoutWarningTone, RefusedShowFile, UnknownTakeId,
 };
 use crate::hostbus::onair::{self, OnAirLog, RestoredInstance};
 use crate::hostbus::state::{
@@ -767,6 +767,7 @@ impl Actor {
                     )
                 });
                 let mut warnings: Vec<String> = warning.into_iter().collect();
+                let mut tone = PlayoutWarningTone::Warn;
                 if let Some(origin) = self.origin(ch, &i.instance_id)
                     && let Some((id, ..)) = origin.item
                     && let Some(effective) = self.media.definitions.get(&id)
@@ -777,15 +778,20 @@ impl Actor {
                         }),
                     );
                     // Media warnings after link warnings (ADR 0177 §8).
-                    warnings.extend(self.media_instance_warnings(origin, effective));
+                    let (media_warnings, media_tone) =
+                        self.media_instance_warnings(origin, effective);
+                    warnings.extend(media_warnings);
+                    tone = media_tone;
                 }
                 let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
+                let warning_tone = warning.as_ref().map(|_| tone);
                 instances.push(PlayoutInstanceHealth {
                     channel: ch.clone(),
                     layer: i.layer,
                     name,
                     journal_len: i.journal_len,
                     warning,
+                    warning_tone,
                 });
             }
         }

@@ -48,6 +48,7 @@
       {@const summary = channelSummary(ch)}
       {@const onAir = store.playout?.channels[ch.id]?.onAir ?? []}
       {@const rows = recoveryRows(ch.recovery, onAir)}
+      {@const instanceWarnings = new Map((store.health?.playout?.instances ?? []).filter(i => i.channel === ch.id && i.warning).map(i => [onAir.find(e => e.layer === i.layer)?.instanceId ?? '', i]))}
       {@const standby = standbyLine(ch.recovery?.standby, (id) => onAir.find((e) => e.instanceId === id)?.graphicName ?? null)}
       {@const lag = pageLagLine(ch.recovery?.pages)}
       <article class="channel" data-testid="channel-{ch.id}">
@@ -67,7 +68,14 @@
           </tbody></table>{/if}
           {#if rows.some((r) => r.amber)}<p class="hint">{W.FIX_LINE}</p>{/if}
           {#if lag}<p class="hint">{lag}</p>{/if}
-          {#each recoveryNotes(ch.recovery, rows, new Map((store.health?.playout?.instances ?? []).filter((i) => i.channel === ch.id && i.warning).map((i) => [onAir.find((e) => e.layer === i.layer)?.instanceId ?? '', i.warning!])) , clockTime, false) as note}{@const line = mediaHealthNote(note)}<p class={line.tone}>{line.text}</p>{/each}
+          {#each rows as row (row.instanceId)}
+            {@const warning = instanceWarnings.get(row.instanceId)}
+            <!-- recoveryNotes emits this instance's engine warning first, then its recovery notes. -->
+            {#each recoveryNotes(ch.recovery, [row], new Map(warning?.warning ? [[row.instanceId, warning.warning]] : []), clockTime, false) as note, index}
+              {@const line = mediaHealthNote(note, index === 0 && warning?.warning ? warning.warningTone : undefined)}
+              <p class={line.tone}>{line.text}</p>
+            {/each}
+          {/each}
         {/if}
       </article>
     {/each}

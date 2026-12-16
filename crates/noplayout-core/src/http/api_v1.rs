@@ -427,7 +427,7 @@ fn take_response(r: TakeResponse) -> Response {
 /// Health, with the settings store's recovery status (never its document) and the public
 /// listener's state.
 #[utoipa::path(get, path = "/api/v1/health", tag = "health",
-    responses((status = 200, description = "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056)", body = Object)))]
+    responses((status = 200, description = "The health document; engine.previewMonitorsEffective and engine.previewMonitorsAutomatic are read-only booleans (D-056). playout.instances[].warningTone is warn or error alongside warning, omitted without a warning; a blank-held media warning makes the joined note error (D-064).", body = Object)))]
 pub async fn health(State(state): State<Arc<ApiState>>) -> Json<Value> {
     let mut view = health_view(&state);
     view["settings"] = state

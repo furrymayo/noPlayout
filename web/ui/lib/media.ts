@@ -116,9 +116,7 @@ export function checkedSummary(s: MediaSummary): string {
   return clauses.length ? W.CHECKED(s.total, clauses.join(', ')) : W.CHECKED_SAVED(s.total);
 }
 
-/** Health's existing wire warning is plain text, potentially several field warnings joined.
- * Recognize only the two canonical blank-on-air sentences; keep other recovery notes as built. */
-export function mediaHealthNote(note: string): { text: string; tone: 'warn' | 'error' } {
-  const blank = note.includes(`: ${W.AIR_BLANK_COPY}`) || note.includes(`: ${W.AIR_BLANK_WEB}`);
-  return { text: blank ? `● ! ${note.replace(/^▲ /, '')}` : note, tone: blank ? 'error' : 'warn' };
+/** Health carries the worst contributing warning tone; wording never selects severity. */
+export function mediaHealthNote(note: string, warningTone: 'warn' | 'error' = 'warn'): { text: string; tone: 'warn' | 'error' } {
+  return { text: warningTone === 'error' ? `● ! ${note.replace(/^▲ /, '')}` : note, tone: warningTone };
 }

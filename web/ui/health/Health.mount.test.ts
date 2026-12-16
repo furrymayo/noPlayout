@@ -42,7 +42,7 @@ it.each([
   'On air it shows no image. The next TAKE loads the image from the web.',
 ])('D64-63 renders a blank-held warning red with the field prefix: %s', line => {
   const h = health();
-  h.playout = { instances: [{ channel: '1', layer: 1, warning: `Away logo: ${line}` }], unknownTakeIds: [] } as unknown as NonNullable<HealthView['playout']>;
+  h.playout = { instances: [{ channel: '1', layer: 1, warning: `Away logo: ${line}`, warningTone: 'error' }], unknownTakeIds: [] } as unknown as NonNullable<HealthView['playout']>;
   store.health = h;
   instance = mount(Health, { target: document.body }); flushSync();
   const warning = [...document.querySelectorAll('p')].find(p => p.textContent?.includes(`Away logo: ${line}`))!;
@@ -50,6 +50,32 @@ it.each([
   expect(warning.classList.contains('error')).toBe(true);
   expect(warning.classList.contains('warn')).toBe(false);
 });
+it.each([
+  ['Away logo: an engine warning with different wording.', 'error', '● ! '],
+  ['Away logo: On air it shows no image. The next TAKE shows the saved copy.', 'warn', '▲ '],
+] as const)('Health uses structured %s / %s regardless of warning words', (note, warningTone, glyph) => {
+  const h = health();
+  h.playout = { instances: [{ channel: '1', layer: 1, warning: note, warningTone }], unknownTakeIds: [] } as unknown as NonNullable<HealthView['playout']>;
+  store.health = h;
+  instance = mount(Health, { target: document.body }); flushSync();
+  const warning = [...document.querySelectorAll('p')].find(p => p.textContent?.includes(note))!;
+  expect(warning.textContent).toBe(`${glyph}${note}`);
+  expect(warning.classList.contains(warningTone)).toBe(true);
+  expect(warning.classList.contains(warningTone === 'error' ? 'warn' : 'error')).toBe(false);
+});
+
+it('keeps other recovery notes amber after an error-toned engine warning', () => {
+  const h = health();
+  h.channels![0]!.recovery!.instances[0]!.checkpoint = { overdueMs: 6000 };
+  h.playout = { instances: [{ channel: '1', layer: 1, warning: 'Away logo: an engine warning.', warningTone: 'error' }], unknownTakeIds: [] } as unknown as NonNullable<HealthView['playout']>;
+  store.health = h;
+  instance = mount(Health, { target: document.body }); flushSync();
+  const notes = [...document.querySelectorAll('[data-testid=channel-1] p')].filter(p => p.classList.contains('error') || p.classList.contains('warn'));
+  expect(notes).toHaveLength(2);
+  expect(notes[0]!.classList.contains('error')).toBe(true);
+  expect(notes[1]!.classList.contains('warn')).toBe(true);
+});
+
 it('prefers the engine event ring including an empty ring, sorted newest first and capped', () => {
   const h = health(); h.events = [{ atUtcMs: 1, tone: 'ok', text: 'older engine event' }, { atUtcMs: 2, tone: 'warn', text: 'newer engine event' }]; store.health = h;
   instance = mount(Health, { target: document.body }); flushSync();

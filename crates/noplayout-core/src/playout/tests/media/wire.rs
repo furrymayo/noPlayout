@@ -1,5 +1,102 @@
 use super::*;
 
+async fn instance_health_with_media_warnings(blank_hold: bool) -> Value {
+    let graphics = Arc::new(MapGraphics::default());
+    graphics.add(
+        &hash('m'),
+        json!({"id":"logos", "name":"Logos", "stepCount":1, "schema":{"properties":{
+            "amber":{"type":"string", "label":"Amber logo", "gddType":"file-path/image-path"},
+            "blank":{"type":"string", "label":"Blank logo", "gddType":"file-path/image-path"}
+        }}}),
+    );
+    let rig = Rig::start(RigOptions {
+        graphics: Some(graphics),
+        ..RigOptions::default()
+    })
+    .await;
+    let id = rig
+        .add(
+            "Logos",
+            &hash('m'),
+            "1",
+            1,
+            json!({
+                "amber":"https://missing.test/amber.png", "blank":"http://localhost/blocked.png"
+            }),
+        )
+        .await;
+    rig.handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    rig.settle().await;
+    if blank_hold {
+        rig.handle
+            .edit(Edit::SetLiveUpdate {
+                item_id: id,
+                live_update: false,
+            })
+            .await
+            .unwrap();
+        rig.handle
+            .edit_data(id, "blank", Some(json!("https://missing.test/next.png")))
+            .await
+            .unwrap();
+    }
+    rig.handle.save_now().await.unwrap();
+    for _ in 0..500 {
+        if rig.handle.snapshot().await.unwrap().autosave.state == AutosaveState::Saved {
+            return serde_json::to_value(
+                rig.health.snapshot().playout.unwrap().instances.remove(0),
+            )
+            .unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("Health publication did not finish");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn health_warning_tone_is_warn_with_only_amber_media_warnings() {
+    let instance = instance_health_with_media_warnings(false).await;
+    assert!(
+        instance["warning"]
+            .as_str()
+            .unwrap()
+            .contains("Amber logo isn't saved")
+    );
+    assert_eq!(instance["warningTone"], "warn");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn health_warning_tone_is_error_when_blank_hold_joins_amber_warnings() {
+    let instance = instance_health_with_media_warnings(true).await;
+    let warning = instance["warning"].as_str().unwrap();
+    assert!(warning.contains("Amber logo isn't saved"), "{warning}");
+    assert!(
+        warning.contains("Blank logo: On air it shows no image."),
+        "{warning}"
+    );
+    assert_eq!(instance["warningTone"], "error");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn health_warning_tone_is_omitted_without_a_warning() {
+    let m = MediaRig::start(None).await;
+    let id = m.add_logo().await;
+    m.wait_state(MediaState::Saved).await;
+    m.rig
+        .handle
+        .take(Selector::Item { item_id: id })
+        .await
+        .unwrap();
+    m.rig.settle().await;
+    let instance =
+        serde_json::to_value(m.rig.health.snapshot().playout.unwrap().instances.remove(0)).unwrap();
+    assert!(instance.get("warning").is_none());
+    assert!(instance.get("warningTone").is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn on_air_wire_reports_held_delivery_and_known_copy_time() {
     let m = MediaRig::start(None).await;

@@ -1961,3 +1961,310 @@ export const lanHostRemove403 = {
   "title": "Images from media.local can only be allowed on the playout computer. Open noPlayout there and press Allow… on the image.",
   "type": "about:blank"
 } satisfies Wire.ApiProblem;
+
+export const mediaHealthWarn = {
+  "channels": [],
+  "engine": {
+    "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": false,
+    "state": "running",
+    "uptime_ms": 0,
+    "version": "0.0.1"
+  },
+  "epoch": "00000000000000000000000000000000",
+  "events": [
+    {
+      "atUtcMs": 0,
+      "text": "1 Logo · Team logo: noPlayout doesn't load images from this address.",
+      "tone": "warn"
+    }
+  ],
+  "listener": {
+    "port": 8686,
+    "scope": "anyone",
+    "state": "listening"
+  },
+  "ndi": {
+    "runtime": {
+      "detail": null,
+      "install_url": null,
+      "searched": [],
+      "state": "unknown",
+      "version": null
+    }
+  },
+  "output": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "playout": {
+    "autosave": {
+      "state": "saved"
+    },
+    "instances": [
+      {
+        "channel": "1",
+        "journalLen": 1,
+        "layer": 1,
+        "name": "1 Logo",
+        "warning": "Team logo won't show on air: noPlayout doesn't load images from this address.",
+        "warningTone": "warn"
+      }
+    ],
+    "mediaBlanked": 1,
+    "mediaNotSaved": 1,
+    "mediaTotal": 2,
+    "restoreOfferPending": false,
+    "show": {
+      "id": "00000000-0000-7000-8000-000000000013",
+      "name": "Untitled show"
+    },
+    "unknownTakeIds": []
+  },
+  "remote": {
+    "eventClients": 0,
+    "httpRequestsPerMin": 0
+  },
+  "renderer": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "settings": {
+    "degraded": [],
+    "harnessMode": false,
+    "loadedFrom": "defaults",
+    "migrated": null,
+    "newerVersionHeld": false,
+    "rejected": [],
+    "runningNow": [
+      {
+        "asSaved": true,
+        "resource": "Main"
+      },
+      {
+        "asSaved": true,
+        "resource": "Remote control"
+      },
+      {
+        "asSaved": true,
+        "resource": "RossTalk"
+      }
+    ],
+    "warnings": []
+  }
+} satisfies Wire.HealthView;
+
+export const mediaHealthError = {
+  "channels": [],
+  "engine": {
+    "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": false,
+    "state": "running",
+    "uptime_ms": 0,
+    "version": "0.0.1"
+  },
+  "epoch": "00000000000000000000000000000000",
+  "events": [
+    {
+      "atUtcMs": 0,
+      "text": "1 Logo · Team logo: noPlayout doesn't load images from this address.",
+      "tone": "warn"
+    }
+  ],
+  "listener": {
+    "port": 8686,
+    "scope": "anyone",
+    "state": "listening"
+  },
+  "ndi": {
+    "runtime": {
+      "detail": null,
+      "install_url": null,
+      "searched": [],
+      "state": "unknown",
+      "version": null
+    }
+  },
+  "output": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "playout": {
+    "autosave": {
+      "state": "saved"
+    },
+    "instances": [
+      {
+        "channel": "1",
+        "journalLen": 1,
+        "layer": 1,
+        "name": "1 Logo",
+        "warning": "Team logo: On air it shows no image. The next TAKE shows the saved copy.",
+        "warningTone": "error"
+      }
+    ],
+    "mediaBlanked": 0,
+    "mediaNotSaved": 0,
+    "mediaTotal": 1,
+    "restoreOfferPending": false,
+    "show": {
+      "id": "00000000-0000-7000-8000-000000000013",
+      "name": "Untitled show"
+    },
+    "unknownTakeIds": []
+  },
+  "remote": {
+    "eventClients": 0,
+    "httpRequestsPerMin": 0
+  },
+  "renderer": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "settings": {
+    "degraded": [],
+    "harnessMode": false,
+    "loadedFrom": "defaults",
+    "migrated": null,
+    "newerVersionHeld": false,
+    "rejected": [],
+    "runningNow": [
+      {
+        "asSaved": true,
+        "resource": "Main"
+      },
+      {
+        "asSaved": true,
+        "resource": "Remote control"
+      },
+      {
+        "asSaved": true,
+        "resource": "RossTalk"
+      }
+    ],
+    "warnings": []
+  }
+} satisfies Wire.HealthView;
+
+export const mediaHealthNoWarning = {
+  "channels": [],
+  "engine": {
+    "pid": 0,
+    "previewMonitorsAutomatic": true,
+    "previewMonitorsEffective": false,
+    "state": "running",
+    "uptime_ms": 0,
+    "version": "0.0.1"
+  },
+  "epoch": "00000000000000000000000000000000",
+  "events": [
+    {
+      "atUtcMs": 0,
+      "text": "1 Logo · Team logo: noPlayout doesn't load images from this address.",
+      "tone": "warn"
+    }
+  ],
+  "listener": {
+    "port": 8686,
+    "scope": "anyone",
+    "state": "listening"
+  },
+  "ndi": {
+    "runtime": {
+      "detail": null,
+      "install_url": null,
+      "searched": [],
+      "state": "unknown",
+      "version": null
+    }
+  },
+  "output": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "playout": {
+    "autosave": {
+      "state": "saved"
+    },
+    "instances": [
+      {
+        "channel": "1",
+        "journalLen": 1,
+        "layer": 1,
+        "name": "2 Logo"
+      }
+    ],
+    "mediaBlanked": 0,
+    "mediaNotSaved": 0,
+    "mediaTotal": 1,
+    "restoreOfferPending": false,
+    "show": {
+      "id": "00000000-0000-7000-8000-000000000013",
+      "name": "Untitled show"
+    },
+    "unknownTakeIds": []
+  },
+  "remote": {
+    "eventClients": 0,
+    "httpRequestsPerMin": 0
+  },
+  "renderer": {
+    "cef_version": null,
+    "chromium_version": null,
+    "detail": null,
+    "paints": null,
+    "pid": null,
+    "state": "starting",
+    "version": null
+  },
+  "settings": {
+    "degraded": [],
+    "harnessMode": false,
+    "loadedFrom": "defaults",
+    "migrated": null,
+    "newerVersionHeld": false,
+    "rejected": [],
+    "runningNow": [
+      {
+        "asSaved": true,
+        "resource": "Main"
+      },
+      {
+        "asSaved": true,
+        "resource": "Remote control"
+      },
+      {
+        "asSaved": true,
+        "resource": "RossTalk"
+      }
+    ],
+    "warnings": []
+  }
+} satisfies Wire.HealthView;

@@ -150,8 +150,10 @@ impl Actor {
         &self,
         origin: &Origin,
         effective: &Effective,
-    ) -> Vec<String> {
+    ) -> (Vec<String>, crate::health::PlayoutWarningTone) {
+        use crate::health::PlayoutWarningTone;
         let mut warnings = vec![];
+        let mut tone = PlayoutWarningTone::Warn;
         for (key, url) in &effective.image_urls {
             let Some(spec) = origin.graphic.fields.get(key) else {
                 continue;
@@ -162,6 +164,9 @@ impl Actor {
                 spec.label.clone()
             };
             if let Some(hold) = self.image_hold(origin, key, url) {
+                if hold.held == MediaDelivery::None {
+                    tone = PlayoutWarningTone::Error;
+                }
                 warnings.push(format!("{field}: {}", wording::media::on_air(&hold)));
             }
             if self
@@ -188,7 +193,7 @@ impl Actor {
                 }
             }
         }
-        warnings
+        (warnings, tone)
     }
 
     pub(super) fn media_note_refusals(&mut self) {
