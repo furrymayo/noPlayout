@@ -679,7 +679,9 @@ class FakePf:
         if argv == ["/usr/bin/sudo", "-v"]:
             rc = int(self.refuse_sudo)
         elif args[:1] == ["/bin/sh"]:
-            pass
+            # Model the new single root transaction at its runner boundary.
+            self(["/usr/bin/sudo", "-n", "/sbin/pfctl", "-a", kit.PF_ANCHOR, "-f", "-"], **kwargs)
+            text = self(["/usr/bin/sudo", "-n", "/sbin/pfctl", "-E"]).stdout
         elif args[:1] == ["/sbin/pfctl"]:
             args = args[1:]
             if args == ["-s", "info"]:
@@ -769,7 +771,7 @@ class PfTests(unittest.TestCase):
             fake = FakePf()
             def runner(argv, **kwargs):
                 child = fake(argv, **kwargs)
-                if (problem == "token" and argv[-1:] == ["-E"] or
+                if (problem == "token" and "/bin/sh" in argv or
                     problem == "table" and argv[-1:] == ["show"] or
                     problem == "rule" and fake.rule and argv[-1:] == ["-sr"] or
                     problem == "counter" and argv[-1:] == ["-vsr"]):
@@ -793,7 +795,7 @@ class PfTests(unittest.TestCase):
         fake, result, measured = FakePf(), {}, {}
         def runner(argv, **kwargs):
             child = fake(argv, **kwargs)
-            if argv[-1:] == ["-E"]:
+            if "/bin/sh" in argv:
                 os.kill(os.getpid(), signal.SIGTERM)
                 time.sleep(.05)  # another unmasked kit thread can receive it
             return child
@@ -809,7 +811,7 @@ class PfTests(unittest.TestCase):
         fake, result, measured = FakePf("Enabled"), {}, {}
         def runner(argv, **kwargs):
             child = fake(argv, **kwargs)
-            if argv[-1:] == ["-E"]:
+            if "/bin/sh" in argv:
                 child.stdout = "Token : unreadable"
             return child
         block = kit.PfBlock("unknown", result, measured, runner=runner, admin=lambda: True, emit=Mock())
@@ -1117,7 +1119,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 args = sys.argv[1:]
 with (root / "calls.log").open("a") as log:
-    log.write("watchdog-arm\\n" if "/bin/sh" in args else "sudo-auth\\n" if args[-1:] == ["-v"] else "sudo-noninteractive\\n")
+    log.write("startup-transaction\\n" if "/bin/sh" in args else "sudo-auth\\n" if args[-1:] == ["-v"] else "sudo-noninteractive\\n")
 if args[-1:] == ["-v"]:
     sys.exit(0)
 if args[:1] != ["-n"] or args[1] not in (str(root / "pfctl"), "/bin/sh"):
@@ -1139,6 +1141,8 @@ if a == ["-s", "info"]:
     text = "Status: " + ("Enabled" if s["tokens"] or s["before"] == "Enabled" else "Disabled") + " for 0 days\\n"
 elif a == ["-sr"]:
     text = 'anchor "com.apple/*" all\\n'
+elif a == ["-ss"]:
+    text = ''
 elif a == ["-E"]:
     token = str(12345 + len(s["tokens"]))
     s["tokens"].append(token)
@@ -1180,6 +1184,123 @@ sys.exit(rc)
 
 
 class PfProcessTests(unittest.TestCase):
+    def test_startup_exit_trap_and_caller_timeout_leave_no_rules_or_reference(self):
+        import json
+        import subprocess
+        import tempfile
+        import time
+        for before in ("Disabled", "Enabled"):
+            for fault in ("load-refused", "enable-refused", "caller-timeout"):
+                with self.subTest(before=before, fault=fault), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    tools = make_pf_tools(root / "tools")
+                    (tools / "state.json").write_text(json.dumps({"before": before, "rule": "", "table": [], "tokens": [], "packets": 0}))
+                    fake = tools / "pfctl"
+                    source = fake.read_text().replace("import ipaddress, json, sys", "import ipaddress, json, sys, time")
+                    if fault == "caller-timeout":
+                        source = source.replace('elif a == ["-E"]:\n', 'elif a == ["-E"]:\n    time.sleep(.6)\n    s = json.loads(path.read_text())\n')
+                    else:
+                        condition = '"-f" in a' if fault == "load-refused" else 'a == ["-E"]'
+                        source = source.replace('sys.exit(rc)', 'sys.exit(1 if ' + condition + ' else rc)')
+                    fake.write_text(source)
+                    def runner(argv, **kwargs):
+                        if fault == "caller-timeout" and "/bin/sh" in argv:
+                            kwargs["timeout"] = .25
+                        return subprocess.run(argv, **kwargs)
+                    block = kit.PfBlock("abort", {}, {}, runner=runner, dry_run=True, tools=tools, watchdog_seconds=2, emit=Mock())
+                    try:
+                        block.authorize()
+                        with self.assertRaises(kit.Failure):
+                            block.load(PfTests.addresses)
+                        time.sleep(3)
+                        state = json.loads((tools / "state.json").read_text())
+                        self.assertEqual(state["rule"], "")
+                        self.assertEqual(state["table"], [])
+                        self.assertEqual(state["tokens"], [])
+                        self.assertEqual(state["before"], before)
+                    finally:
+                        block.cleanup()
+
+    def test_sigkill_sweep_restores_both_prior_states_at_every_boundary(self):
+        import json
+        import subprocess
+        import tempfile
+        import time
+        stages = ("before-arm", "after-arm", "before-load", "mid-load", "after-load",
+                  "mid-enable", "after-enable", "active", "before-flush", "after-flush")
+        for before in ("Disabled", "Enabled"):
+            for stage in stages:
+                with self.subTest(before=before, stage=stage), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    tools = make_pf_tools(root / "tools")
+                    initial = {"before": before, "rule": "", "table": [], "tokens": [], "packets": 0}
+                    (tools / "state.json").write_text(json.dumps(initial))
+                    # Instrument only fake pfctl, never the production transaction.
+                    fake = tools / "pfctl"
+                    source = fake.read_text().replace("import ipaddress, json, sys", "import ipaddress, json, os, signal, sys, time")
+                    hook = ('\ndef kill_at(point):\n'
+                        '    config = json.loads((root / "kill.json").read_text())\n'
+                        '    if point == config["stage"] and not (root / "killed").exists():\n'
+                        '        (root / "killed").write_text(str(time.clock_gettime(time.CLOCK_MONOTONIC)))\n'
+                        '        os.kill(config["pid"], signal.SIGKILL)\n'
+                        '        time.sleep(.15)\n')
+                    source = source.replace('a = sys.argv[1:]\n', 'a = sys.argv[1:]\n' + hook +
+                        'if "-f" in a: kill_at("before-load")\n'
+                        'if a == ["-E"]: kill_at("mid-enable")\n'
+                        'if "-F" in a: kill_at("before-flush")\n')
+                    source = source.replace('path.write_text(json.dumps(s))',
+                        'if "-f" in a: kill_at("mid-load")\n'
+                        'path.write_text(json.dumps(s))\n'
+                        'if "-f" in a: kill_at("after-load")\n'
+                        'if a == ["-E"]: kill_at("after-enable")\n'
+                        'if "-F" in a: kill_at("after-flush")')
+                    fake.write_text(source)
+                    child_file = root / "child.py"
+                    child_file.write_text('import importlib.util, json, os, signal, subprocess, sys, time\nfrom pathlib import Path\n'
+                        'spec = importlib.util.spec_from_file_location("kit", ' + repr(str(ROOT / "scripts/lib/d064-kit.py")) + ')\n'
+                        'kit = importlib.util.module_from_spec(spec); spec.loader.exec_module(kit)\n'
+                        'root = Path(__file__).parent; stage = sys.argv[1]\n'
+                        '(root / "tools/kill.json").write_text(json.dumps({"stage":stage,"pid":os.getpid()}))\n'
+                        'def kill_at(point):\n'
+                        '    if stage == point:\n'
+                        '        (root / "tools/killed").write_text(str(time.clock_gettime(time.CLOCK_MONOTONIC)))\n'
+                        '        os.kill(os.getpid(), signal.SIGKILL)\n'
+                        'def runner(argv, **kwargs):\n'
+                        '    if "/bin/sh" in argv: kill_at("before-arm")\n'
+                        '    child = subprocess.run(argv, **kwargs)\n'
+                        '    if "/bin/sh" in argv: kill_at("after-arm")\n'
+                        '    return child\n'
+                        'block = kit.PfBlock("sweep", {}, {}, runner=runner, dry_run=True, tools=root / "tools", watchdog_seconds=2)\n'
+                        'with kit.pf_guard(block):\n'
+                        '    block.authorize()\n'
+                        '    block.load(json.loads(' + repr(json.dumps(PfTests.addresses)) + '))\n'
+                        '    kill_at("active")\n'
+                        '    block.cleanup()\n')
+                    child = subprocess.Popen(["/usr/bin/python3", str(child_file), stage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    try:
+                        _, err = child.communicate(timeout=10)
+                        self.assertEqual(child.returncode, -9, err.decode())
+                        self.assertTrue((tools / "killed").exists(), "kill boundary not reached")
+                        killed = float((tools / "killed").read_text())
+                        # Observe through the entire shortened watchdog window, not
+                        # just an initially empty state before a late orphan loads.
+                        time.sleep(3)
+                        state = json.loads((tools / "state.json").read_text())
+                        self.assertEqual(state["rule"], "", "stranded logo block")
+                        self.assertEqual(state["table"], [])
+                        self.assertEqual(state["tokens"], [], "stranded enable reference")
+                        actual = "Enabled" if state["tokens"] or state["before"] == "Enabled" else "Disabled"
+                        self.assertEqual(actual, before)
+                        # Python 3.9 macOS monotonic() has a process-relative epoch;
+                        # CLOCK_MONOTONIC is the shared clock for this cross-PID bound.
+                        elapsed = time.clock_gettime(time.CLOCK_MONOTONIC) - killed
+                        self.assertLess(elapsed, 7)
+                        print("SIGKILL sweep: prior=%s boundary=%s rules=0 tokens=0 restored=true observedSeconds=%.3f" % (before, stage, elapsed), flush=True)
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                            child.wait()
+
     def test_real_process_exit_paths_release_once_and_sigkill_watchdog_survives(self):
         import json
         import os
@@ -1188,7 +1309,7 @@ class PfProcessTests(unittest.TestCase):
         import tempfile
         import time
         self.assertTrue(callable(getattr(kit, "pf_guard", None)), "missing protected firewall scope")
-        for mode in ("normal", "failure", "exception", "atexit", "SIGINT", "SIGTERM", "SIGHUP", "SIGKILL", "new-label"):
+        for mode in ("normal", "failure", "exception", "atexit", "SIGINT", "SIGTERM", "SIGHUP", "SIGKILL", "new-label", "other-reference"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 tools = make_pf_tools(root / "tools")
@@ -1212,16 +1333,17 @@ class PfProcessTests(unittest.TestCase):
                     while not (root / "ready").exists() and child.poll() is None and time.monotonic() < end:
                         time.sleep(.02)
                     self.assertTrue((root / "ready").exists(), child.communicate(timeout=2)[1] if child.poll() is not None else "load timed out")
-                    if mode == "new-label":
+                    if mode in ("new-label", "other-reference"):
                         state = json.loads((tools / "state.json").read_text())
-                        state["rule"] = state["rule"].replace("d064-process", "d064-newer")
+                        if mode == "new-label":
+                            state["rule"] = state["rule"].replace("d064-process", "d064-newer")
                         state["tokens"].append("98765")
                         (tools / "state.json").write_text(json.dumps(state))
                         child.kill()
                     elif mode.startswith("SIG"):
                         os.kill(child.pid, getattr(signal, mode))
                     child.communicate(timeout=10)
-                    if mode in ("SIGKILL", "new-label"):
+                    if mode in ("SIGKILL", "new-label", "other-reference"):
                         time.sleep(2.5)
                     state = json.loads((tools / "state.json").read_text())
                     calls = (tools / "calls.log").read_text()
@@ -1231,10 +1353,10 @@ class PfProcessTests(unittest.TestCase):
                         self.assertNotIn("-F all", calls)
                     else:
                         self.assertEqual(state["rule"], "")
-                        self.assertEqual(state["tokens"], [])
+                        self.assertEqual(state["tokens"], ["98765"] if mode == "other-reference" else [])
                         self.assertEqual(calls.count("-F all"), 1)
                         self.assertEqual(calls.count("-X <enable-reference>"), 1)
-                    self.assertIn("watchdog-arm", calls)
+                    self.assertIn("startup-transaction", calls)
                     self.assertEqual(kit.scanner.findings(calls.encode(), []), [])
                 finally:
                     if child.poll() is None:

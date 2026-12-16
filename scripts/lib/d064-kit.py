@@ -635,23 +635,69 @@ class PfBlock:
             except (OSError, subprocess.TimeoutExpired):
                 self.record["ticketRefreshFailed"] = True
 
-    def arm_watchdog(self):
-        # All commands elevated here are immutable system binaries. The shell only
-        # uses builtins plus sleep/pfctl; it never reads or executes kit-owned files.
+    def start_transaction(self, rules):
+        # One system shell owns startup through watchdog installation, independently
+        # of Python's lifetime. Before it can mutate pf it ignores Terminal signals
+        # and broken result pipes, and installs an EXIT rollback. No root kit files,
+        # global -d, token handoff file, new session or per-TTY sudo-ticket loss.
         p, a = shlex.quote(self.pfctl), shlex.quote(PF_ANCHOR)
-        script = ('( trap "" HUP INT TERM; /bin/sleep %d; '
-                  'rules=$(%s -a %s -sr 2>/dev/null); '
-                  'case "$rules" in *\'%s\'*) %s -a %s -F all >/dev/null 2>&1 ;; esac; '
-                  '%s -X %s >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &' %
-                  (self.seconds, p, a, 'label "' + self.label + '"', p, a, p, self.token))
+        script = '''# d064-start-transaction
+trap '' HUP INT TERM PIPE
+# The foreground sudo/sh may be killed by the caller's command timeout. Its
+# protected worker must still finish rollback/timer installation in that case.
+(
+set -f
+p=%s
+a=%s
+label=%s
+token=
+cleanup() {
+    current=$("$p" -a "$a" -sr 2>/dev/null)
+    case "$current" in
+        *"$label"*) "$p" -a "$a" -F all >/dev/null 2>&1 ;;
+    esac
+    if [ -n "$token" ]; then "$p" -X "$token" >/dev/null 2>&1; fi
+}
+trap 'cleanup' EXIT
+"$p" -a "$a" -f - >/dev/null 2>&1 || exit 71
+enabled=$("$p" -E 2>&1)
+enable_rc=$?
+# Token lines are ASCII words. No external parser or untrusted shell evaluation.
+old_ifs=$IFS
+IFS='
+'
+for line in $enabled; do
+    IFS=' '
+    set -- $line
+    IFS='
+'
+    if [ "$#" -eq 3 ] && [ "$1" = Token ] && [ "$2" = : ]; then
+        case "$3" in ''|*[!0-9]*) ;; *) token=$3 ;; esac
+    fi
+done
+IFS=$old_ifs
+[ "$enable_rc" -eq 0 ] && [ -n "$token" ] || exit 72
+( trap '' HUP INT TERM PIPE; /bin/sleep %d; cleanup ) </dev/null >/dev/null 2>&1 &
+[ "$!" -gt 0 ] || exit 73
+trap - EXIT
+# The watchdog already owns the token if Python dies before reading this pipe.
+printf 'Token : %%s\\n' "$token" || :
+) <&0 &
+wait "$!"
+''' % (p, a, shlex.quote('label "' + self.label + '"'), self.seconds)
         try:
             child = self.runner([self.sudo, "-n", "/bin/sh", "-c", script],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=8, cwd="/", env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
+                input=rules, capture_output=True, text=True, timeout=8, cwd="/",
+                env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
         except (OSError, subprocess.TimeoutExpired):
-            raise Failure("Couldn't start the ten-minute firewall undo timer") from None
+            raise Failure("Couldn't finish firewall startup; its independent undo owns any started block") from None
         if child.returncode:
-            raise Failure("Couldn't start the ten-minute firewall undo timer")
+            raise Failure("Couldn't finish firewall startup; its startup rollback was requested")
+        match = re.findall(r"^Token\s*:\s*([0-9]+)\s*$", child.stdout, re.M)
+        if len(match) != 1:
+            raise Failure("Couldn't read the firewall enable token; the independent timer still owns cleanup")
+        self.token = match[0]
+        self.record["tokenObtained"] = True
         self.record["watchdog"]["armed"] = True
 
     def load(self, addresses):
@@ -676,16 +722,9 @@ class PfBlock:
                     raise Failure("Another logo firewall test still owns the anchor. Wait ten minutes before trying again.")
                 # Mark before loading so partial load failures still get undone.
                 self.touched = True
-                self.root(["-a", PF_ANCHOR, "-f", "-"], 'table <d064logo> { ' + ', '.join(values) + ' }\n' + rule)
-                self.record["loadedAtUtcMs"] = int(time.time() * 1000)
                 self.enable_attempted = True
-                enabled = self.root(["-E"])
-                match = re.findall(r"^Token\s*:\s*([0-9]+)\s*$", enabled.stdout + "\n" + enabled.stderr, re.M)
-                if len(match) != 1:
-                    raise Failure("Couldn't read the firewall enable token; the logo block will be removed")
-                self.token = match[0]
-                self.record["tokenObtained"] = True
-                self.arm_watchdog()
+                self.start_transaction('table <d064logo> { ' + ', '.join(values) + ' }\n' + rule)
+                self.record["loadedAtUtcMs"] = int(time.time() * 1000)
                 has_states = False
                 if self.record["statusBefore"] == "Enabled":
                     # Anchor rules hide stateful passes from main -sr. Inspect the
