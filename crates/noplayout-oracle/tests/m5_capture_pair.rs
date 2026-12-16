@@ -10,6 +10,8 @@ use std::{
 mod natural;
 #[path = "m5_capture_pair/paint_pair.rs"]
 mod paint_pair;
+#[path = "m5_capture_pair/receipt_io.rs"]
+mod receipt_io;
 
 fn positive_entry(receipt: &Value) -> Result<(), String> {
     if receipt["entryMode"] != "natural" {
@@ -195,11 +197,7 @@ fn run(root: &Path, mode: &str) -> Result<Value, String> {
     )?;
     let verdict = report.lossless_passed();
     let out = json!({"verdict":if verdict{"PASS"}else{"FAIL"},"mode":"Studio lossless pair preflight, NOT four-plane or NDI qualification","expectedEditorAction":action,"lossless":report});
-    fs::write(
-        root.join("lossless-result.json"),
-        serde_json::to_vec_pretty(&out).unwrap(),
-    )
-    .map_err(|e| e.to_string())?;
+    receipt_io::json(root, "lossless-result.json", &out)?;
     Ok(out)
 }
 #[test]

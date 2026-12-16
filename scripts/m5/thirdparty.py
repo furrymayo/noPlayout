@@ -6,12 +6,20 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import time
 import urllib.error
 import urllib.request
 import uuid
 from typing import Any
+from capture_storage import atomic_json
+
+def docker_status(socket=None):
+    socket=socket or Path.home()/'.orbstack/run/docker.sock'
+    try:mode=socket.stat().st_mode;present=True;is_socket=stat.S_ISSOCK(mode)
+    except FileNotFoundError:present=False;is_socket=False
+    return dict(verdict='AVAILABLE' if is_socket else 'INFRA_BLOCKED_DOCKER',socketPath=str(socket),socketPresent=present,socketIsSocket=is_socket,check='filesystem stat only; no start, restart or reconfiguration')
 
 def command(name,image,cid,nonce):
     if not re.fullmatch(r'm5k-[a-z0-9-]+',name) or not re.fullmatch(r'sha256:[0-9a-f]{64}',image):raise ValueError('owned name and immutable image ID required')
@@ -105,6 +113,10 @@ class OwnedRun:
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('fixture',type=Path);parser.add_argument('output',type=Path);args=parser.parse_args()
     out=args.output;out.mkdir(parents=True,exist_ok=False);nonce=uuid.uuid4().hex;name='m5k-f7-'+nonce
+    status=docker_status();atomic_json(out/'docker-check.json',status)
+    if status['verdict']=='INFRA_BLOCKED_DOCKER':
+        atomic_json(out/'result.json',dict(verdict='INFRA_BLOCKED_DOCKER',dockerCheck=status,captureStarted=False,qualification=False))
+        return 0
     # This exact image was built in Robin's executed source-pinned recipe; refuse a retag.
     image=subprocess.check_output(['docker','image','inspect','noplayout-m5-ograf:7a5bc88','--format','{{.Id}}'],text=True).strip()
     if image!='sha256:8c14200dad54afc18d3998774e5036e07818dc950b15170336867a8319daece3':raise ValueError('image differs from Robin executed recipe; do not trust a mutable tag')

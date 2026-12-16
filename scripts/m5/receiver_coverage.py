@@ -1,6 +1,7 @@
 """Descriptive receiver/observer slot coverage; no timing/pixel gate or cause inference."""
 import json
 from pathlib import Path
+from capture_storage import atomic_json
 
 def summarize(indices):
     for plane in ('fill','key'):
@@ -26,5 +27,5 @@ def record(case):
             indices[plane]=[json.loads(line) for line in data[:last].splitlines() if line] if last>=0 else []
         result=summarize(indices)
     except (OSError,ValueError,KeyError,TypeError) as error:result=dict(status='UNAVAILABLE',reason=str(error),gate=False,causeAttributed=False)
-    (case/'receiver-coverage.json').write_text(json.dumps(result,indent=2)+'\n')
+    atomic_json(case/'receiver-coverage.json',result)
     return result

@@ -116,11 +116,7 @@ fn save_pair(root: &Path, base: &Path, row: &Value, name: &str) -> Result<Value,
             .map_err(|e| e.to_string())?;
     let pairing = super::paint_pair::receipt(row, &key, &epoch)?;
     let meta = json!({"fill":row,"key":key,"pairing":pairing,"selection":"first qualifying frame in ordered complete FILL index"});
-    fs::write(
-        target.join("program.json"),
-        serde_json::to_vec_pretty(&meta).unwrap(),
-    )
-    .map_err(|e| e.to_string())?;
+    super::receipt_io::json(&target, "program.json", &meta)?;
     Ok(meta)
 }
 
@@ -648,12 +644,11 @@ pub fn select(root: &Path) -> Result<Value, String> {
         {
             if first_paint.is_none() {
                 first_paint = Some(p.time_us);
-                fs::write(
-                    root.join("first-paint.json"),
-                    json!({"firstPaintOffsetUs":p.time_us,"decoded":p,"k":k,"tc":row["tc"]})
-                        .to_string(),
-                )
-                .map_err(|e| e.to_string())?;
+                super::receipt_io::json(
+                    root,
+                    "first-paint.json",
+                    &json!({"firstPaintOffsetUs":p.time_us,"decoded":p,"k":k,"tc":row["tc"]}),
+                )?;
             }
             loop {
                 let target = targets[current].as_u64().unwrap();
@@ -662,11 +657,7 @@ pub fn select(root: &Path) -> Result<Value, String> {
                     let name = format!("target-{current:02}");
                     let meta = save_pair(root, base, &row, &name)?;
                     selected.push(json!({"directory":name,"targetUs":target,"nextTargetUs":next,"decoded":p,"pair":meta,"firstPaintOffsetUs":first_paint}));
-                    fs::write(
-                        root.join("selection.json"),
-                        serde_json::to_vec_pretty(&selected).unwrap(),
-                    )
-                    .map_err(|e| e.to_string())?;
+                    super::receipt_io::json(root, "selection.json", &json!(selected))?;
                     current += 1;
                     if current == targets.len() {
                         return Ok(json!({"selected":selected,"verdict":"SELECTED_NOT_JUDGED"}));
@@ -680,11 +671,7 @@ pub fn select(root: &Path) -> Result<Value, String> {
                 } else if lower_reached(p.time_us, target, num, den) {
                     save_pair(root, base, &row, "missed-target")?;
                     let stop = json!({"verdict":"STOP","reason":"first natural candidate outside frozen acquisition coverage","targetUs":target,"nextTargetUs":next,"firstTooLate":p,"k":k});
-                    fs::write(
-                        root.join("selection-stop.json"),
-                        serde_json::to_vec_pretty(&stop).unwrap(),
-                    )
-                    .map_err(|e| e.to_string())?;
+                    super::receipt_io::json(root, "selection-stop.json", &stop)?;
                     return Err(stop.to_string());
                 }
                 break;

@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from unittest.mock import patch
 import zipfile
 import uuid
+from capture_storage import DiskStop,SERIES_MIN_FREE,STEP_MIN_FREE,atomic_bytes,atomic_json,check_disk,compact_dump
 
 ROOT=Path(__file__).resolve().parents[2]
 # Harness-only K2g renderer-healthy no-paint bound (E-057/ADR0068), parent r17.
@@ -106,26 +107,27 @@ def profile_path(fixture):
     if fixture not in FIXTURE_IDS:raise ValueError('unknown fixture for owned profile')
     return Path(os.environ['TMPDIR'])/('pair-'+uuid.uuid4().hex+'-'+fixture)
 
-def write(path,value):path.write_text(json.dumps(value,indent=2)+'\n')
+def write(path,value):atomic_json(path,value)
 
 def quiet():
     from evidence import quiet as wait
     wait()
 
-def capture_environment(env,registry,out,identity_enabled=True):
+def capture_environment(env,registry,out,identity_enabled=True,dumping=True):
     env=dict(env)
     for key in ('NOPLAYOUT_M5_IDENTITY_REGISTRY','NOPLAYOUT_M5_TEST_HOOKS','__NOPLAYOUT_M5_IDENTITY'):env.pop(key,None)
-    env.update(NOPLAYOUT_DUMP_PAINTS=str(out/'dump'),NOPLAYOUT_DUMP_CROP='0,0,1920,1080',NOPLAYOUT_DUMP_AFTER=str(out/'capture-start'))
+    for key in ('NOPLAYOUT_DUMP_PAINTS','NOPLAYOUT_DUMP_CROP','NOPLAYOUT_DUMP_AFTER','NOPLAYOUT_DUMP_FRAMES'):env.pop(key,None)
+    if dumping:env.update(NOPLAYOUT_DUMP_PAINTS=str(out/'dump'),NOPLAYOUT_DUMP_CROP='0,0,1920,1080',NOPLAYOUT_DUMP_AFTER=str(out/'capture-start'))
     if identity_enabled:env.update(NOPLAYOUT_M5_IDENTITY_REGISTRY=str(registry),NOPLAYOUT_M5_TEST_HOOKS='1',__NOPLAYOUT_M5_IDENTITY='1')
     return env
 
 @contextmanager
-def engine(binary,profile,registry,out,seed,identity_enabled=True):
+def engine(binary,profile,registry,out,seed,identity_enabled=True,dumping=True):
     from identity_native import environment,settings,stop
     from api_author import Client
     quiet();port=settings(profile);env=environment(profile)
     (profile/'editor').mkdir();shutil.copytree(seed,profile/'editor/designed')
-    env=capture_environment(env,registry,out,identity_enabled)
+    env=capture_environment(env,registry,out,identity_enabled,dumping=dumping)
     log_path=out/'engine.log'
     with log_path.open('xb') as log:
         child=subprocess.Popen([str(binary)],env=env,stdout=log,stderr=log,start_new_session=True)
@@ -160,7 +162,7 @@ def engine(binary,profile,registry,out,seed,identity_enabled=True):
             try:stop(child)
             finally:
                 from receiver_coverage import record
-                record(out)
+                if dumping:record(out)
 
 def bridge(case,mode,executable=None):
     if mode not in ('pair','decode','select'):raise ValueError('unsupported capture bridge mode; four-plane qualification is a separate lane')
@@ -202,6 +204,7 @@ def paired_dump(out):
     finally:gate.unlink(missing_ok=True)
 
 def editor_capture(client,out,manifest,segment,time_us,data=None):
+    check_disk(out,STEP_MIN_FREE)
     from api_author import start_viewer,stop_viewer,wait_loaded
     marker=manifest['v_noplayout_designed'];base='/api/v1/editor'
     saved=client.request('editorDocument','GET',base+'/documents/'+marker['documentId'])
@@ -218,7 +221,7 @@ def editor_capture(client,out,manifest,segment,time_us,data=None):
         receipt=client.request('captureAtDecodedTime','POST',path+'/capture',dict(identity,draftHash=loaded['draftHash'],requestId='capture',kind='capture',format='png',clean=True,segmentId=segment,timeMs=time_us/1000))
         png=client.request('captureArtifact','GET',receipt['downloadUrl'])
         action=capture_action(receipt,png)
-        (out/'editor.png').write_bytes(png);write(out/'editor-receipt.json',receipt)
+        atomic_bytes(out/'editor.png',png);write(out/'editor-receipt.json',receipt)
         return action
     finally:
         try:client.request('editorStop','POST',path+'/stop',dict(identity,kind='stop'))
@@ -315,6 +318,14 @@ def phase_plans(fixture,document):
     return phases
 
 def preflight(authored,seed,hook,out,fixtures):
+    try:
+        disk=check_disk(out,SERIES_MIN_FREE)
+        return _preflight(authored,seed,hook,out,fixtures,disk)
+    except DiskStop as error:
+        write(out/'infra-stop.json',error.details)
+        raise
+
+def _preflight(authored,seed,hook,out,fixtures,disk):
     registry=authored/'identity-registry.json';binding=json.loads(registry.read_text());results=[];prepared=[]
     for fixture in fixtures:
         receipt=json.loads((authored/fixture/'receipt.json').read_text());archive=(authored/fixture/'export.zip').read_bytes()
@@ -323,30 +334,41 @@ def preflight(authored,seed,hook,out,fixtures):
         if entry!=receipt['identityRegistryEntry']:raise ValueError('registry differs from exact export receipt')
         prepared.append((fixture,receipt,archive,doc,entry,phase_plans(fixture,doc)))
     # Freeze every fixture/phase/target before building or starting any capture.
-    write(out/'series-plan.json',dict(entryMode='natural',acquisition=ACQUISITION_RULE,registrySha256=hashlib.sha256(registry.read_bytes()).hexdigest(),fixtures=[dict(fixture=f,documentId=r['documentId'],revision=r['revision'],phases=p) for f,r,a,d,e,p in prepared]))
+    write(out/'series-plan.json',dict(entryMode='natural',acquisition=ACQUISITION_RULE,storage=dict(seriesMinimumBytes=SERIES_MIN_FREE,stepMinimumBytes=STEP_MIN_FREE,preflight=disk,lifecycle='close dumping source and verify compaction before separate non-dumping editor references'),registrySha256=hashlib.sha256(registry.read_bytes()).hexdigest(),fixtures=[dict(fixture=f,documentId=r['documentId'],revision=r['revision'],phases=p) for f,r,a,d,e,p in prepared]))
     executable=build_bridge(out)
     for fixture,receipt,archive,doc,entry,phases in prepared:
+        check_disk(out,STEP_MIN_FREE)
         folder=out/fixture;folder.mkdir();rate=doc['raster']['frameRate'];manifest=receipt['manifest']
         for phase in phases:
             case=folder/phase['segmentId'];case.mkdir()
             plan=dict(fixture=entry['fixture'],revision=receipt['revision'],segment=entry['segments'][phase['segmentId']],durationUs=phase['durationUs'],targets=phase['targets'],rateNum=rate['numerator'],rateDen=rate['denominator'])
-            # Fresh owned source per phase; prior segments really play naturally.
-            # This also keeps every index/path local without weakening safe paths.
-            with engine(hook,profile_path(fixture),registry,case,seed) as (client,ctl):
-                imported=ctl('import',authored/fixture/'export.zip')
-                def load():
-                    loaded=ctl('load','10',imported['manifestUrl']);write(case/'load-receipt.json',loaded)
-                    if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
-                    for step in phase['priorSteps']:
-                        request=natural_request(step);response=ctl.request(request)
-                        prior=dict(entryMode='natural',request=request,response=response);write(case/('prior-'+str(step)+'.json'),prior);positive_entry(prior)
-                try:played,samples=natural_samples(case,ctl,executable,plan,before_play=load,entry_request=phase['request'])
-                finally:
-                    if fixture=='F6':record_phase_cadence(case,plan)
+            check_disk(out,STEP_MIN_FREE)
+            # The start trigger is latched. Only closing this owned source stops
+            # raw production; unlinking the trigger is not a stop operation.
+            try:
+                with engine(hook,profile_path(fixture),registry,case,seed) as (program_client,ctl):
+                    imported=ctl('import',authored/fixture/'export.zip')
+                    def load():
+                        loaded=ctl('load','10',imported['manifestUrl']);write(case/'load-receipt.json',loaded)
+                        if loaded['result']['statusCode']!=200:raise ValueError('real load refused')
+                        for step in phase['priorSteps']:
+                            request=natural_request(step);response=ctl.request(request)
+                            prior=dict(entryMode='natural',request=request,response=response);write(case/('prior-'+str(step)+'.json'),prior);positive_entry(prior)
+                    try:played,samples=natural_samples(case,ctl,executable,plan,before_play=load,entry_request=phase['request'])
+                    finally:
+                        if fixture=='F6':record_phase_cadence(case,plan)
+            finally:
+                if (case/'dump').is_dir():
+                    quiet()
+                    write(case/'storage-receipt.json',compact_dump(case/'dump'))
+            reference_source=case/'reference-source';reference_source.mkdir()
+            check_disk(out,STEP_MIN_FREE)
+            with engine(hook,profile_path(fixture),registry,reference_source,seed,dumping=False) as (client,unused_ctl):
                 for sample in samples:
+                    check_disk(out,STEP_MIN_FREE)
                     destination=case/sample['directory'];observed=sample['decoded']
                     write(destination/'sender-receipt.json',json.loads((case/'entry-receipt.json').read_text()))
-                    (destination/'export.zip').write_bytes(archive);write(destination/'positive-source.json',dict(fixture=fixture,receipt=receipt))
+                    atomic_bytes(destination/'export.zip',archive);write(destination/'positive-source.json',dict(fixture=fixture,receipt=receipt))
                     expected=dict(fixture=entry['fixture'],revision=receipt['revision'],action=played['dispatched']['seq'],segment=entry['segments'][phase['segmentId']],timeUs=observed['timeUs'])
                     if not acquisition_eligible(observed,entry['fixture'],receipt['revision'],entry['segments'][phase['segmentId']],sample['targetUs'],plan['durationUs'],plan['rateNum'],plan['rateDen'],action=played['dispatched']['seq'],next_target=sample['nextTargetUs']):raise ValueError('selected frame outside frozen coverage')
                     action=editor_capture(client,destination,manifest,phase['segmentId'],observed['timeUs'])

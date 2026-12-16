@@ -2,6 +2,23 @@ M5 acceptance tooling
 
 Status: tooling is partial. No KIT READY. No M2/NDI/CEF acceptance is claimed.
 
+R20 storage/lifetime policy (ADR0185): natural-06 is closed infrastructure
+diagnostic; its eleven exact comparisons earn no qualification credit and its
+fifth F6 IN pair remains unjudged. Never repair/resume it. Natural-07 freezes the
+same eight/order/targets/twenty F6 points and r17/r18/r19 rules before capture.
+Close each dumping program source after retaining its selected pairs; collect
+references from a separate non-dumping owned source. Before the series require
+60 GiB free; between fixtures/phases and before every editor reference require
+20 GiB, otherwise INFRA_STOP_DISK. JSON receipts use temporary names and atomic
+rename. Closed dumps are compacted only after a manifest and full tar/zstd stream
+re-hash agree, with byte counts recorded and originals kept on any failure.
+Restore a dump into an owned scratch copy with zstd -dc dump.tar.zst | tar -xf -
+from its parent directory; never restore/alter a closed original attempt in place.
+Docker rows first stat the local OrbStack socket. If absent, record
+INFRA_BLOCKED_DOCKER and continue independent non-container rows; never start,
+restart or reconfigure Docker/OrbStack. No product/timing/seek/pair/judge/bound
+changes, resampling, physical-machine access, staging or readiness announcement.
+
 Round6 software lane (separate from the physical scripted-UI acceptance):
   python3 scripts/m5/api_author.py --output <new-task-scratch-directory>
   python3 scripts/m5/thirdparty.py <authored-output>/F7 <new-smoke-output>
