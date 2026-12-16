@@ -22,5 +22,6 @@ mod rig;
 mod rotation;
 mod rotation_cancellation;
 mod routes;
+mod upload_drain;
 mod variables;
 mod wire_fixtures;

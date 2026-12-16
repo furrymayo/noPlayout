@@ -16,10 +16,15 @@ use std::sync::Arc;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
+    let limit = MAX_BYTES + 64 * 1024;
     OpenApiRouter::new()
         .routes(routes!(fonts_list, font_upload))
         .routes(routes!(asset_upload))
-        .layer(DefaultBodyLimit::max(MAX_BYTES + 64 * 1024))
+        .layer(DefaultBodyLimit::max(limit))
+        .layer(axum::middleware::from_fn_with_state(
+            limit,
+            super::upload_body::drain,
+        ))
         .with_state(state)
 }
 fn root(state: &ApiState) -> Result<std::path::PathBuf, ApiProblem> {

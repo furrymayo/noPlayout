@@ -14,6 +14,7 @@ pub mod ograf;
 pub mod openapi;
 pub mod problem;
 mod rebind;
+mod upload_body;
 pub use problem::ApiProblem;
 #[cfg(test)]
 pub(crate) use rebind::refuse;

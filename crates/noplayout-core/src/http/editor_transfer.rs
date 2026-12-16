@@ -21,6 +21,10 @@ pub fn router(state: Arc<ApiState>) -> OpenApiRouter {
         .routes(routes!(import_folder))
         .layer(DefaultBodyLimit::max(super::api_v1::IMPORT_LIMIT))
         .layer(axum::middleware::from_fn(import_length))
+        .layer(axum::middleware::from_fn_with_state(
+            super::api_v1::IMPORT_LIMIT,
+            super::upload_body::drain,
+        ))
         .with_state(state.clone())
         .merge(exports::router(state))
 }
