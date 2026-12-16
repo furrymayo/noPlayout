@@ -181,8 +181,10 @@ fn check_attribute(
         .any(|name| element.eq_ignore_ascii_case(name));
     if animation {
         if local == "attributename"
-            && (value.trim().eq_ignore_ascii_case("href")
-                || value.trim().eq_ignore_ascii_case("xlink:href"))
+            && value
+                .rsplit(':')
+                .next()
+                .is_some_and(|local| local.trim().eq_ignore_ascii_case("href"))
         {
             return Err(SvgReject::Unsafe("animated href"));
         }
@@ -272,18 +274,29 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
     Some(decoded)
 }
 
-/// A reject check, not a CSS sanitizer. Strip comments and fold case/whitespace before
-/// checking references. Refuse escapes rather than maintaining a second CSS tokenizer.
+/// A reject check, not a CSS sanitizer. Check both comment-deleted and comment-as-space
+/// forms so comments cannot hide a reference by joining or splitting function tokens.
 fn check_css(input: &str) -> Result<(), SvgReject> {
-    let mut css = String::new();
+    let mut deleted = String::new();
+    let mut spaced = String::new();
     let mut rest = input;
     while let Some(start) = rest.find("/*") {
-        css.push_str(&rest[..start]);
+        deleted.push_str(&rest[..start]);
+        spaced.push_str(&rest[..start]);
+        spaced.push(' ');
         rest = &rest[start + 2..];
         let end = rest.find("*/").ok_or(SvgReject::Unsafe("CSS comment"))?;
         rest = &rest[end + 2..];
     }
-    css.push_str(rest);
+    deleted.push_str(rest);
+    spaced.push_str(rest);
+    check_css_form(deleted)?;
+    check_css_form(spaced)
+}
+
+/// Apply every rule to one comment-normalised form. Refuse escapes rather than
+/// maintaining a second CSS tokenizer.
+fn check_css_form(mut css: String) -> Result<(), SvgReject> {
     if css.contains('\\') {
         return Err(SvgReject::Unsafe("CSS escape"));
     }
@@ -383,6 +396,27 @@ mod tests {
     }
 
     #[test]
+    fn comment_separated_image_function_in_style_attribute_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" style="mask:no-repeat/**/image-set('https://example.invalid/x.png' 1x)"/></svg>"#
+        ));
+    }
+
+    #[test]
+    fn comment_separated_image_function_in_style_element_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>rect{mask:no-repeat/**/image-set("https://example.invalid/x.png" 1x)}</style><rect width="10" height="10"/></svg>"#
+        ));
+    }
+
+    #[test]
+    fn ordinary_css_comments_identifiers_and_fragments_remain_accepted() {
+        let svg = r##"<svg><style>.my-image{fill:url(#frag);/**/stroke:red}</style><rect fill="url(#frag)" style="--brand-image:1;/**/fill:url('#frag')"/></svg>"##;
+        assert_eq!(check(svg.as_bytes()), Ok((0, 0)));
+        assert!(check_css("fill:red;/* unterminated").is_err());
+    }
+
+    #[test]
     fn style_attribute_image_set_string_is_refused() {
         assert!(refused(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" style="mask-image:image-set('https://example.invalid/x.png' 1x)"/></svg>"#
@@ -394,6 +428,36 @@ mod tests {
         assert!(refused(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>rect{mask-image:-webkit-image-set("https://example.invalid/x.png" 1x)}</style><rect width="10" height="10"/></svg>"#
         ));
+    }
+
+    #[test]
+    fn prefixed_animation_href_target_is_refused() {
+        assert!(refused(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink" width="10" height="10"><image width="10" height="10"><set attributeName="x:href" to="https://example.invalid/x.png"/></image></svg>"#
+        ));
+    }
+
+    #[test]
+    fn animation_href_local_part_is_trimmed_and_case_insensitive() {
+        for element in ["set", "animate", "animateTransform", "animateMotion"] {
+            for target in ["HREF", " xlink:href ", "x:href", "x: HREF ", "a:b:href"] {
+                assert!(
+                    refused(&format!(
+                        "<svg><{element} attributeName='{target}' to='#local'/></svg>"
+                    )),
+                    "{element}: {target}"
+                );
+            }
+            for target in ["opacity", "x:opacity"] {
+                assert_eq!(
+                    check(
+                        format!("<svg><{element} attributeName='{target}' to='1'/></svg>")
+                            .as_bytes()
+                    ),
+                    Ok((0, 0))
+                );
+            }
+        }
     }
 
     #[test]
