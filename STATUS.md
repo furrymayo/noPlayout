@@ -101,6 +101,10 @@ that no Update after a passed clock boundary went out without the clock (zero is
 a merely late actor passes and which catches a re-arm-per-press clock starvation the old floor
 missed, plus a 10-key liveness floor. The 50 ms gate cadence itself is pinned in paused Tokio time
 (`shared_gate_sends_every_fifty_ms_of_actor_time`, t_b53d7229), where host load can't move it.
+The five-second configure-timeout test now uses D-068's evidence-gated single fresh-rig re-run
+(D-024 extended): only Lost with a ≥400 ms first-output Ping-receipt gap is inconclusive;
+Lost without that evidence and two consecutive inconclusive attempts still fail. Its timeout
+and serialization assertions, product code and timing constants are unchanged.
 `TODO(M4)`: the import picker is still wry's app-modal panel (card t_f7999da5); the bounded post-picker import does not fix a native-picker freeze (ADR 0170).
 Mini acceptance: both 30-step shows (keyboard and API, two-channel NDI, noComms running)
 **PASS on kit m1-502 = 74dd4a9** (table below); Caleb/Usopp picture/privacy review of the

@@ -417,6 +417,14 @@ fn fake_child_process() {
     let log_path = PathBuf::from(std::env::var("C0_FAKE_LOG").unwrap());
     let root = log_path.parent().unwrap().to_path_buf();
     let pages = root.join("fake-pages").exists();
+    // Opt-in receipt evidence for the configure-timeout test, never events.jsonl.
+    let mut ping_log = root.join("ping-log").exists().then(|| {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(root.join(format!("pings-{pid}.txt")))
+            .unwrap()
+    });
     let mut channel_and_port: Option<(String, u16)> = None;
     let mut preview_open: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
     let page_run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -437,15 +445,21 @@ fn fake_child_process() {
             proto::write_frame(&mut stream, &ack).unwrap();
         }
         match msg {
-            Down::Ping { seq } => proto::write_frame(
-                &mut stream,
-                &Up::Pong(proto::Pong {
-                    seq,
-                    last_paint_seq: 0,
-                    ui_latency_us: 0,
-                }),
-            )
-            .unwrap(),
+            Down::Ping { seq } => {
+                if let Some(log) = &mut ping_log {
+                    log.write_all(format!("{}\n", noplayout_frames::clock::mono_ns()).as_bytes())
+                        .unwrap();
+                }
+                proto::write_frame(
+                    &mut stream,
+                    &Up::Pong(proto::Pong {
+                        seq,
+                        last_paint_seq: 0,
+                        ui_latency_us: 0,
+                    }),
+                )
+                .unwrap();
+            }
             Down::ConfigureOutput(config) => {
                 record(
                     &mut log,
@@ -646,28 +660,82 @@ async fn manager_reconfigure_ack_and_nack_keep_running_spec_truthful() {
 #[tokio::test(flavor = "multi_thread")]
 async fn manager_timeout_is_five_seconds_and_operations_are_serialized() {
     let _fork = crate::FORK_GUARD.read().await;
-    let r = Rig::start();
-    let s = r.spec("1");
-    r.manager.add(s.clone()).await.unwrap();
-    let mut bad = s.clone();
-    bad.output.ndi.as_mut().unwrap().name = "TIMEOUT".into();
-    let manager = r.manager.clone();
-    let at = std::time::Instant::now();
-    let apply = tokio::spawn(async move { manager.reconfigure_output(bad).await });
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let reader = r.manager.clone();
-    let read = reader.specs();
-    tokio::pin!(read);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), &mut read)
-            .await
-            .is_err()
-    );
-    let err = apply.await.unwrap().unwrap_err();
-    assert!(err.message.contains("5 seconds"), "{err}");
-    assert!(at.elapsed() >= Duration::from_secs(5));
-    assert_eq!(read.await.unwrap(), vec![s]);
-    r.stop().await;
+    enum Attempt {
+        Pass,
+        Inconclusive { gap_ms: u128, receipts: usize },
+    }
+    async fn timeout_attempt(n: u32) -> Attempt {
+        let r = Rig::start();
+        fs::write(r.root.join("ping-log"), []).unwrap();
+        let s = r.spec("1");
+        r.manager.add(s.clone()).await.unwrap();
+        let pid = r.health.snapshot().output.pid.expect("first output pid");
+        let mut bad = s.clone();
+        bad.output.ndi.as_mut().unwrap().name = "TIMEOUT".into();
+        let manager = r.manager.clone();
+        let at = std::time::Instant::now();
+        let at_ns = noplayout_frames::clock::mono_ns();
+        let apply = tokio::spawn(async move { manager.reconfigure_output(bad).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let reader = r.manager.clone();
+        let read = reader.specs();
+        tokio::pin!(read);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut read)
+                .await
+                .is_err()
+        );
+        let result = apply.await.unwrap();
+        let observed_ns = noplayout_frames::clock::mono_ns();
+        let err = result.unwrap_err();
+        if err
+            .message
+            .contains("the output stopped while applying settings")
+        {
+            let receipts: Vec<u64> = fs::read_to_string(r.root.join(format!("pings-{pid}.txt")))
+                .unwrap_or_else(|e| panic!("attempt {n} Ping log: {e}"))
+                .lines()
+                .map(|line| line.parse().expect("monotonic Ping receipt"))
+                .filter(|&ns| ns <= observed_ns)
+                .collect();
+            let mut gaps: Vec<u64> = receipts
+                .windows(2)
+                .filter(|pair| pair[1] >= at_ns)
+                .map(|pair| pair[1] - pair[0])
+                .collect();
+            // A recycled child cannot supply the receipt after its stall. Include the
+            // trailing silence up to observing Lost, using the FIRST output's log only.
+            gaps.push(observed_ns - receipts.last().expect("no Ping receipts before Lost"));
+            let gap = Duration::from_nanos(*gaps.iter().max().unwrap());
+            r.stop().await;
+            // 400 ms = K6's 500 ms PONG_DEADLINE less one 100 ms heartbeat.
+            assert!(
+                gap >= Duration::from_millis(400),
+                "Lost with no proven stall: K6 without its precondition is a real bug; attempt {n}, gaps_ns={gaps:?}"
+            );
+            return Attempt::Inconclusive {
+                gap_ms: gap.as_millis(),
+                receipts: receipts.len(),
+            };
+        }
+        assert!(err.message.contains("5 seconds"), "{err}");
+        assert!(at.elapsed() >= Duration::from_secs(5));
+        assert_eq!(read.await.unwrap(), vec![s]);
+        r.stop().await;
+        Attempt::Pass
+    }
+    for n in 1..=2 {
+        match timeout_attempt(n).await {
+            Attempt::Pass => return,
+            Attempt::Inconclusive { gap_ms, receipts } => {
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "attempt {n} inconclusive: max Ping gap {gap_ms} ms ({receipts} receipts); D-068 extends D-024"
+                );
+            }
+        }
+    }
+    panic!("two inconclusive attempts in a row (D-024 rule, D-068)");
 }
 
 #[tokio::test(flavor = "multi_thread")]
