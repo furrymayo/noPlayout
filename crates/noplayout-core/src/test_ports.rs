@@ -114,16 +114,23 @@ fn injected_bind_error(addr: SocketAddr, proto: Proto) -> Option<std::io::Error>
     BIND_FAULT.with(|hook| hook.borrow_mut().as_mut().and_then(|f| f(addr, proto)))
 }
 
+const WSAEACCES: i32 = 10013;
+const MAX_ATTEMPTS: usize = 1000;
+
 /// A second socket of the set collided: drop this attempt and pick another port.
-fn retry_attempt(e: &std::io::Error, _windows: bool) -> bool {
-    e.kind() == std::io::ErrorKind::AddrInUse
+fn retry_attempt(e: &std::io::Error, windows: bool) -> bool {
+    e.kind() == std::io::ErrorKind::AddrInUse || (windows && e.raw_os_error() == Some(WSAEACCES))
 }
 
 /// Port 0 picks the first TCP socket atomically; a collision on a later socket of the set
 /// (another family, UDP) retries the whole acquisition, never the test.
 fn reserve(scope: Scope, udp: bool) -> u16 {
     let ips = ips(scope);
-    'attempt: for _ in 0..100 {
+    // Keep each incomplete set's port-0 TCP socket (and any companions) bound so
+    // the next port-0 pick cannot return the same rejected port. Never register it.
+    let mut rejected = Vec::new();
+    let mut last = None;
+    'attempt: for _ in 0..MAX_ATTEMPTS {
         let first = bind_tcp(SocketAddr::new(ips[0], 0)).expect("bind a port-0 TCP socket");
         let port = first.local_addr().unwrap().port();
         let mut slots = HashMap::new();
@@ -139,7 +146,11 @@ fn reserve(scope: Scope, udp: bool) -> u16 {
                         slots.insert((addr, Proto::Tcp), Slot::Tcp(s));
                     }
                     Err(e) if ipv6_unavailable(ip, &e) => continue,
-                    Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue 'attempt,
+                    Err(e) if retry_attempt(&e, cfg!(windows)) => {
+                        last = Some(e);
+                        rejected.push(slots);
+                        continue 'attempt;
+                    }
                     Err(e) => panic!("TCP reservation of {addr} failed: {e}"),
                 }
             }
@@ -151,7 +162,11 @@ fn reserve(scope: Scope, udp: bool) -> u16 {
                         slots.insert((addr, Proto::Udp), Slot::Udp(s));
                     }
                     Err(e) if ipv6_unavailable(ip, &e) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue 'attempt,
+                    Err(e) if retry_attempt(&e, cfg!(windows)) => {
+                        last = Some(e);
+                        rejected.push(slots);
+                        continue 'attempt;
+                    }
                     Err(e) => panic!("UDP reservation of {addr} failed: {e}"),
                 }
             }
@@ -160,7 +175,10 @@ fn reserve(scope: Scope, udp: bool) -> u16 {
         assert!(previous.is_none(), "port {port} reserved twice");
         return port;
     }
-    panic!("could not reserve a complete socket set for {scope:?}");
+    let last = last.expect("exhaustion follows at least one retried bind error");
+    panic!(
+        "could not reserve a complete socket set for {scope:?} in {MAX_ATTEMPTS} attempts; last error: {last}"
+    );
 }
 
 /// The held slot for `addr`, if this port is reserved. `None` when the port was never
